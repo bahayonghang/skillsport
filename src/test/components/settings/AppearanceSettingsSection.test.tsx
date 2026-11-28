@@ -19,7 +19,6 @@ describe("AppearanceSettingsSection", () => {
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "get_setting") return null;
-      if (command === "list_system_font_families") return [];
       return undefined;
     });
     useWindowMaterialStore.getState().reset();

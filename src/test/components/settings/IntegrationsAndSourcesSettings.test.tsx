@@ -41,6 +41,7 @@ const sampleScanDirectories: ScanDirectory[] = [
     label: "Project A",
     is_builtin: false,
     is_active: true,
+    added_at: "2026-01-01T00:00:00Z",
   },
   {
     id: 2,
@@ -48,6 +49,7 @@ const sampleScanDirectories: ScanDirectory[] = [
     label: "Universal",
     is_builtin: true,
     is_active: true,
+    added_at: "2026-01-02T00:00:00Z",
   },
   {
     id: 3,
@@ -55,6 +57,7 @@ const sampleScanDirectories: ScanDirectory[] = [
     label: "Claude Code",
     is_builtin: true,
     is_active: true,
+    added_at: "2026-01-03T00:00:00Z",
   },
   {
     id: 4,
@@ -62,6 +65,7 @@ const sampleScanDirectories: ScanDirectory[] = [
     label: "Codex",
     is_builtin: true,
     is_active: true,
+    added_at: "2026-01-04T00:00:00Z",
   },
 ];
 
