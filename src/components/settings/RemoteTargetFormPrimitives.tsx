@@ -101,7 +101,7 @@ export function SshAuthMethodButtons({
           <button
             key={method}
             type="button"
-            className={`focus-ring h-8 truncate rounded-pill border px-2 text-xs whitespace-nowrap transition-colors ${
+            className={`focus-ring h-10 min-h-[40px] truncate rounded-pill border px-2 text-xs whitespace-nowrap transition-[transform,background-color,color,border-color] duration-150 active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 ${
               value === method
                 ? "border-primary-stroke bg-primary-tint text-primary-text"
                 : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground"

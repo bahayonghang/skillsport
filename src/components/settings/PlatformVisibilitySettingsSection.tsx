@@ -102,15 +102,18 @@ export function PlatformVisibilitySettingsSection({
   );
 }
 
+const SETTINGS_SWITCH_HIT_AREA_CLASS =
+  "after:absolute after:left-1/2 after:top-1/2 after:size-10 after:min-h-[40px] after:min-w-[40px] after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
+
 interface PlatformVisibilityRowProps {
   agent: PlatformTarget;
-  surfaceClassName?: string;
+  embedded?: boolean;
   onToggle: (enabled: boolean) => void;
 }
 
 function PlatformVisibilityRow({
   agent,
-  surfaceClassName = "bg-input-surface",
+  embedded = false,
   onToggle,
 }: PlatformVisibilityRowProps) {
   const { t } = useTranslation();
@@ -118,9 +121,12 @@ function PlatformVisibilityRow({
 
   return (
     <div
+      data-universal-member={embedded ? agent.id : undefined}
       className={cn(
-        "flex min-w-0 items-center gap-3 rounded-control px-3 py-2",
-        surfaceClassName,
+        "flex min-w-0 items-center gap-3",
+        embedded
+          ? "px-1.5 py-1"
+          : "rounded-control bg-input-surface px-3 py-2",
       )}
     >
       <PlatformIcon
@@ -133,13 +139,16 @@ function PlatformVisibilityRow({
           {pathHint}
         </div>
       </div>
-      <Switch
-        checked={agent.is_enabled}
-        onCheckedChange={onToggle}
-        aria-label={t("settings.togglePlatformVisibilityLabel", {
-          name: agent.display_name,
-        })}
-      />
+      <span className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center">
+        <Switch
+          checked={agent.is_enabled}
+          onCheckedChange={onToggle}
+          aria-label={t("settings.togglePlatformVisibilityLabel", {
+            name: agent.display_name,
+          })}
+          className={SETTINGS_SWITCH_HIT_AREA_CLASS}
+        />
+      </span>
     </div>
   );
 }
@@ -180,23 +189,26 @@ function PlatformVisibilityUniversalRow({
             })}
           </div>
         </div>
-        <Switch
-          checked={allMembersEnabled}
-          onCheckedChange={(enabled) => {
-            agent.member_agents.forEach((member) => onToggle(member.id, enabled));
-          }}
-          aria-label={t("settings.togglePlatformVisibilityLabel", {
-            name: agent.display_name,
-          })}
-        />
+        <span className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center">
+          <Switch
+            checked={allMembersEnabled}
+            onCheckedChange={(enabled) => {
+              agent.member_agents.forEach((member) => onToggle(member.id, enabled));
+            }}
+            aria-label={t("settings.togglePlatformVisibilityLabel", {
+              name: agent.display_name,
+            })}
+            className={SETTINGS_SWITCH_HIT_AREA_CLASS}
+          />
+        </span>
       </div>
       {visibleMembers.length > 0 ? (
-        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-1 border-t border-border pt-3 md:grid-cols-2 xl:grid-cols-3">
           {visibleMembers.map((member) => (
             <PlatformVisibilityRow
               key={member.id}
               agent={member}
-              surfaceClassName="bg-accent"
+              embedded
               onToggle={(enabled) => onToggle(member.id, enabled)}
             />
           ))}
@@ -245,7 +257,7 @@ function PlatformVisibilityGroup({
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <button
             type="button"
-            className="focus-ring flex size-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-control bg-input-surface text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="focus-ring flex size-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-control bg-input-surface text-muted-foreground transition-[transform,background-color,color] duration-150 hover:bg-accent hover:text-foreground active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0"
             aria-controls={detailsId}
             aria-expanded={!detailsCollapsed}
             aria-label={t(
@@ -274,7 +286,7 @@ function PlatformVisibilityGroup({
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            className="focus-ring inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-pill px-3 text-xs text-muted-foreground transition-colors hover:bg-input-surface hover:text-foreground"
+            className="focus-ring inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-pill px-3 text-xs text-muted-foreground transition-[transform,background-color,color] duration-150 hover:bg-input-surface hover:text-foreground active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0"
             aria-controls={detailsId}
             aria-expanded={!detailsCollapsed}
             onClick={() => setIsCollapsed((value) => !value)}
@@ -288,11 +300,14 @@ function PlatformVisibilityGroup({
           <span className="text-xs text-muted-foreground">
             {t("settings.platformGroupVisible")}
           </span>
-          <Switch
-            checked={groupVisible}
-            onCheckedChange={onToggleGroup}
-            aria-label={t("settings.toggleCategoryVisibilityLabel", { name: title })}
-          />
+          <span className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center">
+            <Switch
+              checked={groupVisible}
+              onCheckedChange={onToggleGroup}
+              aria-label={t("settings.toggleCategoryVisibilityLabel", { name: title })}
+              className={SETTINGS_SWITCH_HIT_AREA_CLASS}
+            />
+          </span>
         </div>
       </div>
 

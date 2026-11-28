@@ -130,11 +130,9 @@ export function AiSettingsSection({
                 onClick={() => onProviderChange(provider.id)}
                 disabled={aiControlsDisabled}
                 aria-pressed={aiSettings.provider === provider.id}
-                className={cn(
-                  "focus-ring inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-pill border px-3.5 py-2 text-xs transition-[background-color,color,border-color] duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50",
-                  aiSettings.provider === provider.id
-                    ? "tint-primary border-primary-stroke font-medium text-primary-text"
-                    : "border-glass-stroke bg-input-surface text-muted-foreground hover:bg-accent hover:text-foreground",
+                className={getAiOptionPillClass(
+                  aiSettings.provider === provider.id,
+                  "pill",
                 )}
               >
                 {t(provider.labelKey)}
@@ -400,18 +398,31 @@ function AiRegionPicker({
             onClick={() => onChange(item)}
             disabled={disabled}
             aria-pressed={region === item}
-            className={cn(
-              "focus-ring inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-pill border px-3.5 py-2 text-xs transition-[background-color,color,border-color] duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50",
-              region === item
-                ? "tint-primary border-primary-stroke font-medium text-primary-text"
-                : "border-glass-stroke bg-input-surface text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
+            className={getAiOptionPillClass(region === item, "pill")}
           >
             {t(REGION_LABEL_KEYS[item])}
           </button>
         ))}
       </div>
     </div>
+  );
+}
+
+function getAiOptionPillClass(
+  active: boolean,
+  shape: "pill" | "control" = "pill",
+): string {
+  return cn(
+    "focus-ring min-h-[40px] cursor-pointer border text-xs transition-[transform,background-color,color,border-color] duration-150 active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50",
+    shape === "pill"
+      ? "inline-flex items-center justify-center rounded-pill px-3.5 py-2"
+      : "min-w-0 rounded-control px-3 py-2 text-left",
+    active
+      ? cn(
+          "tint-primary border-primary-stroke text-primary-text",
+          shape === "pill" && "font-medium",
+        )
+      : "border-glass-stroke bg-input-surface text-muted-foreground hover:bg-accent hover:text-foreground",
   );
 }
 
@@ -449,12 +460,7 @@ function AiProtocolPicker({
             disabled={disabled}
             aria-checked={protocol === item.id}
             onClick={() => onChange(item.id)}
-            className={cn(
-              "focus-ring min-h-[40px] min-w-0 cursor-pointer rounded-control border px-3 py-2 text-left text-xs transition-[background-color,color,border-color] duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50",
-              protocol === item.id
-                ? "tint-primary border-primary-stroke text-primary-text"
-                : "border-glass-stroke bg-input-surface text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
+            className={getAiOptionPillClass(protocol === item.id, "control")}
           >
             <span className="block font-medium">{t(item.labelKey)}</span>
             <span className="mt-1 block text-ui-meta text-muted-foreground">
@@ -534,13 +540,16 @@ function AiTagRateSettings({
           >
             {t("settings.aiTagStopOn429Label")}
           </span>
-          <Switch
-            checked={aiSettings.tagStopOnRateLimit}
-            onCheckedChange={(checked) =>
-              onUpdateAiSettings({ tagStopOnRateLimit: checked })
-            }
-            aria-labelledby="settings-ai-tag-stop-on-rate-limit-label"
-          />
+          <span className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center">
+            <Switch
+              checked={aiSettings.tagStopOnRateLimit}
+              onCheckedChange={(checked) =>
+                onUpdateAiSettings({ tagStopOnRateLimit: checked })
+              }
+              aria-labelledby="settings-ai-tag-stop-on-rate-limit-label"
+              className="after:absolute after:left-1/2 after:top-1/2 after:size-10 after:min-h-[40px] after:min-w-[40px] after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']"
+            />
+          </span>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -648,7 +657,7 @@ function AiTestResultPanel({
         <div>
           <button
             type="button"
-            className="focus-ring -ml-2 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-control px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="focus-ring -ml-2 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-control px-2 text-xs text-muted-foreground transition-[transform,background-color,color] duration-150 hover:bg-accent hover:text-foreground active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0"
             onClick={() => onSetShowAiTestDetails((current) => !current)}
             aria-expanded={showAiTestDetails}
           >

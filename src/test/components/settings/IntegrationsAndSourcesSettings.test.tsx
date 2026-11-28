@@ -361,6 +361,11 @@ describe("Skill Sources sections (#68)", () => {
     expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
     expect(toggleBtn.className).toContain("min-h-[40px]");
     expect(toggleBtn.textContent).not.toMatch(/[▾▸]/);
+    const collapsedControlsId = toggleBtn.getAttribute("aria-controls");
+    expect(collapsedControlsId).toBeTruthy();
+    const collapsedTarget = document.getElementById(collapsedControlsId!);
+    expect(collapsedTarget).not.toBeNull();
+    expect(collapsedTarget).toHaveAttribute("hidden");
     const chevronSvg = toggleBtn.querySelector("svg");
     expect(chevronSvg).not.toBeNull();
     expect(chevronSvg).toHaveAttribute("aria-hidden", "true");

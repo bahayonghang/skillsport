@@ -100,7 +100,7 @@ export function ScanDirectoriesSettingsSection({
                 onClick={onToggleBuiltinDirs}
                 aria-expanded={showBuiltinDirs}
                 aria-controls={builtinListId}
-                className="focus-ring inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-control px-2.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="focus-ring inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-control px-2.5 py-2 text-xs font-medium text-muted-foreground transition-[transform,background-color,color] duration-150 hover:bg-accent hover:text-foreground active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0"
               >
                 <BuiltinChevron
                   className="size-4 shrink-0"
@@ -111,7 +111,7 @@ export function ScanDirectoriesSettingsSection({
                   {builtinDirs.length}
                 </Badge>
               </button>
-              {showBuiltinDirs && (
+              {showBuiltinDirs ? (
                 <div
                   id={builtinListId}
                   className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3"
@@ -146,6 +146,8 @@ export function ScanDirectoriesSettingsSection({
                     );
                   })}
                 </div>
+              ) : (
+                <div id={builtinListId} hidden />
               )}
             </div>
           )}
@@ -194,11 +196,14 @@ function ScanDirectoryRow({
             <span className="text-xs text-muted-foreground">
               {action}
             </span>
-            <Switch
-              checked={dir.is_active}
-              onCheckedChange={onToggle}
-              aria-label={t("settings.enableDirLabel", { action, path: dir.path })}
-            />
+            <span className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center">
+              <Switch
+                checked={dir.is_active}
+                onCheckedChange={onToggle}
+                aria-label={t("settings.enableDirLabel", { action, path: dir.path })}
+                className="after:absolute after:left-1/2 after:top-1/2 after:size-10 after:min-h-[40px] after:min-w-[40px] after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']"
+              />
+            </span>
           </div>
         )}
         {!dir.is_builtin && (

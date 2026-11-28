@@ -152,7 +152,9 @@ describe("PlatformVisibilitySettingsSection", () => {
 
     const antigravityRow = within(universalCard as HTMLElement)
       .getByLabelText("切换平台 Antigravity 的显示")
-      .closest(".rounded-control");
+      .closest('[data-universal-member="antigravity"]');
+    expect(antigravityRow).not.toBeNull();
+    expect(universalCard!.querySelector(".rounded-control")).toBeNull();
     expect(antigravityRow?.parentElement).toHaveClass(
       "grid",
       "grid-cols-1",

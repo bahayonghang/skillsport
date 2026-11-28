@@ -132,7 +132,7 @@ export function SettingsSection({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-10 text-muted-foreground hover:text-foreground"
+            className="size-10 min-h-[40px] min-w-[40px] text-muted-foreground hover:text-foreground"
             aria-controls={contentId}
             aria-expanded={!isCollapsed}
             aria-label={t(

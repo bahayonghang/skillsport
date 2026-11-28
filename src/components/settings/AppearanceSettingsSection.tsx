@@ -349,13 +349,11 @@ function SettingGroup({
   icon: Icon,
   title,
   description,
-  className,
   children,
 }: {
   icon: LucideIcon;
   title: string;
   description: string;
-  className?: string;
   children: React.ReactNode;
 }) {
   const headingId = useId();
@@ -363,10 +361,7 @@ function SettingGroup({
   return (
     <section
       aria-labelledby={headingId}
-      className={cn(
-        "glass-panel flex flex-col rounded-card px-5 py-4",
-        className,
-      )}
+      className="glass-panel flex flex-col rounded-card px-5 py-4"
     >
       <div className="flex min-w-0 items-start gap-2.5">
         <span

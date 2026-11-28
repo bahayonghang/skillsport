@@ -48,43 +48,15 @@ function PageHeader({
   const titleClassName =
     "min-w-0 font-display text-2xl leading-tight font-semibold tracking-tight break-words text-foreground"
   const hasAside = Boolean(meta || actions)
-  const titleBlock = description ? (
-    <div
-      data-slot="page-header-heading-stack"
-      className={cn(
-        "min-w-0 space-y-1.5",
-        hasAside &&
-          "@min-[900px]/page-header:max-w-2/3 @min-[900px]/page-header:shrink-0",
-      )}
-    >
-      {status ? (
-        <div
-          data-slot="page-header-title-group"
-          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2"
-        >
-          <h1 id={titleId} className={titleClassName}>
-            {title}
-          </h1>
-          <div data-slot="page-header-status" className="shrink-0">
-            {status}
-          </div>
-        </div>
-      ) : (
-        <h1 id={titleId} className={titleClassName}>
-          {title}
-        </h1>
-      )}
-      <p
-        data-slot="page-header-description"
-        className="max-w-[74ch] text-pretty text-sm leading-6 text-muted-foreground"
-      >
-        {description}
-      </p>
-    </div>
-  ) : status ? (
+  const wideTitleCap =
+    "@min-[900px]/page-header:max-w-2/3 @min-[900px]/page-header:shrink-0"
+  const headingNode = status ? (
     <div
       data-slot="page-header-title-group"
-      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 @min-[900px]/page-header:max-w-2/3 @min-[900px]/page-header:shrink-0"
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2",
+        !description && wideTitleCap,
+      )}
     >
       <h1 id={titleId} className={titleClassName}>
         {title}
@@ -96,13 +68,26 @@ function PageHeader({
   ) : (
     <h1
       id={titleId}
-      className={cn(
-        titleClassName,
-        "@min-[900px]/page-header:max-w-2/3 @min-[900px]/page-header:shrink-0",
-      )}
+      className={cn(titleClassName, !description && wideTitleCap)}
     >
       {title}
     </h1>
+  )
+  const titleBlock = description ? (
+    <div
+      data-slot="page-header-heading-stack"
+      className={cn("min-w-0 space-y-1.5", hasAside && wideTitleCap)}
+    >
+      {headingNode}
+      <p
+        data-slot="page-header-description"
+        className="max-w-[74ch] text-pretty text-sm leading-6 text-muted-foreground"
+      >
+        {description}
+      </p>
+    </div>
+  ) : (
+    headingNode
   )
   return (
     <header
