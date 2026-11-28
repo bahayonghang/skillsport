@@ -971,11 +971,20 @@ describe("SettingsView", () => {
     );
   });
 
-  it("renders the release cockpit resources and repository url in about", () => {
+  it("renders factual about metadata, consecutive headings, resources, and repository url", () => {
     setupMocks();
     renderSettingsView("/settings/about");
 
-    expect(screen.getByText("Release Cockpit")).toBeTruthy();
+    expect(screen.queryByText(/Release Cockpit/i)).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "帮助与关于" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "SkillPort" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((node) => node.textContent),
+    ).toEqual(["应用更新", "诊断信息", "技术栈", "帮助资源"]);
+    expect(screen.queryAllByRole("heading", { level: 4 })).toHaveLength(0);
+    expect(screen.getAllByText("待检查").length).toBeGreaterThan(0);
+    expect(screen.getByText("Stable")).toBeTruthy();
+    expect(screen.getByText("Windows x64 NSIS")).toBeTruthy();
     expect(screen.getByText("仓库地址")).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "https://github.com/bahayonghang/skillsport" })[0]).toHaveAttribute(
       "href",

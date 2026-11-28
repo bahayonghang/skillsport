@@ -2916,7 +2916,6 @@
       }
     },
     "aboutCockpit": {
-      "eyebrow": "Release Cockpit",
       "heroDesc": "版本、更新、诊断与帮助入口集中在一处。",
       "channel": "更新通道",
       "stable": "Stable",

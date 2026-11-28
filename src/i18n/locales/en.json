@@ -2912,11 +2912,10 @@
       },
       "about": {
         "title": "Help & About",
-        "description": "Release cockpit for app updates, Windows diagnostics, help links, and project metadata."
+        "description": "Check app updates, Windows diagnostics, help links, and project metadata."
       }
     },
     "aboutCockpit": {
-      "eyebrow": "Release Cockpit",
       "heroDesc": "Version, updates, diagnostics, and help links in one place.",
       "channel": "Update channel",
       "stable": "Stable",
