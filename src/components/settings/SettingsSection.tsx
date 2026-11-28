@@ -116,9 +116,9 @@ export function SettingsSection({
         <div className="flex min-w-0 items-start gap-2.5">
           <SectionIcon icon={icon} />
           <div className="min-w-0">
-            <h3 className="text-balance font-heading text-base font-semibold leading-6">
+            <h2 className="text-balance font-heading text-base font-semibold leading-6">
               {title}
-            </h3>
+            </h2>
             {description ? (
               <p className="mt-0.5 max-w-3xl text-pretty text-sm leading-6 text-muted-foreground">
                 {description}

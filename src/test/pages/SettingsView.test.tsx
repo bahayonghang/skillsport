@@ -815,17 +815,76 @@ describe("SettingsView", () => {
     setupMocks();
     const { container } = renderSettingsView("/settings/connections");
 
-    expect(screen.getByRole("heading", { name: "连接与同步" })).toHaveClass(
+    expect(screen.getByRole("heading", { name: "连接与同步", level: 1 })).toHaveClass(
       "font-display"
     );
     expect(
-      container.querySelector('[data-settings-section] h3')
+      container.querySelector('[data-settings-section] h2')
     ).toHaveClass("font-heading");
     expect(
       screen
         .getAllByText("管理本机、SSH 与 WSL 目标，并启动本机到远程同步。")
         .every((node) => !node.className.includes("font-heading"))
     ).toBe(true);
+  });
+
+  it("renders a non-scrolling flush-left top header with stacked description and horizontal pill navigation without a nested main landmark", () => {
+    setupMocks();
+    const { container } = renderSettingsView("/settings/integrations");
+
+    expect(screen.queryByRole("main")).toBeNull();
+
+    const header = container.querySelector("[data-settings-header]")!;
+    const scrollContainer = container.querySelector("[data-settings-scroll-container]")!;
+    expect(header).toBeTruthy();
+    expect(scrollContainer).toBeTruthy();
+    expect(scrollContainer.contains(header)).toBe(false);
+
+    const heading = screen.getByRole("heading", { name: "集成与密钥", level: 1 });
+    const description = container.querySelector("[data-slot=page-header-description]")!;
+    const nav = screen.getByRole("navigation");
+    expect(header.contains(heading)).toBe(true);
+    expect(header.contains(description)).toBe(true);
+    expect(header.contains(nav)).toBe(true);
+    expect(header.querySelector("[data-slot=page-header-aside]")).toBeNull();
+    expect(description).toHaveTextContent("配置 GitHub 访问令牌、AI 提供商、API Key 和 AI 标注限流。");
+
+    const navButtons = Array.from(
+      nav.querySelectorAll<HTMLButtonElement>("[data-settings-page-nav]")
+    );
+    expect(navButtons).toHaveLength(6);
+    for (const button of navButtons) {
+      expect(button.className).toContain("min-h-[40px]");
+      expect(button.className).not.toContain("active:scale-[0.96]");
+      expect(button.querySelector("span")?.className).toContain("whitespace-nowrap");
+    }
+    expect(nav.className).not.toContain("lg:w-64");
+    expect(container.querySelector(".mx-auto")).toBeNull();
+
+    const sectionHeadings = Array.from(
+      container.querySelectorAll("[data-settings-section] h2")
+    );
+    expect(sectionHeadings.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("unifies 16px section spacing on Platform Management", () => {
+    setupMocks({ agents: [mockBuiltinAgent] });
+    const { container } = renderSettingsView("/settings/platforms");
+
+    const platformsLayout = container.querySelector(
+      "div.space-y-4 > section#custom-platforms-section + section#platform-visibility-section"
+    );
+    expect(platformsLayout).toBeTruthy();
+  });
+
+  it("canonicalizes unknown settings subpaths to Appearance with stacked description", () => {
+    setupMocks();
+    const { container } = renderSettingsView("/settings/legacy-unknown-tab");
+
+    expect(screen.getByRole("heading", { name: "外观", level: 1 })).toBeTruthy();
+    const description = container.querySelector("[data-slot=page-header-description]")!;
+    expect(description).toBeTruthy();
+    expect(description).toHaveTextContent("调整明暗主题、窗口材质、语言、字体与字号。");
   });
 
   it("keeps the settings side navigation aria-current state when navigating pages", async () => {
@@ -858,9 +917,13 @@ describe("SettingsView", () => {
   it("keeps the plain connections page at the top", async () => {
     setupMocks();
     const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
-    renderSettingsView("/settings/appearance");
+    const { container } = renderSettingsView("/settings/appearance");
 
-    const settingsContent = screen.getByRole("main");
+    expect(screen.queryByRole("main")).toBeNull();
+    const settingsContent = container.querySelector<HTMLElement>(
+      "[data-settings-scroll-container]"
+    )!;
+    expect(settingsContent).toBeTruthy();
     settingsContent.scrollTop = 300;
     fireEvent.click(screen.getByRole("button", { name: "连接与同步" }));
 
