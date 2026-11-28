@@ -13,6 +13,7 @@ import {
 } from "@/lib/platformTargetGroups";
 import { getPlatformPathHint } from "@/lib/path";
 import type { PlatformCategoryKey } from "@/lib/platformVisibility";
+import { cn } from "@/lib/utils";
 import { matchesPlatformVisibilityQuery } from "./platformVisibilityUtils";
 
 export interface PlatformVisibilityGroupItem {
@@ -54,8 +55,11 @@ export function PlatformVisibilitySettingsSection({
       icon={<Eye className="size-5 shrink-0 text-muted-foreground" />}
     >
         <div className="space-y-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="relative w-full max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
@@ -100,15 +104,25 @@ export function PlatformVisibilitySettingsSection({
 
 interface PlatformVisibilityRowProps {
   agent: PlatformTarget;
+  surfaceClassName?: string;
   onToggle: (enabled: boolean) => void;
 }
 
-function PlatformVisibilityRow({ agent, onToggle }: PlatformVisibilityRowProps) {
+function PlatformVisibilityRow({
+  agent,
+  surfaceClassName = "bg-input-surface",
+  onToggle,
+}: PlatformVisibilityRowProps) {
   const { t } = useTranslation();
   const pathHint = getPlatformPathHint(agent.global_skills_dir);
 
   return (
-    <div className="flex items-center gap-3 rounded-control bg-input-surface px-3 py-2">
+    <div
+      className={cn(
+        "flex min-w-0 items-center gap-3 rounded-control px-3 py-2",
+        surfaceClassName,
+      )}
+    >
       <PlatformIcon
         agentId={agent.id}
         className="size-4 shrink-0 text-muted-foreground"
@@ -150,7 +164,7 @@ function PlatformVisibilityUniversalRow({
   const pathHint = getPlatformPathHint(agent.global_skills_dir);
 
   return (
-    <div className="rounded-control bg-input-surface p-3">
+    <div className="col-span-full rounded-control bg-input-surface p-3">
       <div className="flex items-center gap-3">
         <PlatformIcon
           agentId={agent.id}
@@ -177,11 +191,12 @@ function PlatformVisibilityUniversalRow({
         />
       </div>
       {visibleMembers.length > 0 ? (
-        <div className="mt-3 space-y-2 border-t border-border pt-3">
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 md:grid-cols-2 xl:grid-cols-3">
           {visibleMembers.map((member) => (
             <PlatformVisibilityRow
               key={member.id}
               agent={member}
+              surfaceClassName="bg-accent"
               onToggle={(enabled) => onToggle(member.id, enabled)}
             />
           ))}
@@ -227,10 +242,10 @@ function PlatformVisibilityGroup({
   return (
     <div className="rounded-inner bg-accent">
       <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 flex-1 items-start gap-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <button
             type="button"
-            className="focus-ring mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-control bg-input-surface text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="focus-ring flex size-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-control bg-input-surface text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             aria-controls={detailsId}
             aria-expanded={!detailsCollapsed}
             aria-label={t(
@@ -241,7 +256,7 @@ function PlatformVisibilityGroup({
             )}
             onClick={() => setIsCollapsed((value) => !value)}
           >
-            <ToggleIcon className="size-4" />
+            <ToggleIcon className="size-4" aria-hidden="true" />
           </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -259,7 +274,7 @@ function PlatformVisibilityGroup({
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            className="focus-ring rounded-full px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="focus-ring inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-pill px-3 text-xs text-muted-foreground transition-colors hover:bg-input-surface hover:text-foreground"
             aria-controls={detailsId}
             aria-expanded={!detailsCollapsed}
             onClick={() => setIsCollapsed((value) => !value)}
@@ -305,7 +320,10 @@ function PlatformVisibilityGroup({
           {t("settings.noPlatformItems")}
         </div>
       ) : (
-        <div id={detailsId} className="space-y-2 p-3">
+        <div
+          id={detailsId}
+          className="grid grid-cols-1 gap-2 p-3 md:grid-cols-2 xl:grid-cols-3"
+        >
           {agents.map((agent) =>
             isUniversalPlatformTarget(agent) ? (
               <PlatformVisibilityUniversalRow

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import type { SshAuthMethod } from "@/types";
 
 interface FormActionButtonsProps {
@@ -76,17 +77,19 @@ interface SshAuthMethodButtonsProps {
   id: string;
   value: SshAuthMethod;
   onChange: (value: SshAuthMethod) => void;
+  className?: string;
 }
 
 export function SshAuthMethodButtons({
   id,
   value,
   onChange,
+  className,
 }: SshAuthMethodButtonsProps) {
   const { t } = useTranslation();
 
   return (
-    <div className="space-y-1 xl:col-span-2">
+    <div className={cn("space-y-1", className ?? "xl:col-span-2")}>
       <span id={id} className="text-xs text-muted-foreground">
         {t("targets.authMethodLabel")}
       </span>
