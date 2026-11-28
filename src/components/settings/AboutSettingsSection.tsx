@@ -553,7 +553,7 @@ function DiagnosticRow({
       {value}
     </a>
   ) : (
-    <span className="break-all">{value}</span>
+    <span className={mono ? "break-all" : "break-words"}>{value}</span>
   );
 
   return (
