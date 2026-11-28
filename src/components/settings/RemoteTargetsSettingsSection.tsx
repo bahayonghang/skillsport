@@ -32,10 +32,10 @@ function RemoteTargetCreateCard({
   children,
 }: RemoteTargetCreateCardProps) {
   return (
-    <div className="space-y-4 rounded-inner bg-accent p-4 xl:p-5">
+    <div className="flex h-full flex-col gap-4 rounded-inner bg-accent p-4 xl:p-5">
       <div>
-        <div className="text-sm font-medium">{title}</div>
-        <div className="text-xs text-muted-foreground">{description}</div>
+        <h3 className="text-sm font-medium">{title}</h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
       </div>
       {children}
     </div>
@@ -243,7 +243,7 @@ export function RemoteTargetsSettingsSection({
           ))}
         </div>
 
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <RemoteTargetCreateCard
             title={t("targets.addSshTitle")}
             description={t("targets.addSshDescription")}

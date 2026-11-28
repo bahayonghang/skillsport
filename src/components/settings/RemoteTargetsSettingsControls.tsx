@@ -470,67 +470,70 @@ export function SshTargetForm({
   const { t } = useTranslation();
 
   return (
-    <div className={TARGET_FORM_GRID_CLASS}>
-      <SshAuthMethodButtons
-        id="new-ssh-auth-method"
-        value={form.authMethod}
-        onChange={(method) => onUpdate("authMethod", method)}
-      />
-      <TargetTextField
-        id="new-ssh-label"
-        label={t("targets.labelPlaceholder")}
-        value={form.label}
-        onChange={(value) => onUpdate("label", value)}
-        placeholder={t("targets.labelPlaceholder")}
-      />
-      <TargetTextField
-        id="new-ssh-host"
-        label={t("targets.hostPlaceholder")}
-        value={form.host}
-        onChange={(value) => onUpdate("host", value)}
-        placeholder={t("targets.hostPlaceholder")}
-      />
-      <TargetTextField
-        id="new-ssh-username"
-        label={t("targets.usernamePlaceholder")}
-        value={form.username}
-        onChange={(value) => onUpdate("username", value)}
-        placeholder={t("targets.usernamePlaceholder")}
-      />
-      <TargetTextField
-        id="new-ssh-port"
-        label={t("targets.portLabel")}
-        value={form.port}
-        onChange={(value) => onUpdate("port", value)}
-        placeholder="22"
-      />
-      <div className="space-y-1 md:col-span-2 xl:col-span-4">
-        <label
-          htmlFor="new-ssh-credential"
-          className="text-xs text-muted-foreground"
-        >
-          {form.authMethod === "key"
-            ? t("targets.keyPathPlaceholder")
-            : t("targets.passwordPlaceholder")}
-        </label>
-        <Input
-          id="new-ssh-credential"
-          type={form.authMethod === "password" ? "password" : "text"}
-          value={form.authMethod === "key" ? form.keyPath : form.password}
-          onChange={(event) =>
-            onUpdate(
-              form.authMethod === "key" ? "keyPath" : "password",
-              event.target.value,
-            )
-          }
-          placeholder={
-            form.authMethod === "key"
-              ? t("targets.keyPathPlaceholder")
-              : t("targets.passwordPlaceholder")
-          }
+    <div className="flex flex-1 flex-col gap-4">
+      <div className={TARGET_FORM_GRID_CLASS}>
+        <SshAuthMethodButtons
+          id="new-ssh-auth-method"
+          value={form.authMethod}
+          onChange={(method) => onUpdate("authMethod", method)}
+          className="sm:col-span-2"
         />
+        <TargetTextField
+          id="new-ssh-label"
+          label={t("targets.labelPlaceholder")}
+          value={form.label}
+          onChange={(value) => onUpdate("label", value)}
+          placeholder={t("targets.labelPlaceholder")}
+        />
+        <TargetTextField
+          id="new-ssh-host"
+          label={t("targets.hostPlaceholder")}
+          value={form.host}
+          onChange={(value) => onUpdate("host", value)}
+          placeholder={t("targets.hostPlaceholder")}
+        />
+        <TargetTextField
+          id="new-ssh-username"
+          label={t("targets.usernamePlaceholder")}
+          value={form.username}
+          onChange={(value) => onUpdate("username", value)}
+          placeholder={t("targets.usernamePlaceholder")}
+        />
+        <TargetTextField
+          id="new-ssh-port"
+          label={t("targets.portLabel")}
+          value={form.port}
+          onChange={(value) => onUpdate("port", value)}
+          placeholder="22"
+        />
+        <div className="space-y-1 sm:col-span-2">
+          <label
+            htmlFor="new-ssh-credential"
+            className="text-xs text-muted-foreground"
+          >
+            {form.authMethod === "key"
+              ? t("targets.keyPathPlaceholder")
+              : t("targets.passwordPlaceholder")}
+          </label>
+          <Input
+            id="new-ssh-credential"
+            type={form.authMethod === "password" ? "password" : "text"}
+            value={form.authMethod === "key" ? form.keyPath : form.password}
+            onChange={(event) =>
+              onUpdate(
+                form.authMethod === "key" ? "keyPath" : "password",
+                event.target.value,
+              )
+            }
+            placeholder={
+              form.authMethod === "key"
+                ? t("targets.keyPathPlaceholder")
+                : t("targets.passwordPlaceholder")
+            }
+          />
+        </div>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row md:col-span-2 md:items-end">
+      <div className="mt-auto flex flex-col gap-2 sm:flex-row">
         <Button
           type="button"
           variant="glass"
@@ -597,102 +600,104 @@ export function WslTargetForm({
   const hasSelectedDistribution = Boolean(form.distribution.trim());
 
   return (
-    <div className={WSL_FORM_GRID_CLASS}>
-      <TargetTextField
-        id="new-wsl-label"
-        label={t("targets.wslAliasLabel")}
-        value={form.label}
-        onChange={(value) => onUpdate("label", value)}
-        placeholder={t("targets.wslLabelPlaceholder")}
-      />
-      <div className="space-y-1">
-        <label
-          htmlFor="new-wsl-distribution"
-          className="text-xs text-muted-foreground"
-        >
-          {t("targets.wslDistributionLabel")}
-        </label>
-        <Select
-          id="new-wsl-distribution"
-          ariaLabel={t("targets.wslDistributionLabel")}
-          className="h-10"
-          value={form.distribution}
-          disabled={isLoadingDistributions || distributions.length === 0}
-          onValueChange={(next) => onUpdate("distribution", next)}
-          options={[
-            {
-              value: "",
-              label: isLoadingDistributions
-                ? t("targets.wslListLoading")
-                : t("targets.wslDistributionSelectPlaceholder"),
-            },
-            ...distributions.map((distribution) => {
-              const alreadyAdded = existingDistributions.has(
-                distribution.name.toLowerCase(),
-              );
-              return {
-                value: distribution.name,
-                disabled: alreadyAdded,
-                label: [
-                  distribution.name,
-                  distribution.isDefault
-                    ? t("targets.wslDefaultDistribution")
-                    : "",
-                  alreadyAdded ? t("targets.wslAlreadyAdded") : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-              };
-            }),
-          ]}
+    <div className="flex flex-1 flex-col gap-4">
+      <div className={WSL_FORM_GRID_CLASS}>
+        <TargetTextField
+          id="new-wsl-label"
+          label={t("targets.wslAliasLabel")}
+          value={form.label}
+          onChange={(value) => onUpdate("label", value)}
+          placeholder={t("targets.wslLabelPlaceholder")}
         />
-      </div>
-      <div className="space-y-2 md:col-span-2">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Button
-            type="button"
-            variant="glass"
-            size="sm"
-            disabled={isLoadingDistributions}
-            onClick={onRefreshDistributions}
+        <div className="space-y-1">
+          <label
+            htmlFor="new-wsl-distribution"
+            className="text-xs text-muted-foreground"
           >
-            {isLoadingDistributions ? (
-              <Loader2 className="size-3.5 animate-spin" />
+            {t("targets.wslDistributionLabel")}
+          </label>
+          <Select
+            id="new-wsl-distribution"
+            ariaLabel={t("targets.wslDistributionLabel")}
+            className="h-10"
+            value={form.distribution}
+            disabled={isLoadingDistributions || distributions.length === 0}
+            onValueChange={(next) => onUpdate("distribution", next)}
+            options={[
+              {
+                value: "",
+                label: isLoadingDistributions
+                  ? t("targets.wslListLoading")
+                  : t("targets.wslDistributionSelectPlaceholder"),
+              },
+              ...distributions.map((distribution) => {
+                const alreadyAdded = existingDistributions.has(
+                  distribution.name.toLowerCase(),
+                );
+                return {
+                  value: distribution.name,
+                  disabled: alreadyAdded,
+                  label: [
+                    distribution.name,
+                    distribution.isDefault
+                      ? t("targets.wslDefaultDistribution")
+                      : "",
+                    alreadyAdded ? t("targets.wslAlreadyAdded") : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                };
+              }),
+            ]}
+          />
+        </div>
+        <div className="space-y-2 sm:col-span-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Button
+              type="button"
+              variant="glass"
+              size="sm"
+              disabled={isLoadingDistributions}
+              onClick={onRefreshDistributions}
+            >
+              {isLoadingDistributions ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : null}
+              {t("targets.wslListRefresh")}
+            </Button>
+            {selectedDistribution ? (
+              <>
+                {selectedDistribution.state ? (
+                  <span>
+                    {t("targets.wslState")}: {selectedDistribution.state}
+                  </span>
+                ) : null}
+                {selectedDistribution.version ? (
+                  <span>
+                    {t("targets.wslVersion")}: {selectedDistribution.version}
+                  </span>
+                ) : null}
+                {selectedDistribution.isDefault ? (
+                  <span>{t("targets.wslDefaultDistribution")}</span>
+                ) : null}
+                {isAlreadyAdded ? (
+                  <span className="text-primary-text">
+                    {t("targets.wslAlreadyAdded")}
+                  </span>
+                ) : null}
+              </>
             ) : null}
-            {t("targets.wslListRefresh")}
-          </Button>
-          {selectedDistribution ? (
-            <>
-              {selectedDistribution.state ? (
-                <span>
-                  {t("targets.wslState")}: {selectedDistribution.state}
-                </span>
-              ) : null}
-              {selectedDistribution.version ? (
-                <span>
-                  {t("targets.wslVersion")}: {selectedDistribution.version}
-                </span>
-              ) : null}
-              {selectedDistribution.isDefault ? (
-                <span>{t("targets.wslDefaultDistribution")}</span>
-              ) : null}
-              {isAlreadyAdded ? (
-                <span className="text-primary-text">
-                  {t("targets.wslAlreadyAdded")}
-                </span>
-              ) : null}
-            </>
+          </div>
+          {distributionError ? (
+            <p className="text-xs text-destructive-text">{distributionError}</p>
+          ) : distributions.length === 0 && !isLoadingDistributions ? (
+            <p className="text-xs text-muted-foreground">
+              {t("targets.wslListManualEmpty")}
+            </p>
           ) : null}
         </div>
-        {distributionError ? (
-          <p className="text-xs text-destructive-text">{distributionError}</p>
-        ) : distributions.length === 0 && !isLoadingDistributions ? (
-          <p className="text-xs text-muted-foreground">
-            {t("targets.wslListManualEmpty")}
-          </p>
-        ) : null}
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row md:col-span-2 md:items-end">
+      <div className="mt-auto flex flex-col gap-2 sm:flex-row">
         <Button
           type="button"
           variant="glass"
