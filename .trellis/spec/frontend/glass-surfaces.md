@@ -27,7 +27,7 @@
 | `Card` | `variant="glass" | "tint-primary" | "tint-secondary" | "plain"`，`interactive` 打开 hover 一级阴影 + focus ring；`CardFooter` = divider 顶线 + `text-xs` 灰字 |
 | `Badge` | `tone="neutral|primary|secondary|success|warning|destructive|info"`，`size="sm|md"`，`icon?`；children 文字必填（色不独立承载信息） |
 | `StatTile` | `tone="primary|secondary|neutral"`，`label`，`value: number | string | null`，`hint?`，`size="default|compact"`，`loading?`；`role="group"` + `aria-label="<label>: <value>"`；`null` 显示「—」而不是 0 |
-| `PageHeader` | `title`，`meta?`，`actions?`，`titleId?`；唯一 `<h1>`；容器宽 < 900px 时 meta / actions 换到标题下 |
+| `PageHeader` | `title`，`description?`（可选堆叠副标题，直接位于 `<h1>` 下方；缺省时保持原有 DOM），`meta?`，`actions?`，`status?`，`titleId?`；唯一 `<h1>`；容器宽 < 900px 时 meta / actions 换到标题下 |
 | `Menu*` | base-ui Menu 薄封装：`Menu` / `MenuTrigger` / `MenuContent`（Portal + Positioner + `.glass-overlay rounded-card`）/ `MenuItem`（`variant="destructive"`）/ `MenuCheckboxItem` / `MenuRadioGroup` / `MenuRadioItem` / `MenuGroup` / `MenuGroupLabel` / `MenuSeparator` / `MenuShortcut` / `MenuSubmenu` / `MenuSubmenuTrigger`。弹出层 class 与 Select、字体选择器共用 `ui/overlay-popup.ts` |
 | `Select` | 短列表单选。触发器是 button（`GLASS_SELECT_TRIGGER_CLASS`，`className` 可覆盖高度和圆角）。弹出层只带 popup class，列表自己滚动，这样搜索框不会被卷走。空字符串是合法 value。不渲染搜索框 |
 | `FontFamilyPicker` | 仅外观设置的四个字体字段。`@base-ui/react/combobox` 只能从 `ui/` 引用。搜索框留在弹出层里，列表滚动 |

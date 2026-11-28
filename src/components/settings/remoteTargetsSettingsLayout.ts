@@ -3,11 +3,10 @@ import type { BadgeTone } from "@/lib/statusTone";
 import type { TargetSummary } from "@/types";
 
 export const TARGET_ROW_ACTION_CLASS = "min-w-fit flex-1 sm:flex-none";
-export const TARGET_FORM_GRID_CLASS =
-  "grid gap-3 md:grid-cols-2 xl:grid-cols-6";
+export const TARGET_FORM_GRID_CLASS = "grid grid-cols-1 gap-3 sm:grid-cols-2";
 export const TARGET_EDIT_GRID_CLASS =
   "grid gap-3 rounded-inner bg-accent p-3 md:grid-cols-2 xl:grid-cols-6";
-export const WSL_FORM_GRID_CLASS = "grid gap-3 md:grid-cols-2 xl:grid-cols-4";
+export const WSL_FORM_GRID_CLASS = "grid grid-cols-1 gap-3 sm:grid-cols-2";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 

@@ -217,7 +217,7 @@ function renderSettingsPage(pageId: SettingsPageId, props: SettingsPageSectionsP
 
 function SettingsAppearancePage(props: SettingsPageSectionsProps) {
   return (
-    <section id="appearance-section" className="scroll-mt-24">
+    <section id="appearance-section" className="scroll-mt-4">
       <AppearanceSettingsSection
         flavor={props.flavor}
         onSetFlavor={props.onSetFlavor}
@@ -228,7 +228,7 @@ function SettingsAppearancePage(props: SettingsPageSectionsProps) {
 
 function SettingsConnectionsPage(props: SettingsPageSectionsProps) {
   return (
-    <section id="remote-targets-section" className="scroll-mt-24">
+    <section id="remote-targets-section" className="scroll-mt-4">
       <RemoteTargetsSettingsSection
         activeTarget={props.activeTarget}
         deletingTargetId={props.deletingTargetId}
@@ -277,8 +277,8 @@ function SettingsConnectionsPage(props: SettingsPageSectionsProps) {
 
 function SettingsPlatformsPage(props: SettingsPageSectionsProps) {
   return (
-    <>
-      <section id="custom-platforms-section" className="scroll-mt-24">
+    <div className="space-y-4">
+      <section id="custom-platforms-section" className="scroll-mt-4">
         <CustomPlatformsSettingsSection
           customAgents={props.customAgents}
           platformError={props.platformError}
@@ -288,7 +288,7 @@ function SettingsPlatformsPage(props: SettingsPageSectionsProps) {
           onRemovePlatform={props.onRemovePlatform}
         />
       </section>
-      <section id="platform-visibility-section" className="scroll-mt-24">
+      <section id="platform-visibility-section" className="scroll-mt-4">
         <PlatformVisibilitySettingsSection
           groups={props.platformVisibilityGroups}
           isSearchActive={props.platformVisibilitySearchActive}
@@ -299,14 +299,14 @@ function SettingsPlatformsPage(props: SettingsPageSectionsProps) {
           onTogglePlatform={props.onTogglePlatformVisibility}
         />
       </section>
-    </>
+    </div>
   );
 }
 
 function SettingsIntegrationsPage(props: SettingsPageSectionsProps) {
   return (
     <div className="space-y-4">
-      <section id="github-pat-section" className="scroll-mt-24">
+      <section id="github-pat-section" className="scroll-mt-4">
         <GitHubPatSettingsSection
           githubPatState={props.githubPatState}
           githubPatInput={props.githubPatInput}
@@ -320,7 +320,7 @@ function SettingsIntegrationsPage(props: SettingsPageSectionsProps) {
           onTest={props.onTestGitHubPat}
         />
       </section>
-      <section id="ai-section" className="scroll-mt-24">
+      <section id="ai-section" className="scroll-mt-4">
         <AiSettingsSection
           aiSaveError={props.aiSaveError}
           aiSaveStatus={props.aiSaveStatus}
@@ -346,14 +346,14 @@ function SettingsIntegrationsPage(props: SettingsPageSectionsProps) {
 function SettingsSkillSourcesPage(props: SettingsPageSectionsProps) {
   return (
     <div className="space-y-4">
-      <section id="central-update-check-mode-section" className="scroll-mt-24">
+      <section id="central-update-check-mode-section" className="scroll-mt-4">
         <CentralUpdateCheckModeSettingsSection
           mode={props.centralUpdateCheckMode}
           isLoading={props.isLoadingCentralUpdateCheckMode}
           onChange={props.onCentralUpdateCheckModeChange}
         />
       </section>
-      <section id="scan-directories-section" className="scroll-mt-24">
+      <section id="scan-directories-section" className="scroll-mt-4">
         <ScanDirectoriesSettingsSection
           isLoadingScanDirs={props.isLoadingScanDirs}
           removingDir={props.removingDir}
@@ -372,7 +372,7 @@ function SettingsSkillSourcesPage(props: SettingsPageSectionsProps) {
 
 function SettingsAboutPage(props: SettingsPageSectionsProps) {
   return (
-    <section id="about-section" className="scroll-mt-24">
+    <section id="about-section" className="scroll-mt-4">
       <AboutSettingsSection
         appVersion={props.appVersion}
         dbPathDisplay={props.dbPathDisplay}

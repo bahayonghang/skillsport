@@ -131,9 +131,9 @@ export function AppearanceSettingsSection({
         title={t("settings.appearance.themeGroup")}
         description={t("settings.appearance.themeGroupDesc")}
       >
-        <div className="space-y-5">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)] lg:items-start">
           <ControlField label={t("settings.appearance.themeMode")}>
-            <div className="grid max-w-xl gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {THEME_FLAVORS.map((item) => (
                 <ThemePreviewCard
                   key={item}
@@ -144,26 +144,51 @@ export function AppearanceSettingsSection({
               ))}
             </div>
           </ControlField>
-          <div className="border-t border-border pt-4">
-            <WindowMaterialSetting />
-          </div>
+          <WindowMaterialSetting />
         </div>
       </SettingGroup>
 
-      <SettingGroup
-        icon={Globe2}
-        title={t("settings.appearance.languageGroup")}
-        description={t("settings.appearance.languageGroupDesc")}
-      >
-        <SegmentedControl
-          options={[
-            { value: "zh", label: t("settings.chinese") },
-            { value: "en", label: t("settings.english") },
-          ]}
-          value={currentLanguage}
-          onChange={(value) => void i18n.changeLanguage(value)}
-        />
-      </SettingGroup>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <SettingGroup
+          icon={Globe2}
+          title={t("settings.appearance.languageGroup")}
+          description={t("settings.appearance.languageGroupDesc")}
+        >
+          <SegmentedControl
+            options={[
+              { value: "zh", label: t("settings.chinese") },
+              { value: "en", label: t("settings.english") },
+            ]}
+            value={currentLanguage}
+            onChange={(value) => void i18n.changeLanguage(value)}
+          />
+        </SettingGroup>
+
+        <SettingGroup
+          icon={SlidersHorizontal}
+          title={t("settings.appearance.densityGroup")}
+          description={t("settings.appearance.densityGroupDesc")}
+        >
+          <div className="space-y-4">
+            <SegmentedControl
+              options={FONT_SCALE_OPTIONS.map((option) => ({
+                value: String(option.value),
+                label: t(`settings.appearance.${option.labelKey}`),
+              }))}
+              value={String(prefs.scale)}
+              onChange={(value) => void handleScale(Number(value))}
+            />
+            <div className="flex min-h-14 items-center justify-between gap-4 rounded-inner bg-accent px-4 py-3">
+              <span className="font-display text-base font-semibold tabular-nums">
+                {t("settings.appearance.scaleSpecimen")}
+              </span>
+              <span className="text-sm tabular-nums text-muted-foreground">
+                {Math.round(prefs.scale * 100)}%
+              </span>
+            </div>
+          </div>
+        </SettingGroup>
+      </div>
 
       <SettingGroup
         icon={Type}
@@ -232,31 +257,6 @@ export function AppearanceSettingsSection({
           </div>
         </div>
       </SettingGroup>
-
-      <SettingGroup
-        icon={SlidersHorizontal}
-        title={t("settings.appearance.densityGroup")}
-        description={t("settings.appearance.densityGroupDesc")}
-      >
-        <div className="space-y-4">
-          <SegmentedControl
-            options={FONT_SCALE_OPTIONS.map((option) => ({
-              value: String(option.value),
-              label: t(`settings.appearance.${option.labelKey}`),
-            }))}
-            value={String(prefs.scale)}
-            onChange={(value) => void handleScale(Number(value))}
-          />
-          <div className="flex min-h-16 items-center justify-between gap-4 rounded-inner bg-accent px-4 py-3">
-            <span className="font-display text-base font-semibold tabular-nums">
-              {t("settings.appearance.scaleSpecimen")}
-            </span>
-            <span className="text-sm tabular-nums text-muted-foreground">
-              {Math.round(prefs.scale * 100)}%
-            </span>
-          </div>
-        </div>
-      </SettingGroup>
     </div>
   );
 }
@@ -291,7 +291,7 @@ function ThemePreviewCard({
       data-theme-preview={flavor}
       onClick={onSelect}
       className={cn(
-        "focus-ring group flex min-w-0 flex-col gap-3 rounded-inner border p-2 text-left transition-[border-color,background-color,scale] duration-150 active:scale-[0.98] motion-reduce:active:scale-100",
+        "focus-ring group flex min-h-[40px] min-w-0 flex-col gap-3 rounded-inner border p-2 text-left transition-[border-color,background-color,transform] duration-150 active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0",
         selected
           ? "tint-primary border-primary-stroke"
           : "border-border hover:bg-accent",
@@ -356,20 +356,33 @@ function SettingGroup({
   description: string;
   children: React.ReactNode;
 }) {
+  const headingId = useId();
+
   return (
-    <section className="glass-panel grid gap-4 rounded-card px-5 py-5 md:grid-cols-[minmax(10rem,12rem)_minmax(0,1fr)] md:gap-6">
-      <div className="flex items-start gap-2.5">
-        <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <section
+      aria-labelledby={headingId}
+      className="glass-panel flex flex-col rounded-card px-5 py-4"
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <span
+          className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+          aria-hidden="true"
+        >
+          <Icon className="size-4" />
+        </span>
         <div className="min-w-0">
-          <h2 className="text-balance font-heading text-sm font-semibold leading-5">
+          <h2
+            id={headingId}
+            className="text-balance font-heading text-base font-semibold leading-6"
+          >
             {title}
           </h2>
-          <p className="mt-1 text-pretty text-xs leading-5 text-muted-foreground">
+          <p className="mt-0.5 max-w-3xl text-pretty text-sm leading-6 text-muted-foreground">
             {description}
           </p>
         </div>
       </div>
-      <div className="min-w-0">{children}</div>
+      <div className="mt-5 min-w-0">{children}</div>
     </section>
   );
 }
@@ -382,7 +395,7 @@ function ControlField({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <div className="text-sm font-medium text-foreground">{label}</div>
       {children}
     </div>
@@ -413,7 +426,7 @@ function SegmentedControl({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              "h-10 min-h-10 px-4 text-sm md:h-10",
+              "h-10 min-h-[40px] px-4 text-sm md:h-10",
               active
                 ? "border-primary-stroke bg-primary-tint text-primary-text hover:bg-primary-tint hover:text-primary-text"
                 : "text-muted-foreground hover:text-foreground",
@@ -460,7 +473,7 @@ function FontRoleControl({
     <div className="grid min-w-0 content-start gap-4" role="group" aria-label={groupLabel}>
       <h3 className="font-heading text-sm font-semibold leading-5">{title}</h3>
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr))]">
-        <div className="block space-y-1.5">
+        <div className="block min-w-0 space-y-1.5">
           <span className="text-xs text-muted-foreground">
             {t("settings.appearance.primaryFont")}
           </span>
@@ -470,11 +483,11 @@ function FontRoleControl({
             presets={primaryOptions}
             valueKey={primary}
             customFamily={primaryCustom}
-            className="h-10"
+            className="h-10 min-h-[40px]"
             onChange={onPrimaryChange}
           />
         </div>
-        <div className="block space-y-1.5">
+        <div className="block min-w-0 space-y-1.5">
           <span className="text-xs text-muted-foreground">
             {chineseFallbackLabel}
           </span>
@@ -484,7 +497,7 @@ function FontRoleControl({
             presets={CHINESE_FALLBACK_OPTIONS}
             valueKey={chineseFallback}
             customFamily={chineseFallbackCustom}
-            className="h-10"
+            className="h-10 min-h-[40px]"
             onChange={(key, custom) =>
               onChineseFallbackChange(key as ChineseFallbackKey, custom)
             }

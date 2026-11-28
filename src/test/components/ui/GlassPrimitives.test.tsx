@@ -180,6 +180,48 @@ describe("PageHeader", () => {
     expect(aside).toHaveTextContent("A")
     expect(group.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
+
+  it("omits the description slot when description is not passed", () => {
+    const { container } = render(<PageHeader title="T" meta="M" />)
+    expect(container.querySelector("[data-slot=page-header-description]")).toBeNull()
+  })
+
+  it("renders a stacked description directly beneath h1 without creating an aside", () => {
+    const { container } = render(
+      <PageHeader title="Appearance" description="Configure theme, language, and fonts." />,
+    )
+    const heading = screen.getByRole("heading", { level: 1, name: "Appearance" })
+    const description = container.querySelector("[data-slot=page-header-description]")!
+    expect(description).toBeInTheDocument()
+    expect(description).toHaveTextContent("Configure theme, language, and fonts.")
+    expect(description).toHaveClass("text-sm", "text-muted-foreground")
+    expect(container.querySelector("[data-slot=page-header-aside]")).toBeNull()
+    expect(
+      heading.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it("keeps stacked description with the title stack ahead of aside when actions and status are present", () => {
+    const { container } = render(
+      <PageHeader
+        title="Settings"
+        status={<span>Active</span>}
+        description="Manage workspace defaults."
+        meta="Updated"
+        actions={<button type="button">Save</button>}
+      />,
+    )
+    const heading = screen.getByRole("heading", { level: 1, name: "Settings" })
+    const description = container.querySelector("[data-slot=page-header-description]")!
+    const aside = container.querySelector("[data-slot=page-header-aside]")!
+    expect(description).toHaveTextContent("Manage workspace defaults.")
+    expect(
+      heading.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      description.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
 })
 
 describe("Card", () => {

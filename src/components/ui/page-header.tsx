@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils"
 interface PageHeaderProps
   extends Omit<React.ComponentProps<"header">, "title"> {
   title: React.ReactNode
+  /** Optional stacked subtitle rendered directly beneath the page `<h1>`. */
+  description?: React.ReactNode
   /** Small muted meta text, e.g. "Newest first · last 8 hours". */
   meta?: React.ReactNode
   /** Page-level actions (Buttons). */
@@ -35,6 +37,7 @@ interface PageHeaderProps
 
 function PageHeader({
   title,
+  description,
   meta,
   actions,
   status,
@@ -44,6 +47,48 @@ function PageHeader({
 }: PageHeaderProps) {
   const titleClassName =
     "min-w-0 font-display text-2xl leading-tight font-semibold tracking-tight break-words text-foreground"
+  const hasAside = Boolean(meta || actions)
+  const wideTitleCap =
+    "@min-[900px]/page-header:max-w-2/3 @min-[900px]/page-header:shrink-0"
+  const headingNode = status ? (
+    <div
+      data-slot="page-header-title-group"
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2",
+        !description && wideTitleCap,
+      )}
+    >
+      <h1 id={titleId} className={titleClassName}>
+        {title}
+      </h1>
+      <div data-slot="page-header-status" className="shrink-0">
+        {status}
+      </div>
+    </div>
+  ) : (
+    <h1
+      id={titleId}
+      className={cn(titleClassName, !description && wideTitleCap)}
+    >
+      {title}
+    </h1>
+  )
+  const titleBlock = description ? (
+    <div
+      data-slot="page-header-heading-stack"
+      className={cn("min-w-0 space-y-1.5", hasAside && wideTitleCap)}
+    >
+      {headingNode}
+      <p
+        data-slot="page-header-description"
+        className="max-w-[74ch] text-pretty text-sm leading-6 text-muted-foreground"
+      >
+        {description}
+      </p>
+    </div>
+  ) : (
+    headingNode
+  )
   return (
     <header
       data-slot="page-header"
@@ -51,30 +96,8 @@ function PageHeader({
       {...props}
     >
       <div className="flex min-w-0 flex-col gap-2 @min-[900px]/page-header:flex-row @min-[900px]/page-header:items-center @min-[900px]/page-header:justify-between @min-[900px]/page-header:gap-6">
-        {status ? (
-          <div
-            data-slot="page-header-title-group"
-            className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 @min-[900px]/page-header:max-w-2/3 @min-[900px]/page-header:shrink-0"
-          >
-            <h1 id={titleId} className={titleClassName}>
-              {title}
-            </h1>
-            <div data-slot="page-header-status" className="shrink-0">
-              {status}
-            </div>
-          </div>
-        ) : (
-          <h1
-            id={titleId}
-            className={cn(
-              titleClassName,
-              "@min-[900px]/page-header:max-w-2/3 @min-[900px]/page-header:shrink-0",
-            )}
-          >
-            {title}
-          </h1>
-        )}
-        {meta || actions ? (
+        {titleBlock}
+        {hasAside ? (
           <div
             data-slot="page-header-aside"
             className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 @min-[900px]/page-header:flex-1 @min-[900px]/page-header:justify-end"
