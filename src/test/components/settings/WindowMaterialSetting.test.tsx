@@ -68,4 +68,20 @@ describe("WindowMaterialSetting", () => {
       ),
     );
   });
+
+  it("renders a concentric inner surface with a >=40px switch hit area and no nested glass panel", () => {
+    useWindowMaterialStore.setState({
+      preference: "mica",
+      state: { applied: "mica", reason: null, supported: true },
+    });
+    render(<WindowMaterialSetting />);
+
+    const root = screen.getByTestId("window-material-setting");
+    expect(root.querySelector(".glass-panel")).toBeNull();
+    expect(root.querySelector(".rounded-inner.bg-accent")).toBeTruthy();
+
+    const toggle = screen.getByRole("switch", { name: "使用 Mica 窗口材质" });
+    expect(toggle).toHaveClass("after:min-h-[40px]", "after:min-w-[40px]");
+    expect(toggle.parentElement).toHaveClass("min-h-[40px]", "min-w-[40px]");
+  });
 });
