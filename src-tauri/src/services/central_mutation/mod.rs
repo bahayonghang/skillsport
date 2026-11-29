@@ -81,6 +81,7 @@ pub async fn acquire_central_mutation_guard(
 ) -> Result<CentralMutationGuard, CentralMutationError> {
     acquire_default_mutation_guard_at(
         crate::paths::central_mutation_lock_path(),
+        true,
         operation,
         timeout,
     )
@@ -102,12 +103,19 @@ pub(crate) async fn acquire_target_mutation_guard_by_id(
     timeout: Duration,
 ) -> Result<CentralMutationGuard, CentralMutationError> {
     let path = target_mutation_lock_path(target_id, target_kind);
-    acquire_default_mutation_guard_at(path, operation, timeout).await
+    acquire_default_mutation_guard_at(
+        path,
+        matches!(target_kind, TargetKind::Local),
+        operation,
+        timeout,
+    )
+    .await
 }
 
 #[cfg(not(test))]
 async fn acquire_default_mutation_guard_at(
     path: PathBuf,
+    _use_default_test_mutex: bool,
     operation: &'static str,
     timeout: Duration,
 ) -> Result<CentralMutationGuard, CentralMutationError> {
@@ -117,26 +125,25 @@ async fn acquire_default_mutation_guard_at(
 #[cfg(test)]
 async fn acquire_default_mutation_guard_at(
     path: PathBuf,
+    use_default_test_mutex: bool,
     operation: &'static str,
     timeout: Duration,
 ) -> Result<CentralMutationGuard, CentralMutationError> {
-    let path = TEST_LOCK_PATH
-        .with(|cell| cell.borrow().clone())
-        .unwrap_or(path);
+    if let Some(isolated_path) = TEST_LOCK_PATH.with(|cell| cell.borrow().clone()) {
+        return acquire_central_mutation_guard_at(isolated_path, operation, timeout).await;
+    }
+    if !use_default_test_mutex {
+        return acquire_central_mutation_guard_at(path, operation, timeout).await;
+    }
     let test_guard = if timeout.is_zero() {
         DEFAULT_LOCK_TEST_MUTEX
             .try_lock()
             .map_err(|_| CentralMutationError::Busy { operation })?
     } else {
-        match tokio::time::timeout(timeout, DEFAULT_LOCK_TEST_MUTEX.lock()).await {
-            Ok(guard) => guard,
-            Err(_) => {
-                return Err(CentralMutationError::Timeout {
-                    operation,
-                    timeout_ms: timeout.as_millis(),
-                });
-            }
-        }
+        // Unrelated parallel tests sharing the default Local lock serialize here without
+        // consuming the caller's production timeout; real file-lock contention still
+        // enforces `timeout` inside `acquire_central_mutation_guard_at`.
+        DEFAULT_LOCK_TEST_MUTEX.lock().await
     };
     let mut guard = acquire_central_mutation_guard_at(path, operation, timeout).await?;
     guard._test_guard = Some(test_guard);
@@ -386,5 +393,77 @@ mod tests {
             matches!(error, CentralMutationError::Timeout { .. }),
             "same-target import/delete/update must serialize: {error:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn default_test_mutex_wait_does_not_consume_positive_timeout() {
+        let holder = acquire_target_mutation_guard(
+            &ActiveTarget::Local,
+            "unrelated test holder",
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+
+        let waiter = tokio::spawn(async {
+            acquire_target_mutation_guard(
+                &ActiveTarget::Local,
+                "queued test waiter",
+                Duration::from_millis(50),
+            )
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        drop(holder);
+
+        let guard = waiter
+            .await
+            .unwrap()
+            .expect("waiting on unrelated tests in DEFAULT_LOCK_TEST_MUTEX must not time out");
+        assert_eq!(guard.operation(), "queued test waiter");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn isolated_and_remote_guards_do_not_block_behind_default_test_mutex() {
+        let temp = tempfile::tempdir().unwrap();
+        let _local_holder = acquire_target_mutation_guard(
+            &ActiveTarget::Local,
+            "local holder",
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+
+        let busy = acquire_target_mutation_guard(
+            &ActiveTarget::Local,
+            "local zero-timeout probe",
+            Duration::ZERO,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(busy, CentralMutationError::Busy { .. }),
+            "{busy:?}"
+        );
+
+        let remote_id = format!("isolated-ssh-{}", uuid::Uuid::new_v4());
+        let _remote = acquire_target_mutation_guard_by_id(
+            &remote_id,
+            TargetKind::Ssh,
+            "remote guard",
+            Duration::ZERO,
+        )
+        .await
+        .expect("remote target guard must not contend with Local default test mutex");
+
+        let _isolated_scope = use_test_mutation_lock_path(temp.path().join("isolated.lock"));
+        let _isolated = acquire_target_mutation_guard(
+            &ActiveTarget::Local,
+            "isolated local guard",
+            Duration::ZERO,
+        )
+        .await
+        .expect("isolated TEST_LOCK_PATH guard must not contend with Local default test mutex");
     }
 }
