@@ -27,7 +27,7 @@ mod remote_scripts;
 mod skill_tree;
 
 pub(crate) use batch::{CentralSkillWrite, CopyRefreshRequest};
-pub(crate) use operation::OperationUpdateStage;
+pub(crate) use operation::{OperationUpdateStage, StageBatchProgressEvent};
 pub(crate) use progress::{StageWriteProgress, StageWriteProgressReporter};
 pub(crate) use skill_tree::{content_digest_of, sha256_hex, SkillTreeFile};
 

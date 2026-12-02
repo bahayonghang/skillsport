@@ -1,19 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { BatchDeleteCentralSkillsDialog } from "@/components/central/BatchDeleteCentralSkillsDialog";
 import { formatBackendError } from "@/lib/backendError";
+import { isTauriRuntime } from "@/lib/ipc";
 import { useCentralSkillsStore } from "@/stores/centralSkillsStore";
 import { usePlatformStore } from "@/stores/platformStore";
 import {
@@ -35,6 +33,8 @@ import {
   UpdateCenterTabContent,
   type UpdateCenterTabHandlers,
 } from "@/components/central/updateCenter/UpdateCenterTabContent";
+import { UpdateCenterFooter } from "@/components/central/updateCenter/UpdateCenterFooter";
+import { UpdateCenterProgressPanel } from "@/components/central/updateCenter/UpdateCenterProgressPanel";
 import { UpdateCenterToolbar } from "@/components/central/updateCenter/UpdateCenterToolbar";
 import {
   buildDecisions,
@@ -89,8 +89,13 @@ export function UpdateCenterDialog() {
   const inventory = useUpdateCenterStore((state) => state.inventory);
   const isDialogOpen = useUpdateCenterStore((state) => state.isDialogOpen);
   const isRefreshing = useUpdateCenterStore((state) => state.isRefreshing);
+  const refreshProgress = useUpdateCenterStore(
+    (state) => state.refreshProgress,
+  );
   const isApplying = useUpdateCenterStore((state) => state.isApplying);
   const isForcing = useUpdateCenterStore((state) => state.isForcing);
+  const activeJob = useUpdateCenterStore((state) => state.activeJob);
+  const lastResult = useUpdateCenterStore((state) => state.lastResult);
   const activeTab = useUpdateCenterStore((state) => state.activeTab);
   const refreshContext = useUpdateCenterStore((state) => state.refreshContext);
   const refreshMode = useUpdateCenterStore((state) => state.refreshMode);
@@ -114,6 +119,12 @@ export function UpdateCenterDialog() {
   const forceMirrorRepositories = useUpdateCenterStore(
     (state) => state.forceMirrorRepositories,
   );
+  const cancelActiveJob = useUpdateCenterStore(
+    (state) => state.cancelActiveJob,
+  );
+  const dismissLastResult = useUpdateCenterStore(
+    (state) => state.dismissLastResult,
+  );
   const setActiveTab = useUpdateCenterStore((state) => state.setActiveTab);
   const setRefreshMode = useUpdateCenterStore((state) => state.setRefreshMode);
   const skills = useCentralSkillsStore((state) => state.skills ?? []);
@@ -122,6 +133,9 @@ export function UpdateCenterDialog() {
     (state) => state.repositories ?? [],
   );
   const isDeleting = useCentralSkillsStore((state) => state.isDeleting);
+  const loadCentralSkills = useCentralSkillsStore(
+    (state) => state.loadCentralSkills,
+  );
   const loadUnknownSourceResetPreview = useCentralSkillsStore(
     (state) => state.loadUnknownSourceResetPreview,
   );
@@ -213,8 +227,41 @@ export function UpdateCenterDialog() {
     }
   }, [isDialogOpen, refreshContext]);
 
+  const isWriteRunning = isApplying || isForcing;
+  const isCancelling = activeJob?.status === "cancelling";
+
   function currentRefreshScope(): SkillRefreshScope {
     return buildRefreshScope(scopeKind, refreshContext, refreshMode);
+  }
+
+  async function syncBackgroundViews() {
+    if (!isTauriRuntime()) return;
+    if (loadCentralSkills) {
+      try {
+        await loadCentralSkills({ throwOnError: true });
+      } catch (err) {
+        toast.error(
+          t("central.refreshError", { error: formatBackendError(err, t) }),
+        );
+      }
+    }
+    if (refreshCounts) {
+      try {
+        await refreshCounts();
+      } catch (err) {
+        toast.error(
+          t("central.refreshError", { error: formatBackendError(err, t) }),
+        );
+      }
+    }
+  }
+
+  async function handleCancelExecution() {
+    try {
+      await cancelActiveJob();
+    } catch (err) {
+      toast.error(formatBackendError(err, t));
+    }
   }
 
   function handleRefresh() {
@@ -236,6 +283,7 @@ export function UpdateCenterDialog() {
     );
     try {
       const result = await apply(payload, scope);
+      void syncBackgroundViews();
       const succeeded =
         result.updatedSkillIds.length +
         result.keptMissingSkillIds.length +
@@ -246,7 +294,14 @@ export function UpdateCenterDialog() {
         result.removedPlatformDuplicatePaths.length +
         result.removedDeletedPlatformCopyPaths.length;
       const failedCount = result.failures.length;
-      if (failedCount === 0) {
+      if (result.cancelled) {
+        toast.info(
+          t("central.updateCenter.applyCancelled", {
+            succeeded,
+            failed: failedCount,
+          }),
+        );
+      } else if (failedCount === 0) {
         toast.success(
           t("central.updateCenter.applySuccess", { count: succeeded }),
         );
@@ -286,9 +341,17 @@ export function UpdateCenterDialog() {
     setIsCleaningLeftovers(true);
     try {
       const result = await apply(payload, scope);
+      void syncBackgroundViews();
       const succeeded = result.removedDeletedPlatformCopyPaths.length;
       const failedCount = result.failures.length;
-      if (failedCount === 0) {
+      if (result.cancelled) {
+        toast.info(
+          t("central.updateCenter.deletedPlatformCopies.cleanupAllCancelled", {
+            succeeded,
+            failed: failedCount,
+          }),
+        );
+      } else if (failedCount === 0) {
         toast.success(
           t("central.updateCenter.deletedPlatformCopies.cleanupAllSuccess", {
             count: succeeded,
@@ -364,17 +427,28 @@ export function UpdateCenterDialog() {
         { skillIds: selectedUpdateIds, refreshCopyInstallations: true },
         scope,
       );
-      toast.success(
-        t("central.updateCenter.forceUpdateSuccess", {
-          count: result.overwritten.length,
-        }),
-      );
-      for (const failure of result.failed.slice(0, 3)) {
-        toast.error(`${failure.skillId}: ${failure.error}`);
+      void syncBackgroundViews();
+      if (result.cancelled) {
+        toast.info(
+          t("central.updateCenter.forceUpdateCancelled", {
+            count: result.overwritten.length,
+          }),
+        );
+      } else {
+        toast.success(
+          t("central.updateCenter.forceUpdateSuccess", {
+            count: result.overwritten.length,
+          }),
+        );
+        for (const failure of result.failed.slice(0, 3)) {
+          toast.error(`${failure.skillId}: ${failure.error}`);
+        }
       }
     } catch (err) {
       toast.error(
-        t("central.updateCenter.forceUpdateError", { error: String(err) }),
+        t("central.updateCenter.forceUpdateError", {
+          error: formatBackendError(err, t),
+        }),
       );
     }
   }
@@ -403,19 +477,32 @@ export function UpdateCenterDialog() {
         },
         scope,
       );
-      toast.success(
-        t("central.updateCenter.forceMirrorSuccess", {
-          overwritten: result.overwritten.length,
-          imported: result.imported.length,
-          deleted: result.deleted.succeeded.length,
-        }),
-      );
-      for (const failure of result.failedItems.slice(0, 3)) {
-        toast.error(`${failure.skillId}: ${failure.error}`);
+      void syncBackgroundViews();
+      if (result.cancelled) {
+        toast.info(
+          t("central.updateCenter.forceMirrorCancelled", {
+            overwritten: result.overwritten.length,
+            imported: result.imported.length,
+            deleted: result.deleted.succeeded.length,
+          }),
+        );
+      } else {
+        toast.success(
+          t("central.updateCenter.forceMirrorSuccess", {
+            overwritten: result.overwritten.length,
+            imported: result.imported.length,
+            deleted: result.deleted.succeeded.length,
+          }),
+        );
+        for (const failure of result.failedItems.slice(0, 3)) {
+          toast.error(`${failure.skillId}: ${failure.error}`);
+        }
       }
     } catch (err) {
       toast.error(
-        t("central.updateCenter.forceMirrorError", { error: String(err) }),
+        t("central.updateCenter.forceMirrorError", {
+          error: formatBackendError(err, t),
+        }),
       );
     }
   }
@@ -595,11 +682,15 @@ export function UpdateCenterDialog() {
     <>
     <Dialog
       open={isDialogOpen}
+      disablePointerDismissal={isWriteRunning}
       onOpenChange={(open) => {
-        if (!open) closeDialog();
+        if (!open && !isWriteRunning) closeDialog();
       }}
     >
-      <DialogContent className="sm:max-w-5xl">
+      <DialogContent
+        className="sm:max-w-5xl"
+        showCloseButton={!isWriteRunning}
+      >
         <DialogHeader>
           <DialogTitle>{t("central.updateCenter.title")}</DialogTitle>
         </DialogHeader>
@@ -641,106 +732,39 @@ export function UpdateCenterDialog() {
           </div>
         </DialogBody>
 
-        <DialogFooter>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleClear}
-            disabled={isApplying || isRefreshing || isForcing}
-          >
-            {t("central.updateCenter.clearInventory")}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleForceUpdateSelected}
-            disabled={
-              isApplying ||
-              isRefreshing ||
-              isForcing ||
-              selectedUpdateIds.length === 0
-            }
-          >
-            {t("central.updateCenter.forceUpdateSelected", {
-              count: selectedUpdateIds.length,
-            })}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={handleCleanAllDeletedPlatformCopies}
-            disabled={
-              isApplying ||
-              isRefreshing ||
-              isForcing ||
-              deletedPlatformCopyPathCount === 0 ||
-              !inventory
-            }
-          >
-            {isCleaningLeftovers ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" />
-                {t(
-                  "central.updateCenter.deletedPlatformCopies.cleanupAllApplying",
-                )}
-              </>
-            ) : (
-              <>
-                <Trash2 className="size-3.5" />
-                {t("central.updateCenter.deletedPlatformCopies.cleanupAll", {
-                  count: deletedPlatformCopyPathCount,
-                })}
-              </>
-            )}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={handleForceMirrorRepositories}
-            disabled={
-              isApplying ||
-              isRefreshing ||
-              isForcing ||
-              scopeKind !== "repositories" ||
-              refreshContext.repositoryIds.length === 0
-            }
-          >
-            {t("central.updateCenter.forceMirrorRepositories")}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={closeDialog}
-            disabled={isApplying || isForcing}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            size="sm"
-            onClick={handleApplySelected}
-            disabled={
-              isApplying || isForcing || totalSelected === 0 || !inventory
-            }
-          >
-            {(isApplying && !isCleaningLeftovers) || isForcing ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" />
-                {t(
-                  isForcing
-                    ? "central.updateCenter.forcingChanges"
-                    : "central.updateCenter.applyingChanges",
-                )}
-              </>
-            ) : (
-              t("central.updateCenter.applySelected", { count: totalSelected })
-            )}
-          </Button>
-        </DialogFooter>
-        <p className="px-6 pb-4 text-xs text-muted-foreground">
-          {t("central.updateCenter.selectionSummary", {
-            ...selectionSummary,
-          })}
-        </p>
+        <UpdateCenterProgressPanel
+          activeJob={activeJob}
+          refreshProgress={refreshProgress}
+          isRefreshing={isRefreshing}
+          retryingCount={retryingRepositoryIds.length}
+          lastResult={lastResult}
+          onDismissResult={dismissLastResult}
+        />
+
+        <UpdateCenterFooter
+          hasInventory={Boolean(inventory)}
+          isRefreshing={isRefreshing}
+          isApplying={isApplying}
+          isForcing={isForcing}
+          isWriteRunning={isWriteRunning}
+          isCancelling={isCancelling}
+          isCleaningLeftovers={isCleaningLeftovers}
+          canForceMirror={
+            scopeKind === "repositories" &&
+            refreshContext.repositoryIds.length > 0
+          }
+          selectedUpdateCount={selectedUpdateIds.length}
+          deletedPlatformCopyPathCount={deletedPlatformCopyPathCount}
+          totalSelected={totalSelected}
+          selectionSummary={selectionSummary}
+          onClear={handleClear}
+          onForceUpdate={() => void handleForceUpdateSelected()}
+          onCleanLeftovers={() => void handleCleanAllDeletedPlatformCopies()}
+          onForceMirror={() => void handleForceMirrorRepositories()}
+          onCancelExecution={() => void handleCancelExecution()}
+          onClose={closeDialog}
+          onApplySelected={() => void handleApplySelected()}
+        />
       </DialogContent>
     </Dialog>
     <BatchDeleteCentralSkillsDialog

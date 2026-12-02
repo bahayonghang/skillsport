@@ -44,8 +44,8 @@ export const GENERATED_IPC_COMMANDS = {
   explain_skill: command<{ content: string }, string>(),
   explain_skill_stream: command<{ skillId: string; content: string; lang: string }, null>(),
   export_collection: command<{ collectionId: string }, string>(),
-  force_mirror_central_repositories: command<{ request: ForceRepositoryMirrorRequest }, ForceRepositoryMirrorResult_Serialize>(),
-  force_update_central_skills: command<{ request: ForceSkillUpdateRequest }, ForceSkillUpdateResult>(),
+  force_mirror_central_repositories: command<{ jobId: string; request: ForceRepositoryMirrorRequest }, ForceRepositoryMirrorResult_Serialize>(),
+  force_update_central_skills: command<{ jobId: string; request: ForceSkillUpdateRequest }, ForceSkillUpdateResult>(),
   get_agents: command<undefined, AgentWithStatus[]>(),
   get_ai_api_key_state: command<{ provider: string | null }, AiApiKeyState_Serialize>(),
   get_app_runtime_info: command<undefined, AppRuntimeInfo>(),
@@ -853,6 +853,7 @@ export type ForceRepositoryMirrorResult_Deserialize = {
 	skipped: ForceSkillUpdateSkip[],
 	failedRepositories: FailedRepository[],
 	failedItems: ForceSkillUpdateFailure[],
+	cancelled?: boolean,
 };
 
 export type ForceRepositoryMirrorResult_Serialize = {
@@ -862,6 +863,7 @@ export type ForceRepositoryMirrorResult_Serialize = {
 	skipped: ForceSkillUpdateSkip[],
 	failedRepositories: FailedRepository[],
 	failedItems: ForceSkillUpdateFailure[],
+	cancelled: boolean,
 };
 
 export type ForceSkillUpdateFailure = {
@@ -880,6 +882,7 @@ export type ForceSkillUpdateResult = {
 	overwritten: ForceSkillUpdateSuccess[],
 	skipped: ForceSkillUpdateSkip[],
 	failed: ForceSkillUpdateFailure[],
+	cancelled?: boolean,
 };
 
 export type ForceSkillUpdateSkip = {

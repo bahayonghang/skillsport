@@ -97,9 +97,21 @@ impl CentralFs {
         copies: Vec<CopyRefreshRequest>,
         cancel: Option<&AtomicBool>,
     ) -> Vec<CopyRefreshOutcome> {
+        self.refresh_copy_installs_cancellable_with_observer(copies, cancel, None)
+            .await
+    }
+
+    pub(crate) async fn refresh_copy_installs_cancellable_with_observer(
+        &self,
+        copies: Vec<CopyRefreshRequest>,
+        cancel: Option<&AtomicBool>,
+        observer: Option<&(dyn Fn(usize, usize) + Send + Sync)>,
+    ) -> Vec<CopyRefreshOutcome> {
         match self {
             Self::Local => refresh_copy_installs_local(copies).await,
-            Self::Remote(conn) => refresh_copy_installs_remote(conn, copies, cancel).await,
+            Self::Remote(conn) => {
+                refresh_copy_installs_remote(conn, copies, cancel, observer).await
+            }
         }
     }
 
@@ -283,6 +295,7 @@ async fn refresh_copy_installs_remote(
     conn: &ConnectedRemoteTarget,
     copies: Vec<CopyRefreshRequest>,
     cancel: Option<&AtomicBool>,
+    observer: Option<&(dyn Fn(usize, usize) + Send + Sync)>,
 ) -> Vec<CopyRefreshOutcome> {
     let mut outcomes = Vec::with_capacity(copies.len());
     let mut valid = Vec::new();
@@ -298,7 +311,8 @@ async fn refresh_copy_installs_remote(
         }
     }
 
-    for chunk in valid.chunks(REMOTE_COPY_CHUNK_SIZE) {
+    let total_chunks = valid.len().div_ceil(REMOTE_COPY_CHUNK_SIZE);
+    for (chunk_index, chunk) in valid.chunks(REMOTE_COPY_CHUNK_SIZE).enumerate() {
         if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
             outcomes.extend(chunk.iter().map(|copy| CopyRefreshOutcome {
                 skill_id: copy.skill_id.clone(),
@@ -306,6 +320,9 @@ async fn refresh_copy_installs_remote(
                 result: Err(CentralUpdatesError::BatchCancelled),
             }));
             continue;
+        }
+        if let Some(observer) = observer {
+            observer(chunk_index + 1, total_chunks);
         }
         let mut args = Vec::with_capacity(chunk.len() * 3);
         for copy in chunk {

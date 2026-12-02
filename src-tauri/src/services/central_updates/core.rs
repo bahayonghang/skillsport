@@ -17,10 +17,14 @@ use crate::db::{DbPool, Skill, SkillUpdateState};
 
 use super::error::CentralUpdatesError;
 use super::fs::CentralFs;
-use super::snapshots::{prepare_snapshots, CentralUpdateSnapshotCache};
+use super::snapshots::{
+    prepare_snapshots, prepare_snapshots_for_repo_refs_with_policy_and_progress,
+    CentralUpdateSnapshotCache,
+};
 use super::types::{
     CentralSkillUpdateFailure, CentralSkillUpdateProgressPayload, CentralSkillUpdateResult,
-    CentralSkillUpdateSkip, RemoteSkillLoadError, SkillUpdateStatus, UpdateCounters,
+    CentralSkillUpdateSkip, RemoteSkillLoadError, SkillUpdateStatus, SnapshotCachePolicy,
+    UpdateCounters,
 };
 
 const UPDATE_PROGRESS_EVENT: &str = "central://skill-update-progress";
@@ -36,7 +40,7 @@ mod tests;
 
 pub(crate) use batch::{
     recover_pending_update_operation, recover_pending_update_operations, update_skills_batch,
-    SkillUpdatePlan,
+    update_skills_batch_with_observer, BatchUpdateProgressEvent, SkillUpdatePlan,
 };
 pub(crate) use bundle_upsert::{journaled_bundle_content_upsert, BundleContentUpsert};
 pub(crate) use content_upsert::{
@@ -398,6 +402,293 @@ pub(crate) async fn update_central_skills_impl(
         skipped,
         states,
     })
+}
+
+pub(crate) fn apply_batch_event_to_tracker(
+    tracker: &super::inventory::UpdateCenterProgressTracker,
+    event: BatchUpdateProgressEvent,
+) {
+    use super::inventory::UpdateCenterJobPhase;
+    match event {
+        BatchUpdateProgressEvent::Preparing {
+            skill_id,
+            index,
+            total,
+        } => {
+            tracker.set_subphase(
+                UpdateCenterJobPhase::UpdatingSkills,
+                Some(&skill_id),
+                None,
+                Some((index, total)),
+            );
+        }
+        BatchUpdateProgressEvent::StagingLocal {
+            skill_id,
+            index,
+            total,
+        } => {
+            tracker.set_subphase(
+                UpdateCenterJobPhase::StagingUpdates,
+                Some(&skill_id),
+                None,
+                Some((index, total)),
+            );
+        }
+        BatchUpdateProgressEvent::StagingLocalFiles {
+            completed_files,
+            total_files,
+        } => {
+            tracker.set_subphase(
+                UpdateCenterJobPhase::StagingUpdates,
+                None,
+                None,
+                Some((completed_files, total_files)),
+            );
+        }
+        BatchUpdateProgressEvent::StagingRemoteChunk {
+            batch_index,
+            batch_total,
+        } => {
+            tracker.set_subphase(
+                UpdateCenterJobPhase::StagingUpdates,
+                None,
+                Some((batch_index, batch_total)),
+                None,
+            );
+        }
+        BatchUpdateProgressEvent::Committing {
+            skill_id,
+            index,
+            total,
+        } => {
+            tracker.set_subphase(
+                UpdateCenterJobPhase::CommittingUpdates,
+                Some(&skill_id),
+                None,
+                Some((index, total)),
+            );
+        }
+        BatchUpdateProgressEvent::RefreshingCopies {
+            batch_index,
+            batch_total,
+            total_copies,
+        } => {
+            let batch = batch_index.zip(batch_total);
+            tracker.set_subphase(
+                UpdateCenterJobPhase::RefreshingCopies,
+                None,
+                batch,
+                Some((0, total_copies)),
+            );
+        }
+    }
+}
+
+/// Update Central skills under an Update Center job tracker without emitting
+/// legacy `central://skill-update-progress` events.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn update_central_skills_with_tracker(
+    pool: &DbPool,
+    fs: &CentralFs,
+    cancel: &AtomicBool,
+    auth_token: Option<&str>,
+    client: &reqwest::Client,
+    snapshots_cache: &CentralUpdateSnapshotCache,
+    skill_ids: Vec<String>,
+    tracker: &super::inventory::UpdateCenterProgressTracker,
+) -> Result<(CentralSkillUpdateResult, bool), CentralUpdatesError> {
+    if skill_ids.is_empty() {
+        return Err(CentralUpdatesError::NoUpdateSelection);
+    }
+
+    let skills = load_selected_central_skills(pool, Some(&skill_ids)).await?;
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+    let mut skipped = Vec::new();
+    let mut states = Vec::new();
+
+    if cancel.load(Ordering::SeqCst) {
+        return Ok((
+            CentralSkillUpdateResult {
+                succeeded,
+                failed,
+                skipped,
+                states,
+            },
+            true,
+        ));
+    }
+
+    let prepared = prepare_skill_updates(pool, fs, skills, auth_token, true).await?;
+    if cancel.load(Ordering::SeqCst) {
+        return Ok((
+            CentralSkillUpdateResult {
+                succeeded,
+                failed,
+                skipped,
+                states,
+            },
+            true,
+        ));
+    }
+
+    let repos = prepared
+        .iter()
+        .filter_map(|prepared_skill| {
+            prepared_skill
+                .source
+                .as_ref()
+                .map(|source| source.repo.clone())
+        })
+        .collect::<Vec<_>>();
+    let snapshots = prepare_snapshots_for_repo_refs_with_policy_and_progress(
+        client,
+        auth_token,
+        &repos,
+        snapshots_cache,
+        SnapshotCachePolicy::UseFresh,
+        Some(tracker.snapshot_reporter()),
+    )
+    .await?;
+
+    let mut pending_updates = Vec::new();
+    for prepared_skill in prepared {
+        let skill = &prepared_skill.skill;
+        if cancel.load(Ordering::SeqCst) {
+            return Ok((
+                CentralSkillUpdateResult {
+                    succeeded,
+                    failed,
+                    skipped,
+                    states,
+                },
+                true,
+            ));
+        }
+
+        tracker.set_subphase(
+            super::inventory::UpdateCenterJobPhase::UpdatingSkills,
+            Some(&skill.id),
+            None,
+            None,
+        );
+
+        match load_remote_skill_content(&prepared_skill, &snapshots) {
+            Ok(Some(remote)) if remote.remote_hash == remote.local_hash => {
+                let state_result = state_from_remote(skill, &remote, false);
+                update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
+                skipped.push(CentralSkillUpdateSkip {
+                    skill_id: skill.id.clone(),
+                    reason: "Already up to date".to_string(),
+                });
+                tracker.record_outcome(0, 0, 1, Some(&skill.id));
+                states.push(state_result);
+            }
+            Ok(Some(remote)) => pending_updates.push((prepared_skill.clone(), remote)),
+            Ok(None) => {
+                let state_result =
+                    unsupported_state_from_assignment(skill, &prepared_skill.assignment, None);
+                update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
+                skipped.push(CentralSkillUpdateSkip {
+                    skill_id: skill.id.clone(),
+                    reason: state_result
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "Unsupported source".to_string()),
+                });
+                tracker.record_outcome(0, 0, 1, Some(&skill.id));
+                states.push(state_result);
+            }
+            Err(RemoteSkillLoadError::RemoteMissing(reason)) => {
+                let state_result = remote_missing_state_from_assignment(
+                    skill,
+                    &prepared_skill.assignment,
+                    &reason,
+                );
+                update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
+                skipped.push(CentralSkillUpdateSkip {
+                    skill_id: skill.id.clone(),
+                    reason,
+                });
+                tracker.record_outcome(0, 0, 1, Some(&skill.id));
+                states.push(state_result);
+            }
+            Err(RemoteSkillLoadError::Other(_error)) => {
+                let public_error = "This update item could not be applied.";
+                let state_result =
+                    error_state_from_assignment(skill, &prepared_skill.assignment, public_error);
+                update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
+                failed.push(CentralSkillUpdateFailure::decision_apply_fallback(
+                    skill.id.clone(),
+                ));
+                tracker.record_outcome(0, 1, 0, Some(&skill.id));
+                states.push(state_result);
+            }
+        }
+    }
+
+    let (prepared_updates, plans): (Vec<_>, Vec<_>) = pending_updates
+        .into_iter()
+        .map(|(prepared, remote)| {
+            let plan = SkillUpdatePlan {
+                skill: prepared.skill.clone(),
+                remote,
+                refresh_copies: true,
+                first_upsert: false,
+            };
+            (prepared, plan)
+        })
+        .unzip();
+    let batch_observer = |event: BatchUpdateProgressEvent| {
+        apply_batch_event_to_tracker(tracker, event);
+    };
+    let update_outcomes = update_skills_batch_with_observer(
+        pool,
+        fs,
+        plans,
+        Some(cancel),
+        None,
+        Some(&batch_observer),
+    )
+    .await;
+
+    let mut cancelled = false;
+    for (prepared_skill, outcome) in prepared_updates.into_iter().zip(update_outcomes) {
+        let skill = &prepared_skill.skill;
+        match outcome.result {
+            Ok(state_result) => {
+                update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
+                succeeded.push(skill.id.clone());
+                tracker.record_outcome(1, 0, 0, Some(&skill.id));
+                states.push(state_result);
+            }
+            Err(error) if matches!(error.error(), CentralUpdatesError::BatchCancelled) => {
+                cancelled = true;
+            }
+            Err(error) => {
+                let public_error = error.error().public_update_message();
+                let state_result =
+                    error_state_from_assignment(skill, &prepared_skill.assignment, public_error);
+                update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
+                failed.push(CentralSkillUpdateFailure::from_item_error(
+                    skill.id.clone(),
+                    &error,
+                ));
+                tracker.record_outcome(0, 1, 0, Some(&skill.id));
+                states.push(state_result);
+            }
+        }
+    }
+
+    Ok((
+        CentralSkillUpdateResult {
+            succeeded,
+            failed,
+            skipped,
+            states,
+        },
+        cancelled,
+    ))
 }
 
 pub(crate) async fn keep_remote_missing_central_skills_impl(

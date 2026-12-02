@@ -272,6 +272,8 @@ pub struct SkillUpdateApplyResult {
     pub removed_platform_duplicate_paths: Vec<String>,
     pub removed_deleted_platform_copy_paths: Vec<String>,
     pub failures: Vec<SkillUpdateApplyFailure>,
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -582,6 +584,8 @@ pub struct ForceSkillUpdateResult {
     pub overwritten: Vec<ForceSkillUpdateSuccess>,
     pub skipped: Vec<ForceSkillUpdateSkip>,
     pub failed: Vec<ForceSkillUpdateFailure>,
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 #[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
@@ -640,6 +644,8 @@ pub struct ForceRepositoryMirrorResult {
     pub skipped: Vec<ForceSkillUpdateSkip>,
     pub failed_repositories: Vec<FailedRepository>,
     pub failed_items: Vec<ForceSkillUpdateFailure>,
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 fn default_true() -> bool {

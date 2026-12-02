@@ -23,7 +23,7 @@ use crate::services::central_updates::repo_cache_key;
 use crate::services::central_updates::snapshots::CentralUpdateRepositorySnapshot;
 use crate::services::central_updates::{CentralFs, SnapshotProgressStatus};
 use crate::services::github_import::{
-    download_repo_snapshot_with_test_endpoint, GitHubRepoRef, GitHubRepoSnapshot,
+    self, download_repo_snapshot_with_test_endpoint, GitHubRepoRef, GitHubRepoSnapshot,
 };
 use crate::targets::ActiveTarget;
 use crate::CentralUpdateSnapshotCache;
@@ -4978,5 +4978,158 @@ async fn retry_with_sync_override_produces_removal_decisions_for_a_regular_inven
     assert_eq!(
         stored_mode, "regular",
         "the override only changes what this slice looked for"
+    );
+}
+
+#[tokio::test]
+async fn apply_decisions_with_progress_emits_monotonic_steps_and_respects_cancel() {
+    let pool = setup_test_db().await;
+    let temp = tempfile::tempdir().unwrap();
+    let keep_dir = temp.path().join("keep-skill");
+    std::fs::create_dir_all(&keep_dir).unwrap();
+    std::fs::write(keep_dir.join("SKILL.md"), b"---\nname: Keep\n---").unwrap();
+    let update_dir = temp.path().join("update-skill");
+    std::fs::create_dir_all(&update_dir).unwrap();
+    std::fs::write(update_dir.join("SKILL.md"), b"---\nname: Update v1\n---").unwrap();
+
+    let repo = test_repo();
+    db::upsert_skill(&pool, &make_central_skill("keep-skill", &keep_dir))
+        .await
+        .unwrap();
+    db::upsert_skill(&pool, &make_central_skill("update-skill", &update_dir))
+        .await
+        .unwrap();
+    assign_test_repo(&pool, "keep-skill", "skills/keep").await;
+    assign_test_repo(&pool, "update-skill", "skills/update").await;
+    let now = Utc::now().to_rfc3339();
+    db::upsert_skill_update_state(
+        &pool,
+        &SkillUpdateState {
+            skill_id: "keep-skill".to_string(),
+            source_type: "github".to_string(),
+            source_url: Some(repo.normalized_url.clone()),
+            source_path: Some("skills/keep".to_string()),
+            ref_name: Some(repo.branch.clone()),
+            last_remote_hash: Some("old".to_string()),
+            latest_remote_hash: None,
+            last_checked_at: Some(now.clone()),
+            last_updated_at: None,
+            status: SkillUpdateStatus::RemoteMissing,
+            error: Some("removed".to_string()),
+        },
+    )
+    .await
+    .unwrap();
+
+    let cache = snapshots_cache_with(vec![(
+        repo.clone(),
+        skill_snapshot(vec![(
+            "skills/update/SKILL.md",
+            b"---\nname: Update v2\n---",
+        )]),
+    )]);
+
+    // Cancel after keep_missing completes, before updates starts.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let cancel_trigger = Arc::clone(&cancel);
+    let captured = Arc::clone(&events);
+    let sink: UpdateCenterProgressSink = Arc::new(move |payload| {
+        if payload.phase == UpdateCenterJobPhase::KeepMissing && payload.completed >= 1 {
+            cancel_trigger.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        captured.lock().unwrap().push(payload);
+    });
+
+    let result = apply_skill_update_decisions_with_progress(
+        None,
+        "job-progress-cancel",
+        &pool,
+        &ActiveTarget::Local,
+        &CentralFs::Local,
+        cancel.as_ref(),
+        None,
+        &http_client(),
+        &cache,
+        SkillUpdateDecisions {
+            keep_missing: vec!["keep-skill".to_string()],
+            updates: vec!["update-skill".to_string()],
+            ..Default::default()
+        },
+        Some(sink),
+    )
+    .await
+    .unwrap();
+
+    assert!(result.cancelled);
+    assert_eq!(
+        result.kept_missing_skill_ids,
+        vec!["keep-skill".to_string()]
+    );
+    assert!(
+        result.updated_skill_ids.is_empty(),
+        "updates step must not start after cancellation"
+    );
+
+    let recorded = events.lock().unwrap();
+    assert_eq!(recorded.first().unwrap().job_id, "job-progress-cancel");
+    assert_eq!(
+        recorded.first().unwrap().status,
+        UpdateCenterJobStatus::Started
+    );
+    assert_eq!(
+        recorded.last().unwrap().status,
+        UpdateCenterJobStatus::Cancelled
+    );
+    assert!(recorded
+        .windows(2)
+        .all(|pair| pair[0].completed <= pair[1].completed));
+    assert!(recorded
+        .iter()
+        .any(|event| event.phase == UpdateCenterJobPhase::KeepMissing));
+    assert!(!recorded
+        .iter()
+        .any(|event| event.phase == UpdateCenterJobPhase::UpdatingSkills));
+}
+
+#[tokio::test]
+async fn force_update_with_progress_honors_precancel_and_emits_terminal_cancelled() {
+    let pool = setup_test_db().await;
+    let cancel = AtomicBool::new(true);
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let captured = Arc::clone(&events);
+    let sink: UpdateCenterProgressSink = Arc::new(move |payload| {
+        captured.lock().unwrap().push(payload);
+    });
+
+    let result = force_update_central_skills_with_progress(
+        &pool,
+        &CentralFs::Local,
+        "job-force-cancel",
+        &cancel,
+        None,
+        &http_client(),
+        &CentralUpdateSnapshotCache::default(),
+        SnapshotCachePolicy::Bypass,
+        ForceSkillUpdateRequest {
+            skill_ids: vec!["skill-a".to_string()],
+            refresh_copy_installations: true,
+        },
+        Some(sink),
+    )
+    .await
+    .unwrap();
+
+    assert!(result.cancelled);
+    assert!(result.overwritten.is_empty());
+    let recorded = events.lock().unwrap();
+    assert_eq!(recorded.first().unwrap().job_id, "job-force-cancel");
+    assert_eq!(
+        recorded.first().unwrap().kind,
+        UpdateCenterJobKind::ForceUpdate
+    );
+    assert_eq!(
+        recorded.last().unwrap().status,
+        UpdateCenterJobStatus::Cancelled
     );
 }

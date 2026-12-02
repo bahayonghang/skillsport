@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tracing::Instrument;
 
+#[cfg(test)]
+use crate::db;
 use crate::db::repos::fs_db_operations_repo;
-use crate::db::repos::installations_repo;
-use crate::db::{self, DbPool, Skill, SkillUpdateState};
+use crate::db::{DbPool, Skill, SkillUpdateState};
 use crate::services::central_operation::OperationPhase;
 #[cfg(test)]
 use crate::services::central_operation::MANIFEST_VERSION;
@@ -15,15 +15,20 @@ use super::state_from_remote;
 use crate::services::central_updates::error::CentralUpdatesError;
 use crate::services::central_updates::fs::{
     CentralFs, CentralSkillWrite, CopyRefreshRequest, OperationUpdateStage,
-    StageWriteProgressReporter,
+    StageBatchProgressEvent, StageWriteProgress, StageWriteProgressReporter,
 };
 use crate::services::central_updates::types::{
     CentralUpdateFailurePhase, CentralUpdateItemError, RemoteSkillContent,
 };
 
+mod finalize;
 mod persist;
 mod recovery;
 
+use finalize::{
+    copy_refresh_requests, insert_update_operation, persist_update_manifest, record_update_error,
+    refresh_and_finalize_copies,
+};
 #[cfg(test)]
 use persist::central_skill_persistence_paths;
 use persist::persist_updated_skill_in_transaction;
@@ -47,13 +52,48 @@ pub(crate) struct SkillUpdateBatchOutcome {
     pub(crate) result: Result<SkillUpdateState, CentralUpdateItemError>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) enum BatchUpdateProgressEvent {
+    Preparing {
+        skill_id: String,
+        index: usize,
+        total: usize,
+    },
+    StagingLocal {
+        skill_id: String,
+        index: usize,
+        total: usize,
+    },
+    StagingLocalFiles {
+        completed_files: usize,
+        total_files: usize,
+    },
+    StagingRemoteChunk {
+        batch_index: usize,
+        batch_total: usize,
+    },
+    Committing {
+        skill_id: String,
+        index: usize,
+        total: usize,
+    },
+    RefreshingCopies {
+        batch_index: Option<usize>,
+        batch_total: Option<usize>,
+        total_copies: usize,
+    },
+}
+
+pub(crate) type BatchUpdateProgressObserver<'a> =
+    &'a (dyn Fn(BatchUpdateProgressEvent) + Send + Sync);
+
 pub(crate) async fn update_skills_batch(
     pool: &DbPool,
     fs: &CentralFs,
     plans: Vec<SkillUpdatePlan>,
     cancel: Option<&AtomicBool>,
 ) -> Vec<SkillUpdateBatchOutcome> {
-    update_skills_batch_with_progress(pool, fs, plans, cancel, None).await
+    update_skills_batch_with_observer(pool, fs, plans, cancel, None, None).await
 }
 
 pub(super) async fn update_skills_batch_with_progress(
@@ -62,6 +102,17 @@ pub(super) async fn update_skills_batch_with_progress(
     plans: Vec<SkillUpdatePlan>,
     cancel: Option<&AtomicBool>,
     progress: Option<StageWriteProgressReporter>,
+) -> Vec<SkillUpdateBatchOutcome> {
+    update_skills_batch_with_observer(pool, fs, plans, cancel, progress, None).await
+}
+
+pub(crate) async fn update_skills_batch_with_observer(
+    pool: &DbPool,
+    fs: &CentralFs,
+    plans: Vec<SkillUpdatePlan>,
+    cancel: Option<&AtomicBool>,
+    progress: Option<StageWriteProgressReporter>,
+    observer: Option<BatchUpdateProgressObserver<'_>>,
 ) -> Vec<SkillUpdateBatchOutcome> {
     let _mutation_guard =
         match crate::services::central_mutation::acquire_target_mutation_guard_by_id(
@@ -138,7 +189,8 @@ pub(super) async fn update_skills_batch_with_progress(
         skills = plans.len()
     );
     let batch_id = uuid::Uuid::new_v4().to_string();
-    let mut prepared = Vec::with_capacity(plans.len());
+    let total_plans = plans.len();
+    let mut prepared = Vec::with_capacity(total_plans);
     async {
         for (index, plan) in plans.into_iter().enumerate() {
             if results[index].is_some() {
@@ -150,6 +202,13 @@ pub(super) async fn update_skills_batch_with_progress(
                     CentralUpdatesError::BatchCancelled,
                 )));
                 continue;
+            }
+            if let Some(observer) = observer {
+                observer(BatchUpdateProgressEvent::Preparing {
+                    skill_id: plan.skill.id.clone(),
+                    index: index + 1,
+                    total: total_plans,
+                });
             }
             match prepare_update(pool, fs, plan, &batch_id, index).await {
                 Ok(update) => prepared.push(update),
@@ -165,29 +224,104 @@ pub(super) async fn update_skills_batch_with_progress(
     .instrument(persist_span)
     .await;
 
-    let stage_outcomes = fs
-        .stage_operation_updates_with_progress(
-            prepared
-                .iter_mut()
-                .map(|update| OperationUpdateStage {
-                    manifest: update.manifest.clone(),
-                    write: CentralSkillWrite {
-                        skill_id: update.write.skill_id.clone(),
-                        target_dir: update.write.target_dir.clone(),
-                        files: std::mem::take(&mut update.write.files),
-                    },
-                })
-                .collect(),
+    let stage_inputs: Vec<OperationUpdateStage> = prepared
+        .iter_mut()
+        .map(|update| OperationUpdateStage {
+            manifest: update.manifest.clone(),
+            write: CentralSkillWrite {
+                skill_id: update.write.skill_id.clone(),
+                target_dir: update.write.target_dir.clone(),
+                files: std::mem::take(&mut update.write.files),
+            },
+        })
+        .collect();
+    let total_stage_files: usize = stage_inputs
+        .iter()
+        .map(|stage| stage.write.files.len())
+        .sum();
+    let stage_chunk_observer = |event: StageBatchProgressEvent| {
+        if let Some(observer) = observer {
+            match event {
+                StageBatchProgressEvent::LocalSkill {
+                    skill_id,
+                    index,
+                    total,
+                } => observer(BatchUpdateProgressEvent::StagingLocal {
+                    skill_id,
+                    index,
+                    total,
+                }),
+                StageBatchProgressEvent::RemoteChunk {
+                    batch_index,
+                    batch_total,
+                } => observer(BatchUpdateProgressEvent::StagingRemoteChunk {
+                    batch_index,
+                    batch_total,
+                }),
+            }
+        }
+    };
+    let stage_outcomes = if matches!(fs, CentralFs::Local)
+        && progress.is_none()
+        && observer.is_some()
+        && total_stage_files > 0
+    {
+        let (local_reporter, mut receiver) = StageWriteProgressReporter::channel();
+        let future = fs.stage_operation_updates_with_observers(
+            stage_inputs,
+            cancel,
+            Some(local_reporter),
+            Some(&stage_chunk_observer),
+        );
+        tokio::pin!(future);
+        let period = tokio::time::Duration::from_millis(100);
+        let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last = StageWriteProgress::default();
+        loop {
+            tokio::select! {
+                outcomes = &mut future => {
+                    let current = receiver.borrow_and_update().clone();
+                    if current.completed_files > 0 && current != last {
+                        if let Some(observer) = observer {
+                            observer(BatchUpdateProgressEvent::StagingLocalFiles {
+                                completed_files: current.completed_files,
+                                total_files: total_stage_files,
+                            });
+                        }
+                    }
+                    break outcomes;
+                }
+                _ = interval.tick() => {
+                    let current = receiver.borrow_and_update().clone();
+                    if current.completed_files > 0 && current != last {
+                        if let Some(observer) = observer {
+                            observer(BatchUpdateProgressEvent::StagingLocalFiles {
+                                completed_files: current.completed_files,
+                                total_files: total_stage_files,
+                            });
+                        }
+                        last = current;
+                    }
+                }
+            }
+        }
+    } else {
+        fs.stage_operation_updates_with_observers(
+            stage_inputs,
             cancel,
             progress,
+            observer.map(|_| &stage_chunk_observer as &_),
         )
-        .await;
+        .await
+    };
     let mut stage_results = stage_outcomes
         .into_iter()
         .map(|outcome| (outcome.operation_id, outcome.result))
         .collect::<HashMap<_, _>>();
     let mut copies_pending = Vec::new();
-    for update in prepared {
+    let commit_total = prepared.len();
+    for (commit_idx, update) in prepared.into_iter().enumerate() {
         let stage_result = stage_results
             .remove(&update.operation_id)
             .unwrap_or_else(|| {
@@ -220,6 +354,13 @@ pub(super) async fn update_skills_batch_with_progress(
             )));
             continue;
         }
+        if let Some(observer) = observer {
+            observer(BatchUpdateProgressEvent::Committing {
+                skill_id: update.plan.skill.id.clone(),
+                index: commit_idx + 1,
+                total: commit_total,
+            });
+        }
         match commit_staged_update(pool, fs, update).await {
             Ok(CommittedUpdateResult::Completed { index, state }) => {
                 results[index] = Some(Ok(*state));
@@ -229,7 +370,7 @@ pub(super) async fn update_skills_batch_with_progress(
         }
     }
 
-    refresh_and_finalize_copies(pool, fs, copies_pending, &mut results).await;
+    refresh_and_finalize_copies(pool, fs, copies_pending, &mut results, observer).await;
 
     skill_ids
         .into_iter()
@@ -551,182 +692,6 @@ async fn settle_failed_stage(
         return transition_error.into();
     }
     error
-}
-
-async fn refresh_and_finalize_copies(
-    pool: &DbPool,
-    fs: &CentralFs,
-    mut updates: Vec<PreparedUpdate>,
-    results: &mut [Option<Result<SkillUpdateState, CentralUpdateItemError>>],
-) {
-    let requests = updates
-        .iter()
-        .flat_map(|update| update.copy_requests.iter().cloned())
-        .collect::<Vec<_>>();
-    let mut copy_results = fs
-        .refresh_copy_installs_cancellable(requests, None)
-        .await
-        .into_iter()
-        .map(|outcome| (outcome.target, outcome.result))
-        .collect::<HashMap<_, _>>();
-
-    for mut update in updates.drain(..) {
-        let mut first_error = None;
-        for copy in &mut update.manifest.copies {
-            match copy_results.remove(&copy.target) {
-                Some(Ok(())) => copy.completed = true,
-                Some(Err(error)) if first_error.is_none() => first_error = Some(error),
-                Some(Err(_)) => {}
-                None if first_error.is_none() => {
-                    first_error = Some(CentralUpdatesError::Batch(
-                        "Copy refresh returned no outcome for a planned target.".to_string(),
-                    ));
-                }
-                None => {}
-            }
-        }
-        let result = match persist_update_manifest(
-            pool,
-            &update.operation_id,
-            "copies_pending",
-            &update.manifest,
-        )
-        .await
-        {
-            Err(error) => Err(CentralUpdateItemError::new(
-                CentralUpdateFailurePhase::CopyRefresh,
-                error,
-            )),
-            Ok(()) => {
-                if let Some(error) = first_error {
-                    let error = match record_update_error(pool, &update.operation_id, &error).await
-                    {
-                        Ok(()) => error,
-                        Err(record_error) => record_error,
-                    };
-                    Err(CentralUpdateItemError::new(
-                        CentralUpdateFailurePhase::CopyRefresh,
-                        error,
-                    ))
-                } else if let Err(error) = fs.finalize_operation_update(&update.manifest).await {
-                    Err(CentralUpdateItemError::new(
-                        CentralUpdateFailurePhase::ResultFinalization,
-                        error,
-                    ))
-                } else if let Err(error) = fs_db_operations_repo::transition_fs_db_operation(
-                    pool,
-                    &update.operation_id,
-                    "copies_pending",
-                    "completed",
-                )
-                .await
-                {
-                    Err(CentralUpdateItemError::new(
-                        CentralUpdateFailurePhase::ResultFinalization,
-                        error.into(),
-                    ))
-                } else {
-                    Ok(state_from_remote(
-                        &update.plan.skill,
-                        &update.plan.remote,
-                        true,
-                    ))
-                }
-            }
-        };
-        results[update.index] = Some(result);
-    }
-}
-
-async fn insert_update_operation(
-    pool: &DbPool,
-    fs: &CentralFs,
-    plan: &SkillUpdatePlan,
-    batch_id: &str,
-    operation_id: &str,
-    manifest: &crate::services::central_operation::UpdateManifest,
-) -> Result<(), CentralUpdatesError> {
-    let manifest_json = serde_json::to_string(
-        &crate::services::central_operation::OperationManifest::Update(manifest.clone()),
-    )
-    .map_err(|error| CentralUpdatesError::Json(error.to_string()))?;
-    fs_db_operations_repo::insert_fs_db_operation(
-        pool,
-        db::NewFsDbOperation {
-            id: operation_id,
-            batch_id: Some(batch_id),
-            target_id: fs.target_id(),
-            target_kind: fs.target_kind(),
-            operation_kind: crate::services::central_operation::OperationKind::CentralUpdate
-                .as_str(),
-            skill_id: &plan.skill.id,
-            manifest_version: crate::services::central_operation::MANIFEST_VERSION,
-            manifest_json: &manifest_json,
-            old_fingerprint: manifest.old_fingerprint.as_deref(),
-            new_fingerprint: Some(&manifest.new_fingerprint),
-        },
-    )
-    .await?;
-    Ok(())
-}
-
-async fn persist_update_manifest(
-    pool: &DbPool,
-    operation_id: &str,
-    phase: &str,
-    manifest: &crate::services::central_operation::UpdateManifest,
-) -> Result<(), CentralUpdatesError> {
-    let manifest_json = serde_json::to_string(
-        &crate::services::central_operation::OperationManifest::Update(manifest.clone()),
-    )
-    .map_err(|error| CentralUpdatesError::Json(error.to_string()))?;
-    fs_db_operations_repo::update_fs_db_operation_manifest(
-        pool,
-        operation_id,
-        phase,
-        &manifest_json,
-    )
-    .await?;
-    Ok(())
-}
-
-async fn record_update_error(
-    pool: &DbPool,
-    operation_id: &str,
-    error: &CentralUpdatesError,
-) -> Result<(), CentralUpdatesError> {
-    let (code, message) = match error {
-        CentralUpdatesError::CentralOperation(error) => (error.code(), error.redacted_message()),
-        CentralUpdatesError::Db(_) => ("update_db", "Database update failed".to_string()),
-        CentralUpdatesError::Remote(_) => ("update_remote", "Remote update failed".to_string()),
-        _ => ("update_failed", "Central update failed".to_string()),
-    };
-    fs_db_operations_repo::record_fs_db_operation_error(pool, operation_id, code, &message).await?;
-    Ok(())
-}
-
-async fn copy_refresh_requests(
-    pool: &DbPool,
-    skill_id: &str,
-    source_dir: &Path,
-) -> Result<Vec<CopyRefreshRequest>, CentralUpdatesError> {
-    let installations = installations_repo::get_skill_installations(pool, skill_id).await?;
-    let mut seen_targets = HashSet::new();
-    Ok(installations
-        .into_iter()
-        .filter(|installation| installation.link_type == "copy")
-        .filter_map(|installation| {
-            if seen_targets.insert(installation.installed_path.clone()) {
-                Some(CopyRefreshRequest {
-                    skill_id: skill_id.to_string(),
-                    source_dir: source_dir.to_path_buf(),
-                    target: installation.installed_path,
-                })
-            } else {
-                None
-            }
-        })
-        .collect())
 }
 
 #[cfg(test)]

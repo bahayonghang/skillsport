@@ -35,7 +35,8 @@ pub use clear_all::{
 pub use crate::services::central_operation::PendingDeleteRecoveryPreview;
 pub use delete::{
     delete_central_skill_impl, delete_central_skill_remote_impl, delete_central_skill_ssh_impl,
-    delete_central_skills_impl, delete_central_skills_remote_impl, delete_central_skills_ssh_impl,
+    delete_central_skills_for_target_cancellable, delete_central_skills_impl,
+    delete_central_skills_remote_impl, delete_central_skills_ssh_impl,
     delete_skill_repository_impl, delete_skill_repository_remote_impl,
     delete_skill_repository_ssh_impl, list_unknown_source_central_skill_ids,
     preview_delete_central_skills_impl, preview_delete_central_skills_ssh_impl,

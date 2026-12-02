@@ -34,7 +34,7 @@ All affected entries in `src/lib/ipc/commandMap.ts` type `jobId: string` for the
   `mergePortabilityProgress` also ignores a `running` payload once the job is terminal, so a late throttled event cannot revive it.
 - Every post-`await` success, failure, or terminal state write is conditional on the captured ID still matching current state.
 - A same-store start while its family is running/cancelling rejects with the stable busy envelope instead of replacing active state. The backend registry remains authoritative across stores and UI entry points.
-- Update Center apply generates and passes a Central update job ID even though that view does not expose cancel.
+- Update Center apply, force update, and force mirror generate and pass a Central update `jobId`, subscribe to `central://update-center-job-progress` before `invoke`, ignore mismatched or post-terminal payloads, lock the dialog while running, and cancel via `cancel_central_skill_updates({ jobId })`.
 - Stores retain raw backend errors for diagnostics. Visible Central workflow, Update Center, Skill detail, and portability surfaces render them through `formatBackendError`; coded envelopes must not be shown directly.
 
 ## 4. Validation & Error Matrix

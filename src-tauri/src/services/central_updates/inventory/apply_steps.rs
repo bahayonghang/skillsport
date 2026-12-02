@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::db::repos::observations_repo;
 use crate::db::repos::pending_additions_repo;
@@ -13,47 +14,108 @@ use crate::services::central_updates::{
 use crate::services::installation::{uninstall_skill, InstallTransport};
 use crate::targets::ActiveTarget;
 
+use super::progress::{UpdateCenterJobPhase, UpdateCenterProgressTracker};
 use super::{PlatformDuplicateRemoval, SkillUpdateApplyFailure, SkillUpdateApplyResult};
 
-/// 步骤1：keep_missing 解耦版。复用 `keep_remote_missing_central_skills_impl`，
-/// 单元测试用空 app/state 也能跑通。
+/// 步骤1：keep_missing 解耦版（兼容无进度调用）。
+#[cfg(test)]
 pub(crate) async fn apply_keep_missing_step(
     pool: &DbPool,
     keep_missing: &[String],
     result: &mut SkillUpdateApplyResult,
 ) {
+    apply_keep_missing_step_with_progress(pool, keep_missing, result, None).await;
+}
+
+pub(crate) async fn apply_keep_missing_step_with_progress(
+    pool: &DbPool,
+    keep_missing: &[String],
+    result: &mut SkillUpdateApplyResult,
+    tracker: Option<&UpdateCenterProgressTracker>,
+) {
     if keep_missing.is_empty() {
         return;
     }
+    if let Some(tracker) = tracker {
+        tracker.start_step(
+            UpdateCenterJobPhase::KeepMissing,
+            keep_missing.first().map(String::as_str),
+        );
+    }
     match keep_remote_missing_central_skills_impl(pool, keep_missing).await {
-        Ok(kept) => result.kept_missing_skill_ids = kept,
-        Err(_error) => result
-            .failures
-            .push(SkillUpdateApplyFailure::new("keep_missing", "batch")),
+        Ok(kept) => {
+            let count = kept.len();
+            result.kept_missing_skill_ids = kept;
+            if let Some(tracker) = tracker {
+                tracker.record_outcome(count, 0, 0, keep_missing.last().map(String::as_str));
+            }
+        }
+        Err(_error) => {
+            result
+                .failures
+                .push(SkillUpdateApplyFailure::new("keep_missing", "batch"));
+            if let Some(tracker) = tracker {
+                tracker.record_outcome(0, keep_missing.len(), 0, None);
+            }
+        }
     }
 }
 
-/// 步骤2：delete_missing 解耦版。
+/// 步骤2：delete_missing 解耦版（兼容无进度调用）。
+#[cfg(test)]
 pub(crate) async fn apply_delete_missing_step(
     pool: &DbPool,
     active_target: &ActiveTarget,
     delete_missing: &[BatchDeleteCentralSkillRequest],
     result: &mut SkillUpdateApplyResult,
 ) {
+    let _ = apply_delete_missing_step_with_progress(
+        pool,
+        active_target,
+        delete_missing,
+        result,
+        None,
+        None,
+    )
+    .await;
+}
+
+pub(crate) async fn apply_delete_missing_step_with_progress(
+    pool: &DbPool,
+    active_target: &ActiveTarget,
+    delete_missing: &[BatchDeleteCentralSkillRequest],
+    result: &mut SkillUpdateApplyResult,
+    cancel: Option<&AtomicBool>,
+    tracker: Option<&UpdateCenterProgressTracker>,
+) -> bool {
     if delete_missing.is_empty() {
-        return;
+        return false;
     }
-    let delete_outcome = match active_target {
-        ActiveTarget::Local => {
-            central_skills::delete_central_skills_impl(pool, delete_missing).await
-        }
-        ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-            central_skills::delete_central_skills_remote_impl(pool, active_target, delete_missing)
-                .await
+    if let Some(tracker) = tracker {
+        tracker.start_step(
+            UpdateCenterJobPhase::DeleteMissing,
+            delete_missing.first().map(|item| item.skill_id.as_str()),
+        );
+    }
+    let progress_cb = |skill_id: &str, outcome: Option<bool>| {
+        if let Some(tracker) = tracker {
+            match outcome {
+                None => tracker.set_current_item(Some(skill_id)),
+                Some(true) => tracker.record_outcome(1, 0, 0, Some(skill_id)),
+                Some(false) => tracker.record_outcome(0, 1, 0, Some(skill_id)),
+            }
         }
     };
+    let delete_outcome = central_skills::delete_central_skills_for_target_cancellable(
+        pool,
+        active_target,
+        delete_missing,
+        cancel,
+        tracker.map(|_| &progress_cb as &_),
+    )
+    .await;
     match delete_outcome {
-        Ok(batch) => {
+        Ok((batch, cancelled)) => {
             for ok in batch.succeeded {
                 result.deleted_skill_ids.push(ok.skill_id);
             }
@@ -62,22 +124,56 @@ pub(crate) async fn apply_delete_missing_step(
                     .failures
                     .push(SkillUpdateApplyFailure::from_central_delete(failure));
             }
+            cancelled
         }
-        Err(error) => result
-            .failures
-            .push(SkillUpdateApplyFailure::from_central_delete_error(
-                "batch", error,
-            )),
+        Err(error) => {
+            result
+                .failures
+                .push(SkillUpdateApplyFailure::from_central_delete_error(
+                    "batch", error,
+                ));
+            if let Some(tracker) = tracker {
+                tracker.record_outcome(0, delete_missing.len(), 0, None);
+            }
+            false
+        }
     }
 }
 
-/// 步骤3a：skip_additions 解耦版。
+/// 步骤3a：skip_additions 解耦版（兼容无进度调用）。
+#[cfg(test)]
 pub(crate) async fn apply_skip_addition_step(
     pool: &DbPool,
     skip_additions: Vec<CentralRepositoryAdditionSkipRequest>,
     result: &mut SkillUpdateApplyResult,
 ) {
+    let _ = apply_skip_addition_step_with_progress(pool, skip_additions, result, None, None).await;
+}
+
+pub(crate) async fn apply_skip_addition_step_with_progress(
+    pool: &DbPool,
+    skip_additions: Vec<CentralRepositoryAdditionSkipRequest>,
+    result: &mut SkillUpdateApplyResult,
+    cancel: Option<&AtomicBool>,
+    tracker: Option<&UpdateCenterProgressTracker>,
+) -> bool {
+    if skip_additions.is_empty() {
+        return false;
+    }
+    if let Some(tracker) = tracker {
+        tracker.start_step(
+            UpdateCenterJobPhase::SkipAdditions,
+            skip_additions.first().map(|req| req.skill_id.as_str()),
+        );
+    }
     for request in skip_additions {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return true;
+        }
+        let label = request.skill_id.clone();
+        if let Some(tracker) = tracker {
+            tracker.set_current_item(Some(&label));
+        }
         let source_path = match normalize_repo_path(&request.source_path) {
             Ok(p) => p,
             Err(_error) => {
@@ -85,6 +181,9 @@ pub(crate) async fn apply_skip_addition_step(
                     "skip_addition",
                     request.repository_id,
                 ));
+                if let Some(tracker) = tracker {
+                    tracker.record_outcome(0, 1, 0, Some(&label));
+                }
                 continue;
             }
         };
@@ -108,22 +207,61 @@ pub(crate) async fn apply_skip_addition_step(
                 result
                     .skipped_additions
                     .push(format!("{}::{}", saved.repository_id, saved.source_path));
+                if let Some(tracker) = tracker {
+                    tracker.record_outcome(1, 0, 0, Some(&label));
+                }
             }
-            Err(_error) => result.failures.push(SkillUpdateApplyFailure::new(
-                "skip_addition",
-                request.repository_id,
-            )),
+            Err(_error) => {
+                result.failures.push(SkillUpdateApplyFailure::new(
+                    "skip_addition",
+                    request.repository_id,
+                ));
+                if let Some(tracker) = tracker {
+                    tracker.record_outcome(0, 1, 0, Some(&label));
+                }
+            }
         }
     }
+    false
 }
 
-/// 步骤3b：unskip_additions 解耦版。
+/// 步骤3b：unskip_additions 解耦版（兼容无进度调用）。
+#[cfg(test)]
 pub(crate) async fn apply_unskip_addition_step(
     pool: &DbPool,
     unskip_additions: Vec<CentralRepositoryAdditionUnskipRequest>,
     result: &mut SkillUpdateApplyResult,
 ) {
+    let _ =
+        apply_unskip_addition_step_with_progress(pool, unskip_additions, result, None, None).await;
+}
+
+pub(crate) async fn apply_unskip_addition_step_with_progress(
+    pool: &DbPool,
+    unskip_additions: Vec<CentralRepositoryAdditionUnskipRequest>,
+    result: &mut SkillUpdateApplyResult,
+    cancel: Option<&AtomicBool>,
+    tracker: Option<&UpdateCenterProgressTracker>,
+) -> bool {
+    if unskip_additions.is_empty() {
+        return false;
+    }
+    if let Some(tracker) = tracker {
+        tracker.start_step(
+            UpdateCenterJobPhase::UnskipAdditions,
+            unskip_additions
+                .first()
+                .map(|req| req.repository_id.as_str()),
+        );
+    }
     for request in unskip_additions {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return true;
+        }
+        let label = request.repository_id.clone();
+        if let Some(tracker) = tracker {
+            tracker.set_current_item(Some(&label));
+        }
         let source_path = match normalize_repo_path(&request.source_path) {
             Ok(p) => p,
             Err(_error) => {
@@ -131,6 +269,9 @@ pub(crate) async fn apply_unskip_addition_step(
                     "unskip_addition",
                     request.repository_id,
                 ));
+                if let Some(tracker) = tracker {
+                    tracker.record_outcome(0, 1, 0, Some(&label));
+                }
                 continue;
             }
         };
@@ -141,30 +282,78 @@ pub(crate) async fn apply_unskip_addition_step(
         )
         .await
         {
-            Ok(_) => result
-                .unskipped_additions
-                .push(format!("{}::{}", request.repository_id, source_path)),
-            Err(_error) => result.failures.push(SkillUpdateApplyFailure::new(
-                "unskip_addition",
-                request.repository_id,
-            )),
+            Ok(_) => {
+                result
+                    .unskipped_additions
+                    .push(format!("{}::{}", request.repository_id, source_path));
+                if let Some(tracker) = tracker {
+                    tracker.record_outcome(1, 0, 0, Some(&label));
+                }
+            }
+            Err(_error) => {
+                result.failures.push(SkillUpdateApplyFailure::new(
+                    "unskip_addition",
+                    request.repository_id,
+                ));
+                if let Some(tracker) = tracker {
+                    tracker.record_outcome(0, 1, 0, Some(&label));
+                }
+            }
         }
     }
+    false
 }
 
-/// 步骤6：remove_platform_duplicates 解耦版。
+/// 步骤6：remove_platform_duplicates 解耦版（兼容无进度调用）。
+#[cfg(test)]
 pub(crate) async fn apply_remove_platform_duplicates_step(
     pool: &DbPool,
     removals: Vec<PlatformDuplicateRemoval>,
     result: &mut SkillUpdateApplyResult,
     allowed_agent_ids: Option<&HashSet<String>>,
 ) {
+    let _ = apply_remove_platform_duplicates_step_with_progress(
+        pool,
+        removals,
+        result,
+        allowed_agent_ids,
+        None,
+        None,
+    )
+    .await;
+}
+
+pub(crate) async fn apply_remove_platform_duplicates_step_with_progress(
+    pool: &DbPool,
+    removals: Vec<PlatformDuplicateRemoval>,
+    result: &mut SkillUpdateApplyResult,
+    allowed_agent_ids: Option<&HashSet<String>>,
+    cancel: Option<&AtomicBool>,
+    tracker: Option<&UpdateCenterProgressTracker>,
+) -> bool {
+    if removals.is_empty() {
+        return false;
+    }
+    if let Some(tracker) = tracker {
+        let first = removals
+            .first()
+            .map(|item| format!("{}::{}", item.agent_id, item.skill_id));
+        tracker.start_step(UpdateCenterJobPhase::RemovingDuplicates, first.as_deref());
+    }
     for removal in removals {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return true;
+        }
+        let label = format!("{}::{}", removal.agent_id, removal.skill_id);
+        let path_count = removal.paths.len().max(1);
         if !is_agent_allowed(&removal.agent_id, allowed_agent_ids) {
             result.failures.push(SkillUpdateApplyFailure::new(
                 "remove_platform_duplicate",
-                format!("{}::{}", removal.agent_id, removal.skill_id),
+                label.clone(),
             ));
+            if let Some(tracker) = tracker {
+                tracker.record_outcome(0, path_count, 0, Some(&label));
+            }
             continue;
         }
         let observations =
@@ -173,8 +362,11 @@ pub(crate) async fn apply_remove_platform_duplicates_step(
                 Err(_error) => {
                     result.failures.push(SkillUpdateApplyFailure::new(
                         "remove_platform_duplicate",
-                        format!("{}::{}", removal.agent_id, removal.skill_id),
+                        label.clone(),
                     ));
+                    if let Some(tracker) = tracker {
+                        tracker.record_outcome(0, path_count, 0, Some(&label));
+                    }
                     continue;
                 }
             };
@@ -185,6 +377,12 @@ pub(crate) async fn apply_remove_platform_duplicates_step(
             .collect::<HashMap<_, _>>();
 
         for path in removal.paths {
+            if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+                return true;
+            }
+            if let Some(tracker) = tracker {
+                tracker.set_current_item(Some(&label));
+            }
             let row_id = (removal.agent_id == "claude-code")
                 .then(|| obs_by_path.get(&path).map(|o| o.row_id.clone()))
                 .flatten();
@@ -197,18 +395,29 @@ pub(crate) async fn apply_remove_platform_duplicates_step(
             )
             .await
             {
-                Ok(()) => result.removed_platform_duplicate_paths.push(path),
-                Err(error) => result
-                    .failures
-                    .push(SkillUpdateApplyFailure::from_central_error(
-                        "remove_platform_duplicate",
-                        format!("{}::{}", removal.agent_id, removal.skill_id),
-                        CentralUpdateFailurePhase::DecisionApply,
-                        CentralUpdatesError::Installation(error),
-                    )),
+                Ok(()) => {
+                    result.removed_platform_duplicate_paths.push(path);
+                    if let Some(tracker) = tracker {
+                        tracker.record_outcome(1, 0, 0, Some(&label));
+                    }
+                }
+                Err(error) => {
+                    result
+                        .failures
+                        .push(SkillUpdateApplyFailure::from_central_error(
+                            "remove_platform_duplicate",
+                            label.clone(),
+                            CentralUpdateFailurePhase::DecisionApply,
+                            CentralUpdatesError::Installation(error),
+                        ));
+                    if let Some(tracker) = tracker {
+                        tracker.record_outcome(0, 1, 0, Some(&label));
+                    }
+                }
             }
         }
     }
+    false
 }
 
 pub(super) fn is_agent_allowed(

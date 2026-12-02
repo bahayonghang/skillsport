@@ -42,6 +42,75 @@ export interface SkillUpdateInventoryRefreshProgress {
   activeRepositories: ActiveRefreshRepository[];
 }
 
+export type UpdateCenterJobKind =
+  | "apply"
+  | "cleanup_leftovers"
+  | "force_update"
+  | "force_mirror";
+
+export type UpdateCenterJobStatus =
+  | "started"
+  | "running"
+  | "cancelling"
+  | "completed"
+  | "partial"
+  | "cancelled"
+  | "failed";
+
+export type UpdateCenterJobPhase =
+  | "preparing"
+  | "keep_missing"
+  | "delete_missing"
+  | "skip_additions"
+  | "unskip_additions"
+  | "import_additions"
+  | "downloading_snapshots"
+  | "updating_skills"
+  | "staging_updates"
+  | "committing_updates"
+  | "refreshing_copies"
+  | "removing_duplicates"
+  | "removing_leftovers"
+  | "pruning_inventory"
+  | "reloading";
+
+export interface UpdateCenterJobProgressPayload {
+  jobId: string;
+  kind: UpdateCenterJobKind;
+  status: UpdateCenterJobStatus;
+  phase: UpdateCenterJobPhase;
+  stepIndex: number;
+  stepTotal: number;
+  completed: number;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  currentItem?: string | null;
+  batchIndex?: number | null;
+  batchTotal?: number | null;
+  subCompleted?: number | null;
+  subTotal?: number | null;
+}
+
+export interface UpdateCenterFailureSummaryItem {
+  identifier: string;
+  step?: string;
+  errorCode?: string | null;
+  error?: string | null;
+}
+
+export interface UpdateCenterExecutionSummary {
+  kind: UpdateCenterJobKind;
+  status: "partial" | "failed" | "cancelled";
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  cancelled: boolean;
+  failures: UpdateCenterFailureSummaryItem[];
+  error?: string | null;
+}
+
 export interface SkillRefreshScope {
   kind: SkillRefreshScopeKind;
   mode?: SkillRefreshMode;
@@ -221,6 +290,7 @@ export interface SkillUpdateApplyResult {
   removedPlatformDuplicatePaths: string[];
   removedDeletedPlatformCopyPaths: string[];
   failures: SkillUpdateApplyFailure[];
+  cancelled?: boolean;
 }
 
 export interface ForceSkillUpdateRequest {
@@ -254,6 +324,7 @@ export interface ForceSkillUpdateResult {
   overwritten: ForceSkillUpdateSuccess[];
   skipped: ForceSkillUpdateSkip[];
   failed: ForceSkillUpdateFailure[];
+  cancelled?: boolean;
 }
 
 export interface ForceRepositoryMirrorRequest {
@@ -290,4 +361,5 @@ export interface ForceRepositoryMirrorResult {
   skipped: ForceSkillUpdateSkip[];
   failedRepositories: FailedRepository[];
   failedItems: ForceSkillUpdateFailure[];
+  cancelled?: boolean;
 }

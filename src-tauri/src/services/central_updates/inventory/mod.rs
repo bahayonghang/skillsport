@@ -19,22 +19,17 @@
 //! Tauri IPC 壳层在 `crate::commands::skill_update_inventory`。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::AtomicBool;
 
 use chrono::Utc;
-use tauri::AppHandle;
 
 use crate::db::repos::pending_additions_repo;
 use crate::db::repos::repositories_repo;
 use crate::db::repos::skills_repo;
 use crate::db::{DbPool, SkillRepositoryPendingAddition};
-use crate::services::github_import;
-use crate::targets::ActiveTarget;
 
 use super::core::{
     error_state_from_assignment, load_remote_skill_content, prepare_skill_updates,
     remote_missing_state_from_assignment, state_from_remote, unsupported_state_from_assignment,
-    update_central_skills_impl,
 };
 use super::error::CentralUpdatesError;
 use super::fs::{normalize_repo_path, CentralFs};
@@ -44,15 +39,17 @@ use super::snapshots::{
     CentralUpdateSnapshotCache, SnapshotProgressEvent, SnapshotProgressReporter,
 };
 use super::types::{
-    unsupported_reason_code, CentralUpdateFailurePhase, RemoteSkillLoadError, SkillUpdateStatus,
-    SnapshotCachePolicy,
+    unsupported_reason_code, RemoteSkillLoadError, SkillUpdateStatus, SnapshotCachePolicy,
 };
 
 mod additions;
+mod apply;
 mod apply_steps;
 mod force;
+mod force_mirror;
 mod leftover_cleanup;
 mod persistence;
+mod progress;
 mod relocation;
 mod repositories;
 mod retry;
@@ -64,10 +61,20 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use apply::*;
+#[cfg(test)]
 pub(crate) use apply_steps::*;
 pub(crate) use force::*;
+pub(crate) use force_mirror::*;
+#[cfg(test)]
 pub(crate) use leftover_cleanup::*;
 use persistence::*;
+#[cfg(test)]
+pub(crate) use progress::{UpdateCenterJobKind, UpdateCenterJobStatus};
+pub(crate) use progress::{
+    UpdateCenterJobPhase, UpdateCenterProgressSink, UpdateCenterProgressTracker,
+    UPDATE_CENTER_JOB_PROGRESS_EVENT,
+};
 use relocation::*;
 pub(crate) use repositories::*;
 pub(crate) use retry::*;
@@ -500,232 +507,6 @@ pub(crate) async fn compute_skill_update_inventory(
         snapshot_retry_recovered,
         generated_at: now,
     })
-}
-
-/// 内核版本：把面板决策一次性应用。步骤 5 直接调 `update_central_skills_impl`
-/// 复用完整的 progress event / counters / cancel 流程，不再经由旧命令壳层。
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn apply_skill_update_decisions_impl(
-    app: Option<&AppHandle>,
-    job_id: &str,
-    pool: &DbPool,
-    active_target: &ActiveTarget,
-    fs: &CentralFs,
-    cancel: &AtomicBool,
-    auth_token: Option<&str>,
-    client: &reqwest::Client,
-    snapshots_cache: &CentralUpdateSnapshotCache,
-    decisions: SkillUpdateDecisions,
-) -> Result<SkillUpdateApplyResult, CentralUpdatesError> {
-    /*
-     * ========================================================================
-     * 顺序：keep_missing → delete_missing → skip/unskip → import → updates
-     *      → remove_platform_duplicates
-     * ========================================================================
-     * 每一步独立 partial success：单项失败不中断其他步骤，只记 failures。
-     */
-    let mut result = SkillUpdateApplyResult::default();
-    let allowed_agent_ids = normalize_optional_id_set(decisions.allowed_agent_ids.as_deref());
-
-    // 步骤1：keep_missing
-    apply_keep_missing_step(pool, &decisions.keep_missing, &mut result).await;
-    // 步骤2：delete_missing
-    apply_delete_missing_step(pool, active_target, &decisions.delete_missing, &mut result).await;
-    // 步骤3：skip/unskip pending_additions
-    apply_skip_addition_step(pool, decisions.skip_additions, &mut result).await;
-    apply_unskip_addition_step(pool, decisions.unskip_additions, &mut result).await;
-
-    /*
-     * ========================================================================
-     * 步骤4：import additions —— 只使用 Refresh 持久化的固定提交与摘要
-     * ========================================================================
-     */
-    for addition in additions::group_repository_import_additions(decisions.import_additions) {
-        let repository_id = addition.repository_id.clone();
-        let mut import_selections = Vec::new();
-        for selection in addition.selections {
-            if selection.resolution == github_import::DuplicateResolution::Skip {
-                if let Ok(source_path) = normalize_repo_path(&selection.source_path) {
-                    let _ = repositories_repo::upsert_skill_repository_sync_skip(
-                        pool,
-                        &repository_id,
-                        &source_path,
-                        &source_path,
-                        &source_path,
-                    )
-                    .await;
-                    let _ = pending_additions_repo::delete_pending_addition(
-                        pool,
-                        &repository_id,
-                        &source_path,
-                    )
-                    .await;
-                }
-            } else {
-                import_selections.push(selection);
-            }
-        }
-        if import_selections.is_empty() {
-            continue;
-        }
-
-        let repository =
-            match additions::load_repository_for_import_addition(pool, &repository_id).await? {
-                Some(repository) => repository,
-                None => {
-                    continue;
-                }
-            };
-        let repo = match repository_repo_ref(&repository) {
-            Some(repo) => repo,
-            None => {
-                result
-                    .failures
-                    .push(SkillUpdateApplyFailure::from_central_error(
-                        "import_addition",
-                        repository.id,
-                        CentralUpdateFailurePhase::DecisionApply,
-                        CentralUpdatesError::InventoryRefreshRequired,
-                    ));
-                continue;
-            }
-        };
-
-        let identity = match additions::load_pending_addition_snapshot_identity(
-            pool,
-            &repository_id,
-            &import_selections,
-        )
-        .await
-        {
-            Ok(identity) => identity,
-            Err(error) => {
-                result
-                    .failures
-                    .push(SkillUpdateApplyFailure::from_central_error(
-                        "import_addition",
-                        repository.id,
-                        CentralUpdateFailurePhase::DecisionApply,
-                        error,
-                    ));
-                continue;
-            }
-        };
-
-        let outcome = additions::apply_pinned_repository_additions(
-            app,
-            pool,
-            active_target,
-            auth_token,
-            client,
-            snapshots_cache,
-            &repo,
-            &identity,
-            import_selections,
-        )
-        .await;
-
-        match outcome {
-            Ok(import_result) => {
-                for imported in &import_result.imported_skills {
-                    let source_path = normalize_repo_path(&imported.source_path)?;
-                    let _ = repositories_repo::delete_skill_repository_sync_skip(
-                        pool,
-                        &repository_id,
-                        &source_path,
-                    )
-                    .await;
-                    let _ = pending_additions_repo::delete_pending_addition(
-                        pool,
-                        &repository_id,
-                        &source_path,
-                    )
-                    .await;
-                    result
-                        .imported_skill_ids
-                        .push(imported.imported_skill_id.clone());
-                }
-            }
-            Err(CentralUpdatesError::GithubImport(error)) => {
-                result
-                    .failures
-                    .push(SkillUpdateApplyFailure::from_github_import(
-                        repository.id,
-                        error,
-                    ))
-            }
-            Err(error) => result
-                .failures
-                .push(SkillUpdateApplyFailure::from_central_error(
-                    "import_addition",
-                    repository.id,
-                    CentralUpdateFailurePhase::DecisionApply,
-                    error,
-                )),
-        }
-    }
-
-    /*
-     * ========================================================================
-     * 步骤5：updates —— 调 update_central_skills_impl 复用既有循环
-     * ========================================================================
-     * impl 做了 progress event / counters / cancel 等完整流程，没必要重写。
-     */
-    if !decisions.updates.is_empty() {
-        match update_central_skills_impl(
-            app,
-            job_id,
-            pool,
-            fs,
-            cancel,
-            auth_token,
-            client,
-            snapshots_cache,
-            decisions.updates.clone(),
-        )
-        .await
-        {
-            Ok(update_result) => {
-                result.updated_skill_ids = update_result.succeeded;
-                for failure in update_result.failed {
-                    result
-                        .failures
-                        .push(SkillUpdateApplyFailure::from_central_update(failure));
-                }
-            }
-            Err(error) => result
-                .failures
-                .push(SkillUpdateApplyFailure::from_central_error(
-                    "update",
-                    "batch",
-                    CentralUpdateFailurePhase::DecisionApply,
-                    error,
-                )),
-        }
-    }
-
-    // 步骤6：remove_platform_duplicates
-    apply_remove_platform_duplicates_step(
-        pool,
-        decisions.remove_platform_duplicates,
-        &mut result,
-        allowed_agent_ids.as_ref(),
-    )
-    .await;
-    // 步骤7：remove_deleted_platform_copies
-    apply_remove_deleted_platform_copies_step(
-        pool,
-        active_target,
-        decisions.remove_deleted_platform_copies,
-        &mut result,
-        allowed_agent_ids.as_ref(),
-        Some(cancel),
-    )
-    .await;
-
-    prune_applied_inventory_entries(pool, &result).await;
-
-    Ok(result)
 }
 
 fn snapshot_cache_policy(policy: SkillRefreshCachePolicy) -> SnapshotCachePolicy {
