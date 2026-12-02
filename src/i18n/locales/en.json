@@ -2670,28 +2670,14 @@
       "languageGroup": "Language",
       "languageGroupDesc": "Set the interface language.",
       "typographyGroup": "Typography",
-      "typographyGroupDesc": "Set display, body, and Chinese fallback fonts for light and dark themes.",
-      "fontThemeMode": "Theme fonts",
-      "fontThemeCurrentSuffix": " (Current)",
-      "fontTheme": {
-        "light": "Light",
-        "dark": "Dark"
-      },
+      "typographyGroupDesc": "Choose the interface font and an optional fallback font across all themes.",
       "densityGroup": "Font size",
       "densityGroupDesc": "Adjust the global base type size in three steps.",
-      "displayFontOptionsLabel": "Display font options",
-      "bodyFontOptionsLabel": "Body font options",
-      "primaryFont": "Primary font",
-      "displayChineseFallback": "Display Chinese fallback",
-      "displayChineseFallbackCustomLabel": "Custom display Chinese fallback family",
-      "bodyChineseFallback": "Body Chinese fallback",
-      "bodyChineseFallbackCustomLabel": "Custom body Chinese fallback family",
+      "typographyOptionsLabel": "Interface font options",
+      "uiFont": "Interface font",
+      "fallbackFont": "Fallback font (optional)",
       "mixedSpecimen": "SkillPort skill management",
       "scaleSpecimen": "Scale specimen",
-      "displayFont": "Display font",
-      "displayCustomLabel": "Custom display font family",
-      "bodyFont": "Body font",
-      "bodyCustomLabel": "Custom body font family",
       "customPlaceholder": "Type a CSS font family name",
       "fontSearchPlaceholder": "Search fonts",
       "fontPresetGroup": "Bundled",
@@ -2705,23 +2691,16 @@
       "scaleCompact": "Compact",
       "scaleNormal": "Default",
       "scaleSpacious": "Spacious",
-      "displayFontOption": {
+      "uiFontOption": {
+        "system": "System",
         "geist": "Geist Sans",
-        "jetbrains": "JetBrains Mono",
         "inter": "Inter",
+        "jetbrains": "JetBrains Mono",
         "serif": "Instrument Serif",
-        "system": "System",
         "custom": "Custom"
       },
-      "bodyFontOption": {
-        "geist": "Geist Sans",
-        "jetbrains": "JetBrains Mono",
-        "inter": "Inter",
-        "system": "System",
-        "custom": "Custom"
-      },
-      "chineseFallbackOption": {
-        "system": "System fallback",
+      "fallbackFontOption": {
+        "system": "System default",
         "sourceHanSerif": "Source Han Serif SC VF",
         "custom": "Custom"
       },

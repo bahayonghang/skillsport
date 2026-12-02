@@ -10,23 +10,18 @@ import {
   GLASS_SELECT_TRIGGER_CLASS,
 } from "@/components/ui/overlay-popup"
 import {
-  bodyRolePreviewFamily,
-  chineseFallbackPreviewFamily,
-  displayRolePreviewFamily,
+  fallbackFontPreviewFamily,
   quoteFontFamily,
-  type BodyFontKey,
-  type ChineseFallbackKey,
-  type DisplayFontKey,
+  uiFontPreviewFamily,
+  type FallbackFontKey,
+  type UiFontKey,
 } from "@/lib/displayFont"
 import {
   loadInstalledFontFamilies,
   type InstalledFontCatalog,
 } from "@/lib/systemFonts"
 
-type PresetNamespace =
-  | "displayFontOption"
-  | "bodyFontOption"
-  | "chineseFallbackOption"
+type PresetNamespace = "uiFontOption" | "fallbackFontOption"
 
 interface FontPreset {
   key: string
@@ -51,13 +46,10 @@ function quotedFamilies(chain: string): string[] {
 }
 
 function presetPreview(namespace: PresetNamespace, key: string): string {
-  if (namespace === "displayFontOption") {
-    return displayRolePreviewFamily(key as DisplayFontKey, "")
+  if (namespace === "uiFontOption") {
+    return uiFontPreviewFamily(key as UiFontKey, "")
   }
-  if (namespace === "bodyFontOption") {
-    return bodyRolePreviewFamily(key as BodyFontKey, "")
-  }
-  return chineseFallbackPreviewFamily(key as ChineseFallbackKey, "") ?? ""
+  return fallbackFontPreviewFamily(key as FallbackFontKey, "") ?? ""
 }
 
 function collisionNames(
@@ -65,9 +57,9 @@ function collisionNames(
   presets: readonly FontPreset[],
 ): Set<string> {
   const names = new Set<string>()
-  if (namespace === "chineseFallbackOption") {
+  if (namespace === "fallbackFontOption") {
     for (const name of quotedFamilies(
-      chineseFallbackPreviewFamily("sourceHanSerif", "") ?? "",
+      fallbackFontPreviewFamily("sourceHanSerif", "") ?? "",
     )) {
       names.add(name.toLowerCase())
     }

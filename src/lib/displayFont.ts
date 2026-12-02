@@ -1,34 +1,35 @@
 /**
- * 字体偏好管理。
+ * 全局字体偏好管理（v3 单一界面字体 + 可选回退字体）。
  *
- * Display 字体（标题）与 Body 字体（正文）独立持久化，缩放系数也单独保存。
+ * 界面字体统一驱动 `--font-ui`（进而同步驱动 `--font-display` / `--font-heading`
+ * 与 `--font-body` / `--font-sans`），不再区分亮暗主题与标题/正文角色；
+ * 等宽代码字体 `--font-mono` 保持独立，字号缩放系数单独持久化。
+ *
  * 统一经 `get_setting` / `set_setting` IPC 持久化；浏览器演示态由 settings
  * fixture 供数（get_setting→null 回落默认值，set_setting 静默成功）。
- *
- * DOM 落地形式：
- *   - 预设：`html[data-display-font='geist']` 切换 CSS 变量
- *   - 自定义：`html.style.setProperty('--font-display', "'My Font', fallback...")`
  */
 import { invoke } from "@/lib/ipc";
 import type { FontThemeMode } from "@/stores/themeStore";
 
-export type DisplayFontKey =
-  "geist" | "jetbrains" | "inter" | "serif" | "system" | "custom";
+export type UiFontKey =
+  | "system"
+  | "geist"
+  | "inter"
+  | "jetbrains"
+  | "serif"
+  | "custom";
 
-export type BodyFontKey = "jetbrains" | "geist" | "inter" | "system" | "custom";
+export type FallbackFontKey = "system" | "sourceHanSerif" | "custom";
 
-export type ChineseFallbackKey = "system" | "sourceHanSerif" | "custom";
-
-export interface DisplayFontOption {
-  key: DisplayFontKey;
-  /** i18n key under `settings.appearance.displayFontOption.<key>` */
+export interface UiFontOption {
+  key: UiFontKey;
+  /** i18n key under `settings.appearance.uiFontOption.<key>` */
   labelKey: string;
-  /** 渲染按钮预览时的样本字符（不进 i18n，留作视觉示意）。 */
-  sample: string;
 }
 
-export interface BodyFontOption {
-  key: BodyFontKey;
+export interface FallbackFontOption {
+  key: FallbackFontKey;
+  /** i18n key under `settings.appearance.fallbackFontOption.<key>` */
   labelKey: string;
 }
 
@@ -37,25 +38,18 @@ export interface FontScaleOption {
   labelKey: string;
 }
 
-export interface ChineseFallbackOption {
-  key: ChineseFallbackKey;
-  labelKey: string;
-}
-
-export const DISPLAY_FONT_OPTIONS: readonly DisplayFontOption[] = [
-  { key: "geist", labelKey: "geist", sample: "Aa" },
-  { key: "jetbrains", labelKey: "jetbrains", sample: "Aa" },
-  { key: "inter", labelKey: "inter", sample: "Aa" },
-  { key: "serif", labelKey: "serif", sample: "Aa" },
-  { key: "system", labelKey: "system", sample: "Aa" },
-  { key: "custom", labelKey: "custom", sample: "Aa" },
-];
-
-export const BODY_FONT_OPTIONS: readonly BodyFontOption[] = [
-  { key: "jetbrains", labelKey: "jetbrains" },
+export const UI_FONT_OPTIONS: readonly UiFontOption[] = [
+  { key: "system", labelKey: "system" },
   { key: "geist", labelKey: "geist" },
   { key: "inter", labelKey: "inter" },
+  { key: "jetbrains", labelKey: "jetbrains" },
+  { key: "serif", labelKey: "serif" },
+  { key: "custom", labelKey: "custom" },
+];
+
+export const FALLBACK_FONT_OPTIONS: readonly FallbackFontOption[] = [
   { key: "system", labelKey: "system" },
+  { key: "sourceHanSerif", labelKey: "sourceHanSerif" },
   { key: "custom", labelKey: "custom" },
 ];
 
@@ -65,42 +59,22 @@ export const FONT_SCALE_OPTIONS: readonly FontScaleOption[] = [
   { value: 1.125, labelKey: "scaleSpacious" },
 ];
 
-export const CHINESE_FALLBACK_OPTIONS: readonly ChineseFallbackOption[] = [
-  { key: "system", labelKey: "system" },
-  { key: "sourceHanSerif", labelKey: "sourceHanSerif" },
-  { key: "custom", labelKey: "custom" },
-];
-
-export interface FontProfile {
-  display: DisplayFontKey;
-  displayCustom: string;
-  displayChineseFallback: ChineseFallbackKey;
-  displayChineseFallbackCustom: string;
-  body: BodyFontKey;
-  bodyCustom: string;
-  bodyChineseFallback: ChineseFallbackKey;
-  bodyChineseFallbackCustom: string;
+export interface UiFontProfile {
+  font: UiFontKey;
+  fontCustom: string;
+  fallback: FallbackFontKey;
+  fallbackCustom: string;
 }
 
-export interface FontPreferences extends FontProfile {
+export interface FontPreferences extends UiFontProfile {
   scale: number;
 }
 
-export interface ThemedFontPreferences {
-  light: FontProfile;
-  dark: FontProfile;
-  scale: number;
-}
-
-export const DEFAULT_FONT_PROFILE: FontProfile = {
-  display: "geist",
-  displayCustom: "",
-  displayChineseFallback: "system",
-  displayChineseFallbackCustom: "",
-  body: "geist",
-  bodyCustom: "",
-  bodyChineseFallback: "system",
-  bodyChineseFallbackCustom: "",
+export const DEFAULT_FONT_PROFILE: UiFontProfile = {
+  font: "system",
+  fontCustom: "",
+  fallback: "system",
+  fallbackCustom: "",
 };
 
 export const DEFAULT_FONT_PREFERENCES: FontPreferences = {
@@ -108,112 +82,71 @@ export const DEFAULT_FONT_PREFERENCES: FontPreferences = {
   scale: 1,
 };
 
-export const DEFAULT_THEMED_FONT_PREFERENCES: ThemedFontPreferences = {
-  light: { ...DEFAULT_FONT_PROFILE },
-  dark: { ...DEFAULT_FONT_PROFILE },
-  scale: 1,
+const V3_STORAGE_KEYS: Record<keyof UiFontProfile, string> = {
+  font: "ui_font_v3",
+  fontCustom: "ui_font_custom_v3",
+  fallback: "ui_font_fallback_v3",
+  fallbackCustom: "ui_font_fallback_custom_v3",
 };
 
-const STORAGE_KEYS = {
-  display: "display_font_v1",
-  displayCustom: "display_font_custom_v1",
-  displayChineseFallback: "display_chinese_fallback_v1",
-  displayChineseFallbackCustom: "display_chinese_fallback_custom_v1",
-  body: "body_font_v1",
-  bodyCustom: "body_font_custom_v1",
-  bodyChineseFallback: "body_chinese_fallback_v1",
-  bodyChineseFallbackCustom: "body_chinese_fallback_custom_v1",
-  scale: "font_scale_v1",
-} as const;
+const SCALE_STORAGE_KEY = "font_scale_v1";
 
 /**
- * One-time 1.1.0 marker (D-F1 option A). Until it is set, a persisted body
- * font of `jetbrains` with an empty custom family is treated as the old
- * default that the v1→v2 migration wrote back, and is rewritten to `geist`.
+ * Legacy v1/v2 body keys used solely for one-time read-only migration when
+ * `ui_font_v3` has not yet been persisted.
  */
-const FONT_DEFAULTS_V1_1_MARKER_KEY = "font_defaults_v1_1_applied";
-const FONT_DEFAULTS_V1_1_MARKER_VALUE = "1";
-const LEGACY_DEFAULT_BODY_FONT: BodyFontKey = "jetbrains";
+const LEGACY_V1_BODY_KEYS = {
+  font: "body_font_v1",
+  fontCustom: "body_font_custom_v1",
+  fallback: "body_chinese_fallback_v1",
+  fallbackCustom: "body_chinese_fallback_custom_v1",
+} as const;
 
-const LEGACY_PROFILE_STORAGE_KEYS: Record<keyof FontProfile, string> = {
-  display: STORAGE_KEYS.display,
-  displayCustom: STORAGE_KEYS.displayCustom,
-  displayChineseFallback: STORAGE_KEYS.displayChineseFallback,
-  displayChineseFallbackCustom: STORAGE_KEYS.displayChineseFallbackCustom,
-  body: STORAGE_KEYS.body,
-  bodyCustom: STORAGE_KEYS.bodyCustom,
-  bodyChineseFallback: STORAGE_KEYS.bodyChineseFallback,
-  bodyChineseFallbackCustom: STORAGE_KEYS.bodyChineseFallbackCustom,
-};
-
-const THEMED_STORAGE_KEYS: Record<
+const LEGACY_V2_BODY_KEYS: Record<
   FontThemeMode,
-  Record<keyof FontProfile, string>
+  Record<keyof UiFontProfile, string>
 > = {
   light: {
-    display: "display_font_light_v2",
-    displayCustom: "display_font_custom_light_v2",
-    displayChineseFallback: "display_chinese_fallback_light_v2",
-    displayChineseFallbackCustom:
-      "display_chinese_fallback_custom_light_v2",
-    body: "body_font_light_v2",
-    bodyCustom: "body_font_custom_light_v2",
-    bodyChineseFallback: "body_chinese_fallback_light_v2",
-    bodyChineseFallbackCustom: "body_chinese_fallback_custom_light_v2",
+    font: "body_font_light_v2",
+    fontCustom: "body_font_custom_light_v2",
+    fallback: "body_chinese_fallback_light_v2",
+    fallbackCustom: "body_chinese_fallback_custom_light_v2",
   },
   dark: {
-    display: "display_font_dark_v2",
-    displayCustom: "display_font_custom_dark_v2",
-    displayChineseFallback: "display_chinese_fallback_dark_v2",
-    displayChineseFallbackCustom:
-      "display_chinese_fallback_custom_dark_v2",
-    body: "body_font_dark_v2",
-    bodyCustom: "body_font_custom_dark_v2",
-    bodyChineseFallback: "body_chinese_fallback_dark_v2",
-    bodyChineseFallbackCustom: "body_chinese_fallback_custom_dark_v2",
+    font: "body_font_dark_v2",
+    fontCustom: "body_font_custom_dark_v2",
+    fallback: "body_chinese_fallback_dark_v2",
+    fallbackCustom: "body_chinese_fallback_custom_dark_v2",
   },
 };
 
-const DISPLAY_FONT_KEYS = new Set<DisplayFontKey>([
+const LEGACY_DEFAULT_BODY_FONTS = new Set<UiFontKey>(["geist", "jetbrains"]);
+
+const UI_FONT_KEYS = new Set<UiFontKey>([
+  "system",
   "geist",
-  "jetbrains",
   "inter",
+  "jetbrains",
   "serif",
-  "system",
   "custom",
 ]);
 
-const BODY_FONT_KEYS = new Set<BodyFontKey>([
-  "jetbrains",
-  "geist",
-  "inter",
-  "system",
-  "custom",
-]);
-
-const CHINESE_FALLBACK_KEYS = new Set<ChineseFallbackKey>([
+const FALLBACK_FONT_KEYS = new Set<FallbackFontKey>([
   "system",
   "sourceHanSerif",
   "custom",
 ]);
 
-const DISPLAY_FONT_CHAINS: Record<Exclude<DisplayFontKey, "custom">, string> = {
+const UI_FONT_CHAINS: Record<Exclude<UiFontKey, "custom">, string> = {
+  system: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   geist: '"Geist Variable", ui-sans-serif, system-ui, sans-serif',
-  jetbrains: '"JetBrains Mono Variable", ui-monospace, monospace',
   inter: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
+  jetbrains: '"JetBrains Mono Variable", ui-monospace, monospace',
   serif: '"Instrument Serif", Georgia, "Times New Roman", serif',
-  system: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
 };
 
-const BODY_FONT_CHAINS: Record<Exclude<BodyFontKey, "custom">, string> = {
-  jetbrains: '"JetBrains Mono Variable", ui-monospace, monospace',
-  geist: '"Geist Variable", ui-sans-serif, system-ui, sans-serif',
-  inter: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
-  system: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-};
-
-function fallbackChain(): string {
-  return "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif, 'JetBrains Mono Variable', ui-monospace, monospace";
+function customTailChain(): string {
+  return 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 }
 
 export function quoteFontFamily(family: string): string {
@@ -221,8 +154,8 @@ export function quoteFontFamily(family: string): string {
   return `"${sanitized.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-function chineseFallbackFamily(
-  key: ChineseFallbackKey,
+function fallbackFontFamily(
+  key: FallbackFontKey,
   customFamily: string,
 ): string | null {
   if (key === "sourceHanSerif") {
@@ -240,67 +173,45 @@ function insertBeforeTail(chain: string, fallback: string): string {
   return `${chain.slice(0, separator)}, ${fallback}${chain.slice(separator)}`;
 }
 
-function displayFontChain(key: DisplayFontKey, customFamily: string): string {
+function primaryFontChain(key: UiFontKey, customFamily: string): string {
   if (key === "custom" && customFamily.trim()) {
-    return `${quoteFontFamily(customFamily.trim())}, ${fallbackChain()}`;
+    return `${quoteFontFamily(customFamily.trim())}, ${customTailChain()}`;
   }
-  return DISPLAY_FONT_CHAINS[key === "custom" ? "geist" : key];
+  return UI_FONT_CHAINS[key === "custom" ? "system" : key];
 }
 
-function bodyFontChain(key: BodyFontKey, customFamily: string): string {
-  if (key === "custom" && customFamily.trim()) {
-    return `${quoteFontFamily(customFamily.trim())}, ${fallbackChain()}`;
-  }
-  return BODY_FONT_CHAINS[key === "custom" ? "geist" : key];
-}
-
-export function displayRolePreviewFamily(
-  key: DisplayFontKey,
+export function uiFontPreviewFamily(
+  key: UiFontKey,
   customFamily = "",
 ): string {
-  return displayFontChain(key, customFamily);
+  return primaryFontChain(key, customFamily);
 }
 
-export function bodyRolePreviewFamily(
-  key: BodyFontKey,
-  customFamily = "",
-): string {
-  return bodyFontChain(key, customFamily);
-}
-
-export function chineseFallbackPreviewFamily(
-  key: ChineseFallbackKey,
+export function fallbackFontPreviewFamily(
+  key: FallbackFontKey,
   customFamily = "",
 ): string | null {
-  return chineseFallbackFamily(key, customFamily);
+  return fallbackFontFamily(key, customFamily);
 }
 
-function resolveFontFamily(
-  chain: string,
-  chineseFallback: ChineseFallbackKey,
-  chineseFallbackCustom: string,
-): string {
-  const fallback = chineseFallbackFamily(
-    chineseFallback,
-    chineseFallbackCustom,
-  );
-  return fallback ? insertBeforeTail(chain, fallback) : chain;
-}
+export function resolveUiFontFamily(profile: UiFontProfile): string {
+  const fallback = fallbackFontFamily(profile.fallback, profile.fallbackCustom);
+  const isEffectiveSystem =
+    profile.font === "system" ||
+    (profile.font === "custom" && profile.fontCustom.trim() === "");
 
-export function resolveDisplayFontFamily(profile: FontProfile): string {
-  return resolveFontFamily(
-    displayFontChain(profile.display, profile.displayCustom),
-    profile.displayChineseFallback,
-    profile.displayChineseFallbackCustom,
-  );
-}
+  if (isEffectiveSystem) {
+    if (!fallback) {
+      return UI_FONT_CHAINS.system;
+    }
+    // Keep Latin on the native OS UI font (Segoe UI / San Francisco) while
+    // placing the user's optional fallback before generic ui-sans-serif so CJK
+    // glyphs actually hit the chosen fallback on Windows WebView2.
+    return `-apple-system, "Segoe UI", ${fallback}, ui-sans-serif, system-ui, sans-serif`;
+  }
 
-export function resolveBodyFontFamily(profile: FontProfile): string {
-  return resolveFontFamily(
-    bodyFontChain(profile.body, profile.bodyCustom),
-    profile.bodyChineseFallback,
-    profile.bodyChineseFallbackCustom,
-  );
+  const base = primaryFontChain(profile.font, profile.fontCustom);
+  return fallback ? insertBeforeTail(base, fallback) : base;
 }
 
 function getHtml(): HTMLElement | null {
@@ -308,73 +219,48 @@ function getHtml(): HTMLElement | null {
   return document.documentElement;
 }
 
-export function applyDisplayFont(
-  key: DisplayFontKey,
+export function applyUiFont(
+  key: UiFontKey,
   customFamily = "",
-  chineseFallback: ChineseFallbackKey = "system",
-  chineseFallbackCustom = "",
+  fallback: FallbackFontKey = "system",
+  fallbackCustom = "",
 ) {
   const html = getHtml();
   if (!html) return;
 
-  html.dataset.displayFont = key === "custom" ? "geist" : key;
-  if (key === "custom" && customFamily.trim()) {
-    html.dataset.displayFont = "custom";
-  }
+  // Clean up legacy split attributes/overrides if present from earlier sessions.
+  delete html.dataset.displayFont;
+  delete html.dataset.bodyFont;
+  html.style.removeProperty("--font-display");
+  html.style.removeProperty("--font-body");
 
   const hasCustomPrimary = key === "custom" && Boolean(customFamily.trim());
+  html.dataset.uiFont = hasCustomPrimary
+    ? "custom"
+    : key === "custom"
+      ? "system"
+      : key;
+
   const hasCustomFallback = Boolean(
-    chineseFallbackFamily(chineseFallback, chineseFallbackCustom),
+    fallbackFontFamily(fallback, fallbackCustom),
   );
   if (!hasCustomPrimary && !hasCustomFallback) {
-    html.style.removeProperty("--font-display");
+    html.style.removeProperty("--font-ui");
     return;
   }
 
   html.style.setProperty(
-    "--font-display",
-    resolveFontFamily(
-      displayFontChain(key, customFamily),
-      chineseFallback,
-      chineseFallbackCustom,
-    ),
+    "--font-ui",
+    resolveUiFontFamily({
+      font: key,
+      fontCustom: customFamily,
+      fallback,
+      fallbackCustom,
+    }),
   );
 }
 
-export function applyBodyFont(
-  key: BodyFontKey,
-  customFamily = "",
-  chineseFallback: ChineseFallbackKey = "system",
-  chineseFallbackCustom = "",
-) {
-  const html = getHtml();
-  if (!html) return;
-
-  html.dataset.bodyFont = key === "custom" ? "geist" : key;
-  if (key === "custom" && customFamily.trim()) {
-    html.dataset.bodyFont = "custom";
-  }
-
-  const hasCustomPrimary = key === "custom" && Boolean(customFamily.trim());
-  const hasCustomFallback = Boolean(
-    chineseFallbackFamily(chineseFallback, chineseFallbackCustom),
-  );
-  if (!hasCustomPrimary && !hasCustomFallback) {
-    html.style.removeProperty("--font-body");
-    return;
-  }
-
-  html.style.setProperty(
-    "--font-body",
-    resolveFontFamily(
-      bodyFontChain(key, customFamily),
-      chineseFallback,
-      chineseFallbackCustom,
-    ),
-  );
-}
-
-let appliedFontScale = DEFAULT_THEMED_FONT_PREFERENCES.scale;
+let appliedFontScale = DEFAULT_FONT_PREFERENCES.scale;
 const fontScaleListeners = new Set<() => void>();
 
 export function getAppliedFontScale(): number {
@@ -397,34 +283,9 @@ export function applyFontScale(scale: number) {
 }
 
 export function applyFontPreferences(prefs: FontPreferences) {
-  applyDisplayFont(
-    prefs.display,
-    prefs.displayCustom,
-    prefs.displayChineseFallback,
-    prefs.displayChineseFallbackCustom,
-  );
-  applyBodyFont(
-    prefs.body,
-    prefs.bodyCustom,
-    prefs.bodyChineseFallback,
-    prefs.bodyChineseFallbackCustom,
-  );
+  cachedPreferences = { ...prefs };
+  applyUiFont(prefs.font, prefs.fontCustom, prefs.fallback, prefs.fallbackCustom);
   applyFontScale(prefs.scale);
-}
-
-export function applyFontProfile(profile: FontProfile) {
-  applyDisplayFont(
-    profile.display,
-    profile.displayCustom,
-    profile.displayChineseFallback,
-    profile.displayChineseFallbackCustom,
-  );
-  applyBodyFont(
-    profile.body,
-    profile.bodyCustom,
-    profile.bodyChineseFallback,
-    profile.bodyChineseFallbackCustom,
-  );
 }
 
 function coerceScale(value: unknown): number {
@@ -434,30 +295,19 @@ function coerceScale(value: unknown): number {
   return Math.min(Math.max(parsed, 0.75), 1.5);
 }
 
-function isDisplayFontKey(value: unknown): value is DisplayFontKey {
+function isUiFontKey(value: unknown): value is UiFontKey {
+  return typeof value === "string" && UI_FONT_KEYS.has(value as UiFontKey);
+}
+
+function isFallbackFontKey(value: unknown): value is FallbackFontKey {
   return (
     typeof value === "string" &&
-    DISPLAY_FONT_KEYS.has(value as DisplayFontKey)
+    FALLBACK_FONT_KEYS.has(value as FallbackFontKey)
   );
 }
 
-function isBodyFontKey(value: unknown): value is BodyFontKey {
-  return (
-    typeof value === "string" && BODY_FONT_KEYS.has(value as BodyFontKey)
-  );
-}
-
-function isChineseFallbackKey(
-  value: unknown,
-): value is ChineseFallbackKey {
-  return (
-    typeof value === "string" &&
-    CHINESE_FALLBACK_KEYS.has(value as ChineseFallbackKey)
-  );
-}
-
-type RawFontProfile = {
-  [Key in keyof FontProfile]: string | null;
+type RawUiFontProfile = {
+  [Key in keyof UiFontProfile]: string | null;
 };
 
 async function readSetting(key: string): Promise<string | null> {
@@ -468,241 +318,172 @@ async function readSetting(key: string): Promise<string | null> {
   }
 }
 
-async function readRawFontProfile(
-  keys: Record<keyof FontProfile, string>,
-): Promise<RawFontProfile> {
-  const fields = Object.keys(keys) as (keyof FontProfile)[];
+async function readRawProfile(
+  keys: Record<keyof UiFontProfile, string>,
+): Promise<RawUiFontProfile> {
+  const fields = Object.keys(keys) as (keyof UiFontProfile)[];
   const values = await Promise.all(
     fields.map((field) => readSetting(keys[field])),
   );
   return Object.fromEntries(
     fields.map((field, index) => [field, values[index]]),
-  ) as RawFontProfile;
+  ) as RawUiFontProfile;
 }
 
-function resolveFontProfile(
-  raw: RawFontProfile,
-  fallback: FontProfile,
-): FontProfile {
+function resolveV3Profile(raw: RawUiFontProfile): UiFontProfile {
   return {
-    display: isDisplayFontKey(raw.display) ? raw.display : fallback.display,
-    displayCustom: raw.displayCustom ?? fallback.displayCustom,
-    displayChineseFallback: isChineseFallbackKey(raw.displayChineseFallback)
-      ? raw.displayChineseFallback
-      : fallback.displayChineseFallback,
-    displayChineseFallbackCustom:
-      raw.displayChineseFallbackCustom ??
-      fallback.displayChineseFallbackCustom,
-    body: isBodyFontKey(raw.body) ? raw.body : fallback.body,
-    bodyCustom: raw.bodyCustom ?? fallback.bodyCustom,
-    bodyChineseFallback: isChineseFallbackKey(raw.bodyChineseFallback)
-      ? raw.bodyChineseFallback
-      : fallback.bodyChineseFallback,
-    bodyChineseFallbackCustom:
-      raw.bodyChineseFallbackCustom ?? fallback.bodyChineseFallbackCustom,
+    font: isUiFontKey(raw.font) ? raw.font : DEFAULT_FONT_PROFILE.font,
+    fontCustom: raw.fontCustom ?? DEFAULT_FONT_PROFILE.fontCustom,
+    fallback: isFallbackFontKey(raw.fallback)
+      ? raw.fallback
+      : DEFAULT_FONT_PROFILE.fallback,
+    fallbackCustom: raw.fallbackCustom ?? DEFAULT_FONT_PROFILE.fallbackCustom,
   };
 }
 
-function isLegacyDefaultBody(profile: FontProfile): boolean {
-  return (
-    profile.body === LEGACY_DEFAULT_BODY_FONT && profile.bodyCustom.trim() === ""
-  );
+function migrateLegacyBodyProfile(
+  v2Raw: RawUiFontProfile,
+  v1Raw: RawUiFontProfile,
+): UiFontProfile {
+  const legacyFont = isUiFontKey(v2Raw.font)
+    ? v2Raw.font
+    : isUiFontKey(v1Raw.font)
+      ? v1Raw.font
+      : null;
+  const legacyCustom = (v2Raw.fontCustom ?? v1Raw.fontCustom ?? "").trim();
+
+  let font: UiFontKey = DEFAULT_FONT_PROFILE.font;
+  let fontCustom = "";
+  if (legacyFont === "custom" && legacyCustom) {
+    font = "custom";
+    fontCustom = legacyCustom;
+  } else if (
+    legacyFont &&
+    legacyFont !== "custom" &&
+    !LEGACY_DEFAULT_BODY_FONTS.has(legacyFont)
+  ) {
+    font = legacyFont;
+    fontCustom = "";
+  }
+
+  const legacyFallback = isFallbackFontKey(v2Raw.fallback)
+    ? v2Raw.fallback
+    : isFallbackFontKey(v1Raw.fallback)
+      ? v1Raw.fallback
+      : "system";
+  const legacyFallbackCustom = (
+    v2Raw.fallbackCustom ??
+    v1Raw.fallbackCustom ??
+    ""
+  ).trim();
+
+  let fallback: FallbackFontKey = DEFAULT_FONT_PROFILE.fallback;
+  let fallbackCustom = "";
+  if (legacyFallback === "sourceHanSerif") {
+    fallback = "sourceHanSerif";
+  } else if (legacyFallback === "custom" && legacyFallbackCustom) {
+    fallback = "custom";
+    fallbackCustom = legacyFallbackCustom;
+  }
+
+  return { font, fontCustom, fallback, fallbackCustom };
 }
 
-function rawProfileNeedsMigration(raw: RawFontProfile): boolean {
-  return (
-    !isDisplayFontKey(raw.display) ||
-    raw.displayCustom === null ||
-    !isChineseFallbackKey(raw.displayChineseFallback) ||
-    raw.displayChineseFallbackCustom === null ||
-    !isBodyFontKey(raw.body) ||
-    raw.bodyCustom === null ||
-    !isChineseFallbackKey(raw.bodyChineseFallback) ||
-    raw.bodyChineseFallbackCustom === null
-  );
-}
-
-let themedLoadPromise: Promise<ThemedFontPreferences> | null = null;
-let cachedThemedPreferences: ThemedFontPreferences = {
-  light: { ...DEFAULT_FONT_PROFILE },
-  dark: { ...DEFAULT_FONT_PROFILE },
-  scale: DEFAULT_THEMED_FONT_PREFERENCES.scale,
-};
-let activeFontTheme: FontThemeMode = "dark";
-const FONT_PROFILE_FIELDS = Object.keys(
+const PROFILE_FIELDS = Object.keys(
   DEFAULT_FONT_PROFILE,
-) as (keyof FontProfile)[];
-const profileRevisions: Record<
-  FontThemeMode,
-  Record<keyof FontProfile, number>
-> = {
-  light: Object.fromEntries(
-    FONT_PROFILE_FIELDS.map((field) => [field, 0]),
-  ) as Record<keyof FontProfile, number>,
-  dark: Object.fromEntries(
-    FONT_PROFILE_FIELDS.map((field) => [field, 0]),
-  ) as Record<keyof FontProfile, number>,
+) as (keyof UiFontProfile)[];
+
+let loadPromise: Promise<FontPreferences> | null = null;
+let cachedPreferences: FontPreferences = { ...DEFAULT_FONT_PREFERENCES };
+const fieldRevisions: Record<keyof UiFontProfile, number> = {
+  font: 0,
+  fontCustom: 0,
+  fallback: 0,
+  fallbackCustom: 0,
 };
 let scaleRevision = 0;
 
-function cloneThemedFontPreferences(
-  preferences: ThemedFontPreferences,
-): ThemedFontPreferences {
-  return {
-    light: { ...preferences.light },
-    dark: { ...preferences.dark },
-    scale: preferences.scale,
-  };
-}
-
-export function applyThemedFontPreferences(
-  preferences: ThemedFontPreferences,
-  mode: FontThemeMode,
-) {
-  cachedThemedPreferences = cloneThemedFontPreferences(preferences);
-  applyFontScale(preferences.scale);
-  activateFontTheme(mode);
-}
-
-export function activateFontTheme(mode: FontThemeMode) {
-  activeFontTheme = mode;
-  applyFontProfile(cachedThemedPreferences[mode]);
-}
-
-function updateCachedFontProfile(
-  mode: FontThemeMode,
-  patch: Partial<FontProfile>,
-): FontProfile {
-  for (const field of Object.keys(patch) as (keyof FontProfile)[]) {
-    profileRevisions[mode][field] += 1;
-  }
-  const profile = { ...cachedThemedPreferences[mode], ...patch };
-  cachedThemedPreferences = {
-    ...cachedThemedPreferences,
-    [mode]: profile,
-  };
-  if (mode === activeFontTheme) {
-    applyFontProfile(profile);
-  }
-  return profile;
-}
-
-async function writeFontProfile(
-  mode: FontThemeMode,
-  profile: FontProfile,
-): Promise<void> {
-  const keys = THEMED_STORAGE_KEYS[mode];
-  await Promise.all(
-    FONT_PROFILE_FIELDS.map((field) =>
-      writeSetting(keys[field], profile[field]),
-    ),
-  );
-}
-
-function mergeLoadedFontProfile(
-  mode: FontThemeMode,
-  loaded: FontProfile,
-  revisionsAtStart: Record<keyof FontProfile, number>,
-): FontProfile {
+function mergeLoadedProfile(
+  loaded: UiFontProfile,
+  revisionsAtStart: Record<keyof UiFontProfile, number>,
+): UiFontProfile {
   const merged = { ...loaded };
-  for (const field of FONT_PROFILE_FIELDS) {
-    if (profileRevisions[mode][field] !== revisionsAtStart[field]) {
-      Object.assign(merged, { [field]: cachedThemedPreferences[mode][field] });
+  for (const field of PROFILE_FIELDS) {
+    if (fieldRevisions[field] !== revisionsAtStart[field]) {
+      Object.assign(merged, { [field]: cachedPreferences[field] });
     }
   }
   return merged;
 }
 
-async function performThemedFontPreferencesLoad(): Promise<ThemedFontPreferences> {
+async function performFontPreferencesLoad(
+  legacySourceMode: FontThemeMode,
+): Promise<FontPreferences> {
   const revisionsAtStart = {
-    light: { ...profileRevisions.light },
-    dark: { ...profileRevisions.dark },
+    fields: { ...fieldRevisions },
     scale: scaleRevision,
   };
-  const [legacyRaw, lightRaw, darkRaw, scale, defaultsMarker] =
-    await Promise.all([
-      readRawFontProfile(LEGACY_PROFILE_STORAGE_KEYS),
-      readRawFontProfile(THEMED_STORAGE_KEYS.light),
-      readRawFontProfile(THEMED_STORAGE_KEYS.dark),
-      readSetting(STORAGE_KEYS.scale),
-      readSetting(FONT_DEFAULTS_V1_1_MARKER_KEY),
+
+  const [v3Raw, scaleRaw] = await Promise.all([
+    readRawProfile(V3_STORAGE_KEYS),
+    readSetting(SCALE_STORAGE_KEY),
+  ]);
+
+  let loadedProfile: UiFontProfile;
+  let missingV3Fields: (keyof UiFontProfile)[] = [];
+
+  if (isUiFontKey(v3Raw.font)) {
+    loadedProfile = resolveV3Profile(v3Raw);
+    missingV3Fields = PROFILE_FIELDS.filter((field) => {
+      if (field === "font") return !isUiFontKey(v3Raw.font);
+      if (field === "fallback") return !isFallbackFontKey(v3Raw.fallback);
+      return v3Raw[field] === null;
+    });
+  } else {
+    const [v2Raw, v1Raw] = await Promise.all([
+      readRawProfile(LEGACY_V2_BODY_KEYS[legacySourceMode]),
+      readRawProfile(LEGACY_V1_BODY_KEYS),
     ]);
-  const legacy = resolveFontProfile(legacyRaw, DEFAULT_FONT_PROFILE);
-  const needsDefaultsMigration =
-    defaultsMarker !== FONT_DEFAULTS_V1_1_MARKER_VALUE;
-  const migratedBody = { light: false, dark: false };
-  const applyBodyDefault = (
-    mode: FontThemeMode,
-    profile: FontProfile,
-  ): FontProfile => {
-    if (!needsDefaultsMigration || !isLegacyDefaultBody(profile)) {
-      return profile;
-    }
-    migratedBody[mode] = true;
-    return { ...profile, body: DEFAULT_FONT_PROFILE.body };
-  };
-  const loadedLight = applyBodyDefault(
-    "light",
-    resolveFontProfile(lightRaw, legacy),
+    loadedProfile = migrateLegacyBodyProfile(v2Raw, v1Raw);
+    missingV3Fields = [...PROFILE_FIELDS];
+  }
+
+  const mergedProfile = mergeLoadedProfile(
+    loadedProfile,
+    revisionsAtStart.fields,
   );
-  const loadedDark = applyBodyDefault(
-    "dark",
-    resolveFontProfile(darkRaw, legacy),
-  );
-  const preferences: ThemedFontPreferences = {
-    light: mergeLoadedFontProfile(
-      "light",
-      loadedLight,
-      revisionsAtStart.light,
-    ),
-    dark: mergeLoadedFontProfile("dark", loadedDark, revisionsAtStart.dark),
+  const preferences: FontPreferences = {
+    ...mergedProfile,
     scale:
       scaleRevision === revisionsAtStart.scale
-        ? coerceScale(scale)
-        : cachedThemedPreferences.scale,
+        ? coerceScale(scaleRaw)
+        : cachedPreferences.scale,
   };
-  cachedThemedPreferences = cloneThemedFontPreferences(preferences);
+  cachedPreferences = { ...preferences };
 
-  const persistProfile = (mode: FontThemeMode, raw: RawFontProfile) => {
-    if (rawProfileNeedsMigration(raw)) {
-      return writeFontProfile(mode, preferences[mode]);
-    }
-    // A body edit made while reads were in flight already wins the merge and
-    // has its own queued write; only persist the rewrite when it survived.
-    if (
-      migratedBody[mode] &&
-      profileRevisions[mode].body === revisionsAtStart[mode].body
-    ) {
-      return writeSetting(
-        THEMED_STORAGE_KEYS[mode].body,
-        preferences[mode].body,
-      );
-    }
-    return Promise.resolve();
-  };
-
-  await Promise.all([
-    persistProfile("light", lightRaw),
-    persistProfile("dark", darkRaw),
-  ]);
-  if (needsDefaultsMigration) {
-    // Written after the profile writes settle, so the marker never lands
-    // before the rewrite it records.
-    await writeSetting(
-      FONT_DEFAULTS_V1_1_MARKER_KEY,
-      FONT_DEFAULTS_V1_1_MARKER_VALUE,
+  const fieldsToPersist = missingV3Fields.filter(
+    (field) => fieldRevisions[field] === revisionsAtStart.fields[field],
+  );
+  if (fieldsToPersist.length > 0) {
+    await Promise.all(
+      fieldsToPersist.map((field) =>
+        writeSetting(V3_STORAGE_KEYS[field], preferences[field]),
+      ),
     );
   }
-  return cloneThemedFontPreferences(cachedThemedPreferences);
+
+  return { ...cachedPreferences };
 }
 
-export function loadThemedFontPreferences(): Promise<ThemedFontPreferences> {
-  if (!themedLoadPromise) {
-    themedLoadPromise = performThemedFontPreferencesLoad().finally(() => {
-      themedLoadPromise = null;
+export function loadFontPreferences(
+  legacySourceMode: FontThemeMode = "dark",
+): Promise<FontPreferences> {
+  if (!loadPromise) {
+    loadPromise = performFontPreferencesLoad(legacySourceMode).finally(() => {
+      loadPromise = null;
     });
   }
-  return themedLoadPromise;
+  return loadPromise;
 }
 
 const settingWriteChains = new Map<string, Promise<void>>();
@@ -724,73 +505,51 @@ function writeSetting(key: string, value: string): Promise<void> {
   });
 }
 
-export async function saveDisplayFont(
-  mode: FontThemeMode,
-  key: DisplayFontKey,
+function updateCachedProfile(patch: Partial<UiFontProfile>): UiFontProfile {
+  for (const field of Object.keys(patch) as (keyof UiFontProfile)[]) {
+    fieldRevisions[field] += 1;
+  }
+  cachedPreferences = { ...cachedPreferences, ...patch };
+  applyUiFont(
+    cachedPreferences.font,
+    cachedPreferences.fontCustom,
+    cachedPreferences.fallback,
+    cachedPreferences.fallbackCustom,
+  );
+  return cachedPreferences;
+}
+
+export async function saveUiFont(
+  key: UiFontKey,
   customFamily = "",
 ): Promise<void> {
-  updateCachedFontProfile(mode, {
-    display: key,
-    displayCustom: customFamily,
+  updateCachedProfile({
+    font: key,
+    fontCustom: customFamily,
   });
-  const keys = THEMED_STORAGE_KEYS[mode];
   await Promise.all([
-    writeSetting(keys.display, key),
-    writeSetting(keys.displayCustom, customFamily),
+    writeSetting(V3_STORAGE_KEYS.font, key),
+    writeSetting(V3_STORAGE_KEYS.fontCustom, customFamily),
   ]);
 }
 
-export async function saveBodyFont(
-  mode: FontThemeMode,
-  key: BodyFontKey,
+export async function saveFallbackFont(
+  key: FallbackFontKey,
   customFamily = "",
 ): Promise<void> {
-  updateCachedFontProfile(mode, {
-    body: key,
-    bodyCustom: customFamily,
+  updateCachedProfile({
+    fallback: key,
+    fallbackCustom: customFamily,
   });
-  const keys = THEMED_STORAGE_KEYS[mode];
   await Promise.all([
-    writeSetting(keys.body, key),
-    writeSetting(keys.bodyCustom, customFamily),
-  ]);
-}
-
-export async function saveDisplayChineseFallback(
-  mode: FontThemeMode,
-  key: ChineseFallbackKey,
-  customFamily: string,
-): Promise<void> {
-  updateCachedFontProfile(mode, {
-    displayChineseFallback: key,
-    displayChineseFallbackCustom: customFamily,
-  });
-  const keys = THEMED_STORAGE_KEYS[mode];
-  await Promise.all([
-    writeSetting(keys.displayChineseFallback, key),
-    writeSetting(keys.displayChineseFallbackCustom, customFamily),
-  ]);
-}
-
-export async function saveBodyChineseFallback(
-  mode: FontThemeMode,
-  key: ChineseFallbackKey,
-  customFamily: string,
-): Promise<void> {
-  updateCachedFontProfile(mode, {
-    bodyChineseFallback: key,
-    bodyChineseFallbackCustom: customFamily,
-  });
-  const keys = THEMED_STORAGE_KEYS[mode];
-  await Promise.all([
-    writeSetting(keys.bodyChineseFallback, key),
-    writeSetting(keys.bodyChineseFallbackCustom, customFamily),
+    writeSetting(V3_STORAGE_KEYS.fallback, key),
+    writeSetting(V3_STORAGE_KEYS.fallbackCustom, customFamily),
   ]);
 }
 
 export async function saveFontScale(scale: number): Promise<void> {
   scaleRevision += 1;
-  cachedThemedPreferences = { ...cachedThemedPreferences, scale };
+  cachedPreferences = { ...cachedPreferences, scale };
   applyFontScale(scale);
-  await writeSetting(STORAGE_KEYS.scale, String(scale));
+  await writeSetting(SCALE_STORAGE_KEY, String(scale));
 }

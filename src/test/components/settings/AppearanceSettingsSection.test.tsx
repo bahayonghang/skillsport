@@ -32,7 +32,7 @@ describe("AppearanceSettingsSection", () => {
     useWindowMaterialStore.getState().reset();
   });
 
-  it("renders unified top-header L2 glass cards with consecutive h2/h3 headings and no nested glass panels", () => {
+  it("renders unified top-header L2 glass cards with consecutive headings and no nested glass panels", () => {
     const { container } = render(
       <AppearanceSettingsSection flavor="glass-dark" onSetFlavor={vi.fn()} />,
     );
@@ -58,16 +58,15 @@ describe("AppearanceSettingsSection", () => {
       expect(groupHeading).toHaveClass("font-heading");
     }
 
-    const displayHeading = within(typographyRegion).getByRole("heading", {
-      name: "标题字体",
-      level: 3,
-    });
-    const bodyHeading = within(typographyRegion).getByRole("heading", {
-      name: "正文字体",
-      level: 3,
-    });
-    expect(displayHeading).toHaveClass("font-heading");
-    expect(bodyHeading).toHaveClass("font-heading");
+    expect(
+      within(typographyRegion).queryByRole("heading", { name: "标题字体" }),
+    ).toBeNull();
+    expect(
+      within(typographyRegion).queryByRole("heading", { name: "正文字体" }),
+    ).toBeNull();
+    expect(
+      within(typographyRegion).getByRole("group", { name: "界面字体选项" }),
+    ).toBeInTheDocument();
   });
 
   it("pairs Language and Font Size side-by-side on desktop while stacking on compact widths", async () => {
@@ -154,7 +153,7 @@ describe("AppearanceSettingsSection", () => {
     expect(onSetFlavor).toHaveBeenCalledWith("glass-light");
   });
 
-  it("keeps Typography full-width with independent Light/Dark font mode editing, overflow guards, and custom family support", async () => {
+  it("keeps Typography full-width with unified global font, optional fallback, overflow guards, and custom family support", async () => {
     const onSetFlavor = vi.fn();
     render(
       <AppearanceSettingsSection
@@ -164,77 +163,49 @@ describe("AppearanceSettingsSection", () => {
     );
 
     const typographyRegion = screen.getByRole("region", { name: "字体" });
-    const darkModeButton = within(typographyRegion).getByRole("button", {
-      name: /暗色.*当前/,
-    });
-    const lightModeButton = within(typographyRegion).getByRole("button", {
-      name: /^亮色$/,
-    });
+    expect(
+      within(typographyRegion).queryByRole("button", { name: /暗色.*当前/ }),
+    ).toBeNull();
+    expect(
+      within(typographyRegion).queryByRole("button", { name: /^亮色$/ }),
+    ).toBeNull();
 
-    expect(darkModeButton).toHaveAttribute("aria-pressed", "true");
-    expect(lightModeButton).toHaveAttribute("aria-pressed", "false");
-
-    const displayGroup = within(typographyRegion).getByRole("group", {
-      name: "标题字体选项",
-    });
-    const bodyGroup = within(typographyRegion).getByRole("group", {
-      name: "正文字体选项",
+    const typographyGroup = within(typographyRegion).getByRole("group", {
+      name: "界面字体选项",
     });
 
-    const rolesGrid = displayGroup.parentElement;
-    expect(rolesGrid).toBe(bodyGroup.parentElement);
-    expect(rolesGrid).toHaveClass("grid", "xl:grid-cols-2");
+    const uiFontTrigger = within(typographyGroup).getByLabelText("界面字体");
+    const fallbackTrigger =
+      within(typographyGroup).getByLabelText("回退字体（可选）");
+    const pickerGrid = uiFontTrigger.closest(".grid");
+    expect(pickerGrid).toBe(fallbackTrigger.closest(".grid"));
+    expect(pickerGrid).toHaveClass("grid", "sm:grid-cols-2");
 
-    const displayPickerGrid = within(displayGroup)
-      .getByLabelText("标题字体")
-      .closest(".grid");
-    const bodyPickerGrid = within(bodyGroup)
-      .getByLabelText("正文字体")
-      .closest(".grid");
-    expect(displayPickerGrid?.className).toContain("minmax(min(14rem,100%),1fr)");
-    expect(bodyPickerGrid?.className).toContain("minmax(min(14rem,100%),1fr)");
-
-    fireEvent.click(lightModeButton);
-    expect(lightModeButton).toHaveAttribute("aria-pressed", "true");
-    expect(darkModeButton).toHaveAttribute("aria-pressed", "false");
-    expect(onSetFlavor).not.toHaveBeenCalled();
-
-    await chooseSelectOption(
-      within(displayGroup).getByLabelText("标题字体"),
-      "Instrument Serif",
-    );
-    await useTypedFontFamily(
-      within(bodyGroup).getByLabelText("正文字体"),
-      "IBM Plex Sans",
-    );
+    await chooseSelectOption(uiFontTrigger, "Instrument Serif");
+    await useTypedFontFamily(fallbackTrigger, "IBM Plex Sans");
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("set_setting", {
-        key: "display_font_light_v2",
+        key: "ui_font_v3",
         value: "serif",
       });
       expect(invoke).toHaveBeenCalledWith("set_setting", {
-        key: "body_font_light_v2",
+        key: "ui_font_fallback_v3",
         value: "custom",
       });
       expect(invoke).toHaveBeenCalledWith("set_setting", {
-        key: "body_font_custom_light_v2",
+        key: "ui_font_fallback_custom_v3",
         value: "IBM Plex Sans",
       });
     });
     expect(onSetFlavor).not.toHaveBeenCalled();
-    expect(
-      (
-        within(displayGroup).getByText("SkillPort 技能管理")
-          .parentElement as HTMLElement
-      ).style.fontFamily,
-    ).toContain("Instrument Serif");
-    expect(
-      (
-        within(bodyGroup).getByText("SkillPort 技能管理")
-          .parentElement as HTMLElement
-      ).style.fontFamily,
-    ).toContain("IBM Plex Sans");
+
+    const specimens = within(typographyGroup).getAllByText("SkillPort 技能管理");
+    expect(specimens).toHaveLength(1);
+    const specimenFamily = (specimens[0].parentElement as HTMLElement).style
+      .fontFamily;
+    expect(specimenFamily).toContain("Instrument Serif");
+    expect(specimenFamily).toContain("IBM Plex Sans");
   });
 
   it("enforces >=40px hit areas and accessible focus rings on Appearance controls", () => {
@@ -250,17 +221,14 @@ describe("AppearanceSettingsSection", () => {
       screen.getByRole("button", { name: "中文" }),
       screen.getByRole("button", { name: "English" }),
       screen.getByRole("button", { name: "默认" }),
-      screen.getByRole("button", { name: /暗色.*当前/ }),
     ];
     for (const button of segmentedButtons) {
       expect(button).toHaveClass("min-h-[40px]");
     }
 
     const fontTriggers = [
-      screen.getByLabelText("标题字体"),
-      screen.getByLabelText("标题中文 fallback"),
-      screen.getByLabelText("正文字体"),
-      screen.getByLabelText("正文中文 fallback"),
+      screen.getByLabelText("界面字体"),
+      screen.getByLabelText("回退字体（可选）"),
     ];
     for (const trigger of fontTriggers) {
       expect(trigger).toHaveClass("min-h-[40px]");

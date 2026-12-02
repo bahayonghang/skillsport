@@ -114,7 +114,7 @@ pub(super) fn setting_audit_details<'a>(
 fn validate_family_value(key: &str, value: &str) -> bool {
     if let Some(kind) = font_key_kind(key) {
         return match kind {
-            FontKeyKind::Display => {
+            FontKeyKind::UiFont | FontKeyKind::Display => {
                 matches!(
                     value,
                     "geist" | "jetbrains" | "inter" | "serif" | "system" | "custom"
@@ -231,6 +231,7 @@ fn provider_scoped_ai_key(key: &str) -> Option<&str> {
 
 #[derive(Clone, Copy)]
 enum FontKeyKind {
+    UiFont,
     Display,
     Body,
     ChineseFallback,
@@ -238,6 +239,12 @@ enum FontKeyKind {
 }
 
 fn font_key_kind(key: &str) -> Option<FontKeyKind> {
+    match key {
+        "ui_font_v3" => return Some(FontKeyKind::UiFont),
+        "ui_font_fallback_v3" => return Some(FontKeyKind::ChineseFallback),
+        "ui_font_custom_v3" | "ui_font_fallback_custom_v3" => return Some(FontKeyKind::Custom),
+        _ => {}
+    }
     const SUFFIXES: &[&str] = &["_v1", "_light_v2", "_dark_v2"];
     let base = SUFFIXES
         .iter()
@@ -266,6 +273,12 @@ mod tests {
                 r#"{"coding":true,"lobster":false}"#,
             ),
             ("central_update_check_mode_v1", "sync"),
+            ("ui_font_v3", "system"),
+            ("ui_font_v3", "serif"),
+            ("ui_font_custom_v3", "Segoe UI"),
+            ("ui_font_fallback_v3", "system"),
+            ("ui_font_fallback_v3", "sourceHanSerif"),
+            ("ui_font_fallback_custom_v3", "Microsoft YaHei"),
             ("display_font_v1", "geist"),
             ("display_font_custom_dark_v2", "Segoe UI"),
             ("body_chinese_fallback_light_v2", "sourceHanSerif"),
@@ -353,6 +366,10 @@ mod tests {
             ("window_material_v1", "acrylic"),
             ("window_material_v1", "Mica"),
             ("display_font_v1", "Comic Sans"),
+            ("ui_font_v3", "Comic Sans"),
+            ("ui_font_fallback_v3", "unknownFallback"),
+            ("ui_font_custom_v3", "Bad\nFont"),
+            ("ui_font_fallback_custom_v3", "Bad\tFallback"),
             ("ai_tag_concurrency", "9"),
             ("ai_tag_interval_ms", "-1"),
             ("ai_tag_stop_on_rate_limit", "1"),

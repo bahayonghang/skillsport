@@ -1788,60 +1788,52 @@ describe("SettingsView", () => {
     expect(screen.queryByText("强调色")).toBeNull();
   });
 
-  it("edits light and dark font modes without switching the app theme", async () => {
+  it("renders a single unified typography section without light/dark or display/body splits", async () => {
     const setFlavor = vi.fn();
     setupMocks({ flavor: "glass-dark", setFlavor });
     renderSettingsView("/settings");
 
-    const darkMode = screen.getByRole("button", { name: /暗色.*当前/ });
-    const lightMode = screen.getByRole("button", { name: /^亮色$/ });
-    expect(darkMode).toHaveAttribute("aria-pressed", "true");
-    expect(lightMode).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: /^亮色$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /暗色.*当前/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: "标题字体选项" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "正文字体选项" })).toBeNull();
+    expect(screen.getAllByText("SkillPort 技能管理")).toHaveLength(1);
 
-    fireEvent.click(lightMode);
+    const fontGroup = screen.getByRole("group", { name: "界面字体选项" });
+    const uiFontTrigger = within(fontGroup).getByLabelText("界面字体");
+    const fallbackTrigger = within(fontGroup).getByLabelText("回退字体（可选）");
+    expect(uiFontTrigger).toHaveAttribute("data-value", "system");
+    expect(fallbackTrigger).toHaveAttribute("data-value", "system");
 
-    expect(lightMode).toHaveAttribute("aria-pressed", "true");
-    expect(darkMode).toHaveAttribute("aria-pressed", "false");
-    const displayGroup = screen.getByRole("group", { name: "标题字体选项" });
-    await chooseSelectOption(
-      within(displayGroup).getByLabelText("标题字体"),
-      "Instrument Serif",
-    );
+    await chooseSelectOption(uiFontTrigger, "Instrument Serif");
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("set_setting", {
-        key: "display_font_light_v2",
+        key: "ui_font_v3",
         value: "serif",
       });
     });
     expect(setFlavor).not.toHaveBeenCalled();
   });
 
-  it("updates the current marker without changing the selected font editor", () => {
+  it("keeps the selected global UI font intact across theme flavor rerenders", async () => {
     setupMocks({ flavor: "glass-dark" });
     const view = renderSettingsView("/settings");
 
-    fireEvent.click(screen.getByRole("button", { name: /^亮色$/ }));
-    expect(screen.getByRole("button", { name: /^亮色$/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    const fontGroup = screen.getByRole("group", { name: "界面字体选项" });
+    await chooseSelectOption(within(fontGroup).getByLabelText("界面字体"), "Inter");
+    expect(within(fontGroup).getByLabelText("界面字体")).toHaveAttribute(
+      "data-value",
+      "inter",
     );
 
     setupMocks({ flavor: "glass-light" });
     view.rerender(settingsViewElement("/settings"));
     expect(
-      screen.getByRole("button", { name: /亮色.*当前/ }),
-    ).toHaveAttribute("aria-pressed", "true");
-
-    setupMocks({ flavor: "glass-dark" });
-    view.rerender(settingsViewElement("/settings"));
-    expect(screen.getByRole("button", { name: /^亮色$/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(
-      screen.getByRole("button", { name: /暗色.*当前/ }),
-    ).toHaveAttribute("aria-pressed", "false");
+      within(screen.getByRole("group", { name: "界面字体选项" })).getByLabelText(
+        "界面字体",
+      ),
+    ).toHaveAttribute("data-value", "inter");
   });
 
   it("keeps language and font scale controls operable with aria-pressed", () => {
@@ -1875,71 +1867,48 @@ describe("SettingsView", () => {
     setupMocks();
     renderSettingsView("/settings");
 
-    expect(screen.queryByLabelText("自定义标题字体族")).toBeNull();
-    expect(screen.queryByLabelText("自定义正文字体族")).toBeNull();
-
-    const displayGroup = screen.getByRole("group", { name: "标题字体选项" });
+    const fontGroup = screen.getByRole("group", { name: "界面字体选项" });
     await useTypedFontFamily(
-      within(displayGroup).getByLabelText("标题字体"),
+      within(fontGroup).getByLabelText("界面字体"),
       "Iowan Old Style",
     );
 
-    const displayFont = within(displayGroup).getByLabelText("标题字体");
-    expect(displayFont).toHaveAttribute("data-value", "custom");
-    expect(displayFont).toHaveTextContent("Iowan Old Style");
-    expect(screen.queryByLabelText("自定义标题字体族")).toBeNull();
-    expect(screen.queryByLabelText("自定义正文字体族")).toBeNull();
+    const uiFont = within(fontGroup).getByLabelText("界面字体");
+    expect(uiFont).toHaveAttribute("data-value", "custom");
+    expect(uiFont).toHaveTextContent("Iowan Old Style");
     expect(
-      within(screen.getByRole("group", { name: "正文字体选项" })).getByLabelText(
-        "正文字体",
-      ),
-    ).toHaveAttribute("data-value", "geist");
+      within(fontGroup).getByLabelText("回退字体（可选）"),
+    ).toHaveAttribute("data-value", "system");
   });
 
-  it("updates font selectors, independent fallbacks, and mixed specimens", async () => {
+  it("updates unified font selector, optional fallback, scale, and specimen", async () => {
     setupMocks();
     renderSettingsView("/settings");
 
-    expect(screen.getAllByText("SkillPort 技能管理")).toHaveLength(2);
-
-    const displayGroup = screen.getByRole("group", { name: "标题字体选项" });
-    const bodyGroup = screen.getByRole("group", { name: "正文字体选项" });
+    const fontGroup = screen.getByRole("group", { name: "界面字体选项" });
 
     await chooseSelectOption(
-      within(displayGroup).getByLabelText("标题字体"),
+      within(fontGroup).getByLabelText("界面字体"),
       "Instrument Serif",
     );
     await chooseSelectOption(
-      within(bodyGroup).getByLabelText("正文字体"),
-      "Inter",
-    );
-    await chooseSelectOption(
-      within(displayGroup).getByLabelText("标题中文 fallback"),
-      "自定义",
+      within(fontGroup).getByLabelText("回退字体（可选）"),
+      "Source Han Serif SC VF",
     );
     fireEvent.click(screen.getByRole("button", { name: /宽松/ }));
 
-    expect(within(displayGroup).getByLabelText("标题字体")).toHaveAttribute(
+    expect(within(fontGroup).getByLabelText("界面字体")).toHaveAttribute(
       "data-value",
       "serif",
     );
-    expect(within(bodyGroup).getByLabelText("正文字体")).toHaveAttribute(
-      "data-value",
-      "inter",
-    );
     expect(
-      within(displayGroup).getByLabelText("标题中文 fallback"),
-    ).toHaveAttribute("data-value", "custom");
-    expect(screen.queryByLabelText("自定义标题中文 fallback 字体族")).toBeNull();
-    expect(screen.queryByLabelText("自定义正文中文 fallback 字体族")).toBeNull();
-    expect(
-      (within(displayGroup).getByText("SkillPort 技能管理").parentElement as HTMLElement)
-        .style.fontFamily,
-    ).toContain("Instrument Serif");
-    expect(
-      (within(bodyGroup).getByText("SkillPort 技能管理").parentElement as HTMLElement)
-        .style.fontFamily,
-    ).toContain("Inter Variable");
+      within(fontGroup).getByLabelText("回退字体（可选）"),
+    ).toHaveAttribute("data-value", "sourceHanSerif");
+    const specimenStyle = (
+      within(fontGroup).getByText("SkillPort 技能管理").parentElement as HTMLElement
+    ).style.fontFamily;
+    expect(specimenStyle).toContain("Instrument Serif");
+    expect(specimenStyle).toContain("Source Han Serif SC VF");
     expect(screen.getByRole("button", { name: /宽松/ })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -1955,60 +1924,53 @@ describe("SettingsView", () => {
       if (command === "get_setting") {
         await readsReleased;
         const key = (args as { key: string }).key;
-        return key === "body_font_dark_v2" ? "geist" : null;
+        if (key === "ui_font_v3") return "inter";
+        if (key === "ui_font_custom_v3") return "";
+        if (key === "ui_font_fallback_v3") return "sourceHanSerif";
+        if (key === "ui_font_fallback_custom_v3") return "";
+        return null;
       }
       return undefined;
     });
     setupMocks({ flavor: "glass-dark" });
     renderSettingsView("/settings");
 
-    const displayGroup = screen.getByRole("group", { name: "标题字体选项" });
+    const fontGroup = screen.getByRole("group", { name: "界面字体选项" });
     await chooseSelectOption(
-      within(displayGroup).getByLabelText("标题字体"),
+      within(fontGroup).getByLabelText("界面字体"),
       "Instrument Serif",
     );
     releaseReads();
 
     await waitFor(() => {
-      expect(within(displayGroup).getByLabelText("标题字体")).toHaveAttribute(
+      expect(within(fontGroup).getByLabelText("界面字体")).toHaveAttribute(
         "data-value",
         "serif",
       );
       expect(
-        within(
-          screen.getByRole("group", { name: "正文字体选项" }),
-        ).getByLabelText("正文字体"),
-      ).toHaveAttribute("data-value", "geist");
+        within(fontGroup).getByLabelText("回退字体（可选）"),
+      ).toHaveAttribute("data-value", "sourceHanSerif");
     });
   });
 
-  it("persists display and body Chinese fallbacks to independent settings keys", async () => {
+  it("persists optional custom fallback to v3 settings keys", async () => {
     setupMocks();
     renderSettingsView("/settings");
 
-    const displayGroup = screen.getByRole("group", { name: "标题字体选项" });
-    const bodyGroup = screen.getByRole("group", { name: "正文字体选项" });
+    const fontGroup = screen.getByRole("group", { name: "界面字体选项" });
 
-    await chooseSelectOption(
-      within(displayGroup).getByLabelText("标题中文 fallback"),
-      "Source Han Serif SC VF",
-    );
     await useTypedFontFamily(
-      within(bodyGroup).getByLabelText("正文中文 fallback"),
+      within(fontGroup).getByLabelText("回退字体（可选）"),
       "Noto Serif CJK SC",
     );
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("set_setting", {
-        key: "display_chinese_fallback_dark_v2",
-        value: "sourceHanSerif",
-      });
-      expect(invoke).toHaveBeenCalledWith("set_setting", {
-        key: "body_chinese_fallback_dark_v2",
+        key: "ui_font_fallback_v3",
         value: "custom",
       });
       expect(invoke).toHaveBeenCalledWith("set_setting", {
-        key: "body_chinese_fallback_custom_dark_v2",
+        key: "ui_font_fallback_custom_v3",
         value: "Noto Serif CJK SC",
       });
     });

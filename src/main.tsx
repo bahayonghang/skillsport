@@ -14,10 +14,9 @@ import {
 } from "./stores/themeStore";
 import { useWindowMaterialStore } from "./stores/windowMaterialStore";
 import {
-  DEFAULT_THEMED_FONT_PREFERENCES,
-  activateFontTheme,
-  applyThemedFontPreferences,
-  loadThemedFontPreferences,
+  DEFAULT_FONT_PREFERENCES,
+  applyFontPreferences,
+  loadFontPreferences,
 } from "./lib/displayFont";
 import { installRuntimeLogger } from "./lib/runtimeLogger";
 import { isTauriRuntime } from "@/lib/ipc";
@@ -34,18 +33,13 @@ useThemeStore.getState().init();
 // Window material starts opaque (data-window-material="none") and only turns
 // translucent once Rust reports Mica; it then follows every theme commit.
 void useWindowMaterialStore.getState().init();
-let activeFontMode = fontThemeModeForFlavor(useThemeStore.getState().flavor);
-// 字体偏好：先 apply 当前 mode 默认值避免 layout 跳动；IPC 完成后再覆盖
-applyThemedFontPreferences(DEFAULT_THEMED_FONT_PREFERENCES, activeFontMode);
-useThemeStore.subscribe((state) => {
-  const nextMode = fontThemeModeForFlavor(state.flavor);
-  if (nextMode === activeFontMode) return;
-  activeFontMode = nextMode;
-  activateFontTheme(nextMode);
-});
-void loadThemedFontPreferences().then((preferences) => {
-  activeFontMode = fontThemeModeForFlavor(useThemeStore.getState().flavor);
-  applyThemedFontPreferences(preferences, activeFontMode);
+const initialLegacyFontMode = fontThemeModeForFlavor(
+  useThemeStore.getState().flavor,
+);
+// 字体偏好：先 apply 全局默认值（系统字体）避免 layout 跳动；IPC 完成后再覆盖
+applyFontPreferences(DEFAULT_FONT_PREFERENCES);
+void loadFontPreferences(initialLegacyFontMode).then((preferences) => {
+  applyFontPreferences(preferences);
 });
 installRuntimeLogger();
 

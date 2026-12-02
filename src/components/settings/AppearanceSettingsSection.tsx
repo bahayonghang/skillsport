@@ -13,30 +13,23 @@ import { Button } from "@/components/ui/button";
 import { FontFamilyPicker } from "@/components/ui/font-family-picker";
 import { WindowMaterialSetting } from "@/components/settings/WindowMaterialSetting";
 import {
-  BODY_FONT_OPTIONS,
-  CHINESE_FALLBACK_OPTIONS,
-  DEFAULT_THEMED_FONT_PREFERENCES,
-  DISPLAY_FONT_OPTIONS,
+  DEFAULT_FONT_PREFERENCES,
+  FALLBACK_FONT_OPTIONS,
   FONT_SCALE_OPTIONS,
-  loadThemedFontPreferences,
-  resolveBodyFontFamily,
-  resolveDisplayFontFamily,
-  saveBodyChineseFallback,
-  saveBodyFont,
-  saveDisplayChineseFallback,
-  saveDisplayFont,
+  UI_FONT_OPTIONS,
+  loadFontPreferences,
+  resolveUiFontFamily,
+  saveFallbackFont,
   saveFontScale,
-  type BodyFontKey,
-  type ChineseFallbackKey,
-  type DisplayFontKey,
-  type FontProfile,
-  type ThemedFontPreferences,
+  saveUiFont,
+  type FallbackFontKey,
+  type FontPreferences,
+  type UiFontKey,
 } from "@/lib/displayFont";
 import { cn } from "@/lib/utils";
 import {
   fontThemeModeForFlavor,
   THEME_FLAVORS,
-  type FontThemeMode,
   type ThemeFlavor,
 } from "@/stores/themeStore";
 
@@ -45,83 +38,47 @@ interface AppearanceSettingsSectionProps {
   onSetFlavor: (flavor: ThemeFlavor) => void;
 }
 
-interface FontOption {
-  key: string;
-  labelKey: string;
-}
-
 export function AppearanceSettingsSection({
   flavor,
   onSetFlavor,
 }: AppearanceSettingsSectionProps) {
   const { t, i18n } = useTranslation();
-  const activeFontMode = fontThemeModeForFlavor(flavor);
-  const [editorFontMode, setEditorFontMode] =
-    useState<FontThemeMode>(activeFontMode);
-  const [prefs, setPrefs] = useState<ThemedFontPreferences>(
-    DEFAULT_THEMED_FONT_PREFERENCES,
-  );
+  const [prefs, setPrefs] = useState<FontPreferences>(DEFAULT_FONT_PREFERENCES);
   const currentLanguage = getCurrentLanguage(i18n.language);
-  const profile = prefs[editorFontMode];
+  const legacySourceMode = fontThemeModeForFlavor(flavor);
 
   useEffect(() => {
     let cancelled = false;
-    void loadThemedFontPreferences().then((loaded) => {
+    void loadFontPreferences(legacySourceMode).then((loaded) => {
       if (cancelled) return;
       setPrefs((current) =>
-        themedFontPreferencesEqual(current, loaded) ? current : loaded,
+        fontPreferencesEqual(current, loaded) ? current : loaded,
       );
     });
     return () => {
       cancelled = true;
     };
+    // Initial hydration only; switching theme does not swap global UI font.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function handleDisplayChoice(key: DisplayFontKey, custom: string) {
-    updateEditorProfile({ display: key, displayCustom: custom });
-    await saveDisplayFont(editorFontMode, key, custom);
+  async function handleUiFontChoice(key: UiFontKey, custom: string) {
+    setPrefs((current) => ({ ...current, font: key, fontCustom: custom }));
+    await saveUiFont(key, custom);
   }
 
-  async function handleDisplayChineseFallbackChoice(
-    key: ChineseFallbackKey,
-    custom: string,
-  ) {
-    updateEditorProfile({
-      displayChineseFallback: key,
-      displayChineseFallbackCustom: custom,
-    });
-    await saveDisplayChineseFallback(editorFontMode, key, custom);
-  }
-
-  async function handleBodyChoice(key: BodyFontKey, custom: string) {
-    updateEditorProfile({ body: key, bodyCustom: custom });
-    await saveBodyFont(editorFontMode, key, custom);
-  }
-
-  async function handleBodyChineseFallbackChoice(
-    key: ChineseFallbackKey,
-    custom: string,
-  ) {
-    updateEditorProfile({
-      bodyChineseFallback: key,
-      bodyChineseFallbackCustom: custom,
-    });
-    await saveBodyChineseFallback(editorFontMode, key, custom);
+  async function handleFallbackChoice(key: FallbackFontKey, custom: string) {
+    setPrefs((current) => ({
+      ...current,
+      fallback: key,
+      fallbackCustom: custom,
+    }));
+    await saveFallbackFont(key, custom);
   }
 
   async function handleScale(value: number) {
     setPrefs((current) => ({ ...current, scale: value }));
     await saveFontScale(value);
-  }
-
-  function updateEditorProfile(patch: Partial<FontProfile>) {
-    setPrefs((current) => ({
-      ...current,
-      [editorFontMode]: {
-        ...current[editorFontMode],
-        ...patch,
-      },
-    }));
   }
 
   return (
@@ -195,65 +152,54 @@ export function AppearanceSettingsSection({
         title={t("settings.appearance.typographyGroup")}
         description={t("settings.appearance.typographyGroupDesc")}
       >
-        <div className="space-y-5">
-          <ControlField label={t("settings.appearance.fontThemeMode")}>
-            <SegmentedControl
-              options={(["light", "dark"] as const).map((mode) => ({
-                value: mode,
-                label: `${t(`settings.appearance.fontTheme.${mode}`)}${
-                  mode === activeFontMode
-                    ? t("settings.appearance.fontThemeCurrentSuffix")
-                    : ""
-                }`,
-              }))}
-              value={editorFontMode}
-              onChange={(value) =>
-                setEditorFontMode(value as FontThemeMode)
-              }
-            />
-          </ControlField>
+        <div
+          className="space-y-4"
+          role="group"
+          aria-label={t("settings.appearance.typographyOptionsLabel")}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="block min-w-0 space-y-1.5">
+              <span className="text-xs text-muted-foreground">
+                {t("settings.appearance.uiFont")}
+              </span>
+              <FontFamilyPicker
+                ariaLabel={t("settings.appearance.uiFont")}
+                presetNamespace="uiFontOption"
+                presets={UI_FONT_OPTIONS}
+                valueKey={prefs.font}
+                customFamily={prefs.fontCustom}
+                className="h-10 min-h-[40px]"
+                onChange={(key, custom) =>
+                  void handleUiFontChoice(key as UiFontKey, custom)
+                }
+              />
+            </div>
+            <div className="block min-w-0 space-y-1.5">
+              <span className="text-xs text-muted-foreground">
+                {t("settings.appearance.fallbackFont")}
+              </span>
+              <FontFamilyPicker
+                ariaLabel={t("settings.appearance.fallbackFont")}
+                presetNamespace="fallbackFontOption"
+                presets={FALLBACK_FONT_OPTIONS}
+                valueKey={prefs.fallback}
+                customFamily={prefs.fallbackCustom}
+                className="h-10 min-h-[40px]"
+                onChange={(key, custom) =>
+                  void handleFallbackChoice(key as FallbackFontKey, custom)
+                }
+              />
+            </div>
+          </div>
 
-          <div className="grid gap-5 divide-y divide-border xl:grid-cols-2 xl:gap-0 xl:divide-x xl:divide-y-0 [&>*+*]:pt-5 xl:[&>*+*]:pt-0 xl:[&>*+*]:pl-5 xl:[&>*:first-child]:pr-5">
-            <FontRoleControl
-              groupLabel={t("settings.appearance.displayFontOptionsLabel")}
-              title={t("settings.appearance.displayFont")}
-              primary={profile.display}
-              primaryOptions={DISPLAY_FONT_OPTIONS}
-              primaryOptionNamespace="displayFontOption"
-              primaryCustom={profile.displayCustom}
-              chineseFallback={profile.displayChineseFallback}
-              chineseFallbackLabel={t(
-                "settings.appearance.displayChineseFallback",
-              )}
-              chineseFallbackCustom={profile.displayChineseFallbackCustom}
-              specimenFontFamily={resolveDisplayFontFamily(profile)}
-              onPrimaryChange={(key, custom) =>
-                void handleDisplayChoice(key as DisplayFontKey, custom)
-              }
-              onChineseFallbackChange={(key, custom) =>
-                void handleDisplayChineseFallbackChoice(key, custom)
-              }
-            />
-            <FontRoleControl
-              groupLabel={t("settings.appearance.bodyFontOptionsLabel")}
-              title={t("settings.appearance.bodyFont")}
-              primary={profile.body}
-              primaryOptions={BODY_FONT_OPTIONS}
-              primaryOptionNamespace="bodyFontOption"
-              primaryCustom={profile.bodyCustom}
-              chineseFallback={profile.bodyChineseFallback}
-              chineseFallbackLabel={t(
-                "settings.appearance.bodyChineseFallback",
-              )}
-              chineseFallbackCustom={profile.bodyChineseFallbackCustom}
-              specimenFontFamily={resolveBodyFontFamily(profile)}
-              onPrimaryChange={(key, custom) =>
-                void handleBodyChoice(key as BodyFontKey, custom)
-              }
-              onChineseFallbackChange={(key, custom) =>
-                void handleBodyChineseFallbackChoice(key, custom)
-              }
-            />
+          <div
+            className="min-h-14 rounded-inner bg-accent px-4 py-3"
+            style={{ fontFamily: resolveUiFontFamily(prefs) }}
+          >
+            <div className="text-base font-semibold">
+              {t("settings.appearance.mixedSpecimen")}
+            </div>
+            <div className="mt-1 text-xs text-muted-foreground">Aa 0123</div>
           </div>
         </div>
       </SettingGroup>
@@ -440,108 +386,16 @@ function SegmentedControl({
   );
 }
 
-function FontRoleControl({
-  groupLabel,
-  title,
-  primary,
-  primaryOptions,
-  primaryOptionNamespace,
-  primaryCustom,
-  chineseFallback,
-  chineseFallbackLabel,
-  chineseFallbackCustom,
-  specimenFontFamily,
-  onPrimaryChange,
-  onChineseFallbackChange,
-}: {
-  groupLabel: string;
-  title: string;
-  primary: string;
-  primaryOptions: readonly FontOption[];
-  primaryOptionNamespace: "displayFontOption" | "bodyFontOption";
-  primaryCustom: string;
-  chineseFallback: ChineseFallbackKey;
-  chineseFallbackLabel: string;
-  chineseFallbackCustom: string;
-  specimenFontFamily: string;
-  onPrimaryChange: (key: string, customFamily: string) => void;
-  onChineseFallbackChange: (key: ChineseFallbackKey, customFamily: string) => void;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <div className="grid min-w-0 content-start gap-4" role="group" aria-label={groupLabel}>
-      <h3 className="font-heading text-sm font-semibold leading-5">{title}</h3>
-      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr))]">
-        <div className="block min-w-0 space-y-1.5">
-          <span className="text-xs text-muted-foreground">
-            {t("settings.appearance.primaryFont")}
-          </span>
-          <FontFamilyPicker
-            ariaLabel={title}
-            presetNamespace={primaryOptionNamespace}
-            presets={primaryOptions}
-            valueKey={primary}
-            customFamily={primaryCustom}
-            className="h-10 min-h-[40px]"
-            onChange={onPrimaryChange}
-          />
-        </div>
-        <div className="block min-w-0 space-y-1.5">
-          <span className="text-xs text-muted-foreground">
-            {chineseFallbackLabel}
-          </span>
-          <FontFamilyPicker
-            ariaLabel={chineseFallbackLabel}
-            presetNamespace="chineseFallbackOption"
-            presets={CHINESE_FALLBACK_OPTIONS}
-            valueKey={chineseFallback}
-            customFamily={chineseFallbackCustom}
-            className="h-10 min-h-[40px]"
-            onChange={(key, custom) =>
-              onChineseFallbackChange(key as ChineseFallbackKey, custom)
-            }
-          />
-        </div>
-      </div>
-
-      <div
-        className="min-h-14 rounded-inner bg-accent px-3 py-2.5"
-        style={{ fontFamily: specimenFontFamily }}
-      >
-        <div className="text-base font-semibold">
-          {t("settings.appearance.mixedSpecimen")}
-        </div>
-        <div className="mt-1 text-xs text-muted-foreground">Aa 0123</div>
-      </div>
-    </div>
-  );
-}
-
 function getCurrentLanguage(language: string): "zh" | "en" {
   return language.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 
-function fontProfilesEqual(left: FontProfile, right: FontProfile) {
+function fontPreferencesEqual(left: FontPreferences, right: FontPreferences) {
   return (
-    left.display === right.display &&
-    left.displayCustom === right.displayCustom &&
-    left.displayChineseFallback === right.displayChineseFallback &&
-    left.displayChineseFallbackCustom === right.displayChineseFallbackCustom &&
-    left.body === right.body &&
-    left.bodyCustom === right.bodyCustom &&
-    left.bodyChineseFallback === right.bodyChineseFallback &&
-    left.bodyChineseFallbackCustom === right.bodyChineseFallbackCustom
-  );
-}
-
-function themedFontPreferencesEqual(
-  left: ThemedFontPreferences,
-  right: ThemedFontPreferences,
-) {
-  return (
-    fontProfilesEqual(left.light, right.light) &&
-    fontProfilesEqual(left.dark, right.dark) &&
+    left.font === right.font &&
+    left.fontCustom === right.fontCustom &&
+    left.fallback === right.fallback &&
+    left.fallbackCustom === right.fallbackCustom &&
     Math.abs(left.scale - right.scale) < 1e-6
   );
 }

@@ -2670,28 +2670,14 @@
       "languageGroup": "语言",
       "languageGroupDesc": "设置界面显示语言。",
       "typographyGroup": "字体",
-      "typographyGroupDesc": "分别设置亮色与暗色主题的标题、正文及中文 fallback。",
-      "fontThemeMode": "主题字体",
-      "fontThemeCurrentSuffix": "（当前）",
-      "fontTheme": {
-        "light": "亮色",
-        "dark": "暗色"
-      },
+      "typographyGroupDesc": "设置全局界面字体与可选回退字体，所有主题共享。",
       "densityGroup": "字号",
       "densityGroupDesc": "调整全局基础字号，三档可选。",
-      "displayFontOptionsLabel": "标题字体选项",
-      "bodyFontOptionsLabel": "正文字体选项",
-      "primaryFont": "主字体",
-      "displayChineseFallback": "标题中文 fallback",
-      "displayChineseFallbackCustomLabel": "自定义标题中文 fallback 字体族",
-      "bodyChineseFallback": "正文中文 fallback",
-      "bodyChineseFallbackCustomLabel": "自定义正文中文 fallback 字体族",
+      "typographyOptionsLabel": "界面字体选项",
+      "uiFont": "界面字体",
+      "fallbackFont": "回退字体（可选）",
       "mixedSpecimen": "SkillPort 技能管理",
       "scaleSpecimen": "缩放样本",
-      "displayFont": "标题字体",
-      "displayCustomLabel": "自定义标题字体族",
-      "bodyFont": "正文字体",
-      "bodyCustomLabel": "自定义正文字体族",
       "customPlaceholder": "输入 CSS 字体族名",
       "fontSearchPlaceholder": "搜索字体",
       "fontPresetGroup": "内置",
@@ -2705,23 +2691,16 @@
       "scaleCompact": "紧凑",
       "scaleNormal": "默认",
       "scaleSpacious": "宽松",
-      "displayFontOption": {
+      "uiFontOption": {
+        "system": "系统字体",
         "geist": "Geist Sans",
-        "jetbrains": "JetBrains Mono",
         "inter": "Inter",
+        "jetbrains": "JetBrains Mono",
         "serif": "Instrument Serif",
-        "system": "系统字体",
         "custom": "自定义"
       },
-      "bodyFontOption": {
-        "geist": "Geist Sans",
-        "jetbrains": "JetBrains Mono",
-        "inter": "Inter",
-        "system": "系统字体",
-        "custom": "自定义"
-      },
-      "chineseFallbackOption": {
-        "system": "系统 fallback",
+      "fallbackFontOption": {
+        "system": "跟随系统",
         "sourceHanSerif": "Source Han Serif SC VF",
         "custom": "自定义"
       },
