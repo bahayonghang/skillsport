@@ -300,6 +300,52 @@ fn validate_endpoint_request(
     Ok(())
 }
 
+fn github_mirror_cooldowns() -> &'static Mutex<HashMap<String, Instant>> {
+    types::GITHUB_MIRROR_COOLDOWNS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn mirror_cooldown_key(endpoint: &GitHubMirrorEndpoint) -> String {
+    format!(
+        "{}|{}|{}",
+        endpoint.label, endpoint.api_base, endpoint.raw_base
+    )
+}
+
+fn is_mirror_in_cooldown(endpoint: &GitHubMirrorEndpoint, now: Instant) -> bool {
+    let key = mirror_cooldown_key(endpoint);
+    let mut map = github_mirror_cooldowns()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match map.get(&key).copied() {
+        Some(deadline) if deadline > now => true,
+        Some(_) => {
+            map.remove(&key);
+            false
+        }
+        None => false,
+    }
+}
+
+fn record_mirror_cooldown(endpoint: &GitHubMirrorEndpoint, duration: TokioDuration) {
+    if duration.is_zero() {
+        return;
+    }
+    let key = mirror_cooldown_key(endpoint);
+    let deadline = Instant::now() + duration;
+    let mut map = github_mirror_cooldowns()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.insert(key, deadline);
+}
+
+#[cfg(test)]
+pub(super) fn reset_mirror_cooldowns() {
+    let mut map = github_mirror_cooldowns()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.clear();
+}
+
 pub(super) async fn send_github_request_with_fallback<F>(
     client: &reqwest::Client,
     surface: GitHubFetchSurface,
@@ -323,6 +369,30 @@ where
     .map(|response| response.response)
 }
 
+pub(super) async fn send_github_request_with_accept_and_fallback<F>(
+    client: &reqwest::Client,
+    surface: GitHubFetchSurface,
+    accept_header: &'static str,
+    build_url: F,
+    failure_prefix: &str,
+    auth_token: Option<&str>,
+) -> Result<reqwest::Response, GithubImportError>
+where
+    F: Fn(&GitHubMirrorEndpoint) -> String,
+{
+    send_github_request_with_endpoints(
+        client,
+        RequestPolicy::standard_with_accept(surface, accept_header),
+        GITHUB_MIRROR_ENDPOINTS,
+        true,
+        build_url,
+        failure_prefix,
+        auth_token,
+    )
+    .await
+    .map(|response| response.response)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum GitHubEndpointProvenance {
     TrustedDirect,
@@ -332,6 +402,8 @@ pub(super) enum GitHubEndpointProvenance {
 pub(super) struct GitHubArchiveInitialResponse {
     pub(super) response: reqwest::Response,
     pub(super) provenance: GitHubEndpointProvenance,
+    #[allow(dead_code)]
+    pub(super) used_anonymous_fallback: bool,
 }
 
 pub(super) async fn send_github_archive_request_with_fallback<F>(
@@ -367,9 +439,60 @@ pub(super) async fn send_github_request_with_test_endpoints<F>(
 where
     F: Fn(&GitHubMirrorEndpoint) -> String,
 {
+    send_github_request_with_test_endpoints_and_cooldown(
+        client,
+        surface,
+        endpoints,
+        build_url,
+        failure_prefix,
+        auth_token,
+        DEFAULT_GITHUB_MIRROR_COOLDOWN,
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(super) async fn send_github_request_with_test_endpoints_and_cooldown<F>(
+    client: &reqwest::Client,
+    surface: GitHubFetchSurface,
+    endpoints: &[GitHubMirrorEndpoint],
+    build_url: F,
+    failure_prefix: &str,
+    auth_token: Option<&str>,
+    cooldown_duration: TokioDuration,
+) -> Result<reqwest::Response, GithubImportError>
+where
+    F: Fn(&GitHubMirrorEndpoint) -> String,
+{
     send_github_request_with_endpoints(
         client,
-        RequestPolicy::standard(surface),
+        RequestPolicy::standard(surface).with_mirror_cooldown(cooldown_duration),
+        endpoints,
+        false,
+        build_url,
+        failure_prefix,
+        auth_token,
+    )
+    .await
+    .map(|response| response.response)
+}
+
+#[cfg(test)]
+pub(super) async fn send_github_request_with_accept_and_test_endpoints<F>(
+    client: &reqwest::Client,
+    surface: GitHubFetchSurface,
+    accept_header: &'static str,
+    endpoints: &[GitHubMirrorEndpoint],
+    build_url: F,
+    failure_prefix: &str,
+    auth_token: Option<&str>,
+) -> Result<reqwest::Response, GithubImportError>
+where
+    F: Fn(&GitHubMirrorEndpoint) -> String,
+{
+    send_github_request_with_endpoints(
+        client,
+        RequestPolicy::standard_with_accept(surface, accept_header),
         endpoints,
         false,
         build_url,
@@ -424,6 +547,8 @@ impl ResponseAcceptance {
 struct RequestPolicy {
     surface: GitHubFetchSurface,
     acceptance: ResponseAcceptance,
+    accept_header: Option<&'static str>,
+    mirror_cooldown: TokioDuration,
 }
 
 impl RequestPolicy {
@@ -431,6 +556,17 @@ impl RequestPolicy {
         Self {
             surface,
             acceptance: ResponseAcceptance::SuccessOnly,
+            accept_header: None,
+            mirror_cooldown: DEFAULT_GITHUB_MIRROR_COOLDOWN,
+        }
+    }
+
+    fn standard_with_accept(surface: GitHubFetchSurface, accept_header: &'static str) -> Self {
+        Self {
+            surface,
+            acceptance: ResponseAcceptance::SuccessOnly,
+            accept_header: Some(accept_header),
+            mirror_cooldown: DEFAULT_GITHUB_MIRROR_COOLDOWN,
         }
     }
 
@@ -438,7 +574,15 @@ impl RequestPolicy {
         Self {
             surface: GitHubFetchSurface::Api,
             acceptance: ResponseAcceptance::ArchiveInitialRedirect,
+            accept_header: None,
+            mirror_cooldown: DEFAULT_GITHUB_MIRROR_COOLDOWN,
         }
+    }
+
+    #[cfg(test)]
+    fn with_mirror_cooldown(mut self, mirror_cooldown: TokioDuration) -> Self {
+        self.mirror_cooldown = mirror_cooldown;
+        self
     }
 }
 
@@ -455,6 +599,7 @@ where
     F: Fn(&GitHubMirrorEndpoint) -> String,
 {
     let surface = policy.surface;
+    let cooldown_duration = policy.mirror_cooldown;
     let mut attempts = Vec::new();
     let mut last_retryable_denial = None;
     let mut last_archive_error = None;
@@ -469,8 +614,6 @@ where
         .collect::<Result<Vec<_>, GithubImportError>>()?;
 
     for (endpoint, url) in &endpoint_urls {
-        wait_for_github_host_slot(url).await?;
-        let mut request = client.get(url);
         let mirrors_share_same_url = endpoint_urls
             .iter()
             .filter(|(candidate, _)| candidate.label != "github")
@@ -480,7 +623,28 @@ where
         } else {
             GitHubEndpointProvenance::Mirror
         };
-        if provenance == GitHubEndpointProvenance::TrustedDirect {
+        if provenance == GitHubEndpointProvenance::Mirror
+            && is_mirror_in_cooldown(endpoint, Instant::now())
+        {
+            attempts.push(MirrorAttemptOutcome {
+                status: None,
+                error_message: format!(
+                    "{} mirror '{}' skipped due to active cooldown",
+                    surface_label(surface),
+                    endpoint.label
+                ),
+            });
+            continue;
+        }
+        let sent_auth =
+            provenance == GitHubEndpointProvenance::TrustedDirect && auth_token.is_some();
+
+        wait_for_github_host_slot(url).await?;
+        let mut request = client.get(url);
+        if let Some(accept) = policy.accept_header {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
+        if sent_auth {
             if let Some(token) = auth_token {
                 request = request.bearer_auth(token);
             }
@@ -494,13 +658,31 @@ where
                         | reqwest::StatusCode::FORBIDDEN
                         | reqwest::StatusCode::TOO_MANY_REQUESTS
                 ) {
-                    let denial = parse_github_denial_response(
-                        response,
-                        "contacting GitHub",
-                        auth_token.is_some(),
-                    )
-                    .await;
-                    let can_retry_public_mirror = auth_token.is_none()
+                    let denial =
+                        parse_github_denial_response(response, "contacting GitHub", sent_auth)
+                            .await;
+                    if provenance == GitHubEndpointProvenance::Mirror {
+                        record_mirror_cooldown(endpoint, cooldown_duration);
+                        let rate_limited_suffix = if denial.as_ref().is_some_and(|denial| {
+                            matches!(denial.kind, GitHubAccessDenialKind::RateLimited { .. })
+                        }) {
+                            " due to rate limiting"
+                        } else {
+                            ""
+                        };
+                        attempts.push(MirrorAttemptOutcome {
+                            status: Some(status),
+                            error_message: format!(
+                                "{} mirror '{}' returned HTTP {}{}",
+                                surface_label(surface),
+                                endpoint.label,
+                                status,
+                                rate_limited_suffix
+                            ),
+                        });
+                        continue;
+                    }
+                    let can_retry_public_mirror = !sent_auth
                         && denial.as_ref().is_some_and(|denial| {
                             matches!(denial.kind, GitHubAccessDenialKind::RateLimited { .. })
                         });
@@ -518,6 +700,36 @@ where
                         continue;
                     }
 
+                    if provenance == GitHubEndpointProvenance::TrustedDirect
+                        && sent_auth
+                        && status == reqwest::StatusCode::FORBIDDEN
+                        && denial
+                            .as_ref()
+                            .is_some_and(GitHubAccessDenial::is_permission_denied)
+                    {
+                        wait_for_github_host_slot(url).await?;
+                        let mut anon_request = client.get(url);
+                        if let Some(accept) = policy.accept_header {
+                            anon_request = anon_request.header(reqwest::header::ACCEPT, accept);
+                        }
+                        if let Ok(anon_response) = anon_request.send().await {
+                            if policy.acceptance.accepts(anon_response.status()) {
+                                tracing::warn!(
+                                    target: "skillport::github_import",
+                                    action = "github.anonymous_fallback",
+                                    surface = surface_label(surface),
+                                    status = 403_u16,
+                                    "Configured GitHub token was denied (HTTP 403) on a public repository; anonymous direct fallback succeeded"
+                                );
+                                return Ok(GitHubArchiveInitialResponse {
+                                    response: anon_response,
+                                    provenance: GitHubEndpointProvenance::TrustedDirect,
+                                    used_anonymous_fallback: true,
+                                });
+                            }
+                        }
+                    }
+
                     return Err(denial
                         .map(GithubImportError::from_denial)
                         .unwrap_or_else(|| GithubImportError::HttpStatus {
@@ -530,6 +742,7 @@ where
                     return Ok(GitHubArchiveInitialResponse {
                         response,
                         provenance,
+                        used_anonymous_fallback: false,
                     });
                 }
 
@@ -548,10 +761,14 @@ where
                     return Ok(GitHubArchiveInitialResponse {
                         response,
                         provenance,
+                        used_anonymous_fallback: false,
                     });
                 }
 
                 if should_retry_via_mirror_status(surface, status) {
+                    if provenance == GitHubEndpointProvenance::Mirror {
+                        record_mirror_cooldown(endpoint, cooldown_duration);
+                    }
                     if matches!(
                         policy.acceptance,
                         ResponseAcceptance::ArchiveInitialRedirect
@@ -576,6 +793,9 @@ where
                 });
             }
             Err(error) => {
+                if provenance == GitHubEndpointProvenance::Mirror {
+                    record_mirror_cooldown(endpoint, cooldown_duration);
+                }
                 let archive_error = matches!(
                     policy.acceptance,
                     ResponseAcceptance::ArchiveInitialRedirect
@@ -716,11 +936,14 @@ pub(super) async fn parse_github_denial_response(
         .unwrap_or_default()
         .to_ascii_lowercase();
     let remaining_is_zero = remaining.as_deref() == Some("0");
+    let has_retry_after = header_value(&headers, "retry-after").is_some();
     let kind = if status == reqwest::StatusCode::TOO_MANY_REQUESTS
         || remaining_is_zero
+        || has_retry_after
         || message_lower.contains("rate limit")
         || message_lower.contains("api rate limit exceeded")
-        || header_value(&headers, "x-ratelimit-resource").is_some()
+        || message_lower.contains("secondary rate limit")
+        || message_lower.contains("abuse detection")
     {
         GitHubAccessDenialKind::RateLimited {
             reset_at,
@@ -758,3 +981,7 @@ pub(super) fn parse_rate_limit_reset_epoch(raw: &str) -> Option<String> {
     chrono::DateTime::<Utc>::from_timestamp(epoch, 0)
         .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
 }
+
+#[cfg(test)]
+#[path = "raw_http_tests.rs"]
+mod raw_http_tests;

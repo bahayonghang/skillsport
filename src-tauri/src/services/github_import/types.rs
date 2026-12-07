@@ -257,8 +257,11 @@ pub(super) static GITHUB_SHARED_CLIENT: OnceLock<Result<reqwest::Client, reqwest
 pub(super) static GITHUB_HOST_RATE_LIMITERS: OnceLock<
     tokio::sync::Mutex<HashMap<String, tokio::time::Instant>>,
 > = OnceLock::new();
+pub(super) static GITHUB_MIRROR_COOLDOWNS: OnceLock<Mutex<HashMap<String, tokio::time::Instant>>> =
+    OnceLock::new();
 
 pub(super) const DEFAULT_GITHUB_HOST_QPS: f64 = 10.0;
+pub(super) const DEFAULT_GITHUB_MIRROR_COOLDOWN: TokioDuration = TokioDuration::from_secs(300);
 
 /// Bounded remote workspace holding one extracted repository.
 ///
@@ -364,12 +367,42 @@ pub(super) enum GitHubAccessDenialKind {
     AuthenticationOrPermission,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GitHubAuthDenialReason {
+    InvalidCredentials,
+    PermissionDenied,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct GitHubAccessDenial {
     pub(super) kind: GitHubAccessDenialKind,
     pub(super) operation: &'static str,
     pub(super) status: reqwest::StatusCode,
     pub(super) used_auth: bool,
+}
+
+impl GitHubAccessDenial {
+    pub(super) fn auth_denial_reason(&self) -> Option<GitHubAuthDenialReason> {
+        match self.kind {
+            GitHubAccessDenialKind::AuthenticationOrPermission => match self.status {
+                reqwest::StatusCode::UNAUTHORIZED => {
+                    Some(GitHubAuthDenialReason::InvalidCredentials)
+                }
+                reqwest::StatusCode::FORBIDDEN => Some(GitHubAuthDenialReason::PermissionDenied),
+                _ => None,
+            },
+            GitHubAccessDenialKind::RateLimited { .. } => None,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn is_invalid_credentials(&self) -> bool {
+        self.auth_denial_reason() == Some(GitHubAuthDenialReason::InvalidCredentials)
+    }
+
+    pub(super) fn is_permission_denied(&self) -> bool {
+        self.auth_denial_reason() == Some(GitHubAuthDenialReason::PermissionDenied)
+    }
 }
 
 impl fmt::Display for GitHubAccessDenial {
@@ -397,11 +430,22 @@ impl fmt::Display for GitHubAccessDenial {
             }
             GitHubAccessDenialKind::AuthenticationOrPermission => {
                 if self.used_auth {
-                    write!(
-                        f,
-                        "GitHub denied access while {} (HTTP {}). A configured GitHub token was used, but the repository may be private, the token/permissions are insufficient, or the token owner cannot read the repo. Verify repository access and token permissions, then retry",
-                        self.operation, status
-                    )?;
+                    match self.auth_denial_reason() {
+                        Some(GitHubAuthDenialReason::InvalidCredentials) => {
+                            write!(
+                                f,
+                                "GitHub denied access while {} (HTTP {}). A configured GitHub token was used, but the credentials are invalid or expired. Update or clear the token in Settings, then retry",
+                                self.operation, status
+                            )?;
+                        }
+                        _ => {
+                            write!(
+                                f,
+                                "GitHub denied access while {} (HTTP {}). A configured GitHub token was used, but the repository may be private, the token/permissions are insufficient, or the token owner cannot read the repo. Verify repository access and token permissions, then retry",
+                                self.operation, status
+                            )?;
+                        }
+                    }
                 } else {
                     write!(
                         f,
