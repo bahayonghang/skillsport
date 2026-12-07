@@ -89,10 +89,10 @@ Repository lifecycle entry points are `insert_operation_log_with_id`, `update_op
   was unavailable, terminal recording may insert the final row with the same ID. `TerminalOnly` inserts one terminal row.
 - After `AppState` is successfully installed once, startup changes prior-process `started` rows to `interrupted`. Retry or
   re-entry must not rerun the sweep. This is audit truth only and never rewrites `fs_db_operations` recovery evidence.
-- `OperationContext`, `SafeIdentifier`, `SafeOperationResult`, `ReviewedDiagnostic` and typed enums are the only inputs to
-  new audit events. Subject/target IDs use the allowlist; labels, hosts, IPs, paths, arbitrary JSON and raw errors are not
+- `OperationContext`, `SafeIdentifier`, `SafeDiagnosticLabel`, `SafeFailureItem`, `SafeOperationResult`, `ReviewedDiagnostic` and typed enums are the only inputs to
+  new audit events. Subject/target IDs use the allowlist (with explicit static fallback via `SafeIdentifier::new_with_fallback`, e.g. `"batch"` for repository failure items); labels, hosts, IPs, paths, arbitrary JSON and raw errors are not
   accepted. `OperationTarget` validates the target kind's stable identity prefix.
-- Operation details contain only controlled counts, booleans, static values, safe identifiers, phase, stable error code/
+- Operation details contain only controlled counts, booleans, static values, safe identifiers, bounded (max 50) diagnostic label lists (`failureCodes`, `failureCategories`) and bounded (max 50) safe failure item lists (`failureItems` + `failureItemsTruncated`), retry counts (`snapshotRetryAttempted`, `snapshotRetryRecovered`), phase, stable error code/
   category and retryable. They pass through `redact_operation_details` before persistence.
 - Operation Log writes are best effort and never replace the business result. A started or terminal write failure emits a
   static Runtime warning containing operation ID and phase only; it must not format the database error.
