@@ -105,8 +105,9 @@ async fn download_repository_archive_with_budget(
     budget: ResourceBudget,
 ) -> Result<Vec<u8>, GithubImportError> {
     validate_repo_ref(repo)?;
+    let archive_client = pat::github_archive_client()?;
     let response = send_github_archive_request_with_fallback(
-        client,
+        &archive_client,
         |endpoint| {
             github_endpoint_url(
                 endpoint,
@@ -124,6 +125,7 @@ async fn download_repository_archive_with_budget(
 
     finish_repository_archive_response(
         client,
+        &archive_client,
         repo,
         response,
         auth_token,
@@ -163,6 +165,7 @@ pub(super) async fn download_repository_archive_with_test_endpoints(
 
     finish_repository_archive_response(
         client,
+        client,
         repo,
         response,
         auth_token,
@@ -199,7 +202,8 @@ pub(crate) async fn download_repo_snapshot_with_test_endpoint(
 }
 
 async fn finish_repository_archive_response(
-    client: &reqwest::Client,
+    metadata_client: &reqwest::Client,
+    archive_client: &reqwest::Client,
     repo: &GitHubRepoRef,
     initial: GitHubArchiveInitialResponse,
     auth_token: Option<&str>,
@@ -216,7 +220,9 @@ async fn finish_repository_archive_response(
                 repo,
                 redirect_policy,
             )?;
-            let api_response = send_archive_redirect_request(client, api_url, auth_token).await?;
+            let redirect_auth = auth_token.filter(|_| !initial.used_anonymous_fallback);
+            let api_response =
+                send_archive_redirect_request(metadata_client, api_url, redirect_auth).await?;
             if api_response.status() != StatusCode::FOUND {
                 return Err(GithubImportError::ArchiveRedirectRejected);
             }
@@ -226,7 +232,7 @@ async fn finish_repository_archive_response(
                 redirect_policy,
                 CodeloadIdentity::Canonicalized,
             )?;
-            send_codeload_request(client, codeload_url).await?
+            send_codeload_request(archive_client, codeload_url).await?
         }
         StatusCode::FOUND => {
             let codeload_url = archive_codeload_redirect_url_from_response(
@@ -235,7 +241,7 @@ async fn finish_repository_archive_response(
                 redirect_policy,
                 CodeloadIdentity::SameRepository,
             )?;
-            send_codeload_request(client, codeload_url).await?
+            send_codeload_request(archive_client, codeload_url).await?
         }
         _ => initial.response,
     };
@@ -271,6 +277,7 @@ async fn finish_repository_archive_response(
         BoundedReadError::LimitExceeded { actual, limit, .. } => GithubImportError::Budget(
             BudgetExceeded::new("GitHub repository archive", actual, limit),
         ),
+        BoundedReadError::Timeout { .. } => GithubImportError::ArchiveTimeout,
         _ => GithubImportError::ArchiveResponseBody,
     })
 }
@@ -616,3 +623,7 @@ pub(super) fn relative_archive_path<R: Read>(
 
     Ok(joined)
 }
+
+#[cfg(test)]
+#[path = "archive_tests.rs"]
+mod archive_tests;

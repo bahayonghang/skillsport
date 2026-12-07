@@ -7,6 +7,29 @@ use crate::services::resource_budget::ResourceBudget;
 
 use super::*;
 
+#[cfg(test)]
+mod test_helpers;
+mod update_center;
+
+#[cfg(test)]
+pub(crate) use test_helpers::{
+    resolve_commit_sha_with_test_endpoint,
+    try_acquire_update_center_tree_snapshot_with_test_endpoint,
+};
+pub(crate) use update_center::try_acquire_update_center_tree_snapshot;
+
+pub(crate) struct UpdateCenterTreeScope<'a> {
+    pub(crate) tracked_source_paths: &'a HashSet<String>,
+    pub(crate) tracked_skill_ids: &'a HashSet<String>,
+    pub(crate) skipped_source_paths: &'a HashSet<String>,
+    pub(crate) include_sync_buckets: bool,
+}
+
+pub(crate) struct UpdateCenterTreeSnapshot {
+    pub(crate) snapshot: GitHubRepoSnapshot,
+    pub(crate) complete_source_paths: HashSet<String>,
+}
+
 const TREE_RAW_DOWNLOAD_CONCURRENCY: usize = 8;
 const TREE_RAW_MAX_REQUESTS: usize = 64;
 const TREE_RAW_MAX_SELECTED_BYTES: u64 = 8 * 1024 * 1024;
@@ -22,6 +45,19 @@ pub(super) enum TreeImportOutcome {
     Ready {
         snapshot: GitHubRepoSnapshot,
         inspected: InspectedGitHubRepoSkills,
+    },
+    Fallback(tree_manifest::FallbackReason),
+}
+
+pub(crate) enum UpdateCenterTreeOutcome {
+    Ready(UpdateCenterTreeSnapshot),
+    Fallback(tree_manifest::FallbackReason),
+}
+
+enum UpdateCenterTreePlan {
+    Plan {
+        plan: TreeSelectionPlan,
+        complete_source_paths: HashSet<String>,
     },
     Fallback(tree_manifest::FallbackReason),
 }

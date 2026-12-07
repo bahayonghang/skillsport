@@ -379,20 +379,34 @@ export function SettingsView() {
   }, [activePageId]);
 
   useEffect(() => {
-    if (!activePage.sectionIds.includes("remote-targets")) return;
     const requestedSection =
       location.hash.replace(/^#/, "") ||
       new URLSearchParams(location.search).get("section");
-    if (
-      requestedSection !== "remote-targets" &&
-      requestedSection !== "remote-targets-section"
-    ) {
-      return;
-    }
+    if (!requestedSection) return;
+
+    const scrollableSections = [
+      {
+        sectionId: "remote-targets",
+        elementId: "remote-targets-section",
+        aliases: ["remote-targets", "remote-targets-section"],
+      },
+      {
+        sectionId: "github-pat",
+        elementId: "github-pat-section",
+        aliases: ["github-pat", "github-pat-section"],
+      },
+    ] as const;
+
+    const targetSection = scrollableSections.find(
+      (section) =>
+        activePage.sectionIds.includes(section.sectionId) &&
+        (section.aliases as readonly string[]).includes(requestedSection),
+    );
+    if (!targetSection) return;
 
     window.requestAnimationFrame(() => {
       document
-        .getElementById("remote-targets-section")
+        .getElementById(targetSection.elementId)
         ?.scrollIntoView({ block: "start", behavior: "smooth" });
     });
   }, [activePage.sectionIds, location.hash, location.search]);

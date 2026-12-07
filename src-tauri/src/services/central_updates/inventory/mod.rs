@@ -35,7 +35,7 @@ use super::error::CentralUpdatesError;
 use super::fs::{normalize_repo_path, CentralFs};
 use super::repository_sync::{collect_remote_added_skills, CentralRepositorySyncFailure};
 use super::snapshots::{
-    prepare_snapshots_for_repo_refs_collecting_failures, repo_cache_key,
+    prepare_update_center_snapshots_collecting_failures, repo_cache_key,
     CentralUpdateSnapshotCache, SnapshotProgressEvent, SnapshotProgressReporter,
 };
 use super::types::{
@@ -55,6 +55,7 @@ mod repositories;
 mod retry;
 mod scan;
 mod scope;
+mod short_circuit;
 mod types;
 mod view;
 
@@ -80,6 +81,7 @@ pub(crate) use repositories::*;
 pub(crate) use retry::*;
 pub(crate) use scan::*;
 pub(crate) use scope::*;
+use short_circuit::build_update_center_repo_plans;
 pub use types::*;
 pub(crate) use view::*;
 
@@ -139,6 +141,65 @@ pub(crate) async fn compute_skill_update_inventory(
     scope: &SkillRefreshScope,
     progress: Option<SnapshotProgressReporter>,
     cli_lock_protect: bool,
+) -> Result<SkillUpdateInventory, CentralUpdatesError> {
+    compute_skill_update_inventory_inner(
+        pool,
+        fs,
+        auth_token,
+        client,
+        snapshots_cache,
+        scope,
+        progress,
+        cli_lock_protect,
+        None,
+    )
+    .await
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn refresh_skill_update_inventory_impl_with_test_endpoint(
+    pool: &DbPool,
+    fs: &CentralFs,
+    auth_token: Option<&str>,
+    client: &reqwest::Client,
+    snapshots_cache: &CentralUpdateSnapshotCache,
+    scope: SkillRefreshScope,
+    progress: Option<SnapshotProgressReporter>,
+    cli_lock_protect: bool,
+    test_base_url: String,
+) -> Result<SkillUpdateInventory, CentralUpdatesError> {
+    let mode = scope.mode.unwrap_or(SkillRefreshMode::Sync);
+    let cache_policy = scope
+        .cache_policy
+        .unwrap_or(SkillRefreshCachePolicy::Bypass);
+    let inventory = compute_skill_update_inventory_inner(
+        pool,
+        fs,
+        auth_token,
+        client,
+        snapshots_cache,
+        &scope,
+        progress,
+        cli_lock_protect,
+        Some(test_base_url),
+    )
+    .await?;
+    persist_refresh_inventory(pool, &scope, mode, cache_policy, &inventory).await?;
+    Ok(inventory)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn compute_skill_update_inventory_inner(
+    pool: &DbPool,
+    fs: &CentralFs,
+    auth_token: Option<&str>,
+    client: &reqwest::Client,
+    snapshots_cache: &CentralUpdateSnapshotCache,
+    scope: &SkillRefreshScope,
+    progress: Option<SnapshotProgressReporter>,
+    cli_lock_protect: bool,
+    #[cfg_attr(not(test), allow(unused_variables))] test_base_url: Option<String>,
 ) -> Result<SkillUpdateInventory, CentralUpdatesError> {
     /*
      * ========================================================================
@@ -239,20 +300,97 @@ pub(crate) async fn compute_skill_update_inventory(
         }
     }
 
-    let acquisition = prepare_snapshots_for_repo_refs_collecting_failures(
-        client,
-        auth_token,
+    let prepared_skill_ids = prepared
+        .iter()
+        .filter(|item| item.source.is_some())
+        .map(|item| item.skill.id.clone())
+        .collect::<Vec<_>>();
+    let provenance_by_skill_id =
+        repositories_repo::get_skill_repository_provenance_for_skills(pool, &prepared_skill_ids)
+            .await?;
+
+    let (sync_skips, existing_pending_additions, central_repo_members) = if include_sync_buckets
+        && !repository_ids.is_empty()
+    {
+        (
+            repositories_repo::get_skill_repository_sync_skips(pool, &repository_ids).await?,
+            pending_additions_repo::list_pending_additions_for_repos(pool, &repository_ids).await?,
+            repositories_repo::get_central_repository_members_by_repositories(
+                pool,
+                &repository_ids,
+            )
+            .await?,
+        )
+    } else {
+        (Vec::new(), Vec::new(), Vec::new())
+    };
+
+    let short_circuit::UpdateCenterRepoPlanBundle {
+        repo_plans,
+        skipped_paths_by_repo,
+        member_paths_by_repo,
+        mut pending_by_repo,
+    } = build_update_center_repo_plans(
         &snapshot_repos,
-        snapshots_cache,
-        snapshot_cache_policy(cache_policy),
-        progress.clone(),
-    )
-    .await?;
+        &repository_id_by_snapshot_key,
+        &repository_ids,
+        &valid_repositories,
+        &prepared,
+        &provenance_by_skill_id,
+        &sync_skips,
+        existing_pending_additions,
+        &central_repo_members,
+        include_sync_buckets,
+    );
+
+    let acquisition = {
+        #[cfg(test)]
+        {
+            if let Some(base_url) = test_base_url {
+                super::snapshots::prepare_update_center_snapshots_collecting_failures_with_test_endpoint(
+                    client,
+                    auth_token,
+                    &snapshot_repos,
+                    &repo_plans,
+                    snapshots_cache,
+                    snapshot_cache_policy(cache_policy),
+                    progress.clone(),
+                    base_url,
+                )
+                .await?
+            } else {
+                prepare_update_center_snapshots_collecting_failures(
+                    client,
+                    auth_token,
+                    &snapshot_repos,
+                    &repo_plans,
+                    snapshots_cache,
+                    snapshot_cache_policy(cache_policy),
+                    progress.clone(),
+                )
+                .await?
+            }
+        }
+        #[cfg(not(test))]
+        {
+            prepare_update_center_snapshots_collecting_failures(
+                client,
+                auth_token,
+                &snapshot_repos,
+                &repo_plans,
+                snapshots_cache,
+                snapshot_cache_policy(cache_policy),
+                progress.clone(),
+            )
+            .await?
+        }
+    };
     let snapshot_retry_attempted =
         Some(u32::try_from(acquisition.retry_attempted).unwrap_or(u32::MAX));
     let snapshot_retry_recovered =
         Some(u32::try_from(acquisition.retry_recovered).unwrap_or(u32::MAX));
     let snapshots = acquisition.snapshots;
+    let short_circuited = acquisition.short_circuited;
     let snapshot_failures = acquisition
         .failures
         .into_iter()
@@ -273,9 +411,10 @@ pub(crate) async fn compute_skill_update_inventory(
         })
         .collect::<Vec<_>>();
     if let Some(progress) = &progress {
+        let settled_count = snapshots.len() + short_circuited.len();
         progress(SnapshotProgressEvent::finalizing(
-            snapshots.len(),
-            snapshots.len(),
+            settled_count,
+            settled_count,
         ));
     }
 
@@ -304,6 +443,14 @@ pub(crate) async fn compute_skill_update_inventory(
     for prepared_skill in prepared {
         let skill_id = prepared_skill.skill.id.clone();
         let repository_id = prepared_skill.assignment.repository.id.clone();
+        if prepared_skill
+            .source
+            .as_ref()
+            .is_some_and(|source| short_circuited.contains_key(&repo_cache_key(&source.repo)))
+        {
+            prepared_by_skill_id.insert(skill_id, prepared_skill);
+            continue;
+        }
         let load_result = load_remote_skill_content(&prepared_skill, &snapshots);
 
         if mode == SkillRefreshMode::Regular
@@ -380,15 +527,69 @@ pub(crate) async fn compute_skill_update_inventory(
     let mut remote_added = Vec::new();
 
     if include_sync_buckets && !repository_ids.is_empty() {
+        let short_circuited_repo_ids = valid_repositories
+            .iter()
+            .filter(|(_, repo)| short_circuited.contains_key(&repo_cache_key(repo)))
+            .map(|(repository, _)| repository.id.clone())
+            .collect::<HashSet<_>>();
+
+        for repository_id in &repository_ids {
+            if !short_circuited_repo_ids.contains(repository_id) {
+                continue;
+            }
+            let Some(rows) = pending_by_repo.remove(repository_id) else {
+                continue;
+            };
+            let skipped = skipped_paths_by_repo.get(repository_id);
+            let members = member_paths_by_repo.get(repository_id);
+            for row in rows {
+                let normalized = normalize_repo_path(&row.source_path)
+                    .unwrap_or_else(|_| row.source_path.clone());
+                let is_stale = skipped.is_some_and(|set| set.contains(&normalized))
+                    || members.is_some_and(|set| set.contains(&normalized));
+                if is_stale {
+                    pending_additions_repo::delete_pending_addition(
+                        pool,
+                        &row.repository_id,
+                        &row.source_path,
+                    )
+                    .await?;
+                } else {
+                    remote_added.push(RemoteAddedSkill {
+                        repository_id: row.repository_id,
+                        source_path: row.source_path,
+                        skill_id: row.skill_id,
+                        skill_name: row.skill_name,
+                        conflict_existing_skill_id: row.conflict_existing_skill_id,
+                    });
+                }
+            }
+        }
+
+        let active_repository_ids = repository_ids
+            .iter()
+            .filter(|id| !short_circuited_repo_ids.contains(*id))
+            .cloned()
+            .collect::<Vec<_>>();
+        let active_valid_repositories = valid_repositories
+            .iter()
+            .filter(|(repository, _)| !short_circuited_repo_ids.contains(&repository.id))
+            .cloned()
+            .collect::<Vec<_>>();
+
         let mut failed_collector = Vec::<CentralRepositorySyncFailure>::new();
-        let collection = collect_remote_added_skills(
-            pool,
-            &repository_ids,
-            &valid_repositories,
-            &snapshots,
-            &mut failed_collector,
-        )
-        .await?;
+        let collection = if active_repository_ids.is_empty() {
+            super::repository_sync::CentralRemoteAddedCollection::default()
+        } else {
+            collect_remote_added_skills(
+                pool,
+                &active_repository_ids,
+                &active_valid_repositories,
+                &snapshots,
+                &mut failed_collector,
+            )
+            .await?
+        };
 
         let mut remote_added_items = collection.remote_added;
         let mut relocation_ctx = RelocationContext {
@@ -481,18 +682,35 @@ pub(crate) async fn compute_skill_update_inventory(
         Vec::new()
     };
 
-    let now = Utc::now().to_rfc3339();
-    if include_sync_buckets {
-        for repository_id in &repository_ids {
-            repositories_repo::set_repository_last_synced_at(pool, repository_id, &now).await?;
-        }
-    }
-
     // Inventory entries are keyed by (bucket, repository_id), so a repository
     // may only appear once. Snapshot acquisition failures are seeded first, so
     // the root cause wins over the downstream reasons it produced.
     let mut seen_failed_repositories = HashSet::new();
     failed_repositories.retain(|item| seen_failed_repositories.insert(item.repository_id.clone()));
+
+    let now = Utc::now().to_rfc3339();
+    if include_sync_buckets {
+        for repository_id in &repository_ids {
+            if seen_failed_repositories.contains(repository_id) {
+                continue;
+            }
+            let commit_sha = repo_ref_by_id.get(repository_id).and_then(|repo| {
+                let key = repo_cache_key(repo);
+                short_circuited
+                    .get(&key)
+                    .map(String::as_str)
+                    .or_else(|| snapshots.get(&key).map(|s| s.resolved_commit_sha.as_str()))
+                    .filter(|sha| crate::services::github_import::validate_commit_sha(sha).is_ok())
+            });
+            repositories_repo::record_repository_sync_success(
+                pool,
+                repository_id,
+                &now,
+                commit_sha,
+            )
+            .await?;
+        }
+    }
 
     Ok(SkillUpdateInventory {
         updatable,

@@ -38,6 +38,17 @@ use remote_scripts::{REMOTE_HASH_SCRIPT, REMOTE_HASH_UNSUPPORTED_EXIT_CODE};
 
 const REMOTE_HASH_CHUNK_SIZE: usize = 32;
 
+/// Manifest hash of an empty or missing directory (`hash_entries(Vec::new())`).
+pub(crate) const EMPTY_MANIFEST_HASH: &str =
+    "sha256-manifest:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/// Combined local/remote directory fingerprint computed in a single walk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DirectoryDigest {
+    pub(crate) manifest_hash: String,
+    pub(crate) content_digest: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct RemoteSkillFile {
     pub repo_path: String,
@@ -96,23 +107,59 @@ impl CentralFs {
         &self,
         roots: &[PathBuf],
     ) -> Result<HashMap<PathBuf, String>, CentralUpdatesError> {
+        let digests = self.hash_directories_with_digests(roots).await?;
+        Ok(digests
+            .into_iter()
+            .map(|(root, digest)| (root, digest.manifest_hash))
+            .collect())
+    }
+
+    /// Compute both `sha256-manifest:...` and `sha256-v1:...` content digests
+    /// in a single filesystem walk for local targets.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            phase = "local_or_remote_hash",
+            target_kind = self.target_kind(),
+            roots = roots.len(),
+            hash_chunks = roots.len().div_ceil(REMOTE_HASH_CHUNK_SIZE)
+        )
+    )]
+    pub(crate) async fn hash_directories_with_digests(
+        &self,
+        roots: &[PathBuf],
+    ) -> Result<HashMap<PathBuf, DirectoryDigest>, CentralUpdatesError> {
         match self {
             Self::Local => {
                 let roots = roots.to_vec();
                 run_blocking_fs_with(
                     "central skill hashing",
                     move || {
-                        let mut hashes = HashMap::with_capacity(roots.len());
+                        let mut digests = HashMap::with_capacity(roots.len());
                         for root in &roots {
-                            hashes.insert(root.clone(), hash_local_directory(root)?);
+                            digests.insert(root.clone(), hash_local_directory_with_digest(root)?);
                         }
-                        Ok(hashes)
+                        Ok(digests)
                     },
                     CentralUpdatesError::task_join,
                 )
                 .await
             }
-            Self::Remote(conn) => hash_remote_directories(conn, roots).await,
+            Self::Remote(conn) => {
+                let hashes = hash_remote_directories(conn, roots).await?;
+                Ok(hashes
+                    .into_iter()
+                    .map(|(root, manifest_hash)| {
+                        (
+                            root,
+                            DirectoryDigest {
+                                manifest_hash,
+                                content_digest: None,
+                            },
+                        )
+                    })
+                    .collect())
+            }
         }
     }
 }
@@ -331,13 +378,29 @@ pub(crate) fn hash_remote_files(
     Ok(hash_entries(entries))
 }
 
-fn hash_local_directory(root: &Path) -> Result<String, CentralUpdatesError> {
+fn hash_local_directory_with_digest(root: &Path) -> Result<DirectoryDigest, CentralUpdatesError> {
     if !root.exists() {
-        return Ok(hash_entries(Vec::new()));
+        return Ok(DirectoryDigest {
+            manifest_hash: hash_entries(Vec::new()),
+            content_digest: None,
+        });
     }
-    let mut entries = Vec::new();
-    collect_local_hash_entries(root, root, &mut entries)?;
-    Ok(hash_entries(entries))
+    let mut manifest_entries = Vec::new();
+    let mut hashed_files = Vec::new();
+    collect_local_hash_and_digest_entries(root, root, &mut manifest_entries, &mut hashed_files)?;
+    let content_digest = if hashed_files.is_empty() {
+        None
+    } else {
+        Some(crate::services::github_import::skill_content_digest_from_hashed_files(&hashed_files))
+    };
+    Ok(DirectoryDigest {
+        manifest_hash: hash_entries(manifest_entries),
+        content_digest,
+    })
+}
+
+fn hash_local_directory(root: &Path) -> Result<String, CentralUpdatesError> {
+    Ok(hash_local_directory_with_digest(root)?.manifest_hash)
 }
 
 /// BFS-walk a remote directory and return a digest comparable to
@@ -525,10 +588,11 @@ fn remote_relative_path(root: &str, child: &str) -> Result<String, CentralUpdate
         })
 }
 
-fn collect_local_hash_entries(
+fn collect_local_hash_and_digest_entries(
     root: &Path,
     current: &Path,
-    entries: &mut Vec<(String, String)>,
+    manifest_entries: &mut Vec<(String, String)>,
+    hashed_files: &mut Vec<(String, u64, [u8; 32])>,
 ) -> Result<(), CentralUpdatesError> {
     for entry in std::fs::read_dir(current).map_err(|e| {
         CentralUpdatesError::io(
@@ -549,7 +613,7 @@ fn collect_local_hash_entries(
             )
         })?;
         if file_type.is_dir() {
-            collect_local_hash_entries(root, &path, entries)?;
+            collect_local_hash_and_digest_entries(root, &path, manifest_entries, hashed_files)?;
         } else if file_type.is_file() {
             let relative_path = relative_path_string(root, &path)?;
             let bytes = std::fs::read(&path).map_err(|e| {
@@ -558,8 +622,9 @@ fn collect_local_hash_entries(
                     e,
                 )
             })?;
-            let digest = Sha256::digest(&bytes);
-            entries.push((relative_path, hex_digest(&digest)));
+            let raw_digest: [u8; 32] = Sha256::digest(&bytes).into();
+            manifest_entries.push((relative_path.clone(), hex_digest(&raw_digest)));
+            hashed_files.push((relative_path, bytes.len() as u64, raw_digest));
         }
     }
     Ok(())

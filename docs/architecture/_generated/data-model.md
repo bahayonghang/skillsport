@@ -165,6 +165,8 @@ Indexes:
 
 ### `skill_repositories`
 
+Additional DDL: `src-tauri/src/db/migrations/versions/v11.rs:9`
+
 | Column | Type | Nullable | Default | PK |
 | --- | --- | --- | --- | --- |
 | `id` | `TEXT` | yes | — | ✓ |
@@ -179,6 +181,7 @@ Indexes:
 | `created_at` | `TEXT` | no | — | — |
 | `updated_at` | `TEXT` | no | — | — |
 | `last_synced_at` | `TEXT` | yes | — | — |
+| `last_synced_commit_sha` | `TEXT` | yes | — | — |
 
 ### `skill_repository_members`
 

@@ -187,6 +187,7 @@ fn migration_sources_are_checksum_locked() {
         descriptor_checksum(8).unwrap(),
         descriptor_checksum(9).unwrap(),
         descriptor_checksum(10).unwrap(),
+        descriptor_checksum(11).unwrap(),
     ];
     assert_eq!(
         checksums,
@@ -201,6 +202,7 @@ fn migration_sources_are_checksum_locked() {
             "6c2e9684a9d991e689f40686bbd1bf27d7a26dc33fb9426351db4718b5d714de",
             "5fdc467c6d855f325d1444dab0a55d97c0524ef109f540a6ffe215d5309a0039",
             "1b48a027b70072e349a8c585e65b7b55e04366f472c28e35b3cfa60d0fa69db7",
+            "9689d9f9ec27e1bf61eaac07688c6ad36c3422ea7dc70156ed0547905cfee0c0",
         ]
     );
     assert_eq!(checksums.len(), versions::MIGRATIONS.len());
@@ -348,7 +350,7 @@ async fn migration_seven_creates_skills_cli_update_tables_and_reopens() {
         .fetch_all(&reopened)
         .await
         .unwrap();
-    assert_eq!(reopened_versions.len(), 10);
+    assert_eq!(reopened_versions.len(), 11);
     reopened.close().await;
 }
 
@@ -713,7 +715,7 @@ async fn migration_ten_cleans_legacy_antigravity_config_skills_rows_for_local_da
             .fetch_all(&reopened)
             .await
             .unwrap();
-    assert_eq!(versions.len(), 10);
+    assert_eq!(versions.len(), 11);
     assert_eq!(
         sibling_files(&database_path, ".pre-migration-v9-").len(),
         1,
@@ -941,7 +943,7 @@ async fn migration_ten_cleans_legacy_antigravity_config_skills_rows_for_remote_h
             .fetch_all(&remote_reopened)
             .await
             .unwrap();
-    assert_eq!(versions.len(), 10);
+    assert_eq!(versions.len(), 11);
     assert_eq!(
         sibling_files(&remote_path, ".pre-migration-v9-").len(),
         1,
@@ -1083,7 +1085,7 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(versions.len(), 10);
+        assert_eq!(versions.len(), 11);
         for (index, row) in versions.iter().enumerate() {
             let version = i64::try_from(index + 1).unwrap();
             assert_eq!(row.try_get::<i64, _>("version").unwrap(), version);
@@ -1092,6 +1094,25 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
                 descriptor_checksum(version).unwrap()
             );
         }
+        let repo_columns = sqlx::query("PRAGMA table_info(skill_repositories)")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.try_get::<String, _>("name").unwrap())
+            .collect::<Vec<_>>();
+        assert!(repo_columns.contains(&"last_synced_commit_sha".to_string()));
+        let non_null_repo_shas: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM skill_repositories WHERE last_synced_commit_sha IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            non_null_repo_shas.0, 0,
+            "{} pre-existing repositories must default last_synced_commit_sha to NULL",
+            fixture.tag
+        );
         let sentinel = sqlx::query("SELECT name, uid FROM skills WHERE id = 'fixture-skill'")
             .fetch_one(&pool)
             .await
@@ -1303,7 +1324,7 @@ async fn preflight_rejects_checksum_gap_and_future_versions_without_backup() {
     )
     .await;
     assert_preflight_rejection(
-        "INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (11, 'future', 'now')",
+        "INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (12, 'future', 'now')",
         "newer than supported",
     )
     .await;
@@ -1412,4 +1433,125 @@ async fn rejected_backup_blocks_migration_before_any_schema_write() {
         .contains("injected backup validation failure"));
     assert!(!file_has_table(&database_path, "schema_migrations").await);
     assert!(sibling_files(&database_path, ".pre-migration-").is_empty());
+}
+
+#[tokio::test]
+async fn migration_eleven_adds_last_synced_commit_sha_for_local_and_remote_home() {
+    let _guard = DATABASE_OPEN_TEST_LOCK.lock().await;
+    let directory = TempDir::new().unwrap();
+
+    // Local pre-v11 (v10) database with an existing repository row.
+    let local_path = directory.path().join("migration-eleven-local.sqlite");
+    let local_pool = crate::db::pool::create_pool(&local_path).await.unwrap();
+    for version in 1..=10 {
+        apply_migration(&local_pool, version).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO skill_repositories
+         (id, name, source_type, owner, repo, branch, url, pinned, is_unknown, created_at, updated_at, last_synced_at)
+         VALUES ('github:owner-repo-main', 'owner/repo', 'github', 'owner', 'repo', 'main',
+                 'https://github.com/owner/repo', 0, 0, '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')",
+    )
+    .execute(&local_pool)
+    .await
+    .unwrap();
+    local_pool.close().await;
+
+    let reopened = db::open_database(&local_path).await.unwrap();
+    let versions: Vec<(i64,)> =
+        sqlx::query_as("SELECT version FROM schema_migrations ORDER BY version")
+            .fetch_all(&reopened)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 11);
+    assert_eq!(
+        sibling_files(&local_path, ".pre-migration-v10-").len(),
+        1,
+        "v10 -> v11 upgrade must create one pre-migration backup"
+    );
+
+    let columns = sqlx::query("PRAGMA table_info(skill_repositories)")
+        .fetch_all(&reopened)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.try_get::<String, _>("name").unwrap())
+        .collect::<Vec<_>>();
+    assert!(
+        columns.contains(&"last_synced_commit_sha".to_string()),
+        "{columns:?}"
+    );
+    let stored_sha: (Option<String>,) = sqlx::query_as(
+        "SELECT last_synced_commit_sha FROM skill_repositories WHERE id = 'github:owner-repo-main'",
+    )
+    .fetch_one(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(stored_sha.0, None);
+    super::validate_foreign_keys(&reopened).await.unwrap();
+    reopened.close().await;
+
+    // Idempotent reopen must not create a second backup.
+    let reopened_again = db::open_database(&local_path).await.unwrap();
+    assert_eq!(
+        sibling_files(&local_path, ".pre-migration-").len(),
+        1,
+        "idempotent reopen at v11 must not create redundant backups"
+    );
+    reopened_again.close().await;
+
+    // Remote-home pre-v11 (v10) database upgrade.
+    let remote_path = directory.path().join("migration-eleven-remote.sqlite");
+    let remote_pool = crate::db::pool::create_pool(&remote_path).await.unwrap();
+    for version in 1..=10 {
+        apply_migration(&remote_pool, version).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO skill_repositories
+         (id, name, source_type, owner, repo, branch, url, pinned, is_unknown, created_at, updated_at)
+         VALUES ('github:owner-remote-main', 'owner/remote', 'github', 'owner', 'remote', 'main',
+                 'https://github.com/owner/remote', 0, 0, '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    remote_pool.close().await;
+
+    let remote_reopened = db::open_database_for_remote_home(&remote_path, "/home/fixture")
+        .await
+        .unwrap();
+    let remote_versions: Vec<(i64,)> =
+        sqlx::query_as("SELECT version FROM schema_migrations ORDER BY version")
+            .fetch_all(&remote_reopened)
+            .await
+            .unwrap();
+    assert_eq!(remote_versions.len(), 11);
+    assert_eq!(
+        sibling_files(&remote_path, ".pre-migration-v10-").len(),
+        1,
+        "remote v10 -> v11 upgrade must create one pre-migration backup"
+    );
+    let remote_sha: (Option<String>,) = sqlx::query_as(
+        "SELECT last_synced_commit_sha FROM skill_repositories WHERE id = 'github:owner-remote-main'",
+    )
+    .fetch_one(&remote_reopened)
+    .await
+    .unwrap();
+    assert_eq!(remote_sha.0, None);
+    super::validate_foreign_keys(&remote_reopened)
+        .await
+        .unwrap();
+    remote_reopened.close().await;
+
+    let remote_again = db::open_database_for_remote_home(&remote_path, "/home/fixture")
+        .await
+        .unwrap();
+    assert_eq!(
+        sibling_files(&remote_path, ".pre-migration-").len(),
+        1,
+        "idempotent remote reopen at v11 must not create redundant backups"
+    );
+    remote_again.close().await;
 }

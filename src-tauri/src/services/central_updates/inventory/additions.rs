@@ -102,7 +102,7 @@ pub(super) async fn load_pending_addition_snapshot_identity(
     identity.ok_or(CentralUpdatesError::InventoryRefreshRequired)
 }
 
-fn is_snapshot_digest(value: &str) -> bool {
+pub(super) fn is_snapshot_digest(value: &str) -> bool {
     value.strip_prefix("sha256-v1:").is_some_and(|digest| {
         digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
     })

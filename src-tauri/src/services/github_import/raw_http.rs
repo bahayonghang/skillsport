@@ -1,9 +1,21 @@
 use crate::services::bounded_ingestion::{
-    read_response_bytes_bounded, read_response_text_bounded, BoundedReadError, ReadLimit,
+    read_response_bytes_bounded, BoundedReadError, ReadLimit,
 };
 use crate::services::resource_budget::ResourceBudget;
 
 use super::*;
+
+mod denial;
+mod validation;
+
+pub(super) use denial::*;
+pub(super) use validation::{
+    github_endpoint_url, raw_file_url, validate_repo_branch, validate_repo_name,
+    validate_repo_owner, validate_repo_ref,
+};
+use validation::{is_mirror_in_cooldown, record_mirror_cooldown, validate_endpoint_request};
+#[cfg(test)]
+pub(super) use validation::{reset_mirror_cooldowns, validate_github_endpoint_request};
 
 pub(crate) async fn fetch_raw_text(
     client: &reqwest::Client,
@@ -147,159 +159,6 @@ fn map_raw_read_error(
     GithubImportError::Http("Failed to read skill metadata.".to_string())
 }
 
-pub(super) fn validate_repo_ref(repo: &GitHubRepoRef) -> Result<(), GithubImportError> {
-    validate_repo_owner(&repo.owner)?;
-    validate_repo_name(&repo.repo)?;
-    validate_repo_branch(&repo.branch)
-}
-
-fn invalid_repo_component(field: &'static str, value: &str) -> GithubImportError {
-    GithubImportError::InvalidRepoComponent {
-        field,
-        value: value.to_string(),
-    }
-}
-
-pub(super) fn validate_repo_owner(value: &str) -> Result<(), GithubImportError> {
-    if value.is_empty()
-        || value.trim() != value
-        || value.starts_with('-')
-        || value.ends_with('-')
-        || !value
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
-    {
-        return Err(invalid_repo_component("owner", value));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_repo_name(value: &str) -> Result<(), GithubImportError> {
-    if value.is_empty()
-        || value.trim() != value
-        || matches!(value, "." | "..")
-        || !value
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
-    {
-        return Err(invalid_repo_component("name", value));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_repo_branch(value: &str) -> Result<(), GithubImportError> {
-    if value.is_empty()
-        || value.trim() != value
-        || matches!(value, "." | "..")
-        || value
-            .chars()
-            .any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
-    {
-        return Err(invalid_repo_component("branch", value));
-    }
-    Ok(())
-}
-
-pub(super) fn github_endpoint_url(
-    endpoint: &GitHubMirrorEndpoint,
-    surface: GitHubFetchSurface,
-    path: &str,
-) -> String {
-    let base = endpoint_base(endpoint, surface);
-    format!("{}{}", base.trim_end_matches('/'), path)
-}
-
-pub(super) fn raw_file_url(
-    endpoint: &GitHubMirrorEndpoint,
-    repo: &GitHubRepoRef,
-    file_path: &str,
-) -> String {
-    let mut url = reqwest::Url::parse(endpoint.raw_base)
-        .expect("built-in GitHub raw endpoint must be a valid base URL");
-    {
-        let mut segments = url
-            .path_segments_mut()
-            .expect("built-in GitHub raw endpoint must be hierarchical");
-        segments.pop_if_empty();
-        for value in [&repo.owner, &repo.repo, &repo.branch] {
-            segments.push(value);
-        }
-        for segment in file_path.trim_matches('/').split('/') {
-            if !segment.is_empty() {
-                segments.push(segment);
-            }
-        }
-    }
-    url.to_string()
-}
-
-fn endpoint_base(endpoint: &GitHubMirrorEndpoint, surface: GitHubFetchSurface) -> &'static str {
-    match surface {
-        GitHubFetchSurface::Api => endpoint.api_base,
-        GitHubFetchSurface::Raw => endpoint.raw_base,
-    }
-}
-
-#[cfg(test)]
-pub(super) fn validate_github_endpoint_request(
-    endpoint: &GitHubMirrorEndpoint,
-    surface: GitHubFetchSurface,
-    request_url: &str,
-) -> Result<(), GithubImportError> {
-    validate_endpoint_request(endpoint, surface, request_url, true)
-}
-
-fn validate_endpoint_request(
-    endpoint: &GitHubMirrorEndpoint,
-    surface: GitHubFetchSurface,
-    request_url: &str,
-    require_https: bool,
-) -> Result<(), GithubImportError> {
-    let base_url = reqwest::Url::parse(endpoint_base(endpoint, surface)).map_err(|e| {
-        GithubImportError::InvalidUrl(format!(
-            "Invalid built-in GitHub endpoint '{}': {}",
-            endpoint.label, e
-        ))
-    })?;
-    let request_url = reqwest::Url::parse(request_url).map_err(|e| {
-        GithubImportError::InvalidUrl(format!("Invalid GitHub URL '{}': {}", request_url, e))
-    })?;
-
-    let base_path = base_url.path().trim_end_matches('/');
-    let request_path = request_url.path();
-    let within_base_path = base_path.is_empty()
-        || request_path == base_path
-        || request_path
-            .strip_prefix(base_path)
-            .is_some_and(|suffix| suffix.starts_with('/'));
-    let valid_scheme = if require_https {
-        request_url.scheme() == "https" && base_url.scheme() == "https"
-    } else {
-        request_url.scheme() == base_url.scheme()
-    };
-    let valid_port = if require_https {
-        request_url.port_or_known_default() == Some(443)
-            && base_url.port_or_known_default() == Some(443)
-    } else {
-        request_url.port_or_known_default() == base_url.port_or_known_default()
-    };
-    let valid = valid_scheme
-        && request_url.username().is_empty()
-        && request_url.password().is_none()
-        && request_url.fragment().is_none()
-        && request_url.host_str() == base_url.host_str()
-        && valid_port
-        && within_base_path;
-
-    if !valid {
-        return Err(GithubImportError::InvalidUrl(format!(
-            "GitHub request URL is outside the built-in '{}' endpoint policy.",
-            endpoint.label
-        )));
-    }
-    Ok(())
-}
-
 pub(super) async fn send_github_request_with_fallback<F>(
     client: &reqwest::Client,
     surface: GitHubFetchSurface,
@@ -323,6 +182,30 @@ where
     .map(|response| response.response)
 }
 
+pub(super) async fn send_github_request_with_accept_and_fallback<F>(
+    client: &reqwest::Client,
+    surface: GitHubFetchSurface,
+    accept_header: &'static str,
+    build_url: F,
+    failure_prefix: &str,
+    auth_token: Option<&str>,
+) -> Result<reqwest::Response, GithubImportError>
+where
+    F: Fn(&GitHubMirrorEndpoint) -> String,
+{
+    send_github_request_with_endpoints(
+        client,
+        RequestPolicy::standard_with_accept(surface, accept_header),
+        GITHUB_MIRROR_ENDPOINTS,
+        true,
+        build_url,
+        failure_prefix,
+        auth_token,
+    )
+    .await
+    .map(|response| response.response)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum GitHubEndpointProvenance {
     TrustedDirect,
@@ -332,6 +215,7 @@ pub(super) enum GitHubEndpointProvenance {
 pub(super) struct GitHubArchiveInitialResponse {
     pub(super) response: reqwest::Response,
     pub(super) provenance: GitHubEndpointProvenance,
+    pub(super) used_anonymous_fallback: bool,
 }
 
 pub(super) async fn send_github_archive_request_with_fallback<F>(
@@ -367,9 +251,60 @@ pub(super) async fn send_github_request_with_test_endpoints<F>(
 where
     F: Fn(&GitHubMirrorEndpoint) -> String,
 {
+    send_github_request_with_test_endpoints_and_cooldown(
+        client,
+        surface,
+        endpoints,
+        build_url,
+        failure_prefix,
+        auth_token,
+        DEFAULT_GITHUB_MIRROR_COOLDOWN,
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(super) async fn send_github_request_with_test_endpoints_and_cooldown<F>(
+    client: &reqwest::Client,
+    surface: GitHubFetchSurface,
+    endpoints: &[GitHubMirrorEndpoint],
+    build_url: F,
+    failure_prefix: &str,
+    auth_token: Option<&str>,
+    cooldown_duration: TokioDuration,
+) -> Result<reqwest::Response, GithubImportError>
+where
+    F: Fn(&GitHubMirrorEndpoint) -> String,
+{
     send_github_request_with_endpoints(
         client,
-        RequestPolicy::standard(surface),
+        RequestPolicy::standard(surface).with_mirror_cooldown(cooldown_duration),
+        endpoints,
+        false,
+        build_url,
+        failure_prefix,
+        auth_token,
+    )
+    .await
+    .map(|response| response.response)
+}
+
+#[cfg(test)]
+pub(super) async fn send_github_request_with_accept_and_test_endpoints<F>(
+    client: &reqwest::Client,
+    surface: GitHubFetchSurface,
+    accept_header: &'static str,
+    endpoints: &[GitHubMirrorEndpoint],
+    build_url: F,
+    failure_prefix: &str,
+    auth_token: Option<&str>,
+) -> Result<reqwest::Response, GithubImportError>
+where
+    F: Fn(&GitHubMirrorEndpoint) -> String,
+{
+    send_github_request_with_endpoints(
+        client,
+        RequestPolicy::standard_with_accept(surface, accept_header),
         endpoints,
         false,
         build_url,
@@ -424,6 +359,8 @@ impl ResponseAcceptance {
 struct RequestPolicy {
     surface: GitHubFetchSurface,
     acceptance: ResponseAcceptance,
+    accept_header: Option<&'static str>,
+    mirror_cooldown: TokioDuration,
 }
 
 impl RequestPolicy {
@@ -431,6 +368,17 @@ impl RequestPolicy {
         Self {
             surface,
             acceptance: ResponseAcceptance::SuccessOnly,
+            accept_header: None,
+            mirror_cooldown: DEFAULT_GITHUB_MIRROR_COOLDOWN,
+        }
+    }
+
+    fn standard_with_accept(surface: GitHubFetchSurface, accept_header: &'static str) -> Self {
+        Self {
+            surface,
+            acceptance: ResponseAcceptance::SuccessOnly,
+            accept_header: Some(accept_header),
+            mirror_cooldown: DEFAULT_GITHUB_MIRROR_COOLDOWN,
         }
     }
 
@@ -438,7 +386,15 @@ impl RequestPolicy {
         Self {
             surface: GitHubFetchSurface::Api,
             acceptance: ResponseAcceptance::ArchiveInitialRedirect,
+            accept_header: None,
+            mirror_cooldown: DEFAULT_GITHUB_MIRROR_COOLDOWN,
         }
+    }
+
+    #[cfg(test)]
+    fn with_mirror_cooldown(mut self, mirror_cooldown: TokioDuration) -> Self {
+        self.mirror_cooldown = mirror_cooldown;
+        self
     }
 }
 
@@ -455,6 +411,7 @@ where
     F: Fn(&GitHubMirrorEndpoint) -> String,
 {
     let surface = policy.surface;
+    let cooldown_duration = policy.mirror_cooldown;
     let mut attempts = Vec::new();
     let mut last_retryable_denial = None;
     let mut last_archive_error = None;
@@ -469,8 +426,6 @@ where
         .collect::<Result<Vec<_>, GithubImportError>>()?;
 
     for (endpoint, url) in &endpoint_urls {
-        wait_for_github_host_slot(url).await?;
-        let mut request = client.get(url);
         let mirrors_share_same_url = endpoint_urls
             .iter()
             .filter(|(candidate, _)| candidate.label != "github")
@@ -480,7 +435,28 @@ where
         } else {
             GitHubEndpointProvenance::Mirror
         };
-        if provenance == GitHubEndpointProvenance::TrustedDirect {
+        if provenance == GitHubEndpointProvenance::Mirror
+            && is_mirror_in_cooldown(endpoint, Instant::now())
+        {
+            attempts.push(MirrorAttemptOutcome {
+                status: None,
+                error_message: format!(
+                    "{} mirror '{}' skipped due to active cooldown",
+                    surface_label(surface),
+                    endpoint.label
+                ),
+            });
+            continue;
+        }
+        let sent_auth =
+            provenance == GitHubEndpointProvenance::TrustedDirect && auth_token.is_some();
+
+        wait_for_github_host_slot(url).await?;
+        let mut request = client.get(url);
+        if let Some(accept) = policy.accept_header {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
+        if sent_auth {
             if let Some(token) = auth_token {
                 request = request.bearer_auth(token);
             }
@@ -494,13 +470,31 @@ where
                         | reqwest::StatusCode::FORBIDDEN
                         | reqwest::StatusCode::TOO_MANY_REQUESTS
                 ) {
-                    let denial = parse_github_denial_response(
-                        response,
-                        "contacting GitHub",
-                        auth_token.is_some(),
-                    )
-                    .await;
-                    let can_retry_public_mirror = auth_token.is_none()
+                    let denial =
+                        parse_github_denial_response(response, "contacting GitHub", sent_auth)
+                            .await;
+                    if provenance == GitHubEndpointProvenance::Mirror {
+                        record_mirror_cooldown(endpoint, cooldown_duration);
+                        let rate_limited_suffix = if denial.as_ref().is_some_and(|denial| {
+                            matches!(denial.kind, GitHubAccessDenialKind::RateLimited { .. })
+                        }) {
+                            " due to rate limiting"
+                        } else {
+                            ""
+                        };
+                        attempts.push(MirrorAttemptOutcome {
+                            status: Some(status),
+                            error_message: format!(
+                                "{} mirror '{}' returned HTTP {}{}",
+                                surface_label(surface),
+                                endpoint.label,
+                                status,
+                                rate_limited_suffix
+                            ),
+                        });
+                        continue;
+                    }
+                    let can_retry_public_mirror = !sent_auth
                         && denial.as_ref().is_some_and(|denial| {
                             matches!(denial.kind, GitHubAccessDenialKind::RateLimited { .. })
                         });
@@ -518,6 +512,36 @@ where
                         continue;
                     }
 
+                    if provenance == GitHubEndpointProvenance::TrustedDirect
+                        && sent_auth
+                        && status == reqwest::StatusCode::FORBIDDEN
+                        && denial
+                            .as_ref()
+                            .is_some_and(GitHubAccessDenial::is_permission_denied)
+                    {
+                        wait_for_github_host_slot(url).await?;
+                        let mut anon_request = client.get(url);
+                        if let Some(accept) = policy.accept_header {
+                            anon_request = anon_request.header(reqwest::header::ACCEPT, accept);
+                        }
+                        if let Ok(anon_response) = anon_request.send().await {
+                            if policy.acceptance.accepts(anon_response.status()) {
+                                tracing::warn!(
+                                    target: "skillport::github_import",
+                                    action = "github.anonymous_fallback",
+                                    surface = surface_label(surface),
+                                    status = 403_u16,
+                                    "Configured GitHub token was denied (HTTP 403) on a public repository; anonymous direct fallback succeeded"
+                                );
+                                return Ok(GitHubArchiveInitialResponse {
+                                    response: anon_response,
+                                    provenance: GitHubEndpointProvenance::TrustedDirect,
+                                    used_anonymous_fallback: true,
+                                });
+                            }
+                        }
+                    }
+
                     return Err(denial
                         .map(GithubImportError::from_denial)
                         .unwrap_or_else(|| GithubImportError::HttpStatus {
@@ -530,6 +554,7 @@ where
                     return Ok(GitHubArchiveInitialResponse {
                         response,
                         provenance,
+                        used_anonymous_fallback: false,
                     });
                 }
 
@@ -548,10 +573,14 @@ where
                     return Ok(GitHubArchiveInitialResponse {
                         response,
                         provenance,
+                        used_anonymous_fallback: false,
                     });
                 }
 
                 if should_retry_via_mirror_status(surface, status) {
+                    if provenance == GitHubEndpointProvenance::Mirror {
+                        record_mirror_cooldown(endpoint, cooldown_duration);
+                    }
                     if matches!(
                         policy.acceptance,
                         ResponseAcceptance::ArchiveInitialRedirect
@@ -576,6 +605,9 @@ where
                 });
             }
             Err(error) => {
+                if provenance == GitHubEndpointProvenance::Mirror {
+                    record_mirror_cooldown(endpoint, cooldown_duration);
+                }
                 let archive_error = matches!(
                     policy.acceptance,
                     ResponseAcceptance::ArchiveInitialRedirect
@@ -624,137 +656,5 @@ where
     )))
 }
 
-pub(super) fn should_retry_via_mirror_status(
-    surface: GitHubFetchSurface,
-    status: reqwest::StatusCode,
-) -> bool {
-    match surface {
-        GitHubFetchSurface::Api | GitHubFetchSurface::Raw => {
-            status.is_server_error()
-                || status == reqwest::StatusCode::BAD_GATEWAY
-                || status == reqwest::StatusCode::SERVICE_UNAVAILABLE
-                || status == reqwest::StatusCode::GATEWAY_TIMEOUT
-        }
-    }
-}
-
-pub(super) fn is_retryable_github_transport_error(error: &reqwest::Error) -> bool {
-    error.is_timeout() || error.is_connect() || error.is_request() || error.is_body()
-}
-
-pub(super) fn sanitized_github_transport_error(error: &reqwest::Error) -> &'static str {
-    if error.is_timeout() {
-        "request timed out"
-    } else if error.is_connect() {
-        "connection failed"
-    } else if error.is_redirect() {
-        "redirect failed"
-    } else if error.is_body() {
-        "response body failed"
-    } else if error.is_decode() {
-        "response decoding failed"
-    } else if error.is_builder() {
-        "request configuration failed"
-    } else if error.is_request() {
-        "request failed"
-    } else {
-        "network request failed"
-    }
-}
-
-pub(super) fn summarize_mirror_attempts(attempts: &[MirrorAttemptOutcome]) -> String {
-    attempts
-        .iter()
-        .map(|attempt| attempt.error_message.clone())
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-pub(super) fn surface_label(surface: GitHubFetchSurface) -> &'static str {
-    match surface {
-        GitHubFetchSurface::Api => "API",
-        GitHubFetchSurface::Raw => "raw",
-    }
-}
-
-pub(super) async fn classify_github_denial_response(
-    response: reqwest::Response,
-    operation: &'static str,
-) -> Option<GithubImportError> {
-    parse_github_denial_response(response, operation, false)
-        .await
-        .map(GithubImportError::from_denial)
-}
-
-pub(super) async fn parse_github_denial_response(
-    response: reqwest::Response,
-    operation: &'static str,
-    used_auth: bool,
-) -> Option<GitHubAccessDenial> {
-    let status = response.status();
-    if status != reqwest::StatusCode::UNAUTHORIZED
-        && status != reqwest::StatusCode::FORBIDDEN
-        && status != reqwest::StatusCode::TOO_MANY_REQUESTS
-    {
-        return None;
-    }
-
-    let headers = response.headers().clone();
-    let body =
-        read_response_text_bounded(response, ReadLimit::new("GitHub error response", 64 * 1024))
-            .await
-            .ok();
-    let github_message = body.as_deref().and_then(parse_github_error_message);
-
-    let remaining = header_value(&headers, "x-ratelimit-remaining");
-    let reset_at = header_value(&headers, "x-ratelimit-reset")
-        .as_deref()
-        .and_then(parse_rate_limit_reset_epoch);
-
-    let message_lower = github_message
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let remaining_is_zero = remaining.as_deref() == Some("0");
-    let kind = if status == reqwest::StatusCode::TOO_MANY_REQUESTS
-        || remaining_is_zero
-        || message_lower.contains("rate limit")
-        || message_lower.contains("api rate limit exceeded")
-        || header_value(&headers, "x-ratelimit-resource").is_some()
-    {
-        GitHubAccessDenialKind::RateLimited {
-            reset_at,
-            remaining,
-        }
-    } else {
-        GitHubAccessDenialKind::AuthenticationOrPermission
-    };
-
-    Some(GitHubAccessDenial {
-        kind,
-        operation,
-        status,
-        used_auth,
-    })
-}
-
-pub(super) fn parse_github_error_message(body: &str) -> Option<String> {
-    serde_json::from_str::<GitHubErrorResponse>(body)
-        .ok()
-        .and_then(|payload| payload.message)
-}
-
-pub(super) fn header_value(headers: &reqwest::header::HeaderMap, name: &str) -> Option<String> {
-    headers
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-}
-
-pub(super) fn parse_rate_limit_reset_epoch(raw: &str) -> Option<String> {
-    let epoch = raw.parse::<i64>().ok()?;
-    chrono::DateTime::<Utc>::from_timestamp(epoch, 0)
-        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
-}
+#[cfg(test)]
+mod tests;

@@ -2128,6 +2128,11 @@
         "retry": "Retry",
         "retryAll": "Retry all failures ({{count}})",
         "recheckWithSync": "Re-check in incremental mode",
+        "openGitHubTokenSettings": "Open GitHub Token Settings",
+        "diagnosticReasons": {
+          "archiveTimeout": "Downloading the repository archive timed out. The repository may be large or the connection may be slow — try again.",
+          "archiveResponseBody": "The repository archive download was interrupted mid-transfer. Try again."
+        },
         "retrySuccess": "Re-checked {{count}} repository(s) successfully",
         "retryPartial": "Re-checked {{succeeded}} repository(s); {{failed}} still failing",
         "retryError": "Retry failed: {{error}}"

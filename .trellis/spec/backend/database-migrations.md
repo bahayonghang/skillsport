@@ -99,6 +99,12 @@ foreign_key_check -> seed -> publish pool`.
   remote target-cache DBs. It preserves `agents.is_enabled`, all
   `project_skill_installations`, non-legacy rows, unrelated platforms, and every
   existing file under `~/.gemini/config/skills/` on disk.
+- Migration 11 is append-only: it adds nullable `last_synced_commit_sha TEXT` to
+  `skill_repositories` so Update Center Sync-mode checks can verify commit-SHA
+  short-circuit eligibility without downloading full tarballs. Existing rows
+  stay `NULL` ("not yet Sync-verified") until a Sync refresh succeeds. Released
+  Migrations 1–10 and `schema/metadata.rs` remain immutable so v1–v10 locked
+  checksums never drift.
 
 ## 4. Validation & Error Matrix
 
@@ -118,6 +124,7 @@ foreign_key_check -> seed -> publish pool`.
 | Migration 4 `ADD COLUMN` fails                                | Roll back migration 4 and restore the pre-migration database backup    |
 | Migration 6 pending-addition `ADD COLUMN` fails                | Roll back migration 6 and restore the pre-migration database backup    |
 | Migration 10 legacy Antigravity cleanup fails                  | Roll back migration 10 and restore the pre-migration database backup   |
+| Migration 11 `last_synced_commit_sha` `ADD COLUMN` fails       | Roll back migration 11 and restore the pre-migration database backup   |
 | A later writer supplies no provenance for an existing row     | `COALESCE` keeps the stored commit/digest; never overwrite with `NULL` |
 
 All errors below command boundaries remain `sqlx::Error`; backup, metadata,
@@ -183,6 +190,12 @@ repair audit, restore, and FK validation are never best effort.
   platforms, and on-disk `~/.gemini/config/skills/` files; lock v1–v10 digests
   (with v1–v9 unchanged), bump the future-version preflight fixture to v11, and
   confirm idempotent reopen creates no redundant backup.
+- Sync commit-SHA tracking coverage (Migration 11): pre-v11 -> v11 upgrades on
+  both local (`open_database`) and remote-home (`open_database_for_remote_home`)
+  DBs plus frozen tag fixtures add nullable `skill_repositories.last_synced_commit_sha`
+  defaulting to `NULL` for existing rows; lock v1–v11 digests (with v1–v10
+  unchanged), bump the future-version preflight fixture to v12, and confirm
+  idempotent reopen creates no redundant backup.
 - Multiple simultaneous pool connections each report `foreign_keys=1`.
 - Checksum drift, applied gap, and future version reject without backup/write.
 - The exact migration-1 Windows alias opens without rewrite or backup; a random

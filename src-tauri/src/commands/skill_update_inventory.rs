@@ -31,7 +31,6 @@ use crate::targets::ActiveTarget;
 use crate::AppState;
 
 #[path = "skill_update_inventory_refresh_log.rs"]
-#[allow(dead_code)]
 mod refresh_log;
 use refresh_log::inventory_progress_reporter;
 
@@ -107,22 +106,6 @@ fn reviewed_phase(phase: &str) -> OperationPhase {
         "decision_apply" => OperationPhase::Filesystem,
         _ => OperationPhase::Command,
     }
-}
-
-fn inventory_result(result: &SkillUpdateInventory, summary: &'static str) -> SafeOperationResult {
-    let safe = if result.failed_repositories.is_empty() {
-        SafeOperationResult::succeeded(summary)
-    } else {
-        SafeOperationResult::partial("Update inventory completed with repository failures.")
-    };
-    safe.count(
-        SafeDetailKey::AffectedCount,
-        (result.updatable.len() + result.remote_added.len() + result.remote_missing.len()) as u64,
-    )
-    .count(
-        SafeDetailKey::FailedCount,
-        result.failed_repositories.len() as u64,
-    )
 }
 
 fn apply_success_count(result: &SkillUpdateApplyResult) -> usize {
@@ -220,7 +203,13 @@ pub async fn refresh_skill_update_inventory(
                 &state,
                 definition,
                 OperationContext::new(target).batch(batch_id),
-                |result| inventory_result(result, "Skill update inventory refreshed."),
+                |result| {
+                    refresh_log::inventory_operation_result(
+                        refresh_log::REFRESH_RUNTIME_ACTION,
+                        result,
+                        "Skill update inventory refreshed.",
+                    )
+                },
                 || async {
                     let fs = CentralFs::from_active_target(active_target)
                         .await
@@ -287,7 +276,13 @@ pub async fn retry_failed_update_repositories(
                 &state,
                 definition,
                 OperationContext::new(target).batch(batch_id),
-                |result| inventory_result(result, "Failed update repositories retried."),
+                |result| {
+                    refresh_log::inventory_operation_result(
+                        refresh_log::RETRY_RUNTIME_ACTION,
+                        result,
+                        "Failed update repositories retried.",
+                    )
+                },
                 || async {
                     let fs = CentralFs::from_active_target(active_target)
                         .await

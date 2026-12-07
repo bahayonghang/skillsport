@@ -321,6 +321,25 @@ async fn delete_scan_stale_rows(
     execute_scan_query(
         tx,
         sqlx::query(
+            "UPDATE skill_repositories
+             SET last_synced_commit_sha = NULL
+             WHERE id IN (
+               SELECT DISTINCT m.repository_id
+               FROM skill_repository_members m
+               JOIN skills s ON s.id = m.skill_id
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM scan_keep_skills keep
+                 WHERE keep.skill_id = s.id
+               )
+                 AND (s.is_central = 0 OR ? = 1)
+             )",
+        )
+        .bind(central_root_scanned),
+    )
+    .await?;
+    execute_scan_query(
+        tx,
+        sqlx::query(
             "DELETE FROM skills
              WHERE NOT EXISTS (
                SELECT 1 FROM scan_keep_skills keep

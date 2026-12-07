@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useInRouterContext, type NavigateFunction } from "react-router-dom";
 import { toast } from "sonner";
 
 import {
@@ -14,10 +15,7 @@ import { formatBackendError } from "@/lib/backendError";
 import { isTauriRuntime } from "@/lib/ipc";
 import { useCentralSkillsStore } from "@/stores/centralSkillsStore";
 import { usePlatformStore } from "@/stores/platformStore";
-import {
-  useUpdateCenterStore,
-  type UpdateCenterTab,
-} from "@/stores/updateCenterStore";
+import { useUpdateCenterStore } from "@/stores/updateCenterStore";
 import type {
   BatchDeleteCentralSkillPreviewResult,
   BatchDeleteCentralSkillRequest,
@@ -26,7 +24,6 @@ import type {
   SkillRefreshMode,
   SkillRefreshScope,
   SkillRefreshScopeKind,
-  SkillUpdateApplyFailure,
 } from "@/types/skillUpdateInventory";
 import type { UpdatableRowState } from "@/components/central/updateCenter/UpdatableTabPanel";
 import {
@@ -57,35 +54,17 @@ import {
   buildRepositorySourceDisplayMap,
   buildSkillConflictSourceMap,
 } from "@/lib/centralConflictSource";
-
-const TAB_ORDER: readonly UpdateCenterTab[] = [
-  "updatable",
-  "added",
-  "missing",
-  "failed",
-  "unsupported",
-  "duplicates",
-  "deletedPlatformCopies",
-  "orphans",
-] as const;
+import {
+  SETTINGS_INTEGRATIONS_GITHUB_PAT_ROUTE,
+  TAB_ORDER,
+  formatApplyFailure,
+} from "@/components/central/updateCenter/dialogHelpers";
+import { RouterNavigateBridge } from "@/components/central/updateCenter/RouterNavigateBridge";
 
 export function UpdateCenterDialog() {
   const { t } = useTranslation();
-
-  function formatApplyFailure(failure: SkillUpdateApplyFailure): string {
-    const message = formatBackendError(
-      {
-        code: failure.errorCode ?? "central_updates.item_failure",
-        message: t("backendErrors.central_updates.item_failed"),
-        retryable: false,
-      },
-      t,
-    );
-    return t("central.updateCenter.failureToast", {
-      identifier: failure.identifier || "batch",
-      error: message,
-    });
-  }
+  const inRouter = useInRouterContext();
+  const navigateRef = useRef<NavigateFunction | null>(null);
   const inventory = useUpdateCenterStore((state) => state.inventory);
   const isDialogOpen = useUpdateCenterStore((state) => state.isDialogOpen);
   const isRefreshing = useUpdateCenterStore((state) => state.isRefreshing);
@@ -313,7 +292,7 @@ export function UpdateCenterDialog() {
           }),
         );
         for (const failure of result.failures.slice(0, 3)) {
-          toast.error(formatApplyFailure(failure));
+          toast.error(formatApplyFailure(failure, t));
         }
       }
     } catch (err) {
@@ -365,7 +344,7 @@ export function UpdateCenterDialog() {
           }),
         );
         for (const failure of result.failures.slice(0, 3)) {
-          toast.error(formatApplyFailure(failure));
+          toast.error(formatApplyFailure(failure, t));
         }
       }
     } catch (err) {
@@ -673,6 +652,10 @@ export function UpdateCenterDialog() {
     retryRepositories(repositoryIds, mode) {
       void handleRetryRepositories(repositoryIds, mode);
     },
+    openGitHubTokenSettings() {
+      closeDialog();
+      navigateRef.current?.(SETTINGS_INTEGRATIONS_GITHUB_PAT_ROUTE);
+    },
     resetUnknownSource() {
       void handleResetUnknownSource();
     },
@@ -680,6 +663,7 @@ export function UpdateCenterDialog() {
 
   return (
     <>
+    {inRouter ? <RouterNavigateBridge navigateRef={navigateRef} /> : null}
     <Dialog
       open={isDialogOpen}
       disablePointerDismissal={isWriteRunning}

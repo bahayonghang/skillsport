@@ -109,7 +109,7 @@ fn map_local_file_read_error(error: BoundedReadError, path: &str) -> CentralSkil
         BoundedReadError::Io { source, .. } => {
             CentralSkillsError::io(format!("Failed to read '{path}'"), source)
         }
-        BoundedReadError::Http { .. } => CentralSkillsError::io(
+        BoundedReadError::Http { .. } | BoundedReadError::Timeout { .. } => CentralSkillsError::io(
             "Failed to read local skill file",
             std::io::Error::other("read failed"),
         ),
