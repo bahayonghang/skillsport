@@ -493,7 +493,12 @@ fn partial_snapshot_never_matches_full_repository_identity() {
     };
     let digest = github_import::repository_snapshot_digest_from_local(&inner);
     let full = CentralUpdateRepositorySnapshot::new(sha.clone(), digest.clone(), inner.clone());
-    let partial = CentralUpdateRepositorySnapshot::new_partial(sha.clone(), digest.clone(), inner);
+    let partial = CentralUpdateRepositorySnapshot::new_partial(
+        sha.clone(),
+        digest.clone(),
+        inner,
+        HashSet::from(["skills/a".to_string()]),
+    );
 
     assert!(full.complete_repository);
     assert!(full.matches_identity(&sha, &digest));
@@ -571,6 +576,7 @@ async fn sync_mode_use_fresh_does_not_reuse_partial_tree_snapshot() {
                 sha.clone(),
                 digest.clone(),
                 inner.clone(),
+                HashSet::from(["skills/a".to_string()]),
             ),
         )
         .unwrap();
@@ -631,4 +637,227 @@ async fn sync_mode_use_fresh_does_not_reuse_partial_tree_snapshot() {
     .unwrap();
     assert_eq!(sync_calls.load(Ordering::SeqCst), 1);
     assert!(sync.snapshots[&repo_cache_key(&target)].complete_repository);
+}
+
+#[tokio::test]
+async fn partial_snapshot_cache_requires_complete_repo_for_unplanned_callers() {
+    let target = repo("owner", "partial-unplanned");
+    let sha = "d".repeat(40);
+    let inner = GitHubRepoSnapshot {
+        files: HashMap::from([
+            (
+                "skills/a/SKILL.md".to_string(),
+                b"---\nname: A\n---".to_vec(),
+            ),
+            ("skills/a/helper.py".to_string(), b"print(1)\n".to_vec()),
+            // Skill B only has SKILL.md merged via extra_metadata_files (missing sibling files).
+            (
+                "skills/b/SKILL.md".to_string(),
+                b"---\nname: B\n---".to_vec(),
+            ),
+        ]),
+    };
+    let digest = github_import::repository_snapshot_digest_from_local(&inner);
+    let cache = CentralUpdateSnapshotCache::default();
+    cache
+        .insert(
+            repo_cache_key(&target),
+            CentralUpdateRepositorySnapshot::new_partial(
+                sha.clone(),
+                digest.clone(),
+                inner.clone(),
+                HashSet::from(["skills/a".to_string()]),
+            ),
+        )
+        .unwrap();
+
+    // 1. Regular plan covering complete skill A hits cache with zero acquirer calls.
+    let regular_a_calls = Arc::new(AtomicUsize::new(0));
+    let regular_a_calls_clone = Arc::clone(&regular_a_calls);
+    let regular_a = prepare_update_center_snapshots_collecting_failures_with_acquirer(
+        std::slice::from_ref(&target),
+        Some(&HashMap::from([(
+            repo_cache_key(&target),
+            UpdateCenterRepoPlan {
+                tracked_source_paths: HashSet::from(["skills/a".to_string()]),
+                include_sync_buckets: false,
+                ..Default::default()
+            },
+        )])),
+        &cache,
+        SnapshotCachePolicy::UseFresh,
+        None,
+        SNAPSHOT_DOWNLOAD_CONCURRENCY,
+        move |_repo, _plan| {
+            regular_a_calls_clone.fetch_add(1, Ordering::SeqCst);
+            async move { Err(GithubImportError::ArchiveTimeout) }
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(regular_a_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(regular_a.snapshots.len(), 1);
+
+    // 2. Regular plan covering metadata-only skill B MUST miss cache and re-fetch.
+    let regular_b_calls = Arc::new(AtomicUsize::new(0));
+    let regular_b_calls_clone = Arc::clone(&regular_b_calls);
+    let full_for_b = Arc::new(Mutex::new(Some(CentralUpdateRepositorySnapshot::new(
+        sha.clone(),
+        digest.clone(),
+        inner.clone(),
+    ))));
+    let regular_b = prepare_update_center_snapshots_collecting_failures_with_acquirer(
+        std::slice::from_ref(&target),
+        Some(&HashMap::from([(
+            repo_cache_key(&target),
+            UpdateCenterRepoPlan {
+                tracked_source_paths: HashSet::from(["skills/b".to_string()]),
+                include_sync_buckets: false,
+                ..Default::default()
+            },
+        )])),
+        &cache,
+        SnapshotCachePolicy::UseFresh,
+        None,
+        SNAPSHOT_DOWNLOAD_CONCURRENCY,
+        move |_repo, _plan| {
+            regular_b_calls_clone.fetch_add(1, Ordering::SeqCst);
+            let next = full_for_b.lock().unwrap().take().unwrap();
+            async move { Ok(UpdateCenterRepoAcquireOutcome::Snapshot(next)) }
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        regular_b_calls.load(Ordering::SeqCst),
+        1,
+        "metadata-only skill B must NOT satisfy partial cache"
+    );
+    assert!(regular_b.snapshots[&repo_cache_key(&target)].complete_repository);
+
+    // Re-insert partial snapshot and verify prepare_snapshots (narrow Apply path) hits for A
+    // and misses for B, while prepare_snapshots_for_repo_refs (plan = None) misses.
+    let offline_repo = GitHubRepoRef {
+        branch: "unsafe/branch".to_string(),
+        ..repo("owner", "partial-apply")
+    };
+    let apply_cache = CentralUpdateSnapshotCache::default();
+    apply_cache
+        .insert(
+            repo_cache_key(&offline_repo),
+            CentralUpdateRepositorySnapshot::new_partial(
+                sha.clone(),
+                digest.clone(),
+                inner.clone(),
+                HashSet::from(["skills/a".to_string()]),
+            ),
+        )
+        .unwrap();
+    let make_prepared = |skill_id: &str, source_path: &str| PreparedSkillUpdate {
+        skill: crate::db::Skill {
+            id: skill_id.to_string(),
+            uid: format!("uid-{skill_id}"),
+            name: skill_id.to_string(),
+            description: None,
+            file_path: format!("/central/{skill_id}/SKILL.md"),
+            canonical_path: Some(format!("/central/{skill_id}")),
+            is_central: true,
+            source: Some("github".to_string()),
+            content: None,
+            scanned_at: "2026-01-01T00:00:00Z".to_string(),
+            fs_created_at: None,
+            fs_updated_at: None,
+        },
+        source: Some(super::super::types::GitHubUpdateSource {
+            repo: offline_repo.clone(),
+            source_path: source_path.to_string(),
+        }),
+        assignment: crate::db::SkillRepositoryAssignment {
+            repository: crate::db::SkillRepository {
+                id: "github:owner-partial-apply-unsafe-branch".to_string(),
+                name: "owner/partial-apply".to_string(),
+                source_type: "github".to_string(),
+                owner: Some("owner".to_string()),
+                repo: Some("partial-apply".to_string()),
+                branch: Some("unsafe/branch".to_string()),
+                url: Some(offline_repo.normalized_url.clone()),
+                pinned: false,
+                is_unknown: false,
+                created_at: "2026-01-01T00:00:00Z".to_string(),
+                updated_at: "2026-01-01T00:00:00Z".to_string(),
+                last_synced_at: None,
+                last_synced_commit_sha: None,
+            },
+            source_path: Some(source_path.to_string()),
+            is_source_unknown: false,
+        },
+        target_dir: None,
+        previous_state: None,
+        reuse_previous_local_hash: false,
+        local_hash: None,
+        local_content_digest: None,
+    };
+
+    // prepare_snapshots for skill A hits the partial cache offline with zero downloads.
+    let hit_a = prepare_snapshots(
+        &reqwest::Client::new(),
+        None,
+        &[make_prepared("skill-a", "skills/a")],
+        &apply_cache,
+    )
+    .await
+    .expect("prepare_snapshots for complete skill A must hit partial cache");
+    assert_eq!(hit_a.len(), 1);
+
+    // prepare_snapshots for metadata-only skill B misses the partial cache and attempts fetch.
+    assert!(
+        prepare_snapshots(
+            &reqwest::Client::new(),
+            None,
+            &[make_prepared("skill-b", "skills/b")],
+            &apply_cache,
+        )
+        .await
+        .is_err(),
+        "prepare_snapshots for metadata-only skill B must miss partial cache"
+    );
+
+    // 3. Unplanned callers (plan = None, e.g. prepare_snapshots_for_repo_refs / repository_sync /
+    // force_mirror) MUST NOT reuse a partial TreeRaw snapshot.
+    cache
+        .insert(
+            repo_cache_key(&target),
+            CentralUpdateRepositorySnapshot::new_partial(
+                sha.clone(),
+                digest.clone(),
+                inner.clone(),
+                HashSet::from(["skills/a".to_string()]),
+            ),
+        )
+        .unwrap();
+    let downloader_calls = Arc::new(AtomicUsize::new(0));
+    let downloader_calls_clone = Arc::clone(&downloader_calls);
+    let full = Arc::new(Mutex::new(Some(CentralUpdateRepositorySnapshot::new(
+        sha, digest, inner,
+    ))));
+    let acquisition = prepare_snapshots_for_repo_refs_collecting_failures_with_downloader(
+        std::slice::from_ref(&target),
+        &cache,
+        SnapshotCachePolicy::UseFresh,
+        None,
+        SNAPSHOT_DOWNLOAD_CONCURRENCY,
+        move |_repo| {
+            downloader_calls_clone.fetch_add(1, Ordering::SeqCst);
+            let next = full.lock().unwrap().take().unwrap();
+            async move { Ok(next) }
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        downloader_calls.load(Ordering::SeqCst),
+        1,
+        "plan = None must miss partial cache and download complete repository"
+    );
+    assert!(acquisition.snapshots[&repo_cache_key(&target)].complete_repository);
 }

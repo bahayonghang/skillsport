@@ -17,6 +17,7 @@ use crate::db::types::{
 use crate::db::util::now_rfc3339;
 
 mod sync_state;
+pub(crate) use sync_state::clear_repository_last_synced_commit_sha_for_skill_in_transaction;
 pub use sync_state::{
     delete_skill_repository_sync_skip, get_skill_repository_sync_skips,
     record_repository_sync_success, set_repository_last_synced_at,
@@ -162,6 +163,8 @@ pub async fn get_central_repository_members_by_repositories(
 
 pub async fn detach_skill_remote_source(pool: &DbPool, skill_id: &str) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction(&mut transaction, skill_id)
+        .await?;
     sqlx::query("DELETE FROM skill_update_states WHERE skill_id = ?")
         .bind(skill_id)
         .execute(&mut *transaction)

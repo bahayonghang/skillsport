@@ -115,6 +115,9 @@ async fn finish_resolve_commit_sha_response(
         crate::services::bounded_ingestion::BoundedReadError::Http { .. } => {
             GithubImportError::Http("Failed to read GitHub commit SHA response.".to_string())
         }
+        crate::services::bounded_ingestion::BoundedReadError::Timeout { label } => {
+            GithubImportError::Http(format!("Timed out reading {label}."))
+        }
         other => GithubImportError::Parse(other.to_string()),
     })?;
 

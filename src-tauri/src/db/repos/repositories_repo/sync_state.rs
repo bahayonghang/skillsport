@@ -76,16 +76,48 @@ pub async fn delete_skill_repository_sync_skip(
     repository_id: &str,
     source_path: &str,
 ) -> Result<bool, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
     let result = sqlx::query(
         "DELETE FROM skill_repository_sync_skips
          WHERE repository_id = ? AND source_path = ?",
     )
     .bind(repository_id)
     .bind(source_path)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
 
+    if result.rows_affected() > 0 {
+        sqlx::query(
+            "UPDATE skill_repositories
+             SET last_synced_commit_sha = NULL
+             WHERE id = ?",
+        )
+        .bind(repository_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+
+    transaction.commit().await?;
     Ok(result.rows_affected() > 0)
+}
+
+pub(crate) async fn clear_repository_last_synced_commit_sha_for_skill_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    skill_id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE skill_repositories
+         SET last_synced_commit_sha = NULL
+         WHERE id IN (
+             SELECT repository_id
+             FROM skill_repository_members
+             WHERE skill_id = ?
+         )",
+    )
+    .bind(skill_id)
+    .execute(&mut **transaction)
+    .await
+    .map(|_| ())
 }
 
 /// 写 `skill_repositories.last_synced_at` —— Phase P2 引入。

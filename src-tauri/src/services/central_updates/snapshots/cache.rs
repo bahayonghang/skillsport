@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +21,7 @@ pub(crate) struct CentralUpdateRepositorySnapshot {
     pub(crate) resolved_commit_sha: String,
     pub(crate) snapshot_digest: String,
     pub(crate) complete_repository: bool,
+    pub(crate) complete_source_paths: HashSet<String>,
     snapshot: Arc<GitHubRepoSnapshot>,
 }
 
@@ -34,6 +35,7 @@ impl CentralUpdateRepositorySnapshot {
             resolved_commit_sha,
             snapshot_digest,
             complete_repository: true,
+            complete_source_paths: HashSet::new(),
             snapshot: snapshot.into(),
         }
     }
@@ -42,11 +44,13 @@ impl CentralUpdateRepositorySnapshot {
         resolved_commit_sha: String,
         snapshot_digest: String,
         snapshot: impl Into<Arc<GitHubRepoSnapshot>>,
+        complete_source_paths: HashSet<String>,
     ) -> Self {
         Self {
             resolved_commit_sha,
             snapshot_digest,
             complete_repository: false,
+            complete_source_paths,
             snapshot: snapshot.into(),
         }
     }

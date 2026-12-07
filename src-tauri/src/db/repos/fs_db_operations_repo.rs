@@ -2,7 +2,10 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Sqlite, Transaction};
 
-use crate::db::repos::repositories_repo::prune_empty_skill_repositories_in_transaction;
+use crate::db::repos::repositories_repo::{
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction,
+    prune_empty_skill_repositories_in_transaction,
+};
 use crate::db::types::DbPool;
 
 const TERMINAL_PHASES: [&str; 2] = ["completed", "rolled_back"];
@@ -119,6 +122,8 @@ pub async fn commit_delete_fs_db_operation(
     skill_id: &str,
 ) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction(&mut transaction, skill_id)
+        .await?;
     sqlx::query("DELETE FROM skills WHERE id = ?")
         .bind(skill_id)
         .execute(&mut *transaction)

@@ -6,6 +6,7 @@ use super::update_center::{
 };
 use super::{
     validate_tree_file_size, TreeSelectionPlan, UpdateCenterTreeOutcome, UpdateCenterTreePlan,
+    UpdateCenterTreeScope, UpdateCenterTreeSnapshot,
 };
 
 pub(crate) async fn resolve_commit_sha_with_test_endpoint(
@@ -23,16 +24,12 @@ pub(crate) async fn resolve_commit_sha_with_test_endpoint(
     snapshot::resolve_commit_sha_with_test_endpoints(client, repo, &endpoints, auth).await
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn try_acquire_update_center_tree_snapshot_with_test_endpoint(
     client: &reqwest::Client,
     pinned_repo: &GitHubRepoRef,
     display_repo: &GitHubRepoRef,
     auth: Option<&str>,
-    tracked_source_paths: &HashSet<String>,
-    tracked_skill_ids: &HashSet<String>,
-    skipped_source_paths: &HashSet<String>,
-    include_sync_buckets: bool,
+    scope: &UpdateCenterTreeScope<'_>,
     direct_base_url: String,
 ) -> Result<UpdateCenterTreeOutcome, GithubImportError> {
     let started = Instant::now();
@@ -67,16 +64,16 @@ pub(crate) async fn try_acquire_update_center_tree_snapshot_with_test_endpoint(
         Ok(inspection) => inspection,
         Err(error) => return update_center_tree_fallback(error, "candidate_metadata", started),
     };
-    let plan = match plan_update_center_tree_acquisition(
+    let (plan, complete_source_paths) = match plan_update_center_tree_acquisition(
         &manifest,
         &inspection.inspected,
-        tracked_source_paths,
-        tracked_skill_ids,
-        skipped_source_paths,
-        include_sync_buckets,
+        scope,
         started,
     )? {
-        UpdateCenterTreePlan::Plan(plan) => plan,
+        UpdateCenterTreePlan::Plan {
+            plan,
+            complete_source_paths,
+        } => (plan, complete_source_paths),
         UpdateCenterTreePlan::Fallback(reason) => {
             return Ok(UpdateCenterTreeOutcome::Fallback(reason));
         }
@@ -99,7 +96,10 @@ pub(crate) async fn try_acquire_update_center_tree_snapshot_with_test_endpoint(
     for (path, bytes) in extra_metadata_files {
         snapshot.files.entry(path).or_insert(bytes);
     }
-    Ok(UpdateCenterTreeOutcome::Ready(snapshot))
+    Ok(UpdateCenterTreeOutcome::Ready(UpdateCenterTreeSnapshot {
+        snapshot,
+        complete_source_paths,
+    }))
 }
 
 async fn fetch_tree_manifest_with_test_endpoints(

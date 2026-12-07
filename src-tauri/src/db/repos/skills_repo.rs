@@ -14,6 +14,7 @@ use sqlx::{
 
 use crate::db::repos::observations_repo::get_agent_skill_observations;
 use crate::db::repos::repositories_repo::{
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction,
     get_skill_repository_assignments_for_skills, prune_empty_skill_repositories_in_transaction,
 };
 use crate::db::types::{
@@ -610,6 +611,8 @@ pub async fn get_central_skills_by_ids(
 /// Delete a skill; owned relations are removed by database FK cascades.
 pub async fn delete_skill(pool: &DbPool, skill_id: &str) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction(&mut transaction, skill_id)
+        .await?;
     sqlx::query("DELETE FROM skills WHERE id = ?")
         .bind(skill_id)
         .execute(&mut *transaction)
@@ -633,10 +636,25 @@ pub async fn delete_skills_not_in_scope(
 ) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
     if found_skill_ids.is_empty() {
+        sqlx::query("UPDATE skill_repositories SET last_synced_commit_sha = NULL")
+            .execute(&mut *transaction)
+            .await?;
         sqlx::query("DELETE FROM skills")
             .execute(&mut *transaction)
             .await?;
     } else {
+        let mut invalidate = QueryBuilder::<Sqlite>::new(
+            "UPDATE skill_repositories SET last_synced_commit_sha = NULL \
+             WHERE id IN (SELECT DISTINCT m.repository_id FROM skill_repository_members m \
+             JOIN skills s ON s.id = m.skill_id WHERE s.id NOT IN (",
+        );
+        let mut invalidate_sep = invalidate.separated(", ");
+        for skill_id in found_skill_ids {
+            invalidate_sep.push_bind(skill_id);
+        }
+        invalidate_sep.push_unseparated("))");
+        invalidate.build().execute(&mut *transaction).await?;
+
         let mut builder = QueryBuilder::<Sqlite>::new("DELETE FROM skills WHERE id NOT IN (");
         let mut separated = builder.separated(", ");
         for skill_id in found_skill_ids {

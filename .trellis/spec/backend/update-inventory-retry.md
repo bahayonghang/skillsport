@@ -65,12 +65,12 @@ refresh/retry Operation Log 最多保存 50 个 `{repositoryId,errorCode,errorCa
 
 ### 2.4 Commit-SHA 短路、TreeRaw 增量获取与同步时间戳保护
 
-- **同步时间戳保护**：`skill_repositories.last_synced_at` 仅对本轮检查成功的仓库更新，失败仓库永不覆盖 `last_synced_at` 与 `last_synced_commit_sha`；`last_synced_commit_sha`（Migration 11）仅在 `Sync` 模式检查成功时写入该仓库解析出的 40 位提交 SHA。
+- **同步时间戳保护与短路失效**：`skill_repositories.last_synced_at` 仅对本轮检查成功的仓库更新，失败仓库永不覆盖 `last_synced_at` 与 `last_synced_commit_sha`；`last_synced_commit_sha`（Migration 11）仅在 `Sync` 模式检查成功时写入该仓库解析出的 40 位提交 SHA。当取消跳过远端新增项（`delete_skill_repository_sync_skip` 实际删行）、解绑技能来源（`detach_skill_remote_source` / 无来源 bundle 覆写）或删除已跟踪技能时，必须在同一事务内将所属仓库的 `last_synced_commit_sha` 置为 `NULL`（同时保留 `last_synced_at`），避免后续同提交 `Sync` 刷新误短路。
 - **Commit-SHA 短路**（仅在更新中心 inventory 计算时生效，**Force Update / Force Mirror 永不短路**）：解析远端分支最新 `commit_sha` 后、下载树或 tarball 前判定：
   - **Regular 模式**：该仓库全部已跟踪 Central 技能均具有非空且等于远端 SHA 的 `resolved_commit_sha`，且本地目录内容无漂移（存在 `content_digest` 时比对 `sha256-v1:...` 目录内容摘要；否则要求 `skill_update_states` 处于 `UpToDate` 且 `last_remote_hash == latest_remote_hash == local_hash`），缺失本地文件不短路。
   - **Sync 模式**：除满足上述全部已跟踪成员条件外，还要求 `skill_repositories.last_synced_commit_sha == remote_sha`，且该仓库所有现存 `skill_repository_pending_additions` 行均携带匹配的 `resolved_commit_sha` 与一致有效的 `snapshot_digest`。短路时跳过树与 tarball 下载，并过滤掉已 skip/已导入路径后保留有效 pending additions。
   - 任一成员溯源为 `NULL`/不匹配、本地发生编辑、远端提交变化或触发救援操作时，均绕过短路。
-- **Update Center `TreeRaw` 增量获取与整仓回退**：未短路且缓存未命中（或 `Bypass`）时，复用递归 Git Tree + 定向 raw blob 原语仅下载已跟踪技能子目录与候选清单（遵循 64 文件 / 8 MiB / 非根目录 `.` 阈值），产出的部分快照以 `CentralUpdateRepositorySnapshot.complete_repository = false` 写入缓存，供紧随其后的已跟踪技能 `Apply` 更新复用且不破坏 `content_digest` 校验。`matches_identity` 要求 `complete_repository == true`，因此部分快照永不会冒充整仓 `snapshot_digest`。当树被截断、存在不支持模式/缺失大小、超出阈值、原始读取失败，或 `Sync` 模式发现任何新的未跳过远端新增技能时，必须自动回退至流式 tarball 下载以生成跨 Local / SSH / WSL 一致的不可变整仓 `snapshot_digest`。
+- **Update Center `TreeRaw` 增量获取与整仓回退**：未短路且缓存未命中（或 `Bypass`）时，复用递归 Git Tree + 定向 raw blob 原语仅下载已跟踪技能子目录与候选清单（遵循 64 文件 / 8 MiB / 非根目录 `.` 阈值），产出的部分快照以 `CentralUpdateRepositorySnapshot.complete_repository = false` 与显式 `complete_source_paths`（仅记录实际下载完整子树的规范化 `source_path`，不含 `extra_metadata_files`）写入缓存。缓存复用时：`plan = None`（如 `prepare_snapshots_for_repo_refs` / `repository_sync` / `force_mirror`）与 `Sync` 模式必须要求 `complete_repository == true`；仅声明窄范围 `tracked_source_paths` 的 `Regular` 刷新与已跟踪技能 `Apply` 更新在全部目标路径均命中 `complete_source_paths` 时复用部分快照，且不破坏 `content_digest` 校验。`matches_identity` 要求 `complete_repository == true`，因此部分快照永不会冒充整仓 `snapshot_digest`。当树被截断、存在不支持模式/缺失大小、超出阈值、原始读取失败，或 `Sync` 模式发现任何新的未跳过远端新增技能时，必须自动回退至流式 tarball 下载以生成跨 Local / SSH / WSL 一致的不可变整仓 `snapshot_digest`。
 
 Inventory invariant 是内部 fail-closed 错误：IPC code 固定为 `central_updates.inventory_invariant`、`retryable=false`，Operation Log 只记录固定 category / phase，不得写重复 key、skill id、仓库 URL、本地路径或 SQLite 错误文本。全局 legacy unique-constraint 映射不作为 inventory 的错误分类路径。
 

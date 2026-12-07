@@ -114,7 +114,9 @@ pub(crate) use tree_import::{
     resolve_commit_sha_with_test_endpoint,
     try_acquire_update_center_tree_snapshot_with_test_endpoint,
 };
-pub(crate) use tree_import::{try_acquire_update_center_tree_snapshot, UpdateCenterTreeOutcome};
+pub(crate) use tree_import::{
+    try_acquire_update_center_tree_snapshot, UpdateCenterTreeOutcome, UpdateCenterTreeScope,
+};
 pub use types::{
     DuplicateResolution, GitHubImportProgressPayload, GitHubImportProgressPhase, GitHubPatState,
     GitHubPatTestResult, GitHubRepoImportResult, GitHubRepoPreview, GitHubRepoRef,

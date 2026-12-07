@@ -78,6 +78,11 @@ pub(super) async fn persist_updated_skill_in_transaction(
             skills_repo::upsert_skill_in_transaction(transaction, &updated_skill).await?;
             // No recorded provenance: drop any stale membership so the skill
             // reads as unknown-source instead of tracking the old upstream.
+            repositories_repo::clear_repository_last_synced_commit_sha_for_skill_in_transaction(
+                transaction,
+                &updated_skill.id,
+            )
+            .await?;
             sqlx::query("DELETE FROM skill_repository_members WHERE skill_id = ?")
                 .bind(&updated_skill.id)
                 .execute(&mut **transaction)

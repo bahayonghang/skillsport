@@ -1,7 +1,7 @@
 use super::super::*;
 use super::{
     download_tree_selection, plan_tree_selection, TreeSelectionPlan, UpdateCenterTreeOutcome,
-    UpdateCenterTreePlan,
+    UpdateCenterTreePlan, UpdateCenterTreeScope, UpdateCenterTreeSnapshot,
 };
 
 /// Acquire a partial repository snapshot for Update Center checks using the
@@ -16,16 +16,12 @@ use super::{
 /// or any new unskipped remote addition falls back to `Fallback(Threshold)` so
 /// the caller acquires the full streaming tarball and persists a full-repository
 /// `snapshot_digest` verifiable by both Local and SSH/WSL Apply paths.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn try_acquire_update_center_tree_snapshot(
     client: &reqwest::Client,
     pinned_repo: &GitHubRepoRef,
     display_repo: &GitHubRepoRef,
     auth: Option<&str>,
-    tracked_source_paths: &HashSet<String>,
-    tracked_skill_ids: &HashSet<String>,
-    skipped_source_paths: &HashSet<String>,
-    include_sync_buckets: bool,
+    scope: &UpdateCenterTreeScope<'_>,
 ) -> Result<UpdateCenterTreeOutcome, GithubImportError> {
     let started = Instant::now();
     let manifest = match tree_manifest::try_fetch_tree_manifest(client, pinned_repo, auth).await {
@@ -45,16 +41,16 @@ pub(crate) async fn try_acquire_update_center_tree_snapshot(
         Ok(inspection) => inspection,
         Err(error) => return update_center_tree_fallback(error, "candidate_metadata", started),
     };
-    let plan = match plan_update_center_tree_acquisition(
+    let (plan, complete_source_paths) = match plan_update_center_tree_acquisition(
         &manifest,
         &inspection.inspected,
-        tracked_source_paths,
-        tracked_skill_ids,
-        skipped_source_paths,
-        include_sync_buckets,
+        scope,
         started,
     )? {
-        UpdateCenterTreePlan::Plan(plan) => plan,
+        UpdateCenterTreePlan::Plan {
+            plan,
+            complete_source_paths,
+        } => (plan, complete_source_paths),
         UpdateCenterTreePlan::Fallback(reason) => {
             return Ok(UpdateCenterTreeOutcome::Fallback(reason));
         }
@@ -76,19 +72,19 @@ pub(crate) async fn try_acquire_update_center_tree_snapshot(
         elapsed_ms = started.elapsed().as_millis(),
         "Update Center TreeRaw acquisition prepared tracked repository files"
     );
-    Ok(UpdateCenterTreeOutcome::Ready(snapshot))
+    Ok(UpdateCenterTreeOutcome::Ready(UpdateCenterTreeSnapshot {
+        snapshot,
+        complete_source_paths,
+    }))
 }
 
 pub(super) fn plan_update_center_tree_acquisition(
     manifest: &tree_manifest::RepositoryManifest,
     inspected: &InspectedGitHubRepoSkills,
-    tracked_source_paths: &HashSet<String>,
-    tracked_skill_ids: &HashSet<String>,
-    skipped_source_paths: &HashSet<String>,
-    include_sync_buckets: bool,
+    scope: &UpdateCenterTreeScope<'_>,
     started: Instant,
 ) -> Result<UpdateCenterTreePlan, GithubImportError> {
-    if include_sync_buckets && !inspected.invalid_candidates.is_empty() {
+    if scope.include_sync_buckets && !inspected.invalid_candidates.is_empty() {
         tracing::debug!(
             acquisition_mode = "archive",
             fallback_reason = ?tree_manifest::FallbackReason::Threshold,
@@ -116,23 +112,24 @@ pub(super) fn plan_update_center_tree_acquisition(
         *count_by_skill_id
             .entry(candidate.skill_id.as_str())
             .or_default() += 1;
-        if tracked_source_paths.contains(&normalized_path) {
+        if scope.tracked_source_paths.contains(&normalized_path) {
             tracked_present_skill_ids.insert(candidate.skill_id.as_str());
         }
         normalized_candidates.push((candidate, normalized_path));
     }
 
-    if include_sync_buckets {
+    if scope.include_sync_buckets {
         let has_new_unskipped_addition =
             normalized_candidates
                 .iter()
                 .any(|(candidate, normalized_path)| {
-                    if tracked_source_paths.contains(normalized_path)
-                        || skipped_source_paths.contains(normalized_path)
+                    if scope.tracked_source_paths.contains(normalized_path)
+                        || scope.skipped_source_paths.contains(normalized_path)
                     {
                         return false;
                     }
-                    let is_unique_relocation_target = tracked_skill_ids
+                    let is_unique_relocation_target = scope
+                        .tracked_skill_ids
                         .contains(&candidate.skill_id)
                         && !tracked_present_skill_ids.contains(candidate.skill_id.as_str())
                         && count_by_skill_id.get(candidate.skill_id.as_str()).copied() == Some(1);
@@ -151,18 +148,20 @@ pub(super) fn plan_update_center_tree_acquisition(
         }
     }
 
-    let planned_selections = normalized_candidates
-        .iter()
-        .filter(|(candidate, normalized_path)| {
-            tracked_source_paths.contains(normalized_path)
-                || tracked_skill_ids.contains(&candidate.skill_id)
-        })
-        .map(|(candidate, _)| GitHubSkillImportSelection {
-            source_path: candidate.source_path.clone(),
-            resolution: DuplicateResolution::Overwrite,
-            renamed_skill_id: None,
-        })
-        .collect::<Vec<_>>();
+    let mut complete_source_paths = HashSet::new();
+    let mut planned_selections = Vec::new();
+    for (candidate, normalized_path) in &normalized_candidates {
+        if scope.tracked_source_paths.contains(normalized_path)
+            || scope.tracked_skill_ids.contains(&candidate.skill_id)
+        {
+            complete_source_paths.insert(normalized_path.clone());
+            planned_selections.push(GitHubSkillImportSelection {
+                source_path: candidate.source_path.clone(),
+                resolution: DuplicateResolution::Overwrite,
+                renamed_skill_id: None,
+            });
+        }
+    }
 
     let plan = match plan_tree_selection(manifest, &inspected.valid_candidates, &planned_selections)
     {
@@ -188,7 +187,10 @@ pub(super) fn plan_update_center_tree_acquisition(
         );
         return Ok(UpdateCenterTreePlan::Fallback(reason));
     }
-    Ok(UpdateCenterTreePlan::Plan(plan))
+    Ok(UpdateCenterTreePlan::Plan {
+        plan,
+        complete_source_paths,
+    })
 }
 
 pub(super) fn partition_fetched_files(

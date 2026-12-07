@@ -1192,3 +1192,54 @@ async fn resolve_commit_sha_maps_422_404_and_invalid_bodies() {
         GithubImportError::PreviewCommitUnresolved
     ));
 }
+
+#[tokio::test]
+async fn resolve_commit_sha_maps_body_read_timeout_to_retryable_http_error() {
+    use std::sync::mpsc;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("addr");
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut request_buf = [0_u8; 2048];
+        let _ = stream.read(&mut request_buf);
+        let _ = stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.github.sha\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\n0123\r\n",
+        );
+        let _ = stream.flush();
+        let _ = release_rx.recv_timeout(StdDuration::from_secs(2));
+    });
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .read_timeout(StdDuration::from_millis(150))
+        .timeout(StdDuration::from_secs(5))
+        .build()
+        .expect("client");
+    let endpoints = build_test_endpoints(format!("http://{address}"), vec![]);
+
+    let error =
+        resolve_commit_sha_with_test_endpoints(&client, &sample_commit_repo(), &endpoints, None)
+            .await
+            .expect_err("stalled commit SHA body must time out");
+
+    let _ = release_tx.send(());
+    server.join().expect("server join");
+
+    assert!(
+        matches!(error, GithubImportError::Http(ref msg) if msg.contains("Timed out reading")),
+        "commit SHA body timeout must map to GithubImportError::Http, got: {error:?}"
+    );
+    assert_eq!(
+        error.ipc_error_code(),
+        Some("github_import.transport_failed"),
+        "commit SHA body timeout must classify as transport_failed, not response_invalid"
+    );
+    assert_eq!(
+        error.snapshot_diagnostic_category(),
+        "github_import.transport_unknown",
+        "commit SHA body timeout must not classify as archive_integrity"
+    );
+}

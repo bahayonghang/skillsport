@@ -6224,3 +6224,236 @@ async fn tree_raw_falls_back_to_streaming_tarball_on_truncated_tree_over_thresho
         Some(sha_v3.as_str())
     );
 }
+
+#[tokio::test]
+async fn sync_refresh_resurfaces_additions_on_same_commit_after_unskip_delete_or_detach() {
+    let sha = "7".repeat(40);
+    let alpha_md = b"---\nname: Alpha\ndescription: a\n---\nalpha";
+    let beta_md = b"---\nname: Beta\ndescription: b\n---\nbeta";
+    let gamma_md = b"---\nname: Gamma\ndescription: g\n---\ngamma";
+    let delta_md = b"---\nname: Delta\ndescription: d\n---\ndelta";
+
+    let server = MockGitHubServer::start(
+        &sha,
+        &[
+            ("skills/alpha/SKILL.md", alpha_md),
+            ("skills/beta/SKILL.md", beta_md),
+            ("skills/gamma/SKILL.md", gamma_md),
+            ("skills/delta/SKILL.md", delta_md),
+        ],
+    )
+    .await;
+
+    let pool = setup_test_db().await;
+    let temp = TempDir::new().unwrap();
+    for (id, md) in [
+        ("alpha", alpha_md.as_slice()),
+        ("beta", beta_md.as_slice()),
+        ("delta", delta_md.as_slice()),
+    ] {
+        let dir = temp.path().join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SKILL.md"), md).unwrap();
+        let digest = github_import::skill_content_digest_from_file_bytes(&[(
+            "SKILL.md".to_string(),
+            md.to_vec(),
+        )]);
+        db::upsert_skill_with_github_repository(
+            &pool,
+            &make_central_skill(id, &dir),
+            "owner",
+            "repo",
+            "main",
+            "https://github.com/owner/repo",
+            &format!("skills/{id}"),
+            Some(&sha),
+            Some(&digest),
+        )
+        .await
+        .unwrap();
+    }
+    let repo_id = db::get_skill_repository_assignment(&pool, "alpha")
+        .await
+        .unwrap()
+        .repository
+        .id;
+    db::upsert_skill_repository_sync_skip(&pool, &repo_id, "skills/gamma", "gamma", "Gamma")
+        .await
+        .unwrap();
+
+    let cache = CentralUpdateSnapshotCache::default();
+    let sync_scope = || SkillRefreshScope {
+        kind: SkillRefreshScopeKind::Repositories,
+        mode: Some(SkillRefreshMode::Sync),
+        cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+        skill_ids: None,
+        repository_ids: Some(vec![repo_id.clone()]),
+        agent_ids: None,
+    };
+
+    // Baseline Sync run records last_synced_commit_sha = sha with zero unskipped additions.
+    let baseline = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        sync_scope(),
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(baseline.remote_added.is_empty());
+    assert_eq!(
+        db::get_skill_repository_by_id(&pool, &repo_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .last_synced_commit_sha
+            .as_deref(),
+        Some(sha.as_str())
+    );
+
+    // Sanity: immediate repeat short-circuits with zero tree/tarball downloads.
+    server.reset_counts();
+    let short_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        sync_scope(),
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(short_inv.remote_added.is_empty());
+    assert_eq!(server.counts().1, 0);
+    assert_eq!(server.counts().3, 0);
+
+    // 1. Unskip `skills/gamma` -> clears last_synced_commit_sha -> next Sync on SAME sha resurfaces gamma.
+    assert!(
+        db::delete_skill_repository_sync_skip(&pool, &repo_id, "skills/gamma")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        db::get_skill_repository_by_id(&pool, &repo_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .last_synced_commit_sha,
+        None
+    );
+    server.reset_counts();
+    let after_unskip = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        sync_scope(),
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(after_unskip.remote_added.len(), 1);
+    assert_eq!(after_unskip.remote_added[0].source_path, "skills/gamma");
+    assert_eq!(
+        server.counts().3,
+        1,
+        "Sync after unskip must not short-circuit and must acquire full snapshot for new addition"
+    );
+
+    // Re-skip gamma and re-sync so last_synced_commit_sha = sha again.
+    db::upsert_skill_repository_sync_skip(&pool, &repo_id, "skills/gamma", "gamma", "Gamma")
+        .await
+        .unwrap();
+    let _ = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        sync_scope(),
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+
+    // 2. Delete tracked skill `beta` -> clears last_synced_commit_sha -> next Sync on SAME sha resurfaces beta.
+    db::delete_skill(&pool, "beta").await.unwrap();
+    assert_eq!(
+        db::get_skill_repository_by_id(&pool, &repo_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .last_synced_commit_sha,
+        None
+    );
+    server.reset_counts();
+    let after_delete = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        sync_scope(),
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        after_delete
+            .remote_added
+            .iter()
+            .any(|item| item.source_path == "skills/beta"),
+        "deleted tracked skill must resurface on same commit: {:?}",
+        after_delete.remote_added
+    );
+
+    // 3. Detach tracked skill `delta` -> clears last_synced_commit_sha -> next Sync on SAME sha resurfaces delta.
+    db::detach_skill_remote_source(&pool, "delta")
+        .await
+        .unwrap();
+    assert_eq!(
+        db::get_skill_repository_by_id(&pool, &repo_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .last_synced_commit_sha,
+        None
+    );
+    server.reset_counts();
+    let after_detach = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        sync_scope(),
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        after_detach
+            .remote_added
+            .iter()
+            .any(|item| item.source_path == "skills/delta"),
+        "detached tracked skill must resurface on same commit: {:?}",
+        after_detach.remote_added
+    );
+}

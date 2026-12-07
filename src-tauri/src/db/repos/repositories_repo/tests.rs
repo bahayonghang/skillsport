@@ -174,3 +174,122 @@ async fn get_skill_repository_provenance_for_skills_reads_batch_provenance() {
         Some(sha.as_str())
     );
 }
+
+#[tokio::test]
+async fn unskip_detach_and_delete_clear_last_synced_commit_sha_preserving_last_synced_at() {
+    let pool = setup_db().await;
+    let sha = "e".repeat(40);
+    let synced_at = "2026-02-01T12:00:00Z";
+
+    for skill_id in ["s-a", "s-b", "s-c", "s-d"] {
+        upsert_skill_with_github_repository(
+            &pool,
+            &make_skill(skill_id),
+            "owner",
+            "repo",
+            "main",
+            "https://github.com/owner/repo",
+            &format!("skills/{skill_id}"),
+            Some(&sha),
+            None,
+        )
+        .await
+        .unwrap();
+    }
+    let repo_id = github_repository_id("owner", "repo", "main");
+    record_repository_sync_success(&pool, &repo_id, synced_at, Some(&sha))
+        .await
+        .unwrap();
+
+    // Deleting a non-existent skip must not clear last_synced_commit_sha.
+    assert!(
+        !delete_skill_repository_sync_skip(&pool, &repo_id, "skills/never-skipped")
+            .await
+            .unwrap()
+    );
+    let after_noop = get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        after_noop.last_synced_commit_sha.as_deref(),
+        Some(sha.as_str())
+    );
+
+    // 1. Unskipping an existing skip clears last_synced_commit_sha while preserving last_synced_at.
+    upsert_skill_repository_sync_skip(&pool, &repo_id, "skills/skipped", "skipped", "Skipped")
+        .await
+        .unwrap();
+    assert!(
+        delete_skill_repository_sync_skip(&pool, &repo_id, "skills/skipped")
+            .await
+            .unwrap()
+    );
+    let after_unskip = get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_unskip.last_synced_commit_sha, None);
+    assert_eq!(after_unskip.last_synced_at.as_deref(), Some(synced_at));
+
+    // 2. Detaching a tracked skill clears last_synced_commit_sha on its owning repo.
+    record_repository_sync_success(&pool, &repo_id, synced_at, Some(&sha))
+        .await
+        .unwrap();
+    detach_skill_remote_source(&pool, "s-a").await.unwrap();
+    let after_detach = get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_detach.last_synced_commit_sha, None);
+    assert_eq!(after_detach.last_synced_at.as_deref(), Some(synced_at));
+
+    // 3. Deleting a tracked skill via skills_repo::delete_skill clears last_synced_commit_sha.
+    record_repository_sync_success(&pool, &repo_id, synced_at, Some(&sha))
+        .await
+        .unwrap();
+    db::delete_skill(&pool, "s-b").await.unwrap();
+    let after_delete = get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_delete.last_synced_commit_sha, None);
+    assert_eq!(after_delete.last_synced_at.as_deref(), Some(synced_at));
+
+    // 4. Deleting a tracked skill via journaled commit_delete_fs_db_operation clears last_synced_commit_sha.
+    record_repository_sync_success(&pool, &repo_id, synced_at, Some(&sha))
+        .await
+        .unwrap();
+    db::insert_fs_db_operation(
+        &pool,
+        db::NewFsDbOperation {
+            id: "op-delete-s-c",
+            batch_id: None,
+            target_id: "local",
+            target_kind: "local",
+            operation_kind: "central_delete",
+            skill_id: "s-c",
+            manifest_version: 1,
+            manifest_json: "{}",
+            old_fingerprint: None,
+            new_fingerprint: None,
+        },
+    )
+    .await
+    .unwrap();
+    db::transition_fs_db_operation(&pool, "op-delete-s-c", "prepared", "fs_staged")
+        .await
+        .unwrap();
+    db::commit_delete_fs_db_operation(&pool, "op-delete-s-c", "s-c")
+        .await
+        .unwrap();
+    let after_journaled_delete = get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_journaled_delete.last_synced_commit_sha, None);
+    assert_eq!(
+        after_journaled_delete.last_synced_at.as_deref(),
+        Some(synced_at)
+    );
+}

@@ -395,7 +395,7 @@ impl GitHubAccessDenial {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn is_invalid_credentials(&self) -> bool {
         self.auth_denial_reason() == Some(GitHubAuthDenialReason::InvalidCredentials)
     }

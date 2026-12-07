@@ -18,8 +18,7 @@ use crate::db::{DbPool, Skill, SkillUpdateState};
 use super::error::CentralUpdatesError;
 use super::fs::CentralFs;
 use super::snapshots::{
-    prepare_snapshots, prepare_snapshots_for_repo_refs_with_policy_and_progress,
-    CentralUpdateSnapshotCache,
+    prepare_snapshots, prepare_snapshots_with_policy_and_progress, CentralUpdateSnapshotCache,
 };
 use super::types::{
     CentralSkillUpdateFailure, CentralSkillUpdateProgressPayload, CentralSkillUpdateResult,
@@ -532,19 +531,10 @@ pub(crate) async fn update_central_skills_with_tracker(
         ));
     }
 
-    let repos = prepared
-        .iter()
-        .filter_map(|prepared_skill| {
-            prepared_skill
-                .source
-                .as_ref()
-                .map(|source| source.repo.clone())
-        })
-        .collect::<Vec<_>>();
-    let snapshots = prepare_snapshots_for_repo_refs_with_policy_and_progress(
+    let snapshots = prepare_snapshots_with_policy_and_progress(
         client,
         auth_token,
-        &repos,
+        &prepared,
         snapshots_cache,
         SnapshotCachePolicy::UseFresh,
         Some(tracker.snapshot_reporter()),

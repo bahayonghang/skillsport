@@ -65,22 +65,97 @@ impl SnapshotProgressEvent {
 pub(crate) type SnapshotProgressReporter =
     Arc<dyn Fn(SnapshotProgressEvent) + Send + Sync + 'static>;
 
+fn build_narrow_repo_plans_for_prepared(
+    prepared: &[PreparedSkillUpdate],
+) -> (Vec<GitHubRepoRef>, HashMap<String, UpdateCenterRepoPlan>) {
+    let mut repos = Vec::new();
+    let mut plans = HashMap::<String, UpdateCenterRepoPlan>::new();
+    for prepared_skill in prepared {
+        let Some(source) = &prepared_skill.source else {
+            continue;
+        };
+        let key = repo_cache_key(&source.repo);
+        repos.push(source.repo.clone());
+        let normalized_path = super::fs::normalize_repo_path(&source.source_path)
+            .unwrap_or_else(|_| source.source_path.clone());
+        plans
+            .entry(key)
+            .or_insert_with(|| UpdateCenterRepoPlan {
+                include_sync_buckets: false,
+                ..Default::default()
+            })
+            .tracked_source_paths
+            .insert(normalized_path);
+    }
+    (repos, plans)
+}
+
+async fn download_full_repository_snapshot(
+    client: &reqwest::Client,
+    repo: &GitHubRepoRef,
+    auth: Option<&str>,
+) -> Result<CentralUpdateRepositorySnapshot, GithubImportError> {
+    let resolved_commit_sha = github_import::resolve_commit_sha(client, repo, auth).await?;
+    let pinned_repo = github_import::pinned_repo_ref(repo, &resolved_commit_sha);
+    let snapshot = github_import::download_repo_snapshot(client, &pinned_repo, auth).await?;
+    let snapshot_digest = github_import::repository_snapshot_digest_from_local(&snapshot);
+    Ok(CentralUpdateRepositorySnapshot::new(
+        resolved_commit_sha,
+        snapshot_digest,
+        snapshot,
+    ))
+}
+
 pub(crate) async fn prepare_snapshots(
     client: &reqwest::Client,
     auth_token: Option<&str>,
     prepared: &[PreparedSkillUpdate],
     cache: &CentralUpdateSnapshotCache,
 ) -> Result<SharedGitHubSnapshots, CentralUpdatesError> {
-    let repos = prepared
-        .iter()
-        .filter_map(|prepared_skill| {
-            prepared_skill
-                .source
-                .as_ref()
-                .map(|source| source.repo.clone())
-        })
-        .collect::<Vec<_>>();
-    prepare_snapshots_for_repo_refs(client, auth_token, &repos, cache).await
+    prepare_snapshots_with_policy_and_progress(
+        client,
+        auth_token,
+        prepared,
+        cache,
+        SnapshotCachePolicy::UseFresh,
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn prepare_snapshots_with_policy_and_progress(
+    client: &reqwest::Client,
+    auth_token: Option<&str>,
+    prepared: &[PreparedSkillUpdate],
+    cache: &CentralUpdateSnapshotCache,
+    cache_policy: SnapshotCachePolicy,
+    progress: Option<SnapshotProgressReporter>,
+) -> Result<SharedGitHubSnapshots, CentralUpdatesError> {
+    let (repos, plans) = build_narrow_repo_plans_for_prepared(prepared);
+    let client = client.clone();
+    let auth = auth_token.map(str::to_string);
+    let acquisition = prepare_update_center_snapshots_collecting_failures_with_acquirer(
+        &repos,
+        Some(&plans),
+        cache,
+        cache_policy,
+        progress,
+        SNAPSHOT_DOWNLOAD_CONCURRENCY,
+        move |repo, _plan| {
+            let client = client.clone();
+            let auth = auth.clone();
+            async move {
+                download_full_repository_snapshot(&client, &repo, auth.as_deref())
+                    .await
+                    .map(UpdateCenterRepoAcquireOutcome::Snapshot)
+            }
+        },
+    )
+    .await?;
+    match acquisition.failures.into_iter().next() {
+        Some(failure) => Err(failure.error),
+        None => Ok(acquisition.snapshots),
+    }
 }
 
 pub(crate) async fn prepare_snapshots_for_repo_refs(
@@ -205,21 +280,7 @@ pub(crate) async fn prepare_snapshots_for_repo_refs_collecting_failures(
         move |repo| {
             let client = client.clone();
             let auth = auth.clone();
-            async move {
-                let resolved_commit_sha =
-                    github_import::resolve_commit_sha(&client, &repo, auth.as_deref()).await?;
-                let pinned_repo = github_import::pinned_repo_ref(&repo, &resolved_commit_sha);
-                let snapshot =
-                    github_import::download_repo_snapshot(&client, &pinned_repo, auth.as_deref())
-                        .await?;
-                let snapshot_digest =
-                    github_import::repository_snapshot_digest_from_local(&snapshot);
-                Ok(CentralUpdateRepositorySnapshot::new(
-                    resolved_commit_sha,
-                    snapshot_digest,
-                    snapshot,
-                ))
-            }
+            async move { download_full_repository_snapshot(&client, &repo, auth.as_deref()).await }
         },
     )
     .await
@@ -258,34 +319,36 @@ pub(crate) async fn prepare_update_center_snapshots_collecting_failures(
                     ));
                 }
                 let pinned_repo = github_import::pinned_repo_ref(&repo, &resolved_commit_sha);
+                let tree_scope = github_import::UpdateCenterTreeScope {
+                    tracked_source_paths: &plan.tracked_source_paths,
+                    tracked_skill_ids: &plan.tracked_skill_ids,
+                    skipped_source_paths: &plan.skipped_source_paths,
+                    include_sync_buckets: plan.include_sync_buckets,
+                };
                 match github_import::try_acquire_update_center_tree_snapshot(
                     &client,
                     &pinned_repo,
                     &repo,
                     auth.as_deref(),
-                    &plan.tracked_source_paths,
-                    &plan.tracked_skill_ids,
-                    &plan.skipped_source_paths,
-                    plan.include_sync_buckets,
+                    &tree_scope,
                 )
                 .await?
                 {
-                    github_import::UpdateCenterTreeOutcome::Ready(snapshot) => {
+                    github_import::UpdateCenterTreeOutcome::Ready(tree) => {
                         let snapshot_digest =
-                            github_import::repository_snapshot_digest_from_local(&snapshot);
+                            github_import::repository_snapshot_digest_from_local(&tree.snapshot);
                         Ok(UpdateCenterRepoAcquireOutcome::Snapshot(
                             CentralUpdateRepositorySnapshot::new_partial(
                                 resolved_commit_sha,
                                 snapshot_digest,
-                                snapshot,
+                                tree.snapshot,
+                                tree.complete_source_paths,
                             ),
                         ))
                     }
                     github_import::UpdateCenterTreeOutcome::Fallback(reason) => {
                         tracing::debug!(
                             fallback_reason = ?reason,
-                            owner = %repo.owner,
-                            repo = %repo.repo,
                             "Update Center falling back from TreeRaw to streaming tarball"
                         );
                         let snapshot = github_import::download_repo_snapshot(
@@ -350,35 +413,37 @@ pub(crate) async fn prepare_update_center_snapshots_collecting_failures_with_tes
                     ));
                 }
                 let pinned_repo = github_import::pinned_repo_ref(&repo, &resolved_commit_sha);
+                let tree_scope = github_import::UpdateCenterTreeScope {
+                    tracked_source_paths: &plan.tracked_source_paths,
+                    tracked_skill_ids: &plan.tracked_skill_ids,
+                    skipped_source_paths: &plan.skipped_source_paths,
+                    include_sync_buckets: plan.include_sync_buckets,
+                };
                 match github_import::try_acquire_update_center_tree_snapshot_with_test_endpoint(
                     &client,
                     &pinned_repo,
                     &repo,
                     auth.as_deref(),
-                    &plan.tracked_source_paths,
-                    &plan.tracked_skill_ids,
-                    &plan.skipped_source_paths,
-                    plan.include_sync_buckets,
+                    &tree_scope,
                     base_url.clone(),
                 )
                 .await?
                 {
-                    github_import::UpdateCenterTreeOutcome::Ready(snapshot) => {
+                    github_import::UpdateCenterTreeOutcome::Ready(tree) => {
                         let snapshot_digest =
-                            github_import::repository_snapshot_digest_from_local(&snapshot);
+                            github_import::repository_snapshot_digest_from_local(&tree.snapshot);
                         Ok(UpdateCenterRepoAcquireOutcome::Snapshot(
                             CentralUpdateRepositorySnapshot::new_partial(
                                 resolved_commit_sha,
                                 snapshot_digest,
-                                snapshot,
+                                tree.snapshot,
+                                tree.complete_source_paths,
                             ),
                         ))
                     }
                     github_import::UpdateCenterTreeOutcome::Fallback(reason) => {
                         tracing::debug!(
                             fallback_reason = ?reason,
-                            owner = %repo.owner,
-                            repo = %repo.repo,
                             "Update Center (test endpoint) falling back from TreeRaw to tarball"
                         );
                         let snapshot = github_import::download_repo_snapshot_with_test_endpoint(
@@ -437,20 +502,68 @@ fn cached_snapshot_satisfies_plan(
     snapshot: &CentralUpdateRepositorySnapshot,
     plan: Option<&UpdateCenterRepoPlan>,
 ) -> bool {
-    let Some(plan) = plan else {
-        return true;
-    };
     if snapshot.complete_repository {
         return true;
     }
-    if plan.include_sync_buckets {
+    let Some(plan) = plan else {
+        return false;
+    };
+    if plan.include_sync_buckets || plan.tracked_source_paths.is_empty() {
         return false;
     }
-    plan.tracked_source_paths.iter().all(|source_path| {
-        snapshot.files.keys().any(|repo_path| {
-            github_import::repo_file_relative_to_source(repo_path, source_path).is_some()
-        })
-    })
+    plan.tracked_source_paths
+        .iter()
+        .all(|source_path| snapshot.complete_source_paths.contains(source_path))
+}
+
+struct SnapshotSettlement<'a> {
+    cache: &'a CentralUpdateSnapshotCache,
+    snapshots: SharedGitHubSnapshots,
+    short_circuited: HashMap<String, String>,
+    failures: Vec<SnapshotRepositoryFailure>,
+    progress: &'a Option<SnapshotProgressReporter>,
+    completed: Arc<AtomicUsize>,
+    total: usize,
+}
+
+impl<'a> SnapshotSettlement<'a> {
+    fn settle_success(
+        &mut self,
+        repo: &GitHubRepoRef,
+        outcome: UpdateCenterRepoAcquireOutcome,
+    ) -> Result<(), CentralUpdatesError> {
+        let key = repo_cache_key(repo);
+        match outcome {
+            UpdateCenterRepoAcquireOutcome::Snapshot(snapshot) => {
+                let snapshot = Arc::new(snapshot);
+                let _ = self.cache.insert(key.clone(), Arc::clone(&snapshot))?;
+                self.snapshots.insert(key, snapshot);
+            }
+            UpdateCenterRepoAcquireOutcome::ShortCircuited(commit_sha) => {
+                self.short_circuited.insert(key, commit_sha);
+            }
+        }
+        report_repository_settled(
+            self.progress,
+            &self.completed,
+            self.total,
+            repo,
+            SnapshotProgressStatus::RepositoryCompleted,
+        );
+        Ok(())
+    }
+
+    fn settle_failure(&mut self, repo: GitHubRepoRef, error: CentralUpdatesError) {
+        report_repository_settled(
+            self.progress,
+            &self.completed,
+            self.total,
+            &repo,
+            SnapshotProgressStatus::RepositoryFailed,
+        );
+        self.failures
+            .push(SnapshotRepositoryFailure { repo, error });
+    }
 }
 
 async fn prepare_update_center_snapshots_collecting_failures_with_acquirer<A, F>(
@@ -487,8 +600,15 @@ where
         },
     );
 
-    let mut snapshots = HashMap::new();
-    let mut short_circuited = HashMap::new();
+    let mut settlement = SnapshotSettlement {
+        cache,
+        snapshots: HashMap::new(),
+        short_circuited: HashMap::new(),
+        failures: Vec::new(),
+        progress: &progress,
+        completed: Arc::clone(&completed),
+        total,
+    };
     let mut missing = Vec::new();
     for repo in ordered_repos {
         let key = repo_cache_key(&repo);
@@ -498,7 +618,7 @@ where
                 .get_fresh(&key)
                 .filter(|cached| cached_snapshot_satisfies_plan(cached, plan))
             {
-                snapshots.insert(key, snapshot);
+                settlement.snapshots.insert(key, snapshot);
                 report_repository_settled(
                     &progress,
                     &completed,
@@ -549,45 +669,12 @@ where
         }
     });
 
-    let mut failures = Vec::new();
     let mut retryable_failures = Vec::new();
     for result in futures_util::future::join_all(downloads).await {
         match result {
-            Ok((repo, UpdateCenterRepoAcquireOutcome::Snapshot(snapshot))) => {
-                let key = repo_cache_key(&repo);
-                let snapshot = Arc::new(snapshot);
-                let _ = cache.insert(key.clone(), Arc::clone(&snapshot))?;
-                snapshots.insert(key, snapshot);
-                report_repository_settled(
-                    &progress,
-                    &completed,
-                    total,
-                    &repo,
-                    SnapshotProgressStatus::RepositoryCompleted,
-                );
-            }
-            Ok((repo, UpdateCenterRepoAcquireOutcome::ShortCircuited(commit_sha))) => {
-                let key = repo_cache_key(&repo);
-                short_circuited.insert(key, commit_sha);
-                report_repository_settled(
-                    &progress,
-                    &completed,
-                    total,
-                    &repo,
-                    SnapshotProgressStatus::RepositoryCompleted,
-                );
-            }
+            Ok((repo, outcome)) => settlement.settle_success(&repo, outcome)?,
             Err((repo, plan, _error, true)) => retryable_failures.push((repo, plan)),
-            Err((repo, _plan, error, false)) => {
-                report_repository_settled(
-                    &progress,
-                    &completed,
-                    total,
-                    &repo,
-                    SnapshotProgressStatus::RepositoryFailed,
-                );
-                failures.push(SnapshotRepositoryFailure { repo, error });
-            }
+            Err((repo, _plan, error, false)) => settlement.settle_failure(repo, error),
         }
     }
 
@@ -595,52 +682,18 @@ where
     let mut retry_recovered = 0;
     for (repo, plan) in retryable_failures {
         match acquirer(repo.clone(), plan).await {
-            Ok(UpdateCenterRepoAcquireOutcome::Snapshot(snapshot)) => {
-                let key = repo_cache_key(&repo);
-                let snapshot = Arc::new(snapshot);
-                let _ = cache.insert(key.clone(), Arc::clone(&snapshot))?;
-                snapshots.insert(key, snapshot);
+            Ok(outcome) => {
+                settlement.settle_success(&repo, outcome)?;
                 retry_recovered += 1;
-                report_repository_settled(
-                    &progress,
-                    &completed,
-                    total,
-                    &repo,
-                    SnapshotProgressStatus::RepositoryCompleted,
-                );
             }
-            Ok(UpdateCenterRepoAcquireOutcome::ShortCircuited(commit_sha)) => {
-                let key = repo_cache_key(&repo);
-                short_circuited.insert(key, commit_sha);
-                retry_recovered += 1;
-                report_repository_settled(
-                    &progress,
-                    &completed,
-                    total,
-                    &repo,
-                    SnapshotProgressStatus::RepositoryCompleted,
-                );
-            }
-            Err(error) => {
-                report_repository_settled(
-                    &progress,
-                    &completed,
-                    total,
-                    &repo,
-                    SnapshotProgressStatus::RepositoryFailed,
-                );
-                failures.push(SnapshotRepositoryFailure {
-                    repo,
-                    error: error.into(),
-                });
-            }
+            Err(error) => settlement.settle_failure(repo, error.into()),
         }
     }
 
     Ok(SnapshotAcquisition {
-        snapshots,
-        short_circuited,
-        failures,
+        snapshots: settlement.snapshots,
+        short_circuited: settlement.short_circuited,
+        failures: settlement.failures,
         retry_attempted,
         retry_recovered,
     })
