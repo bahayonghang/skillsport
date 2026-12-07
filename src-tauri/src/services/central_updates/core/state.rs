@@ -93,19 +93,21 @@ pub(crate) async fn prepare_skill_updates(
             previous_state,
             reuse_previous_local_hash,
             local_hash: None,
+            local_content_digest: None,
         });
     }
 
-    let hashes = fs.hash_directories(&roots_to_hash).await?;
-    let hash_by_skill_id = skill_ids_to_hash
+    let digests = fs.hash_directories_with_digests(&roots_to_hash).await?;
+    let digest_by_skill_id = skill_ids_to_hash
         .into_iter()
         .zip(roots_to_hash)
-        .filter_map(|(skill_id, root)| hashes.get(&root).cloned().map(|hash| (skill_id, hash)))
+        .filter_map(|(skill_id, root)| digests.get(&root).cloned().map(|digest| (skill_id, digest)))
         .collect::<HashMap<_, _>>();
 
     for prepared_skill in &mut prepared {
-        if let Some(hash) = hash_by_skill_id.get(&prepared_skill.skill.id) {
-            prepared_skill.local_hash = Some(hash.clone());
+        if let Some(digest) = digest_by_skill_id.get(&prepared_skill.skill.id) {
+            prepared_skill.local_hash = Some(digest.manifest_hash.clone());
+            prepared_skill.local_content_digest = digest.content_digest.clone();
         }
     }
 

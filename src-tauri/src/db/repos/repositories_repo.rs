@@ -107,7 +107,8 @@ pub async fn get_central_repository_members_by_repositories(
             r.is_unknown AS repository_is_unknown,
             r.created_at AS repository_created_at,
             r.updated_at AS repository_updated_at,
-            r.last_synced_at AS repository_last_synced_at
+            r.last_synced_at AS repository_last_synced_at,
+            r.last_synced_commit_sha AS repository_last_synced_commit_sha
          FROM skill_repository_members m
          JOIN skill_repositories r ON r.id = m.repository_id
          JOIN skills s ON s.id = m.skill_id
@@ -140,6 +141,7 @@ pub async fn get_central_repository_members_by_repositories(
             created_at: row.try_get("repository_created_at")?,
             updated_at: row.try_get("repository_updated_at")?,
             last_synced_at: row.try_get("repository_last_synced_at")?,
+            last_synced_commit_sha: row.try_get("repository_last_synced_commit_sha")?,
         };
         members.push(SkillRepositoryMember {
             skill_id: row.try_get("skill_id")?,
@@ -534,6 +536,38 @@ pub async fn get_skill_repository_provenance(
     }))
 }
 
+pub async fn get_skill_repository_provenance_for_skills(
+    pool: &DbPool,
+    skill_ids: &[String],
+) -> Result<HashMap<String, (Option<String>, Option<String>)>, sqlx::Error> {
+    if skill_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let mut provenance = HashMap::with_capacity(skill_ids.len());
+    for chunk in skill_ids.chunks(crate::db::sqlite_batch::SQLITE_IN_QUERY_BATCH_SIZE) {
+        let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT skill_id, resolved_commit_sha, content_digest
+             FROM skill_repository_members
+             WHERE skill_id IN ({})",
+            placeholders
+        );
+        let mut query = sqlx::query(&sql);
+        for skill_id in chunk {
+            query = query.bind(skill_id);
+        }
+        for row in query.fetch_all(pool).await? {
+            let skill_id: String = row.try_get("skill_id")?;
+            let resolved_commit_sha: Option<String> = row.try_get("resolved_commit_sha")?;
+            let content_digest: Option<String> = row.try_get("content_digest")?;
+            provenance.insert(skill_id, (resolved_commit_sha, content_digest));
+        }
+    }
+
+    Ok(provenance)
+}
+
 pub async fn set_skill_repository_pinned(
     pool: &DbPool,
     repository_id: &str,
@@ -677,7 +711,8 @@ pub async fn get_skill_repository_assignments_for_skills(
                 r.is_unknown AS repository_is_unknown,
                 r.created_at AS repository_created_at,
                 r.updated_at AS repository_updated_at,
-                r.last_synced_at AS repository_last_synced_at
+                r.last_synced_at AS repository_last_synced_at,
+                r.last_synced_commit_sha AS repository_last_synced_commit_sha
              FROM skill_repository_members m
              JOIN skill_repositories r ON r.id = m.repository_id
              WHERE m.skill_id IN ({})",
@@ -703,6 +738,7 @@ pub async fn get_skill_repository_assignments_for_skills(
                 created_at: row.try_get("repository_created_at")?,
                 updated_at: row.try_get("repository_updated_at")?,
                 last_synced_at: row.try_get("repository_last_synced_at")?,
+                last_synced_commit_sha: row.try_get("repository_last_synced_commit_sha")?,
             };
             assignments.insert(
                 skill_id,
@@ -725,6 +761,7 @@ pub async fn get_skill_repositories_with_stats(
         "SELECT
             r.id, r.name, r.source_type, r.owner, r.repo, r.branch, r.url,
             r.pinned, r.is_unknown, r.created_at, r.updated_at, r.last_synced_at,
+            r.last_synced_commit_sha,
             CASE
               WHEN r.id = ? THEN (
                 SELECT COUNT(*)
@@ -771,6 +808,7 @@ pub async fn get_skill_repositories_with_stats(
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
             last_synced_at: row.try_get("last_synced_at")?,
+            last_synced_commit_sha: row.try_get("last_synced_commit_sha")?,
         };
         result.push(SkillRepositoryWithStats {
             unknown_skill_count: row.try_get("unknown_skill_count")?,
@@ -791,10 +829,216 @@ pub async fn set_repository_last_synced_at(
     repository_id: &str,
     timestamp: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE skill_repositories SET last_synced_at = ? WHERE id = ?")
+    record_repository_sync_success(pool, repository_id, timestamp, None).await
+}
+
+/// Record a successful repository sync, always updating `last_synced_at` and
+/// optionally updating `last_synced_commit_sha` when a verified commit SHA is
+/// provided.
+pub async fn record_repository_sync_success(
+    pool: &DbPool,
+    repository_id: &str,
+    timestamp: &str,
+    commit_sha: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    if let Some(commit_sha) = commit_sha {
+        sqlx::query(
+            "UPDATE skill_repositories
+             SET last_synced_at = ?, last_synced_commit_sha = ?
+             WHERE id = ?",
+        )
         .bind(timestamp)
+        .bind(commit_sha)
         .bind(repository_id)
         .execute(pool)
         .await
         .map(|_| ())
+    } else {
+        sqlx::query("UPDATE skill_repositories SET last_synced_at = ? WHERE id = ?")
+            .bind(timestamp)
+            .bind(repository_id)
+            .execute(pool)
+            .await
+            .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+
+    async fn setup_db() -> DbPool {
+        let pool = db::create_memory_pool().await.unwrap();
+        crate::db::migrations::initialize_pool(&pool, Vec::new())
+            .await
+            .unwrap();
+        pool
+    }
+
+    fn make_skill(id: &str) -> Skill {
+        Skill {
+            id: id.to_string(),
+            uid: format!("uid-{id}"),
+            name: id.to_string(),
+            description: None,
+            file_path: format!("/central/{id}/SKILL.md"),
+            canonical_path: Some(format!("/central/{id}")),
+            is_central: true,
+            source: Some("github".to_string()),
+            content: None,
+            scanned_at: "2026-01-01T00:00:00Z".to_string(),
+            fs_created_at: None,
+            fs_updated_at: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn record_repository_sync_success_updates_timestamp_and_optional_commit_sha() {
+        let pool = setup_db().await;
+        let repo = create_or_update_skill_repository(
+            &pool,
+            Some("github:owner-repo-main"),
+            "owner/repo",
+            "github",
+            Some("owner"),
+            Some("repo"),
+            Some("main"),
+            Some("https://github.com/owner/repo"),
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(repo.last_synced_at, None);
+        assert_eq!(repo.last_synced_commit_sha, None);
+
+        let sha_v1 = "a".repeat(40);
+        record_repository_sync_success(&pool, &repo.id, "2026-01-01T00:00:00Z", Some(&sha_v1))
+            .await
+            .unwrap();
+        let after_sha = get_skill_repository_by_id(&pool, &repo.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            after_sha.last_synced_at.as_deref(),
+            Some("2026-01-01T00:00:00Z")
+        );
+        assert_eq!(
+            after_sha.last_synced_commit_sha.as_deref(),
+            Some(sha_v1.as_str())
+        );
+
+        // Passing None preserves existing last_synced_commit_sha while updating last_synced_at.
+        record_repository_sync_success(&pool, &repo.id, "2026-01-02T00:00:00Z", None)
+            .await
+            .unwrap();
+        let after_ts_only = get_skill_repository_by_id(&pool, &repo.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            after_ts_only.last_synced_at.as_deref(),
+            Some("2026-01-02T00:00:00Z")
+        );
+        assert_eq!(
+            after_ts_only.last_synced_commit_sha.as_deref(),
+            Some(sha_v1.as_str())
+        );
+
+        // Verify all multi-column SELECT helpers expose last_synced_commit_sha.
+        let with_stats = get_skill_repositories_with_stats(&pool).await.unwrap();
+        let matched = with_stats
+            .iter()
+            .find(|item| item.repository.id == repo.id)
+            .unwrap();
+        assert_eq!(
+            matched.repository.last_synced_commit_sha.as_deref(),
+            Some(sha_v1.as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn get_skill_repository_provenance_for_skills_reads_batch_provenance() {
+        let pool = setup_db().await;
+        let sha = "b".repeat(40);
+        let digest = format!("sha256-v1:{}", "c".repeat(64));
+
+        upsert_skill_with_github_repository(
+            &pool,
+            &make_skill("s-with-prov"),
+            "owner",
+            "repo",
+            "main",
+            "https://github.com/owner/repo",
+            "skills/with-prov",
+            Some(&sha),
+            Some(&digest),
+        )
+        .await
+        .unwrap();
+        upsert_skill_with_github_repository(
+            &pool,
+            &make_skill("s-no-prov"),
+            "owner",
+            "repo",
+            "main",
+            "https://github.com/owner/repo",
+            "skills/no-prov",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+        let map = get_skill_repository_provenance_for_skills(
+            &pool,
+            &[
+                "s-with-prov".to_string(),
+                "s-no-prov".to_string(),
+                "s-missing".to_string(),
+            ],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(map.len(), 2);
+        assert_eq!(
+            map.get("s-with-prov"),
+            Some(&(Some(sha.clone()), Some(digest.clone())))
+        );
+        assert_eq!(map.get("s-no-prov"), Some(&(None, None)));
+        assert!(!map.contains_key("s-missing"));
+        assert!(get_skill_repository_provenance_for_skills(&pool, &[])
+            .await
+            .unwrap()
+            .is_empty());
+
+        let assignments =
+            get_skill_repository_assignments_for_skills(&pool, &["s-with-prov".to_string()])
+                .await
+                .unwrap();
+        let repo_id = assignments["s-with-prov"].repository.id.clone();
+        record_repository_sync_success(&pool, &repo_id, "2026-01-03T00:00:00Z", Some(&sha))
+            .await
+            .unwrap();
+        let refreshed_assignments =
+            get_skill_repository_assignments_for_skills(&pool, &["s-with-prov".to_string()])
+                .await
+                .unwrap();
+        assert_eq!(
+            refreshed_assignments["s-with-prov"]
+                .repository
+                .last_synced_commit_sha
+                .as_deref(),
+            Some(sha.as_str())
+        );
+        let members = get_central_repository_members_by_repositories(&pool, &[repo_id])
+            .await
+            .unwrap();
+        assert_eq!(
+            members[0].repository.last_synced_commit_sha.as_deref(),
+            Some(sha.as_str())
+        );
+    }
 }

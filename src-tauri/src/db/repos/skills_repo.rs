@@ -382,8 +382,9 @@ fn repository_from_installed_row(
         updated_at: row.repository_updated_at.clone().ok_or_else(|| {
             sqlx::Error::InvalidArgument("Repository row missing updated_at".to_string())
         })?,
-        // 这条派生路径不需要 last_synced_at（仅在 update inventory 展示用），置 None。
+        // 这条派生路径不需要 last_synced_at / last_synced_commit_sha（仅在 update inventory 用），置 None。
         last_synced_at: None,
+        last_synced_commit_sha: None,
     }))
 }
 

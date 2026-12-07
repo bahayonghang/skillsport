@@ -279,6 +279,7 @@ fn remote_missing_skills_include_repository_display_metadata() {
         created_at: Utc::now().to_rfc3339(),
         updated_at: Utc::now().to_rfc3339(),
         last_synced_at: None,
+        last_synced_commit_sha: None,
     };
     let state = SkillUpdateState {
         skill_id: "missing".to_string(),

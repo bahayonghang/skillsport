@@ -109,6 +109,12 @@ pub(crate) use source::{
     resolve_repo_source, resolve_repo_source_with_branch,
 };
 pub(crate) use source_parse::{github_repository_key_from_source, normalize_github_source_url};
+#[cfg(test)]
+pub(crate) use tree_import::{
+    resolve_commit_sha_with_test_endpoint,
+    try_acquire_update_center_tree_snapshot_with_test_endpoint,
+};
+pub(crate) use tree_import::{try_acquire_update_center_tree_snapshot, UpdateCenterTreeOutcome};
 pub use types::{
     DuplicateResolution, GitHubImportProgressPayload, GitHubImportProgressPhase, GitHubPatState,
     GitHubPatTestResult, GitHubRepoImportResult, GitHubRepoPreview, GitHubRepoRef,

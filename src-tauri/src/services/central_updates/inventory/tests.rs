@@ -5133,3 +5133,1094 @@ async fn force_update_with_progress_honors_precancel_and_emits_terminal_cancelle
         UpdateCenterJobStatus::Cancelled
     );
 }
+
+#[tokio::test]
+async fn failed_sync_refresh_never_overwrites_last_synced_at_or_commit_sha() {
+    let pool = setup_test_db().await;
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path().join("broken-skill");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), b"---\nname: Broken\n---").unwrap();
+    db::upsert_skill(&pool, &make_central_skill("broken-skill", &dir))
+        .await
+        .unwrap();
+    // Unsafe branch triggers deterministic offline snapshot failure without hitting the network.
+    db::assign_github_repository_to_skill(
+        &pool,
+        "owner",
+        "broken-repo",
+        "unsafe/branch",
+        "https://github.com/owner/broken-repo",
+        "broken-skill",
+        "skills/broken-skill",
+    )
+    .await
+    .unwrap();
+    let repo_id = db::get_skill_repository_assignment(&pool, "broken-skill")
+        .await
+        .unwrap()
+        .repository
+        .id;
+    let prior_ts = "2026-01-01T00:00:00Z";
+    let prior_sha = "1".repeat(40);
+    db::record_repository_sync_success(&pool, &repo_id, prior_ts, Some(&prior_sha))
+        .await
+        .unwrap();
+
+    let inventory = refresh_skill_update_inventory_impl(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &CentralUpdateSnapshotCache::default(),
+        scope_repos(vec![&repo_id]),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(inventory.failed_repositories.len(), 1);
+    let refreshed = db::get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        refreshed.last_synced_at.as_deref(),
+        Some(prior_ts),
+        "failed sync refresh must not overwrite prior last_synced_at"
+    );
+    assert_eq!(
+        refreshed.last_synced_commit_sha.as_deref(),
+        Some(prior_sha.as_str()),
+        "failed sync refresh must not overwrite prior last_synced_commit_sha"
+    );
+}
+
+#[derive(Default)]
+struct MockGitHubState {
+    commit_sha: String,
+    files: HashMap<String, Vec<u8>>,
+    truncated_tree: bool,
+    commit_requests: usize,
+    tree_requests: usize,
+    raw_requests: Vec<String>,
+    tarball_requests: usize,
+}
+
+struct MockGitHubServer {
+    base_url: String,
+    state: Arc<Mutex<MockGitHubState>>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl MockGitHubServer {
+    async fn start(commit_sha: &str, files: &[(&str, &[u8])]) -> Self {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("addr");
+        let state = Arc::new(Mutex::new(MockGitHubState {
+            commit_sha: commit_sha.to_string(),
+            files: files
+                .iter()
+                .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
+                .collect(),
+            ..Default::default()
+        }));
+        let server_state = Arc::clone(&state);
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let server_state = Arc::clone(&server_state);
+                tokio::spawn(async move {
+                    let mut buf = [0_u8; 8192];
+                    let Ok(n) = stream.read(&mut buf).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    let (status, content_type, body) = {
+                        let mut st = server_state.lock().unwrap();
+                        if path.starts_with("/repos/") && path.contains("/commits/") {
+                            st.commit_requests += 1;
+                            (
+                                "200 OK",
+                                "application/vnd.github.sha",
+                                st.commit_sha.as_bytes().to_vec(),
+                            )
+                        } else if path.starts_with("/repos/") && path.contains("/git/trees/") {
+                            st.tree_requests += 1;
+                            let mut entries: Vec<serde_json::Value> = st
+                                .files
+                                .iter()
+                                .map(|(file_path, bytes)| {
+                                    serde_json::json!({
+                                        "path": file_path,
+                                        "mode": "100644",
+                                        "type": "blob",
+                                        "size": bytes.len() as u64,
+                                    })
+                                })
+                                .collect();
+                            entries.sort_by(|a, b| {
+                                a["path"]
+                                    .as_str()
+                                    .unwrap_or_default()
+                                    .cmp(b["path"].as_str().unwrap_or_default())
+                            });
+                            let payload = serde_json::json!({
+                                "truncated": st.truncated_tree,
+                                "tree": entries,
+                            });
+                            (
+                                "200 OK",
+                                "application/json",
+                                serde_json::to_vec(&payload).unwrap(),
+                            )
+                        } else if path.starts_with("/repos/") && path.contains("/tarball/") {
+                            st.tarball_requests += 1;
+                            let pairs = st
+                                .files
+                                .iter()
+                                .map(|(k, v)| (k.as_str(), v.as_slice()))
+                                .collect::<Vec<_>>();
+                            ("200 OK", "application/gzip", repository_archive(&pairs))
+                        } else {
+                            // Raw file path: /{owner}/{repo}/{sha}/{rel_path...}
+                            let mut parts = path.trim_start_matches('/').splitn(4, '/');
+                            let _owner = parts.next();
+                            let _repo = parts.next();
+                            let _ref_name = parts.next();
+                            let rel_path = parts.next().unwrap_or_default().to_string();
+                            st.raw_requests.push(rel_path.clone());
+                            if let Some(bytes) = st.files.get(&rel_path) {
+                                ("200 OK", "application/octet-stream", bytes.clone())
+                            } else {
+                                ("404 Not Found", "text/plain", b"not found".to_vec())
+                            }
+                        }
+                    };
+                    let header = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes()).await;
+                    let _ = stream.write_all(&body).await;
+                });
+            }
+        });
+        Self {
+            base_url: format!("http://{address}"),
+            state,
+            handle,
+        }
+    }
+
+    fn reset_counts(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.commit_requests = 0;
+        st.tree_requests = 0;
+        st.raw_requests.clear();
+        st.tarball_requests = 0;
+    }
+
+    fn counts(&self) -> (usize, usize, Vec<String>, usize) {
+        let st = self.state.lock().unwrap();
+        (
+            st.commit_requests,
+            st.tree_requests,
+            st.raw_requests.clone(),
+            st.tarball_requests,
+        )
+    }
+}
+
+impl Drop for MockGitHubServer {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn commit_sha_short_circuit_regular_and_sync_avoids_tree_and_tarball_downloads_and_preserves_pending(
+) {
+    let sha = "a".repeat(40);
+    let skill_md = b"---\nname: Alpha\ndescription: v1\n---\nbody v1";
+    let pending_md = b"---\nname: PendingNew\ndescription: new\n---\n";
+    let skipped_md = b"---\nname: SkippedNow\ndescription: skip\n---\n";
+    let server = MockGitHubServer::start(
+        &sha,
+        &[
+            ("skills/alpha/SKILL.md", skill_md),
+            ("skills/pending-new/SKILL.md", pending_md),
+            ("skills/skipped-now/SKILL.md", skipped_md),
+        ],
+    )
+    .await;
+
+    let pool = setup_test_db().await;
+    let temp = TempDir::new().unwrap();
+    let alpha_dir = temp.path().join("alpha");
+    std::fs::create_dir_all(&alpha_dir).unwrap();
+    std::fs::write(alpha_dir.join("SKILL.md"), skill_md).unwrap();
+    let expected_digest = github_import::skill_content_digest_from_file_bytes(&[(
+        "SKILL.md".to_string(),
+        skill_md.to_vec(),
+    )]);
+    db::upsert_skill_with_github_repository(
+        &pool,
+        &make_central_skill("alpha", &alpha_dir),
+        "owner",
+        "repo",
+        "main",
+        "https://github.com/owner/repo",
+        "skills/alpha",
+        Some(&sha),
+        Some(&expected_digest),
+    )
+    .await
+    .unwrap();
+    let repo_id = db::get_skill_repository_assignment(&pool, "alpha")
+        .await
+        .unwrap()
+        .repository
+        .id;
+
+    // 1. Regular mode short-circuit via provenance (resolved_commit_sha + content_digest).
+    let cache = CentralUpdateSnapshotCache::default();
+    let regular_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        with_mode(
+            SkillRefreshScope {
+                kind: SkillRefreshScopeKind::Repositories,
+                mode: Some(SkillRefreshMode::Regular),
+                cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+                skill_ids: None,
+                repository_ids: Some(vec![repo_id.clone()]),
+                agent_ids: None,
+            },
+            SkillRefreshMode::Regular,
+        ),
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(regular_inv.updatable.is_empty());
+    assert!(regular_inv.remote_missing.is_empty());
+    assert!(regular_inv.failed_repositories.is_empty());
+    let (commits, trees, raws, tarballs) = server.counts();
+    assert_eq!(commits, 1, "must check commit SHA once");
+    assert_eq!(trees, 0, "short-circuit must not fetch git tree");
+    assert!(raws.is_empty(), "short-circuit must not fetch raw blobs");
+    assert_eq!(tarballs, 0, "short-circuit must not download tarball");
+
+    // 2. Fallback no-drift check when content_digest is NULL but previous_state is UpToDate
+    //    with matching last_remote_hash == latest_remote_hash == local_hash.
+    server.reset_counts();
+    let local_hash = CentralFs::Local
+        .hash_directories(std::slice::from_ref(&alpha_dir))
+        .await
+        .unwrap()
+        .remove(&alpha_dir)
+        .unwrap();
+    sqlx::query(
+        "UPDATE skill_repository_members SET content_digest = NULL WHERE skill_id = 'alpha'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    db::upsert_skill_update_state(
+        &pool,
+        &SkillUpdateState {
+            skill_id: "alpha".to_string(),
+            source_type: "github".to_string(),
+            source_url: Some("https://github.com/owner/repo".to_string()),
+            ref_name: Some("main".to_string()),
+            source_path: Some("skills/alpha".to_string()),
+            last_remote_hash: Some(local_hash.clone()),
+            latest_remote_hash: Some(local_hash.clone()),
+            last_checked_at: Some(Utc::now().to_rfc3339()),
+            last_updated_at: None,
+            status: SkillUpdateStatus::UpToDate,
+            error: None,
+        },
+    )
+    .await
+    .unwrap();
+    let regular_fallback = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Regular),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(regular_fallback.updatable.is_empty());
+    let (commits, trees, raws, tarballs) = server.counts();
+    assert_eq!((commits, trees, raws.len(), tarballs), (1, 0, 0, 0));
+
+    // Restore content_digest and set up Sync-mode eligibility + 1 valid pending + 1 now-skipped pending.
+    sqlx::query("UPDATE skill_repository_members SET content_digest = ? WHERE skill_id = 'alpha'")
+        .bind(&expected_digest)
+        .execute(&pool)
+        .await
+        .unwrap();
+    db::record_repository_sync_success(&pool, &repo_id, "2026-01-01T00:00:00Z", Some(&sha))
+        .await
+        .unwrap();
+    let valid_snapshot_digest = format!("sha256-v1:{}", "d".repeat(64));
+    db::upsert_pending_addition(
+        &pool,
+        &SkillRepositoryPendingAddition {
+            repository_id: repo_id.clone(),
+            source_path: "skills/pending-new".to_string(),
+            skill_id: "pending-new".to_string(),
+            skill_name: "PendingNew".to_string(),
+            conflict_existing_skill_id: None,
+            resolved_commit_sha: Some(sha.clone()),
+            snapshot_digest: Some(valid_snapshot_digest.clone()),
+            discovered_at: "2026-01-01T00:00:00Z".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    db::upsert_pending_addition(
+        &pool,
+        &SkillRepositoryPendingAddition {
+            repository_id: repo_id.clone(),
+            source_path: "skills/skipped-now".to_string(),
+            skill_id: "skipped-now".to_string(),
+            skill_name: "SkippedNow".to_string(),
+            conflict_existing_skill_id: None,
+            resolved_commit_sha: Some(sha.clone()),
+            snapshot_digest: Some(valid_snapshot_digest.clone()),
+            discovered_at: "2026-01-01T00:00:00Z".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    db::upsert_skill_repository_sync_skip(
+        &pool,
+        &repo_id,
+        "skills/skipped-now",
+        "skipped-now",
+        "SkippedNow",
+    )
+    .await
+    .unwrap();
+
+    server.reset_counts();
+    let sync_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Sync),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(sync_inv.updatable.is_empty());
+    assert!(sync_inv.failed_repositories.is_empty());
+    assert_eq!(sync_inv.remote_added.len(), 1);
+    assert_eq!(sync_inv.remote_added[0].source_path, "skills/pending-new");
+    let (commits, trees, raws, tarballs) = server.counts();
+    assert_eq!(
+        (commits, trees, raws.len(), tarballs),
+        (1, 0, 0, 0),
+        "Sync short-circuit must perform zero tree/raw/tarball downloads"
+    );
+
+    // Valid pending row must keep its exact commit SHA, snapshot digest, and timestamp;
+    // stale skipped pending row must be deleted.
+    let pending = db::list_pending_additions(&pool).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].source_path, "skills/pending-new");
+    assert_eq!(
+        pending[0].resolved_commit_sha.as_deref(),
+        Some(sha.as_str())
+    );
+    assert_eq!(
+        pending[0].snapshot_digest.as_deref(),
+        Some(valid_snapshot_digest.as_str())
+    );
+    assert_eq!(pending[0].discovered_at, "2026-01-01T00:00:00Z");
+
+    let repo_after = db::get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        repo_after.last_synced_commit_sha.as_deref(),
+        Some(sha.as_str())
+    );
+    assert_ne!(
+        repo_after.last_synced_at.as_deref(),
+        Some("2026-01-01T00:00:00Z"),
+        "successful short-circuited Sync run updates last_synced_at"
+    );
+}
+
+#[tokio::test]
+async fn commit_sha_short_circuit_bypasses_on_local_edit_null_provenance_newer_commit_and_force_actions(
+) {
+    let sha_v1 = "1".repeat(40);
+    let sha_v2 = "2".repeat(40);
+    let v1_md = b"---\nname: Alpha\ndescription: v1\n---\nbody v1";
+    let v2_md = b"---\nname: Alpha\ndescription: v2\n---\nbody v2";
+    let server = MockGitHubServer::start(&sha_v1, &[("skills/alpha/SKILL.md", v1_md)]).await;
+
+    let pool = setup_test_db().await;
+    let temp = TempDir::new().unwrap();
+    let alpha_dir = temp.path().join("alpha");
+    std::fs::create_dir_all(&alpha_dir).unwrap();
+    std::fs::write(alpha_dir.join("SKILL.md"), v1_md).unwrap();
+    let v1_digest = github_import::skill_content_digest_from_file_bytes(&[(
+        "SKILL.md".to_string(),
+        v1_md.to_vec(),
+    )]);
+    db::upsert_skill_with_github_repository(
+        &pool,
+        &make_central_skill("alpha", &alpha_dir),
+        "owner",
+        "repo",
+        "main",
+        "https://github.com/owner/repo",
+        "skills/alpha",
+        Some(&sha_v1),
+        Some(&v1_digest),
+    )
+    .await
+    .unwrap();
+    let repo_id = db::get_skill_repository_assignment(&pool, "alpha")
+        .await
+        .unwrap()
+        .repository
+        .id;
+
+    // A. Local edit bypasses short-circuit and detects drift (updatable).
+    std::fs::write(
+        alpha_dir.join("SKILL.md"),
+        b"---\nname: Alpha\n---\nlocal edit",
+    )
+    .unwrap();
+    let cache = CentralUpdateSnapshotCache::default();
+    let edited_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Regular),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(edited_inv.updatable.len(), 1);
+    let (_, trees, _, _) = server.counts();
+    assert_eq!(trees, 1, "local edit must bypass short-circuit");
+
+    // B. NULL provenance bypasses short-circuit even when local matches remote.
+    std::fs::write(alpha_dir.join("SKILL.md"), v1_md).unwrap();
+    sqlx::query(
+        "UPDATE skill_repository_members SET resolved_commit_sha = NULL, content_digest = NULL WHERE skill_id = 'alpha'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    server.reset_counts();
+    let null_prov_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Regular),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(null_prov_inv.updatable.is_empty());
+    let (_, trees, _, _) = server.counts();
+    assert_eq!(trees, 1, "NULL provenance must bypass short-circuit");
+
+    // C. Newer remote commit bypasses short-circuit and detects remote change.
+    sqlx::query(
+        "UPDATE skill_repository_members SET resolved_commit_sha = ?, content_digest = ? WHERE skill_id = 'alpha'",
+    )
+    .bind(&sha_v1)
+    .bind(&v1_digest)
+    .execute(&pool)
+    .await
+    .unwrap();
+    {
+        let mut st = server.state.lock().unwrap();
+        st.commit_sha = sha_v2.clone();
+        st.files
+            .insert("skills/alpha/SKILL.md".to_string(), v2_md.to_vec());
+    }
+    server.reset_counts();
+    let newer_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Regular),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(newer_inv.updatable.len(), 1);
+    let (commits, trees, _, tarballs) = server.counts();
+    assert_eq!(commits, 1);
+    assert_eq!(trees, 1, "newer commit must bypass short-circuit");
+    assert_eq!(
+        tarballs, 0,
+        "TreeRaw handles tracked update without tarball"
+    );
+
+    // D. Force Update & Force Mirror NEVER short-circuit even with matching provenance.
+    let force_snapshot = GitHubRepoSnapshot {
+        files: HashMap::from([("skills/alpha/SKILL.md".to_string(), v1_md.to_vec())]),
+    };
+    let force_digest = github_import::repository_snapshot_digest_from_local(&force_snapshot);
+    let force_cache = CentralUpdateSnapshotCache::default();
+    force_cache
+        .insert(
+            repo_cache_key(&test_repo()),
+            CentralUpdateRepositorySnapshot::new(sha_v1.clone(), force_digest, force_snapshot),
+        )
+        .unwrap();
+    db::record_repository_sync_success(&pool, &repo_id, "2026-01-01T00:00:00Z", Some(&sha_v1))
+        .await
+        .unwrap();
+    let forced = force_update_central_skills_impl(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &force_cache,
+        SnapshotCachePolicy::UseFresh,
+        ForceSkillUpdateRequest {
+            skill_ids: vec!["alpha".to_string()],
+            refresh_copy_installations: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(forced.overwritten.len(), 1);
+    assert_eq!(forced.overwritten[0].skill_id, "alpha");
+
+    let mirrored = force_mirror_central_repositories_impl(
+        None,
+        &pool,
+        &ActiveTarget::Local,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &force_cache,
+        SnapshotCachePolicy::UseFresh,
+        ForceRepositoryMirrorRequest {
+            repository_ids: vec![repo_id],
+            delete_missing: false,
+            import_added: false,
+            overwrite_tracked: true,
+            remove_copy_installations_for_deleted: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(mirrored.overwritten.len(), 1);
+    assert_eq!(mirrored.overwritten[0].skill_id, "alpha");
+}
+
+#[tokio::test]
+async fn tree_raw_incremental_refresh_avoids_tarball_and_followup_apply_hits_cache() {
+    let sha_v1 = "3".repeat(40);
+    let sha_v2 = "4".repeat(40);
+    let tracked_v1 = b"---\nname: Tracked\ndescription: v1\n---\nold";
+    let tracked_v2 = b"---\nname: Tracked\ndescription: v2\n---\nnew";
+    let tracked_helper = b"print('v2 helper')\n";
+    let untracked_md = b"---\nname: UntrackedHeavy\ndescription: heavy\n---\n";
+    let untracked_big = vec![b'X'; 128 * 1024];
+
+    let server = MockGitHubServer::start(
+        &sha_v2,
+        &[
+            ("skills/tracked/SKILL.md", tracked_v2),
+            ("skills/tracked/helper.py", tracked_helper),
+            ("skills/untracked-heavy/SKILL.md", untracked_md),
+            ("skills/untracked-heavy/big.bin", untracked_big.as_slice()),
+        ],
+    )
+    .await;
+
+    let pool = setup_test_db().await;
+    let temp = TempDir::new().unwrap();
+    let tracked_dir = temp.path().join("tracked");
+    std::fs::create_dir_all(&tracked_dir).unwrap();
+    std::fs::write(tracked_dir.join("SKILL.md"), tracked_v1).unwrap();
+    let v1_digest = github_import::skill_content_digest_from_file_bytes(&[(
+        "SKILL.md".to_string(),
+        tracked_v1.to_vec(),
+    )]);
+    db::upsert_skill_with_github_repository(
+        &pool,
+        &make_central_skill("tracked", &tracked_dir),
+        "owner",
+        "repo",
+        "main",
+        "https://github.com/owner/repo",
+        "skills/tracked",
+        Some(&sha_v1),
+        Some(&v1_digest),
+    )
+    .await
+    .unwrap();
+    let repo_id = db::get_skill_repository_assignment(&pool, "tracked")
+        .await
+        .unwrap()
+        .repository
+        .id;
+
+    let cache = CentralUpdateSnapshotCache::default();
+    let inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Regular),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(inv.updatable.len(), 1);
+    assert_eq!(inv.updatable[0].state.skill_id, "tracked");
+    let (commits, trees, raws, tarballs) = server.counts();
+    assert_eq!(commits, 1);
+    assert_eq!(trees, 1);
+    assert_eq!(tarballs, 0, "TreeRaw must avoid tarball download");
+    assert!(
+        raws.iter().all(|path| !path.contains("big.bin")),
+        "TreeRaw must not download untracked heavy media: {raws:?}"
+    );
+    assert!(
+        raws.iter().any(|path| path == "skills/tracked/helper.py"),
+        "TreeRaw must download tracked skill subtree files: {raws:?}"
+    );
+
+    let cached = cache
+        .get_fresh(&repo_cache_key(&test_repo()))
+        .expect("TreeRaw snapshot cached for follow-up Apply");
+    assert!(!cached.complete_repository);
+
+    // Immediate follow-up Apply hits the cache with ZERO additional HTTP requests!
+    server.reset_counts();
+    let cancel = AtomicBool::new(false);
+    let apply_res = apply_skill_update_decisions_impl(
+        None,
+        "job-tree-raw-apply",
+        &pool,
+        &ActiveTarget::Local,
+        &CentralFs::Local,
+        &cancel,
+        None,
+        &http_client(),
+        &cache,
+        SkillUpdateDecisions {
+            updates: vec!["tracked".to_string()],
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(apply_res.updated_skill_ids, vec!["tracked".to_string()]);
+    assert!(apply_res.failures.is_empty());
+    let (commits, trees, raws, tarballs) = server.counts();
+    assert_eq!(
+        (commits, trees, raws.len(), tarballs),
+        (0, 0, 0, 0),
+        "follow-up Apply must reuse cached TreeRaw snapshot with zero network calls"
+    );
+    assert_eq!(
+        std::fs::read(tracked_dir.join("SKILL.md")).unwrap(),
+        tracked_v2
+    );
+    assert_eq!(
+        std::fs::read(tracked_dir.join("helper.py")).unwrap(),
+        tracked_helper
+    );
+    let expected_v2_digest = github_import::skill_content_digest_from_file_bytes(&[
+        ("SKILL.md".to_string(), tracked_v2.to_vec()),
+        ("helper.py".to_string(), tracked_helper.to_vec()),
+    ]);
+    let prov = db::get_skill_repository_provenance(&pool, "tracked")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(prov.0.as_deref(), Some(sha_v2.as_str()));
+    assert_eq!(prov.1.as_deref(), Some(expected_v2_digest.as_str()));
+
+    // Verify additions.rs NEVER trusts a partial TreeRaw cached snapshot.
+    let partial_identity = PendingAdditionSnapshotIdentity {
+        resolved_commit_sha: sha_v2.clone(),
+        snapshot_digest: cached.snapshot_digest.clone(),
+    };
+    let full_fallback_called = Arc::new(AtomicUsize::new(0));
+    let full_fallback_clone = Arc::clone(&full_fallback_called);
+    let full_err = load_verified_local_addition_snapshot_with(
+        &cache,
+        &test_repo(),
+        &partial_identity,
+        move |_pinned| {
+            full_fallback_clone.fetch_add(1, Ordering::SeqCst);
+            async move { Err(CentralUpdatesError::SnapshotChanged) }
+        },
+    )
+    .await;
+    assert!(full_err.is_err());
+    assert_eq!(
+        full_fallback_called.load(Ordering::SeqCst),
+        1,
+        "partial cached snapshot must be rejected by matches_identity"
+    );
+}
+
+#[tokio::test]
+async fn tree_raw_falls_back_to_streaming_tarball_on_truncated_tree_over_threshold_and_new_sync_addition(
+) {
+    let sha = "5".repeat(40);
+    let tracked_md = b"---\nname: Tracked\ndescription: v2\n---\nnew";
+    let added_md = b"---\nname: BrandNew\ndescription: added\n---\n";
+    let server = MockGitHubServer::start(
+        &sha,
+        &[
+            ("skills/tracked/SKILL.md", tracked_md),
+            ("skills/brand-new/SKILL.md", added_md),
+        ],
+    )
+    .await;
+
+    let pool = setup_test_db().await;
+    let temp = TempDir::new().unwrap();
+    let tracked_dir = temp.path().join("tracked");
+    std::fs::create_dir_all(&tracked_dir).unwrap();
+    std::fs::write(
+        tracked_dir.join("SKILL.md"),
+        b"---\nname: Tracked\n---\nold",
+    )
+    .unwrap();
+    db::upsert_skill_with_github_repository(
+        &pool,
+        &make_central_skill("tracked", &tracked_dir),
+        "owner",
+        "repo",
+        "main",
+        "https://github.com/owner/repo",
+        "skills/tracked",
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let repo_id = db::get_skill_repository_assignment(&pool, "tracked")
+        .await
+        .unwrap()
+        .repository
+        .id;
+
+    // 1. Truncated tree -> falls back to streaming tarball.
+    server.state.lock().unwrap().truncated_tree = true;
+    let cache = CentralUpdateSnapshotCache::default();
+    let trunc_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Regular),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(trunc_inv.updatable.len(), 1);
+    let (_, trees, _, tarballs) = server.counts();
+    assert_eq!(trees, 1);
+    assert_eq!(tarballs, 1, "truncated tree must fall back to tarball");
+    assert!(
+        cache
+            .get_fresh(&repo_cache_key(&test_repo()))
+            .unwrap()
+            .complete_repository
+    );
+
+    // 2. Over-threshold (>64 files in tracked skill) -> falls back to tarball.
+    {
+        let mut st = server.state.lock().unwrap();
+        st.truncated_tree = false;
+        for index in 0..65 {
+            st.files.insert(
+                format!("skills/tracked/extra-{index:02}.txt"),
+                b"x".to_vec(),
+            );
+        }
+    }
+    server.reset_counts();
+    let over_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Regular),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(over_inv.updatable.len(), 1);
+    let (_, trees, _, tarballs) = server.counts();
+    assert_eq!(trees, 1);
+    assert_eq!(
+        tarballs, 1,
+        "over-threshold selection must fall back to tarball"
+    );
+
+    // 3. Sync run discovering a new unskipped remote addition -> falls back to tarball
+    //    and persists full-repository (resolved_commit_sha, snapshot_digest) verifiable
+    //    by Local & remote tarball Apply parity.
+    {
+        let mut st = server.state.lock().unwrap();
+        st.files.retain(|path, _| !path.contains("extra-"));
+    }
+    server.reset_counts();
+    let sync_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Sync),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync_inv.remote_added.len(), 1);
+    assert_eq!(sync_inv.remote_added[0].source_path, "skills/brand-new");
+    let (_, trees, _, tarballs) = server.counts();
+    assert_eq!(trees, 1);
+    assert_eq!(
+        tarballs, 1,
+        "Sync discovering new unskipped addition must fall back to tarball"
+    );
+
+    let pending = db::list_pending_additions(&pool).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(
+        pending[0].resolved_commit_sha.as_deref(),
+        Some(sha.as_str())
+    );
+    let persisted_digest = pending[0]
+        .snapshot_digest
+        .clone()
+        .expect("persisted snapshot_digest");
+
+    // Verify full tarball digest parity (exact digest verified by both Local and SSH/WSL Apply).
+    let expected_full_snapshot = GitHubRepoSnapshot {
+        files: HashMap::from([
+            ("skills/tracked/SKILL.md".to_string(), tracked_md.to_vec()),
+            ("skills/brand-new/SKILL.md".to_string(), added_md.to_vec()),
+        ]),
+    };
+    let expected_full_digest =
+        github_import::repository_snapshot_digest_from_local(&expected_full_snapshot);
+    assert_eq!(persisted_digest, expected_full_digest);
+
+    let identity = PendingAdditionSnapshotIdentity {
+        resolved_commit_sha: sha.clone(),
+        snapshot_digest: persisted_digest.clone(),
+    };
+    let verified = load_verified_local_addition_snapshot_with(
+        &CentralUpdateSnapshotCache::default(),
+        &test_repo(),
+        &identity,
+        |pinned| {
+            let base = server.base_url.clone();
+            async move {
+                download_repo_snapshot_with_test_endpoint(
+                    &http_client(),
+                    &pinned,
+                    None,
+                    base.clone(),
+                    &base,
+                )
+                .await
+                .map_err(CentralUpdatesError::from)
+            }
+        },
+    )
+    .await
+    .expect("reacquired full tarball must match persisted snapshot_digest");
+    assert!(verified.complete_repository);
+    assert!(verified.matches_identity(&sha, &persisted_digest));
+
+    let synced_repo = db::get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        synced_repo.last_synced_commit_sha.as_deref(),
+        Some(sha.as_str())
+    );
+
+    // 4. Once `skills/brand-new` is skipped, Sync mode stays on TreeRaw with ZERO tarball downloads!
+    db::upsert_skill_repository_sync_skip(
+        &pool,
+        &repo_id,
+        "skills/brand-new",
+        "brand-new",
+        "BrandNew",
+    )
+    .await
+    .unwrap();
+    let sha_v3 = "6".repeat(40);
+    server.state.lock().unwrap().commit_sha = sha_v3.clone();
+    server.reset_counts();
+    let sync_skipped_inv = refresh_skill_update_inventory_impl_with_test_endpoint(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        SkillRefreshScope {
+            kind: SkillRefreshScopeKind::Repositories,
+            mode: Some(SkillRefreshMode::Sync),
+            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
+            skill_ids: None,
+            repository_ids: Some(vec![repo_id.clone()]),
+            agent_ids: None,
+        },
+        None,
+        false,
+        server.base_url.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(sync_skipped_inv.remote_added.is_empty());
+    let (_, trees, _, tarballs) = server.counts();
+    assert_eq!(trees, 1);
+    assert_eq!(
+        tarballs, 0,
+        "Sync with only skipped additions must stay on TreeRaw without tarball"
+    );
+    let synced_repo_v3 = db::get_skill_repository_by_id(&pool, &repo_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        synced_repo_v3.last_synced_commit_sha.as_deref(),
+        Some(sha_v3.as_str())
+    );
+}

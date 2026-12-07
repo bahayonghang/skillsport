@@ -1437,6 +1437,8 @@ export type SkillRepository = {
 	 *  旧 DB 升级时通过 ensure_column 安全加列，默认为 NULL。
 	 */
 	last_synced_at?: string | null,
+	/**  Last commit SHA successfully synced by Update Center Sync mode (v11). */
+	last_synced_commit_sha?: string | null,
 };
 
 export type SkillRepositoryWithStats = {

@@ -480,3 +480,154 @@ async fn empty_progress_reports_zero_total_without_downloads() {
         }]
     );
 }
+
+#[test]
+fn partial_snapshot_never_matches_full_repository_identity() {
+    let sha = "a".repeat(40);
+    let inner = GitHubRepoSnapshot {
+        files: HashMap::from([(
+            "skills/a/SKILL.md".to_string(),
+            b"---\nname: A\n---".to_vec(),
+        )]),
+    };
+    let digest = github_import::repository_snapshot_digest_from_local(&inner);
+    let full = CentralUpdateRepositorySnapshot::new(sha.clone(), digest.clone(), inner.clone());
+    let partial = CentralUpdateRepositorySnapshot::new_partial(sha.clone(), digest.clone(), inner);
+
+    assert!(full.complete_repository);
+    assert!(full.matches_identity(&sha, &digest));
+    assert!(!partial.complete_repository);
+    assert!(
+        !partial.matches_identity(&sha, &digest),
+        "partial TreeRaw snapshots must never satisfy full-repository identity verification"
+    );
+}
+
+#[tokio::test]
+async fn short_circuited_repository_skips_cache_insert_and_reports_completion() {
+    let target = repo("owner", "unchanged");
+    let sha = "b".repeat(40);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&events);
+    let progress: SnapshotProgressReporter = Arc::new(move |event| {
+        recorded.lock().unwrap().push(event);
+    });
+    let cache = CentralUpdateSnapshotCache::default();
+    let expected_sha = sha.clone();
+
+    let acquisition = prepare_update_center_snapshots_collecting_failures_with_acquirer(
+        std::slice::from_ref(&target),
+        Some(&HashMap::from([(
+            repo_cache_key(&target),
+            UpdateCenterRepoPlan {
+                short_circuit_commit_sha: Some(sha.clone()),
+                ..Default::default()
+            },
+        )])),
+        &cache,
+        SnapshotCachePolicy::Bypass,
+        Some(progress),
+        SNAPSHOT_DOWNLOAD_CONCURRENCY,
+        move |_repo, _plan| {
+            let sha = expected_sha.clone();
+            async move { Ok(UpdateCenterRepoAcquireOutcome::ShortCircuited(sha)) }
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(acquisition.snapshots.is_empty());
+    assert!(acquisition.failures.is_empty());
+    assert_eq!(
+        acquisition.short_circuited.get(&repo_cache_key(&target)),
+        Some(&sha)
+    );
+    assert!(cache.get_fresh(&repo_cache_key(&target)).is_none());
+    let events = events.lock().unwrap();
+    assert!(events.iter().any(|event| {
+        event.status == SnapshotProgressStatus::RepositoryCompleted
+            && event.completed == 1
+            && event.total == 1
+    }));
+}
+
+#[tokio::test]
+async fn sync_mode_use_fresh_does_not_reuse_partial_tree_snapshot() {
+    let target = repo("owner", "partial-repo");
+    let sha = "c".repeat(40);
+    let inner = GitHubRepoSnapshot {
+        files: HashMap::from([(
+            "skills/a/SKILL.md".to_string(),
+            b"---\nname: A\n---".to_vec(),
+        )]),
+    };
+    let digest = github_import::repository_snapshot_digest_from_local(&inner);
+    let cache = CentralUpdateSnapshotCache::default();
+    cache
+        .insert(
+            repo_cache_key(&target),
+            CentralUpdateRepositorySnapshot::new_partial(
+                sha.clone(),
+                digest.clone(),
+                inner.clone(),
+            ),
+        )
+        .unwrap();
+
+    // Regular mode covering `skills/a` hits the partial cache with zero acquirer calls.
+    let regular_calls = Arc::new(AtomicUsize::new(0));
+    let regular_calls_clone = Arc::clone(&regular_calls);
+    let regular = prepare_update_center_snapshots_collecting_failures_with_acquirer(
+        std::slice::from_ref(&target),
+        Some(&HashMap::from([(
+            repo_cache_key(&target),
+            UpdateCenterRepoPlan {
+                tracked_source_paths: HashSet::from(["skills/a".to_string()]),
+                include_sync_buckets: false,
+                ..Default::default()
+            },
+        )])),
+        &cache,
+        SnapshotCachePolicy::UseFresh,
+        None,
+        SNAPSHOT_DOWNLOAD_CONCURRENCY,
+        move |_repo, _plan| {
+            regular_calls_clone.fetch_add(1, Ordering::SeqCst);
+            async move { Err(GithubImportError::ArchiveTimeout) }
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(regular_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(regular.snapshots.len(), 1);
+
+    // Sync mode must NOT reuse a partial TreeRaw cache entry; it calls the acquirer.
+    let sync_calls = Arc::new(AtomicUsize::new(0));
+    let sync_calls_clone = Arc::clone(&sync_calls);
+    let sync_full = CentralUpdateRepositorySnapshot::new(sha, digest, inner);
+    let sync_full = Arc::new(Mutex::new(Some(sync_full)));
+    let sync = prepare_update_center_snapshots_collecting_failures_with_acquirer(
+        std::slice::from_ref(&target),
+        Some(&HashMap::from([(
+            repo_cache_key(&target),
+            UpdateCenterRepoPlan {
+                tracked_source_paths: HashSet::from(["skills/a".to_string()]),
+                include_sync_buckets: true,
+                ..Default::default()
+            },
+        )])),
+        &cache,
+        SnapshotCachePolicy::UseFresh,
+        None,
+        SNAPSHOT_DOWNLOAD_CONCURRENCY,
+        move |_repo, _plan| {
+            sync_calls_clone.fetch_add(1, Ordering::SeqCst);
+            let next = sync_full.lock().unwrap().take().unwrap();
+            async move { Ok(UpdateCenterRepoAcquireOutcome::Snapshot(next)) }
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync_calls.load(Ordering::SeqCst), 1);
+    assert!(sync.snapshots[&repo_cache_key(&target)].complete_repository);
+}

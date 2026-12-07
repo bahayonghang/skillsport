@@ -165,6 +165,7 @@ pub(crate) struct PreparedSkillUpdate {
     pub(crate) previous_state: Option<SkillUpdateState>,
     pub(crate) reuse_previous_local_hash: bool,
     pub(crate) local_hash: Option<String>,
+    pub(crate) local_content_digest: Option<String>,
 }
 
 /// Where the content of a [`RemoteSkillContent`] came from. Decides the
