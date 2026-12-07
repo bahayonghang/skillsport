@@ -7,6 +7,12 @@ pub(super) const LEGACY_GITHUB_PAT_SETTING_KEY: &str = "github_pat";
 pub(super) const GITHUB_PAT_MIGRATION_SETTING_KEY: &str = "github_pat_keyring_migration_v1";
 pub(super) const GITHUB_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const GITHUB_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const GITHUB_ARCHIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const GITHUB_ARCHIVE_READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const GITHUB_ARCHIVE_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
+
+static GITHUB_ARCHIVE_SHARED_CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> =
+    OnceLock::new();
 
 #[derive(Clone, Copy)]
 enum GithubPatMigrationFailureReason {
@@ -70,6 +76,38 @@ pub(crate) fn github_client() -> Result<reqwest::Client, GithubImportError> {
         #[cfg(test)]
         let builder = builder.no_proxy();
         builder.build()
+    }) {
+        Ok(client) => Ok(client.clone()),
+        Err(error) => Err(GithubImportError::Http(format!(
+            "Failed to create GitHub HTTP client: {}",
+            sanitized_github_transport_error(error)
+        ))),
+    }
+}
+
+pub(super) fn build_github_archive_client(
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    total_timeout: Duration,
+) -> Result<reqwest::Client, reqwest::Error> {
+    let builder = reqwest::Client::builder()
+        .user_agent(crate::http_identity::APP_USER_AGENT)
+        .connect_timeout(connect_timeout)
+        .read_timeout(read_timeout)
+        .timeout(total_timeout)
+        .redirect(reqwest::redirect::Policy::none());
+    #[cfg(test)]
+    let builder = builder.no_proxy();
+    builder.build()
+}
+
+pub(super) fn github_archive_client() -> Result<reqwest::Client, GithubImportError> {
+    match GITHUB_ARCHIVE_SHARED_CLIENT.get_or_init(|| {
+        build_github_archive_client(
+            GITHUB_ARCHIVE_CONNECT_TIMEOUT,
+            GITHUB_ARCHIVE_READ_TIMEOUT,
+            GITHUB_ARCHIVE_TOTAL_TIMEOUT,
+        )
     }) {
         Ok(client) => Ok(client.clone()),
         Err(error) => Err(GithubImportError::Http(format!(

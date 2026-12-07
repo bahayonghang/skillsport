@@ -173,7 +173,7 @@ fn map_bounded_doc_error(error: BoundedReadError) -> SkillsCliError {
             context: "read SKILL.md",
             source,
         },
-        BoundedReadError::Http { .. } => SkillsCliError::Io {
+        BoundedReadError::Http { .. } | BoundedReadError::Timeout { .. } => SkillsCliError::Io {
             context: "read SKILL.md",
             source: std::io::Error::other("unexpected HTTP reader"),
         },
