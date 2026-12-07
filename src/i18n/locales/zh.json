@@ -2128,6 +2128,11 @@
         "retry": "重试",
         "retryAll": "重试全部失败项（{{count}}）",
         "recheckWithSync": "用增量和删减模式重查",
+        "openGitHubTokenSettings": "打开 GitHub 令牌设置",
+        "diagnosticReasons": {
+          "archiveTimeout": "下载仓库压缩包超时。仓库体积较大或网络连接较慢，请重试。",
+          "archiveResponseBody": "仓库压缩包在传输过程中意外中断，请重试。"
+        },
         "retrySuccess": "已重新检查 {{count}} 个仓库",
         "retryPartial": "已重新检查 {{succeeded}} 个仓库，{{failed}} 个仍然失败",
         "retryError": "重试失败：{{error}}"

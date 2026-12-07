@@ -42,13 +42,33 @@ import type {
   SkillConflictSourceInfo,
 } from "@/lib/centralConflictSource";
 
+const TRANSPORT_DIAGNOSTIC_REASON_KEYS: Readonly<Record<string, string>> = {
+  "github_import.archive_timeout":
+    "central.updateCenter.failed.diagnosticReasons.archiveTimeout",
+  "github_import.archive_response_body":
+    "central.updateCenter.failed.diagnosticReasons.archiveResponseBody",
+};
+
 /**
- * Prefer the backend's stable code so the reason is localized; fall back to the
- * stored sentence for reconciliation reasons that carry their own text and for
- * inventories persisted before codes existed.
+ * Prefer the backend's stable code and transport diagnostic subtype so the
+ * reason is localized and actionable; fall back to the stored sentence for
+ * reconciliation reasons that carry their own text and for older inventories.
  */
 function failedRepositoryReason(item: FailedRepository, t: TFunction): string {
   if (!item.errorCode) return item.error;
+  if (
+    item.errorCode === "github_import.transport_failed" &&
+    item.diagnosticCategory
+  ) {
+    const diagnosticKey =
+      TRANSPORT_DIAGNOSTIC_REASON_KEYS[item.diagnosticCategory];
+    if (diagnosticKey) {
+      const diagnosticReason = t(diagnosticKey, {
+        defaultValue: "",
+      }) as string;
+      if (diagnosticReason) return diagnosticReason;
+    }
+  }
   const translated = t(`backendErrors.${item.errorCode}`, {
     defaultValue: "",
   }) as string;
@@ -72,6 +92,7 @@ export interface UpdateCenterTabHandlers {
     patch: Partial<DeletedPlatformCopyRowState>,
   ) => void;
   retryRepositories: (repositoryIds: string[], mode?: SkillRefreshMode) => void;
+  openGitHubTokenSettings?: () => void;
   resetUnknownSource?: () => void;
 }
 
@@ -116,6 +137,7 @@ export function UpdateCenterTabContent({
         inventory={inventory}
         repositorySources={repositorySources}
         onRetry={handlers.retryRepositories}
+        onOpenGitHubTokenSettings={handlers.openGitHubTokenSettings}
         retryingRepositoryIds={retryingRepositoryIds}
         disabled={actionsDisabled}
       />
@@ -194,12 +216,14 @@ function FailedRepositoriesPanel({
   inventory,
   repositorySources,
   onRetry,
+  onOpenGitHubTokenSettings,
   retryingRepositoryIds,
   disabled,
 }: {
   inventory: SkillUpdateInventory;
   repositorySources: ReadonlyMap<string, RepositorySourceDisplayInfo>;
   onRetry: (repositoryIds: string[], mode?: SkillRefreshMode) => void;
+  onOpenGitHubTokenSettings?: () => void;
   retryingRepositoryIds: readonly string[];
   disabled: boolean;
 }) {
@@ -257,6 +281,7 @@ function FailedRepositoriesPanel({
                 isRetrying={isRetrying}
                 disabled={disabled}
                 onRetry={onRetry}
+                onOpenGitHubTokenSettings={onOpenGitHubTokenSettings}
               />
             </div>
           </div>
@@ -276,37 +301,59 @@ function FailedRepositoryAction({
   isRetrying,
   disabled,
   onRetry,
+  onOpenGitHubTokenSettings,
 }: {
   item: FailedRepository;
   isRetrying: boolean;
   disabled: boolean;
   onRetry: (repositoryIds: string[], mode?: SkillRefreshMode) => void;
+  onOpenGitHubTokenSettings?: () => void;
 }) {
   const { t } = useTranslation();
-  if (item.retry !== "retryable" && item.retry !== "decision_required") {
+  const showRetry =
+    item.retry === "retryable" || item.retry === "decision_required";
+  const showTokenSettings =
+    item.errorCode === "github_import.configured_token_failed" &&
+    Boolean(onOpenGitHubTokenSettings);
+
+  if (!showRetry && !showTokenSettings) {
     return null;
   }
+
   const isDecision = item.retry === "decision_required";
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      className="shrink-0"
-      disabled={disabled || isRetrying}
-      onClick={() =>
-        onRetry([item.repositoryId], isDecision ? "sync" : undefined)
-      }
-    >
-      {isRetrying ? (
-        <Loader2 className="size-3.5 animate-spin" />
-      ) : (
-        <RefreshCw className="size-3.5" />
-      )}
-      {t(
-        isDecision
-          ? "central.updateCenter.failed.recheckWithSync"
-          : "central.updateCenter.failed.retry",
-      )}
-    </Button>
+    <div className="flex shrink-0 items-center gap-2">
+      {showTokenSettings ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          onClick={onOpenGitHubTokenSettings}
+        >
+          {t("central.updateCenter.failed.openGitHubTokenSettings")}
+        </Button>
+      ) : null}
+      {showRetry ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={disabled || isRetrying}
+          onClick={() =>
+            onRetry([item.repositoryId], isDecision ? "sync" : undefined)
+          }
+        >
+          {isRetrying ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="size-3.5" />
+          )}
+          {t(
+            isDecision
+              ? "central.updateCenter.failed.recheckWithSync"
+              : "central.updateCenter.failed.retry",
+          )}
+        </Button>
+      ) : null}
+    </div>
   );
 }

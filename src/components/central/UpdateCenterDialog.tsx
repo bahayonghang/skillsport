@@ -1,5 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
+import {
+  useInRouterContext,
+  useNavigate,
+  type NavigateFunction,
+} from "react-router-dom";
 import { toast } from "sonner";
 
 import {
@@ -69,8 +80,25 @@ const TAB_ORDER: readonly UpdateCenterTab[] = [
   "orphans",
 ] as const;
 
+function RouterNavigateBridge({
+  navigateRef,
+}: {
+  navigateRef: MutableRefObject<NavigateFunction | null>;
+}) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    navigateRef.current = navigate;
+    return () => {
+      navigateRef.current = null;
+    };
+  }, [navigate, navigateRef]);
+  return null;
+}
+
 export function UpdateCenterDialog() {
   const { t } = useTranslation();
+  const inRouter = useInRouterContext();
+  const navigateRef = useRef<NavigateFunction | null>(null);
 
   function formatApplyFailure(failure: SkillUpdateApplyFailure): string {
     const message = formatBackendError(
@@ -673,6 +701,10 @@ export function UpdateCenterDialog() {
     retryRepositories(repositoryIds, mode) {
       void handleRetryRepositories(repositoryIds, mode);
     },
+    openGitHubTokenSettings() {
+      closeDialog();
+      navigateRef.current?.("/settings/integrations#github-pat-section");
+    },
     resetUnknownSource() {
       void handleResetUnknownSource();
     },
@@ -680,6 +712,7 @@ export function UpdateCenterDialog() {
 
   return (
     <>
+    {inRouter ? <RouterNavigateBridge navigateRef={navigateRef} /> : null}
     <Dialog
       open={isDialogOpen}
       disablePointerDismissal={isWriteRunning}
