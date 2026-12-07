@@ -402,7 +402,6 @@ pub(super) enum GitHubEndpointProvenance {
 pub(super) struct GitHubArchiveInitialResponse {
     pub(super) response: reqwest::Response,
     pub(super) provenance: GitHubEndpointProvenance,
-    #[allow(dead_code)]
     pub(super) used_anonymous_fallback: bool,
 }
 

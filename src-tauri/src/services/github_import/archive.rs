@@ -220,8 +220,9 @@ async fn finish_repository_archive_response(
                 repo,
                 redirect_policy,
             )?;
+            let redirect_auth = auth_token.filter(|_| !initial.used_anonymous_fallback);
             let api_response =
-                send_archive_redirect_request(metadata_client, api_url, auth_token).await?;
+                send_archive_redirect_request(metadata_client, api_url, redirect_auth).await?;
             if api_response.status() != StatusCode::FOUND {
                 return Err(GithubImportError::ArchiveRedirectRejected);
             }
