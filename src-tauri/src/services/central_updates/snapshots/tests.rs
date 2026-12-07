@@ -5,6 +5,7 @@
 
 use super::*;
 use std::collections::HashSet;
+use std::sync::Mutex;
 
 fn repo(owner: &str, name: &str) -> GitHubRepoRef {
     GitHubRepoRef {
