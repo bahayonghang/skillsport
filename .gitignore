@@ -63,3 +63,5 @@ ref/
 
 # local skills CLI lockfile
 skills-lock.json
+
+reports/
