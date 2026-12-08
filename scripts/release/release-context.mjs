@@ -8,6 +8,9 @@ const SEMVER_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+
 const COMMIT_SHA = /^[0-9a-f]{40}$/i;
 export const RESOLVER_SUBPROCESS_TIMEOUT_MS = 120_000;
 export const RESOLVER_OUTPUT_CAP_BYTES = 1_048_576;
+// 1.x maintenance line: releases come only from commits on release/1.x
+// (docs/agents/git-and-release.md, "1.x Maintenance Line").
+export const RELEASE_BASE_REF = "origin/release/1.x";
 
 export function parseReleaseTag(tag) {
   const normalized = String(tag ?? "").trim();
@@ -72,7 +75,7 @@ export function run(command, args, cwd, options = {}) {
 export function resolveReleaseTag({ tag, cwd = process.cwd(), exec = run }) {
   const parsedTag = parseReleaseTag(tag);
   const sha = exec("git", ["rev-parse", `${parsedTag.tag}^{commit}`], cwd);
-  exec("git", ["merge-base", "--is-ancestor", sha, "origin/main"], cwd);
+  exec("git", ["merge-base", "--is-ancestor", sha, RELEASE_BASE_REF], cwd);
   return { ...parsedTag, sha };
 }
 
@@ -85,7 +88,7 @@ export function resolveRehearsalRef({ sha, cwd = process.cwd(), exec = run }) {
   if (resolved.toLowerCase() !== normalized.toLowerCase()) {
     throw new Error("Rehearsal ref did not resolve to the requested commit SHA.");
   }
-  exec("git", ["merge-base", "--is-ancestor", resolved, "origin/main"], cwd);
+  exec("git", ["merge-base", "--is-ancestor", resolved, RELEASE_BASE_REF], cwd);
   return { sha: resolved };
 }
 

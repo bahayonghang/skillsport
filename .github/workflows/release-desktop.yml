@@ -11,7 +11,7 @@ on:
         required: false
         type: string
       mode:
-        description: Rehearsal validates an exact main SHA without a GitHub Release; publish is tag-bound.
+        description: Rehearsal validates an exact release/1.x SHA without a GitHub Release; publish is tag-bound.
         required: false
         default: rehearsal
         type: choice
@@ -19,7 +19,7 @@ on:
           - rehearsal
           - publish
       rehearsal_ref:
-        description: Exact 40-character commit SHA on origin/main (required for rehearsal only)
+        description: Exact 40-character commit SHA on origin/release/1.x (required for rehearsal only)
         required: false
         type: string
       run_updater_staging_smoke:
@@ -59,7 +59,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "Manual releases must run from the main workflow definition." >&2; exit 1; }
+          [ "$GITHUB_REF" = "refs/heads/release/1.x" ] || { echo "Manual 1.x releases must run from the release/1.x workflow definition." >&2; exit 1; }
 
       - name: Checkout context resolver
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,7 +67,7 @@ jobs:
           fetch-depth: 0
 
       - name: Fetch canonical refs
-        run: git fetch --force origin main:refs/remotes/origin/main --tags
+        run: git fetch --force origin main:refs/remotes/origin/main release/1.x:refs/remotes/origin/release/1.x --tags
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
