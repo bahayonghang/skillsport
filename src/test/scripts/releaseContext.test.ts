@@ -28,6 +28,7 @@ type ReleaseContextHelpers = {
     cwd: string;
     exec?: ExecFn;
   }) => { sha: string };
+  assertReleasableShell: (args: { version: string; hasTauriShell: boolean }) => void;
   run: ExecFn;
   RESOLVER_SUBPROCESS_TIMEOUT_MS: number;
   RESOLVER_OUTPUT_CAP_BYTES: number;
@@ -40,6 +41,7 @@ const {
   resolveReleaseTag,
   resolveRehearsalRef,
   validateVersionSet,
+  assertReleasableShell,
   run,
   RESOLVER_SUBPROCESS_TIMEOUT_MS,
   RESOLVER_OUTPUT_CAP_BYTES,
@@ -67,6 +69,24 @@ describe("release context", () => {
         cargoVersion: "1.2.3",
       }),
     ).toThrow(/tauri\.conf\.json version mismatch/);
+  });
+
+  it("refuses to publish 2.x from the Tauri shell and allows it after the GPUI cutover", () => {
+    expect(() => assertReleasableShell({ version: "2.0.0", hasTauriShell: true })).toThrow(
+      /must ship from the GPUI desktop crate/,
+    );
+    expect(() => assertReleasableShell({ version: "2.0.0-beta.1", hasTauriShell: true })).toThrow(
+      /Tauri shell/,
+    );
+    expect(() => assertReleasableShell({ version: "1.1.4", hasTauriShell: true })).not.toThrow();
+    expect(() => assertReleasableShell({ version: "2.0.0", hasTauriShell: false })).not.toThrow();
+
+    const source = readFileSync("scripts/release/release-context.mjs", "utf8");
+    const publishPath = source.slice(
+      source.indexOf("export function resolveReleaseContext"),
+      source.indexOf("export function resolveRehearsalContext"),
+    );
+    expect(publishPath).toContain("assertReleasableShell(");
   });
 
   it("uses a peeled tag commit, origin/main ancestry, and locked Cargo metadata", () => {

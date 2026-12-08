@@ -32,6 +32,18 @@ export function validateVersionSet({ tag, packageVersion, tauriVersion, cargoVer
   return context;
 }
 
+// SkillPort 2.x ships from the GPUI desktop crate (docs/specs/2.0-gpui/spec.md).
+// While the Tauri shell still exists, a published 2.x tag would ship the 1.x UI
+// under a 2.x version, so publishing refuses it. The GPUI cutover removes this gate.
+export function assertReleasableShell({ version, hasTauriShell }) {
+  const major = Number.parseInt(String(version ?? "").split(".")[0], 10);
+  if (hasTauriShell && Number.isInteger(major) && major >= 2) {
+    throw new Error(
+      `SkillPort ${version} must ship from the GPUI desktop crate; the Tauri shell (src-tauri/tauri.conf.json) may only publish 1.x releases. See docs/specs/2.0-gpui/spec.md.`,
+    );
+  }
+}
+
 function isTimeoutError(error) {
   if (!error || typeof error !== "object") {
     return false;
@@ -112,6 +124,10 @@ export function resolveReleaseContext({ tag, cwd = process.cwd(), exec = run }) 
     packageVersion: packageJson.version,
     tauriVersion: tauriConfig.version,
     cargoVersion: cargoPackage.version,
+  });
+  assertReleasableShell({
+    version,
+    hasTauriShell: fs.existsSync(path.join(cwd, "src-tauri", "tauri.conf.json")),
   });
 
   return { ...releaseTag, releaseName: `SkillPort v${version}` };
