@@ -5,18 +5,16 @@
 //! reviewed outcomes; UUID generation, stable diagnostic fields, redaction,
 //! timing and best-effort persistence stay private in the module.
 
-#[cfg(test)]
-mod golden_tests;
 mod operation;
 mod policy;
 
 pub use operation::{
-    mark_interrupted_operations_best_effort, record_runtime_failure, record_terminal,
-    run_operation, OperationBatchId, OperationContext, OperationId, OperationStatus,
-    OperationSubjectKind, OperationTarget, OperationTargetKind, ReviewedDiagnostic,
-    ReviewedFailure, RuntimeFailureContext, SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem,
-    SafeIdentifier, SafeOperationResult,
+    mark_interrupted_operations_best_effort, record_runtime_failure, OperationBatchId,
+    OperationContext, OperationId, OperationStatus, OperationSubjectKind, OperationTarget,
+    OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, RuntimeFailureContext, SafeDetailKey,
+    SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult,
 };
+pub(crate) use operation::{record_terminal, run_operation};
 pub use policy::{
     CommandLogPolicy, CommandPolicyEntry, ExclusionReason, OperationAction, OperationCategory,
     OperationDefinition, OperationLifecycle, OperationPhase, RuntimeOnlyReason,

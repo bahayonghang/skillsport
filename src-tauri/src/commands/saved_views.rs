@@ -3,12 +3,13 @@
 //! 5 个 IPC：list / create / update / delete / reorder。
 //! `query` 字段是前端 `CentralViewState` 的 JSON，后端透传不解析。
 
+use crate::OperationRunner;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::db::{self, DbPool, SavedView};
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
+    OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::targets::ActiveTarget;
@@ -147,26 +148,23 @@ pub async fn create_saved_view(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("create_saved_view")
-            .expect("create_saved_view must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("create_saved_view must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            |view: &SavedView| {
-                SafeOperationResult::succeeded("Saved view created.")
-                    .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&view.id))
-            },
-            || async move {
-                create_saved_view_impl(&pool, input)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("create_saved_view");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                |view: &SavedView| {
+                    SafeOperationResult::succeeded("Saved view created.")
+                        .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&view.id))
+                },
+                || async move {
+                    create_saved_view_impl(&pool, input).await.map_err(|_| {
+                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                    })
+                },
+            )
+            .await
     })
 }
 
@@ -184,25 +182,24 @@ pub async fn update_saved_view(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("update_saved_view")
-            .expect("update_saved_view must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("update_saved_view must be auditable")
-        };
+        let definition = OperationRunner::definition("update_saved_view");
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::SavedView, SafeIdentifier::new(&id));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| SafeOperationResult::succeeded("Saved view updated."),
-            || async move {
-                update_saved_view_impl(&pool, &id, input)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| SafeOperationResult::succeeded("Saved view updated."),
+                || async move {
+                    update_saved_view_impl(&pool, &id, input)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -219,25 +216,22 @@ pub async fn delete_saved_view(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("delete_saved_view")
-            .expect("delete_saved_view must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("delete_saved_view must be auditable")
-        };
+        let definition = OperationRunner::definition("delete_saved_view");
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::SavedView, SafeIdentifier::new(&id));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| SafeOperationResult::succeeded("Saved view deleted."),
-            || async move {
-                delete_saved_view_impl(&pool, &id)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| SafeOperationResult::succeeded("Saved view deleted."),
+                || async move {
+                    delete_saved_view_impl(&pool, &id).await.map_err(|_| {
+                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                    })
+                },
+            )
+            .await
     })
 }
 
@@ -255,26 +249,23 @@ pub async fn reorder_saved_views(
         };
         let pool = request_context.db().clone();
         let requested_count = ids.len() as u64;
-        let entry = crate::ipc_registry::command_policy("reorder_saved_views")
-            .expect("reorder_saved_views must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("reorder_saved_views must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            move |_| {
-                SafeOperationResult::succeeded("Saved views reordered.")
-                    .count(SafeDetailKey::RequestedCount, requested_count)
-            },
-            || async move {
-                reorder_saved_views_impl(&pool, ids)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("reorder_saved_views");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                move |_| {
+                    SafeOperationResult::succeeded("Saved views reordered.")
+                        .count(SafeDetailKey::RequestedCount, requested_count)
+                },
+                || async move {
+                    reorder_saved_views_impl(&pool, ids).await.map_err(|_| {
+                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                    })
+                },
+            )
+            .await
     })
 }
 
@@ -570,61 +561,60 @@ mod tests {
     async fn audited_saved_view_success_and_failure_never_persist_name_query_or_icon() {
         let pool = setup_test_db().await;
         let state = test_app_state(pool.clone());
-        let entry = crate::ipc_registry::command_policy("create_saved_view").unwrap();
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            panic!("create_saved_view must be auditable")
-        };
+        let definition = OperationRunner::definition("create_saved_view");
         let planted_name = "private-view-name";
         let planted_query = r#"{"path":"C:\\Users\\alice\\secret","token":"ghp_private"}"#;
         let planted_icon = "private-icon";
         let success_pool = pool.clone();
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationTarget::local(),
-            |view: &SavedView| {
-                SafeOperationResult::succeeded("Saved view created.")
-                    .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&view.id))
-            },
-            || async move {
-                create_saved_view_impl(
-                    &success_pool,
-                    CreateSavedViewInput {
-                        name: planted_name.to_string(),
-                        query: planted_query.to_string(),
-                        icon: Some(planted_icon.to_string()),
-                        pinned: false,
-                    },
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
-        .unwrap();
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationTarget::local(),
+                |view: &SavedView| {
+                    SafeOperationResult::succeeded("Saved view created.")
+                        .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&view.id))
+                },
+                || async move {
+                    create_saved_view_impl(
+                        &success_pool,
+                        CreateSavedViewInput {
+                            name: planted_name.to_string(),
+                            query: planted_query.to_string(),
+                            icon: Some(planted_icon.to_string()),
+                            pinned: false,
+                        },
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await
+            .unwrap();
 
         let failure_pool = pool.clone();
-        let failure = crate::observability::run_operation(
-            &state,
-            definition,
-            OperationTarget::local(),
-            |_| SafeOperationResult::succeeded("Saved view created."),
-            || async move {
-                create_saved_view_impl(
-                    &failure_pool,
-                    CreateSavedViewInput {
-                        name: " ".to_string(),
-                        query: planted_query.to_string(),
-                        icon: Some(planted_icon.to_string()),
-                        pinned: false,
-                    },
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
-        .unwrap_err();
+        let failure = state
+            .operations()
+            .run_operation(
+                definition,
+                OperationTarget::local(),
+                |_| SafeOperationResult::succeeded("Saved view created."),
+                || async move {
+                    create_saved_view_impl(
+                        &failure_pool,
+                        CreateSavedViewInput {
+                            name: " ".to_string(),
+                            query: planted_query.to_string(),
+                            icon: Some(planted_icon.to_string()),
+                            pinned: false,
+                        },
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await
+            .unwrap_err();
         assert_eq!(failure.code, "internal.unexpected");
         assert!(failure.correlation_id.is_some());
 

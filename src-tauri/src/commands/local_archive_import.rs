@@ -6,12 +6,13 @@
 //! filesystem beyond reading the archive; the import command re-verifies
 //! the fingerprint before any Central/DB mutation.
 
+use crate::OperationRunner;
 use tauri::State;
 
 use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic,
-    ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::services::local_archive_import;
 use crate::targets::ActiveTarget;
@@ -21,16 +22,6 @@ pub use crate::services::local_archive_import::{
     ArchiveFingerprint, LocalArchiveImportError, LocalArchiveImportResolution,
     LocalArchiveImportResult, LocalArchivePreview, LocalSkillConflict,
 };
-
-fn operation_definition() -> OperationDefinition {
-    match crate::ipc_registry::command_policy("import_local_skill_archive")
-        .expect("local archive import command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => panic!("local archive import must use Operation policy"),
-    }
-}
 
 fn reviewed_failure(definition: OperationDefinition, error: IpcError) -> ReviewedFailure {
     let code = REVIEWED_IPC_ERROR_CODES
@@ -113,40 +104,44 @@ pub async fn import_local_skill_archive(
                 ));
             }
             let pool = request_context.db().clone();
-            let definition = operation_definition();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |result: &LocalArchiveImportResult| {
-                    let base = if matches!(result.resolution, LocalArchiveImportResolution::Skip) {
-                        SafeOperationResult::partial("Skipped the local skill archive import.")
-                    } else {
-                        SafeOperationResult::succeeded("Imported a local skill archive.")
-                    };
-                    base.identifier(
-                        SafeDetailKey::Identifier,
-                        SafeIdentifier::new(&result.imported_skill_id),
-                    )
-                    .count(SafeDetailKey::AffectedCount, result.file_count as u64)
-                    .flag(SafeDetailKey::Changed, result.replaced_existing)
-                    .stable(SafeDetailKey::Mode, resolution_label(&result.resolution))
-                },
-                || async move {
-                    local_archive_import::import_local_skill_archive_impl(
-                        &pool,
-                        &archive_path,
-                        expected_fingerprint,
-                        resolution,
-                        renamed_skill_id,
-                    )
-                    .await
-                    .map_err(|error| {
-                        reviewed_failure(definition, IpcError::from(error.to_ipc_error()))
-                    })
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("import_local_skill_archive");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |result: &LocalArchiveImportResult| {
+                        let base =
+                            if matches!(result.resolution, LocalArchiveImportResolution::Skip) {
+                                SafeOperationResult::partial(
+                                    "Skipped the local skill archive import.",
+                                )
+                            } else {
+                                SafeOperationResult::succeeded("Imported a local skill archive.")
+                            };
+                        base.identifier(
+                            SafeDetailKey::Identifier,
+                            SafeIdentifier::new(&result.imported_skill_id),
+                        )
+                        .count(SafeDetailKey::AffectedCount, result.file_count as u64)
+                        .flag(SafeDetailKey::Changed, result.replaced_existing)
+                        .stable(SafeDetailKey::Mode, resolution_label(&result.resolution))
+                    },
+                    || async move {
+                        local_archive_import::import_local_skill_archive_impl(
+                            &pool,
+                            &archive_path,
+                            expected_fingerprint,
+                            resolution,
+                            renamed_skill_id,
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from(error.to_ipc_error()))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )

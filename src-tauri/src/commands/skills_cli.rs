@@ -9,9 +9,10 @@ mod helpers;
 #[cfg(test)]
 mod tests;
 
+use crate::OperationRunner;
 use helpers::{
-    job_lease_error, open_transport, operation_definition, require_capability, reviewed_failure,
-    skills_cli_failure, to_ipc_error,
+    job_lease_error, open_transport, require_capability, reviewed_failure, skills_cli_failure,
+    to_ipc_error,
 };
 use tauri::{AppHandle, State};
 
@@ -78,22 +79,23 @@ pub async fn skills_cli_install_targets(
         let pool = context.db().clone();
         require_capability(context.target(), SkillsCliCapability::InstallTargets)?;
         let tx = open_transport(context.target()).await?;
-        let definition = operation_definition("skills_cli_install_targets");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |targets: &Vec<SkillsCliInstallTarget>| {
-                SafeOperationResult::succeeded("Refreshed Skills CLI install targets.")
-                    .count(SafeDetailKey::AffectedCount, targets.len() as u64)
-            },
-            || async move {
-                domain::install_targets(&tx, &pool)
-                    .await
-                    .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("skills_cli_install_targets");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |targets: &Vec<SkillsCliInstallTarget>| {
+                    SafeOperationResult::succeeded("Refreshed Skills CLI install targets.")
+                        .count(SafeDetailKey::AffectedCount, targets.len() as u64)
+                },
+                || async move {
+                    domain::install_targets(&tx, &pool)
+                        .await
+                        .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -139,22 +141,23 @@ pub async fn skills_cli_reveal_skill_folder(
         let context = state.resolve_target_context().await?;
         require_capability(context.target(), SkillsCliCapability::RevealFolder)?;
         let tx = open_transport(context.target()).await?;
-        let definition = operation_definition("skills_cli_reveal_skill_folder");
+        let definition = OperationRunner::definition("skills_cli_reveal_skill_folder");
         let operation_context = OperationContext::new(OperationTarget::local()).subject(
             OperationSubjectKind::Skill,
             SafeIdentifier::new(&skill_name),
         );
-        crate::observability::run_operation(
-            &state,
-            definition,
-            operation_context,
-            |_| SafeOperationResult::succeeded("Revealed a Skills CLI skill folder."),
-            || async move {
-                domain::reveal_skill_folder(&tx, &skill_name)
-                    .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                operation_context,
+                |_| SafeOperationResult::succeeded("Revealed a Skills CLI skill folder."),
+                || async move {
+                    domain::reveal_skill_folder(&tx, &skill_name)
+                        .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -169,19 +172,20 @@ pub async fn skills_cli_export_inventory(
         let context = state.resolve_target_context().await?;
         require_capability(context.target(), SkillsCliCapability::ExportInventory)?;
         let tx = open_transport(context.target()).await?;
-        let definition = operation_definition("skills_cli_export_inventory");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |_| SafeOperationResult::succeeded("Exported the Skills CLI inventory."),
-            || async move {
-                domain::export_inventory(&tx, std::path::PathBuf::from(path), json)
-                    .await
-                    .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("skills_cli_export_inventory");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |_| SafeOperationResult::succeeded("Exported the Skills CLI inventory."),
+                || async move {
+                    domain::export_inventory(&tx, std::path::PathBuf::from(path), json)
+                        .await
+                        .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -194,23 +198,24 @@ pub async fn cancel_skills_cli_job(
     crate::ipc_boundary_async!("cancel_skills_cli_job", {
         let context = state.resolve_target_context().await?;
         require_capability(context.target(), SkillsCliCapability::CancelJob)?;
-        let definition = operation_definition("cancel_skills_cli_job");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |changed: &bool| {
-                SafeOperationResult::succeeded("Requested Skills CLI cancellation.")
-                    .flag(SafeDetailKey::Changed, *changed)
-            },
-            || async {
-                state
-                    .skills_cli_jobs
-                    .cancel(&job_id)
-                    .map_err(|error| reviewed_failure(definition, job_lease_error(error)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("cancel_skills_cli_job");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |changed: &bool| {
+                    SafeOperationResult::succeeded("Requested Skills CLI cancellation.")
+                        .flag(SafeDetailKey::Changed, *changed)
+                },
+                || async {
+                    state
+                        .skills_cli_jobs
+                        .cancel(&job_id)
+                        .map_err(|error| reviewed_failure(definition, job_lease_error(error)))
+                },
+            )
+            .await
     })
 }
 
@@ -232,35 +237,36 @@ pub async fn skills_cli_add_global(
         let active_target = context.target().clone();
         require_capability(&active_target, SkillsCliCapability::AddGlobal)?;
         let tx = open_transport(&active_target).await?;
-        let definition = operation_definition("skills_cli_add_global");
+        let definition = OperationRunner::definition("skills_cli_add_global");
         let requested_skills = skill_names.len() as u64;
         let requested_platforms = skillport_agent_ids.len() as u64;
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |result: &SkillsCliAddResult| {
-                SafeOperationResult::succeeded("Installed Skills CLI global skills.")
-                    .count(SafeDetailKey::RequestedCount, requested_skills)
-                    .count(
-                        SafeDetailKey::SucceededCount,
-                        result.installed_skills as u64,
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |result: &SkillsCliAddResult| {
+                    SafeOperationResult::succeeded("Installed Skills CLI global skills.")
+                        .count(SafeDetailKey::RequestedCount, requested_skills)
+                        .count(
+                            SafeDetailKey::SucceededCount,
+                            result.installed_skills as u64,
+                        )
+                        .count(SafeDetailKey::AffectedCount, requested_platforms)
+                },
+                || async move {
+                    domain::add_global(
+                        &tx,
+                        &source,
+                        skill_names,
+                        skillport_agent_ids,
+                        Some(lease.cancel_flag()),
                     )
-                    .count(SafeDetailKey::AffectedCount, requested_platforms)
-            },
-            || async move {
-                domain::add_global(
-                    &tx,
-                    &source,
-                    skill_names,
-                    skillport_agent_ids,
-                    Some(lease.cancel_flag()),
-                )
-                .await
-                .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+                    .await
+                    .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -282,34 +288,35 @@ pub async fn skills_cli_remove_global(
         let pool = context.db().clone();
         require_capability(&active_target, SkillsCliCapability::RemoveGlobal)?;
         let tx = open_transport(&active_target).await?;
-        let definition = operation_definition("skills_cli_remove_global");
+        let definition = OperationRunner::definition("skills_cli_remove_global");
         let operation_context = OperationContext::new(OperationTarget::local()).subject(
             OperationSubjectKind::Skill,
             SafeIdentifier::new(&skill_name),
         );
-        crate::observability::run_operation(
-            &state,
-            definition,
-            operation_context,
-            |result: &SkillsCliRemoveResult| {
-                SafeOperationResult::succeeded("Removed a Skills CLI global skill.")
-                    .flag(SafeDetailKey::Changed, result.removed_canonical)
-                    .count(
-                        SafeDetailKey::AffectedCount,
-                        result.removed_managed_agent_ids.len() as u64,
-                    )
-                    .count(
-                        SafeDetailKey::SkippedCount,
-                        result.retained_direct_copy_agent_ids.len() as u64,
-                    )
-            },
-            || async move {
-                domain::remove_global(&tx, &pool, &skill_name, force, Some(lease.cancel_flag()))
-                    .await
-                    .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                operation_context,
+                |result: &SkillsCliRemoveResult| {
+                    SafeOperationResult::succeeded("Removed a Skills CLI global skill.")
+                        .flag(SafeDetailKey::Changed, result.removed_canonical)
+                        .count(
+                            SafeDetailKey::AffectedCount,
+                            result.removed_managed_agent_ids.len() as u64,
+                        )
+                        .count(
+                            SafeDetailKey::SkippedCount,
+                            result.retained_direct_copy_agent_ids.len() as u64,
+                        )
+                },
+                || async move {
+                    domain::remove_global(&tx, &pool, &skill_name, force, Some(lease.cancel_flag()))
+                        .await
+                        .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -332,34 +339,35 @@ pub async fn skills_cli_link_platform(
         require_capability(&active_target, SkillsCliCapability::LinkPlatform)?;
         let tx = open_transport(&active_target).await?;
 
-        let definition = operation_definition("skills_cli_link_platform");
+        let definition = OperationRunner::definition("skills_cli_link_platform");
         let operation_context = OperationContext::new(OperationTarget::local()).subject(
             OperationSubjectKind::Skill,
             SafeIdentifier::new(&skill_name),
         );
         let logged_agent = SafeIdentifier::new(&skillport_agent_id);
-        crate::observability::run_operation(
-            &state,
-            definition,
-            operation_context,
-            move |_| {
-                SafeOperationResult::succeeded("Linked a Skills CLI platform placement.")
-                    .flag(SafeDetailKey::Changed, true)
-                    .identifier(SafeDetailKey::Identifier, logged_agent)
-            },
-            || async move {
-                domain::link_platform(
-                    &tx,
-                    &pool,
-                    &skill_name,
-                    &skillport_agent_id,
-                    Some(lease.cancel_flag()),
-                )
-                .await
-                .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                operation_context,
+                move |_| {
+                    SafeOperationResult::succeeded("Linked a Skills CLI platform placement.")
+                        .flag(SafeDetailKey::Changed, true)
+                        .identifier(SafeDetailKey::Identifier, logged_agent)
+                },
+                || async move {
+                    domain::link_platform(
+                        &tx,
+                        &pool,
+                        &skill_name,
+                        &skillport_agent_id,
+                        Some(lease.cancel_flag()),
+                    )
+                    .await
+                    .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -383,35 +391,36 @@ pub async fn skills_cli_unlink_platform(
         require_capability(&active_target, SkillsCliCapability::UnlinkPlatform)?;
         let tx = open_transport(&active_target).await?;
 
-        let definition = operation_definition("skills_cli_unlink_platform");
+        let definition = OperationRunner::definition("skills_cli_unlink_platform");
         let operation_context = OperationContext::new(OperationTarget::local()).subject(
             OperationSubjectKind::Skill,
             SafeIdentifier::new(&skill_name),
         );
         let logged_agent = SafeIdentifier::new(&skillport_agent_id);
-        crate::observability::run_operation(
-            &state,
-            definition,
-            operation_context,
-            move |_| {
-                SafeOperationResult::succeeded("Unlinked a Skills CLI platform placement.")
-                    .flag(SafeDetailKey::Changed, true)
-                    .identifier(SafeDetailKey::Identifier, logged_agent)
-            },
-            || async move {
-                domain::unlink_platform(
-                    &tx,
-                    &pool,
-                    &skill_name,
-                    &skillport_agent_id,
-                    force,
-                    Some(lease.cancel_flag()),
-                )
-                .await
-                .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                operation_context,
+                move |_| {
+                    SafeOperationResult::succeeded("Unlinked a Skills CLI platform placement.")
+                        .flag(SafeDetailKey::Changed, true)
+                        .identifier(SafeDetailKey::Identifier, logged_agent)
+                },
+                || async move {
+                    domain::unlink_platform(
+                        &tx,
+                        &pool,
+                        &skill_name,
+                        &skillport_agent_id,
+                        force,
+                        Some(lease.cancel_flag()),
+                    )
+                    .await
+                    .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -440,32 +449,33 @@ pub async fn skills_cli_link_platform_batch(
             .map(|item| (item.skill_name.clone(), item.skillport_agent_id.clone()))
             .collect();
         let requested = pairs.len() as u64;
-        let definition = operation_definition("skills_cli_link_platform_batch");
+        let definition = OperationRunner::definition("skills_cli_link_platform_batch");
         let subject = items[0].skill_name.clone();
         let operation_context = OperationContext::new(OperationTarget::local())
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&subject));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            operation_context,
-            move |outcome: &SkillsCliPlacementMutationOutcome| {
-                SafeOperationResult::succeeded("Linked Skills CLI platform placements.")
-                    .flag(SafeDetailKey::Changed, !outcome.succeeded.is_empty())
-                    .count(SafeDetailKey::RequestedCount, requested)
-                    .count(
-                        SafeDetailKey::SucceededCount,
-                        outcome.succeeded.len() as u64,
-                    )
-                    .count(SafeDetailKey::FailedCount, outcome.failed.len() as u64)
-                    .count(SafeDetailKey::SkippedCount, outcome.skipped.len() as u64)
-            },
-            || async move {
-                domain::link_platforms_batch(&tx, &pool, &pairs, Some(lease.cancel_flag()))
-                    .await
-                    .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                operation_context,
+                move |outcome: &SkillsCliPlacementMutationOutcome| {
+                    SafeOperationResult::succeeded("Linked Skills CLI platform placements.")
+                        .flag(SafeDetailKey::Changed, !outcome.succeeded.is_empty())
+                        .count(SafeDetailKey::RequestedCount, requested)
+                        .count(
+                            SafeDetailKey::SucceededCount,
+                            outcome.succeeded.len() as u64,
+                        )
+                        .count(SafeDetailKey::FailedCount, outcome.failed.len() as u64)
+                        .count(SafeDetailKey::SkippedCount, outcome.skipped.len() as u64)
+                },
+                || async move {
+                    domain::link_platforms_batch(&tx, &pool, &pairs, Some(lease.cancel_flag()))
+                        .await
+                        .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -495,32 +505,39 @@ pub async fn skills_cli_unlink_platform_batch(
             .map(|item| (item.skill_name.clone(), item.skillport_agent_id.clone()))
             .collect();
         let requested = pairs.len() as u64;
-        let definition = operation_definition("skills_cli_unlink_platform_batch");
+        let definition = OperationRunner::definition("skills_cli_unlink_platform_batch");
         let subject = items[0].skill_name.clone();
         let operation_context = OperationContext::new(OperationTarget::local())
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&subject));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            operation_context,
-            move |outcome: &SkillsCliPlacementMutationOutcome| {
-                SafeOperationResult::succeeded("Unlinked Skills CLI platform placements.")
-                    .flag(SafeDetailKey::Changed, !outcome.succeeded.is_empty())
-                    .count(SafeDetailKey::RequestedCount, requested)
-                    .count(
-                        SafeDetailKey::SucceededCount,
-                        outcome.succeeded.len() as u64,
+        state
+            .operations()
+            .run_operation(
+                definition,
+                operation_context,
+                move |outcome: &SkillsCliPlacementMutationOutcome| {
+                    SafeOperationResult::succeeded("Unlinked Skills CLI platform placements.")
+                        .flag(SafeDetailKey::Changed, !outcome.succeeded.is_empty())
+                        .count(SafeDetailKey::RequestedCount, requested)
+                        .count(
+                            SafeDetailKey::SucceededCount,
+                            outcome.succeeded.len() as u64,
+                        )
+                        .count(SafeDetailKey::FailedCount, outcome.failed.len() as u64)
+                        .count(SafeDetailKey::SkippedCount, outcome.skipped.len() as u64)
+                },
+                || async move {
+                    domain::unlink_platforms_batch(
+                        &tx,
+                        &pool,
+                        &pairs,
+                        force,
+                        Some(lease.cancel_flag()),
                     )
-                    .count(SafeDetailKey::FailedCount, outcome.failed.len() as u64)
-                    .count(SafeDetailKey::SkippedCount, outcome.skipped.len() as u64)
-            },
-            || async move {
-                domain::unlink_platforms_batch(&tx, &pool, &pairs, force, Some(lease.cancel_flag()))
                     .await
                     .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+                },
+            )
+            .await
     })
 }
 
@@ -569,29 +586,30 @@ pub async fn skills_cli_check_updates(
         require_capability(&active_target, SkillsCliCapability::CheckUpdates)?;
         let tx = open_transport(&active_target).await?;
         let github = github_from_state(&state).await?;
-        let definition = operation_definition("skills_cli_check_updates");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |inventory: &SkillsCliUpdateInventory| {
-                SafeOperationResult::succeeded("Checked Skills CLI updates.")
-                    .count(SafeDetailKey::AffectedCount, inventory.skills.len() as u64)
-            },
-            || async move {
-                check_updates(
-                    &tx,
-                    &pool,
-                    &github,
-                    &EventSinkUpdateProgress(&TauriEventSink::new(&app)),
-                    &job_id,
-                    Some(lease.cancel_flag()),
-                )
-                .await
-                .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("skills_cli_check_updates");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |inventory: &SkillsCliUpdateInventory| {
+                    SafeOperationResult::succeeded("Checked Skills CLI updates.")
+                        .count(SafeDetailKey::AffectedCount, inventory.skills.len() as u64)
+                },
+                || async move {
+                    check_updates(
+                        &tx,
+                        &pool,
+                        &github,
+                        &EventSinkUpdateProgress(&TauriEventSink::new(&app)),
+                        &job_id,
+                        Some(lease.cancel_flag()),
+                    )
+                    .await
+                    .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -625,24 +643,25 @@ pub async fn skills_cli_verify_update_baseline(
         require_capability(context.target(), SkillsCliCapability::VerifyUpdateBaseline)?;
         let tx = open_transport(context.target()).await?;
         let pool = context.db().clone();
-        let definition = operation_definition("skills_cli_verify_update_baseline");
+        let definition = OperationRunner::definition("skills_cli_verify_update_baseline");
         let requested = skill_names.len() as u64;
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |inventory: &SkillsCliUpdateInventory| {
-                SafeOperationResult::succeeded("Verified Skills CLI update baselines.")
-                    .count(SafeDetailKey::RequestedCount, requested)
-                    .count(SafeDetailKey::AffectedCount, inventory.skills.len() as u64)
-            },
-            || async move {
-                verify_update_baseline(&tx, &pool, &skill_names, Some(lease.cancel_flag()))
-                    .await
-                    .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |inventory: &SkillsCliUpdateInventory| {
+                    SafeOperationResult::succeeded("Verified Skills CLI update baselines.")
+                        .count(SafeDetailKey::RequestedCount, requested)
+                        .count(SafeDetailKey::AffectedCount, inventory.skills.len() as u64)
+                },
+                || async move {
+                    verify_update_baseline(&tx, &pool, &skill_names, Some(lease.cancel_flag()))
+                        .await
+                        .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -664,34 +683,35 @@ pub async fn skills_cli_apply_updates(
         require_capability(&active_target, SkillsCliCapability::ApplyUpdates)?;
         let tx = open_transport(&active_target).await?;
         let github = github_from_state(&state).await?;
-        let definition = operation_definition("skills_cli_apply_updates");
+        let definition = OperationRunner::definition("skills_cli_apply_updates");
         let requested = request.selections.len() as u64;
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |result: &SkillsCliApplyResult| {
-                SafeOperationResult::succeeded("Applied Skills CLI updates.")
-                    .count(SafeDetailKey::RequestedCount, requested)
-                    .count(
-                        SafeDetailKey::SucceededCount,
-                        result.applied_skill_names.len() as u64,
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |result: &SkillsCliApplyResult| {
+                    SafeOperationResult::succeeded("Applied Skills CLI updates.")
+                        .count(SafeDetailKey::RequestedCount, requested)
+                        .count(
+                            SafeDetailKey::SucceededCount,
+                            result.applied_skill_names.len() as u64,
+                        )
+                },
+                || async move {
+                    apply_updates(
+                        &tx,
+                        &pool,
+                        &github,
+                        &EventSinkUpdateProgress(&TauriEventSink::new(&app)),
+                        &request,
+                        Some(lease.cancel_flag()),
                     )
-            },
-            || async move {
-                apply_updates(
-                    &tx,
-                    &pool,
-                    &github,
-                    &EventSinkUpdateProgress(&TauriEventSink::new(&app)),
-                    &request,
-                    Some(lease.cancel_flag()),
-                )
-                .await
-                .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+                    .await
+                    .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }
 
@@ -711,22 +731,23 @@ pub async fn skills_cli_retry_update_recovery(
         require_capability(context.target(), SkillsCliCapability::RetryUpdateRecovery)?;
         let tx = open_transport(context.target()).await?;
         let pool = context.db().clone();
-        let definition = operation_definition("skills_cli_retry_update_recovery");
+        let definition = OperationRunner::definition("skills_cli_retry_update_recovery");
         let operation_context = OperationContext::new(OperationTarget::local()).subject(
             OperationSubjectKind::Operation,
             SafeIdentifier::new(&operation_id),
         );
-        crate::observability::run_operation(
-            &state,
-            definition,
-            operation_context,
-            |_| SafeOperationResult::succeeded("Retried Skills CLI update recovery."),
-            || async move {
-                retry_update_recovery(&tx, &pool, &operation_id, Some(lease.cancel_flag()))
-                    .await
-                    .map_err(|error| skills_cli_failure(definition, &error))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                operation_context,
+                |_| SafeOperationResult::succeeded("Retried Skills CLI update recovery."),
+                || async move {
+                    retry_update_recovery(&tx, &pool, &operation_id, Some(lease.cancel_flag()))
+                        .await
+                        .map_err(|error| skills_cli_failure(definition, &error))
+                },
+            )
+            .await
     })
 }

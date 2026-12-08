@@ -1,3 +1,4 @@
+use crate::OperationRunner;
 #[cfg(test)]
 use serde_json::json;
 use std::collections::HashMap;
@@ -8,22 +9,12 @@ use super::settings_policy::{
 };
 use crate::db::{self, DbPool, ScanDirectory};
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
 };
 use crate::paths::{expand_home_path, expand_remote_home_path, path_to_string};
 use crate::secrets::{AI_API_KEY_SECRET_KEY, GITHUB_PAT_SECRET_KEY};
 use crate::AppState;
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("settings command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("settings command must have an operation policy"),
-    }
-}
 
 fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
     ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -193,19 +184,20 @@ pub async fn add_scan_directory(
         let (_, audit_target) = audit_target(&active_target);
         let pool = request_context.db().clone();
         let remote_home = active_target.remote_home();
-        let definition = operation_definition("add_scan_directory");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            |_| SafeOperationResult::succeeded("Scan directory added."),
-            || async {
-                add_scan_directory_impl_for_home(&pool, &path, label.as_deref(), remote_home)
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("add_scan_directory");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                |_| SafeOperationResult::succeeded("Scan directory added."),
+                || async {
+                    add_scan_directory_impl_for_home(&pool, &path, label.as_deref(), remote_home)
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                },
+            )
+            .await
     })
 }
 
@@ -220,19 +212,20 @@ pub async fn remove_scan_directory(
         let active_target = request_context.target().clone();
         let (_, audit_target) = audit_target(&active_target);
         let pool = request_context.db().clone();
-        let definition = operation_definition("remove_scan_directory");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            |_| SafeOperationResult::succeeded("Scan directory removed."),
-            || async {
-                remove_scan_directory_impl(&pool, &path)
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("remove_scan_directory");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                |_| SafeOperationResult::succeeded("Scan directory removed."),
+                || async {
+                    remove_scan_directory_impl(&pool, &path)
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                },
+            )
+            .await
     })
 }
 
@@ -248,22 +241,23 @@ pub async fn set_scan_directory_active(
         let active_target = request_context.target().clone();
         let (_, audit_target) = audit_target(&active_target);
         let pool = request_context.db().clone();
-        let definition = operation_definition("set_scan_directory_active");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            |_| {
-                SafeOperationResult::succeeded("Scan directory state updated.")
-                    .flag(SafeDetailKey::Changed, true)
-            },
-            || async {
-                set_scan_directory_active_impl(&pool, &path, is_active)
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("set_scan_directory_active");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                |_| {
+                    SafeOperationResult::succeeded("Scan directory state updated.")
+                        .flag(SafeDetailKey::Changed, true)
+                },
+                || async {
+                    set_scan_directory_active_impl(&pool, &path, is_active)
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                },
+            )
+            .await
     })
 }
 
@@ -311,27 +305,28 @@ pub async fn set_ai_api_key(
     provider: Option<String>,
 ) -> crate::ipc_error::IpcResult<crate::services::ai_provider::AiApiKeyState> {
     crate::ipc_boundary_async!("set_ai_api_key", {
-        let definition = operation_definition("set_ai_api_key");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |_| {
-                SafeOperationResult::succeeded("AI API credential stored.")
-                    .flag(SafeDetailKey::Changed, true)
-            },
-            || async {
-                crate::services::ai_provider::set_ai_api_key_impl(
-                    &state.db,
-                    state.secrets.as_ref(),
-                    value,
-                    provider.as_deref(),
-                )
-                .await
-                .map_err(|_| reviewed_failure(definition))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("set_ai_api_key");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |_| {
+                    SafeOperationResult::succeeded("AI API credential stored.")
+                        .flag(SafeDetailKey::Changed, true)
+                },
+                || async {
+                    crate::services::ai_provider::set_ai_api_key_impl(
+                        &state.db,
+                        state.secrets.as_ref(),
+                        value,
+                        provider.as_deref(),
+                    )
+                    .await
+                    .map_err(|_| reviewed_failure(definition))
+                },
+            )
+            .await
     })
 }
 
@@ -342,26 +337,27 @@ pub async fn clear_ai_api_key(
     provider: Option<String>,
 ) -> crate::ipc_error::IpcResult<crate::services::ai_provider::AiApiKeyState> {
     crate::ipc_boundary_async!("clear_ai_api_key", {
-        let definition = operation_definition("clear_ai_api_key");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |_| {
-                SafeOperationResult::succeeded("AI API credential cleared.")
-                    .flag(SafeDetailKey::Changed, true)
-            },
-            || async {
-                crate::services::ai_provider::clear_ai_api_key_impl(
-                    &state.db,
-                    state.secrets.as_ref(),
-                    provider.as_deref(),
-                )
-                .await
-                .map_err(|_| reviewed_failure(definition))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("clear_ai_api_key");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |_| {
+                    SafeOperationResult::succeeded("AI API credential cleared.")
+                        .flag(SafeDetailKey::Changed, true)
+                },
+                || async {
+                    crate::services::ai_provider::clear_ai_api_key_impl(
+                        &state.db,
+                        state.secrets.as_ref(),
+                        provider.as_deref(),
+                    )
+                    .await
+                    .map_err(|_| reviewed_failure(definition))
+                },
+            )
+            .await
     })
 }
 
@@ -372,27 +368,28 @@ pub async fn set_setting(
     value: String,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("set_setting", {
-        let definition = operation_definition("set_setting");
+        let definition = OperationRunner::definition("set_setting");
         let category = category_for_key(&key)
             .map(SettingCategory::as_str)
             .unwrap_or("forbidden");
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |_| {
-                SafeOperationResult::succeeded("Setting updated.")
-                    .count(SafeDetailKey::AffectedCount, 1)
-                    .flag(SafeDetailKey::Changed, true)
-                    .stable(SafeDetailKey::Scope, category)
-            },
-            || async {
-                set_setting_impl(&state.db, &key, &value)
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |_| {
+                    SafeOperationResult::succeeded("Setting updated.")
+                        .count(SafeDetailKey::AffectedCount, 1)
+                        .flag(SafeDetailKey::Changed, true)
+                        .stable(SafeDetailKey::Scope, category)
+                },
+                || async {
+                    set_setting_impl(&state.db, &key, &value)
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                },
+            )
+            .await
     })
 }
 
@@ -403,29 +400,30 @@ pub async fn set_settings(
     values: HashMap<String, String>,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("set_settings", {
-        let definition = operation_definition("set_settings");
+        let definition = OperationRunner::definition("set_settings");
         let count = values.len() as u64;
         let category_count = setting_audit_details(values.keys().map(String::as_str), true)
             ["categories"]
             .as_array()
             .map_or(0, |categories| categories.len() as u64);
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            move |_| {
-                SafeOperationResult::succeeded("Settings updated.")
-                    .count(SafeDetailKey::AffectedCount, count)
-                    .count(SafeDetailKey::RequestedCount, category_count)
-                    .flag(SafeDetailKey::Changed, true)
-            },
-            || async {
-                set_settings_impl(&state.db, &values)
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                move |_| {
+                    SafeOperationResult::succeeded("Settings updated.")
+                        .count(SafeDetailKey::AffectedCount, count)
+                        .count(SafeDetailKey::RequestedCount, category_count)
+                        .flag(SafeDetailKey::Changed, true)
+                },
+                || async {
+                    set_settings_impl(&state.db, &values)
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                },
+            )
+            .await
     })
 }
 

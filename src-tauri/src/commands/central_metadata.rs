@@ -4,6 +4,7 @@
 //! lives in `crate::services::ai_tagging` and is re-exported here to keep IPC
 //! payload type paths stable.
 
+use crate::OperationRunner;
 use std::sync::{atomic::Ordering, Arc};
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -16,9 +17,8 @@ use crate::{
         self, CentralTopTag, SkillAiTagReview, SkillRepository, SkillRepositoryWithStats, SkillTag,
     },
     observability::{
-        CommandLogPolicy, OperationContext, OperationSubjectKind, OperationTarget,
-        OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier,
-        SafeOperationResult,
+        OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
+        ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
     },
     services::ai_tagging,
     targets::ActiveTarget,
@@ -68,43 +68,40 @@ pub async fn create_or_update_skill_repository(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("create_or_update_skill_repository")
-            .expect("create_or_update_skill_repository must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("create_or_update_skill_repository must be auditable")
-        };
+        let definition = OperationRunner::definition("create_or_update_skill_repository");
         let context = match id.as_deref() {
             Some(id) => OperationContext::new(audit_target)
                 .subject(OperationSubjectKind::Repository, SafeIdentifier::new(id)),
             None => OperationContext::new(audit_target),
         };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |repository: &SkillRepository| {
-                SafeOperationResult::succeeded("Skill repository saved.").identifier(
-                    SafeDetailKey::Identifier,
-                    SafeIdentifier::new(&repository.id),
-                )
-            },
-            || async move {
-                db::create_or_update_skill_repository(
-                    &pool,
-                    id.as_deref(),
-                    &name,
-                    source_type.as_deref().unwrap_or("manual"),
-                    owner.as_deref(),
-                    repo.as_deref(),
-                    branch.as_deref(),
-                    url.as_deref(),
-                    is_unknown.unwrap_or(false),
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |repository: &SkillRepository| {
+                    SafeOperationResult::succeeded("Skill repository saved.").identifier(
+                        SafeDetailKey::Identifier,
+                        SafeIdentifier::new(&repository.id),
+                    )
+                },
+                || async move {
+                    db::create_or_update_skill_repository(
+                        &pool,
+                        id.as_deref(),
+                        &name,
+                        source_type.as_deref().unwrap_or("manual"),
+                        owner.as_deref(),
+                        repo.as_deref(),
+                        branch.as_deref(),
+                        url.as_deref(),
+                        is_unknown.unwrap_or(false),
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await
     })
 }
 
@@ -128,26 +125,25 @@ pub async fn assign_skills_to_repository(
         );
         let pool = request_context.db().clone();
         let requested_count = skill_ids.len() as u64;
-        let entry = crate::ipc_registry::command_policy("assign_skills_to_repository")
-            .expect("assign_skills_to_repository must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("assign_skills_to_repository must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("Repository assignments updated.")
-                    .count(SafeDetailKey::RequestedCount, requested_count)
-            },
-            || async move {
-                db::assign_skills_to_repository(&pool, &repository_id, &skill_ids, None)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("assign_skills_to_repository");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("Repository assignments updated.")
+                        .count(SafeDetailKey::RequestedCount, requested_count)
+                },
+                || async move {
+                    db::assign_skills_to_repository(&pool, &repository_id, &skill_ids, None)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -170,27 +166,26 @@ pub async fn set_skill_repository_pinned(
             SafeIdentifier::new(&repository_id),
         );
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("set_skill_repository_pinned")
-            .expect("set_skill_repository_pinned must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("set_skill_repository_pinned must be auditable")
-        };
+        let definition = OperationRunner::definition("set_skill_repository_pinned");
         let mode = if pinned { "pinned" } else { "unpinned" };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("Repository pin updated.")
-                    .stable(SafeDetailKey::Mode, mode)
-            },
-            || async move {
-                db::set_skill_repository_pinned(&pool, &repository_id, pinned)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("Repository pin updated.")
+                        .stable(SafeDetailKey::Mode, mode)
+                },
+                || async move {
+                    db::set_skill_repository_pinned(&pool, &repository_id, pinned)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -243,26 +238,25 @@ pub async fn create_skill_tag(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("create_skill_tag")
-            .expect("create_skill_tag must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("create_skill_tag must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            |tag: &SkillTag| {
-                SafeOperationResult::succeeded("Skill tag created.")
-                    .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&tag.id))
-            },
-            || async move {
-                db::create_skill_tag(&pool, &name, description.as_deref(), color.as_deref())
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("create_skill_tag");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                |tag: &SkillTag| {
+                    SafeOperationResult::succeeded("Skill tag created.")
+                        .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&tag.id))
+                },
+                || async move {
+                    db::create_skill_tag(&pool, &name, description.as_deref(), color.as_deref())
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -283,26 +277,25 @@ pub async fn assign_skill_tags(
         let context = OperationContext::new(audit_target);
         let pool = request_context.db().clone();
         let affected_count = skill_ids.len().saturating_mul(tag_ids.len()) as u64;
-        let entry = crate::ipc_registry::command_policy("assign_skill_tags")
-            .expect("assign_skill_tags must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("assign_skill_tags must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("Skill tags assigned.")
-                    .count(SafeDetailKey::AffectedCount, affected_count)
-            },
-            || async move {
-                db::assign_skill_tags(&pool, &skill_ids, &tag_ids, "manual", None, None)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("assign_skill_tags");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("Skill tags assigned.")
+                        .count(SafeDetailKey::AffectedCount, affected_count)
+                },
+                || async move {
+                    db::assign_skill_tags(&pool, &skill_ids, &tag_ids, "manual", None, None)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -324,26 +317,25 @@ pub async fn unassign_skill_tags(
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
         let affected_count = tag_ids.len() as u64;
-        let entry = crate::ipc_registry::command_policy("unassign_skill_tags")
-            .expect("unassign_skill_tags must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("unassign_skill_tags must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("Skill tags unassigned.")
-                    .count(SafeDetailKey::AffectedCount, affected_count)
-            },
-            || async move {
-                db::unassign_skill_tags(&pool, &skill_id, &tag_ids)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("unassign_skill_tags");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("Skill tags unassigned.")
+                        .count(SafeDetailKey::AffectedCount, affected_count)
+                },
+                || async move {
+                    db::unassign_skill_tags(&pool, &skill_id, &tag_ids)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -382,26 +374,25 @@ pub async fn accept_ai_tag_review(
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
         let affected_count = tag_ids.len() as u64;
-        let entry = crate::ipc_registry::command_policy("accept_ai_tag_review")
-            .expect("accept_ai_tag_review must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("accept_ai_tag_review must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("AI tag review accepted.")
-                    .count(SafeDetailKey::AffectedCount, affected_count)
-            },
-            || async move {
-                db::accept_ai_tag_reviews(&pool, &skill_id, &tag_ids)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("accept_ai_tag_review");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("AI tag review accepted.")
+                        .count(SafeDetailKey::AffectedCount, affected_count)
+                },
+                || async move {
+                    db::accept_ai_tag_reviews(&pool, &skill_id, &tag_ids)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -421,23 +412,22 @@ pub async fn skip_ai_tag_review(
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("skip_ai_tag_review")
-            .expect("skip_ai_tag_review must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("skip_ai_tag_review must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| SafeOperationResult::succeeded("AI tag review skipped."),
-            || async move {
-                db::skip_ai_tag_reviews(&pool, &skill_id)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("skip_ai_tag_review");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| SafeOperationResult::succeeded("AI tag review skipped."),
+                || async move {
+                    db::skip_ai_tag_reviews(&pool, &skill_id)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -457,26 +447,25 @@ pub async fn suggest_skill_tags(
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
         let secrets = Arc::clone(&state.secrets);
-        let entry = crate::ipc_registry::command_policy("suggest_skill_tags")
-            .expect("suggest_skill_tags must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("suggest_skill_tags must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |suggestions: &Vec<SkillTagSuggestion>| {
-                SafeOperationResult::succeeded("AI tag suggestions generated.")
-                    .count(SafeDetailKey::AffectedCount, suggestions.len() as u64)
-            },
-            || async move {
-                ai_tagging::suggest_skill_tags_for_skill_id(&pool, secrets.as_ref(), skill_id)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("suggest_skill_tags");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |suggestions: &Vec<SkillTagSuggestion>| {
+                    SafeOperationResult::succeeded("AI tag suggestions generated.")
+                        .count(SafeDetailKey::AffectedCount, suggestions.len() as u64)
+                },
+                || async move {
+                    ai_tagging::suggest_skill_tags_for_skill_id(&pool, secrets.as_ref(), skill_id)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -503,44 +492,41 @@ pub async fn bulk_suggest_skill_tags(
         let cancel_flag = state.ai_tag_jobs.register(&job_id);
         let audit_cancel_flag = Arc::clone(&cancel_flag);
         let secrets = Arc::clone(&state.secrets);
-        let entry = crate::ipc_registry::command_policy("bulk_suggest_skill_tags")
-            .expect("bulk_suggest_skill_tags must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("bulk_suggest_skill_tags must be auditable")
-        };
-        let result = crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |results: &Vec<SkillTagSuggestionResult>| {
-                let succeeded = results.iter().filter(|result| result.succeeded).count() as u64;
-                let failed = results.len() as u64 - succeeded;
-                let summary = if audit_cancel_flag.load(Ordering::SeqCst) {
-                    SafeOperationResult::cancelled("AI tag suggestion cancelled.")
-                } else if failed > 0 {
-                    SafeOperationResult::partial("AI tag suggestion partially completed.")
-                } else {
-                    SafeOperationResult::succeeded("AI tag suggestion completed.")
-                };
-                summary
-                    .count(SafeDetailKey::RequestedCount, requested_count)
-                    .count(SafeDetailKey::SucceededCount, succeeded)
-                    .count(SafeDetailKey::FailedCount, failed)
-            },
-            || async move {
-                ai_tagging::bulk_suggest_skill_tags_impl(
-                    &pool,
-                    secrets.as_ref(),
-                    skill_ids,
-                    operation_job_id,
-                    cancel_flag,
-                    move |payload| events.emit(CoreEvent::AiTagProgress(payload)),
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await;
+        let definition = OperationRunner::definition("bulk_suggest_skill_tags");
+        let result = state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |results: &Vec<SkillTagSuggestionResult>| {
+                    let succeeded = results.iter().filter(|result| result.succeeded).count() as u64;
+                    let failed = results.len() as u64 - succeeded;
+                    let summary = if audit_cancel_flag.load(Ordering::SeqCst) {
+                        SafeOperationResult::cancelled("AI tag suggestion cancelled.")
+                    } else if failed > 0 {
+                        SafeOperationResult::partial("AI tag suggestion partially completed.")
+                    } else {
+                        SafeOperationResult::succeeded("AI tag suggestion completed.")
+                    };
+                    summary
+                        .count(SafeDetailKey::RequestedCount, requested_count)
+                        .count(SafeDetailKey::SucceededCount, succeeded)
+                        .count(SafeDetailKey::FailedCount, failed)
+                },
+                || async move {
+                    ai_tagging::bulk_suggest_skill_tags_impl(
+                        &pool,
+                        secrets.as_ref(),
+                        skill_ids,
+                        operation_job_id,
+                        cancel_flag,
+                        move |payload| events.emit(CoreEvent::AiTagProgress(payload)),
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await;
         state.ai_tag_jobs.finish(&job_id);
         result
     })
@@ -560,28 +546,25 @@ pub async fn cancel_ai_tag_job(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let context = OperationContext::new(audit_target);
-        let entry = crate::ipc_registry::command_policy("cancel_ai_tag_job")
-            .expect("cancel_ai_tag_job must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("cancel_ai_tag_job must be auditable")
-        };
+        let definition = OperationRunner::definition("cancel_ai_tag_job");
         let app_state = state.inner();
-        crate::observability::run_operation(
-            app_state,
-            definition,
-            context,
-            |_| SafeOperationResult::cancelled("AI tag cancellation requested."),
-            || async move {
-                if app_state.ai_tag_jobs.cancel(&job_id) {
-                    Ok(())
-                } else {
-                    Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
-                        definition,
-                    )))
-                }
-            },
-        )
-        .await
+        app_state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| SafeOperationResult::cancelled("AI tag cancellation requested."),
+                || async move {
+                    if app_state.ai_tag_jobs.cancel(&job_id) {
+                        Ok(())
+                    } else {
+                        Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
+                            definition,
+                        )))
+                    }
+                },
+            )
+            .await
     })
 }
 
@@ -624,7 +607,7 @@ mod tests {
             "cancel_ai_tag_job",
         ] {
             assert!(
-                production.contains(&format!("command_policy(\"{command}\")")),
+                production.contains(&format!("OperationRunner::definition(\"{command}\")")),
                 "{command}"
             );
         }

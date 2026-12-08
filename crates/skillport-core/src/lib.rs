@@ -16,6 +16,7 @@ pub mod ipc_registry;
 pub mod logging;
 pub mod observability;
 pub mod operation_log;
+pub mod operation_runner;
 pub mod paths;
 pub mod redaction;
 pub mod runtime;
@@ -28,5 +29,6 @@ pub mod targets;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
+pub use operation_runner::OperationRunner;
 pub use services::central_updates::CentralUpdateSnapshotCache;
 pub use state::{AiTagJobRegistry, AppState};

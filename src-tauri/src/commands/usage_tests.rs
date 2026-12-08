@@ -1,5 +1,6 @@
 use super::*;
 use crate::db::{self, DbPool, OperationLogFilter};
+use crate::OperationRunner;
 
 fn test_app_state(pool: DbPool) -> AppState {
     AppState {
@@ -122,21 +123,23 @@ fn usage_refresh_result_serializes_scanning_flag() {
 async fn usage_refresh_failure_keeps_one_row_and_boundary_correlation() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = usage_refresh_definition();
+    let definition = OperationRunner::definition("usage_refresh");
     let raw_seed = "token=secret https://example.invalid C:\\Users\\private";
-    let result = crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        |_| SafeOperationResult::succeeded("Usage refresh completed."),
-        || async { Err::<(), _>(usage_refresh_failure(definition, raw_seed.to_string())) },
-    )
-    .await;
+    let result = state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            |_| SafeOperationResult::succeeded("Usage refresh completed."),
+            || async { Err::<(), _>(usage_refresh_failure(definition, raw_seed.to_string())) },
+        )
+        .await;
     let operation_error = result.unwrap_err();
     let operation_id = operation_error.correlation_id.clone().unwrap();
-    let boundary_error = crate::ipc_error::complete_named_boundary(
+    let boundary_error = crate::OperationRunner::complete_boundary(
         "usage_refresh",
         std::time::Instant::now(),
+        None,
         Err::<(), _>(operation_error),
     )
     .unwrap_err();
@@ -161,7 +164,7 @@ async fn usage_refresh_failure_keeps_one_row_and_boundary_correlation() {
 async fn usage_refresh_remote_fatal_operation_log_is_redacted() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = usage_refresh_definition();
+    let definition = OperationRunner::definition("usage_refresh");
     let path_seed = "/home/alice/.ssh/id_ed25519";
     let command_seed = "ssh -i private.pem host -- find /home/alice";
     let error = super::usage_error_to_ipc(crate::services::usage::UsageError::from_remote(
@@ -170,15 +173,16 @@ async fn usage_refresh_remote_fatal_operation_log_is_redacted() {
             detail: format!("{command_seed}\nstderr: secret-host-diagnostic"),
         },
     ));
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::new(OperationTargetKind::Ssh, "ssh-prod")),
-        |_| SafeOperationResult::succeeded("Usage refresh completed."),
-        || async { Err::<(), _>(usage_refresh_failure(definition, error.clone())) },
-    )
-    .await
-    .unwrap_err();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::new(OperationTargetKind::Ssh, "ssh-prod")),
+            |_| SafeOperationResult::succeeded("Usage refresh completed."),
+            || async { Err::<(), _>(usage_refresh_failure(definition, error.clone())) },
+        )
+        .await
+        .unwrap_err();
 
     let page = db::list_operation_logs(&pool, OperationLogFilter::default())
         .await
@@ -195,7 +199,7 @@ async fn usage_refresh_remote_fatal_operation_log_is_redacted() {
 async fn usage_refresh_partial_details_are_safe_counts_and_static_modes() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = usage_refresh_definition();
+    let definition = OperationRunner::definition("usage_refresh");
     let raw_seed = "token=secret https://example.invalid C:\\Users\\private";
     let result = refresh_result(
         4,
@@ -211,15 +215,16 @@ async fn usage_refresh_partial_details_are_safe_counts_and_static_modes() {
         Some(raw_seed.to_string()),
     );
 
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        |result| usage_refresh_operation_result(result, true),
-        || async { Ok::<_, ReviewedFailure>(result) },
-    )
-    .await
-    .unwrap();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            |result| usage_refresh_operation_result(result, true),
+            || async { Ok::<_, ReviewedFailure>(result) },
+        )
+        .await
+        .unwrap();
 
     let page = db::list_operation_logs(&pool, OperationLogFilter::default())
         .await

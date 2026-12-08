@@ -20,6 +20,7 @@
 //! - `usage_get_unused_skills(source, threshold_days)` —— 从未使用/长期未用
 //!   报表（Central 库 + 平台安装双维度，只读派生）
 
+use crate::OperationRunner;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ use tauri::State;
 use crate::event_bridge::TauriEventSink;
 use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
 };
 use crate::services::usage::{
@@ -51,16 +52,6 @@ struct ActiveUsageTarget {
     target_id: String,
     label: String,
     is_remote: bool,
-}
-
-fn usage_refresh_definition() -> OperationDefinition {
-    match crate::ipc_registry::command_policy("usage_refresh")
-        .expect("usage_refresh must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("usage_refresh must have an operation policy"),
-    }
 }
 
 fn usage_operation_target(target: &ActiveTarget) -> OperationTarget {
@@ -408,20 +399,21 @@ pub async fn usage_refresh(
         "usage_refresh",
         async move {
             let target = active_usage_target(&state).await?;
-            let definition = usage_refresh_definition();
+            let definition = OperationRunner::definition("usage_refresh");
             let context = OperationContext::new(usage_operation_target(&target.active));
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                move |result| usage_refresh_operation_result(result, force),
-                || async {
-                    usage_refresh_impl(&app, &state, force, source.as_deref(), target)
-                        .await
-                        .map_err(|error| usage_refresh_failure(definition, error))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    move |result| usage_refresh_operation_result(result, force),
+                    || async {
+                        usage_refresh_impl(&app, &state, force, source.as_deref(), target)
+                            .await
+                            .map_err(|error| usage_refresh_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )

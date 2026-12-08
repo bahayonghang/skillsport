@@ -10,13 +10,13 @@
 
 use serde_json::{json, Value};
 
+use super::OperationRunner;
 use crate::db::{self, DbPool, OperationLogFilter};
 use crate::ipc_error::IpcError;
 use crate::observability::{
-    CommandLogPolicy, OperationBatchId, OperationContext, OperationDefinition, OperationPhase,
-    OperationSubjectKind, OperationTarget, OperationTargetKind, ReviewedDiagnostic,
-    ReviewedFailure, SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier,
-    SafeOperationResult,
+    OperationBatchId, OperationContext, OperationDefinition, OperationPhase, OperationSubjectKind,
+    OperationTarget, OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, SafeDetailKey,
+    SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult,
 };
 use crate::test_support::mem_pool;
 
@@ -29,10 +29,11 @@ const PLANTED: [&str; 4] = [
 ];
 
 fn definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command).map(|entry| entry.policy) {
-        Some(CommandLogPolicy::Operation(definition)) => definition,
-        _ => panic!("{command} must be a registered Operation command"),
-    }
+    OperationRunner::definition(command)
+}
+
+fn runner(pool: &DbPool) -> OperationRunner {
+    OperationRunner::new(pool.clone())
 }
 
 fn is_uuid(value: &str) -> bool {
@@ -109,34 +110,36 @@ async fn run_started_then_terminal_partial(pool: &DbPool) -> Result<u32, IpcErro
             SafeIdentifier::new("repo-1"),
         )
         .batch(OperationBatchId::parse(BATCH).unwrap());
-    let state = crate::test_support::app_state(pool.clone());
-    crate::observability::run_operation(
-        &state,
-        definition,
-        context,
-        |count: &u32| {
-            SafeOperationResult::partial("Update inventory refreshed with failures.")
-                .count(SafeDetailKey::RequestedCount, u64::from(*count))
-                .count(SafeDetailKey::FailedCount, 1)
-                .flag(SafeDetailKey::Changed, true)
-                .stable(SafeDetailKey::Scope, "all")
-                .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(PLANTED[0]))
-                .diagnostic_labels(
-                    SafeDetailKey::FailureCodes,
-                    vec![
-                        SafeDiagnosticLabel::new(Some("github.rate_limited"), "unknown"),
-                        SafeDiagnosticLabel::new(Some(PLANTED[1]), "unknown"),
-                    ],
-                )
-                .failure_items(vec![SafeFailureItem {
-                    repository_id: SafeIdentifier::new_with_fallback(PLANTED[3], "batch"),
-                    error_code: SafeDiagnosticLabel::new(Some("github.rate_limited"), "unknown"),
-                    error_category: SafeDiagnosticLabel::new(Some("network"), "unknown"),
-                }])
-        },
-        || async { Ok::<u32, ReviewedFailure>(3) },
-    )
-    .await
+    runner(pool)
+        .run_operation(
+            definition,
+            context,
+            |count: &u32| {
+                SafeOperationResult::partial("Update inventory refreshed with failures.")
+                    .count(SafeDetailKey::RequestedCount, u64::from(*count))
+                    .count(SafeDetailKey::FailedCount, 1)
+                    .flag(SafeDetailKey::Changed, true)
+                    .stable(SafeDetailKey::Scope, "all")
+                    .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(PLANTED[0]))
+                    .diagnostic_labels(
+                        SafeDetailKey::FailureCodes,
+                        vec![
+                            SafeDiagnosticLabel::new(Some("github.rate_limited"), "unknown"),
+                            SafeDiagnosticLabel::new(Some(PLANTED[1]), "unknown"),
+                        ],
+                    )
+                    .failure_items(vec![SafeFailureItem {
+                        repository_id: SafeIdentifier::new_with_fallback(PLANTED[3], "batch"),
+                        error_code: SafeDiagnosticLabel::new(
+                            Some("github.rate_limited"),
+                            "unknown",
+                        ),
+                        error_category: SafeDiagnosticLabel::new(Some("network"), "unknown"),
+                    }])
+            },
+            || async { Ok::<u32, ReviewedFailure>(3) },
+        )
+        .await
 }
 
 #[tokio::test]
@@ -185,30 +188,29 @@ async fn run_started_then_terminal_failure(pool: &DbPool) -> Result<(), IpcError
     let definition = definition("delete_central_skills");
     let context = OperationContext::new(OperationTarget::new(OperationTargetKind::Wsl, PLANTED[3]))
         .subject(OperationSubjectKind::Skill, SafeIdentifier::new(PLANTED[0]));
-    let state = crate::test_support::app_state(pool.clone());
-    crate::observability::run_operation(
-        &state,
-        definition,
-        context,
-        |_: &()| SafeOperationResult::succeeded("Skills deleted."),
-        || async {
-            let raw = planted_error();
-            Err::<(), _>(raw).map_err(|_| {
-                ReviewedFailure::new(
-                    ReviewedDiagnostic::new(
-                        "github_import.rate_limited",
-                        "network",
-                        OperationPhase::Network,
-                        "GitHub rate limited the request. Try again later.",
-                        true,
+    runner(pool)
+        .run_operation(
+            definition,
+            context,
+            |_: &()| SafeOperationResult::succeeded("Skills deleted."),
+            || async {
+                let raw = planted_error();
+                Err::<(), _>(raw).map_err(|_| {
+                    ReviewedFailure::new(
+                        ReviewedDiagnostic::new(
+                            "github_import.rate_limited",
+                            "network",
+                            OperationPhase::Network,
+                            "GitHub rate limited the request. Try again later.",
+                            true,
+                        )
+                        .with_failure_stage("archive_download")
+                        .with_http_status(Some(403)),
                     )
-                    .with_failure_stage("archive_download")
-                    .with_http_status(Some(403)),
-                )
-            })
-        },
-    )
-    .await
+                })
+            },
+        )
+        .await
 }
 
 #[tokio::test]
@@ -266,30 +268,29 @@ async fn golden_started_then_terminal_failure_persists_only_reviewed_diagnostic(
 
 async fn run_terminal_only(pool: &DbPool, cancelled: bool) -> Result<String, IpcError> {
     let definition = definition("create_saved_view");
-    let state = crate::test_support::app_state(pool.clone());
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationTarget::local(),
-        |id: &String| {
-            SafeOperationResult::succeeded("Saved view created.")
-                .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(id))
-        },
-        || async move {
-            if cancelled {
-                Err(ReviewedFailure::new(ReviewedDiagnostic::new(
-                    "operation.cancelled",
-                    "catalog",
-                    OperationPhase::Database,
-                    "The operation was cancelled.",
-                    false,
-                )))
-            } else {
-                Ok("view-1".to_string())
-            }
-        },
-    )
-    .await
+    runner(pool)
+        .run_operation(
+            definition,
+            OperationTarget::local(),
+            |id: &String| {
+                SafeOperationResult::succeeded("Saved view created.")
+                    .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(id))
+            },
+            || async move {
+                if cancelled {
+                    Err(ReviewedFailure::new(ReviewedDiagnostic::new(
+                        "operation.cancelled",
+                        "catalog",
+                        OperationPhase::Database,
+                        "The operation was cancelled.",
+                        false,
+                    )))
+                } else {
+                    Ok("view-1".to_string())
+                }
+            },
+        )
+        .await
 }
 
 #[tokio::test]
@@ -366,23 +367,22 @@ async fn golden_terminal_only_success_and_cancel_rows() {
 
 async fn run_failure_only(pool: &DbPool, fail: bool) -> Result<(), IpcError> {
     let definition = definition("preview_github_repo_import");
-    let state = crate::test_support::app_state(pool.clone());
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationTarget::local(),
-        |_: &()| SafeOperationResult::succeeded("Preview ready."),
-        || async move {
-            if fail {
-                Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
-                    definition,
-                )))
-            } else {
-                Ok(())
-            }
-        },
-    )
-    .await
+    runner(pool)
+        .run_operation(
+            definition,
+            OperationTarget::local(),
+            |_: &()| SafeOperationResult::succeeded("Preview ready."),
+            || async move {
+                if fail {
+                    Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
+                        definition,
+                    )))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .await
 }
 
 #[tokio::test]
@@ -434,13 +434,13 @@ async fn golden_failure_only_writes_nothing_on_success_and_one_row_on_failure() 
 #[tokio::test]
 async fn golden_record_terminal_row() {
     let pool = mem_pool().await;
-    let id = crate::observability::record_terminal(
-        &pool,
-        definition("exit_startup"),
-        OperationTarget::local(),
-        SafeOperationResult::succeeded("Startup exit requested."),
-    )
-    .await;
+    let id = runner(&pool)
+        .record_terminal(
+            definition("exit_startup"),
+            OperationTarget::local(),
+            SafeOperationResult::succeeded("Startup exit requested."),
+        )
+        .await;
     assert!(is_uuid(id.as_str()));
     assert_eq!(
         rows(&pool).await,
@@ -476,12 +476,7 @@ fn boundary(
     target_kind: Option<OperationTargetKind>,
     result: Result<(), String>,
 ) -> Result<(), IpcError> {
-    crate::ipc_error::complete_named_boundary_with_target(
-        command,
-        std::time::Instant::now(),
-        target_kind,
-        result,
-    )
+    OperationRunner::complete_boundary(command, std::time::Instant::now(), target_kind, result)
 }
 
 #[tokio::test]

@@ -13,30 +13,8 @@ fn definition(lifecycle: OperationLifecycle) -> OperationDefinition {
     )
 }
 
-fn test_app_state(pool: SqlitePool) -> AppState {
-    AppState {
-        db: pool,
-        ai_tag_jobs: crate::AiTagJobRegistry::default(),
-        central_update_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_update_busy",
-            "A Central update job is already running.",
-        ),
-        central_update_snapshots: crate::CentralUpdateSnapshotCache::default(),
-        portable_bundle_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.portability_busy",
-            "A portability job is already running.",
-        ),
-        skills_cli_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.skills_cli_busy",
-            "A Skills CLI job is already running.",
-        ),
-        central_clear_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_clear_busy",
-            "A Central clear job is already running.",
-        ),
-        secrets: std::sync::Arc::new(crate::secrets::MockSecretStore::default()),
-        targets: crate::targets::TargetRegistry::default(),
-    }
+fn test_app_state(pool: SqlitePool) -> crate::AppState {
+    crate::test_support::app_state(pool)
 }
 
 #[test]
@@ -91,7 +69,7 @@ async fn terminal_success_uses_row_id_as_operation_id_and_is_searchable() {
         )
         .batch(batch_id.clone());
     let value = run_operation(
-        &state,
+        &state.db,
         definition(OperationLifecycle::TerminalOnly),
         context,
         |_| {
@@ -146,7 +124,7 @@ async fn started_operation_finishes_by_updating_the_same_row() {
     let state = test_app_state(pool.clone());
     let batch_id = OperationBatchId::new();
     run_operation(
-        &state,
+        &state.db,
         definition(OperationLifecycle::StartedThenTerminal),
         OperationContext::new(OperationTarget::local()).batch(batch_id.clone()),
         |_| SafeOperationResult::partial("Operation partially completed."),
@@ -170,7 +148,7 @@ async fn reviewed_failure_has_correlation_without_raw_display_data() {
     let state = test_app_state(pool.clone());
     let planted = r"C:\Users\alice\secret ghp_private ssh host output";
     let result = run_operation(
-        &state,
+        &state.db,
         definition(OperationLifecycle::StartedThenTerminal),
         OperationTarget::local(),
         |_| SafeOperationResult::succeeded("Operation completed."),
@@ -201,7 +179,7 @@ async fn reviewed_cancellation_records_cancelled_terminal_state() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
     let result = run_operation(
-        &state,
+        &state.db,
         definition(OperationLifecycle::StartedThenTerminal),
         OperationTarget::local(),
         |_| SafeOperationResult::succeeded("Operation completed."),
@@ -233,7 +211,7 @@ async fn reviewed_skills_cli_cancellation_records_cancelled_terminal_state() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
     let result = run_operation(
-        &state,
+        &state.db,
         definition(OperationLifecycle::StartedThenTerminal),
         OperationTarget::local(),
         |_| SafeOperationResult::succeeded("Operation completed."),
@@ -329,7 +307,7 @@ async fn unavailable_log_storage_never_changes_business_result() {
     let pool = SqlitePool::connect(":memory:").await.unwrap();
     let state = test_app_state(pool);
     let result = run_operation(
-        &state,
+        &state.db,
         definition(OperationLifecycle::StartedThenTerminal),
         OperationTarget::local(),
         |_| SafeOperationResult::succeeded("Operation completed."),
@@ -497,7 +475,7 @@ async fn failure_only_lifecycle_records_failures_but_never_successes() {
     let failure_only = definition(OperationLifecycle::FailureOnly);
 
     let value = run_operation(
-        &state,
+        &state.db,
         failure_only,
         OperationTarget::local(),
         |_| SafeOperationResult::succeeded("Operation completed."),
@@ -512,7 +490,7 @@ async fn failure_only_lifecycle_records_failures_but_never_successes() {
     assert_eq!(page.entries.len(), 0, "success must not be audited");
 
     let error = run_operation(
-        &state,
+        &state.db,
         failure_only,
         OperationTarget::local(),
         |_| SafeOperationResult::succeeded("Operation completed."),
@@ -555,7 +533,7 @@ async fn diagnostics_without_stage_or_status_omit_the_optional_keys() {
     let state = test_app_state(pool.clone());
     let terminal = definition(OperationLifecycle::TerminalOnly);
     run_operation(
-        &state,
+        &state.db,
         terminal,
         OperationTarget::local(),
         |_| SafeOperationResult::succeeded("Operation completed."),
@@ -672,7 +650,7 @@ async fn safe_operation_result_caps_diagnostic_labels_and_failure_items_at_50_an
     };
 
     run_operation(
-        &state,
+        &state.db,
         definition(OperationLifecycle::TerminalOnly),
         OperationTarget::local(),
         |_| {

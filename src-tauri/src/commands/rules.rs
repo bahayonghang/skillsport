@@ -1,11 +1,12 @@
 //! Typed IPC shells for the Local rules library.
 use crate::ipc_error::{IpcError, IpcResult};
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationTarget, OperationTargetKind, ReviewedDiagnostic,
-    ReviewedFailure, SafeDetailKey, SafeOperationResult,
+    OperationContext, OperationTarget, OperationTargetKind, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeOperationResult,
 };
 use crate::services::rules::*;
 use crate::AppState;
+use crate::OperationRunner;
 use tauri::State;
 
 trait RulesOutcome {
@@ -86,59 +87,57 @@ where
     F: FnOnce(RulesService) -> Result<T, RulesError> + Send + 'static,
 {
     let target = resolve_local_target(state, target_id).await?;
-    let definition = match crate::ipc_registry::command_policy(command)
-        .expect("registered rules command")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("rules mutation policy"),
-    };
-    crate::observability::run_operation(
-        state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        |result: &T| result.safe_outcome(),
-        || async {
-            let result = async {
-                let _guard = crate::services::central_mutation::acquire_target_mutation_guard(
-                    &target,
-                    command,
-                    crate::services::central_mutation::DEFAULT_CENTRAL_MUTATION_TIMEOUT,
-                )
-                .await
-                .map_err(|error| match error {
-                    crate::services::central_mutation::CentralMutationError::Busy { .. }
-                    | crate::services::central_mutation::CentralMutationError::Timeout { .. } => {
-                        RulesError::LockBusy
-                    }
-                    crate::services::central_mutation::CentralMutationError::Io {
-                        source, ..
-                    } => RulesError::from(source),
-                    crate::services::central_mutation::CentralMutationError::TaskJoin {
-                        ..
-                    } => RulesError::Io,
-                })?;
-                crate::fs_util::run_blocking_fs_with(
-                    "rules mutation",
-                    move || task(RulesService::local()),
-                    |_, _| RulesError::Io,
-                )
-                .await
-            }
-            .await;
-            result.map_err(|e| {
-                ReviewedFailure::new(ReviewedDiagnostic::new(
-                    e.code(),
-                    definition.category().as_str(),
-                    definition.default_phase(),
-                    crate::ipc_error::public_message_for_code(e.code())
-                        .expect("reviewed rules error"),
-                    matches!(e, RulesError::LockBusy),
-                ))
-            })
-        },
-    )
-    .await
+    let definition = OperationRunner::definition(command);
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            |result: &T| result.safe_outcome(),
+            || async {
+                let result = async {
+                    let _guard = crate::services::central_mutation::acquire_target_mutation_guard(
+                        &target,
+                        command,
+                        crate::services::central_mutation::DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+                    )
+                    .await
+                    .map_err(|error| match error {
+                        crate::services::central_mutation::CentralMutationError::Busy {
+                            ..
+                        }
+                        | crate::services::central_mutation::CentralMutationError::Timeout {
+                            ..
+                        } => RulesError::LockBusy,
+                        crate::services::central_mutation::CentralMutationError::Io {
+                            source,
+                            ..
+                        } => RulesError::from(source),
+                        crate::services::central_mutation::CentralMutationError::TaskJoin {
+                            ..
+                        } => RulesError::Io,
+                    })?;
+                    crate::fs_util::run_blocking_fs_with(
+                        "rules mutation",
+                        move || task(RulesService::local()),
+                        |_, _| RulesError::Io,
+                    )
+                    .await
+                }
+                .await;
+                result.map_err(|e| {
+                    ReviewedFailure::new(ReviewedDiagnostic::new(
+                        e.code(),
+                        definition.category().as_str(),
+                        definition.default_phase(),
+                        crate::ipc_error::public_message_for_code(e.code())
+                            .expect("reviewed rules error"),
+                        matches!(e, RulesError::LockBusy),
+                    ))
+                })
+            },
+        )
+        .await
 }
 
 #[tauri::command]

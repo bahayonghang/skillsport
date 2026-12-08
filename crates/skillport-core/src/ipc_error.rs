@@ -4,8 +4,6 @@ use std::fmt::{Display, Formatter};
 mod boundary;
 mod reviewed_codes;
 
-#[doc(hidden)]
-pub use boundary::{complete_named_boundary, complete_named_boundary_with_target};
 pub use reviewed_codes::{is_reviewed_ipc_code, REVIEWED_IPC_ERROR_CODES};
 
 const INTERNAL_CODE: &str = "internal.unexpected";

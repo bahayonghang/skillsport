@@ -1,5 +1,6 @@
 use super::*;
 use crate::db::{self, DbPool, OperationLogFilter};
+use crate::OperationRunner;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -72,7 +73,10 @@ fn every_owned_mutation_uses_the_registry_operation_definition() {
         "scan_platform_duplicate_skills",
         "scan_deleted_platform_copies",
     ] {
-        assert_eq!(operation_definition(command).action().as_str(), command);
+        assert_eq!(
+            OperationRunner::definition(command).action().as_str(),
+            command
+        );
     }
 }
 
@@ -80,29 +84,33 @@ fn every_owned_mutation_uses_the_registry_operation_definition() {
 async fn failed_boundary_preserves_operation_id_and_drops_raw_seed() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = operation_definition("refresh_skill_update_inventory");
+    let definition = OperationRunner::definition("refresh_skill_update_inventory");
     let raw_seed = "token=boundary_secret_7f91 https://boundary-host-7f91.invalid \
                     C:\\Users\\boundary_user_7f91\\private HTTP boundary_status_301_7f91";
-    let result = crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        |_| SafeOperationResult::succeeded("Skill update inventory refreshed."),
-        || async {
-            Err::<(), _>(central_failure(
-                definition,
-                CentralUpdatesError::GithubImport(
-                    crate::services::github_import::GithubImportError::Http(raw_seed.to_string()),
-                ),
-            ))
-        },
-    )
-    .await;
+    let result = state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            |_| SafeOperationResult::succeeded("Skill update inventory refreshed."),
+            || async {
+                Err::<(), _>(central_failure(
+                    definition,
+                    CentralUpdatesError::GithubImport(
+                        crate::services::github_import::GithubImportError::Http(
+                            raw_seed.to_string(),
+                        ),
+                    ),
+                ))
+            },
+        )
+        .await;
     let operation_error = result.unwrap_err();
     let operation_id = operation_error.correlation_id.clone().unwrap();
-    let boundary_error = crate::ipc_error::complete_named_boundary(
+    let boundary_error = crate::OperationRunner::complete_boundary(
         "refresh_skill_update_inventory",
         std::time::Instant::now(),
+        None,
         Err::<(), _>(operation_error),
     )
     .unwrap_err();
@@ -139,7 +147,7 @@ async fn failed_boundary_preserves_operation_id_and_drops_raw_seed() {
 async fn partial_inventory_uses_one_row_and_keeps_progress_id_as_batch_only() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = operation_definition("retry_failed_update_repositories");
+    let definition = OperationRunner::definition("retry_failed_update_repositories");
     let progress_id = OperationBatchId::new();
     let raw_seed = "token=secret https://example.invalid/C:/Users/private";
     let inventory: SkillUpdateInventory = serde_json::from_value(json!({
@@ -161,21 +169,22 @@ async fn partial_inventory_uses_one_row_and_keeps_progress_id_as_batch_only() {
     }))
     .unwrap();
 
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()).batch(progress_id.clone()),
-        |result| {
-            refresh_log::inventory_operation_result(
-                refresh_log::RETRY_RUNTIME_ACTION,
-                result,
-                "Failed update repositories retried.",
-            )
-        },
-        || async { Ok::<_, ReviewedFailure>(inventory) },
-    )
-    .await
-    .unwrap();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()).batch(progress_id.clone()),
+            |result| {
+                refresh_log::inventory_operation_result(
+                    refresh_log::RETRY_RUNTIME_ACTION,
+                    result,
+                    "Failed update repositories retried.",
+                )
+            },
+            || async { Ok::<_, ReviewedFailure>(inventory) },
+        )
+        .await
+        .unwrap();
 
     let page = db::list_operation_logs(&pool, OperationLogFilter::default())
         .await
@@ -196,7 +205,7 @@ async fn partial_inventory_uses_one_row_and_keeps_progress_id_as_batch_only() {
 async fn refresh_inventory_logs_bounded_diagnostics_and_drops_adversarial_seeds() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = operation_definition("refresh_skill_update_inventory");
+    let definition = OperationRunner::definition("refresh_skill_update_inventory");
 
     let pat_seed = "ghp_refresh_secret_seed_81";
     let url_seed = "https://private-refresh-81.invalid/org/repo";
@@ -253,21 +262,22 @@ async fn refresh_inventory_logs_bounded_diagnostics_and_drops_adversarial_seeds(
 
     let (logs, _guard) = capture_logs();
 
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        |result| {
-            refresh_log::inventory_operation_result(
-                refresh_log::REFRESH_RUNTIME_ACTION,
-                result,
-                "Skill update inventory refreshed.",
-            )
-        },
-        || async { Ok::<_, ReviewedFailure>(inventory) },
-    )
-    .await
-    .unwrap();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            |result| {
+                refresh_log::inventory_operation_result(
+                    refresh_log::REFRESH_RUNTIME_ACTION,
+                    result,
+                    "Skill update inventory refreshed.",
+                )
+            },
+            || async { Ok::<_, ReviewedFailure>(inventory) },
+        )
+        .await
+        .unwrap();
 
     let logged = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
     assert_eq!(
@@ -367,7 +377,7 @@ async fn refresh_inventory_logs_bounded_diagnostics_and_drops_adversarial_seeds(
 async fn retry_inventory_logs_retry_action_on_recovered_and_stays_silent_when_clean() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = operation_definition("retry_failed_update_repositories");
+    let definition = OperationRunner::definition("retry_failed_update_repositories");
 
     let recovered_inventory: SkillUpdateInventory = serde_json::from_value(json!({
         "updatable": [],
@@ -401,37 +411,39 @@ async fn retry_inventory_logs_retry_action_on_recovered_and_stays_silent_when_cl
 
     let (logs, _guard) = capture_logs();
 
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        |result| {
-            refresh_log::inventory_operation_result(
-                refresh_log::RETRY_RUNTIME_ACTION,
-                result,
-                "Failed update repositories retried.",
-            )
-        },
-        || async { Ok::<_, ReviewedFailure>(recovered_inventory) },
-    )
-    .await
-    .unwrap();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            |result| {
+                refresh_log::inventory_operation_result(
+                    refresh_log::RETRY_RUNTIME_ACTION,
+                    result,
+                    "Failed update repositories retried.",
+                )
+            },
+            || async { Ok::<_, ReviewedFailure>(recovered_inventory) },
+        )
+        .await
+        .unwrap();
 
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        |result| {
-            refresh_log::inventory_operation_result(
-                refresh_log::RETRY_RUNTIME_ACTION,
-                result,
-                "Failed update repositories retried.",
-            )
-        },
-        || async { Ok::<_, ReviewedFailure>(clean_inventory) },
-    )
-    .await
-    .unwrap();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            |result| {
+                refresh_log::inventory_operation_result(
+                    refresh_log::RETRY_RUNTIME_ACTION,
+                    result,
+                    "Failed update repositories retried.",
+                )
+            },
+            || async { Ok::<_, ReviewedFailure>(clean_inventory) },
+        )
+        .await
+        .unwrap();
 
     let logged = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
     assert_eq!(
@@ -479,7 +491,7 @@ async fn retry_inventory_logs_retry_action_on_recovered_and_stays_silent_when_cl
 async fn apply_batch_partial_details_are_counts_only() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = operation_definition("apply_skill_update_decisions");
+    let definition = OperationRunner::definition("apply_skill_update_decisions");
     let batch_id = OperationBatchId::new();
     let raw_seed = "token=secret https://example.invalid/C:/Users/private";
     let result = SkillUpdateApplyResult {
@@ -492,15 +504,16 @@ async fn apply_batch_partial_details_are_counts_only() {
         ..SkillUpdateApplyResult::default()
     };
 
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()).batch(batch_id.clone()),
-        apply_result,
-        || async { Ok::<_, ReviewedFailure>(result) },
-    )
-    .await
-    .unwrap();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()).batch(batch_id.clone()),
+            apply_result,
+            || async { Ok::<_, ReviewedFailure>(result) },
+        )
+        .await
+        .unwrap();
 
     let page = db::list_operation_logs(&pool, OperationLogFilter::default())
         .await

@@ -1,9 +1,7 @@
 //! Shared IPC shells for Skills CLI commands.
 
 use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
-use crate::observability::{
-    CommandLogPolicy, OperationDefinition, ReviewedDiagnostic, ReviewedFailure,
-};
+use crate::observability::{OperationDefinition, ReviewedDiagnostic, ReviewedFailure};
 use crate::services::exclusive_job::ExclusiveJobError;
 use crate::services::skills_cli::{SkillsCliCapability, SkillsCliError, SkillsCliTransport};
 use crate::targets::ActiveTarget;
@@ -51,16 +49,6 @@ pub(super) fn job_lease_error(error: ExclusiveJobError) -> IpcError {
             "The job registry is unavailable.",
             false,
         ),
-    }
-}
-
-pub(super) fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("Skills CLI command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => panic!("Skills CLI mutation must use Operation policy"),
     }
 }
 

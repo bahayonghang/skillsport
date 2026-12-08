@@ -1,13 +1,14 @@
 //! Tauri IPC shells for Obsidian vault scanning + source-import. Replaces the
 //! corresponding entry points that used to live in `commands::discover`.
 
+use crate::OperationRunner;
 use std::path::{Path, PathBuf};
 
 use tauri::State;
 
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic,
-    ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::services::obsidian::{self, ObsidianImportResult, ObsidianSkill, ObsidianVault};
 use crate::AppState;
@@ -55,52 +56,52 @@ pub async fn open_obsidian_path(
     path: String,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("open_obsidian_path", {
-        let entry = crate::ipc_registry::command_policy("open_obsidian_path")
-            .expect("open_obsidian_path must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("open_obsidian_path must be auditable")
-        };
+        let definition = OperationRunner::definition("open_obsidian_path");
         let app_state = state.inner();
-        crate::observability::run_operation(
-            app_state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |_| SafeOperationResult::succeeded("Obsidian path opened."),
-            || async move {
-                if app_state
-                    .active_target()
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))?
-                    .is_remote_like()
-                {
-                    return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
-                        definition,
-                    )));
-                }
-                let candidate = canonicalize_existing_path(&path).map_err(|_| {
-                    ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                })?;
-                let vaults = obsidian::get_obsidian_vaults_impl(&app_state.db)
-                    .await
-                    .map_err(|_| {
+        app_state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |_| SafeOperationResult::succeeded("Obsidian path opened."),
+                || async move {
+                    if app_state
+                        .active_target()
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })?
+                        .is_remote_like()
+                    {
+                        return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
+                            definition,
+                        )));
+                    }
+                    let candidate = canonicalize_existing_path(&path).map_err(|_| {
                         ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
                     })?;
-                let allowed = vaults
-                    .iter()
-                    .filter_map(|vault| PathBuf::from(&vault.path).canonicalize().ok())
-                    .any(|vault_root| {
-                        candidate == vault_root || candidate.starts_with(&vault_root)
-                    });
-                if !allowed {
-                    return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
-                        definition,
-                    )));
-                }
-                open_local_path_in_file_manager(&candidate)
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+                    let vaults = obsidian::get_obsidian_vaults_impl(&app_state.db)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })?;
+                    let allowed = vaults
+                        .iter()
+                        .filter_map(|vault| PathBuf::from(&vault.path).canonicalize().ok())
+                        .any(|vault_root| {
+                            candidate == vault_root || candidate.starts_with(&vault_root)
+                        });
+                    if !allowed {
+                        return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
+                            definition,
+                        )));
+                    }
+                    open_local_path_in_file_manager(&candidate).map_err(|_| {
+                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                    })
+                },
+            )
+            .await
     })
 }
 
@@ -111,39 +112,41 @@ pub async fn import_obsidian_skill_to_central(
     dir_path: String,
 ) -> crate::ipc_error::IpcResult<ObsidianImportResult> {
     crate::ipc_boundary_async!("import_obsidian_skill_to_central", {
-        let entry = crate::ipc_registry::command_policy("import_obsidian_skill_to_central")
-            .expect("import_obsidian_skill_to_central must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("import_obsidian_skill_to_central must be auditable")
-        };
+        let definition = OperationRunner::definition("import_obsidian_skill_to_central");
         let app_state = state.inner();
-        crate::observability::run_operation(
-            app_state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |result: &ObsidianImportResult| {
-                SafeOperationResult::succeeded("Obsidian skill imported to Central.").identifier(
-                    SafeDetailKey::Identifier,
-                    SafeIdentifier::new(&result.skill_id),
-                )
-            },
-            || async move {
-                if app_state
-                    .active_target()
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))?
-                    .is_remote_like()
-                {
-                    return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
-                        definition,
-                    )));
-                }
-                obsidian::import_obsidian_skill_to_central_impl(&app_state.db, &dir_path)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        app_state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |result: &ObsidianImportResult| {
+                    SafeOperationResult::succeeded("Obsidian skill imported to Central.")
+                        .identifier(
+                            SafeDetailKey::Identifier,
+                            SafeIdentifier::new(&result.skill_id),
+                        )
+                },
+                || async move {
+                    if app_state
+                        .active_target()
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })?
+                        .is_remote_like()
+                    {
+                        return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
+                            definition,
+                        )));
+                    }
+                    obsidian::import_obsidian_skill_to_central_impl(&app_state.db, &dir_path)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -156,46 +159,45 @@ pub async fn import_obsidian_skill_to_platform(
     method: Option<String>,
 ) -> crate::ipc_error::IpcResult<ObsidianImportResult> {
     crate::ipc_boundary_async!("import_obsidian_skill_to_platform", {
-        let entry = crate::ipc_registry::command_policy("import_obsidian_skill_to_platform")
-            .expect("import_obsidian_skill_to_platform must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("import_obsidian_skill_to_platform must be auditable")
-        };
+        let definition = OperationRunner::definition("import_obsidian_skill_to_platform");
         let app_state = state.inner();
         let context = OperationContext::new(OperationTarget::local())
             .subject(OperationSubjectKind::Agent, SafeIdentifier::new(&agent_id));
-        crate::observability::run_operation(
-            app_state,
-            definition,
-            context,
-            |result: &ObsidianImportResult| {
-                SafeOperationResult::succeeded("Obsidian skill imported to agent.").identifier(
-                    SafeDetailKey::Identifier,
-                    SafeIdentifier::new(&result.skill_id),
-                )
-            },
-            || async move {
-                if app_state
-                    .active_target()
+        app_state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |result: &ObsidianImportResult| {
+                    SafeOperationResult::succeeded("Obsidian skill imported to agent.").identifier(
+                        SafeDetailKey::Identifier,
+                        SafeIdentifier::new(&result.skill_id),
+                    )
+                },
+                || async move {
+                    if app_state
+                        .active_target()
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })?
+                        .is_remote_like()
+                    {
+                        return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
+                            definition,
+                        )));
+                    }
+                    obsidian::import_obsidian_skill_to_platform_impl(
+                        &app_state.db,
+                        &dir_path,
+                        &agent_id,
+                        method.as_deref(),
+                    )
                     .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))?
-                    .is_remote_like()
-                {
-                    return Err(ReviewedFailure::new(ReviewedDiagnostic::unexpected(
-                        definition,
-                    )));
-                }
-                obsidian::import_obsidian_skill_to_platform_impl(
-                    &app_state.db,
-                    &dir_path,
-                    &agent_id,
-                    method.as_deref(),
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await
     })
 }
 

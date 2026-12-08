@@ -13,10 +13,11 @@
 //! types and helpers under `commands::linker::*` because of the `pub use`
 //! bridge near the top of this file.
 
+use crate::OperationRunner;
 use tauri::State;
 
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
 };
 use crate::services::installation::{self, InstallOutcome, InstallTransport};
@@ -34,16 +35,6 @@ pub use crate::services::installation::{
     CentralBatchInstallResult, CentralBatchInstallSkipped, CentralBatchInstallSuccess,
     FailedInstall, InstallResult, SkippedInstall,
 };
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("linker command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("linker command must have an operation policy"),
-    }
-}
 
 fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
     ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -153,28 +144,29 @@ pub async fn install_skill_to_agent(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let method = method.as_deref().unwrap_or("auto");
-            let definition = operation_definition("install_skill_to_agent");
+            let definition = OperationRunner::definition("install_skill_to_agent");
             let audit_method = audit_method(method);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |_| {
-                    SafeOperationResult::succeeded("Skill installed.")
-                        .count(SafeDetailKey::AffectedCount, 1)
-                        .stable(SafeDetailKey::Mode, audit_method)
-                },
-                || async {
-                    let transport = InstallTransport::for_target(&active_target)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))?;
-                    installation::install_skill(&pool, &transport, &skill_id, &agent_id, method)
-                        .await
-                        .map(InstallOutcome::into_install_result)
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |_| {
+                        SafeOperationResult::succeeded("Skill installed.")
+                            .count(SafeDetailKey::AffectedCount, 1)
+                            .stable(SafeDetailKey::Mode, audit_method)
+                    },
+                    || async {
+                        let transport = InstallTransport::for_target(&active_target)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))?;
+                        installation::install_skill(&pool, &transport, &skill_id, &agent_id, method)
+                            .await
+                            .map(InstallOutcome::into_install_result)
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -194,31 +186,32 @@ pub async fn uninstall_skill_from_agent(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("uninstall_skill_from_agent");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |_| {
-                    SafeOperationResult::succeeded("Skill uninstalled.")
-                        .count(SafeDetailKey::AffectedCount, 1)
-                },
-                || async {
-                    let transport = InstallTransport::for_target(&active_target)
+            let definition = OperationRunner::definition("uninstall_skill_from_agent");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |_| {
+                        SafeOperationResult::succeeded("Skill uninstalled.")
+                            .count(SafeDetailKey::AffectedCount, 1)
+                    },
+                    || async {
+                        let transport = InstallTransport::for_target(&active_target)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))?;
+                        installation::uninstall_skill(
+                            &pool,
+                            &transport,
+                            &skill_id,
+                            &agent_id,
+                            row_id.as_deref(),
+                        )
                         .await
-                        .map_err(|_| reviewed_failure(definition))?;
-                    installation::uninstall_skill(
-                        &pool,
-                        &transport,
-                        &skill_id,
-                        &agent_id,
-                        row_id.as_deref(),
-                    )
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+                        .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -237,33 +230,34 @@ pub async fn batch_uninstall_skills_from_agent(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("batch_uninstall_skills_from_agent");
+            let definition = OperationRunner::definition("batch_uninstall_skills_from_agent");
             let requested = requests.len();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |result: &BatchUninstallSkillResult| batch_uninstall_result(requested, result),
-                || async {
-                    let result = match InstallTransport::for_target(&active_target).await {
-                        Ok(transport) => {
-                            installation::batch_uninstall_skills_from_agent_impl(
-                                &pool, &transport, &agent_id, requests,
-                            )
-                            .await
-                        }
-                        Err(error) => {
-                            let error = error.to_string();
-                            BatchUninstallSkillResult {
-                                succeeded: Vec::new(),
-                                failed: requests_to_failures(requests, &error),
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |result: &BatchUninstallSkillResult| batch_uninstall_result(requested, result),
+                    || async {
+                        let result = match InstallTransport::for_target(&active_target).await {
+                            Ok(transport) => {
+                                installation::batch_uninstall_skills_from_agent_impl(
+                                    &pool, &transport, &agent_id, requests,
+                                )
+                                .await
                             }
-                        }
-                    };
-                    Ok::<_, ReviewedFailure>(result)
-                },
-            )
-            .await
+                            Err(error) => {
+                                let error = error.to_string();
+                                BatchUninstallSkillResult {
+                                    succeeded: Vec::new(),
+                                    failed: requests_to_failures(requests, &error),
+                                }
+                            }
+                        };
+                        Ok::<_, ReviewedFailure>(result)
+                    },
+                )
+                .await
         }
         .await
     )
@@ -304,65 +298,70 @@ pub async fn batch_install_to_agents(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("batch_install_to_agents");
+            let definition = OperationRunner::definition("batch_install_to_agents");
             let requested = agent_ids.len();
             let audit_method = audit_method(method);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |result: &BatchInstallResult| batch_install_result(requested, result, audit_method),
-                || async {
-                    let mut succeeded = Vec::new();
-                    let mut skipped = Vec::new();
-                    let mut failed = Vec::new();
-                    if agent_ids.is_empty() {
-                        return Ok::<_, ReviewedFailure>(BatchInstallResult {
-                            succeeded,
-                            skipped,
-                            failed,
-                        });
-                    }
-
-                    let transport = match InstallTransport::for_target(&active_target).await {
-                        Ok(transport) => transport,
-                        Err(error) => {
-                            let error = error.to_string();
-                            failed.extend(agent_ids.iter().map(|agent_id| FailedInstall {
-                                agent_id: agent_id.clone(),
-                                error: error.clone(),
-                            }));
-                            return Ok(BatchInstallResult {
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |result: &BatchInstallResult| {
+                        batch_install_result(requested, result, audit_method)
+                    },
+                    || async {
+                        let mut succeeded = Vec::new();
+                        let mut skipped = Vec::new();
+                        let mut failed = Vec::new();
+                        if agent_ids.is_empty() {
+                            return Ok::<_, ReviewedFailure>(BatchInstallResult {
                                 succeeded,
                                 skipped,
                                 failed,
                             });
                         }
-                    };
 
-                    for agent_id in &agent_ids {
-                        match installation::install_skill(
-                            &pool, &transport, &skill_id, agent_id, method,
-                        )
-                        .await
-                        {
-                            Ok(InstallOutcome::Installed(_)) => succeeded.push(agent_id.clone()),
-                            Ok(InstallOutcome::Skipped(item)) => skipped.push(item),
-                            Err(error) => failed.push(FailedInstall {
-                                agent_id: agent_id.clone(),
-                                error: error.to_string(),
-                            }),
+                        let transport = match InstallTransport::for_target(&active_target).await {
+                            Ok(transport) => transport,
+                            Err(error) => {
+                                let error = error.to_string();
+                                failed.extend(agent_ids.iter().map(|agent_id| FailedInstall {
+                                    agent_id: agent_id.clone(),
+                                    error: error.clone(),
+                                }));
+                                return Ok(BatchInstallResult {
+                                    succeeded,
+                                    skipped,
+                                    failed,
+                                });
+                            }
+                        };
+
+                        for agent_id in &agent_ids {
+                            match installation::install_skill(
+                                &pool, &transport, &skill_id, agent_id, method,
+                            )
+                            .await
+                            {
+                                Ok(InstallOutcome::Installed(_)) => {
+                                    succeeded.push(agent_id.clone())
+                                }
+                                Ok(InstallOutcome::Skipped(item)) => skipped.push(item),
+                                Err(error) => failed.push(FailedInstall {
+                                    agent_id: agent_id.clone(),
+                                    error: error.to_string(),
+                                }),
+                            }
                         }
-                    }
 
-                    Ok(BatchInstallResult {
-                        succeeded,
-                        skipped,
-                        failed,
-                    })
-                },
-            )
-            .await
+                        Ok(BatchInstallResult {
+                            succeeded,
+                            skipped,
+                            failed,
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -391,59 +390,60 @@ pub async fn batch_install_central_skills(
 
             let skill_ids = installation::dedupe_ordered(skill_ids);
             let agent_ids = installation::dedupe_ordered(agent_ids);
-            let definition = operation_definition("batch_install_central_skills");
+            let definition = OperationRunner::definition("batch_install_central_skills");
             let requested = skill_ids.len().saturating_mul(agent_ids.len());
             let audit_method = audit_method(method);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |result: &CentralBatchInstallResult| {
-                    central_batch_install_result(requested, result, audit_method)
-                },
-                || async {
-                    if skill_ids.is_empty() || agent_ids.is_empty() {
-                        return Ok::<_, ReviewedFailure>(CentralBatchInstallResult {
-                            succeeded: Vec::new(),
-                            skipped: Vec::new(),
-                            failed: Vec::new(),
-                        });
-                    }
-
-                    let transport = match InstallTransport::for_target(&active_target).await {
-                        Ok(transport) => transport,
-                        Err(error) => {
-                            let error = error.to_string();
-                            let mut failed = Vec::new();
-                            for skill_id in &skill_ids {
-                                for agent_id in &agent_ids {
-                                    failed.push(CentralBatchInstallFailure {
-                                        skill_id: skill_id.clone(),
-                                        agent_id: agent_id.clone(),
-                                        error: error.clone(),
-                                    });
-                                }
-                            }
-                            return Ok(CentralBatchInstallResult {
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |result: &CentralBatchInstallResult| {
+                        central_batch_install_result(requested, result, audit_method)
+                    },
+                    || async {
+                        if skill_ids.is_empty() || agent_ids.is_empty() {
+                            return Ok::<_, ReviewedFailure>(CentralBatchInstallResult {
                                 succeeded: Vec::new(),
                                 skipped: Vec::new(),
-                                failed,
+                                failed: Vec::new(),
                             });
                         }
-                    };
 
-                    Ok(installation::batch_install_central_skills_impl(
-                        &pool,
-                        &transport,
-                        skill_ids,
-                        agent_ids,
-                        method,
-                        project_path.as_deref(),
-                    )
-                    .await)
-                },
-            )
-            .await
+                        let transport = match InstallTransport::for_target(&active_target).await {
+                            Ok(transport) => transport,
+                            Err(error) => {
+                                let error = error.to_string();
+                                let mut failed = Vec::new();
+                                for skill_id in &skill_ids {
+                                    for agent_id in &agent_ids {
+                                        failed.push(CentralBatchInstallFailure {
+                                            skill_id: skill_id.clone(),
+                                            agent_id: agent_id.clone(),
+                                            error: error.clone(),
+                                        });
+                                    }
+                                }
+                                return Ok(CentralBatchInstallResult {
+                                    succeeded: Vec::new(),
+                                    skipped: Vec::new(),
+                                    failed,
+                                });
+                            }
+                        };
+
+                        Ok(installation::batch_install_central_skills_impl(
+                            &pool,
+                            &transport,
+                            skill_ids,
+                            agent_ids,
+                            method,
+                            project_path.as_deref(),
+                        )
+                        .await)
+                    },
+                )
+                .await
         }
         .await
     )
@@ -494,10 +494,7 @@ mod tests {
             "batch_install_to_agents",
             "batch_install_central_skills",
         ] {
-            let entry = crate::ipc_registry::command_policy(command).unwrap();
-            let CommandLogPolicy::Operation(definition) = entry.policy else {
-                panic!("{command} must have an Operation policy");
-            };
+            let definition = OperationRunner::definition(command);
             assert_eq!(
                 definition.lifecycle(),
                 OperationLifecycle::StartedThenTerminal
@@ -514,33 +511,34 @@ mod tests {
     async fn linker_batch_updates_one_row_without_business_paths_errors_or_users() {
         let pool = crate::test_support::mem_pool().await;
         let state = test_app_state(pool.clone());
-        let definition = operation_definition("batch_install_to_agents");
+        let definition = OperationRunner::definition("batch_install_to_agents");
         let planted_user = "agent-private-user";
         let planted_path = r"C:\Users\private\skills\secret";
         let planted_error = "ssh transport stderr ghp_private_token";
 
-        let returned = crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |result: &BatchInstallResult| batch_install_result(3, result, "copy"),
-            || async {
-                Ok::<_, ReviewedFailure>(BatchInstallResult {
-                    succeeded: vec![planted_user.to_string()],
-                    skipped: vec![SkippedInstall {
-                        agent_id: planted_user.to_string(),
-                        target_path: planted_path.to_string(),
-                        reason: "already exists".to_string(),
-                    }],
-                    failed: vec![FailedInstall {
-                        agent_id: planted_user.to_string(),
-                        error: planted_error.to_string(),
-                    }],
-                })
-            },
-        )
-        .await
-        .unwrap();
+        let returned = state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |result: &BatchInstallResult| batch_install_result(3, result, "copy"),
+                || async {
+                    Ok::<_, ReviewedFailure>(BatchInstallResult {
+                        succeeded: vec![planted_user.to_string()],
+                        skipped: vec![SkippedInstall {
+                            agent_id: planted_user.to_string(),
+                            target_path: planted_path.to_string(),
+                            reason: "already exists".to_string(),
+                        }],
+                        failed: vec![FailedInstall {
+                            agent_id: planted_user.to_string(),
+                            error: planted_error.to_string(),
+                        }],
+                    })
+                },
+            )
+            .await
+            .unwrap();
         assert_eq!(returned.failed.len(), 1);
 
         let page = db::list_operation_logs(&pool, OperationLogFilter::default())
@@ -566,19 +564,20 @@ mod tests {
     async fn linker_failure_correlation_matches_the_single_terminal_row() {
         let pool = crate::test_support::mem_pool().await;
         let state = test_app_state(pool.clone());
-        let definition = operation_definition("install_skill_to_agent");
+        let definition = OperationRunner::definition("install_skill_to_agent");
         let planted = r"C:\Users\private ssh stderr ghp_private_token";
-        let result = crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |_| SafeOperationResult::succeeded("Skill installed."),
-            || async {
-                let _raw_transport_error_stays_outside_audit = planted;
-                Err::<(), _>(reviewed_failure(definition))
-            },
-        )
-        .await;
+        let result = state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |_| SafeOperationResult::succeeded("Skill installed."),
+                || async {
+                    let _raw_transport_error_stays_outside_audit = planted;
+                    Err::<(), _>(reviewed_failure(definition))
+                },
+            )
+            .await;
         let error = result.unwrap_err();
         let correlation_id = error.correlation_id.unwrap();
 

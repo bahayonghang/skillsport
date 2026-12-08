@@ -5,6 +5,7 @@
 //! thin: it only exposes the read/clear/export commands consumed by the
 //! front-end.
 
+use crate::OperationRunner;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -16,7 +17,7 @@ use crate::logging::{
     RuntimeLogReadResult,
 };
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationSubjectKind, OperationTarget,
+    OperationContext, OperationDefinition, OperationSubjectKind, OperationTarget,
     OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier,
     SafeOperationResult,
 };
@@ -35,16 +36,6 @@ use crate::AppState;
 pub struct DataChangeMarker(
     #[cfg_attr(feature = "ipc-codegen", specta(type = specta_typescript::Number))] pub i64,
 );
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("log command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("log command must have an operation policy"),
-    }
-}
 
 fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
     ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -119,22 +110,23 @@ pub async fn clear_operation_logs(
     crate::ipc_boundary!(
         "clear_operation_logs",
         async move {
-            let definition = operation_definition("clear_operation_logs");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |count| {
-                    SafeOperationResult::succeeded("Operation logs cleared.")
-                        .count(SafeDetailKey::AffectedCount, *count)
-                },
-                || async {
-                    db::clear_operation_logs(&state.db, filter)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("clear_operation_logs");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |count| {
+                        SafeOperationResult::succeeded("Operation logs cleared.")
+                            .count(SafeDetailKey::AffectedCount, *count)
+                    },
+                    || async {
+                        db::clear_operation_logs(&state.db, filter)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -148,27 +140,29 @@ pub async fn export_operation_logs(
     crate::ipc_boundary!(
         "export_operation_logs",
         async move {
-            let definition = operation_definition("export_operation_logs");
+            let definition = OperationRunner::definition("export_operation_logs");
             match db::export_operation_logs_json(&state.db, filter).await {
                 Ok(payload) => {
-                    crate::observability::record_terminal(
-                        &state.db,
-                        definition,
-                        OperationContext::new(OperationTarget::local()),
-                        SafeOperationResult::succeeded("Operation logs exported."),
-                    )
-                    .await;
+                    state
+                        .operations()
+                        .record_terminal(
+                            definition,
+                            OperationContext::new(OperationTarget::local()),
+                            SafeOperationResult::succeeded("Operation logs exported."),
+                        )
+                        .await;
                     Ok(payload)
                 }
                 Err(_) => {
-                    crate::observability::run_operation(
-                        &state,
-                        definition,
-                        OperationContext::new(OperationTarget::local()),
-                        |_| SafeOperationResult::succeeded("Operation logs exported."),
-                        || async { Err::<String, _>(reviewed_failure(definition)) },
-                    )
-                    .await
+                    state
+                        .operations()
+                        .run_operation(
+                            definition,
+                            OperationContext::new(OperationTarget::local()),
+                            |_| SafeOperationResult::succeeded("Operation logs exported."),
+                            || async { Err::<String, _>(reviewed_failure(definition)) },
+                        )
+                        .await
                 }
             }
         }
@@ -206,29 +200,30 @@ pub async fn retry_fs_db_operation(
             let operation_id = parse_operation_id(&operation_id)?;
             let context = state.resolve_target_context().await?;
             let target = context.target().clone();
-            let definition = operation_definition("retry_fs_db_operation");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&target)).subject(
-                    OperationSubjectKind::Operation,
-                    SafeIdentifier::new(&operation_id),
-                ),
-                |pending: &Vec<PendingOperationSummary>| {
-                    SafeOperationResult::succeeded("Pending Central operation retried.")
-                        .count(SafeDetailKey::AffectedCount, pending.len() as u64)
-                },
-                || async {
-                    crate::services::central_operation::retry_operation(
-                        context.db(),
-                        &target,
-                        &operation_id,
-                    )
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("retry_fs_db_operation");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&target)).subject(
+                        OperationSubjectKind::Operation,
+                        SafeIdentifier::new(&operation_id),
+                    ),
+                    |pending: &Vec<PendingOperationSummary>| {
+                        SafeOperationResult::succeeded("Pending Central operation retried.")
+                            .count(SafeDetailKey::AffectedCount, pending.len() as u64)
+                    },
+                    || async {
+                        crate::services::central_operation::retry_operation(
+                            context.db(),
+                            &target,
+                            &operation_id,
+                        )
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -267,29 +262,30 @@ pub async fn reconcile_fs_db_operation(
             let operation_id = parse_operation_id(&operation_id)?;
             let context = state.resolve_target_context().await?;
             let target = context.target().clone();
-            let definition = operation_definition("reconcile_fs_db_operation");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&target)).subject(
-                    OperationSubjectKind::Operation,
-                    SafeIdentifier::new(&operation_id),
-                ),
-                |pending: &Vec<PendingOperationSummary>| {
-                    SafeOperationResult::succeeded("Prepared Central operation reconciled.")
-                        .count(SafeDetailKey::AffectedCount, pending.len() as u64)
-                },
-                || async {
-                    crate::services::central_operation::reconcile_prepared_delete(
-                        context.db(),
-                        &target,
-                        &operation_id,
-                    )
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("reconcile_fs_db_operation");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&target)).subject(
+                        OperationSubjectKind::Operation,
+                        SafeIdentifier::new(&operation_id),
+                    ),
+                    |pending: &Vec<PendingOperationSummary>| {
+                        SafeOperationResult::succeeded("Prepared Central operation reconciled.")
+                            .count(SafeDetailKey::AffectedCount, pending.len() as u64)
+                    },
+                    || async {
+                        crate::services::central_operation::reconcile_prepared_delete(
+                            context.db(),
+                            &target,
+                            &operation_id,
+                        )
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -346,18 +342,19 @@ pub async fn export_runtime_log_file(
     crate::ipc_boundary!(
         "export_runtime_log_file",
         async move {
-            let definition = operation_definition("export_runtime_log_file");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |_| SafeOperationResult::succeeded("Runtime log exported."),
-                || async {
-                    logging::export_runtime_log_file(file_name)
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("export_runtime_log_file");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |_| SafeOperationResult::succeeded("Runtime log exported."),
+                    || async {
+                        logging::export_runtime_log_file(file_name)
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -371,20 +368,22 @@ pub async fn clear_runtime_logs(
     crate::ipc_boundary!(
         "clear_runtime_logs",
         async move {
-            let definition = operation_definition("clear_runtime_logs");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |count| {
-                    SafeOperationResult::succeeded("Runtime logs cleared.")
-                        .count(SafeDetailKey::AffectedCount, *count)
-                },
-                || async {
-                    logging::clear_runtime_logs(request).map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("clear_runtime_logs");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |count| {
+                        SafeOperationResult::succeeded("Runtime logs cleared.")
+                            .count(SafeDetailKey::AffectedCount, *count)
+                    },
+                    || async {
+                        logging::clear_runtime_logs(request)
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await
     )

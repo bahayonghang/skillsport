@@ -2,6 +2,7 @@ use super::*;
 use crate::db::{self, OperationLogFilter};
 use crate::observability::OperationLifecycle;
 use crate::services::central_skills::{BatchDeleteCentralSkillResult, ClearCentralPathOutcome};
+use crate::OperationRunner;
 use std::sync::Arc;
 
 fn test_app_state(pool: crate::db::DbPool) -> AppState {
@@ -34,23 +35,25 @@ fn test_app_state(pool: crate::db::DbPool) -> AppState {
 fn clear_commands_have_expected_policies() {
     let source = include_str!("central_clear.rs");
     let production = source.split("#[cfg(test)]").next().unwrap();
-    let entry = crate::ipc_registry::command_policy("clear_central_skills").unwrap();
-    let CommandLogPolicy::Operation(definition) = entry.policy else {
-        panic!("clear_central_skills must have an Operation policy");
-    };
+    let definition = OperationRunner::definition("clear_central_skills");
     assert_eq!(
         definition.lifecycle(),
         OperationLifecycle::StartedThenTerminal
     );
     let entry = crate::ipc_registry::command_policy("cancel_central_clear").unwrap();
-    assert!(matches!(entry.policy, CommandLogPolicy::Operation(_)));
+    assert!(matches!(
+        entry.policy,
+        crate::observability::CommandLogPolicy::Operation(_)
+    ));
     assert!(matches!(
         crate::ipc_registry::command_policy("preview_clear_central_skills")
             .unwrap()
             .policy,
-        CommandLogPolicy::RuntimeOnly(crate::observability::RuntimeOnlyReason::Preview)
+        crate::observability::CommandLogPolicy::RuntimeOnly(
+            crate::observability::RuntimeOnlyReason::Preview
+        )
     ));
-    assert!(production.contains("operation_definition(\"clear_central_skills\")"));
+    assert!(production.contains("OperationRunner::definition(\"clear_central_skills\")"));
     assert!(!production.contains("OperationLogEvent"));
     assert!(!production.contains(".subject("));
     assert!(!production.contains(".details("));
@@ -58,7 +61,7 @@ fn clear_commands_have_expected_policies() {
 
 #[test]
 fn clear_failures_use_reviewed_codes_without_paths() {
-    let definition = operation_definition("clear_central_skills");
+    let definition = OperationRunner::definition("clear_central_skills");
     let planted = r"C:\Users\private\.skillsmanage\skills\secret ghp_private_token";
     let failure =
         reviewed_clear_failure(definition, &CentralSkillsError::Remote(planted.to_string()));
@@ -92,7 +95,7 @@ fn clear_job_family_is_exclusive_and_busy_code_is_stable() {
 async fn clear_operation_log_contains_counts_only() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
-    let definition = operation_definition("clear_central_skills");
+    let definition = OperationRunner::definition("clear_central_skills");
     let planted_path = r"C:\Users\private\.skillsmanage\skills\secret-skill";
     let result = ClearCentralResult {
         skills: BatchDeleteCentralSkillResult {
@@ -114,15 +117,16 @@ async fn clear_operation_log_contains_counts_only() {
         cancelled: false,
     };
 
-    crate::observability::run_operation(
-        &state,
-        definition,
-        OperationContext::new(OperationTarget::local()),
-        clear_audit_result,
-        || async { Ok::<_, ReviewedFailure>(result) },
-    )
-    .await
-    .unwrap();
+    state
+        .operations()
+        .run_operation(
+            definition,
+            OperationContext::new(OperationTarget::local()),
+            clear_audit_result,
+            || async { Ok::<_, ReviewedFailure>(result) },
+        )
+        .await
+        .unwrap();
 
     let page = db::list_operation_logs(&pool, OperationLogFilter::default())
         .await

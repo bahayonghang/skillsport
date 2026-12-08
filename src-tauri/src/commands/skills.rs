@@ -5,10 +5,11 @@
 //! `State<AppState>` into service inputs and routing destructive operations
 //! through the registered observability boundary.
 
+use crate::OperationRunner;
 use tauri::State;
 
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
 };
 use crate::services::central_skills;
@@ -33,16 +34,6 @@ pub use crate::services::central_skills::{
     FailedCentralSkillDelete, PendingDeleteRecoveryPreview, ResetUnknownSourceSkillsPreview,
     SkillDetail, SkillInstallationDetail, SkillPathAccessContext, SkillWithLinks,
 };
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("Central skill command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("Central skill command must have an operation policy"),
-    }
-}
 
 fn audit_target(target: &ActiveTarget) -> OperationTarget {
     match target {
@@ -299,51 +290,52 @@ pub async fn delete_central_skill(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("delete_central_skill");
+            let definition = OperationRunner::definition("delete_central_skill");
             let audit_mode = if force { "force" } else { "safe" };
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |result: &DeleteCentralSkillResult| {
-                    SafeOperationResult::succeeded("Central skill deleted.")
-                        .count(SafeDetailKey::AffectedCount, 1)
-                        .count(
-                            SafeDetailKey::SucceededCount,
-                            bounded_count(result.removed_agent_ids.len()),
-                        )
-                        .count(
-                            SafeDetailKey::SkippedCount,
-                            bounded_count(result.retained_agent_ids.len()),
-                        )
-                        .stable(SafeDetailKey::Mode, audit_mode)
-                },
-                || async {
-                    let result = match &active_target {
-                        ActiveTarget::Local => {
-                            central_skills::delete_central_skill_impl(
-                                &pool,
-                                &skill_id,
-                                &remove_agent_ids,
-                                force,
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |result: &DeleteCentralSkillResult| {
+                        SafeOperationResult::succeeded("Central skill deleted.")
+                            .count(SafeDetailKey::AffectedCount, 1)
+                            .count(
+                                SafeDetailKey::SucceededCount,
+                                bounded_count(result.removed_agent_ids.len()),
                             )
-                            .await
-                        }
-                        ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                            central_skills::delete_central_skill_remote_impl(
-                                &pool,
-                                &active_target,
-                                &skill_id,
-                                &remove_agent_ids,
-                                force,
+                            .count(
+                                SafeDetailKey::SkippedCount,
+                                bounded_count(result.retained_agent_ids.len()),
                             )
-                            .await
-                        }
-                    };
-                    result.map_err(|error| reviewed_central_failure(definition, &error))
-                },
-            )
-            .await
+                            .stable(SafeDetailKey::Mode, audit_mode)
+                    },
+                    || async {
+                        let result = match &active_target {
+                            ActiveTarget::Local => {
+                                central_skills::delete_central_skill_impl(
+                                    &pool,
+                                    &skill_id,
+                                    &remove_agent_ids,
+                                    force,
+                                )
+                                .await
+                            }
+                            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                                central_skills::delete_central_skill_remote_impl(
+                                    &pool,
+                                    &active_target,
+                                    &skill_id,
+                                    &remove_agent_ids,
+                                    force,
+                                )
+                                .await
+                            }
+                        };
+                        result.map_err(|error| reviewed_central_failure(definition, &error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -361,38 +353,39 @@ pub async fn delete_central_skills(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("delete_central_skills");
+            let definition = OperationRunner::definition("delete_central_skills");
             let requested = requests.len();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |result: &BatchDeleteCentralSkillResult| {
-                    batch_delete_result(
-                        requested,
-                        result,
-                        "Central skills deleted.",
-                        "Central skill deletion partially completed.",
-                    )
-                },
-                || async {
-                    let result = match &active_target {
-                        ActiveTarget::Local => {
-                            central_skills::delete_central_skills_impl(&pool, &requests).await
-                        }
-                        ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                            central_skills::delete_central_skills_remote_impl(
-                                &pool,
-                                &active_target,
-                                &requests,
-                            )
-                            .await
-                        }
-                    };
-                    result.map_err(|error| reviewed_central_failure(definition, &error))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |result: &BatchDeleteCentralSkillResult| {
+                        batch_delete_result(
+                            requested,
+                            result,
+                            "Central skills deleted.",
+                            "Central skill deletion partially completed.",
+                        )
+                    },
+                    || async {
+                        let result = match &active_target {
+                            ActiveTarget::Local => {
+                                central_skills::delete_central_skills_impl(&pool, &requests).await
+                            }
+                            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                                central_skills::delete_central_skills_remote_impl(
+                                    &pool,
+                                    &active_target,
+                                    &requests,
+                                )
+                                .await
+                            }
+                        };
+                        result.map_err(|error| reviewed_central_failure(definition, &error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -428,32 +421,33 @@ pub async fn reset_unknown_source_skills(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("reset_unknown_source_skills");
+            let definition = OperationRunner::definition("reset_unknown_source_skills");
             let requested = skill_ids.len();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |result: &BatchDeleteCentralSkillResult| {
-                    batch_delete_result(
-                        requested,
-                        result,
-                        "Unknown-source Central skills reset.",
-                        "Unknown-source Central skill reset partially completed.",
-                    )
-                },
-                || async {
-                    central_skills::reset_unknown_source_skills_impl(
-                        &pool,
-                        &active_target,
-                        &skill_ids,
-                        &remove_copy_agent_ids,
-                    )
-                    .await
-                    .map_err(|error| reviewed_central_failure(definition, &error))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |result: &BatchDeleteCentralSkillResult| {
+                        batch_delete_result(
+                            requested,
+                            result,
+                            "Unknown-source Central skills reset.",
+                            "Unknown-source Central skill reset partially completed.",
+                        )
+                    },
+                    || async {
+                        central_skills::reset_unknown_source_skills_impl(
+                            &pool,
+                            &active_target,
+                            &skill_ids,
+                            &remove_copy_agent_ids,
+                        )
+                        .await
+                        .map_err(|error| reviewed_central_failure(definition, &error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -503,45 +497,46 @@ pub async fn delete_skill_repository(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("delete_skill_repository");
+            let definition = OperationRunner::definition("delete_skill_repository");
             let requested = requests.len();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |result: &DeleteSkillRepositoryResult| {
-                    batch_delete_result(
-                        requested,
-                        &result.delete_result,
-                        "Central repository deleted.",
-                        "Central repository deletion partially completed.",
-                    )
-                    .flag(SafeDetailKey::Changed, result.deleted_repository)
-                },
-                || async {
-                    let result = match &active_target {
-                        ActiveTarget::Local => {
-                            central_skills::delete_skill_repository_impl(
-                                &pool,
-                                &repository_id,
-                                &requests,
-                            )
-                            .await
-                        }
-                        ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                            central_skills::delete_skill_repository_remote_impl(
-                                &pool,
-                                &active_target,
-                                &repository_id,
-                                &requests,
-                            )
-                            .await
-                        }
-                    };
-                    result.map_err(|error| reviewed_central_failure(definition, &error))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |result: &DeleteSkillRepositoryResult| {
+                        batch_delete_result(
+                            requested,
+                            &result.delete_result,
+                            "Central repository deleted.",
+                            "Central repository deletion partially completed.",
+                        )
+                        .flag(SafeDetailKey::Changed, result.deleted_repository)
+                    },
+                    || async {
+                        let result = match &active_target {
+                            ActiveTarget::Local => {
+                                central_skills::delete_skill_repository_impl(
+                                    &pool,
+                                    &repository_id,
+                                    &requests,
+                                )
+                                .await
+                            }
+                            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                                central_skills::delete_skill_repository_remote_impl(
+                                    &pool,
+                                    &active_target,
+                                    &repository_id,
+                                    &requests,
+                                )
+                                .await
+                            }
+                        };
+                        result.map_err(|error| reviewed_central_failure(definition, &error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -631,26 +626,27 @@ pub async fn open_in_file_manager(
             let request_context = state.resolve_target_context().await?;
             let pool = request_context.db().clone();
             let active_target = request_context.target().clone();
-            let definition = operation_definition("open_in_file_manager");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                |_| open_file_manager_result(),
-                || async {
-                    let access = path_access_context(skill_id, agent_id, row_id)
-                        .map_err(|_| missing_file_context_failure(definition))?;
-                    central_skills::open_in_file_manager_for_target_impl(
-                        &pool,
-                        active_target,
-                        &path,
-                        &access,
-                    )
-                    .await
-                    .map_err(|error| reviewed_file_open_failure(definition, &error))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("open_in_file_manager");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    |_| open_file_manager_result(),
+                    || async {
+                        let access = path_access_context(skill_id, agent_id, row_id)
+                            .map_err(|_| missing_file_context_failure(definition))?;
+                        central_skills::open_in_file_manager_for_target_impl(
+                            &pool,
+                            active_target,
+                            &path,
+                            &access,
+                        )
+                        .await
+                        .map_err(|error| reviewed_file_open_failure(definition, &error))
+                    },
+                )
+                .await
         }
         .await
     )

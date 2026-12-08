@@ -1,3 +1,4 @@
+use crate::OperationRunner;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -6,7 +7,7 @@ use uuid::Uuid;
 
 use crate::db::{self, Agent, DbPool};
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
+    OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::paths::{
@@ -419,30 +420,29 @@ pub async fn detect_agents(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("detect_agents")
-            .expect("detect_agents must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("detect_agents must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            |agents: &Vec<AgentWithStatus>| {
-                SafeOperationResult::succeeded("Agent detection completed.")
-                    .count(SafeDetailKey::AffectedCount, agents.len() as u64)
-            },
-            || async move {
-                let result = match active_target {
-                    ActiveTarget::Local => detect_agents_impl(&pool).await,
-                    ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                        detect_remote_agents_impl(&pool, &active_target).await
-                    }
-                };
-                result.map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("detect_agents");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                |agents: &Vec<AgentWithStatus>| {
+                    SafeOperationResult::succeeded("Agent detection completed.")
+                        .count(SafeDetailKey::AffectedCount, agents.len() as u64)
+                },
+                || async move {
+                    let result = match active_target {
+                        ActiveTarget::Local => detect_agents_impl(&pool).await,
+                        ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                            detect_remote_agents_impl(&pool, &active_target).await
+                        }
+                    };
+                    result.map_err(|_| {
+                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                    })
+                },
+            )
+            .await
     })
 }
 
@@ -460,26 +460,25 @@ pub async fn add_custom_agent(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("add_custom_agent")
-            .expect("add_custom_agent must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("add_custom_agent must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(audit_target),
-            |agent: &AgentWithStatus| {
-                SafeOperationResult::succeeded("Custom agent added.")
-                    .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&agent.id))
-            },
-            || async move {
-                add_custom_agent_impl_for_home(&pool, config, active_target.remote_home())
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("add_custom_agent");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(audit_target),
+                |agent: &AgentWithStatus| {
+                    SafeOperationResult::succeeded("Custom agent added.")
+                        .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&agent.id))
+                },
+                || async move {
+                    add_custom_agent_impl_for_home(&pool, config, active_target.remote_home())
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -498,30 +497,27 @@ pub async fn update_custom_agent(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("update_custom_agent")
-            .expect("update_custom_agent must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("update_custom_agent must be auditable")
-        };
+        let definition = OperationRunner::definition("update_custom_agent");
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Agent, SafeIdentifier::new(&agent_id));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| SafeOperationResult::succeeded("Custom agent updated."),
-            || async move {
-                update_custom_agent_impl_for_home(
-                    &pool,
-                    &agent_id,
-                    config,
-                    active_target.remote_home(),
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| SafeOperationResult::succeeded("Custom agent updated."),
+                || async move {
+                    update_custom_agent_impl_for_home(
+                        &pool,
+                        &agent_id,
+                        config,
+                        active_target.remote_home(),
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await
     })
 }
 
@@ -538,25 +534,24 @@ pub async fn remove_custom_agent(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("remove_custom_agent")
-            .expect("remove_custom_agent must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("remove_custom_agent must be auditable")
-        };
+        let definition = OperationRunner::definition("remove_custom_agent");
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Agent, SafeIdentifier::new(&agent_id));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| SafeOperationResult::succeeded("Custom agent removed."),
-            || async move {
-                remove_custom_agent_impl(&pool, &agent_id)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| SafeOperationResult::succeeded("Custom agent removed."),
+                || async move {
+                    remove_custom_agent_impl(&pool, &agent_id)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -574,29 +569,28 @@ pub async fn set_agent_enabled(
             ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
         };
         let pool = request_context.db().clone();
-        let entry = crate::ipc_registry::command_policy("set_agent_enabled")
-            .expect("set_agent_enabled must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("set_agent_enabled must be auditable")
-        };
+        let definition = OperationRunner::definition("set_agent_enabled");
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Agent, SafeIdentifier::new(&agent_id));
         let mode = if is_enabled { "enabled" } else { "disabled" };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("Agent enabled state updated.")
-                    .stable(SafeDetailKey::Mode, mode)
-            },
-            || async move {
-                set_agent_enabled_impl(&pool, &agent_id, is_enabled)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("Agent enabled state updated.")
+                        .stable(SafeDetailKey::Mode, mode)
+                },
+                || async move {
+                    set_agent_enabled_impl(&pool, &agent_id, is_enabled)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 

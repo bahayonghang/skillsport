@@ -1,13 +1,14 @@
 //! Tauri IPC shells for project-level skill management.
 
+use crate::OperationRunner;
 use std::path::PathBuf;
 
 use tauri::{AppHandle, State};
 
 use crate::event_bridge::TauriEventSink;
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic,
-    ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::services::projects;
 use crate::services::projects::{ProjectDto, ProjectSkillDto, ProjectUsingSkillDto};
@@ -21,47 +22,45 @@ pub async fn pick_project_folder(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> crate::ipc_error::IpcResult<Option<String>> {
-    let entry = crate::ipc_registry::command_policy("pick_project_folder")
-        .expect("pick_project_folder must be registered");
-    let CommandLogPolicy::Operation(definition) = entry.policy else {
-        unreachable!("pick_project_folder must be auditable")
-    };
+    let definition = OperationRunner::definition("pick_project_folder");
     crate::ipc_boundary!(
         "pick_project_folder",
         async move {
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationTarget::local(),
-                |picked| match picked {
-                    Some(_) => SafeOperationResult::succeeded("Project folder selected."),
-                    None => SafeOperationResult::cancelled("Project folder selection cancelled."),
-                },
-                || async move {
-                    use tauri_plugin_dialog::DialogExt;
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationTarget::local(),
+                    |picked| match picked {
+                        Some(_) => SafeOperationResult::succeeded("Project folder selected."),
+                        None => {
+                            SafeOperationResult::cancelled("Project folder selection cancelled.")
+                        }
+                    },
+                    || async move {
+                        use tauri_plugin_dialog::DialogExt;
 
-                    let (tx, rx) = std::sync::mpsc::channel::<Option<PathBuf>>();
-                    app.dialog()
-                        .file()
-                        .set_title("选择项目根目录")
-                        .pick_folder(move |chosen| {
-                            let value = chosen.and_then(|p| p.as_path().map(PathBuf::from));
-                            let _ = tx.send(value);
-                        });
+                        let (tx, rx) = std::sync::mpsc::channel::<Option<PathBuf>>();
+                        app.dialog().file().set_title("选择项目根目录").pick_folder(
+                            move |chosen| {
+                                let value = chosen.and_then(|p| p.as_path().map(PathBuf::from));
+                                let _ = tx.send(value);
+                            },
+                        );
 
-                    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })?
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })?;
+                        let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
+                            .await
+                            .map_err(|_| {
+                                ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                            })?
+                            .map_err(|_| {
+                                ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                            })?;
 
-                    Ok(picked.map(|path| path.to_string_lossy().into_owned()))
-                },
-            )
-            .await
+                        Ok(picked.map(|path| path.to_string_lossy().into_owned()))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -78,44 +77,41 @@ pub async fn add_project(
 ) -> crate::ipc_error::IpcResult<ProjectDto> {
     crate::ipc_boundary_async!("add_project", {
         let pool = state.db.clone();
-        let entry = crate::ipc_registry::command_policy("add_project")
-            .expect("add_project must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("add_project must be auditable")
-        };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |project: &ProjectDto| {
-                SafeOperationResult::succeeded("Project added.")
-                    .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&project.id))
-            },
-            || async move {
-                let project = projects::add_project_impl(&pool, &path)
-                    .await
-                    .map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })?;
-                let project_id = project.id.clone();
-                let scan_pool = pool.clone();
-                let scan_events = TauriEventSink::new(&app);
-                tauri::async_runtime::spawn(async move {
-                    projects::background_rescan_project(&scan_pool, &project_id, &scan_events)
-                        .await;
-                });
-                Ok(ProjectDto {
-                    id: project.id,
-                    path: project.path,
-                    name: project.name,
-                    pinned: project.pinned,
-                    added_at: project.added_at,
-                    last_scanned_at: project.last_scanned_at,
-                    skill_count: 0,
-                })
-            },
-        )
-        .await
+        let definition = OperationRunner::definition("add_project");
+        state
+            .operations()
+            .run_operation(
+                definition,
+                OperationContext::new(OperationTarget::local()),
+                |project: &ProjectDto| {
+                    SafeOperationResult::succeeded("Project added.")
+                        .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&project.id))
+                },
+                || async move {
+                    let project = projects::add_project_impl(&pool, &path)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })?;
+                    let project_id = project.id.clone();
+                    let scan_pool = pool.clone();
+                    let scan_events = TauriEventSink::new(&app);
+                    tauri::async_runtime::spawn(async move {
+                        projects::background_rescan_project(&scan_pool, &project_id, &scan_events)
+                            .await;
+                    });
+                    Ok(ProjectDto {
+                        id: project.id,
+                        path: project.path,
+                        name: project.name,
+                        pinned: project.pinned,
+                        added_at: project.added_at,
+                        last_scanned_at: project.last_scanned_at,
+                        skill_count: 0,
+                    })
+                },
+            )
+            .await
     })
 }
 
@@ -143,26 +139,25 @@ pub async fn rename_project(
     name: String,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("rename_project", {
-        let entry = crate::ipc_registry::command_policy("rename_project")
-            .expect("rename_project must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("rename_project must be auditable")
-        };
+        let definition = OperationRunner::definition("rename_project");
         let pool = state.db.clone();
         let context = OperationContext::new(OperationTarget::local())
             .subject(OperationSubjectKind::Project, SafeIdentifier::new(&id));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| SafeOperationResult::succeeded("Project renamed."),
-            || async move {
-                projects::rename_project_impl(&pool, &id, &name)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| SafeOperationResult::succeeded("Project renamed."),
+                || async move {
+                    projects::rename_project_impl(&pool, &id, &name)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -174,30 +169,29 @@ pub async fn set_project_pinned(
     pinned: bool,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("set_project_pinned", {
-        let entry = crate::ipc_registry::command_policy("set_project_pinned")
-            .expect("set_project_pinned must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("set_project_pinned must be auditable")
-        };
+        let definition = OperationRunner::definition("set_project_pinned");
         let pool = state.db.clone();
         let context = OperationContext::new(OperationTarget::local())
             .subject(OperationSubjectKind::Project, SafeIdentifier::new(&id));
         let mode = if pinned { "pinned" } else { "unpinned" };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("Project pin updated.")
-                    .stable(SafeDetailKey::Mode, mode)
-            },
-            || async move {
-                projects::set_project_pinned_impl(&pool, &id, pinned)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("Project pin updated.")
+                        .stable(SafeDetailKey::Mode, mode)
+                },
+                || async move {
+                    projects::set_project_pinned_impl(&pool, &id, pinned)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -209,33 +203,30 @@ pub async fn rescan_project(
     id: String,
 ) -> crate::ipc_error::IpcResult<u32> {
     crate::ipc_boundary_async!("rescan_project", {
-        let entry = crate::ipc_registry::command_policy("rescan_project")
-            .expect("rescan_project must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("rescan_project must be auditable")
-        };
+        let definition = OperationRunner::definition("rescan_project");
         let pool = state.db.clone();
         let context = OperationContext::new(OperationTarget::local())
             .subject(OperationSubjectKind::Project, SafeIdentifier::new(&id));
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |count: &u32| {
-                SafeOperationResult::succeeded("Project rescanned.")
-                    .count(SafeDetailKey::AffectedCount, u64::from(*count))
-            },
-            || async move {
-                let count =
-                    projects::rescan_project_and_notify(&pool, &id, &TauriEventSink::new(&app))
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })?;
-                Ok(u32::try_from(count).unwrap_or(u32::MAX))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |count: &u32| {
+                    SafeOperationResult::succeeded("Project rescanned.")
+                        .count(SafeDetailKey::AffectedCount, u64::from(*count))
+                },
+                || async move {
+                    let count =
+                        projects::rescan_project_and_notify(&pool, &id, &TauriEventSink::new(&app))
+                            .await
+                            .map_err(|_| {
+                                ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                            })?;
+                    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+                },
+            )
+            .await
     })
 }
 
@@ -264,11 +255,7 @@ pub async fn remove_project(
     uninstall_skills: bool,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("remove_project", {
-        let entry = crate::ipc_registry::command_policy("remove_project")
-            .expect("remove_project must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("remove_project must be auditable")
-        };
+        let definition = OperationRunner::definition("remove_project");
         let pool = state.db.clone();
         let context = OperationContext::new(OperationTarget::local())
             .subject(OperationSubjectKind::Project, SafeIdentifier::new(&id));
@@ -277,20 +264,24 @@ pub async fn remove_project(
         } else {
             "remove_only"
         };
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            move |_| {
-                SafeOperationResult::succeeded("Project removed.").stable(SafeDetailKey::Mode, mode)
-            },
-            || async move {
-                projects::remove_project_impl(&pool, &id, uninstall_skills)
-                    .await
-                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                move |_| {
+                    SafeOperationResult::succeeded("Project removed.")
+                        .stable(SafeDetailKey::Mode, mode)
+                },
+                || async move {
+                    projects::remove_project_impl(&pool, &id, uninstall_skills)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                },
+            )
+            .await
     })
 }
 
@@ -306,37 +297,34 @@ pub async fn install_skill_to_project(
     method: String,
 ) -> crate::ipc_error::IpcResult<crate::db::ProjectSkillInstallation> {
     crate::ipc_boundary_async!("install_skill_to_project", {
-        let entry = crate::ipc_registry::command_policy("install_skill_to_project")
-            .expect("install_skill_to_project must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("install_skill_to_project must be auditable")
-        };
+        let definition = OperationRunner::definition("install_skill_to_project");
         let pool = state.db.clone();
         let context = OperationContext::new(OperationTarget::local()).subject(
             OperationSubjectKind::Project,
             SafeIdentifier::new(&project_id),
         );
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| {
-                SafeOperationResult::succeeded("Skill installed to project.")
-                    .count(SafeDetailKey::AffectedCount, 1)
-            },
-            || async move {
-                projects::install_skill_to_project_impl(
-                    &pool,
-                    &project_id,
-                    &skill_id,
-                    &agent_id,
-                    &method,
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| {
+                    SafeOperationResult::succeeded("Skill installed to project.")
+                        .count(SafeDetailKey::AffectedCount, 1)
+                },
+                || async move {
+                    projects::install_skill_to_project_impl(
+                        &pool,
+                        &project_id,
+                        &skill_id,
+                        &agent_id,
+                        &method,
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await
     })
 }
 
@@ -350,36 +338,33 @@ pub async fn uninstall_skill_from_project(
     agent_id: String,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("uninstall_skill_from_project", {
-        let entry = crate::ipc_registry::command_policy("uninstall_skill_from_project")
-            .expect("uninstall_skill_from_project must be registered");
-        let CommandLogPolicy::Operation(definition) = entry.policy else {
-            unreachable!("uninstall_skill_from_project must be auditable")
-        };
+        let definition = OperationRunner::definition("uninstall_skill_from_project");
         let pool = state.db.clone();
         let context = OperationContext::new(OperationTarget::local()).subject(
             OperationSubjectKind::Project,
             SafeIdentifier::new(&project_id),
         );
-        crate::observability::run_operation(
-            &state,
-            definition,
-            context,
-            |_| {
-                SafeOperationResult::succeeded("Skill uninstalled from project.")
-                    .count(SafeDetailKey::AffectedCount, 1)
-            },
-            || async move {
-                projects::uninstall_skill_from_project_impl(
-                    &pool,
-                    &project_id,
-                    &skill_id,
-                    &agent_id,
-                )
-                .await
-                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
-            },
-        )
-        .await
+        state
+            .operations()
+            .run_operation(
+                definition,
+                context,
+                |_| {
+                    SafeOperationResult::succeeded("Skill uninstalled from project.")
+                        .count(SafeDetailKey::AffectedCount, 1)
+                },
+                || async move {
+                    projects::uninstall_skill_from_project_impl(
+                        &pool,
+                        &project_id,
+                        &skill_id,
+                        &agent_id,
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+                },
+            )
+            .await
     })
 }
 
@@ -430,6 +415,6 @@ mod tests {
             assert!(!production.contains(banned), "banned audit input: {banned}");
         }
         assert!(production.contains("SafeOperationResult::cancelled"));
-        assert!(production.contains("crate::observability::run_operation"));
+        assert!(production.contains(".run_operation("));
     }
 }

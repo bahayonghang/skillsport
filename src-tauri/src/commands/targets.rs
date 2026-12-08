@@ -1,9 +1,10 @@
+use crate::OperationRunner;
 use tauri::State;
 
 use crate::event_bridge::TauriEventSink;
 use crate::events::{CoreEvent, EventSink};
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeOperationResult,
 };
 use crate::targets::{
@@ -16,16 +17,6 @@ use crate::targets::{
     WslDistributionSummary, WslTargetTestResult,
 };
 use crate::AppState;
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("owned command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("owned command must have an operation policy"),
-    }
-}
 
 fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
     ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -99,19 +90,20 @@ pub async fn create_ssh_target(
         "create_ssh_target",
         target_kind = OperationTargetKind::Ssh,
         async move {
-            let definition = operation_definition("create_ssh_target");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(OperationTargetKind::Ssh, "ssh-new")),
-                |_| SafeOperationResult::succeeded("SSH target created."),
-                || async {
-                    create_ssh_target_impl(&state.targets, &state.db, request)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("create_ssh_target");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(OperationTargetKind::Ssh, "ssh-new")),
+                    |_| SafeOperationResult::succeeded("SSH target created."),
+                    || async {
+                        create_ssh_target_impl(&state.targets, &state.db, request)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -126,21 +118,22 @@ pub async fn update_ssh_target(
         "update_ssh_target",
         target_kind = OperationTargetKind::Ssh,
         async move {
-            let definition = operation_definition("update_ssh_target");
+            let definition = OperationRunner::definition("update_ssh_target");
             let context =
                 OperationContext::new(audit_target(OperationTargetKind::Ssh, &request.id));
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("SSH target updated."),
-                || async {
-                    update_ssh_target_impl(&state.targets, &state.db, request)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("SSH target updated."),
+                    || async {
+                        update_ssh_target_impl(&state.targets, &state.db, request)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -155,27 +148,30 @@ pub async fn test_ssh_target(
         "test_ssh_target",
         target_kind = OperationTargetKind::Ssh,
         async move {
-            let definition = operation_definition("test_ssh_target");
+            let definition = OperationRunner::definition("test_ssh_target");
             let target_id = request.id.as_deref().unwrap_or("ssh-new");
             let context = OperationContext::new(audit_target(OperationTargetKind::Ssh, target_id));
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |result: &SshTargetTestResult| {
-                    if result.ok {
-                        SafeOperationResult::succeeded("SSH target connection test succeeded.")
-                    } else {
-                        SafeOperationResult::partial("SSH target connection test did not succeed.")
-                    }
-                },
-                || async {
-                    test_ssh_target_impl(&state.targets, &state.db, request)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |result: &SshTargetTestResult| {
+                        if result.ok {
+                            SafeOperationResult::succeeded("SSH target connection test succeeded.")
+                        } else {
+                            SafeOperationResult::partial(
+                                "SSH target connection test did not succeed.",
+                            )
+                        }
+                    },
+                    || async {
+                        test_ssh_target_impl(&state.targets, &state.db, request)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -191,33 +187,34 @@ pub async fn update_ssh_target_password(
         "update_ssh_target_password",
         target_kind = OperationTargetKind::Ssh,
         async move {
-            let definition = operation_definition("update_ssh_target_password");
+            let definition = OperationRunner::definition("update_ssh_target_password");
             let context = OperationContext::new(audit_target(OperationTargetKind::Ssh, &target_id));
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |result: &SshTargetTestResult| {
-                    if result.ok {
-                        SafeOperationResult::succeeded("SSH target credential updated.")
-                    } else {
-                        SafeOperationResult::partial(
-                            "SSH target credential update did not succeed.",
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |result: &SshTargetTestResult| {
+                        if result.ok {
+                            SafeOperationResult::succeeded("SSH target credential updated.")
+                        } else {
+                            SafeOperationResult::partial(
+                                "SSH target credential update did not succeed.",
+                            )
+                        }
+                    },
+                    || async {
+                        update_ssh_target_password_impl(
+                            &state.targets,
+                            &state.db,
+                            &target_id,
+                            &password,
                         )
-                    }
-                },
-                || async {
-                    update_ssh_target_password_impl(
-                        &state.targets,
-                        &state.db,
-                        &target_id,
-                        &password,
-                    )
-                    .await
-                    .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+                        .await
+                        .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -232,19 +229,20 @@ pub async fn create_wsl_target(
         "create_wsl_target",
         target_kind = OperationTargetKind::Wsl,
         async move {
-            let definition = operation_definition("create_wsl_target");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(OperationTargetKind::Wsl, "wsl-new")),
-                |_| SafeOperationResult::succeeded("WSL target created."),
-                || async {
-                    create_wsl_target_impl(&state.targets, &state.db, request)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("create_wsl_target");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(OperationTargetKind::Wsl, "wsl-new")),
+                    |_| SafeOperationResult::succeeded("WSL target created."),
+                    || async {
+                        create_wsl_target_impl(&state.targets, &state.db, request)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -259,21 +257,22 @@ pub async fn update_wsl_target(
         "update_wsl_target",
         target_kind = OperationTargetKind::Wsl,
         async move {
-            let definition = operation_definition("update_wsl_target");
+            let definition = OperationRunner::definition("update_wsl_target");
             let context =
                 OperationContext::new(audit_target(OperationTargetKind::Wsl, &request.id));
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("WSL target updated."),
-                || async {
-                    update_wsl_target_impl(&state.targets, &state.db, request)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("WSL target updated."),
+                    || async {
+                        update_wsl_target_impl(&state.targets, &state.db, request)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -288,27 +287,30 @@ pub async fn test_wsl_target(
         "test_wsl_target",
         target_kind = OperationTargetKind::Wsl,
         async move {
-            let definition = operation_definition("test_wsl_target");
+            let definition = OperationRunner::definition("test_wsl_target");
             let target_id = request.id.as_deref().unwrap_or("wsl-new");
             let context = OperationContext::new(audit_target(OperationTargetKind::Wsl, target_id));
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |result: &WslTargetTestResult| {
-                    if result.ok {
-                        SafeOperationResult::succeeded("WSL target connection test succeeded.")
-                    } else {
-                        SafeOperationResult::partial("WSL target connection test did not succeed.")
-                    }
-                },
-                || async {
-                    test_wsl_target_impl(&state.db, request)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |result: &WslTargetTestResult| {
+                        if result.ok {
+                            SafeOperationResult::succeeded("WSL target connection test succeeded.")
+                        } else {
+                            SafeOperationResult::partial(
+                                "WSL target connection test did not succeed.",
+                            )
+                        }
+                    },
+                    || async {
+                        test_wsl_target_impl(&state.db, request)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -330,20 +332,21 @@ pub async fn delete_target(
         "delete_target",
         target_kind = target_kind,
         async move {
-            let definition = operation_definition("delete_target");
+            let definition = OperationRunner::definition("delete_target");
             let context = OperationContext::new(audit_target_from_id(&target_id));
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Target deleted."),
-                || async {
-                    delete_target_impl(&state.targets, &state.db, &target_id)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("Target deleted."),
+                    || async {
+                        delete_target_impl(&state.targets, &state.db, &target_id)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await
         }
         .await,
     )
@@ -366,20 +369,21 @@ pub async fn set_active_target(
         "set_active_target",
         target_kind = target_kind,
         async move {
-            let definition = operation_definition("set_active_target");
+            let definition = OperationRunner::definition("set_active_target");
             let context = OperationContext::new(audit_target_from_id(&target_id));
-            let result = crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Active target changed."),
-                || async {
-                    set_active_target_impl(&state.targets, &state.db, &target_id)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
-                },
-            )
-            .await;
+            let result = state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("Active target changed."),
+                    || async {
+                        set_active_target_impl(&state.targets, &state.db, &target_id)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
+                    },
+                )
+                .await;
             if let Ok(target) = &result {
                 TauriEventSink::new(&app).emit(CoreEvent::UsageTargetChanged {
                     target_id: target.id.clone(),

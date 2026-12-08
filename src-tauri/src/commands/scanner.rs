@@ -2,6 +2,7 @@
 //! `crate::services::scanner`; this file translates IPC arguments + state into
 //! pool/target inputs and records operation logs.
 
+use crate::OperationRunner;
 use chrono::Utc;
 use std::future::Future;
 use std::time::Duration;
@@ -9,22 +10,12 @@ use tauri::State;
 
 use crate::db;
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
+    OperationContext, OperationTarget, OperationTargetKind, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeOperationResult,
 };
 use crate::services::scanner::{scan_all_skills_impl, scan_remote_skills_impl, ScannerError};
 use crate::targets::ActiveTarget;
 use crate::AppState;
-
-fn operation_definition() -> OperationDefinition {
-    match crate::ipc_registry::command_policy("scan_all_skills")
-        .expect("scan command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("scan command must have an operation policy"),
-    }
-}
 
 fn audit_target(target: &ActiveTarget) -> (OperationTargetKind, OperationTarget) {
     match target {
@@ -74,43 +65,48 @@ pub async fn scan_all_skills(
             let active_target = request_context.target().clone();
             let (_, audit_target) = audit_target(&active_target);
             let pool = request_context.db().clone();
-            let definition = operation_definition();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target),
-                |result: &ScanResult| {
-                    SafeOperationResult::succeeded("Skill scan completed.")
-                        .count(SafeDetailKey::AffectedCount, result.total_skills as u64)
-                        .count(SafeDetailKey::SucceededCount, result.agents_scanned as u64)
-                },
-                || async {
-                    db::set_setting_best_effort(&pool, "scan_state", "refreshing").await;
-                    let scan_result = match active_target {
-                        ActiveTarget::Local => scan_all_skills_impl(&pool).await,
-                        ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                            run_remote_scan_with_timeout(
-                                scan_remote_skills_impl(&pool, &active_target),
-                                Duration::from_secs(90),
-                            )
-                            .await
-                        }
-                    };
+            let definition = OperationRunner::definition("scan_all_skills");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target),
+                    |result: &ScanResult| {
+                        SafeOperationResult::succeeded("Skill scan completed.")
+                            .count(SafeDetailKey::AffectedCount, result.total_skills as u64)
+                            .count(SafeDetailKey::SucceededCount, result.agents_scanned as u64)
+                    },
+                    || async {
+                        db::set_setting_best_effort(&pool, "scan_state", "refreshing").await;
+                        let scan_result = match active_target {
+                            ActiveTarget::Local => scan_all_skills_impl(&pool).await,
+                            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                                run_remote_scan_with_timeout(
+                                    scan_remote_skills_impl(&pool, &active_target),
+                                    Duration::from_secs(90),
+                                )
+                                .await
+                            }
+                        };
 
-                    if scan_result.is_ok() {
-                        let completed_at = Utc::now().to_rfc3339();
-                        db::set_setting_best_effort(&pool, "scan_last_completed_at", &completed_at)
+                        if scan_result.is_ok() {
+                            let completed_at = Utc::now().to_rfc3339();
+                            db::set_setting_best_effort(
+                                &pool,
+                                "scan_last_completed_at",
+                                &completed_at,
+                            )
                             .await;
-                        db::set_setting_best_effort(&pool, "scan_state", "idle").await;
-                    } else {
-                        db::set_setting_best_effort(&pool, "scan_state", "error").await;
-                    }
-                    scan_result.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
-                },
-            )
-            .await
+                            db::set_setting_best_effort(&pool, "scan_state", "idle").await;
+                        } else {
+                            db::set_setting_best_effort(&pool, "scan_state", "error").await;
+                        }
+                        scan_result.map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )

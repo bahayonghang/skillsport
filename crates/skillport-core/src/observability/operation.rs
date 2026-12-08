@@ -8,7 +8,6 @@ use uuid::Uuid;
 
 use crate::db::{self, DbPool, NewOperationLogEntry};
 use crate::ipc_error::{IpcError, IpcResult};
-use crate::AppState;
 
 use super::policy::{
     CommandLogPolicy, CommandPolicyEntry, OperationDefinition, OperationLifecycle, OperationPhase,
@@ -225,9 +224,10 @@ impl OperationStatus {
 
 /// Execute one registered auditable operation and preserve its business value.
 /// Failure construction accepts only reviewed static diagnostics, never a raw
-/// source error or `Display` string.
-pub async fn run_operation<R, F, Fut, BuildSuccess, Context>(
-    state: &AppState,
+/// source error or `Display` string. Shells reach this through
+/// [`crate::OperationRunner::run_operation`].
+pub(crate) async fn run_operation<R, F, Fut, BuildSuccess, Context>(
+    pool: &DbPool,
     definition: OperationDefinition,
     context: Context,
     build_success: BuildSuccess,
@@ -242,7 +242,7 @@ where
     let context = context.into();
     let operation_id = OperationId::new();
     if definition.lifecycle() == OperationLifecycle::StartedThenTerminal {
-        record_started_best_effort(&state.db, &operation_id, definition, &context).await;
+        record_started_best_effort(pool, &operation_id, definition, &context).await;
     }
 
     let started_at = Instant::now();
@@ -257,8 +257,7 @@ where
                     result,
                     elapsed_ms(started_at),
                 );
-                record_final_best_effort(&state.db, &operation_id, definition.lifecycle(), entry)
-                    .await;
+                record_final_best_effort(pool, &operation_id, definition.lifecycle(), entry).await;
             }
             Ok(value)
         }
@@ -271,7 +270,7 @@ where
                 diagnostic,
                 elapsed_ms(started_at),
             );
-            record_final_best_effort(&state.db, &operation_id, definition.lifecycle(), entry).await;
+            record_final_best_effort(pool, &operation_id, definition.lifecycle(), entry).await;
             Err(IpcError::new(
                 diagnostic.code,
                 diagnostic.public_message,
@@ -283,7 +282,8 @@ where
 }
 
 /// Record an already-computed safe terminal result under a fresh operation id.
-pub async fn record_terminal(
+/// Shells reach this through [`crate::OperationRunner::record_terminal`].
+pub(crate) async fn record_terminal(
     pool: &DbPool,
     definition: OperationDefinition,
     context: impl Into<OperationContext>,

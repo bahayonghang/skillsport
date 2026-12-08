@@ -15,7 +15,7 @@ pub use skillport_core::{
     observability, operation_log, paths, redaction, secrets, skill_time, targets,
 };
 pub use skillport_core::{ipc_boundary, ipc_boundary_async};
-pub use skillport_core::{AiTagJobRegistry, AppState, CentralUpdateSnapshotCache};
+pub use skillport_core::{AiTagJobRegistry, AppState, CentralUpdateSnapshotCache, OperationRunner};
 
 #[cfg(test)]
 pub use skillport_core::test_support;

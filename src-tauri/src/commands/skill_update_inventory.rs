@@ -5,14 +5,14 @@
 //! while translating `State<AppState>` into service inputs.
 
 use crate::event_bridge::TauriEventSink;
+use crate::OperationRunner;
 
 use tauri::{AppHandle, State};
 
 use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
 use crate::observability::{
-    CommandLogPolicy, OperationBatchId, OperationContext, OperationDefinition, OperationPhase,
-    OperationTarget, OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, SafeDetailKey,
-    SafeOperationResult,
+    OperationBatchId, OperationContext, OperationDefinition, OperationPhase, OperationTarget,
+    OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
 };
 use crate::services::central_updates::inventory::{
     apply_skill_update_decisions_with_progress, clear_skill_update_inventory_impl,
@@ -32,16 +32,6 @@ use crate::AppState;
 
 #[path = "skill_update_inventory_refresh_log.rs"]
 mod refresh_log;
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("Update Center command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("Update Center mutation must have an operation policy"),
-    }
-}
 
 fn audit_target(target: &ActiveTarget) -> (OperationTargetKind, OperationTarget) {
     match target {
@@ -188,49 +178,50 @@ pub async fn refresh_skill_update_inventory(
                 crate::services::skills_cli::SkillsCliTransport::uses_local_cli_lock(
                     &active_target,
                 );
-            let definition = operation_definition("refresh_skill_update_inventory");
+            let definition = OperationRunner::definition("refresh_skill_update_inventory");
             let batch_id = OperationBatchId::parse(&operation_id).unwrap_or_default();
             let progress = inventory_progress_reporter(TauriEventSink::shared(&app), operation_id);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target).batch(batch_id),
-                |result| {
-                    refresh_log::inventory_operation_result(
-                        refresh_log::REFRESH_RUNTIME_ACTION,
-                        result,
-                        "Skill update inventory refreshed.",
-                    )
-                },
-                || async {
-                    let fs = CentralFs::from_active_target(active_target)
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target).batch(batch_id),
+                    |result| {
+                        refresh_log::inventory_operation_result(
+                            refresh_log::REFRESH_RUNTIME_ACTION,
+                            result,
+                            "Skill update inventory refreshed.",
+                        )
+                    },
+                    || async {
+                        let fs = CentralFs::from_active_target(active_target)
+                            .await
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let auth = github_import::github_direct_auth_from_secret_store(
+                            &state.db,
+                            state.secrets.as_ref(),
+                        )
                         .await
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let auth = github_import::github_direct_auth_from_secret_store(
-                        &state.db,
-                        state.secrets.as_ref(),
-                    )
-                    .await
-                    .map_err(|error| {
-                        unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
-                    })?;
-                    let client = github_import::github_client()
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    refresh_skill_update_inventory_impl(
-                        &pool,
-                        &fs,
-                        auth.as_deref(),
-                        &client,
-                        &state.central_update_snapshots,
-                        scope,
-                        Some(progress),
-                        cli_lock_protect,
-                    )
-                    .await
-                    .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+                        .map_err(|error| {
+                            unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
+                        })?;
+                        let client = github_import::github_client()
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        refresh_skill_update_inventory_impl(
+                            &pool,
+                            &fs,
+                            auth.as_deref(),
+                            &client,
+                            &state.central_update_snapshots,
+                            scope,
+                            Some(progress),
+                            cli_lock_protect,
+                        )
+                        .await
+                        .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -261,51 +252,52 @@ pub async fn retry_failed_update_repositories(
                 crate::services::skills_cli::SkillsCliTransport::uses_local_cli_lock(
                     &active_target,
                 );
-            let definition = operation_definition("retry_failed_update_repositories");
+            let definition = OperationRunner::definition("retry_failed_update_repositories");
             let batch_id = OperationBatchId::parse(&operation_id).unwrap_or_default();
             let progress = inventory_progress_reporter(TauriEventSink::shared(&app), operation_id);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target).batch(batch_id),
-                |result| {
-                    refresh_log::inventory_operation_result(
-                        refresh_log::RETRY_RUNTIME_ACTION,
-                        result,
-                        "Failed update repositories retried.",
-                    )
-                },
-                || async {
-                    let fs = CentralFs::from_active_target(active_target)
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target).batch(batch_id),
+                    |result| {
+                        refresh_log::inventory_operation_result(
+                            refresh_log::RETRY_RUNTIME_ACTION,
+                            result,
+                            "Failed update repositories retried.",
+                        )
+                    },
+                    || async {
+                        let fs = CentralFs::from_active_target(active_target)
+                            .await
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let auth = github_import::github_direct_auth_from_secret_store(
+                            &state.db,
+                            state.secrets.as_ref(),
+                        )
                         .await
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let auth = github_import::github_direct_auth_from_secret_store(
-                        &state.db,
-                        state.secrets.as_ref(),
-                    )
-                    .await
-                    .map_err(|error| {
-                        unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
-                    })?;
-                    let client = github_import::github_client()
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    retry_failed_repositories_impl(
-                        &pool,
-                        &fs,
-                        auth.as_deref(),
-                        &client,
-                        &state.central_update_snapshots,
-                        scope,
-                        repository_ids,
-                        mode_override,
-                        Some(progress),
-                        cli_lock_protect,
-                    )
-                    .await
-                    .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+                        .map_err(|error| {
+                            unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
+                        })?;
+                        let client = github_import::github_client()
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        retry_failed_repositories_impl(
+                            &pool,
+                            &fs,
+                            auth.as_deref(),
+                            &client,
+                            &state.central_update_snapshots,
+                            scope,
+                            repository_ids,
+                            mode_override,
+                            Some(progress),
+                            cli_lock_protect,
+                        )
+                        .await
+                        .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -347,19 +339,20 @@ pub async fn clear_skill_update_inventory(
             let request_context = state.resolve_target_context().await?;
             let (_, target) = audit_target(request_context.target());
             let pool = request_context.db().clone();
-            let definition = operation_definition("clear_skill_update_inventory");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target),
-                |_| SafeOperationResult::succeeded("Skill update inventory cleared."),
-                || async {
-                    clear_skill_update_inventory_impl(&pool, scope)
-                        .await
-                        .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("clear_skill_update_inventory");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target),
+                    |_| SafeOperationResult::succeeded("Skill update inventory cleared."),
+                    || async {
+                        clear_skill_update_inventory_impl(&pool, scope)
+                            .await
+                            .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -379,50 +372,52 @@ pub async fn apply_skill_update_decisions(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let (_, target) = audit_target(&active_target);
-            let definition = operation_definition("apply_skill_update_decisions");
+            let definition = OperationRunner::definition("apply_skill_update_decisions");
             let batch_id = OperationBatchId::parse(&job_id).unwrap_or_default();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target).batch(batch_id),
-                apply_result,
-                || async {
-                    let lease = state
-                        .central_update_jobs
-                        .acquire(&job_id)
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let fs = CentralFs::from_active_target(active_target.clone())
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target).batch(batch_id),
+                    apply_result,
+                    || async {
+                        let lease = state
+                            .central_update_jobs
+                            .acquire(&job_id)
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let fs = CentralFs::from_active_target(active_target.clone())
+                            .await
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let auth = github_import::github_direct_auth_from_secret_store(
+                            &state.db,
+                            state.secrets.as_ref(),
+                        )
                         .await
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let auth = github_import::github_direct_auth_from_secret_store(
-                        &state.db,
-                        state.secrets.as_ref(),
-                    )
-                    .await
-                    .map_err(|error| {
-                        unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
-                    })?;
-                    let client = github_import::github_client()
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let progress_sink = update_center_progress_sink(TauriEventSink::shared(&app));
-                    apply_skill_update_decisions_with_progress(
-                        Some(&TauriEventSink::new(&app)),
-                        lease.job_id(),
-                        &pool,
-                        &active_target,
-                        &fs,
-                        lease.cancel_flag(),
-                        auth.as_deref(),
-                        &client,
-                        &state.central_update_snapshots,
-                        decisions,
-                        Some(progress_sink),
-                    )
-                    .await
-                    .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+                        .map_err(|error| {
+                            unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
+                        })?;
+                        let client = github_import::github_client()
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let progress_sink =
+                            update_center_progress_sink(TauriEventSink::shared(&app));
+                        apply_skill_update_decisions_with_progress(
+                            Some(&TauriEventSink::new(&app)),
+                            lease.job_id(),
+                            &pool,
+                            &active_target,
+                            &fs,
+                            lease.cancel_flag(),
+                            auth.as_deref(),
+                            &client,
+                            &state.central_update_snapshots,
+                            decisions,
+                            Some(progress_sink),
+                        )
+                        .await
+                        .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -443,49 +438,51 @@ pub async fn force_update_central_skills(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let (_, target) = audit_target(&active_target);
-            let definition = operation_definition("force_update_central_skills");
+            let definition = OperationRunner::definition("force_update_central_skills");
             let batch_id = OperationBatchId::parse(&job_id).unwrap_or_default();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target).batch(batch_id),
-                force_update_result,
-                || async {
-                    let lease = state
-                        .central_update_jobs
-                        .acquire(&job_id)
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let fs = CentralFs::from_active_target(active_target)
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target).batch(batch_id),
+                    force_update_result,
+                    || async {
+                        let lease = state
+                            .central_update_jobs
+                            .acquire(&job_id)
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let fs = CentralFs::from_active_target(active_target)
+                            .await
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let auth = github_import::github_direct_auth_from_secret_store(
+                            &state.db,
+                            state.secrets.as_ref(),
+                        )
                         .await
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let auth = github_import::github_direct_auth_from_secret_store(
-                        &state.db,
-                        state.secrets.as_ref(),
-                    )
-                    .await
-                    .map_err(|error| {
-                        unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
-                    })?;
-                    let client = github_import::github_client()
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let progress_sink = update_center_progress_sink(TauriEventSink::shared(&app));
-                    force_update_central_skills_with_progress(
-                        &pool,
-                        &fs,
-                        lease.job_id(),
-                        lease.cancel_flag(),
-                        auth.as_deref(),
-                        &client,
-                        &state.central_update_snapshots,
-                        SnapshotCachePolicy::Bypass,
-                        request,
-                        Some(progress_sink),
-                    )
-                    .await
-                    .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+                        .map_err(|error| {
+                            unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
+                        })?;
+                        let client = github_import::github_client()
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let progress_sink =
+                            update_center_progress_sink(TauriEventSink::shared(&app));
+                        force_update_central_skills_with_progress(
+                            &pool,
+                            &fs,
+                            lease.job_id(),
+                            lease.cancel_flag(),
+                            auth.as_deref(),
+                            &client,
+                            &state.central_update_snapshots,
+                            SnapshotCachePolicy::Bypass,
+                            request,
+                            Some(progress_sink),
+                        )
+                        .await
+                        .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -506,51 +503,53 @@ pub async fn force_mirror_central_repositories(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let (_, target) = audit_target(&active_target);
-            let definition = operation_definition("force_mirror_central_repositories");
+            let definition = OperationRunner::definition("force_mirror_central_repositories");
             let batch_id = OperationBatchId::parse(&job_id).unwrap_or_default();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target).batch(batch_id),
-                force_mirror_result,
-                || async {
-                    let lease = state
-                        .central_update_jobs
-                        .acquire(&job_id)
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let fs = CentralFs::from_active_target(active_target.clone())
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target).batch(batch_id),
+                    force_mirror_result,
+                    || async {
+                        let lease = state
+                            .central_update_jobs
+                            .acquire(&job_id)
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let fs = CentralFs::from_active_target(active_target.clone())
+                            .await
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let auth = github_import::github_direct_auth_from_secret_store(
+                            &state.db,
+                            state.secrets.as_ref(),
+                        )
                         .await
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let auth = github_import::github_direct_auth_from_secret_store(
-                        &state.db,
-                        state.secrets.as_ref(),
-                    )
-                    .await
-                    .map_err(|error| {
-                        unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
-                    })?;
-                    let client = github_import::github_client()
-                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let progress_sink = update_center_progress_sink(TauriEventSink::shared(&app));
-                    force_mirror_central_repositories_with_progress(
-                        Some(&TauriEventSink::new(&app)),
-                        &pool,
-                        &active_target,
-                        &fs,
-                        lease.job_id(),
-                        lease.cancel_flag(),
-                        auth.as_deref(),
-                        &client,
-                        &state.central_update_snapshots,
-                        SnapshotCachePolicy::Bypass,
-                        request,
-                        Some(progress_sink),
-                    )
-                    .await
-                    .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+                        .map_err(|error| {
+                            unexpected_failure(definition, IpcError::from(error.to_ipc_error()))
+                        })?;
+                        let client = github_import::github_client()
+                            .map_err(|error| unexpected_failure(definition, error.to_string()))?;
+                        let progress_sink =
+                            update_center_progress_sink(TauriEventSink::shared(&app));
+                        force_mirror_central_repositories_with_progress(
+                            Some(&TauriEventSink::new(&app)),
+                            &pool,
+                            &active_target,
+                            &fs,
+                            lease.job_id(),
+                            lease.cancel_flag(),
+                            auth.as_deref(),
+                            &client,
+                            &state.central_update_snapshots,
+                            SnapshotCachePolicy::Bypass,
+                            request,
+                            Some(progress_sink),
+                        )
+                        .await
+                        .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -572,22 +571,23 @@ pub async fn scan_platform_duplicate_skills(
             let request_context = state.resolve_target_context().await?;
             let (_, target) = audit_target(request_context.target());
             let pool = request_context.db().clone();
-            let definition = operation_definition("scan_platform_duplicate_skills");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target),
-                |groups: &Vec<PlatformDuplicateGroup>| {
-                    SafeOperationResult::succeeded("Platform duplicate skills scanned.")
-                        .count(SafeDetailKey::AffectedCount, groups.len() as u64)
-                },
-                || async {
-                    scan_platform_duplicate_skills_with_pool(&pool, agent_ids)
-                        .await
-                        .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("scan_platform_duplicate_skills");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target),
+                    |groups: &Vec<PlatformDuplicateGroup>| {
+                        SafeOperationResult::succeeded("Platform duplicate skills scanned.")
+                            .count(SafeDetailKey::AffectedCount, groups.len() as u64)
+                    },
+                    || async {
+                        scan_platform_duplicate_skills_with_pool(&pool, agent_ids)
+                            .await
+                            .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -606,22 +606,23 @@ pub async fn scan_deleted_platform_copies(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let (_, target) = audit_target(&active_target);
-            let definition = operation_definition("scan_deleted_platform_copies");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(target),
-                |groups: &Vec<DeletedPlatformCopyGroup>| {
-                    SafeOperationResult::succeeded("Deleted platform copies scanned.")
-                        .count(SafeDetailKey::AffectedCount, groups.len() as u64)
-                },
-                || async {
-                    scan_deleted_platform_copies_for_target(&pool, agent_ids, &active_target)
-                        .await
-                        .map_err(|error| central_failure(definition, error))
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("scan_deleted_platform_copies");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(target),
+                    |groups: &Vec<DeletedPlatformCopyGroup>| {
+                        SafeOperationResult::succeeded("Deleted platform copies scanned.")
+                            .count(SafeDetailKey::AffectedCount, groups.len() as u64)
+                    },
+                    || async {
+                        scan_deleted_platform_copies_for_target(&pool, agent_ids, &active_target)
+                            .await
+                            .map_err(|error| central_failure(definition, error))
+                    },
+                )
+                .await
         }
         .await
     )

@@ -5,13 +5,14 @@
 //! lease, forward progress events, and record one Operation Log entry that
 //! contains only the target kind and counts.
 
+use crate::OperationRunner;
 use tauri::{AppHandle, State};
 
 use crate::event_bridge::TauriEventSink;
 use crate::events::{CoreEvent, EventSink};
 use crate::ipc_error::IpcError;
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
 };
 use crate::services::central_skills::{
@@ -20,16 +21,6 @@ use crate::services::central_skills::{
 };
 use crate::targets::ActiveTarget;
 use crate::AppState;
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("Central clear command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("Central clear command must have an operation policy"),
-    }
-}
 
 fn audit_target(target: &ActiveTarget) -> OperationTarget {
     match target {
@@ -156,23 +147,29 @@ pub async fn clear_central_skills(
                 .map_err(IpcError::from)?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("clear_central_skills");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target(&active_target)),
-                clear_audit_result,
-                || async {
-                    let events = TauriEventSink::new(&app);
-                    let emit = |payload: ClearCentralProgress| {
-                        events.emit(CoreEvent::CentralClearProgress(payload));
-                    };
-                    let job = ClearJob {
-                        job_id: lease.job_id(),
-                        cancel: lease.cancel_flag(),
-                        progress: &emit,
-                    };
-                    central_skills::clear_central_skills_impl(&pool, &active_target, &request, job)
+            let definition = OperationRunner::definition("clear_central_skills");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target(&active_target)),
+                    clear_audit_result,
+                    || async {
+                        let events = TauriEventSink::new(&app);
+                        let emit = |payload: ClearCentralProgress| {
+                            events.emit(CoreEvent::CentralClearProgress(payload));
+                        };
+                        let job = ClearJob {
+                            job_id: lease.job_id(),
+                            cancel: lease.cancel_flag(),
+                            progress: &emit,
+                        };
+                        central_skills::clear_central_skills_impl(
+                            &pool,
+                            &active_target,
+                            &request,
+                            job,
+                        )
                         .await
                         .map_err(|error| {
                             tracing::warn!(
@@ -181,9 +178,9 @@ pub async fn clear_central_skills(
                             );
                             reviewed_clear_failure(definition, &error)
                         })
-                },
-            )
-            .await
+                    },
+                )
+                .await
         }
         .await
     )
@@ -197,35 +194,37 @@ pub async fn cancel_central_clear(
     crate::ipc_boundary!(
         "cancel_central_clear",
         async move {
-            let definition = operation_definition("cancel_central_clear");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |changed: &bool| {
-                    SafeOperationResult::succeeded("Requested Central clear-all cancellation.")
-                        .flag(SafeDetailKey::Changed, *changed)
-                },
-                || async {
-                    state.central_clear_jobs.cancel(&job_id).map_err(|error| {
-                        let ipc = IpcError::from_display(error);
-                        let code = crate::ipc_error::REVIEWED_IPC_ERROR_CODES
-                            .iter()
-                            .copied()
-                            .find(|code| *code == ipc.safe_code())
-                            .unwrap_or("internal.unexpected");
-                        ReviewedFailure::new(ReviewedDiagnostic::new(
-                            code,
-                            definition.category().as_str(),
-                            definition.default_phase(),
-                            crate::ipc_error::public_message_for_code(code)
-                                .unwrap_or("The operation failed. See runtime logs for details."),
-                            ipc.retryable,
-                        ))
-                    })
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("cancel_central_clear");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |changed: &bool| {
+                        SafeOperationResult::succeeded("Requested Central clear-all cancellation.")
+                            .flag(SafeDetailKey::Changed, *changed)
+                    },
+                    || async {
+                        state.central_clear_jobs.cancel(&job_id).map_err(|error| {
+                            let ipc = IpcError::from_display(error);
+                            let code = crate::ipc_error::REVIEWED_IPC_ERROR_CODES
+                                .iter()
+                                .copied()
+                                .find(|code| *code == ipc.safe_code())
+                                .unwrap_or("internal.unexpected");
+                            ReviewedFailure::new(ReviewedDiagnostic::new(
+                                code,
+                                definition.category().as_str(),
+                                definition.default_phase(),
+                                crate::ipc_error::public_message_for_code(code).unwrap_or(
+                                    "The operation failed. See runtime logs for details.",
+                                ),
+                                ipc.retryable,
+                            ))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )

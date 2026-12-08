@@ -6,13 +6,14 @@
 //! `portable_bundle.*` codes and never echo paths.
 
 use crate::event_bridge::TauriEventSink;
+use crate::OperationRunner;
 use std::path::PathBuf;
 
 use tauri::{AppHandle, State};
 
 use crate::ipc_error::IpcError;
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
 };
 use crate::services::central_updates::CentralFs;
@@ -24,16 +25,6 @@ use crate::services::portable_bundle::{
 };
 use crate::targets::{ActiveTarget, TargetKind};
 use crate::AppState;
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("portable-bundle command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => panic!("portable-bundle mutation must use Operation policy"),
-    }
-}
 
 fn operation_target(target: &ActiveTarget) -> OperationTarget {
     match target {
@@ -107,54 +98,55 @@ pub async fn export_portable_bundle(
                 .map_err(IpcError::from)?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("export_portable_bundle");
+            let definition = OperationRunner::definition("export_portable_bundle");
             let lease = state
                 .portable_bundle_jobs
                 .acquire(&job_id)
                 .map_err(IpcError::from_display)?;
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(operation_target(&active_target)),
-                |result: &PortableBundleExportResult| {
-                    let base = if result.skipped_skills.is_empty() {
-                        SafeOperationResult::succeeded("Exported portable SkillPort bundle.")
-                    } else {
-                        SafeOperationResult::partial(
-                            "Exported portable SkillPort bundle with skipped skills.",
-                        )
-                    };
-                    base.count(SafeDetailKey::SucceededCount, result.skills_exported as u64)
-                        .count(
-                            SafeDetailKey::SkippedCount,
-                            result.skipped_skills.len() as u64,
-                        )
-                },
-                || async move {
-                    let job = BundleJob {
-                        job_id: lease.job_id(),
-                        events: Some(&TauriEventSink::new(&app)),
-                        cancel: Some(lease.cancel_flag()),
-                    };
-                    let result = async {
-                        let fs = CentralFs::from_active_target(active_target.clone()).await?;
-                        export_bundle(
-                            &pool,
-                            &fs,
-                            target_kind_name(&active_target),
-                            PathBuf::from(path),
-                            job,
-                        )
-                        .await
-                    }
-                    .await;
-                    if let Err(error) = &result {
-                        log_job_failure(job, PortableBundlePhase::Export, error);
-                    }
-                    result.map_err(|error| reviewed_failure(definition, error.to_ipc_error()))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(operation_target(&active_target)),
+                    |result: &PortableBundleExportResult| {
+                        let base = if result.skipped_skills.is_empty() {
+                            SafeOperationResult::succeeded("Exported portable SkillPort bundle.")
+                        } else {
+                            SafeOperationResult::partial(
+                                "Exported portable SkillPort bundle with skipped skills.",
+                            )
+                        };
+                        base.count(SafeDetailKey::SucceededCount, result.skills_exported as u64)
+                            .count(
+                                SafeDetailKey::SkippedCount,
+                                result.skipped_skills.len() as u64,
+                            )
+                    },
+                    || async move {
+                        let job = BundleJob {
+                            job_id: lease.job_id(),
+                            events: Some(&TauriEventSink::new(&app)),
+                            cancel: Some(lease.cancel_flag()),
+                        };
+                        let result = async {
+                            let fs = CentralFs::from_active_target(active_target.clone()).await?;
+                            export_bundle(
+                                &pool,
+                                &fs,
+                                target_kind_name(&active_target),
+                                PathBuf::from(path),
+                                job,
+                            )
+                            .await
+                        }
+                        .await;
+                        if let Err(error) = &result {
+                            log_job_failure(job, PortableBundlePhase::Export, error);
+                        }
+                        result.map_err(|error| reviewed_failure(definition, error.to_ipc_error()))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -186,45 +178,46 @@ pub async fn preview_portable_bundle_import(
                 .map_err(IpcError::from)?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("preview_portable_bundle_import");
+            let definition = OperationRunner::definition("preview_portable_bundle_import");
             let lease = state
                 .portable_bundle_jobs
                 .acquire(&job_id)
                 .map_err(IpcError::from_display)?;
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(operation_target(&active_target)),
-                |preview: &PortableBundleImportPreview| {
-                    SafeOperationResult::succeeded("Previewed portable SkillPort bundle.")
-                        .count(SafeDetailKey::AffectedCount, preview.skills.len() as u64)
-                },
-                || async move {
-                    let job = BundleJob {
-                        job_id: lease.job_id(),
-                        events: Some(&TauriEventSink::new(&app)),
-                        cancel: Some(lease.cancel_flag()),
-                    };
-                    let result = async {
-                        let fs = CentralFs::from_active_target(active_target.clone()).await?;
-                        preview_import(
-                            &pool,
-                            &fs,
-                            active_target.id(),
-                            PathBuf::from(path),
-                            preview_cache(),
-                            job,
-                        )
-                        .await
-                    }
-                    .await;
-                    if let Err(error) = &result {
-                        log_job_failure(job, PortableBundlePhase::Inspect, error);
-                    }
-                    result.map_err(|error| reviewed_failure(definition, error.to_ipc_error()))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(operation_target(&active_target)),
+                    |preview: &PortableBundleImportPreview| {
+                        SafeOperationResult::succeeded("Previewed portable SkillPort bundle.")
+                            .count(SafeDetailKey::AffectedCount, preview.skills.len() as u64)
+                    },
+                    || async move {
+                        let job = BundleJob {
+                            job_id: lease.job_id(),
+                            events: Some(&TauriEventSink::new(&app)),
+                            cancel: Some(lease.cancel_flag()),
+                        };
+                        let result = async {
+                            let fs = CentralFs::from_active_target(active_target.clone()).await?;
+                            preview_import(
+                                &pool,
+                                &fs,
+                                active_target.id(),
+                                PathBuf::from(path),
+                                preview_cache(),
+                                job,
+                            )
+                            .await
+                        }
+                        .await;
+                        if let Err(error) = &result {
+                            log_job_failure(job, PortableBundlePhase::Inspect, error);
+                        }
+                        result.map_err(|error| reviewed_failure(definition, error.to_ipc_error()))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -247,58 +240,59 @@ pub async fn apply_portable_bundle_import(
                 .map_err(IpcError::from)?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("apply_portable_bundle_import");
+            let definition = OperationRunner::definition("apply_portable_bundle_import");
             let lease = state
                 .portable_bundle_jobs
                 .acquire(&job_id)
                 .map_err(IpcError::from_display)?;
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(operation_target(&active_target)),
-                |result: &PortableBundleImportResult| {
-                    let written =
-                        result.imported.len() + result.overwritten.len() + result.renamed.len();
-                    let base = if result.cancelled {
-                        SafeOperationResult::partial("Portable bundle import was cancelled.")
-                    } else if result.failed.is_empty() {
-                        SafeOperationResult::succeeded("Imported portable SkillPort bundle.")
-                    } else {
-                        SafeOperationResult::partial(
-                            "Imported portable SkillPort bundle with failed skills.",
-                        )
-                    };
-                    base.count(SafeDetailKey::SucceededCount, written as u64)
-                        .count(SafeDetailKey::SkippedCount, result.skipped.len() as u64)
-                        .count(SafeDetailKey::FailedCount, result.failed.len() as u64)
-                },
-                || async move {
-                    let job = BundleJob {
-                        job_id: lease.job_id(),
-                        events: Some(&TauriEventSink::new(&app)),
-                        cancel: Some(lease.cancel_flag()),
-                    };
-                    let result = async {
-                        let fs = CentralFs::from_active_target(active_target.clone()).await?;
-                        apply_import(
-                            &pool,
-                            &fs,
-                            active_target.id(),
-                            &preview_token,
-                            &decisions,
-                            preview_cache(),
-                            job,
-                        )
-                        .await
-                    }
-                    .await;
-                    if let Err(error) = &result {
-                        log_job_failure(job, PortableBundlePhase::Apply, error);
-                    }
-                    result.map_err(|error| reviewed_failure(definition, error.to_ipc_error()))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(operation_target(&active_target)),
+                    |result: &PortableBundleImportResult| {
+                        let written =
+                            result.imported.len() + result.overwritten.len() + result.renamed.len();
+                        let base = if result.cancelled {
+                            SafeOperationResult::partial("Portable bundle import was cancelled.")
+                        } else if result.failed.is_empty() {
+                            SafeOperationResult::succeeded("Imported portable SkillPort bundle.")
+                        } else {
+                            SafeOperationResult::partial(
+                                "Imported portable SkillPort bundle with failed skills.",
+                            )
+                        };
+                        base.count(SafeDetailKey::SucceededCount, written as u64)
+                            .count(SafeDetailKey::SkippedCount, result.skipped.len() as u64)
+                            .count(SafeDetailKey::FailedCount, result.failed.len() as u64)
+                    },
+                    || async move {
+                        let job = BundleJob {
+                            job_id: lease.job_id(),
+                            events: Some(&TauriEventSink::new(&app)),
+                            cancel: Some(lease.cancel_flag()),
+                        };
+                        let result = async {
+                            let fs = CentralFs::from_active_target(active_target.clone()).await?;
+                            apply_import(
+                                &pool,
+                                &fs,
+                                active_target.id(),
+                                &preview_token,
+                                &decisions,
+                                preview_cache(),
+                                job,
+                            )
+                            .await
+                        }
+                        .await;
+                        if let Err(error) = &result {
+                            log_job_failure(job, PortableBundlePhase::Apply, error);
+                        }
+                        result.map_err(|error| reviewed_failure(definition, error.to_ipc_error()))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -326,23 +320,24 @@ pub async fn cancel_portable_bundle_job(
     crate::ipc_boundary!(
         "cancel_portable_bundle_job",
         async move {
-            let definition = operation_definition("cancel_portable_bundle_job");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |changed: &bool| {
-                    SafeOperationResult::succeeded("Requested portable bundle cancellation.")
-                        .flag(SafeDetailKey::Changed, *changed)
-                },
-                || async {
-                    state.portable_bundle_jobs.cancel(&job_id).map_err(|error| {
-                        reviewed_failure(definition, IpcError::from_display(error))
-                    })
-                },
-            )
-            .await
-            .map(|_| ())
+            let definition = OperationRunner::definition("cancel_portable_bundle_job");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |changed: &bool| {
+                        SafeOperationResult::succeeded("Requested portable bundle cancellation.")
+                            .flag(SafeDetailKey::Changed, *changed)
+                    },
+                    || async {
+                        state.portable_bundle_jobs.cancel(&job_id).map_err(|error| {
+                            reviewed_failure(definition, IpcError::from_display(error))
+                        })
+                    },
+                )
+                .await
+                .map(|_| ())
         }
         .await
     )

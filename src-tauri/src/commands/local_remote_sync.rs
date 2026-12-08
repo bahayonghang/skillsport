@@ -1,11 +1,12 @@
 //! Tauri command shell for syncing the current local repo and local Central
 //! skills to a selected SSH/WSL target.
 
+use crate::OperationRunner;
 use tauri::State;
 
 use crate::observability::{
-    CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
+    OperationContext, OperationTarget, OperationTargetKind, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeOperationResult,
 };
 use crate::services::local_remote_sync::{
     apply_local_remote_sync_impl, preview_local_remote_sync_impl, LocalRemoteSyncApplyRequest,
@@ -15,16 +16,6 @@ use crate::services::local_remote_sync::{
 use crate::services::scanner::scan_remote_skills_impl;
 use crate::targets::ActiveTarget;
 use crate::AppState;
-
-fn operation_definition() -> OperationDefinition {
-    match crate::ipc_registry::command_policy("apply_local_remote_sync")
-        .expect("sync command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => unreachable!("sync command must have an operation policy"),
-    }
-}
 
 fn audit_target(target: &ActiveTarget) -> (OperationTargetKind, OperationTarget) {
     match target {
@@ -85,42 +76,43 @@ pub async fn apply_local_remote_sync(
         async move {
             let active_target = selected_remote_target(&state, &request.target_id).await?;
             let (_, audit_target) = audit_target(&active_target);
-            let definition = operation_definition();
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(audit_target),
-                |value: &LocalRemoteSyncApplyResult| {
-                    let result = if value.failed.is_empty() {
-                        SafeOperationResult::succeeded("Local and remote skills synchronized.")
-                    } else {
-                        SafeOperationResult::partial(
-                            "Local and remote synchronization completed with failures.",
-                        )
-                    };
-                    result
-                        .count(
-                            SafeDetailKey::SucceededCount,
-                            value.synced_skills.len() as u64,
-                        )
-                        .count(
-                            SafeDetailKey::SkippedCount,
-                            value.skipped_skills.len() as u64,
-                        )
-                        .count(SafeDetailKey::FailedCount, value.failed.len() as u64)
-                },
-                || async {
-                    let mut value =
-                        apply_local_remote_sync_impl(active_target.clone(), request.repo_path)
-                            .await
-                            .map_err(|_| {
-                                ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                            })?;
-                    refresh_synced_target_cache(&state, &active_target, &mut value).await;
-                    Ok::<_, ReviewedFailure>(value)
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("apply_local_remote_sync");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(audit_target),
+                    |value: &LocalRemoteSyncApplyResult| {
+                        let result = if value.failed.is_empty() {
+                            SafeOperationResult::succeeded("Local and remote skills synchronized.")
+                        } else {
+                            SafeOperationResult::partial(
+                                "Local and remote synchronization completed with failures.",
+                            )
+                        };
+                        result
+                            .count(
+                                SafeDetailKey::SucceededCount,
+                                value.synced_skills.len() as u64,
+                            )
+                            .count(
+                                SafeDetailKey::SkippedCount,
+                                value.skipped_skills.len() as u64,
+                            )
+                            .count(SafeDetailKey::FailedCount, value.failed.len() as u64)
+                    },
+                    || async {
+                        let mut value =
+                            apply_local_remote_sync_impl(active_target.clone(), request.repo_path)
+                                .await
+                                .map_err(|_| {
+                                    ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                                })?;
+                        refresh_synced_target_cache(&state, &active_target, &mut value).await;
+                        Ok::<_, ReviewedFailure>(value)
+                    },
+                )
+                .await
         }
         .await,
     )

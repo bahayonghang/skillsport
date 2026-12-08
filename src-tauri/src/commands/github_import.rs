@@ -5,6 +5,7 @@
 //! `State<AppState>` into service inputs.
 
 use crate::event_bridge::TauriEventSink;
+use crate::OperationRunner;
 use tauri::{AppHandle, State};
 
 use crate::services::github_import;
@@ -24,16 +25,6 @@ pub use crate::services::github_import::{
     GitHubSkillConflict, GitHubSkillImportSelection, GitHubSkillPreview,
     ImportedGitHubSkillSummary,
 };
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("GitHub import command must be registered")
-        .policy
-    {
-        crate::observability::CommandLogPolicy::Operation(definition) => definition,
-        _ => panic!("GitHub import mutation must use Operation policy"),
-    }
-}
 
 fn operation_target(target: &ActiveTarget) -> OperationTarget {
     match target {
@@ -104,55 +95,56 @@ pub async fn preview_github_repo_import(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("preview_github_repo_import");
+            let definition = OperationRunner::definition("preview_github_repo_import");
             let context = OperationContext::new(operation_target(&active_target));
             let settings_db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_: &GitHubRepoPreview| {
-                    SafeOperationResult::succeeded("Previewed a GitHub repository.")
-                },
-                || async move {
-                    let auth = github_import::github_direct_auth_from_secret_store(
-                        &settings_db,
-                        secrets.as_ref(),
-                    )
-                    .await
-                    .map_err(|error| github_import::PreviewFailure {
-                        stage: github_import::PreviewStage::RepoInspect,
-                        error,
-                    });
-                    let result = match auth {
-                        Err(failure) => Err(failure),
-                        Ok(auth) => match &active_target {
-                            ActiveTarget::Local => {
-                                github_import::preview_github_repo_import_staged(
-                                    &pool,
-                                    &repo_url,
-                                    branch.as_deref(),
-                                    auth.as_deref(),
-                                )
-                                .await
-                            }
-                            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                                github_import::preview_github_repo_import_remote_staged(
-                                    &pool,
-                                    &active_target,
-                                    &repo_url,
-                                    branch.as_deref(),
-                                    auth.as_deref(),
-                                )
-                                .await
-                            }
-                        },
-                    };
-                    result.map_err(|failure| preview_reviewed_failure(definition, &failure))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_: &GitHubRepoPreview| {
+                        SafeOperationResult::succeeded("Previewed a GitHub repository.")
+                    },
+                    || async move {
+                        let auth = github_import::github_direct_auth_from_secret_store(
+                            &settings_db,
+                            secrets.as_ref(),
+                        )
+                        .await
+                        .map_err(|error| github_import::PreviewFailure {
+                            stage: github_import::PreviewStage::RepoInspect,
+                            error,
+                        });
+                        let result = match auth {
+                            Err(failure) => Err(failure),
+                            Ok(auth) => match &active_target {
+                                ActiveTarget::Local => {
+                                    github_import::preview_github_repo_import_staged(
+                                        &pool,
+                                        &repo_url,
+                                        branch.as_deref(),
+                                        auth.as_deref(),
+                                    )
+                                    .await
+                                }
+                                ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                                    github_import::preview_github_repo_import_remote_staged(
+                                        &pool,
+                                        &active_target,
+                                        &repo_url,
+                                        branch.as_deref(),
+                                        auth.as_deref(),
+                                    )
+                                    .await
+                                }
+                            },
+                        };
+                        result.map_err(|failure| preview_reviewed_failure(definition, &failure))
+                    },
+                )
+                .await
         }
         .await
     )
@@ -178,38 +170,39 @@ pub async fn import_github_repo_skills(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("import_github_repo_skills");
+            let definition = OperationRunner::definition("import_github_repo_skills");
             let context = OperationContext::new(operation_target(&active_target));
             let requested = selections.len() as u64;
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |result: &GitHubRepoImportResult| {
-                    let imported = result.imported_skills.len() as u64;
-                    let skipped = result.skipped_skills.len() as u64;
-                    SafeOperationResult::succeeded("Imported skills from a GitHub repository.")
-                        .count(SafeDetailKey::RequestedCount, requested)
-                        .count(SafeDetailKey::SucceededCount, imported)
-                        .count(SafeDetailKey::SkippedCount, skipped)
-                },
-                || async move {
-                    github_import::import_github_repo_skills_from_preview_with_branch(
-                        &pool,
-                        &active_target,
-                        &preview_id,
-                        &repo_url,
-                        branch.as_deref(),
-                        selections,
-                        Some(&TauriEventSink::new(&app)),
-                    )
-                    .await
-                    .map_err(|error| {
-                        reviewed_failure(definition, IpcError::from(error.to_ipc_error()))
-                    })
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |result: &GitHubRepoImportResult| {
+                        let imported = result.imported_skills.len() as u64;
+                        let skipped = result.skipped_skills.len() as u64;
+                        SafeOperationResult::succeeded("Imported skills from a GitHub repository.")
+                            .count(SafeDetailKey::RequestedCount, requested)
+                            .count(SafeDetailKey::SucceededCount, imported)
+                            .count(SafeDetailKey::SkippedCount, skipped)
+                    },
+                    || async move {
+                        github_import::import_github_repo_skills_from_preview_with_branch(
+                            &pool,
+                            &active_target,
+                            &preview_id,
+                            &repo_url,
+                            branch.as_deref(),
+                            selections,
+                            Some(&TauriEventSink::new(&app)),
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from(error.to_ipc_error()))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -284,30 +277,33 @@ pub async fn set_github_pat(
     crate::ipc_boundary!(
         "set_github_pat",
         async move {
-            let definition = operation_definition("set_github_pat");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationTarget::local(),
-                |result: &GitHubPatState| {
-                    SafeOperationResult::succeeded("Saved the GitHub credential.")
-                        .flag(SafeDetailKey::Changed, result.configured)
-                },
-                || async {
-                    let result = github_import::set_github_pat_impl(
-                        &state.db,
-                        state.secrets.as_ref(),
-                        value,
-                    )
-                    .await
-                    .map_err(|error| reviewed_failure(definition, IpcError::from_display(error)));
-                    if result.is_ok() {
-                        state.central_update_snapshots.clear();
-                    }
-                    result
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("set_github_pat");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationTarget::local(),
+                    |result: &GitHubPatState| {
+                        SafeOperationResult::succeeded("Saved the GitHub credential.")
+                            .flag(SafeDetailKey::Changed, result.configured)
+                    },
+                    || async {
+                        let result = github_import::set_github_pat_impl(
+                            &state.db,
+                            state.secrets.as_ref(),
+                            value,
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from_display(error))
+                        });
+                        if result.is_ok() {
+                            state.central_update_snapshots.clear();
+                        }
+                        result
+                    },
+                )
+                .await
         }
         .await
     )
@@ -321,26 +317,27 @@ pub async fn clear_github_pat(
     crate::ipc_boundary!(
         "clear_github_pat",
         async move {
-            let definition = operation_definition("clear_github_pat");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationTarget::local(),
-                |_| SafeOperationResult::succeeded("Cleared the GitHub credential."),
-                || async {
-                    let result =
-                        github_import::clear_github_pat_impl(&state.db, state.secrets.as_ref())
-                            .await
-                            .map_err(|error| {
-                                reviewed_failure(definition, IpcError::from_display(error))
-                            });
-                    if result.is_ok() {
-                        state.central_update_snapshots.clear();
-                    }
-                    result
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("clear_github_pat");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationTarget::local(),
+                    |_| SafeOperationResult::succeeded("Cleared the GitHub credential."),
+                    || async {
+                        let result =
+                            github_import::clear_github_pat_impl(&state.db, state.secrets.as_ref())
+                                .await
+                                .map_err(|error| {
+                                    reviewed_failure(definition, IpcError::from_display(error))
+                                });
+                        if result.is_ok() {
+                            state.central_update_snapshots.clear();
+                        }
+                        result
+                    },
+                )
+                .await
         }
         .await
     )
@@ -354,30 +351,33 @@ pub async fn test_github_pat(
     crate::ipc_boundary!(
         "test_github_pat",
         async move {
-            let definition = operation_definition("test_github_pat");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationTarget::local(),
-                |result: &GitHubPatTestResult| {
-                    if result.ok {
-                        SafeOperationResult::succeeded("Tested the GitHub credential successfully.")
-                    } else {
-                        SafeOperationResult::partial(
-                            "The GitHub credential test completed with a failed result.",
-                        )
-                    }
-                    .flag(SafeDetailKey::Changed, result.configured)
-                },
-                || async {
-                    github_import::test_github_pat_impl(&state.db, state.secrets.as_ref())
-                        .await
-                        .map_err(|error| {
-                            reviewed_failure(definition, IpcError::from_display(error))
-                        })
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("test_github_pat");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationTarget::local(),
+                    |result: &GitHubPatTestResult| {
+                        if result.ok {
+                            SafeOperationResult::succeeded(
+                                "Tested the GitHub credential successfully.",
+                            )
+                        } else {
+                            SafeOperationResult::partial(
+                                "The GitHub credential test completed with a failed result.",
+                            )
+                        }
+                        .flag(SafeDetailKey::Changed, result.configured)
+                    },
+                    || async {
+                        github_import::test_github_pat_impl(&state.db, state.secrets.as_ref())
+                            .await
+                            .map_err(|error| {
+                                reviewed_failure(definition, IpcError::from_display(error))
+                            })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -430,16 +430,17 @@ mod tests {
     ) -> (IpcError, serde_json::Value, String) {
         let pool = crate::test_support::mem_pool().await;
         let state = test_app_state(pool.clone());
-        let definition = operation_definition("preview_github_repo_import");
-        let error = crate::observability::run_operation(
-            &state,
-            definition,
-            OperationTarget::local(),
-            |_: &()| SafeOperationResult::succeeded("Previewed a GitHub repository."),
-            || async move { Err(preview_reviewed_failure(definition, &failure)) },
-        )
-        .await
-        .unwrap_err();
+        let definition = OperationRunner::definition("preview_github_repo_import");
+        let error = state
+            .operations()
+            .run_operation(
+                definition,
+                OperationTarget::local(),
+                |_: &()| SafeOperationResult::succeeded("Previewed a GitHub repository."),
+                || async move { Err(preview_reviewed_failure(definition, &failure)) },
+            )
+            .await
+            .unwrap_err();
         let page = crate::db::list_operation_logs(&pool, crate::db::OperationLogFilter::default())
             .await
             .unwrap();

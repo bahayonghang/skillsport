@@ -7,6 +7,7 @@
 //! types so frontend bindings remain stable.
 
 use crate::event_bridge::TauriEventSink;
+use crate::OperationRunner;
 use tauri::{AppHandle, State};
 
 use std::collections::HashMap;
@@ -18,9 +19,8 @@ use crate::AppState;
 use crate::{
     ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES},
     observability::{
-        CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget,
-        OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier,
-        SafeOperationResult,
+        OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
+        ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
     },
 };
 
@@ -33,16 +33,6 @@ pub use crate::services::marketplace::{
     MarketplaceSkill, RegistryCacheMetadata, RegistrySyncStatus, SkillRegistry, SkillsShFileEntry,
     SkillsShSkill, SyncRegistryOptions,
 };
-
-fn operation_definition(command: &'static str) -> OperationDefinition {
-    match crate::ipc_registry::command_policy(command)
-        .expect("Marketplace command must be registered")
-        .policy
-    {
-        CommandLogPolicy::Operation(definition) => definition,
-        _ => panic!("Marketplace mutation must use Operation policy"),
-    }
-}
 
 fn operation_target(target: &ActiveTarget) -> OperationTarget {
     match target {
@@ -102,24 +92,27 @@ pub async fn add_registry(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("add_registry");
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(operation_target(&active_target)),
-                |registry: &SkillRegistry| {
-                    SafeOperationResult::succeeded("Added a Marketplace registry.")
-                        .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&registry.id))
-                },
-                || async move {
-                    marketplace::add_registry_impl(&pool, name, source_type, url, None)
-                        .await
-                        .map_err(|error| {
-                            reviewed_failure(definition, IpcError::from_display(error))
-                        })
-                },
-            )
-            .await
+            let definition = OperationRunner::definition("add_registry");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(operation_target(&active_target)),
+                    |registry: &SkillRegistry| {
+                        SafeOperationResult::succeeded("Added a Marketplace registry.").identifier(
+                            SafeDetailKey::Identifier,
+                            SafeIdentifier::new(&registry.id),
+                        )
+                    },
+                    || async move {
+                        marketplace::add_registry_impl(&pool, name, source_type, url, None)
+                            .await
+                            .map_err(|error| {
+                                reviewed_failure(definition, IpcError::from_display(error))
+                            })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -137,25 +130,26 @@ pub async fn remove_registry(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("remove_registry");
+            let definition = OperationRunner::definition("remove_registry");
             let context = OperationContext::new(operation_target(&active_target)).subject(
                 crate::observability::OperationSubjectKind::Registry,
                 SafeIdentifier::new(&registry_id),
             );
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Removed a Marketplace registry."),
-                || async move {
-                    marketplace::remove_registry_impl(&pool, registry_id)
-                        .await
-                        .map_err(|error| {
-                            reviewed_failure(definition, IpcError::from_display(error))
-                        })
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("Removed a Marketplace registry."),
+                    || async move {
+                        marketplace::remove_registry_impl(&pool, registry_id)
+                            .await
+                            .map_err(|error| {
+                                reviewed_failure(definition, IpcError::from_display(error))
+                            })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -173,34 +167,37 @@ pub async fn sync_registry(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("sync_registry");
+            let definition = OperationRunner::definition("sync_registry");
             let context = OperationContext::new(operation_target(&active_target)).subject(
                 crate::observability::OperationSubjectKind::Registry,
                 SafeIdentifier::new(&registry_id),
             );
             let local_db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |skills: &Vec<MarketplaceSkill>| {
-                    SafeOperationResult::succeeded("Synchronized a Marketplace registry.")
-                        .count(SafeDetailKey::AffectedCount, skills.len() as u64)
-                },
-                || async move {
-                    marketplace::sync_registry_impl(
-                        &pool,
-                        &local_db,
-                        secrets.as_ref(),
-                        registry_id,
-                        SyncRegistryOptions::default(),
-                    )
-                    .await
-                    .map_err(|error| reviewed_failure(definition, IpcError::from_display(error)))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |skills: &Vec<MarketplaceSkill>| {
+                        SafeOperationResult::succeeded("Synchronized a Marketplace registry.")
+                            .count(SafeDetailKey::AffectedCount, skills.len() as u64)
+                    },
+                    || async move {
+                        marketplace::sync_registry_impl(
+                            &pool,
+                            &local_db,
+                            secrets.as_ref(),
+                            registry_id,
+                            SyncRegistryOptions::default(),
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from_display(error))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -219,34 +216,37 @@ pub async fn sync_registry_with_options(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("sync_registry_with_options");
+            let definition = OperationRunner::definition("sync_registry_with_options");
             let context = OperationContext::new(operation_target(&active_target)).subject(
                 crate::observability::OperationSubjectKind::Registry,
                 SafeIdentifier::new(&registry_id),
             );
             let local_db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |skills: &Vec<MarketplaceSkill>| {
-                    SafeOperationResult::succeeded("Synchronized a Marketplace registry.")
-                        .count(SafeDetailKey::AffectedCount, skills.len() as u64)
-                },
-                || async move {
-                    marketplace::sync_registry_impl(
-                        &pool,
-                        &local_db,
-                        secrets.as_ref(),
-                        registry_id,
-                        options.unwrap_or_default(),
-                    )
-                    .await
-                    .map_err(|error| reviewed_failure(definition, IpcError::from_display(error)))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |skills: &Vec<MarketplaceSkill>| {
+                        SafeOperationResult::succeeded("Synchronized a Marketplace registry.")
+                            .count(SafeDetailKey::AffectedCount, skills.len() as u64)
+                    },
+                    || async move {
+                        marketplace::sync_registry_impl(
+                            &pool,
+                            &local_db,
+                            secrets.as_ref(),
+                            registry_id,
+                            options.unwrap_or_default(),
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from_display(error))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -283,33 +283,34 @@ pub async fn install_marketplace_skill(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("install_marketplace_skill");
+            let definition = OperationRunner::definition("install_marketplace_skill");
             let context = OperationContext::new(operation_target(&active_target)).subject(
                 crate::observability::OperationSubjectKind::Skill,
                 SafeIdentifier::new(&skill_id),
             );
             let local_db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Installed a Marketplace skill."),
-                || async move {
-                    marketplace::install_marketplace_skill_impl(
-                        &pool,
-                        &local_db,
-                        secrets.as_ref(),
-                        active_target,
-                        skill_id,
-                    )
-                    .await
-                    .map_err(|error| {
-                        reviewed_failure(definition, marketplace_install_ipc_error(error))
-                    })
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("Installed a Marketplace skill."),
+                    || async move {
+                        marketplace::install_marketplace_skill_impl(
+                            &pool,
+                            &local_db,
+                            secrets.as_ref(),
+                            active_target,
+                            skill_id,
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, marketplace_install_ipc_error(error))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -460,30 +461,33 @@ pub async fn install_from_skills_sh(
             let request_context = state.resolve_target_context().await?;
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
-            let definition = operation_definition("install_from_skills_sh");
+            let definition = OperationRunner::definition("install_from_skills_sh");
             let context = OperationContext::new(operation_target(&active_target)).subject(
                 crate::observability::OperationSubjectKind::Skill,
                 SafeIdentifier::new(&skill_id),
             );
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Installed a skills.sh skill."),
-                || async move {
-                    marketplace::install_from_skills_sh_impl(
-                        &pool,
-                        secrets.as_ref(),
-                        active_target,
-                        source,
-                        skill_id,
-                    )
-                    .await
-                    .map_err(|error| reviewed_failure(definition, IpcError::from_display(error)))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("Installed a skills.sh skill."),
+                    || async move {
+                        marketplace::install_from_skills_sh_impl(
+                            &pool,
+                            secrets.as_ref(),
+                            active_target,
+                            source,
+                            skill_id,
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from_display(error))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -500,23 +504,24 @@ pub async fn explain_skill(
     crate::ipc_boundary!(
         "explain_skill",
         async move {
-            let definition = operation_definition("explain_skill");
+            let definition = OperationRunner::definition("explain_skill");
             let db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |_| SafeOperationResult::succeeded("Generated a skill explanation."),
-                || async move {
-                    ai_provider::explain_skill_impl(&db, secrets.as_ref(), content)
-                        .await
-                        .map_err(|error| {
-                            reviewed_failure(definition, IpcError::from_display(error))
-                        })
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |_| SafeOperationResult::succeeded("Generated a skill explanation."),
+                    || async move {
+                        ai_provider::explain_skill_impl(&db, secrets.as_ref(), content)
+                            .await
+                            .map_err(|error| {
+                                reviewed_failure(definition, IpcError::from_display(error))
+                            })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -530,31 +535,32 @@ pub async fn test_ai_connection(
     crate::ipc_boundary!(
         "test_ai_connection",
         async move {
-            let definition = operation_definition("test_ai_connection");
+            let definition = OperationRunner::definition("test_ai_connection");
             let db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                OperationContext::new(OperationTarget::local()),
-                |result: &AiConnectionTestResult| {
-                    if result.ok {
-                        SafeOperationResult::succeeded("Tested the AI connection successfully.")
-                    } else {
-                        SafeOperationResult::partial(
-                            "The AI connection test completed with a failed result.",
-                        )
-                    }
-                },
-                || async move {
-                    ai_provider::test_ai_connection_impl(&db, secrets.as_ref())
-                        .await
-                        .map_err(|error| {
-                            reviewed_failure(definition, IpcError::from_display(error))
-                        })
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |result: &AiConnectionTestResult| {
+                        if result.ok {
+                            SafeOperationResult::succeeded("Tested the AI connection successfully.")
+                        } else {
+                            SafeOperationResult::partial(
+                                "The AI connection test completed with a failed result.",
+                            )
+                        }
+                    },
+                    || async move {
+                        ai_provider::test_ai_connection_impl(&db, secrets.as_ref())
+                            .await
+                            .map_err(|error| {
+                                reviewed_failure(definition, IpcError::from_display(error))
+                            })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -607,32 +613,35 @@ pub async fn explain_skill_stream(
     crate::ipc_boundary!(
         "explain_skill_stream",
         async move {
-            let definition = operation_definition("explain_skill_stream");
+            let definition = OperationRunner::definition("explain_skill_stream");
             let context = OperationContext::new(OperationTarget::local()).subject(
                 crate::observability::OperationSubjectKind::Skill,
                 SafeIdentifier::new(&skill_id),
             );
             let db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Generated a streamed skill explanation."),
-                || async move {
-                    ai_provider::explain_skill_stream_impl(
-                        &db,
-                        secrets.as_ref(),
-                        &TauriEventSink::new(&app),
-                        skill_id,
-                        content,
-                        lang,
-                    )
-                    .await
-                    .map_err(|error| reviewed_failure(definition, IpcError::from_display(error)))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("Generated a streamed skill explanation."),
+                    || async move {
+                        ai_provider::explain_skill_stream_impl(
+                            &db,
+                            secrets.as_ref(),
+                            &TauriEventSink::new(&app),
+                            skill_id,
+                            content,
+                            lang,
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from_display(error))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
@@ -650,32 +659,35 @@ pub async fn refresh_skill_explanation(
     crate::ipc_boundary!(
         "refresh_skill_explanation",
         async move {
-            let definition = operation_definition("refresh_skill_explanation");
+            let definition = OperationRunner::definition("refresh_skill_explanation");
             let context = OperationContext::new(OperationTarget::local()).subject(
                 crate::observability::OperationSubjectKind::Skill,
                 SafeIdentifier::new(&skill_id),
             );
             let db = state.db.clone();
             let secrets = std::sync::Arc::clone(&state.secrets);
-            crate::observability::run_operation(
-                &state,
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Refreshed a skill explanation."),
-                || async move {
-                    ai_provider::refresh_skill_explanation_impl(
-                        &db,
-                        secrets.as_ref(),
-                        &TauriEventSink::new(&app),
-                        skill_id,
-                        content,
-                        lang,
-                    )
-                    .await
-                    .map_err(|error| reviewed_failure(definition, IpcError::from_display(error)))
-                },
-            )
-            .await
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    |_| SafeOperationResult::succeeded("Refreshed a skill explanation."),
+                    || async move {
+                        ai_provider::refresh_skill_explanation_impl(
+                            &db,
+                            secrets.as_ref(),
+                            &TauriEventSink::new(&app),
+                            skill_id,
+                            content,
+                            lang,
+                        )
+                        .await
+                        .map_err(|error| {
+                            reviewed_failure(definition, IpcError::from_display(error))
+                        })
+                    },
+                )
+                .await
         }
         .await
     )
