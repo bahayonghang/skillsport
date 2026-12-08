@@ -5,7 +5,9 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
 
 ## 唯一发布入口
 
-- 触发方式：推送已存在的 `v<semver>` tag 执行 publish，或手动以 `rehearsal` 和精确 40 位、位于 `origin/main` 的 `rehearsal_ref` 演练。
+- 触发方式：推送已存在的 `v<semver>` tag 执行 publish，或手动以 `rehearsal` 和精确 40 位、位于 `origin/release/1.x` 的 `rehearsal_ref` 演练。
+  在 1.x 维护分支上，tag 与 rehearsal SHA 必须可从 `origin/release/1.x` 到达，手动触发必须使用
+  `release/1.x` 上的 workflow 定义。
 - 质量门禁：对 tag peel 后的固定 commit SHA 调用可复用 `just-ci`。
 - Release body 来源：`scripts/release/prepare-release-body.mjs`。
 - Updater metadata 来源：`scripts/release/generate-latest-json.mjs`。
@@ -38,8 +40,8 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
    - `cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings`
 6. 先使用手动 `rehearsal`。它验证冻结 SHA 并保留 14 天 Actions artifact，绝不创建或修改 GitHub Release。`publish` 仍只能绑定现有 `v<semver>` tag。
 7. Authenticode 与 Tauri updater `.sig` 是两项独立检查。Windows 文件先做 Authenticode，之后才对最终 NSIS 字节生成并验证 updater 签名；`.sig` 不证明 Windows Authenticode。
-8. 将发布提交合入 `main`。
-9. 在该 `main` commit 创建并推送 `v<version>`。重试时可手动触发
+8. 将发布提交合入 `release/1.x`（1.x 版本不经过 `main`）。
+9. 在该 `release/1.x` commit 创建并推送 `v<version>`。重试时可手动触发
    `Release Desktop` 并填写同一个已存在 tag。
 10. 等待 frozen context、可复用 CI 和所有必需平台构建完成。workflow 在创建
    或复用 draft 前验证完整产物清单、updater 签名、metadata 和
