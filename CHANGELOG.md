@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.1.4 - 2026-12-08
+
+Prepares your preferences for SkillPort 2.0.
+
+### Added
+
+- **Preference bridge for 2.0**: on every launch, SkillPort copies five preferences that 1.x keeps only in the WebView (interface language, light / dark theme, Central sidebar pin, log density, and collapsed Settings sections) into its settings database as `ui_language_v2`, `theme_v2`, `central_sidebar_pinned_v2`, `logs_density_v2`, and `settings_sections_collapsed_v2`. SkillPort 2.0 reads these keys, so the choices survive the upgrade. Glass Light / Glass Dark become `light` / `dark`; an unconverted legacy Catppuccin theme maps the same way as the 1.1.0 migration. Missing or invalid values are skipped and 2.0 uses its defaults. The original 1.x preferences are not deleted, so downgrading to 1.x keeps working.
+
+### Changed
+
+- 1.x releases now come from the `release/1.x` maintenance branch: the release pipeline accepts only tags and rehearsal SHAs reachable from `origin/release/1.x`.
+
 ## 1.1.1 - 2026-10-29
 
 Central libraries can move between installations without GitHub.
