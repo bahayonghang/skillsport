@@ -4,12 +4,11 @@
 
 use crate::db::TagGroup;
 use crate::observability::{
-    OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 #[allow(unused_imports)]
 pub use crate::services::tag_groups::*;
-use crate::targets::ActiveTarget;
 use crate::AppState;
 use crate::OperationRunner;
 use tauri::State;
@@ -37,11 +36,7 @@ pub async fn create_tag_group(
 ) -> crate::ipc_error::IpcResult<TagGroup> {
     crate::ipc_boundary_async!("create_tag_group", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("create_tag_group");
         state
@@ -71,11 +66,7 @@ pub async fn update_tag_group(
 ) -> crate::ipc_error::IpcResult<TagGroup> {
     crate::ipc_boundary_async!("update_tag_group", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("update_tag_group");
         let context = OperationContext::new(audit_target)
@@ -103,11 +94,7 @@ pub async fn delete_tag_group(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("delete_tag_group", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("delete_tag_group");
         let context = OperationContext::new(audit_target)
@@ -135,11 +122,7 @@ pub async fn reorder_tag_groups(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("reorder_tag_groups", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let requested_count = ids.len() as u64;
         let definition = OperationRunner::definition("reorder_tag_groups");
@@ -170,11 +153,7 @@ pub async fn set_tag_group(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("set_tag_group", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("set_tag_group");
         let context = OperationContext::new(audit_target)

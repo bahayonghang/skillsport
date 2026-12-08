@@ -5,12 +5,11 @@
 
 use crate::db::SavedView;
 use crate::observability::{
-    OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 #[allow(unused_imports)]
 pub use crate::services::saved_views::*;
-use crate::targets::ActiveTarget;
 use crate::AppState;
 use crate::OperationRunner;
 use tauri::State;
@@ -38,11 +37,7 @@ pub async fn create_saved_view(
 ) -> crate::ipc_error::IpcResult<SavedView> {
     crate::ipc_boundary_async!("create_saved_view", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("create_saved_view");
         state
@@ -72,11 +67,7 @@ pub async fn update_saved_view(
 ) -> crate::ipc_error::IpcResult<SavedView> {
     crate::ipc_boundary_async!("update_saved_view", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("update_saved_view");
         let context = OperationContext::new(audit_target)
@@ -106,11 +97,7 @@ pub async fn delete_saved_view(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("delete_saved_view", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("delete_saved_view");
         let context = OperationContext::new(audit_target)
@@ -138,11 +125,7 @@ pub async fn reorder_saved_views(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("reorder_saved_views", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let requested_count = ids.len() as u64;
         let definition = OperationRunner::definition("reorder_saved_views");

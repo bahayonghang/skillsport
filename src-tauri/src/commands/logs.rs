@@ -9,24 +9,21 @@ use crate::OperationRunner;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::db::{
-    self, DailyOperationCount, OperationLogEntry, OperationLogFilter, OperationLogPage,
-};
+use crate::db::{DailyOperationCount, OperationLogEntry, OperationLogFilter, OperationLogPage};
 use crate::logging::{
     self, FrontendRuntimeLogPayload, RuntimeLogClearRequest, RuntimeLogFile, RuntimeLogReadRequest,
     RuntimeLogReadResult,
 };
 use crate::observability::{
     OperationContext, OperationDefinition, OperationSubjectKind, OperationTarget,
-    OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier,
-    SafeOperationResult,
+    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::services::central_operation::{
     PendingOperationSummary, PreparedDeleteReconciliationPreview,
 };
 use crate::AppState;
 
-/// IPC view of [`crate::db::data_change_marker`].
+/// IPC view of [`crate::OperationRunner::data_change_marker`].
 ///
 /// Serde emits a bare number. Specta cannot export `i64` without losing
 /// precision, so the field is typed as a TypeScript `number`.
@@ -42,15 +39,7 @@ fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
 }
 
 fn audit_target(target: &crate::targets::ActiveTarget) -> OperationTarget {
-    match target {
-        crate::targets::ActiveTarget::Local => OperationTarget::local(),
-        crate::targets::ActiveTarget::Ssh(target) => {
-            OperationTarget::new(OperationTargetKind::Ssh, &target.id)
-        }
-        crate::targets::ActiveTarget::Wsl(target) => {
-            OperationTarget::new(OperationTargetKind::Wsl, &target.id)
-        }
-    }
+    OperationTarget::for_active(target)
 }
 
 #[tauri::command]
@@ -60,12 +49,7 @@ pub async fn list_operation_logs(
 ) -> crate::ipc_error::IpcResult<OperationLogPage> {
     crate::ipc_boundary!(
         "list_operation_logs",
-        async move {
-            db::list_operation_logs(&state.db, filter)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
+        async move { state.operations().list_logs(filter).await }.await
     )
 }
 
@@ -77,10 +61,11 @@ pub async fn get_data_change_marker(
     crate::ipc_boundary!(
         "get_data_change_marker",
         async move {
-            db::data_change_marker(&state.db)
+            state
+                .operations()
+                .data_change_marker()
                 .await
                 .map(DataChangeMarker)
-                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -93,12 +78,7 @@ pub async fn get_operation_log(
 ) -> crate::ipc_error::IpcResult<Option<OperationLogEntry>> {
     crate::ipc_boundary!(
         "get_operation_log",
-        async move {
-            db::get_operation_log(&state.db, &log_id)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
+        async move { state.operations().get_log(&log_id).await }.await
     )
 }
 
@@ -121,7 +101,9 @@ pub async fn clear_operation_logs(
                             .count(SafeDetailKey::AffectedCount, *count)
                     },
                     || async {
-                        db::clear_operation_logs(&state.db, filter)
+                        state
+                            .operations()
+                            .clear_logs(filter)
                             .await
                             .map_err(|_| reviewed_failure(definition))
                     },
@@ -141,7 +123,7 @@ pub async fn export_operation_logs(
         "export_operation_logs",
         async move {
             let definition = OperationRunner::definition("export_operation_logs");
-            match db::export_operation_logs_json(&state.db, filter).await {
+            match state.operations().export_logs_json(filter).await {
                 Ok(payload) => {
                     state
                         .operations()
@@ -306,13 +288,7 @@ pub async fn get_daily_operation_counts(
 ) -> crate::ipc_error::IpcResult<Vec<DailyOperationCount>> {
     crate::ipc_boundary!(
         "get_daily_operation_counts",
-        async move {
-            let today = chrono::Local::now().date_naive();
-            db::list_daily_operation_counts(&state.db, today, days)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
+        async move { state.operations().daily_counts(days).await }.await
     )
 }
 

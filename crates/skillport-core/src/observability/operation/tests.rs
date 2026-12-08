@@ -696,3 +696,37 @@ async fn safe_operation_result_caps_diagnostic_labels_and_failure_items_at_50_an
     );
     assert_eq!(persisted_items[1]["repositoryId"], "repo-01");
 }
+
+#[test]
+fn operation_target_for_active_keeps_kind_and_logical_id_only() {
+    use crate::targets::{ActiveTarget, RemoteTargetConfig, WslTargetConfig};
+    assert_eq!(
+        OperationTarget::for_active(&ActiveTarget::Local),
+        OperationTarget::local()
+    );
+    let ssh: RemoteTargetConfig = serde_json::from_value(serde_json::json!({
+        "id": "ssh-demo",
+        "label": "Private label",
+        "host": "10.20.30.40",
+        "username": "alice",
+        "port": 22,
+        "remoteHome": "/home/alice",
+        "remoteOs": "linux",
+        "symlinkEnabled": true
+    }))
+    .unwrap();
+    let ssh_target = OperationTarget::for_active(&ActiveTarget::Ssh(Box::new(ssh)));
+    assert_eq!(ssh_target.kind, OperationTargetKind::Ssh);
+    assert_eq!(ssh_target.id.into_string(), "ssh-demo");
+    let wsl = WslTargetConfig {
+        id: "wsl-ubuntu".to_string(),
+        label: "Private label".to_string(),
+        distribution: "Ubuntu".to_string(),
+        remote_home: "/home/alice".to_string(),
+        remote_os: "linux".to_string(),
+        symlink_enabled: true,
+    };
+    let wsl_target = OperationTarget::for_active(&ActiveTarget::Wsl(Box::new(wsl)));
+    assert_eq!(wsl_target.kind, OperationTargetKind::Wsl);
+    assert_eq!(wsl_target.id.into_string(), "wsl-ubuntu");
+}

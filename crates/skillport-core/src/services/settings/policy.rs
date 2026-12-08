@@ -23,7 +23,7 @@ const AI_PROVIDERS: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum SettingCategory {
+pub enum SettingCategory {
     Ai,
     Appearance,
     Font,
@@ -33,7 +33,7 @@ pub(super) enum SettingCategory {
 }
 
 impl SettingCategory {
-    pub(super) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Ai => "ai",
             Self::Appearance => "appearance",
@@ -52,7 +52,7 @@ struct PlatformCategoryVisibility {
     lobster: bool,
 }
 
-pub(super) fn category_for_key(key: &str) -> Option<SettingCategory> {
+pub fn category_for_key(key: &str) -> Option<SettingCategory> {
     match key {
         "platform_category_visibility" => Some(SettingCategory::Platform),
         "central_update_check_mode_v1" => Some(SettingCategory::Update),
@@ -69,7 +69,7 @@ pub(super) fn category_for_key(key: &str) -> Option<SettingCategory> {
     }
 }
 
-pub(super) fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, String> {
+pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, String> {
     let category = category_for_key(key).ok_or_else(|| SETTING_KEY_FORBIDDEN.to_string())?;
 
     let valid = match key {
@@ -92,7 +92,7 @@ pub(super) fn validate_setting(key: &str, value: &str) -> Result<SettingCategory
     }
 }
 
-pub(super) fn setting_audit_details<'a>(
+pub fn setting_audit_details<'a>(
     keys: impl Iterator<Item = &'a str>,
     value_stored: bool,
 ) -> serde_json::Value {

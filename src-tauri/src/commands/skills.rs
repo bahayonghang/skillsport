@@ -9,8 +9,8 @@ use crate::OperationRunner;
 use tauri::State;
 
 use crate::observability::{
-    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
+    OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeOperationResult,
 };
 use crate::services::central_skills;
 use crate::targets::ActiveTarget;
@@ -36,11 +36,7 @@ pub use crate::services::central_skills::{
 };
 
 fn audit_target(target: &ActiveTarget) -> OperationTarget {
-    match target {
-        ActiveTarget::Local => OperationTarget::local(),
-        ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-        ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-    }
+    OperationTarget::for_active(target)
 }
 
 fn bounded_count(value: usize) -> u64 {

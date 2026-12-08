@@ -12,8 +12,8 @@ use crate::event_bridge::TauriEventSink;
 use crate::events::{CoreEvent, EventSink};
 use crate::ipc_error::IpcError;
 use crate::observability::{
-    OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeOperationResult,
+    OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeOperationResult,
 };
 use crate::services::central_skills::{
     self, CentralSkillsError, ClearCentralPreview, ClearCentralProgress, ClearCentralRequest,
@@ -23,11 +23,7 @@ use crate::targets::ActiveTarget;
 use crate::AppState;
 
 fn audit_target(target: &ActiveTarget) -> OperationTarget {
-    match target {
-        ActiveTarget::Local => OperationTarget::local(),
-        ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-        ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-    }
+    OperationTarget::for_active(target)
 }
 
 fn bounded_count(value: usize) -> u64 {

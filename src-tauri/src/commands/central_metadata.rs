@@ -13,15 +13,12 @@ use crate::event_bridge::TauriEventSink;
 use crate::events::{CoreEvent, EventSink};
 
 use crate::{
-    db::{
-        self, CentralTopTag, SkillAiTagReview, SkillRepository, SkillRepositoryWithStats, SkillTag,
-    },
+    db::{CentralTopTag, SkillAiTagReview, SkillRepository, SkillRepositoryWithStats, SkillTag},
     observability::{
-        OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
-        ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+        OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic,
+        ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
     },
-    services::ai_tagging,
-    targets::ActiveTarget,
+    services::{ai_tagging, central_metadata},
     AppState,
 };
 
@@ -38,9 +35,7 @@ pub async fn get_skill_repositories(
         "get_skill_repositories",
         async move {
             let pool = state.active_db().await?;
-            db::get_skill_repositories_with_stats(&pool)
-                .await
-                .map_err(|e| e.to_string())
+            central_metadata::list_repositories(&pool).await
         }
         .await
     )
@@ -62,11 +57,7 @@ pub async fn create_or_update_skill_repository(
 ) -> crate::ipc_error::IpcResult<SkillRepository> {
     crate::ipc_boundary_async!("create_or_update_skill_repository", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("create_or_update_skill_repository");
         let context = match id.as_deref() {
@@ -86,16 +77,18 @@ pub async fn create_or_update_skill_repository(
                     )
                 },
                 || async move {
-                    db::create_or_update_skill_repository(
+                    central_metadata::save_repository(
                         &pool,
-                        id.as_deref(),
-                        &name,
-                        source_type.as_deref().unwrap_or("manual"),
-                        owner.as_deref(),
-                        repo.as_deref(),
-                        branch.as_deref(),
-                        url.as_deref(),
-                        is_unknown.unwrap_or(false),
+                        &central_metadata::SkillRepositoryInput {
+                            id,
+                            name,
+                            source_type,
+                            owner,
+                            repo,
+                            branch,
+                            url,
+                            is_unknown,
+                        },
                     )
                     .await
                     .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
@@ -114,11 +107,7 @@ pub async fn assign_skills_to_repository(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("assign_skills_to_repository", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target).subject(
             OperationSubjectKind::Repository,
             SafeIdentifier::new(&repository_id),
@@ -136,7 +125,7 @@ pub async fn assign_skills_to_repository(
                         .count(SafeDetailKey::RequestedCount, requested_count)
                 },
                 || async move {
-                    db::assign_skills_to_repository(&pool, &repository_id, &skill_ids, None)
+                    central_metadata::assign_skills_to_repository(&pool, &repository_id, &skill_ids)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -156,11 +145,7 @@ pub async fn set_skill_repository_pinned(
 ) -> crate::ipc_error::IpcResult<SkillRepository> {
     crate::ipc_boundary_async!("set_skill_repository_pinned", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target).subject(
             OperationSubjectKind::Repository,
             SafeIdentifier::new(&repository_id),
@@ -178,7 +163,7 @@ pub async fn set_skill_repository_pinned(
                         .stable(SafeDetailKey::Mode, mode)
                 },
                 || async move {
-                    db::set_skill_repository_pinned(&pool, &repository_id, pinned)
+                    central_metadata::set_repository_pinned(&pool, &repository_id, pinned)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -198,7 +183,7 @@ pub async fn get_skill_tags(
         "get_skill_tags",
         async move {
             let pool = state.active_db().await?;
-            db::get_skill_tags(&pool).await.map_err(|e| e.to_string())
+            central_metadata::list_tags(&pool).await
         }
         .await
     )
@@ -214,9 +199,7 @@ pub async fn get_central_top_tags(
         "get_central_top_tags",
         async move {
             let pool = state.active_db().await?;
-            db::list_central_top_tags(&pool, limit)
-                .await
-                .map_err(|e| e.to_string())
+            central_metadata::list_top_tags(&pool, limit).await
         }
         .await
     )
@@ -232,11 +215,7 @@ pub async fn create_skill_tag(
 ) -> crate::ipc_error::IpcResult<SkillTag> {
     crate::ipc_boundary_async!("create_skill_tag", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("create_skill_tag");
         state
@@ -249,11 +228,14 @@ pub async fn create_skill_tag(
                         .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&tag.id))
                 },
                 || async move {
-                    db::create_skill_tag(&pool, &name, description.as_deref(), color.as_deref())
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
+                    central_metadata::create_tag(
+                        &pool,
+                        &name,
+                        description.as_deref(),
+                        color.as_deref(),
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
                 },
             )
             .await
@@ -269,11 +251,7 @@ pub async fn assign_skill_tags(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("assign_skill_tags", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target);
         let pool = request_context.db().clone();
         let affected_count = skill_ids.len().saturating_mul(tag_ids.len()) as u64;
@@ -288,7 +266,7 @@ pub async fn assign_skill_tags(
                         .count(SafeDetailKey::AffectedCount, affected_count)
                 },
                 || async move {
-                    db::assign_skill_tags(&pool, &skill_ids, &tag_ids, "manual", None, None)
+                    central_metadata::assign_tags_manually(&pool, &skill_ids, &tag_ids)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -308,11 +286,7 @@ pub async fn unassign_skill_tags(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("unassign_skill_tags", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
@@ -328,7 +302,7 @@ pub async fn unassign_skill_tags(
                         .count(SafeDetailKey::AffectedCount, affected_count)
                 },
                 || async move {
-                    db::unassign_skill_tags(&pool, &skill_id, &tag_ids)
+                    central_metadata::unassign_tags(&pool, &skill_id, &tag_ids)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -348,9 +322,7 @@ pub async fn get_pending_ai_tag_reviews(
         "get_pending_ai_tag_reviews",
         async move {
             let pool = state.active_db().await?;
-            db::get_pending_ai_tag_reviews(&pool)
-                .await
-                .map_err(|e| e.to_string())
+            central_metadata::list_pending_ai_reviews(&pool).await
         }
         .await
     )
@@ -365,11 +337,7 @@ pub async fn accept_ai_tag_review(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("accept_ai_tag_review", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
@@ -385,7 +353,7 @@ pub async fn accept_ai_tag_review(
                         .count(SafeDetailKey::AffectedCount, affected_count)
                 },
                 || async move {
-                    db::accept_ai_tag_reviews(&pool, &skill_id, &tag_ids)
+                    central_metadata::accept_ai_review(&pool, &skill_id, &tag_ids)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -404,11 +372,7 @@ pub async fn skip_ai_tag_review(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("skip_ai_tag_review", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
@@ -420,7 +384,7 @@ pub async fn skip_ai_tag_review(
                 context,
                 |_| SafeOperationResult::succeeded("AI tag review skipped."),
                 || async move {
-                    db::skip_ai_tag_reviews(&pool, &skill_id)
+                    central_metadata::skip_ai_review(&pool, &skill_id)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -438,11 +402,7 @@ pub async fn suggest_skill_tags(
 ) -> crate::ipc_error::IpcResult<Vec<SkillTagSuggestion>> {
     crate::ipc_boundary_async!("suggest_skill_tags", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target)
             .subject(OperationSubjectKind::Skill, SafeIdentifier::new(&skill_id));
         let pool = request_context.db().clone();
@@ -478,11 +438,7 @@ pub async fn bulk_suggest_skill_tags(
 ) -> crate::ipc_error::IpcResult<Vec<SkillTagSuggestionResult>> {
     crate::ipc_boundary_async!("bulk_suggest_skill_tags", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target);
         let pool = request_context.db().clone();
         let requested_count = skill_ids.len() as u64;
@@ -540,11 +496,7 @@ pub async fn cancel_ai_tag_job(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("cancel_ai_tag_job", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let context = OperationContext::new(audit_target);
         let definition = OperationRunner::definition("cancel_ai_tag_job");
         let app_state = state.inner();

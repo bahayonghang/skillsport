@@ -1,3 +1,4 @@
+use super::policy::*;
 use super::*;
 use crate::db;
 use crate::test_support::mem_pool as setup_test_db;

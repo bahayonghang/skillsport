@@ -123,6 +123,21 @@ impl OperationTarget {
     pub fn local() -> Self {
         Self::new(OperationTargetKind::Local, crate::targets::LOCAL_TARGET_ID)
     }
+
+    /// Audit target for a resolved active target: kind plus logical target id
+    /// only (never label, host, user or distribution).
+    pub fn for_active(target: &crate::targets::ActiveTarget) -> Self {
+        use crate::targets::ActiveTarget;
+        match target {
+            ActiveTarget::Local => Self::local(),
+            ActiveTarget::Ssh(target) => Self::new(OperationTargetKind::Ssh, &target.id),
+            ActiveTarget::Wsl(target) => Self::new(OperationTargetKind::Wsl, &target.id),
+        }
+    }
+
+    pub fn kind(&self) -> OperationTargetKind {
+        self.kind
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

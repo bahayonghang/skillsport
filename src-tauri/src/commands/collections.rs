@@ -1,12 +1,11 @@
 use crate::db::Collection;
 use crate::observability::{
-    OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 #[allow(unused_imports)]
 pub use crate::services::collections::*;
 use crate::services::installation::BatchInstallResult;
-use crate::targets::ActiveTarget;
 use crate::AppState;
 use crate::OperationRunner;
 use tauri::State;
@@ -23,11 +22,7 @@ pub async fn create_collection(
 ) -> crate::ipc_error::IpcResult<Collection> {
     crate::ipc_boundary_async!("create_collection", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("create_collection");
         state
@@ -88,11 +83,7 @@ pub async fn add_skill_to_collection(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("add_skill_to_collection", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("add_skill_to_collection");
         let context = OperationContext::new(audit_target).subject(
@@ -130,11 +121,7 @@ pub async fn remove_skill_from_collection(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("remove_skill_from_collection", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("remove_skill_from_collection");
         let context = OperationContext::new(audit_target).subject(
@@ -171,11 +158,7 @@ pub async fn delete_collection(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("delete_collection", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("delete_collection");
         let context = OperationContext::new(audit_target).subject(
@@ -211,11 +194,7 @@ pub async fn update_collection(
 ) -> crate::ipc_error::IpcResult<Collection> {
     crate::ipc_boundary_async!("update_collection", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("update_collection");
         let context = OperationContext::new(audit_target).subject(
@@ -251,11 +230,7 @@ pub async fn batch_install_collection(
     crate::ipc_boundary_async!("batch_install_collection", {
         let request_context = state.resolve_target_context().await?;
         let active_target = request_context.target().clone();
-        let audit_target = match &active_target {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(&active_target);
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("batch_install_collection");
         let context = OperationContext::new(audit_target).subject(
@@ -304,11 +279,7 @@ pub async fn export_collection(
 ) -> crate::ipc_error::IpcResult<String> {
     crate::ipc_boundary_async!("export_collection", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("export_collection");
         let context = OperationContext::new(audit_target).subject(
@@ -342,11 +313,7 @@ pub async fn import_collection(
 ) -> crate::ipc_error::IpcResult<Collection> {
     crate::ipc_boundary_async!("import_collection", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("import_collection");
         state

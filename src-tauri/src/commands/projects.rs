@@ -96,10 +96,11 @@ pub async fn add_project(
                     let project_id = project.id.clone();
                     let scan_pool = pool.clone();
                     let scan_events = TauriEventSink::new(&app);
-                    tauri::async_runtime::spawn(async move {
+                    skillport_core::runtime::spawn(async move {
                         projects::background_rescan_project(&scan_pool, &project_id, &scan_events)
                             .await;
-                    });
+                    })
+                    .detach();
                     Ok(ProjectDto {
                         id: project.id,
                         path: project.path,

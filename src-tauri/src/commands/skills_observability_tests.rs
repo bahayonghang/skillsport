@@ -3,32 +3,9 @@ use crate::db::{self, OperationLogFilter};
 use crate::observability::OperationLifecycle;
 use crate::OperationRunner;
 use sqlx::SqlitePool;
-use std::sync::Arc;
 
-fn test_app_state(pool: SqlitePool) -> AppState {
-    AppState {
-        db: pool,
-        ai_tag_jobs: crate::AiTagJobRegistry::default(),
-        central_update_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_update_busy",
-            "A Central update job is already running.",
-        ),
-        central_update_snapshots: crate::CentralUpdateSnapshotCache::default(),
-        portable_bundle_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.portability_busy",
-            "A portability job is already running.",
-        ),
-        skills_cli_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.skills_cli_busy",
-            "A Skills CLI job is already running.",
-        ),
-        central_clear_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_clear_busy",
-            "A Central clear job is already running.",
-        ),
-        secrets: Arc::new(crate::secrets::MockSecretStore::default()),
-        targets: crate::targets::TargetRegistry::default(),
-    }
+fn test_app_state(pool: SqlitePool) -> crate::AppState {
+    crate::test_support::app_state(pool)
 }
 
 #[test]

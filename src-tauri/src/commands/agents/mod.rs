@@ -1,6 +1,6 @@
 use crate::observability::{
-    OperationContext, OperationSubjectKind, OperationTarget, OperationTargetKind,
-    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+    SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 #[allow(unused_imports)]
 pub use crate::services::agents::*;
@@ -53,11 +53,7 @@ pub async fn detect_agents(
     crate::ipc_boundary_async!("detect_agents", {
         let request_context = state.resolve_target_context().await?;
         let active_target = request_context.target().clone();
-        let audit_target = match &active_target {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(&active_target);
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("detect_agents");
         state
@@ -93,11 +89,7 @@ pub async fn add_custom_agent(
     crate::ipc_boundary_async!("add_custom_agent", {
         let request_context = state.resolve_target_context().await?;
         let active_target = request_context.target().clone();
-        let audit_target = match &active_target {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(&active_target);
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("add_custom_agent");
         state
@@ -130,11 +122,7 @@ pub async fn update_custom_agent(
     crate::ipc_boundary_async!("update_custom_agent", {
         let request_context = state.resolve_target_context().await?;
         let active_target = request_context.target().clone();
-        let audit_target = match &active_target {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(&active_target);
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("update_custom_agent");
         let context = OperationContext::new(audit_target)
@@ -167,11 +155,7 @@ pub async fn remove_custom_agent(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("remove_custom_agent", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("remove_custom_agent");
         let context = OperationContext::new(audit_target)
@@ -202,11 +186,7 @@ pub async fn set_agent_enabled(
 ) -> crate::ipc_error::IpcResult<AgentWithStatus> {
     crate::ipc_boundary_async!("set_agent_enabled", {
         let request_context = state.resolve_target_context().await?;
-        let audit_target = match request_context.target() {
-            ActiveTarget::Local => OperationTarget::local(),
-            ActiveTarget::Ssh(target) => OperationTarget::new(OperationTargetKind::Ssh, &target.id),
-            ActiveTarget::Wsl(target) => OperationTarget::new(OperationTargetKind::Wsl, &target.id),
-        };
+        let audit_target = OperationTarget::for_active(request_context.target());
         let pool = request_context.db().clone();
         let definition = OperationRunner::definition("set_agent_enabled");
         let context = OperationContext::new(audit_target)

@@ -19,12 +19,14 @@ use crate::services::{
 use crate::skill_time::filesystem_timestamps_from_metadata;
 use crate::targets::{connect_remote_target, ActiveTarget};
 
+mod active_target;
 mod claude_plugin;
 mod error;
 mod frontmatter;
 mod persistence;
 mod ssh_batch;
 
+pub use active_target::{run_remote_scan_with_timeout, scan_active_target, REMOTE_SCAN_TIMEOUT};
 pub use error::ScannerError;
 pub use frontmatter::extract_frontmatter_block;
 

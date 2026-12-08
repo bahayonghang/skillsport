@@ -1,31 +1,13 @@
 use super::*;
 use crate::db::{self, DbPool, OperationLogFilter};
+use crate::observability::OperationTargetKind;
+use crate::observability::SafeOperationResult;
+use crate::services::usage::refresh_page::*;
+use crate::services::usage::RefreshSummary;
 use crate::OperationRunner;
 
-fn test_app_state(pool: DbPool) -> AppState {
-    AppState {
-        db: pool,
-        ai_tag_jobs: crate::AiTagJobRegistry::default(),
-        central_update_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_update_busy",
-            "A Central update job is already running.",
-        ),
-        central_update_snapshots: crate::CentralUpdateSnapshotCache::default(),
-        portable_bundle_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.portability_busy",
-            "A portability job is already running.",
-        ),
-        skills_cli_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.skills_cli_busy",
-            "A Skills CLI job is already running.",
-        ),
-        central_clear_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_clear_busy",
-            "A Central clear job is already running.",
-        ),
-        secrets: std::sync::Arc::new(crate::secrets::MockSecretStore::default()),
-        targets: crate::targets::TargetRegistry::default(),
-    }
+fn test_app_state(pool: DbPool) -> crate::AppState {
+    crate::test_support::app_state(pool)
 }
 
 fn refresh_result(
@@ -167,7 +149,7 @@ async fn usage_refresh_remote_fatal_operation_log_is_redacted() {
     let definition = OperationRunner::definition("usage_refresh");
     let path_seed = "/home/alice/.ssh/id_ed25519";
     let command_seed = "ssh -i private.pem host -- find /home/alice";
-    let error = super::usage_error_to_ipc(crate::services::usage::UsageError::from_remote(
+    let error = usage_error_to_ipc(crate::services::usage::UsageError::from_remote(
         crate::targets::TargetsError::RemoteInspectFailed {
             path: path_seed.to_string(),
             detail: format!("{command_seed}\nstderr: secret-host-diagnostic"),
