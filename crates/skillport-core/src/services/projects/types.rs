@@ -49,3 +49,11 @@ pub struct ProjectUsingSkillDto {
     pub installed_path: String,
     pub link_type: String,
 }
+
+/// Result of one project rescan, published as `CoreEvent::ProjectScanned`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectScannedPayload {
+    pub project_id: String,
+    pub skill_count: usize,
+}

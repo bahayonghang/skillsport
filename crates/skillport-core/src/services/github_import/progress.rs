@@ -44,13 +44,13 @@ pub(super) fn collect_snapshot_source_files(
 }
 
 pub(super) fn emit_github_import_progress(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     payload: GitHubImportProgressPayload,
 ) {
     #[cfg(test)]
     tests::observe(&payload);
-    if let Some(app) = app {
-        let _ = app.emit("github-import:progress", payload);
+    if let Some(events) = events {
+        events.emit(CoreEvent::GithubImportProgress(payload));
     }
 }
 

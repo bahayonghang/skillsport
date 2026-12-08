@@ -6,7 +6,6 @@ use tokio::time::{Duration, Instant};
 
 use crate::db::{DbPool, SkillTag};
 
-pub const AI_TAG_PROGRESS_EVENT: &str = "central://ai-tag-progress";
 pub(crate) const DEFAULT_AI_TAGGING_CONCURRENCY_LIMIT: usize = 1;
 pub(crate) const DEFAULT_AI_TAGGING_INTERVAL_MS: u64 = 4_000;
 pub(crate) const DEFAULT_AI_TAG_STOP_ON_RATE_LIMIT: bool = true;

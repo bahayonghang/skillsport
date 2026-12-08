@@ -1,4 +1,4 @@
-use crate::event_bridge::TauriEvents;
+use crate::event_bridge::TauriEventSink;
 use tauri::{AppHandle, State};
 
 use crate::services::deep_link::{mark_import_intent_ready, ImportIntentState};
@@ -10,7 +10,7 @@ pub fn mark_import_intent_frontend_ready(
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary!(
         "mark_import_intent_frontend_ready",
-        mark_import_intent_ready(&TauriEvents(&app), state.inner())
+        mark_import_intent_ready(&TauriEventSink::new(&app), state.inner())
             .map_err(|error| error.to_string())
     )
 }

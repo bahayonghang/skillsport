@@ -1,8 +1,9 @@
-//! Streaming AI explanation: SSE consumption, provider fallback, and Tauri
-//! event emission. Anthropic and OpenAI-compatible endpoints are both handled
-//! here — only the SSE delta shape and auth header differ.
+//! Streaming AI explanation: SSE consumption, provider fallback, and
+//! explanation events published through `EventSink`. Anthropic and
+//! OpenAI-compatible endpoints are both handled here — only the SSE delta
+//! shape and auth header differ.
 
-use crate::event_emitter::{EmitExt, EventEmitter};
+use crate::events::{CoreEvent, EventSink};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -23,6 +24,23 @@ pub struct ExplanationChunkPayload {
 pub struct ExplanationCompletePayload {
     pub skill_id: String,
     pub explanation: Option<String>,
+}
+
+/// Explanation failure. `error` repeats `error_info.message` for listeners
+/// that only read the flat string.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplanationErrorPayload {
+    pub skill_id: String,
+    pub error: String,
+    pub error_info: ExplanationErrorInfo,
+}
+
+fn explanation_error(skill_id: &str, error_info: &ExplanationErrorInfo) -> CoreEvent {
+    CoreEvent::ExplanationError(ExplanationErrorPayload {
+        skill_id: skill_id.to_string(),
+        error: error_info.message.clone(),
+        error_info: error_info.clone(),
+    })
 }
 
 fn empty_explanation_error_info(_lang: &str, saw_thinking_delta: bool) -> ExplanationErrorInfo {
@@ -193,7 +211,7 @@ fn map_stream_ingestion_error(error: SseIngestionError) -> AiProviderError {
 pub(crate) async fn do_explain_skill_stream(
     pool: &crate::db::DbPool,
     secrets: &dyn crate::secrets::SecretStore,
-    app: &dyn EventEmitter,
+    events: &dyn EventSink,
     skill_id: &str,
     content: &str,
     lang: &str,
@@ -259,37 +277,16 @@ pub(crate) async fn do_explain_skill_stream(
                         {
                             Ok(r) => r,
                             Err(fallback_err) => {
-                                let _ = app.emit(
-                                    "skill:explanation:error",
-                                    serde_json::json!({
-                                        "skill_id": skill_id,
-                                        "error": &fallback_err.message,
-                                        "error_info": fallback_err,
-                                    }),
-                                );
+                                events.emit(explanation_error(skill_id, &fallback_err));
                                 return Err(AiProviderError::Http(fallback_err.message));
                             }
                         }
                     } else {
-                        let _ = app.emit(
-                            "skill:explanation:error",
-                            serde_json::json!({
-                                "skill_id": skill_id,
-                                "error": &err_info.message,
-                                "error_info": err_info,
-                            }),
-                        );
+                        events.emit(explanation_error(skill_id, &err_info));
                         return Err(AiProviderError::Http(err_info.message));
                     }
                 } else {
-                    let _ = app.emit(
-                        "skill:explanation:error",
-                        serde_json::json!({
-                            "skill_id": skill_id,
-                            "error": &err_info.message,
-                            "error_info": err_info,
-                        }),
-                    );
+                    events.emit(explanation_error(skill_id, &err_info));
                     return Err(AiProviderError::Http(err_info.message));
                 }
             }
@@ -336,14 +333,7 @@ pub(crate) async fn do_explain_skill_stream(
             retryable: status_code == 429,
             fallback_tried: false,
         };
-        let _ = app.emit(
-            "skill:explanation:error",
-            serde_json::json!({
-                "skill_id": skill_id,
-                "error": &err_info.message,
-                "error_info": err_info,
-            }),
-        );
+        events.emit(explanation_error(skill_id, &err_info));
         return Err(AiProviderError::from_status(
             status_code,
             super::coded_error_with_details(code, &err_info.message, &err_info.details),
@@ -355,13 +345,10 @@ pub(crate) async fn do_explain_skill_stream(
         is_anthropic,
         StreamPolicy::default(),
         |text| {
-            let _ = app.emit(
-                "skill:explanation:chunk",
-                ExplanationChunkPayload {
-                    skill_id: skill_id.to_string(),
-                    text: text.to_string(),
-                },
-            );
+            events.emit(CoreEvent::ExplanationChunk(ExplanationChunkPayload {
+                skill_id: skill_id.to_string(),
+                text: text.to_string(),
+            }));
         },
     )
     .await;
@@ -369,14 +356,7 @@ pub(crate) async fn do_explain_skill_stream(
         Ok(outcome) => outcome,
         Err(error) => {
             let err_info = stream_ingestion_error_info(&error);
-            let _ = app.emit(
-                "skill:explanation:error",
-                serde_json::json!({
-                    "skill_id": skill_id,
-                    "error": &err_info.message,
-                    "error_info": err_info,
-                }),
-            );
+            events.emit(explanation_error(skill_id, &err_info));
             return Err(map_stream_ingestion_error(error));
         }
     };
@@ -384,26 +364,16 @@ pub(crate) async fn do_explain_skill_stream(
 
     if !explanation_has_content(&full_text) {
         let err_info = empty_explanation_error_info(lang, outcome.saw_thinking_delta);
-        let _ = app.emit(
-            "skill:explanation:error",
-            serde_json::json!({
-                "skill_id": skill_id,
-                "error": &err_info.message,
-                "error_info": err_info,
-            }),
-        );
+        events.emit(explanation_error(skill_id, &err_info));
         return Err(AiProviderError::EmptyExplanation);
     }
 
     cache_skill_explanation(pool, skill_id, lang, &model, &full_text).await?;
 
-    let _ = app.emit(
-        "skill:explanation:complete",
-        ExplanationCompletePayload {
-            skill_id: skill_id.to_string(),
-            explanation: Some(full_text),
-        },
-    );
+    events.emit(CoreEvent::ExplanationComplete(ExplanationCompletePayload {
+        skill_id: skill_id.to_string(),
+        explanation: Some(full_text),
+    }));
 
     Ok(())
 }

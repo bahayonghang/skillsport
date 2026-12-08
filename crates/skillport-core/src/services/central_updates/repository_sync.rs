@@ -2,7 +2,7 @@
 //! updates plus remote-added / remote-missing skills, and apply the user's
 //! keep / delete / import decisions.
 
-use crate::event_emitter::EventEmitter;
+use crate::events::EventSink;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -154,7 +154,7 @@ pub struct CentralRepositorySyncApplyResult {
 
 #[allow(clippy::too_many_arguments)]
 pub async fn check_central_repository_sync_impl(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
     fs: &CentralFs,
@@ -185,7 +185,7 @@ pub async fn check_central_repository_sync_impl(
     let mut cancelled = false;
 
     emit_update_progress(
-        app, job_id, "checking", "started", total, &counters, None, None,
+        events, job_id, "checking", "started", total, &counters, None, None,
     );
 
     let prepared = prepare_skill_updates(pool, fs, skills, auth_token, false).await?;
@@ -207,7 +207,7 @@ pub async fn check_central_repository_sync_impl(
         let skill = &prepared_skill.skill;
         if cancel.load(Ordering::SeqCst) {
             emit_update_progress(
-                app,
+                events,
                 job_id,
                 "checking",
                 SkillUpdateStatus::Cancelled.as_str(),
@@ -221,7 +221,7 @@ pub async fn check_central_repository_sync_impl(
         }
 
         emit_update_progress(
-            app,
+            events,
             job_id,
             "checking",
             "running",
@@ -245,7 +245,7 @@ pub async fn check_central_repository_sync_impl(
         update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
         update_counters_for_state(&mut counters, &state_result);
         emit_update_progress(
-            app,
+            events,
             job_id,
             "checking",
             state_result.status.as_str(),
@@ -259,7 +259,7 @@ pub async fn check_central_repository_sync_impl(
 
     if !cancelled {
         emit_update_progress(
-            app,
+            events,
             job_id,
             "checking",
             "completed",
@@ -303,7 +303,7 @@ pub async fn check_central_repository_sync_impl(
 }
 
 pub async fn apply_central_repository_sync_impl(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     pool: &DbPool,
     active_target: &ActiveTarget,
     auth_token: Option<&str>,
@@ -380,7 +380,7 @@ pub async fn apply_central_repository_sync_impl(
                     pool,
                     &repo_url,
                     import_selections,
-                    app,
+                    events,
                     auth_token,
                 )
                 .await
@@ -391,7 +391,7 @@ pub async fn apply_central_repository_sync_impl(
                     active_target,
                     &repo_url,
                     import_selections,
-                    app,
+                    events,
                     auth_token,
                 )
                 .await

@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
+use crate::event_bridge::TauriEventSink;
 use crate::observability::{
     CommandLogPolicy, OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic,
     ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
@@ -11,16 +12,6 @@ use crate::observability::{
 use crate::services::projects;
 use crate::services::projects::{ProjectDto, ProjectSkillDto, ProjectUsingSkillDto};
 use crate::AppState;
-
-/// 后端异步扫完后向前端 emit 的事件 payload。
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectScannedPayload {
-    pub project_id: String,
-    pub skill_count: usize,
-}
-
-const PROJECT_SCANNED_EVENT: &str = "project:scanned";
 
 /// 弹原生文件夹选择对话框，返回用户挑选的项目根绝对路径。
 /// 用户取消返回 `Ok(None)`，前端据此决定是否继续 add 流程。
@@ -108,34 +99,10 @@ pub async fn add_project(
                     })?;
                 let project_id = project.id.clone();
                 let scan_pool = pool.clone();
-                let scan_app = app.clone();
+                let scan_events = TauriEventSink::new(&app);
                 tauri::async_runtime::spawn(async move {
-                    match projects::rescan_project_impl(&scan_pool, &project_id).await {
-                        Ok(skill_count) => {
-                            let _ = scan_app.emit(
-                                PROJECT_SCANNED_EVENT,
-                                ProjectScannedPayload {
-                                    project_id,
-                                    skill_count,
-                                },
-                            );
-                        }
-                        Err(_) => {
-                            tracing::warn!(
-                                target: "skillport::project",
-                                code = "project.background_rescan_failed",
-                                phase = "filesystem",
-                                "Project background rescan failed"
-                            );
-                            let _ = scan_app.emit(
-                                PROJECT_SCANNED_EVENT,
-                                ProjectScannedPayload {
-                                    project_id,
-                                    skill_count: 0,
-                                },
-                            );
-                        }
-                    }
+                    projects::background_rescan_project(&scan_pool, &project_id, &scan_events)
+                        .await;
                 });
                 Ok(ProjectDto {
                     id: project.id,
@@ -259,18 +226,12 @@ pub async fn rescan_project(
                     .count(SafeDetailKey::AffectedCount, u64::from(*count))
             },
             || async move {
-                let count = projects::rescan_project_impl(&pool, &id)
-                    .await
-                    .map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })?;
-                let _ = app.emit(
-                    PROJECT_SCANNED_EVENT,
-                    ProjectScannedPayload {
-                        project_id: id,
-                        skill_count: count,
-                    },
-                );
+                let count =
+                    projects::rescan_project_and_notify(&pool, &id, &TauriEventSink::new(&app))
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })?;
                 Ok(u32::try_from(count).unwrap_or(u32::MAX))
             },
         )

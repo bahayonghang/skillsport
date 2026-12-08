@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::db::{self, DbPool};
+use crate::events::{CoreEvent, EventSink, MigrationProgress};
 use crate::fs_util::run_blocking_fs_with;
 use crate::services::central_mutation::{
     acquire_central_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT,
@@ -106,6 +107,27 @@ pub async fn migrate_legacy_central_skills_to_private_store(
         crate::paths::central_skills_dir(),
     )
     .await
+}
+
+/// Startup wrapper: runs the one-shot migration and publishes
+/// `MigrationProgress` (`Started`, then `Completed` or `Failed`). Best effort;
+/// it never blocks IPC availability.
+pub async fn migrate_legacy_central_skills_with_progress(pool: &DbPool, events: &dyn EventSink) {
+    events.emit(CoreEvent::MigrationProgress(MigrationProgress::Started));
+    let progress = match migrate_legacy_central_skills_to_private_store(pool).await {
+        Ok(summary) => MigrationProgress::Completed {
+            copied: summary.copied,
+            skipped: summary.skipped_existing,
+            failed: summary.failed,
+        },
+        Err(error) => {
+            tracing::error!("Failed to migrate legacy Central Skills store");
+            MigrationProgress::Failed {
+                error: error.to_string(),
+            }
+        }
+    };
+    events.emit(CoreEvent::MigrationProgress(progress));
 }
 
 async fn migrate_legacy_central_skills_under_guard(
@@ -299,5 +321,73 @@ mod tests {
         .unwrap();
         assert_eq!(summary.copied, 1);
         assert!(target.join("concurrent-skill").join("SKILL.md").exists());
+    }
+
+    #[tokio::test]
+    async fn startup_migration_publishes_started_then_the_recorded_summary() {
+        use crate::events::{CoreEvent, MigrationProgress, RecordingEventSink};
+
+        let (pool, _db_dir) = crate::test_support::file_pool().await;
+        let recorded = CentralStoreMigrationSummary {
+            source_path: "legacy".to_string(),
+            target_path: "private".to_string(),
+            copied: 3,
+            skipped_existing: 2,
+            failed: 1,
+            failures: Vec::new(),
+            completed_at: "2026-01-01T00:00:00Z".to_string(),
+        };
+        db::set_setting(
+            &pool,
+            CENTRAL_STORE_MIGRATION_SETTING_KEY,
+            &serde_json::to_string(&recorded).unwrap(),
+        )
+        .await
+        .unwrap();
+        let sink = RecordingEventSink::default();
+
+        migrate_legacy_central_skills_with_progress(&pool, &sink).await;
+
+        let phases: Vec<_> = sink
+            .events()
+            .into_iter()
+            .map(|event| match event {
+                CoreEvent::MigrationProgress(progress) => progress,
+                other => panic!("unexpected event {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            phases,
+            [
+                MigrationProgress::Started,
+                MigrationProgress::Completed {
+                    copied: 3,
+                    skipped: 2,
+                    failed: 1,
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_migration_publishes_failed_when_the_marker_cannot_be_read() {
+        use crate::events::{CoreEvent, MigrationProgress, RecordingEventSink};
+
+        let (pool, _db_dir) = crate::test_support::file_pool().await;
+        pool.close().await;
+        let sink = RecordingEventSink::default();
+
+        migrate_legacy_central_skills_with_progress(&pool, &sink).await;
+
+        let events = sink.events();
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[0],
+            CoreEvent::MigrationProgress(MigrationProgress::Started)
+        ));
+        assert!(matches!(
+            &events[1],
+            CoreEvent::MigrationProgress(MigrationProgress::Failed { error }) if !error.is_empty()
+        ));
     }
 }

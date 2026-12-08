@@ -18,6 +18,7 @@ mod error;
 pub mod file_cache;
 pub mod fs_backend;
 mod incremental;
+mod notify;
 pub mod providers;
 mod scan_flight;
 mod unused;
@@ -25,6 +26,7 @@ mod unused;
 pub use enrichment::UsageSkillMatchStatus;
 pub use error::{UsageError, UsageRemoteKind};
 pub use file_cache::ProviderFileCache;
+pub use notify::refresh_local_and_notify;
 pub use unused::build_unused_report;
 
 use std::collections::HashMap;

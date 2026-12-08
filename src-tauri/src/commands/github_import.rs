@@ -4,7 +4,7 @@
 //! the existing command names and public type paths stable while translating
 //! `State<AppState>` into service inputs.
 
-use crate::event_bridge::TauriEvents;
+use crate::event_bridge::TauriEventSink;
 use tauri::{AppHandle, State};
 
 use crate::services::github_import;
@@ -201,7 +201,7 @@ pub async fn import_github_repo_skills(
                         &repo_url,
                         branch.as_deref(),
                         selections,
-                        Some(&TauriEvents(&app)),
+                        Some(&TauriEventSink::new(&app)),
                     )
                     .await
                     .map_err(|error| {

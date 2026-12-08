@@ -1,8 +1,8 @@
 //! Throttled, correlation-scoped progress tracking for Update Center jobs.
 //!
-//! Services never touch `AppHandle`: the command layer injects an
-//! [`UpdateCenterProgressSink`] closure so unit tests can collect payloads
-//! directly and blocking workers stay free of Tauri handles.
+//! Services take an [`UpdateCenterProgressSink`] closure so unit tests can
+//! collect payloads directly; shells build one from their event sink with
+//! `update_center_progress_sink`.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -12,8 +12,6 @@ use serde::Serialize;
 use super::super::snapshots::{
     SnapshotProgressEvent, SnapshotProgressReporter, SnapshotProgressStatus,
 };
-
-pub const UPDATE_CENTER_JOB_PROGRESS_EVENT: &str = "central://update-center-job-progress";
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const PROGRESS_ITEM_STEP: usize = 25;

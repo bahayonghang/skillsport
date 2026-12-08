@@ -1,35 +1,16 @@
-//! Refresh/retry progress and bounded repository diagnostics.
-
-use std::sync::Arc;
-
-use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+//! Bounded repository diagnostics for refresh/retry. Progress is published by
+//! `central_updates::inventory::inventory_progress_reporter`.
 
 use crate::observability::{
     SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult,
 };
 use crate::services::central_updates::inventory::{safe_logical_identifier, SkillUpdateInventory};
-use crate::services::central_updates::{
-    SnapshotProgressEvent, SnapshotProgressReporter, SnapshotProgressStatus,
-};
 
-const UPDATE_INVENTORY_PROGRESS_EVENT: &str = "central://skill-update-inventory-progress";
 const MAX_REFRESH_FAILURE_ITEMS: usize = 50;
 const REFRESH_FAILURE_CODE_FALLBACK: &str = "central_updates.repository_check_failed";
 const REFRESH_FAILURE_CATEGORY_FALLBACK: &str = "central_updates.repository_failure";
 pub(super) const REFRESH_RUNTIME_ACTION: &str = "update_center.refresh";
 pub(super) const RETRY_RUNTIME_ACTION: &str = "update_center.retry_repositories";
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SkillUpdateInventoryProgressPayload {
-    operation_id: String,
-    status: &'static str,
-    total: usize,
-    completed: usize,
-    repository_key: Option<String>,
-    repository_name: Option<String>,
-}
 
 struct RefreshFailureDiagnostics {
     failure_codes: Vec<SafeDiagnosticLabel>,
@@ -38,30 +19,6 @@ struct RefreshFailureDiagnostics {
     failure_items_truncated: usize,
     retry_attempted: u32,
     retry_recovered: u32,
-}
-
-pub(super) fn inventory_progress_reporter(
-    app: AppHandle,
-    operation_id: String,
-) -> SnapshotProgressReporter {
-    let progress_app = Arc::new(app);
-    Arc::new(move |event: SnapshotProgressEvent| {
-        let payload = SkillUpdateInventoryProgressPayload {
-            operation_id: operation_id.clone(),
-            status: match event.status {
-                SnapshotProgressStatus::Started => "started",
-                SnapshotProgressStatus::RepositoryStarted => "repository_started",
-                SnapshotProgressStatus::RepositoryCompleted => "repository_completed",
-                SnapshotProgressStatus::RepositoryFailed => "repository_failed",
-                SnapshotProgressStatus::Finalizing => "finalizing",
-            },
-            total: event.total,
-            completed: event.completed,
-            repository_key: event.repository_key,
-            repository_name: event.repository_name,
-        };
-        let _ = progress_app.emit(UPDATE_INVENTORY_PROGRESS_EVENT, payload);
-    })
 }
 
 fn refresh_failure_diagnostics(result: &SkillUpdateInventory) -> RefreshFailureDiagnostics {

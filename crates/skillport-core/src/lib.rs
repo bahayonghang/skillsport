@@ -7,7 +7,7 @@
 pub mod central_migration;
 pub mod cli_api;
 pub mod db;
-pub mod event_emitter;
+pub mod events;
 pub mod fs_util;
 mod hashing;
 pub mod http_identity;

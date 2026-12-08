@@ -5,9 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use super::super::types::{BatchDeleteCentralSkillResult, FailedCentralSkillDelete};
 
-/// Progress event emitted by `clear_central_skills`.
-pub const CENTRAL_CLEAR_PROGRESS_EVENT: &str = "central://clear-progress";
-
 /// The only wildcard key: "every item of this category that is still valid
 /// after the locked rescan". Used when the preview list was truncated.
 pub const CLEAR_ALL_WILDCARD_KEY: &str = "*";

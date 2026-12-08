@@ -6,21 +6,21 @@ pub(crate) async fn import_github_repo_skills_impl(
     secrets: &dyn crate::secrets::SecretStore,
     repo_url: &str,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     let auth = github_direct_auth_from_secret_store(pool, secrets).await?;
-    import_github_repo_skills_with_auth(pool, repo_url, selections, app, auth.as_deref()).await
+    import_github_repo_skills_with_auth(pool, repo_url, selections, events, auth.as_deref()).await
 }
 
 pub(crate) async fn import_github_repo_skills_with_auth(
     pool: &DbPool,
     repo_url: &str,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     auth: Option<&str>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Preparing,
             current_skill: None,
@@ -73,7 +73,7 @@ pub(crate) async fn import_github_repo_skills_with_auth(
         selections,
         &central_root,
         None,
-        app,
+        events,
     )
     .await
 }
@@ -87,7 +87,7 @@ pub(super) async fn import_github_repo_skills_from_snapshot(
     selections: Vec<GitHubSkillImportSelection>,
     central_root: &Path,
     provenance: Option<&ImportProvenance>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     let (mut staging_ops, skipped_skills) =
         plan_import_staging(pool, candidates, selections).await?;
@@ -113,7 +113,7 @@ pub(super) async fn import_github_repo_skills_from_snapshot(
     };
 
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Writing,
             current_skill: None,
@@ -137,7 +137,7 @@ pub(super) async fn import_github_repo_skills_from_snapshot(
             op,
             provenance,
             &mut progress_state,
-            app,
+            events,
             true,
         )
         .await?;
@@ -145,7 +145,7 @@ pub(super) async fn import_github_repo_skills_from_snapshot(
     }
 
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Finalizing,
             current_skill: None,
@@ -173,7 +173,7 @@ pub(crate) async fn import_github_repo_skills_from_pinned_snapshot(
     resolved_commit_sha: &str,
     snapshot: &GitHubRepoSnapshot,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     validate_commit_sha(resolved_commit_sha)?;
     let candidates = build_repo_skill_candidates_from_snapshot_at_path(repo, snapshot, None)?;
@@ -205,7 +205,7 @@ pub(crate) async fn import_github_repo_skills_from_pinned_snapshot(
         selections,
         &central_root,
         Some(&provenance),
-        app,
+        events,
     )
     .await
 }
@@ -214,11 +214,11 @@ pub(crate) async fn import_github_repo_skills_partially_with_auth(
     pool: &DbPool,
     repo_url: &str,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     auth: Option<&str>,
 ) -> Result<PartialGitHubRepoImportResult, GithubImportError> {
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Preparing,
             current_skill: None,
@@ -269,7 +269,7 @@ pub(crate) async fn import_github_repo_skills_partially_with_auth(
         inspected,
         selections,
         &central_root,
-        app,
+        events,
     )
     .await
 }
@@ -355,7 +355,7 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
     inspected: InspectedGitHubRepoSkills,
     selections: Vec<GitHubSkillImportSelection>,
     central_root: &Path,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<PartialGitHubRepoImportResult, GithubImportError> {
     let invalid_by_path = inspected
         .invalid_candidates
@@ -393,7 +393,7 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
 
     if accepted_selections.is_empty() {
         emit_github_import_progress(
-            app,
+            events,
             GitHubImportProgressPayload {
                 phase: GitHubImportProgressPhase::Finalizing,
                 current_skill: None,
@@ -445,7 +445,7 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
     };
 
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Writing,
             current_skill: None,
@@ -468,7 +468,7 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
             op,
             None,
             &mut progress_state,
-            app,
+            events,
             true,
         )
         .await
@@ -482,7 +482,7 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
     }
 
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Finalizing,
             current_skill: None,
@@ -512,7 +512,7 @@ pub(super) async fn import_single_staged_skill(
     op: &StagedImport,
     provenance: Option<&ImportProvenance>,
     progress_state: &mut GitHubImportProgressState,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     report_file_progress: bool,
 ) -> Result<ImportedGitHubSkillSummary, GithubImportError> {
     let target_dir = match fs {
@@ -592,7 +592,7 @@ pub(super) async fn import_single_staged_skill(
                 progress_state.completed_files = completed_files + written.completed_files;
                 progress_state.completed_bytes = completed_bytes + written.completed_bytes;
                 emit_github_import_progress(
-                    app,
+                    events,
                     GitHubImportProgressPayload {
                         phase: GitHubImportProgressPhase::Writing,
                         current_skill: Some(op.candidate.source_path.clone()),
@@ -613,7 +613,7 @@ pub(super) async fn import_single_staged_skill(
             .map_err(map_journaled_upsert_error)?;
         progress_state.completed_files += 1;
         emit_github_import_progress(
-            app,
+            events,
             GitHubImportProgressPayload {
                 phase: GitHubImportProgressPhase::Writing,
                 current_skill: Some(op.candidate.source_path.clone()),

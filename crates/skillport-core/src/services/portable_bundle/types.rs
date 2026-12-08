@@ -12,7 +12,6 @@ pub(crate) const LEGACY_V1_KIND: &str = "skillport/state-export";
 pub(crate) const MANIFEST_PATH: &str = "manifest.json";
 pub(crate) const SKILLS_DIR: &str = "skills";
 pub(crate) const MANIFEST_MAX_BYTES: u64 = 32 * 1024 * 1024;
-pub(crate) const BUNDLE_PROGRESS_EVENT: &str = "central://portable-bundle-progress";
 pub(crate) const BUNDLE_EXTENSIONS: &[&str] = &["skillport", "zip"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -223,7 +223,7 @@ pub(crate) async fn import_github_repo_skills_remote_with_auth(
     active_target: &ActiveTarget,
     repo_url: &str,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     auth: Option<&str>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     let resolved = resolve_repo_source(repo_url, auth).await?;
@@ -244,7 +244,7 @@ pub(crate) async fn import_github_repo_skills_remote_with_auth(
         None,
         selections,
         None,
-        app,
+        events,
     )
     .await;
     let _ = connection
@@ -265,7 +265,7 @@ pub(crate) async fn import_github_repo_skills_remote_from_pinned_snapshot(
     resolved_commit_sha: &str,
     expected_snapshot_digest: &str,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     auth: Option<&str>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     validate_commit_sha(resolved_commit_sha)?;
@@ -311,7 +311,7 @@ pub(crate) async fn import_github_repo_skills_remote_from_pinned_snapshot(
             Some(&repository_files),
             selections,
             Some(&provenance),
-            app,
+            events,
         )
         .await
     }
@@ -336,10 +336,10 @@ pub(super) async fn import_github_repo_skills_remote_from_workspace(
     expected_files: Option<&[PreviewSnapshotFile]>,
     selections: Vec<GitHubSkillImportSelection>,
     provenance: Option<&ImportProvenance>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Preparing,
             current_skill: None,
@@ -392,7 +392,7 @@ pub(super) async fn import_github_repo_skills_remote_from_workspace(
     };
 
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Writing,
             current_skill: None,
@@ -418,7 +418,7 @@ pub(super) async fn import_github_repo_skills_remote_from_workspace(
             op,
             provenance,
             &mut progress_state,
-            app,
+            events,
             false,
         )
         .await?;
@@ -426,7 +426,7 @@ pub(super) async fn import_github_repo_skills_remote_from_workspace(
     }
 
     emit_github_import_progress(
-        app,
+        events,
         GitHubImportProgressPayload {
             phase: GitHubImportProgressPhase::Finalizing,
             current_skill: None,

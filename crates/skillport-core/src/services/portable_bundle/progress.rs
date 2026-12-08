@@ -1,13 +1,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::event_emitter::{EmitExt, EventEmitter};
+use crate::events::{CoreEvent, EventSink};
 
 use super::error::PortableBundleError;
-use super::types::{
-    PortableBundleJobStatus, PortableBundlePhase, PortableBundleProgressPayload,
-    BUNDLE_PROGRESS_EVENT,
-};
+use super::types::{PortableBundleJobStatus, PortableBundlePhase, PortableBundleProgressPayload};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -15,7 +12,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy)]
 pub struct BundleJob<'a> {
     pub job_id: &'a str,
-    pub app: Option<&'a dyn EventEmitter>,
+    pub events: Option<&'a dyn EventSink>,
     pub cancel: Option<&'a AtomicBool>,
 }
 
@@ -39,11 +36,10 @@ impl<'a> BundleJob<'a> {
         completed: usize,
         current_item: Option<&str>,
     ) {
-        let Some(app) = self.app else {
+        let Some(events) = self.events else {
             return;
         };
-        let _ = app.emit(
-            BUNDLE_PROGRESS_EVENT,
+        events.emit(CoreEvent::PortableBundleProgress(
             PortableBundleProgressPayload {
                 job_id: self.job_id.to_string(),
                 phase,
@@ -52,7 +48,7 @@ impl<'a> BundleJob<'a> {
                 completed,
                 current_item: current_item.map(str::to_string),
             },
-        );
+        ));
     }
 }
 

@@ -1,8 +1,9 @@
 //! Throttled progress and cancellation for one clear-all job.
 //!
-//! The service never sees an `AppHandle`: the command layer passes a sink
-//! closure, so tests can record events and blocking filesystem closures stay
-//! free of Tauri handles (see `spawn-blocking-io.md`).
+//! The service never sees a shell handle: the command layer passes a sink
+//! closure (shells forward it as `CoreEvent::CentralClearProgress`), so tests
+//! can record events and blocking filesystem closures stay free of shell
+//! handles (see `spawn-blocking-io.md`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};

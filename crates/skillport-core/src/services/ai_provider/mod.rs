@@ -6,7 +6,7 @@
 //! - `error` — `reqwest::Error` classification + actionable hints
 //! - `prompt` — protocol detection + prompt / request-body builders
 //! - `cache` — `skill_explanations` table I/O
-//! - `stream` — SSE streaming + provider fallback + Tauri event emission
+//! - `stream` — SSE streaming + provider fallback + explanation events
 //! - `claude` — non-streaming one-shot path
 
 mod cache;
@@ -86,9 +86,9 @@ pub use secret::{
     clear_ai_api_key_impl, get_ai_api_key_state_impl, migrate_ai_api_key_on_startup,
     set_ai_api_key_impl, AiApiKeyState,
 };
-pub use stream::{ExplanationChunkPayload, ExplanationCompletePayload};
+pub use stream::{ExplanationChunkPayload, ExplanationCompletePayload, ExplanationErrorPayload};
 
-use crate::event_emitter::{EmitExt, EventEmitter};
+use crate::events::{CoreEvent, EventSink};
 
 /// Helper: read a non-sensitive AI setting from the DB, filtering out empty values.
 pub(crate) async fn get_ai_setting(pool: &crate::db::DbPool, key: &str) -> Option<String> {
@@ -169,42 +169,36 @@ pub async fn get_skill_explanation_summaries_impl(
 pub async fn explain_skill_stream_impl(
     pool: &crate::db::DbPool,
     secrets: &dyn crate::secrets::SecretStore,
-    app: &dyn EventEmitter,
+    events: &dyn EventSink,
     skill_id: String,
     content: String,
     lang: String,
 ) -> Result<(), AiProviderError> {
     if let Some(cached) = cache::load_cached_skill_explanation(pool, &skill_id, &lang).await? {
         let explanation = cached.explanation;
-        let _ = app.emit(
-            "skill:explanation:chunk",
-            ExplanationChunkPayload {
-                skill_id: skill_id.clone(),
-                text: explanation.clone(),
-            },
-        );
-        let _ = app.emit(
-            "skill:explanation:complete",
-            ExplanationCompletePayload {
-                skill_id: skill_id.clone(),
-                explanation: Some(explanation),
-            },
-        );
+        events.emit(CoreEvent::ExplanationChunk(ExplanationChunkPayload {
+            skill_id: skill_id.clone(),
+            text: explanation.clone(),
+        }));
+        events.emit(CoreEvent::ExplanationComplete(ExplanationCompletePayload {
+            skill_id: skill_id.clone(),
+            explanation: Some(explanation),
+        }));
         return Ok(());
     }
 
-    stream::do_explain_skill_stream(pool, secrets, app, &skill_id, &content, &lang).await
+    stream::do_explain_skill_stream(pool, secrets, events, &skill_id, &content, &lang).await
 }
 
 /// Discard the cached explanation and stream a fresh one.
 pub async fn refresh_skill_explanation_impl(
     pool: &crate::db::DbPool,
     secrets: &dyn crate::secrets::SecretStore,
-    app: &dyn EventEmitter,
+    events: &dyn EventSink,
     skill_id: String,
     content: String,
     lang: String,
 ) -> Result<(), AiProviderError> {
     cache::delete_cached_skill_explanation(pool, &skill_id, &lang).await?;
-    stream::do_explain_skill_stream(pool, secrets, app, &skill_id, &content, &lang).await
+    stream::do_explain_skill_stream(pool, secrets, events, &skill_id, &content, &lang).await
 }

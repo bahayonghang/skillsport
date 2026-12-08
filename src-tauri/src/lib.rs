@@ -11,7 +11,7 @@ pub mod ipc_registry;
 pub mod services;
 
 pub use skillport_core::{
-    central_migration, cli_api, db, event_emitter, fs_util, http_identity, ipc_error, logging,
+    central_migration, cli_api, db, events, fs_util, http_identity, ipc_error, logging,
     observability, operation_log, paths, redaction, secrets, skill_time, targets,
 };
 pub use skillport_core::{ipc_boundary, ipc_boundary_async};
@@ -21,31 +21,11 @@ pub use skillport_core::{AiTagJobRegistry, AppState, CentralUpdateSnapshotCache}
 pub use skillport_core::test_support;
 
 use db::DbPool;
-use serde::Serialize;
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
-use event_bridge::TauriEvents;
-/// Event name emitted on the main webview when the legacy central skills
-/// migration progresses through start → completed/failed states. Front-end
-/// subscribers can `listen("system://migration-progress", ...)` to react.
-/// The migration is best-effort and never blocks IPC availability.
-const MIGRATION_PROGRESS_EVENT: &str = "system://migration-progress";
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "phase", rename_all = "snake_case")]
-enum MigrationProgress {
-    Started,
-    Completed {
-        copied: usize,
-        skipped: usize,
-        failed: usize,
-    },
-    Failed {
-        error: String,
-    },
-}
+use event_bridge::TauriEventSink;
 
 fn focus_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
@@ -203,30 +183,12 @@ async fn install_ready_state(
         }
     });
 
-    let migration_handle = app.clone();
+    // Publishes `system://migration-progress` (started → completed/failed);
+    // best effort, never blocks IPC availability.
+    let migration_events = TauriEventSink::new(app);
     tauri::async_runtime::spawn(async move {
-        let _ = migration_handle.emit(MIGRATION_PROGRESS_EVENT, MigrationProgress::Started);
-        match central_migration::migrate_legacy_central_skills_to_private_store(&pool).await {
-            Ok(summary) => {
-                let _ = migration_handle.emit(
-                    MIGRATION_PROGRESS_EVENT,
-                    MigrationProgress::Completed {
-                        copied: summary.copied,
-                        skipped: summary.skipped_existing,
-                        failed: summary.failed,
-                    },
-                );
-            }
-            Err(error) => {
-                tracing::error!("Failed to migrate legacy Central Skills store");
-                let _ = migration_handle.emit(
-                    MIGRATION_PROGRESS_EVENT,
-                    MigrationProgress::Failed {
-                        error: error.to_string(),
-                    },
-                );
-            }
-        }
+        central_migration::migrate_legacy_central_skills_with_progress(&pool, &migration_events)
+            .await;
     });
     Ok(())
 }
@@ -273,7 +235,11 @@ pub fn run() {
 
             let state = app.state::<services::deep_link::ImportIntentState>();
             match services::deep_link::parse_import_intent_from_argv(&argv).and_then(|intent| {
-                services::deep_link::submit_import_intent(&TauriEvents(app), state.inner(), intent)
+                services::deep_link::submit_import_intent(
+                    &TauriEventSink::new(app),
+                    state.inner(),
+                    intent,
+                )
             }) {
                 Ok(()) => {}
                 Err(error) => tracing::warn!(
@@ -297,7 +263,7 @@ pub fn run() {
                     let state = app.state::<services::deep_link::ImportIntentState>();
                     for url in urls {
                         if let Err(error) = services::deep_link::submit_import_deep_link(
-                            &TauriEvents(app.handle()),
+                            &TauriEventSink::new(app.handle()),
                             state.inner(),
                             url.as_str(),
                         ) {

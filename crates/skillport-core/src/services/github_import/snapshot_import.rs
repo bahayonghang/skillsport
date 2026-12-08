@@ -21,7 +21,7 @@ pub(crate) async fn import_github_repo_skills_from_preview(
     preview_id: &str,
     repo_url: &str,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     import_github_repo_skills_from_preview_with_branch(
         pool,
@@ -30,7 +30,7 @@ pub(crate) async fn import_github_repo_skills_from_preview(
         repo_url,
         None,
         selections,
-        app,
+        events,
     )
     .await
 }
@@ -42,7 +42,7 @@ pub async fn import_github_repo_skills_from_preview_with_branch(
     repo_url: &str,
     branch: Option<&str>,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     let snapshot = match acquire_import_lease(preview_id, Utc::now()) {
         Ok(snapshot) => snapshot,
@@ -59,7 +59,7 @@ pub async fn import_github_repo_skills_from_preview_with_branch(
         repo_url,
         branch,
         selections,
-        app,
+        events,
     )
     .await;
 
@@ -86,7 +86,7 @@ async fn import_from_preview_snapshot(
     repo_url: &str,
     branch: Option<&str>,
     selections: Vec<GitHubSkillImportSelection>,
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
     if selections.is_empty() {
         return Err(GithubImportError::NoSelections);
@@ -124,7 +124,7 @@ async fn import_from_preview_snapshot(
                 selections,
                 &central_root,
                 Some(&provenance),
-                app,
+                events,
             )
             .await
         }
@@ -143,7 +143,7 @@ async fn import_from_preview_snapshot(
                 Some(&snapshot.files),
                 selections,
                 Some(&provenance),
-                app,
+                events,
             )
             .await
         }

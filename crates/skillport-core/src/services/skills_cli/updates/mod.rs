@@ -32,8 +32,8 @@ use serde::{Deserialize, Serialize};
 
 use super::SkillsCliError;
 use crate::db::DbPool;
+use crate::events::{CoreEvent, EventSink};
 
-pub const UPDATE_PROGRESS_EVENT: &str = "skills-cli://update-progress";
 pub const UPDATE_LOCK_OPERATION: &str = "Skills CLI update apply";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -175,6 +175,16 @@ pub struct NoopProgress;
 
 impl UpdateProgressEmitter for NoopProgress {
     fn emit_update_progress(&self, _payload: &SkillsCliUpdateProgress) {}
+}
+
+/// Publishes each update step as `CoreEvent::SkillsCliUpdateProgress`.
+pub struct EventSinkUpdateProgress<'a>(pub &'a dyn EventSink);
+
+impl UpdateProgressEmitter for EventSinkUpdateProgress<'_> {
+    fn emit_update_progress(&self, payload: &SkillsCliUpdateProgress) {
+        self.0
+            .emit(CoreEvent::SkillsCliUpdateProgress(payload.clone()));
+    }
 }
 
 pub fn map_db_error(_error: sqlx::Error) -> SkillsCliError {

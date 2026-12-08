@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::event_emitter::EventEmitter;
+use crate::events::EventSink;
 
 use crate::db::repos::repositories_repo;
 use crate::db::repos::skills_repo;
@@ -39,7 +39,7 @@ use super::{
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn force_mirror_central_repositories_impl(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     pool: &DbPool,
     active_target: &ActiveTarget,
     fs: &CentralFs,
@@ -51,7 +51,7 @@ pub(crate) async fn force_mirror_central_repositories_impl(
 ) -> Result<ForceRepositoryMirrorResult, CentralUpdatesError> {
     let cancel = AtomicBool::new(false);
     force_mirror_central_repositories_with_progress(
-        app,
+        events,
         pool,
         active_target,
         fs,
@@ -69,7 +69,7 @@ pub(crate) async fn force_mirror_central_repositories_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn force_mirror_central_repositories_with_progress(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     pool: &DbPool,
     active_target: &ActiveTarget,
     fs: &CentralFs,
@@ -332,7 +332,7 @@ pub async fn force_mirror_central_repositories_with_progress(
         if !cancelled && request.import_added && !planned_additions_by_repo.is_empty() {
             tracker.start_step(UpdateCenterJobPhase::ImportAdditions, None);
             force_import_planned_additions(
-                app,
+                events,
                 pool,
                 active_target,
                 auth_token,
@@ -424,7 +424,7 @@ pub async fn force_mirror_central_repositories_with_progress(
 
 #[allow(clippy::too_many_arguments)]
 async fn force_import_planned_additions(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     pool: &DbPool,
     active_target: &ActiveTarget,
     auth_token: Option<&str>,
@@ -507,7 +507,7 @@ async fn force_import_planned_additions(
                     inspected,
                     selections,
                     &central_root,
-                    app,
+                    events,
                 )
                 .await?;
                 let failed_count = partial.failed_skills.len();
@@ -537,7 +537,7 @@ async fn force_import_planned_additions(
                     active_target,
                     &repo_url,
                     selections,
-                    app,
+                    events,
                     auth_token,
                 )
                 .await?;

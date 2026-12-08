@@ -5,8 +5,10 @@
 //! lease, forward progress events, and record one Operation Log entry that
 //! contains only the target kind and counts.
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
+use crate::event_bridge::TauriEventSink;
+use crate::events::{CoreEvent, EventSink};
 use crate::ipc_error::IpcError;
 use crate::observability::{
     CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
@@ -14,7 +16,7 @@ use crate::observability::{
 };
 use crate::services::central_skills::{
     self, CentralSkillsError, ClearCentralPreview, ClearCentralProgress, ClearCentralRequest,
-    ClearCentralResult, ClearJob, CENTRAL_CLEAR_PROGRESS_EVENT,
+    ClearCentralResult, ClearJob,
 };
 use crate::targets::ActiveTarget;
 use crate::AppState;
@@ -161,8 +163,9 @@ pub async fn clear_central_skills(
                 OperationContext::new(audit_target(&active_target)),
                 clear_audit_result,
                 || async {
+                    let events = TauriEventSink::new(&app);
                     let emit = |payload: ClearCentralProgress| {
-                        let _ = app.emit(CENTRAL_CLEAR_PROGRESS_EVENT, payload);
+                        events.emit(CoreEvent::CentralClearProgress(payload));
                     };
                     let job = ClearJob {
                         job_id: lease.job_id(),

@@ -106,7 +106,7 @@ pub enum ExplanationErrorKind {
     Unknown,
 }
 
-/// Structured AI explanation error payload sent via Tauri events.
+/// Structured AI explanation error carried by `CoreEvent::ExplanationError`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplanationErrorInfo {

@@ -36,8 +36,7 @@ pub use types::{
     ClearCentralAgentSummary, ClearCentralOwnerKind, ClearCentralPathFailure, ClearCentralPathItem,
     ClearCentralPathOutcome, ClearCentralPhase, ClearCentralPreview, ClearCentralProgress,
     ClearCentralProgressStatus, ClearCentralRecoveryOutcome, ClearCentralRequest,
-    ClearCentralResult, ClearCentralSweepWarning, CENTRAL_CLEAR_PROGRESS_EVENT,
-    CLEAR_ALL_WILDCARD_KEY,
+    ClearCentralResult, ClearCentralSweepWarning, CLEAR_ALL_WILDCARD_KEY,
 };
 
 fn target_kind_name(target: &ActiveTarget) -> &'static str {

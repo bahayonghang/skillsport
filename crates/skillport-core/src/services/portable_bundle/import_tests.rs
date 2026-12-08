@@ -18,7 +18,7 @@ use crate::test_support::{mem_pool, set_agent_dir};
 const TARGET: &str = "local";
 const JOB: BundleJob<'static> = BundleJob {
     job_id: "bundle-import-test",
-    app: None,
+    events: None,
     cancel: None,
 };
 
@@ -573,7 +573,7 @@ async fn cancelled_apply_writes_nothing() {
     let cancel = AtomicBool::new(true);
     let job = BundleJob {
         job_id: "cancelled",
-        app: None,
+        events: None,
         cancel: Some(&cancel),
     };
     let error = apply_import(

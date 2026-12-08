@@ -2,11 +2,11 @@
 //! build `SkillUpdateState` rows, and apply updates atomically.
 //!
 //! All entry points take explicit dependencies (pool / fs façade / cancel
-//! flag / snapshot cache / optional event emitter for progress events) so the
+//! flag / snapshot cache / optional event sink for progress events) so the
 //! Tauri command shells stay thin and unit tests can run fully offline with
 //! a pre-filled snapshot cache.
 
-use crate::event_emitter::{EmitExt, EventEmitter};
+use crate::events::{CoreEvent, EventSink};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -25,8 +25,6 @@ use super::types::{
     CentralSkillUpdateSkip, RemoteSkillLoadError, SkillUpdateStatus, SnapshotCachePolicy,
     UpdateCounters,
 };
-
-const UPDATE_PROGRESS_EVENT: &str = "central://skill-update-progress";
 
 mod batch;
 mod bundle_upsert;
@@ -62,7 +60,7 @@ pub async fn get_central_skill_update_states_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn check_central_skill_updates_impl(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
     fs: &CentralFs,
@@ -77,7 +75,7 @@ pub async fn check_central_skill_updates_impl(
     let mut counters = UpdateCounters::default();
     let mut states = Vec::with_capacity(total);
     emit_update_progress(
-        app, job_id, "checking", "started", total, &counters, None, None,
+        events, job_id, "checking", "started", total, &counters, None, None,
     );
     let prepared = prepare_skill_updates(pool, fs, skills, auth_token, false).await?;
     let snapshots = prepare_snapshots(client, auth_token, &prepared, snapshots_cache).await?;
@@ -85,7 +83,7 @@ pub async fn check_central_skill_updates_impl(
         let skill = &prepared_skill.skill;
         if cancel.load(Ordering::SeqCst) {
             emit_update_progress(
-                app,
+                events,
                 job_id,
                 "checking",
                 SkillUpdateStatus::Cancelled.as_str(),
@@ -97,7 +95,7 @@ pub async fn check_central_skill_updates_impl(
             return Ok(states);
         }
         emit_update_progress(
-            app,
+            events,
             job_id,
             "checking",
             "running",
@@ -119,7 +117,7 @@ pub async fn check_central_skill_updates_impl(
         update_states_repo::upsert_skill_update_state(pool, &state_result).await?;
         update_counters_for_state(&mut counters, &state_result);
         emit_update_progress(
-            app,
+            events,
             job_id,
             "checking",
             state_result.status.as_str(),
@@ -132,7 +130,7 @@ pub async fn check_central_skill_updates_impl(
     }
 
     emit_update_progress(
-        app,
+        events,
         job_id,
         "checking",
         "completed",
@@ -147,7 +145,7 @@ pub async fn check_central_skill_updates_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn update_central_skills_impl(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
     fs: &CentralFs,
@@ -170,7 +168,7 @@ pub async fn update_central_skills_impl(
     let mut states = Vec::new();
 
     emit_update_progress(
-        app, job_id, "updating", "started", total, &counters, None, None,
+        events, job_id, "updating", "started", total, &counters, None, None,
     );
 
     let prepared = prepare_skill_updates(pool, fs, skills, auth_token, true).await?;
@@ -181,7 +179,7 @@ pub async fn update_central_skills_impl(
         let skill = &prepared_skill.skill;
         if cancel.load(Ordering::SeqCst) {
             emit_update_progress(
-                app,
+                events,
                 job_id,
                 "updating",
                 SkillUpdateStatus::Cancelled.as_str(),
@@ -199,7 +197,7 @@ pub async fn update_central_skills_impl(
         }
 
         emit_update_progress(
-            app,
+            events,
             job_id,
             "updating",
             "running",
@@ -220,7 +218,7 @@ pub async fn update_central_skills_impl(
                     reason: "Already up to date".to_string(),
                 });
                 emit_update_progress(
-                    app,
+                    events,
                     job_id,
                     "updating",
                     SkillUpdateStatus::UpToDate.as_str(),
@@ -246,7 +244,7 @@ pub async fn update_central_skills_impl(
                         .unwrap_or_else(|| "Unsupported source".to_string()),
                 });
                 emit_update_progress(
-                    app,
+                    events,
                     job_id,
                     "updating",
                     SkillUpdateStatus::Unsupported.as_str(),
@@ -271,7 +269,7 @@ pub async fn update_central_skills_impl(
                     reason: reason.clone(),
                 });
                 emit_update_progress(
-                    app,
+                    events,
                     job_id,
                     "updating",
                     SkillUpdateStatus::RemoteMissing.as_str(),
@@ -293,7 +291,7 @@ pub async fn update_central_skills_impl(
                     skill.id.clone(),
                 ));
                 emit_update_progress(
-                    app,
+                    events,
                     job_id,
                     "updating",
                     SkillUpdateStatus::Error.as_str(),
@@ -329,7 +327,7 @@ pub async fn update_central_skills_impl(
                 counters.succeeded += 1;
                 succeeded.push(skill.id.clone());
                 emit_update_progress(
-                    app,
+                    events,
                     job_id,
                     "updating",
                     SkillUpdateStatus::UpToDate.as_str(),
@@ -342,7 +340,7 @@ pub async fn update_central_skills_impl(
             }
             Err(error) if matches!(error.error(), CentralUpdatesError::BatchCancelled) => {
                 emit_update_progress(
-                    app,
+                    events,
                     job_id,
                     "updating",
                     SkillUpdateStatus::Cancelled.as_str(),
@@ -370,7 +368,7 @@ pub async fn update_central_skills_impl(
                     &error,
                 ));
                 emit_update_progress(
-                    app,
+                    events,
                     job_id,
                     "updating",
                     SkillUpdateStatus::Error.as_str(),
@@ -385,7 +383,7 @@ pub async fn update_central_skills_impl(
     }
 
     emit_update_progress(
-        app,
+        events,
         job_id,
         "updating",
         "completed",
@@ -742,7 +740,7 @@ pub(crate) fn update_counters_for_state(counters: &mut UpdateCounters, state: &S
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_update_progress(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     job_id: &str,
     phase: &str,
     status: &str,
@@ -751,7 +749,7 @@ pub(crate) fn emit_update_progress(
     skill: Option<&Skill>,
     error: Option<&str>,
 ) {
-    let Some(app) = app else {
+    let Some(events) = events else {
         return;
     };
     let payload = CentralSkillUpdateProgressPayload {
@@ -767,5 +765,5 @@ pub(crate) fn emit_update_progress(
         skill_name: skill.map(|skill| skill.name.clone()),
         error: error.map(str::to_string),
     };
-    let _ = app.emit(UPDATE_PROGRESS_EVENT, payload);
+    events.emit(CoreEvent::SkillUpdateProgress(payload));
 }

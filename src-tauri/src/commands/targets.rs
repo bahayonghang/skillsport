@@ -1,5 +1,7 @@
 use tauri::State;
 
+use crate::event_bridge::TauriEventSink;
+use crate::events::{CoreEvent, EventSink};
 use crate::observability::{
     CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
     ReviewedDiagnostic, ReviewedFailure, SafeOperationResult,
@@ -353,8 +355,6 @@ pub async fn set_active_target(
     app: tauri::AppHandle,
     target_id: String,
 ) -> crate::ipc_error::IpcResult<TargetSummary> {
-    use tauri::Emitter;
-
     let target_kind = if target_id.starts_with("ssh-") {
         OperationTargetKind::Ssh
     } else if target_id.starts_with("wsl-") {
@@ -381,7 +381,9 @@ pub async fn set_active_target(
             )
             .await;
             if let Ok(target) = &result {
-                let _ = app.emit("usage://target-changed", &target.id);
+                TauriEventSink::new(&app).emit(CoreEvent::UsageTargetChanged {
+                    target_id: target.id.clone(),
+                });
             }
             result
         }

@@ -13,8 +13,9 @@ use helpers::{
     job_lease_error, open_transport, operation_definition, require_capability, reviewed_failure,
     skills_cli_failure, to_ipc_error,
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
+use crate::event_bridge::TauriEventSink;
 use crate::ipc_error::IpcError;
 use crate::observability::{
     OperationContext, OperationSubjectKind, OperationTarget, SafeDetailKey, SafeIdentifier,
@@ -24,9 +25,9 @@ use crate::services::github_import;
 use crate::services::skills_cli as domain;
 use crate::services::skills_cli::updates::{
     apply_updates, check_updates, load_update_inventory_for_pool, retry_update_recovery,
-    verify_update_baseline, ProductionSkillsCliGithub, SkillsCliApplyRecoveryResult,
-    SkillsCliApplyResult, SkillsCliApplyUpdateRequest, SkillsCliUpdateInventory,
-    SkillsCliUpdateProgress, UpdateProgressEmitter, UPDATE_PROGRESS_EVENT,
+    verify_update_baseline, EventSinkUpdateProgress, ProductionSkillsCliGithub,
+    SkillsCliApplyRecoveryResult, SkillsCliApplyResult, SkillsCliApplyUpdateRequest,
+    SkillsCliUpdateInventory,
 };
 use crate::services::skills_cli::{
     SkillsCliAddResult, SkillsCliCapability, SkillsCliDoctorReport, SkillsCliError,
@@ -540,16 +541,6 @@ pub async fn skills_cli_preview_remove_global(
     })
 }
 
-struct AppUpdateProgress {
-    app: AppHandle,
-}
-
-impl UpdateProgressEmitter for AppUpdateProgress {
-    fn emit_update_progress(&self, payload: &SkillsCliUpdateProgress) {
-        let _ = self.app.emit(UPDATE_PROGRESS_EVENT, payload);
-    }
-}
-
 async fn github_from_state(state: &AppState) -> Result<ProductionSkillsCliGithub, IpcError> {
     let auth =
         github_import::github_direct_auth_from_secret_store(&state.db, state.secrets.as_ref())
@@ -592,7 +583,7 @@ pub async fn skills_cli_check_updates(
                     &tx,
                     &pool,
                     &github,
-                    &AppUpdateProgress { app },
+                    &EventSinkUpdateProgress(&TauriEventSink::new(&app)),
                     &job_id,
                     Some(lease.cancel_flag()),
                 )
@@ -692,7 +683,7 @@ pub async fn skills_cli_apply_updates(
                     &tx,
                     &pool,
                     &github,
-                    &AppUpdateProgress { app },
+                    &EventSinkUpdateProgress(&TauriEventSink::new(&app)),
                     &request,
                     Some(lease.cancel_flag()),
                 )

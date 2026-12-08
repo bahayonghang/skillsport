@@ -5,7 +5,7 @@
 //! keeps the existing command names, payload shapes, and deprecation notes
 //! stable while translating `State<AppState>` into service inputs.
 
-use crate::event_bridge::TauriEvents;
+use crate::event_bridge::TauriEventSink;
 use tauri::{AppHandle, State};
 
 use crate::db::SkillUpdateState;
@@ -109,7 +109,7 @@ pub async fn check_central_skill_updates(
                     let client =
                         github_import::github_client().map_err(|_| reviewed_failure(definition))?;
                     check_central_skill_updates_impl(
-                        Some(&TauriEvents(&app)),
+                        Some(&TauriEventSink::new(&app)),
                         lease.job_id(),
                         &pool,
                         &fs,
@@ -187,7 +187,7 @@ pub async fn check_central_repository_sync(
                     let client =
                         github_import::github_client().map_err(|_| reviewed_failure(definition))?;
                     check_central_repository_sync_impl(
-                        Some(&TauriEvents(&app)),
+                        Some(&TauriEventSink::new(&app)),
                         lease.job_id(),
                         &pool,
                         &fs,
@@ -255,7 +255,7 @@ pub async fn apply_central_repository_sync(
                     .await
                     .map_err(|_| reviewed_failure(definition))?;
                     apply_central_repository_sync_impl(
-                        Some(&TauriEvents(&app)),
+                        Some(&TauriEventSink::new(&app)),
                         &pool,
                         &active_target,
                         auth.as_deref(),
@@ -323,7 +323,7 @@ pub async fn update_central_skills(
                     let client =
                         github_import::github_client().map_err(|_| reviewed_failure(definition))?;
                     update_central_skills_impl(
-                        Some(&TauriEvents(&app)),
+                        Some(&TauriEventSink::new(&app)),
                         lease.job_id(),
                         &pool,
                         &fs,

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::event_emitter::EventEmitter;
+use crate::events::EventSink;
 
 use crate::db::repos::pending_additions_repo;
 use crate::db::repos::repositories_repo;
@@ -110,7 +110,7 @@ pub(super) fn is_snapshot_digest(value: &str) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn apply_pinned_repository_additions(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     pool: &DbPool,
     active_target: &ActiveTarget,
     auth_token: Option<&str>,
@@ -136,7 +136,7 @@ pub(super) async fn apply_pinned_repository_additions(
                 &identity.resolved_commit_sha,
                 &snapshot,
                 selections,
-                app,
+                events,
             )
             .await
             .map_err(CentralUpdatesError::from)
@@ -149,7 +149,7 @@ pub(super) async fn apply_pinned_repository_additions(
                 &identity.resolved_commit_sha,
                 &identity.snapshot_digest,
                 selections,
-                app,
+                events,
                 auth_token,
             )
             .await

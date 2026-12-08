@@ -4,10 +4,9 @@
 //! This module keeps the existing command names and payload shapes stable
 //! while translating `State<AppState>` into service inputs.
 
-use crate::event_bridge::TauriEvents;
-use std::sync::Arc;
+use crate::event_bridge::TauriEventSink;
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
 use crate::observability::{
@@ -18,13 +17,13 @@ use crate::observability::{
 use crate::services::central_updates::inventory::{
     apply_skill_update_decisions_with_progress, clear_skill_update_inventory_impl,
     force_mirror_central_repositories_with_progress, force_update_central_skills_with_progress,
-    get_skill_update_inventory_impl_scoped, refresh_skill_update_inventory_impl,
-    retry_failed_repositories_impl, scan_deleted_platform_copies_for_target,
-    scan_platform_duplicate_skills_with_pool, DeletedPlatformCopyGroup,
-    ForceRepositoryMirrorRequest, ForceRepositoryMirrorResult, ForceSkillUpdateRequest,
-    ForceSkillUpdateResult, PlatformDuplicateGroup, SkillRefreshMode, SkillRefreshScope,
-    SkillUpdateApplyResult, SkillUpdateDecisions, SkillUpdateInventory, UpdateCenterProgressSink,
-    UPDATE_CENTER_JOB_PROGRESS_EVENT,
+    get_skill_update_inventory_impl_scoped, inventory_progress_reporter,
+    refresh_skill_update_inventory_impl, retry_failed_repositories_impl,
+    scan_deleted_platform_copies_for_target, scan_platform_duplicate_skills_with_pool,
+    update_center_progress_sink, DeletedPlatformCopyGroup, ForceRepositoryMirrorRequest,
+    ForceRepositoryMirrorResult, ForceSkillUpdateRequest, ForceSkillUpdateResult,
+    PlatformDuplicateGroup, SkillRefreshMode, SkillRefreshScope, SkillUpdateApplyResult,
+    SkillUpdateDecisions, SkillUpdateInventory,
 };
 use crate::services::central_updates::{CentralFs, CentralUpdatesError, SnapshotCachePolicy};
 use crate::services::github_import;
@@ -33,7 +32,6 @@ use crate::AppState;
 
 #[path = "skill_update_inventory_refresh_log.rs"]
 mod refresh_log;
-use refresh_log::inventory_progress_reporter;
 
 fn operation_definition(command: &'static str) -> OperationDefinition {
     match crate::ipc_registry::command_policy(command)
@@ -120,13 +118,6 @@ fn apply_success_count(result: &SkillUpdateApplyResult) -> usize {
         + result.removed_deleted_platform_copy_paths.len()
 }
 
-fn update_center_progress_sink(app: AppHandle) -> UpdateCenterProgressSink {
-    let emitter = Arc::new(app);
-    Arc::new(move |payload| {
-        let _ = emitter.emit(UPDATE_CENTER_JOB_PROGRESS_EVENT, payload);
-    })
-}
-
 fn apply_result(result: &SkillUpdateApplyResult) -> SafeOperationResult {
     let succeeded = apply_success_count(result) as u64;
     let failed = result.failures.len() as u64;
@@ -199,7 +190,7 @@ pub async fn refresh_skill_update_inventory(
                 );
             let definition = operation_definition("refresh_skill_update_inventory");
             let batch_id = OperationBatchId::parse(&operation_id).unwrap_or_default();
-            let progress = inventory_progress_reporter(app, operation_id);
+            let progress = inventory_progress_reporter(TauriEventSink::shared(&app), operation_id);
             crate::observability::run_operation(
                 &state,
                 definition,
@@ -272,7 +263,7 @@ pub async fn retry_failed_update_repositories(
                 );
             let definition = operation_definition("retry_failed_update_repositories");
             let batch_id = OperationBatchId::parse(&operation_id).unwrap_or_default();
-            let progress = inventory_progress_reporter(app, operation_id);
+            let progress = inventory_progress_reporter(TauriEventSink::shared(&app), operation_id);
             crate::observability::run_operation(
                 &state,
                 definition,
@@ -413,9 +404,9 @@ pub async fn apply_skill_update_decisions(
                     })?;
                     let client = github_import::github_client()
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let progress_sink = update_center_progress_sink(app.clone());
+                    let progress_sink = update_center_progress_sink(TauriEventSink::shared(&app));
                     apply_skill_update_decisions_with_progress(
-                        Some(&TauriEvents(&app)),
+                        Some(&TauriEventSink::new(&app)),
                         lease.job_id(),
                         &pool,
                         &active_target,
@@ -477,7 +468,7 @@ pub async fn force_update_central_skills(
                     })?;
                     let client = github_import::github_client()
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let progress_sink = update_center_progress_sink(app.clone());
+                    let progress_sink = update_center_progress_sink(TauriEventSink::shared(&app));
                     force_update_central_skills_with_progress(
                         &pool,
                         &fs,
@@ -540,9 +531,9 @@ pub async fn force_mirror_central_repositories(
                     })?;
                     let client = github_import::github_client()
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    let progress_sink = update_center_progress_sink(app.clone());
+                    let progress_sink = update_center_progress_sink(TauriEventSink::shared(&app));
                     force_mirror_central_repositories_with_progress(
-                        Some(&TauriEvents(&app)),
+                        Some(&TauriEventSink::new(&app)),
                         &pool,
                         &active_target,
                         &fs,

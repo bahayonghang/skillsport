@@ -27,6 +27,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::event_bridge::TauriEventSink;
 use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
 use crate::observability::{
     CommandLogPolicy, OperationContext, OperationDefinition, OperationTarget, OperationTargetKind,
@@ -238,15 +239,10 @@ fn spawn_background_usage_scan(app: &tauri::AppHandle, pool: crate::db::DbPool, 
         }
     }
     let guard = BackgroundGuard(target_id.clone());
-    let app = app.clone();
+    let events = TauriEventSink::new(app);
     tauri::async_runtime::spawn(async move {
         let _guard = guard;
-        let result = usage::refresh(&pool, &Scope::Local, true).await;
-        if result.is_err() {
-            tracing::warn!("background usage rescan failed");
-        }
-        use tauri::Emitter;
-        let _ = app.emit("usage://scan-completed", &target_id);
+        usage::refresh_local_and_notify(&pool, target_id, &events).await;
     });
 }
 

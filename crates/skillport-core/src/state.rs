@@ -1,6 +1,6 @@
 //! Process-wide application state shared by desktop command shells.
 //!
-//! The 1.x Tauri shell installs one `AppState` with `AppHandle::manage`; the
+//! The 1.x Tauri shell installs one `AppState` as managed app state; the
 //! state itself holds only core types so later shells can own it too.
 
 use std::collections::HashMap;

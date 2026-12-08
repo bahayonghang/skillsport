@@ -29,7 +29,7 @@ pub use clear_all::{
     ClearCentralOwnerKind, ClearCentralPathFailure, ClearCentralPathItem, ClearCentralPathOutcome,
     ClearCentralPhase, ClearCentralPreview, ClearCentralProgress, ClearCentralProgressStatus,
     ClearCentralRecoveryOutcome, ClearCentralRequest, ClearCentralResult, ClearCentralSweepWarning,
-    ClearJob, ClearProgressSink, CENTRAL_CLEAR_PROGRESS_EVENT, CLEAR_ALL_WILDCARD_KEY,
+    ClearJob, ClearProgressSink, CLEAR_ALL_WILDCARD_KEY,
 };
 
 pub use crate::services::central_operation::PendingDeleteRecoveryPreview;

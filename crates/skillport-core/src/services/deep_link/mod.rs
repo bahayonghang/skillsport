@@ -4,14 +4,13 @@ mod error;
 
 use std::{collections::VecDeque, sync::Mutex};
 
-use crate::event_emitter::{EmitExt, EventEmitter};
+use crate::events::{CoreEvent, EventSink};
 use serde::Serialize;
 
 use crate::services::github_import::normalize_github_source_url;
 
 pub use error::DeepLinkError;
 
-pub const IMPORT_INTENT_EVENT: &str = "skillport://import-intent";
 pub const MAX_DEEP_LINK_BYTES: usize = 4096;
 pub const MAX_PENDING_IMPORT_INTENTS: usize = 8;
 
@@ -200,16 +199,16 @@ pub fn parse_os_import_deep_link(raw: &str) -> Result<ImportIntent, DeepLinkErro
 }
 
 pub fn submit_import_deep_link(
-    app: &dyn EventEmitter,
+    events: &dyn EventSink,
     state: &ImportIntentState,
     raw: &str,
 ) -> Result<(), DeepLinkError> {
     let intent = parse_os_import_deep_link(raw)?;
-    submit_import_intent(app, state, intent)
+    submit_import_intent(events, state, intent)
 }
 
 pub fn submit_import_intent(
-    app: &dyn EventEmitter,
+    events: &dyn EventSink,
     state: &ImportIntentState,
     intent: ImportIntent,
 ) -> Result<(), DeepLinkError> {
@@ -227,14 +226,15 @@ pub fn submit_import_intent(
         );
     }
     if let Some(intent) = outcome.emit_now {
-        app.emit(IMPORT_INTENT_EVENT, intent)
+        events
+            .try_emit(CoreEvent::ImportIntent(intent))
             .map_err(|_| DeepLinkError::EventDelivery)?;
     }
     Ok(())
 }
 
 pub fn mark_import_intent_ready(
-    app: &dyn EventEmitter,
+    events: &dyn EventSink,
     state: &ImportIntentState,
 ) -> Result<(), DeepLinkError> {
     let pending = state
@@ -244,7 +244,8 @@ pub fn mark_import_intent_ready(
         .mark_ready();
 
     for intent in pending {
-        app.emit(IMPORT_INTENT_EVENT, intent)
+        events
+            .try_emit(CoreEvent::ImportIntent(intent))
             .map_err(|_| DeepLinkError::EventDelivery)?;
     }
     Ok(())

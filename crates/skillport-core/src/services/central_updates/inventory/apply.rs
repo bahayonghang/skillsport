@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::event_emitter::EventEmitter;
+use crate::events::EventSink;
 
 use crate::db::repos::pending_additions_repo;
 use crate::db::repos::repositories_repo;
@@ -34,7 +34,7 @@ use super::{
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_skill_update_decisions_impl(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
     active_target: &ActiveTarget,
@@ -46,7 +46,7 @@ pub(crate) async fn apply_skill_update_decisions_impl(
     decisions: SkillUpdateDecisions,
 ) -> Result<SkillUpdateApplyResult, CentralUpdatesError> {
     apply_skill_update_decisions_with_progress(
-        app,
+        events,
         job_id,
         pool,
         active_target,
@@ -144,7 +144,7 @@ fn apply_result_succeeded_count(result: &SkillUpdateApplyResult) -> usize {
 /// 内核版本（带节流进度追踪与步骤间取消）：把面板决策一次性应用。
 #[allow(clippy::too_many_arguments)]
 pub async fn apply_skill_update_decisions_with_progress(
-    app: Option<&dyn EventEmitter>,
+    events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
     active_target: &ActiveTarget,
@@ -340,7 +340,7 @@ pub async fn apply_skill_update_decisions_with_progress(
                 None,
             );
             let outcome = additions::apply_pinned_repository_additions(
-                app,
+                events,
                 pool,
                 active_target,
                 auth_token,

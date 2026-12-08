@@ -4,7 +4,7 @@
 //! SSH preview workspace lifecycle, archive extraction, and shared helper types.
 //! Tauri IPC shells live in `crate::commands::github_import`.
 
-use crate::event_emitter::{EmitExt, EventEmitter};
+use crate::events::{CoreEvent, EventSink};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};

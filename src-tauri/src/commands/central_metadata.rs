@@ -5,8 +5,11 @@
 //! payload type paths stable.
 
 use std::sync::{atomic::Ordering, Arc};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use uuid::Uuid;
+
+use crate::event_bridge::TauriEventSink;
+use crate::events::{CoreEvent, EventSink};
 
 use crate::{
     db::{
@@ -22,7 +25,6 @@ use crate::{
     AppState,
 };
 
-use crate::services::ai_tagging::AI_TAG_PROGRESS_EVENT;
 pub use crate::services::ai_tagging::{
     AiTagProgressPayload, AiTagProgressStatus, SkillTagSuggestion, SkillTagSuggestionResult,
 };
@@ -495,7 +497,7 @@ pub async fn bulk_suggest_skill_tags(
         let context = OperationContext::new(audit_target);
         let pool = request_context.db().clone();
         let requested_count = skill_ids.len() as u64;
-        let app = Arc::new(app);
+        let events = TauriEventSink::new(&app);
         let job_id = Uuid::new_v4().to_string();
         let operation_job_id = job_id.clone();
         let cancel_flag = state.ai_tag_jobs.register(&job_id);
@@ -532,9 +534,7 @@ pub async fn bulk_suggest_skill_tags(
                     skill_ids,
                     operation_job_id,
                     cancel_flag,
-                    move |payload| {
-                        let _ = app.emit(AI_TAG_PROGRESS_EVENT, payload);
-                    },
+                    move |payload| events.emit(CoreEvent::AiTagProgress(payload)),
                 )
                 .await
                 .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))

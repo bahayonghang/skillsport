@@ -50,6 +50,7 @@ mod force_mirror;
 mod leftover_cleanup;
 mod persistence;
 mod progress;
+mod progress_events;
 mod relocation;
 mod repositories;
 mod retry;
@@ -70,11 +71,12 @@ pub use force_mirror::*;
 #[cfg(test)]
 pub(crate) use leftover_cleanup::*;
 use persistence::*;
-#[cfg(test)]
-pub(crate) use progress::{UpdateCenterJobKind, UpdateCenterJobStatus};
 pub use progress::{
-    UpdateCenterJobPhase, UpdateCenterProgressSink, UpdateCenterProgressTracker,
-    UPDATE_CENTER_JOB_PROGRESS_EVENT,
+    UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobProgressPayload,
+    UpdateCenterJobStatus, UpdateCenterProgressSink, UpdateCenterProgressTracker,
+};
+pub use progress_events::{
+    inventory_progress_reporter, update_center_progress_sink, SkillUpdateInventoryProgressPayload,
 };
 use relocation::*;
 pub(crate) use repositories::*;

@@ -12,6 +12,7 @@
 
 pub mod crud;
 pub mod error;
+mod notify;
 pub mod record;
 pub mod scan;
 pub mod types;
@@ -26,8 +27,9 @@ pub use crud::{
     uninstall_skill_from_project_impl,
 };
 pub use error::ProjectsError;
+pub use notify::{background_rescan_project, rescan_project_and_notify};
 pub use record::{
     record_project_skill_from_central_install, ProjectRecordLocation,
     RecordProjectSkillFromCentralInstall,
 };
-pub use types::{ProjectDto, ProjectSkillDto, ProjectUsingSkillDto};
+pub use types::{ProjectDto, ProjectScannedPayload, ProjectSkillDto, ProjectUsingSkillDto};

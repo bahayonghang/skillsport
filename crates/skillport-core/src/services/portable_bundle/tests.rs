@@ -19,7 +19,7 @@ use crate::test_support::mem_pool;
 
 const JOB: BundleJob<'static> = BundleJob {
     job_id: "bundle-test",
-    app: None,
+    events: None,
     cancel: None,
 };
 
@@ -353,7 +353,7 @@ async fn cancelled_export_leaves_no_destination_or_temporary_file() {
     let cancel = AtomicBool::new(true);
     let job = BundleJob {
         job_id: "bundle-test",
-        app: None,
+        events: None,
         cancel: Some(&cancel),
     };
 
