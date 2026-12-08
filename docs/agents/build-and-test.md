@@ -1,7 +1,7 @@
 # Build And Test
 
 Use the repository root as the working directory. `.node-version`, `package.json`, and
-`rust-toolchain.toml` pin Node 26 and Rust 1.98.0. Prefer the latest stable pnpm. The repository
+`rust-toolchain.toml` pin Node 26 and Rust 1.100.0. Prefer the latest stable pnpm. The repository
 does not declare a pnpm version; hosted setup requests `latest`.
 
 `pnpm-workspace.yaml` owns dependency overrides. `verifyDepsBeforeRun: false` prevents

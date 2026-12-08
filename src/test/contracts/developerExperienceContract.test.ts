@@ -126,7 +126,7 @@ describe("developer and PR experience contract", () => {
       expect(document).toContain("Node 26");
       expect(document).toMatch(/pnpm.*latest|latest.*pnpm|pnpm.*最新/i);
       expect(document).not.toContain("pnpm 10.34.5");
-      expect(document).toContain("Rust 1.98.0");
+      expect(document).toContain("Rust 1.100.0");
       expect(document).toContain("just doctor");
       expect(document).toContain("just check");
       expect(document).toContain("just ci");

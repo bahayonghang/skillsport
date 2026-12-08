@@ -26,7 +26,7 @@ just audit
 Toolchain:
   .node-version / package.json engines -> Node 26
   pnpm                               -> latest stable preferred; no repository version pin
-  rust-toolchain.toml                 -> Rust 1.98.0 + rustfmt + clippy
+  rust-toolchain.toml                 -> Rust 1.100.0 + rustfmt + clippy
 
 just doctor
   -> node scripts/check/doctor.mjs (read-only environment diagnostics)
@@ -191,7 +191,7 @@ universal, Linux x64, and optional Linux arm64 release matrix.
   and per-process deadlines plus process-tree kill. Installed-exe Authenticode
   follows `windows-signing.json` (`valid` vs `not-configured`/`NotSigned`) and
   does not prove inner-exe-before-bundle signing. `release-context` must pin
-  Node 26 and Rust 1.98.0 from `package.json#engines.node` and
+  Node 26 and Rust 1.100.0 from `package.json#engines.node` and
   `rust-toolchain.toml` before resolver use. A real previous-to-candidate
   updater smoke remains guarded and deferred until a separately approved
   non-public staging feed and rollback plan exist.

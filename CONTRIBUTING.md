@@ -16,7 +16,7 @@ Thanks for your interest in improving `skills-manage`.
 |------|-------|
 | Node.js | Node 26, pinned by `.node-version` and `package.json` |
 | pnpm | Latest stable pnpm; no repository version pin |
-| Rust | Rust 1.98.0 with `rustfmt` and `clippy`, pinned by `rust-toolchain.toml` |
+| Rust | Rust 1.100.0 with `rustfmt` and `clippy`, pinned by `rust-toolchain.toml` |
 | Tauri prerequisites | Install the system dependencies listed in the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) guide |
 
 ### Clone and run
