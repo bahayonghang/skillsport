@@ -2,6 +2,18 @@
 
 本文件记录该项目的重要变更。
 
+## 1.1.4 - 2026-12-08
+
+为升级到 SkillPort 2.0 保留偏好设置。
+
+### 新功能
+
+- **2.0 偏好桥接**：每次启动时，把 1.x 只存放在 WebView 中的 5 项偏好（界面语言、浅色 / 深色主题、Central 侧栏固定、日志密度、设置页折叠分区）写入设置数据库，键名为 `ui_language_v2`、`theme_v2`、`central_sidebar_pinned_v2`、`logs_density_v2`、`settings_sections_collapsed_v2`。SkillPort 2.0 读取这些键，升级后选择保持不变。浅色玻璃 / 深色玻璃分别写为 `light` / `dark`；尚未转换的旧 Catppuccin 主题按 1.1.0 的迁移规则映射。缺失或非法的值会被跳过，2.0 使用自身默认值。1.x 原有偏好不会被删除，回退到 1.x 仍可正常使用。
+
+### 调整
+
+- 1.x 版本改从 `release/1.x` 维护分支发布：发布流水线只接受可从 `origin/release/1.x` 到达的 tag 与 rehearsal SHA。
+
 ## 1.1.1 - 2026-10-29
 
 中央库可以在不依赖 GitHub 的情况下，在不同安装之间迁移。

@@ -69,7 +69,7 @@ describe("release context", () => {
     ).toThrow(/tauri\.conf\.json version mismatch/);
   });
 
-  it("uses a peeled tag commit, origin/main ancestry, and locked Cargo metadata", () => {
+  it("uses a peeled tag commit, origin/release/1.x ancestry, and locked Cargo metadata", () => {
     const calls: string[][] = [];
     expect(resolveReleaseTag({
       tag: "v1.2.3",
@@ -81,20 +81,38 @@ describe("release context", () => {
     })).toEqual({ tag: "v1.2.3", version: "1.2.3", sha: "abc123" });
     expect(calls).toEqual([
       ["rev-parse", "v1.2.3^{commit}"],
-      ["merge-base", "--is-ancestor", "abc123", "origin/main"],
+      ["merge-base", "--is-ancestor", "abc123", "origin/release/1.x"],
     ]);
 
     const source = readFileSync("scripts/release/release-context.mjs", "utf8");
     expect(source).toContain('"--locked"');
   });
 
-  it("accepts only an exact main-ancestor SHA for manual rehearsal", () => {
+  it("rejects a tag that is not reachable from origin/release/1.x", () => {
+    expect(() =>
+      resolveReleaseTag({
+        tag: "v1.1.4",
+        cwd: "repo",
+        exec: (_command, args) => {
+          if (args[0] === "rev-parse") return "abc123";
+          throw new Error("not an ancestor");
+        },
+      }),
+    ).toThrow(/not an ancestor/);
+  });
+
+  it("accepts only an exact release/1.x-ancestor SHA for manual rehearsal", () => {
     const sha = "a".repeat(40);
+    const calls: string[][] = [];
     expect(resolveRehearsalRef({
       sha,
       cwd: "repo",
-      exec: (_command, args) => args[0] === "rev-parse" ? sha : "",
+      exec: (_command, args) => {
+        calls.push(args);
+        return args[0] === "rev-parse" ? sha : "";
+      },
     })).toEqual({ sha });
+    expect(calls[calls.length - 1]).toEqual(["merge-base", "--is-ancestor", sha, "origin/release/1.x"]);
     expect(() => resolveRehearsalRef({ sha: "main", cwd: "repo", exec: () => "" })).toThrow(/40-character/);
   });
 

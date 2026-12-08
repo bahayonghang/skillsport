@@ -18,6 +18,10 @@ import {
   applyFontPreferences,
   loadFontPreferences,
 } from "./lib/displayFont";
+import {
+  collectPreferenceBridgeValues,
+  runPreferenceBridge,
+} from "./lib/preferenceBridge";
 import { installRuntimeLogger } from "./lib/runtimeLogger";
 import { isTauriRuntime } from "@/lib/ipc";
 
@@ -26,6 +30,13 @@ import { isTauriRuntime } from "@/lib/ipc";
 if (!isTauriRuntime()) {
   const { installBrowserIpcFixtures } = await import("./fixtures");
   installBrowserIpcFixtures();
+}
+
+// 1.1.4 preference bridge (spec §6.2): copy localStorage preferences into
+// SQLite settings for 2.0. Read before themeStore.init(), which rewrites the
+// theme key and removes the legacy Catppuccin keys; the write is best effort.
+if (isTauriRuntime()) {
+  void runPreferenceBridge(collectPreferenceBridgeValues());
 }
 
 // Apply theme synchronously before React renders to prevent flash of wrong theme

@@ -22,6 +22,19 @@ python ./.trellis/scripts/task.py create "<title>" --base-branch dev
   no-force/no-delete protections. Show the target and read back actual values before changing
   remote rulesets or merge settings.
 
+## 1.x Maintenance Line (`release/1.x`)
+
+- `release/1.x` was cut from `dev@f5f35c1a` (1.1.3) on 2026-12-08, before `dev` moved to 2.0.0
+  for the GPUI rewrite. It is the only source of 1.x releases.
+- It accepts only the 1.1.4 preference-bridge release, severe defects, and security fixes. Fix on
+  `release/1.x` first; port to `dev` only when the 2.0 code still contains the defect.
+- On this branch `scripts/release/release-context.mjs` requires tags and rehearsal SHAs reachable
+  from `origin/release/1.x`, and `Release Desktop` manual dispatch must run from
+  `refs/heads/release/1.x`. A tag push runs the workflow definition at the tagged commit.
+- After 2.0.0 is published, publish any further 1.x release with `latest` disabled so the
+  updater endpoint (`releases/latest/download/latest.json`) keeps pointing at 2.x.
+- Maintenance ends three months after the 2.0.0 release; then the branch stays read-only.
+
 ## Documentation And Release
 
 - Keep local `just ci` checks aligned with GitHub Actions. CI is PR-targeted at `dev` or `main`;

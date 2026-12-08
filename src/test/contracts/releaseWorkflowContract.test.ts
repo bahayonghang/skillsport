@@ -66,7 +66,9 @@ describe("release workflow contract", () => {
     );
     const contextSteps = workflow.jobs["release-context"].steps ?? [];
     const manualSource = contextSteps.find((step) => step.name === "Require canonical manual workflow source");
-    expect(manualSource?.run).toContain('refs/heads/main');
+    expect(manualSource?.run).toContain('refs/heads/release/1.x');
+    const fetchRefs = contextSteps.find((step) => step.name === "Fetch canonical refs");
+    expect(fetchRefs?.run).toContain("release/1.x:refs/remotes/origin/release/1.x");
     const checkoutTag = contextSteps.findIndex((step) => step.name === "Checkout frozen tag commit");
     const validateContext = contextSteps.findIndex((step) => step.name === "Resolve and validate release context");
     expect(checkoutTag).toBeGreaterThan(-1);

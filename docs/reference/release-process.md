@@ -5,7 +5,9 @@ canonical `Release Desktop` workflow at `.github/workflows/release-desktop.yml`.
 
 ## Canonical workflow
 
-- Trigger: push an existing `v<semver>` tag for publish, or manually select `rehearsal` with an exact 40-character `rehearsal_ref` on `origin/main`.
+- Trigger: push an existing `v<semver>` tag for publish, or manually select `rehearsal` with an exact 40-character `rehearsal_ref` on `origin/release/1.x`. On this 1.x
+  maintenance branch, tags and rehearsal SHAs must be reachable from `origin/release/1.x`, and a
+  manual dispatch must run from the `release/1.x` workflow definition.
 - Quality gate: reusable `just-ci` runs against the tag's peeled commit SHA.
 - Release body source: `scripts/release/prepare-release-body.mjs`.
 - Updater metadata source: `scripts/release/generate-latest-json.mjs`.
@@ -38,8 +40,8 @@ signing and `latest.json` stay in sync.
    - `cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings`
 6. Use manual `rehearsal` first. It validates the frozen SHA and retains a 14-day Actions artifact, but does not create or modify a GitHub Release. `publish` remains bound to an existing `v<semver>` tag.
 7. Authenticode and the Tauri updater `.sig` are separate checks. Windows files are Authenticode-signed first, then the final NSIS bytes are signed and verified with the updater key. An updater `.sig` never proves Windows Authenticode.
-8. Merge the release commit to `main`.
-9. Create `v<version>` at that `main` commit and push the tag. For a retry,
+8. Merge the release commit to `release/1.x` (1.x releases never go through `main`).
+9. Create `v<version>` at that `release/1.x` commit and push the tag. For a retry,
    manually dispatch `Release Desktop` with the same existing tag.
 10. Wait for frozen-context validation, reusable CI, every required platform
    build. The workflow verifies the complete artifact inventory, updater
