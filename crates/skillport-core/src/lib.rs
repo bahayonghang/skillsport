@@ -18,6 +18,7 @@ pub mod observability;
 pub mod operation_log;
 pub mod paths;
 pub mod redaction;
+pub mod runtime;
 pub mod secrets;
 pub mod services;
 pub mod skill_time;
