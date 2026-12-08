@@ -107,6 +107,7 @@
   - 在 0.13 上重新验证 design-atlas 标为 run 的做法：Mica 根插件、`Popover::new(...).shadow_none()` 自绘菜单、flat tooltip、`FontWeight` 400 / 600、`.cached` 标题栏限制，结果写入 `DESIGN.md` Known Gaps。
 - **验收**：Windows 11 上安装包可安装、启动、显示真实 Central 数据；前台截图可见 Mica，不透明回退为单色；`cargo test --workspace` 通过；验证结果已记录。
 - **验证**：安装与运行截图（注明 track A / B）；DWM 读回值；`cargo metadata` 中 `gpui*` 版本。
+- **实施说明**：src-tauri 仍有 `skillport` bin，同一 target 目录下两个同名 bin 会互相覆盖，因此过渡期 bin 名为 `skillport-desktop`，打包脚本 `scripts/release/build-nsis-installer.mjs` 把它安装为 `skillport.exe`；改回 `skillport` 属于 W3-08。spike 只构建独立身份「SkillPort Skeleton」，真实身份安装包属于 W3-01，原地升级验收属于 W3-06（#124）。
 
 ### W0-07 性能基线与测量工具（ready-for-human）
 
@@ -303,5 +304,5 @@
 
 ### W3-08 切换：删除 React / Tauri，收敛 CI，发布 2.0.0（ready-for-human）
 
-- **范围**：删除 `src/`、`src-tauri/` 壳、`index.html`、vite / vitest / eslint / tsc / React 相关依赖与配置；locales 迁入 desktop crate；`just ci` 收敛为 spec §10 的 Rust 为主流程；删除 IPC 字典与 `ipc:codegen`；移除 release-context 的 Tauri 壳闸门；契约测试按 spec §9 处置完毕；正式发布 2.0.0（维护者执行）。
+- **范围**：删除 `src/`、`src-tauri/` 壳、`index.html`、vite / vitest / eslint / tsc / React 相关依赖与配置；locales 迁入 desktop crate；`just ci` 收敛为 spec §10 的 Rust 为主流程；删除 IPC 字典与 `ipc:codegen`；desktop bin 由 `skillport-desktop` 改名为 `skillport` 并移除 entrypoint 检查中的过渡规则；移除 release-context 的 Tauri 壳闸门；契约测试按 spec §9 处置完毕；正式发布 2.0.0（维护者执行）。
 - **验收**：`just ci` 通过；rehearsal 与 W3-05、W3-06 报告齐全；2.0.0 发布后 `latest.json` 指向 2.0 NSIS；`release/1.x` 后续发布按 `docs/agents/git-and-release.md` 关闭 latest。

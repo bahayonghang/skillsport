@@ -82,7 +82,8 @@ crates/
   skillport-core/             # 领域核心：services、db、paths、linker、secrets、targets、
                               # operation log、OperationRunner、EventSink、runtime
   skillport-cli/              # clap CLI（原 src-tauri/src/bin/skillport-cli.rs + cli_api 入口）
-  skillport-desktop/          # GPUI 桌面端（bin 名仍为 skillport → skillport.exe）
+  skillport-desktop/          # GPUI 桌面端（最终 bin 名 skillport → skillport.exe；src-tauri 仍占用
+                              # skillport bin 期间为 skillport-desktop，打包时安装为 skillport.exe，W3-08 改回）
     build.rs                  # i18n 类型化键生成
     locales/{en,zh}.json      # W3-08 由 src/i18n/locales 迁入；此前 build.rs 直接读取 src/i18n/locales
     src/

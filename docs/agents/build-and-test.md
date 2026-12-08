@@ -54,7 +54,8 @@ inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and ma
 - Frontend changes normally require `pnpm typecheck` and `pnpm lint`; interaction/state changes
   also require the focused Vitest tests.
 - Rust changes normally require, from the repository root (one Cargo workspace:
-  `crates/skillport-core`, `crates/skillport-cli`, `src-tauri`), `cargo fmt --all -- --check`,
+  `crates/skillport-core`, `crates/skillport-cli`, `crates/skillport-desktop`, `src-tauri`),
+  `cargo fmt --all -- --check`,
   `cargo clippy --workspace --all-targets --locked -- -D warnings`, and
   `cargo test --workspace --locked`.
 

@@ -24,7 +24,7 @@ impl<T> TaskHandle<T> { pub fn detach(self); } // fire-and-forget: no abort on d
 pub enum TaskError { Cancelled, Panicked(String), ShutDown }
 ```
 
-Desktop adapter (lands with the desktop crate in #90; shape only, no GPUI dependency in core):
+Desktop adapter (landed in #90 / W0-06; core keeps no GPUI dependency):
 
 ```rust
 // crates/skillport-desktop/src/bridge.rs
@@ -35,7 +35,14 @@ where
 {
     cx.background_spawn(skillport_core::runtime::spawn(future))
 }
+
+// Quit hook: cx.on_app_quit(|_| async { runtime::shutdown(SHUTDOWN_TIMEOUT) }).detach()
+pub fn install_quit_hook(cx: &mut App);
 ```
+
+Owning models keep the bridged `Task` in a field and replace it on reload
+(`crates/skillport-desktop/src/models/central.rs`, `CentralModel::reload`); the replaced task is
+dropped, which aborts the stale core load, and a generation counter ignores any late result.
 
 ## 3. Contracts
 
@@ -93,7 +100,8 @@ where
   bounded wait for blocking work, and the global runtime's worker count.
 - `fs_util` tests cover running without an ambient tokio runtime and panic-to-`join_error`
   mapping.
-- The desktop crate (#90) adds a test that dropping a bridged `Task` aborts the core task.
+- `crates/skillport-desktop/src/bridge/tests.rs` covers the bridged output and that dropping a
+  bridged `Task` aborts the core task (GPUI `TestAppContext` with `allow_parking`).
 
 ## 7. Wrong vs Correct
 

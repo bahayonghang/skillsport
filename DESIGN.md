@@ -683,7 +683,13 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 
 - **OLED 纯黑**：`-oled` token 与对比度表随 `apply` 生成并保留，但 2.0 不开放 `black` 主题，延后到 2.1。
 - **未提供的材质**：Acrylic、HyperGlass（Optical Lens / Liquid Control）不在 2.0 范围；macOS 与 Linux 在 2.0 一律不透明。
-- **引擎版本**：design-atlas 中标为 run 的 GPUI 做法（Mica 根插件、无阴影菜单与 tooltip、字重规则）锚定在 gpui-kit v0.12.0 / `gpui-pre =0.3.15`；SkillPort 锁定 gpui-kit v0.13.0 / `gpui-pre =0.3.16`，这些做法须在 W0 骨架中重新验证后才可视为已验证。
+- **引擎版本**：design-atlas 中标为 run 的 GPUI 做法锚定在 gpui-kit v0.12.0 / `gpui-pre =0.3.15`；SkillPort 锁定 gpui-kit v0.13.0 / `gpui-pre =0.3.16`。W0-06 骨架（`crates/skillport-desktop`）在 Windows 11 build 26300、深色、125% DPI 下的复验结果：
+  - **Mica 根插件**：run。`MaterialRootPlugin` 在 Mica 下透明、不透明时绘制 `window-bg`。前台窗口读回 `DWMWA_SYSTEMBACKDROP_TYPE = 2`、`DWMWA_USE_IMMERSIVE_DARK_MODE = 1`，标题栏一行 1050 个采样点有 7 种颜色。不透明回退（debug 构建 `SKILLPORT_DEBUG_OS_BUILD=22000`）下同一行只有 `#202020` 一种颜色；GPUI 的 Opaque 分支不写 backdrop 属性，读回值为 0（DWM 默认）。
+  - **无阴影菜单**：run。`Popover::new(..).appearance(false)` 加自绘 `shadow_none()` 内容，边缘像素从背景直接到 1 px 边框再到 flyout 底色，没有光晕过渡。
+  - **扁平 tooltip**：run。`Tooltip::new(..).shadow_none()` 有效（gpui-component 0.13 在 `shadow_md()` 之后才应用调用方样式）；`Button::tooltip(..)` 仍带默认阴影，不得使用。
+  - **字重 400/600**：单元测试与截图目视成立（标题 600、列表 400）；未测量实际解析到的字体文件。
+  - **`.cached` 标题栏**：源码复核仍成立，0.3.16 的 `reuse_prepaint` / `reuse_paint` 不回放 `window_control_hitboxes`。未缓存的标题栏实测 `WM_NCHITTEST` 返回 2 / 8 / 9 / 20（拖动 / 最小化 / 最大化 / 关闭），内容区返回 1；缓存版本未实测。
+  - **未验证**：浅色模式、100% / 150% DPI、高对比度、关闭透明效果、非活动窗口的平色、Windows 10。
 - **Mica 下的对比度**：Mica 采样壁纸，构建期无法确定背景；对比度以「Mica 参考链（合成到 `#F3F3F3` / `#202020`）+ 不透明链」两条 token 链门禁，真实壁纸下的抽样属于发布前人工检查。
 - **1.x 品牌连续性**：1.x 的薄荷→薰衣草渐变 canvas、Geist 字体与 18–20 px 圆角不再使用；薄荷识别度由 emerald 主色延续。1.x 契约原文见 `docs/design/DESIGN-1.x-light-glass.md`。
 - Offline HTML preview (`assets/reference/native-glass/index.html`) approximates native OS backdrop blur using browser CSS for interactive inspection only; real Windows 10, macOS 26 / 13–15, Tauri, and live **HyperGlass** GPU pipelines require host-side verification per `references/desktop-materials.md`.
