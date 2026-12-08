@@ -273,6 +273,24 @@ describe("doctor", () => {
     expect(checks.find((check) => check.id === "rustc")).toMatchObject({ status: "ok", actual: TOOLCHAIN.rust });
   });
 
+  it("requires exactly Rust 1.100.0 and rejects a neighbouring patch release", () => {
+    expect(TOOLCHAIN.rust).toBe("1.100.0");
+    const checks = collectDoctorChecks({
+      platform: "linux",
+      commandRunner: commandResults({
+        rustc: { status: 0, stdout: "rustc 1.100.1 (stable)\n" },
+        cargo: { status: 0, stdout: "cargo 1.100.0 (stable)\n" },
+      }),
+    });
+
+    expect(checks.find((check) => check.id === "rustc")).toMatchObject({
+      status: "mismatch",
+      actual: "1.100.1",
+      expected: "1.100.0",
+    });
+    expect(checks.find((check) => check.id === "cargo")).toMatchObject({ status: "ok", actual: "1.100.0" });
+  });
+
   it("injects ignore into the pnpm probe only and leaves the parent environment unchanged", () => {
     const env: NodeJS.ProcessEnv = {
       GH_TOKEN: "not-a-secret-for-this-test",
