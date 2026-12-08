@@ -9,6 +9,7 @@ const SOURCE_ROOTS = [
   "src-tauri/src",
   "crates/skillport-core/src",
   "crates/skillport-cli/src",
+  "crates/skillport-desktop/src",
 ];
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".rs"]);
 

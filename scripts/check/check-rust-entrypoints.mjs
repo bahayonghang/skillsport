@@ -10,6 +10,8 @@ const BUNDLE_CLI_FEATURE = "bundle-cli";
 // D1: the domain core and the CLI never depend on a UI shell.
 const SHELL_FREE_PACKAGES = ["skillport-core", "skillport-cli"];
 const FORBIDDEN_PREFIXES = ["tauri", "gpui"];
+const DESKTOP_PACKAGE = "skillport-desktop";
+const DESKTOP_BIN = "skillport-desktop";
 
 /** Every forbidden package reachable from `rootNames`, as `root -> package`. */
 export function findForbiddenDependencies(metadata, rootNames, forbiddenPrefixes) {
@@ -93,6 +95,33 @@ export function checkRustEntrypoints({ metadata, tauriConfig }) {
       `skillport-core and skillport-cli must not depend on tauri*/gpui* crates: ${forbidden.join(", ")}.`,
     );
   }
+  issues.push(...checkDesktopPackage(metadata));
+  return issues;
+}
+
+/**
+ * The 2.0 GPUI shell (W0-06). While src-tauri still owns the `skillport` bin,
+ * the desktop bin is `skillport-desktop` so the two never overwrite each other
+ * in the shared target dir; packaging renames it. W3-08 moves `skillport` over
+ * when the Tauri shell is deleted. Every gpui* dependency is pinned exactly
+ * (spec D28) because pre-1.0 GPUI breaks between patch releases.
+ */
+export function checkDesktopPackage(metadata) {
+  const desktop = metadata.packages.find(({ name }) => name === DESKTOP_PACKAGE);
+  if (!desktop) return [];
+  const issues = [];
+  const bins = binTargets(desktop).map(({ name }) => name);
+  if (bins.length !== 1 || bins[0] !== DESKTOP_BIN) {
+    issues.push(
+      `Cargo package '${DESKTOP_PACKAGE}' must provide exactly the ${DESKTOP_BIN} bin until W3-08, got: ${bins.join(", ") || "none"}.`,
+    );
+  }
+  const loosePins = (desktop.dependencies ?? [])
+    .filter(({ name, req }) => name.startsWith("gpui") && !String(req).startsWith("="))
+    .map(({ name, req }) => `${name} ${req}`);
+  if (loosePins.length > 0) {
+    issues.push(`gpui* dependencies of ${DESKTOP_PACKAGE} must be exact (=x.y.z) pins: ${loosePins.join(", ")}.`);
+  }
   return issues;
 }
 
@@ -134,7 +163,8 @@ if (isDirectExecution()) {
     } else {
       console.log(
         `[entrypointcheck] Passed. default-run=${expectedDefaultRun}; bins=${expectedBins.join(", ")}; `
-          + `${SHELL_FREE_PACKAGES.join(", ")} free of ${FORBIDDEN_PREFIXES.map((prefix) => `${prefix}*`).join("/")}.`,
+          + `${SHELL_FREE_PACKAGES.join(", ")} free of ${FORBIDDEN_PREFIXES.map((prefix) => `${prefix}*`).join("/")}; `
+          + `${DESKTOP_PACKAGE} bin=${DESKTOP_BIN}, gpui* pinned exactly.`,
       );
     }
   } catch (error) {

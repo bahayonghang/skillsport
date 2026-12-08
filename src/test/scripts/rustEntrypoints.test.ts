@@ -8,6 +8,7 @@ type Metadata = {
     name: string;
     default_run?: string | null;
     targets: { name: string; kind: string[]; "required-features"?: string[] }[];
+    dependencies?: { name: string; req: string }[];
   }[];
   resolve: { nodes: { id: string; deps: { pkg: string }[] }[] } | null;
 };
@@ -22,10 +23,11 @@ type EntrypointHelpers = {
     metadata: Metadata;
     tauriConfig: { build?: { features?: string[] } };
   }) => string[];
+  checkDesktopPackage: (metadata: Metadata) => string[];
 };
 
 // @ts-expect-error The entrypoint checker is an ESM Node script outside the TS source tree.
-const { findForbiddenDependencies, checkRustEntrypoints } = (await import("../../../scripts/check/check-rust-entrypoints.mjs")) as EntrypointHelpers;
+const { findForbiddenDependencies, checkRustEntrypoints, checkDesktopPackage } = (await import("../../../scripts/check/check-rust-entrypoints.mjs")) as EntrypointHelpers;
 
 const pkg = (
   name: string,
@@ -127,5 +129,37 @@ describe("rust entrypoint and crate boundary gate", () => {
     expect(checkRustEntrypoints({ metadata: noCliPackage, tauriConfig: bundledCli })).toContain(
       "Cargo package 'skillport-cli' must provide the skillport-cli bin.",
     );
+  });
+
+  it("keeps the GPUI desktop bin distinct and its gpui* pins exact", () => {
+    const desktop = (bins: string[], deps: { name: string; req: string }[]) => {
+      const metadata = workspace();
+      metadata.packages.push({
+        ...pkg("skillport-desktop", [
+          { name: "skillport_desktop", kind: ["lib"] },
+          ...bins.map((name) => bin(name)),
+        ]),
+        dependencies: deps,
+      });
+      return metadata;
+    };
+    const pinned = [
+      { name: "gpui-pre", req: "=0.3.16" },
+      { name: "gpui-kit", req: "=0.13.0" },
+      { name: "tokio", req: "^1" },
+    ];
+    expect(checkDesktopPackage(workspace())).toEqual([]);
+    expect(checkDesktopPackage(desktop(["skillport-desktop"], pinned))).toEqual([]);
+    expect(
+      checkRustEntrypoints({ metadata: desktop(["skillport-desktop"], pinned), tauriConfig: bundledCli }),
+    ).toEqual([]);
+    expect(checkDesktopPackage(desktop(["skillport"], pinned))).toEqual([
+      "Cargo package 'skillport-desktop' must provide exactly the skillport-desktop bin until W3-08, got: skillport.",
+    ]);
+    expect(
+      checkDesktopPackage(desktop(["skillport-desktop"], [{ name: "gpui-component", req: "^0.13.0" }])),
+    ).toEqual([
+      "gpui* dependencies of skillport-desktop must be exact (=x.y.z) pins: gpui-component ^0.13.0.",
+    ]);
   });
 });

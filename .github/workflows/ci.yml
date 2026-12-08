@@ -153,6 +153,15 @@ jobs:
             || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
           sudo apt-get install -y --no-install-recommends libsoup-3.0-dev \
             || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
+          # GPUI desktop shell (crates/skillport-desktop): xkbcommon, fontconfig,
+          # freetype and wayland/x11 headers for gpui-pre-linux.
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-xcb-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev
 
       - name: Run platform Rust checks
         run: node scripts/check/run-ci.mjs --lane rust-platform
