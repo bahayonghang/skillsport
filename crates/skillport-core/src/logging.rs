@@ -666,7 +666,7 @@ fn detect_runtime_timestamp(raw: &str) -> Option<String> {
 }
 
 fn detect_runtime_target_source(raw: &str) -> Option<String> {
-    let markers = ["skillport::", "src_tauri::", "src-tauri::"];
+    let markers = ["skillport::"];
     for marker in markers {
         if let Some(index) = raw.find(marker) {
             let rest = &raw[index..];
