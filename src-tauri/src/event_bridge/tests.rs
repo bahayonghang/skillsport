@@ -272,13 +272,16 @@ fn rate_limit_info() -> ExplanationErrorInfo {
 #[test]
 fn explanation_error_matches_the_sorted_key_bytes_of_the_1x_json_macro() {
     let info = rate_limit_info();
-    // The exact expression 1.x passed to `emit`.
-    let legacy = serde_json::to_string(&serde_json::json!({
+    // The exact expression 1.x passed to `emit`. 1.x shipped without serde_json's
+    // `preserve_order`, so its maps were sorted; sort here too because a
+    // workspace test build unifies that feature in through gpui-pre.
+    let mut legacy = serde_json::json!({
         "skill_id": "skill-a",
         "error": &info.message,
         "error_info": info,
-    }))
-    .unwrap();
+    });
+    legacy.sort_all_objects();
+    let legacy = serde_json::to_string(&legacy).unwrap();
 
     let event = mapped(CoreEvent::ExplanationError(ExplanationErrorPayload {
         skill_id: "skill-a".to_string(),

@@ -53,12 +53,15 @@ pub fn tauri_event(event: &CoreEvent) -> serde_json::Result<TauriEvent> {
         CoreEvent::ExplanationComplete(payload) => {
             ("skill:explanation:complete", to_string(payload)?)
         }
-        // 1.x built this payload with `serde_json::json!`, whose maps sort
-        // keys at every level. Going through `Value` keeps those bytes.
-        CoreEvent::ExplanationError(payload) => (
-            "skill:explanation:error",
-            to_string(&serde_json::to_value(payload)?)?,
-        ),
+        // 1.x built this payload with `serde_json::json!`, whose maps sorted
+        // keys at every level. Sort explicitly: a workspace build that also
+        // compiles gpui-pre unifies serde_json's `preserve_order` feature, and
+        // then `Value` keeps insertion order instead.
+        CoreEvent::ExplanationError(payload) => {
+            let mut value = serde_json::to_value(payload)?;
+            value.sort_all_objects();
+            ("skill:explanation:error", to_string(&value)?)
+        }
         CoreEvent::UsageScanCompleted { target_id } => {
             ("usage://scan-completed", to_string(target_id)?)
         }
