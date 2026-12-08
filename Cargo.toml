@@ -9,6 +9,7 @@ license = "Apache-2.0"
 edition = "2021"
 
 [workspace.dependencies]
+skillport-core = { path = "crates/skillport-core" }
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
 tauri-plugin-sql = { version = "2.7", default-features = false, features = ["sqlite"] }

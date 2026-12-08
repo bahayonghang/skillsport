@@ -1,37 +1,32 @@
-pub mod central_migration;
-pub mod cli_api;
+//! SkillPort 1.x Tauri shell: IPC command adapters, window and plugin wiring.
+//!
+//! Domain logic lives in `skillport_core`. The modules re-exported below keep
+//! the historical `crate::<module>` paths working for `commands/*`.
+
 pub mod commands;
-pub mod db;
-pub mod fs_util;
-mod hashing;
-mod http_identity;
+pub mod event_bridge;
 #[cfg(feature = "ipc-codegen")]
 pub mod ipc_codegen;
-pub mod ipc_error;
 pub mod ipc_registry;
-pub mod logging;
-pub mod observability;
-pub mod operation_log;
-pub mod paths;
-pub mod redaction;
-pub mod secrets;
 pub mod services;
-pub mod skill_time;
-pub mod targets;
+
+pub use skillport_core::{
+    central_migration, cli_api, db, event_emitter, fs_util, http_identity, ipc_error, logging,
+    observability, operation_log, paths, redaction, secrets, skill_time, targets,
+};
+pub use skillport_core::{ipc_boundary, ipc_boundary_async};
+pub use skillport_core::{AiTagJobRegistry, AppState, CentralUpdateSnapshotCache};
 
 #[cfg(test)]
-pub mod test_support;
+pub use skillport_core::test_support;
 
 use db::DbPool;
 use serde::Serialize;
-use std::collections::HashMap;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
-};
+use std::sync::Arc;
 use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
+use event_bridge::TauriEvents;
 /// Event name emitted on the main webview when the legacy central skills
 /// migration progresses through start → completed/failed states. Front-end
 /// subscribers can `listen("system://migration-progress", ...)` to react.
@@ -50,94 +45,6 @@ enum MigrationProgress {
     Failed {
         error: String,
     },
-}
-
-/// Application state shared across Tauri commands.
-pub struct AppState {
-    pub db: DbPool,
-    pub ai_tag_jobs: AiTagJobRegistry,
-    pub central_update_jobs: services::exclusive_job::ExclusiveJobRegistry,
-    /// Short-lived GitHub repository snapshots shared by Central update check
-    /// and update commands. This lets "check, then update" reuse the archive
-    /// that was just downloaded without copying credentials into target DBs.
-    pub central_update_snapshots: CentralUpdateSnapshotCache,
-    pub portable_bundle_jobs: services::exclusive_job::ExclusiveJobRegistry,
-    /// Skills CLI global add/remove family: exclusive within itself for
-    /// cancel/progress only; filesystem mutual exclusion comes from the
-    /// Local target mutation guard.
-    pub skills_cli_jobs: services::exclusive_job::ExclusiveJobRegistry,
-    /// Central clear-all family: one clear job per process for progress and
-    /// cancellation; filesystem exclusion comes from the target mutation guard.
-    pub central_clear_jobs: services::exclusive_job::ExclusiveJobRegistry,
-    /// Commands receive this injectable store from AppState so unit tests do
-    /// not need to touch the real OS credential vault.
-    pub secrets: Arc<dyn secrets::SecretStore>,
-    pub targets: targets::TargetRegistry,
-}
-
-impl AppState {
-    pub async fn resolve_target_context(&self) -> Result<targets::TargetContext, String> {
-        self.targets
-            .resolve_active_context(&self.db)
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    pub async fn active_db(&self) -> Result<DbPool, String> {
-        Ok(self.resolve_target_context().await?.db().clone())
-    }
-
-    pub async fn active_target(&self) -> Result<targets::ActiveTarget, String> {
-        self.targets
-            .active_target(&self.db)
-            .await
-            .map_err(|e| e.to_string())
-    }
-}
-
-pub use services::central_updates::CentralUpdateSnapshotCache;
-
-#[derive(Default)]
-pub struct AiTagJobRegistry {
-    jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
-}
-
-impl AiTagJobRegistry {
-    pub fn register(&self, job_id: &str) -> Arc<AtomicBool> {
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        match self.jobs.lock() {
-            Ok(mut jobs) => {
-                jobs.insert(job_id.to_string(), Arc::clone(&cancel_flag));
-            }
-            Err(_error) => {
-                tracing::warn!("AI tag job registry lock is poisoned during register");
-            }
-        }
-        cancel_flag
-    }
-
-    pub fn cancel(&self, job_id: &str) -> bool {
-        let Ok(jobs) = self.jobs.lock() else {
-            tracing::warn!("AI tag job registry lock is poisoned during cancel");
-            return false;
-        };
-        let Some(cancel_flag) = jobs.get(job_id) else {
-            return false;
-        };
-        cancel_flag.store(true, Ordering::SeqCst);
-        true
-    }
-
-    pub fn finish(&self, job_id: &str) {
-        match self.jobs.lock() {
-            Ok(mut jobs) => {
-                jobs.remove(job_id);
-            }
-            Err(_error) => {
-                tracing::warn!("AI tag job registry lock is poisoned during finish");
-            }
-        }
-    }
 }
 
 fn focus_main_window(app: &tauri::AppHandle) {
@@ -366,7 +273,7 @@ pub fn run() {
 
             let state = app.state::<services::deep_link::ImportIntentState>();
             match services::deep_link::parse_import_intent_from_argv(&argv).and_then(|intent| {
-                services::deep_link::submit_import_intent(app, state.inner(), intent)
+                services::deep_link::submit_import_intent(&TauriEvents(app), state.inner(), intent)
             }) {
                 Ok(()) => {}
                 Err(error) => tracing::warn!(
@@ -390,7 +297,7 @@ pub fn run() {
                     let state = app.state::<services::deep_link::ImportIntentState>();
                     for url in urls {
                         if let Err(error) = services::deep_link::submit_import_deep_link(
-                            app.handle(),
+                            &TauriEvents(app.handle()),
                             state.inner(),
                             url.as_str(),
                         ) {
@@ -429,8 +336,6 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn command_modules_do_not_mix_ambient_target_and_db_resolution() {
         fn visit(directory: &std::path::Path, violations: &mut Vec<String>) {
@@ -458,31 +363,5 @@ mod tests {
             violations.is_empty(),
             "command modules must resolve one request-scoped TargetContext: {violations:?}"
         );
-    }
-
-    #[test]
-    fn ai_tag_job_registry_poisoning_returns_controlled_fallbacks() {
-        let registry = Arc::new(AiTagJobRegistry::default());
-        let poisoned = Arc::clone(&registry);
-        let _ = std::thread::spawn(move || {
-            let _guard = poisoned.jobs.lock().expect("lock");
-            panic!("poison AI job registry");
-        })
-        .join();
-
-        let cancel_flag = registry.register("job-after-poison");
-
-        assert!(!cancel_flag.load(Ordering::SeqCst));
-        assert!(!registry.cancel("job-after-poison"));
-        registry.finish("job-after-poison");
-    }
-
-    #[test]
-    fn app_state_does_not_restore_shared_update_or_portability_cancel_flags() {
-        let source = include_str!("lib.rs");
-        let central_field = ["pub central_update_", "cancel:"].concat();
-        let portability_field = ["pub portable_bundle_", "cancel:"].concat();
-        assert!(!source.contains(&central_field));
-        assert!(!source.contains(&portability_field));
     }
 }

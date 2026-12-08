@@ -21,7 +21,7 @@ macro_rules! collect_generated_commands {
 
 #[allow(deprecated)]
 pub fn builder() -> Builder<tauri::Wry> {
-    Builder::<tauri::Wry>::new().commands(crate::__skillport_generated_commands!(
+    Builder::<tauri::Wry>::new().commands(skillport_core::__skillport_generated_commands!(
         collect_generated_commands
     ))
 }

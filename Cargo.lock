@@ -4150,26 +4150,19 @@ checksum = "b2aa850e253778c88a04c3d7323b043aeda9d3e30d5971937c1855769763678e"
 name = "skillport"
 version = "2.0.0"
 dependencies = [
- "async-trait",
  "base64 0.23.1",
  "chrono",
  "clap",
- "flate2",
  "fs2",
- "futures-util",
- "keyring",
  "minisign-verify 0.2.5",
- "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "serde_norway",
- "sha2",
+ "skillport-core",
  "specta",
  "specta-serde",
  "specta-typescript",
  "sqlx",
- "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",
@@ -4181,6 +4174,36 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-specta",
  "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "windows-sys 0.61.2",
+ "windows-version",
+ "zip",
+]
+
+[[package]]
+name = "skillport-core"
+version = "2.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "flate2",
+ "fs2",
+ "futures-util",
+ "keyring",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2",
+ "specta",
+ "specta-typescript",
+ "sqlx",
+ "tar",
+ "tempfile",
  "thiserror 2.0.20",
  "tokio",
  "tracing",
@@ -4190,13 +4213,8 @@ dependencies = [
  "uuid",
  "walkdir",
  "windows-sys 0.61.2",
- "windows-version",
  "zip",
 ]
-
-[[package]]
-name = "skillport-core"
-version = "2.0.0"
 
 [[package]]
 name = "slab"

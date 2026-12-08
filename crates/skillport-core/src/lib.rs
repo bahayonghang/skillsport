@@ -1,1 +1,31 @@
-//! SkillPort domain core. It must not depend on `tauri*` or `gpui*` crates.
+//! SkillPort domain core: services, database, paths, targets, secrets, CLI API,
+//! operation logs, and the command policy table.
+//!
+//! This crate must not depend on `tauri*` or `gpui*` crates. Desktop shells
+//! (the 1.x Tauri shell, the 2.0 GPUI desktop) and `skillport-cli` depend on it.
+
+pub mod central_migration;
+pub mod cli_api;
+pub mod db;
+pub mod event_emitter;
+pub mod fs_util;
+mod hashing;
+pub mod http_identity;
+pub mod ipc_error;
+pub mod ipc_registry;
+pub mod logging;
+pub mod observability;
+pub mod operation_log;
+pub mod paths;
+pub mod redaction;
+pub mod secrets;
+pub mod services;
+pub mod skill_time;
+pub mod state;
+pub mod targets;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
+pub use services::central_updates::CentralUpdateSnapshotCache;
+pub use state::{AiTagJobRegistry, AppState};

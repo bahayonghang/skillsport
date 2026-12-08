@@ -4,6 +4,7 @@
 //! This module keeps the existing command names and payload shapes stable
 //! while translating `State<AppState>` into service inputs.
 
+use crate::event_bridge::TauriEvents;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, State};
@@ -414,7 +415,7 @@ pub async fn apply_skill_update_decisions(
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
                     let progress_sink = update_center_progress_sink(app.clone());
                     apply_skill_update_decisions_with_progress(
-                        Some(&app),
+                        Some(&TauriEvents(&app)),
                         lease.job_id(),
                         &pool,
                         &active_target,
@@ -541,7 +542,7 @@ pub async fn force_mirror_central_repositories(
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
                     let progress_sink = update_center_progress_sink(app.clone());
                     force_mirror_central_repositories_with_progress(
-                        Some(&app),
+                        Some(&TauriEvents(&app)),
                         &pool,
                         &active_target,
                         &fs,

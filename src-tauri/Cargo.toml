@@ -10,6 +10,7 @@ edition.workspace = true
 [features]
 default = []
 ipc-codegen = [
+  "skillport-core/ipc-codegen",
   "dep:specta",
   "dep:specta-serde",
   "dep:specta-typescript",
@@ -24,6 +25,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build.workspace = true
 
 [dependencies]
+skillport-core.workspace = true
 tauri.workspace = true
 tauri-plugin-sql.workspace = true
 tauri-plugin-dialog.workspace = true
@@ -34,33 +36,16 @@ tauri-plugin-deep-link.workspace = true
 tauri-plugin-single-instance.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_norway.workspace = true
 sqlx.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
-futures-util.workspace = true
 tokio.workspace = true
-flate2.workspace = true
-tar.workspace = true
-keyring.workspace = true
 tracing.workspace = true
-tracing-appender.workspace = true
-tracing-subscriber.workspace = true
-sha2.workspace = true
-thiserror.workspace = true
-async-trait.workspace = true
 base64.workspace = true
 minisign-verify.workspace = true
-walkdir.workspace = true
-regex.workspace = true
-urlencoding.workspace = true
 tempfile.workspace = true
-fs2.workspace = true
 clap.workspace = true
-# Local archive (ZIP) skill import: pure-Rust reader, no shell extraction.
-# License: MIT OR Apache-2.0. Used by `services::local_archive_import`.
-zip.workspace = true
 specta = { workspace = true, optional = true }
 specta-serde = { workspace = true, optional = true }
 specta-typescript = { workspace = true, optional = true }
@@ -71,4 +56,8 @@ windows-sys.workspace = true
 windows-version.workspace = true
 
 [dev-dependencies]
+skillport-core = { workspace = true, features = ["test-support"] }
+fs2.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
+tracing-subscriber.workspace = true
+zip.workspace = true

@@ -5,6 +5,7 @@
 //! bytes never cross the IPC boundary. Errors use the reviewed
 //! `portable_bundle.*` codes and never echo paths.
 
+use crate::event_bridge::TauriEvents;
 use std::path::PathBuf;
 
 use tauri::{AppHandle, State};
@@ -132,7 +133,7 @@ pub async fn export_portable_bundle(
                 || async move {
                     let job = BundleJob {
                         job_id: lease.job_id(),
-                        app: Some(&app),
+                        app: Some(&TauriEvents(&app)),
                         cancel: Some(lease.cancel_flag()),
                     };
                     let result = async {
@@ -201,7 +202,7 @@ pub async fn preview_portable_bundle_import(
                 || async move {
                     let job = BundleJob {
                         job_id: lease.job_id(),
-                        app: Some(&app),
+                        app: Some(&TauriEvents(&app)),
                         cancel: Some(lease.cancel_flag()),
                     };
                     let result = async {
@@ -274,7 +275,7 @@ pub async fn apply_portable_bundle_import(
                 || async move {
                     let job = BundleJob {
                         job_id: lease.job_id(),
-                        app: Some(&app),
+                        app: Some(&TauriEvents(&app)),
                         cancel: Some(lease.cancel_flag()),
                     };
                     let result = async {

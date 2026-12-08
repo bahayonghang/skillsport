@@ -6,6 +6,7 @@
 //! IPC arguments + state into service calls and re-exports the public
 //! types so frontend bindings remain stable.
 
+use crate::event_bridge::TauriEvents;
 use tauri::{AppHandle, State};
 
 use std::collections::HashMap;
@@ -622,7 +623,7 @@ pub async fn explain_skill_stream(
                     ai_provider::explain_skill_stream_impl(
                         &db,
                         secrets.as_ref(),
-                        &app,
+                        &TauriEvents(&app),
                         skill_id,
                         content,
                         lang,
@@ -665,7 +666,7 @@ pub async fn refresh_skill_explanation(
                     ai_provider::refresh_skill_explanation_impl(
                         &db,
                         secrets.as_ref(),
-                        &app,
+                        &TauriEvents(&app),
                         skill_id,
                         content,
                         lang,

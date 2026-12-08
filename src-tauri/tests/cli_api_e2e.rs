@@ -1,5 +1,6 @@
 //! Public `skillport_lib::cli_api` integration contracts.
 
+#[path = "../../crates/skillport-core/tests/common/mod.rs"]
 mod common;
 
 use std::path::{Path, PathBuf};
