@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/skillport-core", "src-tauri"]
+members = ["crates/skillport-core", "crates/skillport-cli", "src-tauri"]
 
 [workspace.package]
 version = "2.0.0"
@@ -10,6 +10,7 @@ edition = "2021"
 
 [workspace.dependencies]
 skillport-core = { path = "crates/skillport-core" }
+skillport-cli = { path = "crates/skillport-cli" }
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
 tauri-plugin-sql = { version = "2.7", default-features = false, features = ["sqlite"] }

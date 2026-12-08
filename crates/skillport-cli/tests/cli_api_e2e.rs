@@ -1,14 +1,14 @@
-//! Public `skillport_lib::cli_api` integration contracts.
+//! Public `skillport_core::cli_api` integration contracts.
 
-#[path = "../../crates/skillport-core/tests/common/mod.rs"]
+#[path = "../../skillport-core/tests/common/mod.rs"]
 mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use skillport_lib::cli_api::{CliApiError, CliContext, CliEntity, NoteInput, TagAddRequest};
-use skillport_lib::db::DbPool;
-use skillport_lib::secrets::{SecretError, SecretStorageState, SecretStore};
+use skillport_core::cli_api::{CliApiError, CliContext, CliEntity, NoteInput, TagAddRequest};
+use skillport_core::db::DbPool;
+use skillport_core::secrets::{SecretError, SecretStorageState, SecretStore};
 
 use common::{fresh_db, seed_central_skill};
 
@@ -268,7 +268,7 @@ async fn binary_mutations_use_dry_run_and_confirmation_envelopes() {
     let home = tempfile::tempdir().unwrap();
     let db_path = home.path().join(".skillsmanage").join("db.sqlite");
     std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
-    let pool = skillport_lib::db::open_database(&db_path).await.unwrap();
+    let pool = skillport_core::db::open_database(&db_path).await.unwrap();
     seed_central_skill(&pool, &home.path().join("central/demo"), "demo", "Demo").await;
     pool.close().await;
 
@@ -351,7 +351,7 @@ async fn binary_project_and_unlink_mutations_follow_the_confirmation_contract() 
     let home = tempfile::tempdir().unwrap();
     let db_path = home.path().join(".skillsmanage").join("db.sqlite");
     std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
-    let pool = skillport_lib::db::open_database(&db_path).await.unwrap();
+    let pool = skillport_core::db::open_database(&db_path).await.unwrap();
     seed_central_skill(&pool, &home.path().join("central/demo"), "demo", "Demo").await;
     pool.close().await;
     let project = home.path().join("workspace");

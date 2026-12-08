@@ -4153,11 +4153,11 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "clap",
- "fs2",
  "minisign-verify 0.2.5",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "skillport-cli",
  "skillport-core",
  "specta",
  "specta-serde",
@@ -4180,6 +4180,21 @@ dependencies = [
  "uuid",
  "windows-sys 0.61.2",
  "windows-version",
+]
+
+[[package]]
+name = "skillport-cli"
+version = "2.0.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "fs2",
+ "serde",
+ "serde_json",
+ "skillport-core",
+ "sqlx",
+ "tempfile",
+ "tokio",
  "zip",
 ]
 

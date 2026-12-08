@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-use skillport_lib::cli_api::CliEntity;
+use skillport_core::cli_api::CliEntity;
 
 #[test]
 fn success_envelope_schema_is_versioned() {
