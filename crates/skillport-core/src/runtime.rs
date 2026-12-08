@@ -202,6 +202,12 @@ impl<T> TaskHandle<T> {
             shut_down: Arc::new(AtomicBool::new(true)),
         }
     }
+
+    /// Let the task run to completion without a handle (fire-and-forget).
+    /// Runtime shutdown still cancels it; its output and panics are dropped.
+    pub fn detach(mut self) {
+        self.join.take();
+    }
 }
 
 impl<T> Future for TaskHandle<T> {

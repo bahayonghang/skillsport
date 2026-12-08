@@ -182,3 +182,22 @@ fn free_spawn_functions_run_on_the_global_runtime_from_a_plain_thread() {
     .expect("thread");
     assert_eq!(output, (Ok(global().worker_threads()), Ok(5)));
 }
+
+#[test]
+fn detached_task_keeps_running_after_its_handle_is_gone() {
+    let runtime = CoreRuntime::new(1).expect("runtime");
+    let (gate_tx, gate_rx) = tokio::sync::oneshot::channel::<()>();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    runtime
+        .spawn(async move {
+            let _ = gate_rx.await;
+            done_tx.send(()).expect("done");
+        })
+        .detach();
+
+    gate_tx.send(()).expect("gate");
+
+    done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("a detached task must run to completion");
+}
