@@ -458,8 +458,8 @@ jobs:
 
       - name: Build universal sidecars
         run: |
-          cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
-          cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
+          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
+          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
           mkdir -p target/universal-apple-darwin/release
           lipo -create \
             target/aarch64-apple-darwin/release/skillport-cli \

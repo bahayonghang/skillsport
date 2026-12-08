@@ -10,10 +10,10 @@
   "scripts": {
     "dev": "node scripts/build/dev-server.mjs",
     "build": "tsc && vite build",
-    "build:cli": "cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --locked",
-    "cli": "cargo run --manifest-path src-tauri/Cargo.toml --bin skillport-cli --",
+    "build:cli": "cargo build -p skillport-cli --release --bin skillport-cli --locked",
+    "cli": "cargo run -p skillport-cli --bin skillport-cli --",
     "entrypointcheck": "node scripts/check/check-rust-entrypoints.mjs",
-    "install:cli": "cargo install --path src-tauri --bin skillport-cli --locked --force",
+    "install:cli": "cargo install --path crates/skillport-cli --bin skillport-cli --locked --force",
     "ipc:codegen": "cargo run --manifest-path src-tauri/Cargo.toml --features ipc-codegen --bin skillport --locked -- --ipc-codegen",
     "ipc:codegen:check": "cargo run --manifest-path src-tauri/Cargo.toml --features ipc-codegen --bin skillport --locked -- --ipc-codegen --check",
     "preview": "vite preview",
