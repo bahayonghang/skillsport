@@ -12,9 +12,9 @@
 # across Windows and Unix checkouts.
 *.rs text eol=lf
 *.mjs text eol=lf
-src-tauri/src/db/migrations/versions/*.source.txt text eol=lf
+crates/skillport-core/src/db/migrations/versions/*.source.txt text eol=lf
 
 # Keep byte-compared artifacts and raw-byte fixtures stable across checkouts.
 src/lib/ipc/generatedCommandMap.ts text eol=lf
-src-tauri/tests/fixtures/db/*.sql text eol=lf
+crates/skillport-core/tests/fixtures/db/*.sql text eol=lf
 docs/architecture/_generated/*.md text eol=lf
