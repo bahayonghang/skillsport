@@ -507,6 +507,12 @@ async fn partial_local_stage_is_cleaned_and_journal_rolls_back() {
 
 #[tokio::test]
 async fn cancellation_after_durable_staging_finishes_the_operation() {
+    // The watcher deadline starts before the batch takes its mutation lock, so
+    // queueing behind other default-lock tests must not eat into it.
+    let lock_dir = tempfile::TempDir::new().unwrap();
+    let _isolated_lock = crate::services::central_mutation::use_test_mutation_lock_path(
+        lock_dir.path().join("locks/central.lock"),
+    );
     let pool = crate::test_support::mem_pool().await;
     let temp = tempfile::TempDir::new().unwrap();
     let target = temp.path().join("cancel-after-stage");
