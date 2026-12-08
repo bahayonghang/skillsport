@@ -25,6 +25,8 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   changing migrations or persistence.
 - `crates/skillport-core/src/paths.rs` is the path-policy source for Central, Universal Agents, database, and
   target-cache paths.
+- `crates/skillport-core/src/runtime.rs` owns the process-wide tokio runtime and abort-on-drop
+  `TaskHandle`; shells start core async work there (`.trellis/spec/backend/core-runtime-bridge.md`).
 
 ## Frontend Routes
 
