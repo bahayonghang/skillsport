@@ -11,6 +11,15 @@ const SKILLS_CLI_RECENT_SOURCES_KEY: &str = "skills_cli.recent_sources";
 const RECENT_SOURCES_MAX_ITEMS: usize = 8;
 const RECENT_SOURCES_MAX_SERIALIZED: usize = 16 * 1024;
 const RECENT_SOURCES_MAX_ITEM: usize = 2048;
+/// 2.0 preference keys written by the 1.1.4 localStorage bridge (spec §6.2).
+const UI_LANGUAGE_V2_KEY: &str = "ui_language_v2";
+const THEME_V2_KEY: &str = "theme_v2";
+const CENTRAL_SIDEBAR_PINNED_V2_KEY: &str = "central_sidebar_pinned_v2";
+const LOGS_DENSITY_V2_KEY: &str = "logs_density_v2";
+const SETTINGS_SECTIONS_COLLAPSED_V2_KEY: &str = "settings_sections_collapsed_v2";
+const SECTIONS_COLLAPSED_MAX_ENTRIES: usize = 64;
+const SECTIONS_COLLAPSED_MAX_SERIALIZED: usize = 4 * 1024;
+const SECTION_ID_MAX_LEN: usize = 64;
 
 const AI_PROVIDERS: &[&str] = &[
     "claude",
@@ -27,6 +36,7 @@ pub(super) enum SettingCategory {
     Ai,
     Appearance,
     Font,
+    Interface,
     Platform,
     Update,
     SkillsCli,
@@ -38,6 +48,7 @@ impl SettingCategory {
             Self::Ai => "ai",
             Self::Appearance => "appearance",
             Self::Font => "font",
+            Self::Interface => "interface",
             Self::Platform => "platform",
             Self::Update => "update",
             Self::SkillsCli => "skills_cli",
@@ -57,7 +68,11 @@ pub(super) fn category_for_key(key: &str) -> Option<SettingCategory> {
         "platform_category_visibility" => Some(SettingCategory::Platform),
         "central_update_check_mode_v1" => Some(SettingCategory::Update),
         "font_scale_v1" => Some(SettingCategory::Font),
-        WINDOW_MATERIAL_KEY => Some(SettingCategory::Appearance),
+        WINDOW_MATERIAL_KEY | THEME_V2_KEY => Some(SettingCategory::Appearance),
+        UI_LANGUAGE_V2_KEY
+        | CENTRAL_SIDEBAR_PINNED_V2_KEY
+        | LOGS_DENSITY_V2_KEY
+        | SETTINGS_SECTIONS_COLLAPSED_V2_KEY => Some(SettingCategory::Interface),
         SKILLS_CLI_RECENT_SOURCES_KEY => Some(SettingCategory::SkillsCli),
         "ai_provider"
         | "ai_tag_concurrency"
@@ -77,6 +92,11 @@ pub(super) fn validate_setting(key: &str, value: &str) -> Result<SettingCategory
         "central_update_check_mode_v1" => matches!(value, "regular" | "sync"),
         "font_scale_v1" => matches!(value, "0.875" | "1" | "1.125"),
         WINDOW_MATERIAL_KEY => matches!(value, "mica" | "off"),
+        UI_LANGUAGE_V2_KEY => matches!(value, "zh" | "en"),
+        THEME_V2_KEY => matches!(value, "light" | "dark" | "system"),
+        CENTRAL_SIDEBAR_PINNED_V2_KEY => matches!(value, "true" | "false"),
+        LOGS_DENSITY_V2_KEY => matches!(value, "comfortable" | "compact"),
+        SETTINGS_SECTIONS_COLLAPSED_V2_KEY => validate_sections_collapsed(value),
         "ai_provider" => AI_PROVIDERS.contains(&value),
         "ai_tag_concurrency" => parse_integer_in_range(value, 1, 8),
         "ai_tag_interval_ms" => parse_integer_in_range(value, 0, 60_000),
@@ -186,6 +206,29 @@ fn is_allowed_recent_source(item: &str) -> bool {
         }),
         SkillSource::Shorthand { .. } | SkillSource::SshUrl { .. } => true,
     }
+}
+
+/// A JSON object of settings section id -> collapsed flag, bounded in size.
+fn validate_sections_collapsed(value: &str) -> bool {
+    if value.len() > SECTIONS_COLLAPSED_MAX_SERIALIZED {
+        return false;
+    }
+    let Ok(sections) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(value)
+    else {
+        return false;
+    };
+    sections.len() <= SECTIONS_COLLAPSED_MAX_ENTRIES
+        && sections
+            .iter()
+            .all(|(id, collapsed)| collapsed.is_boolean() && is_section_id(id))
+}
+
+fn is_section_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= SECTION_ID_MAX_LEN
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
 fn validate_platform_visibility(value: &str) -> bool {
@@ -394,6 +437,112 @@ mod tests {
             ));
             assert!(!error.contains(value));
         }
+    }
+
+    #[test]
+    fn accepts_v2_preference_bridge_keys() {
+        for (key, value, category) in [
+            ("ui_language_v2", "zh", SettingCategory::Interface),
+            ("ui_language_v2", "en", SettingCategory::Interface),
+            ("theme_v2", "light", SettingCategory::Appearance),
+            ("theme_v2", "dark", SettingCategory::Appearance),
+            ("theme_v2", "system", SettingCategory::Appearance),
+            (
+                "central_sidebar_pinned_v2",
+                "true",
+                SettingCategory::Interface,
+            ),
+            (
+                "central_sidebar_pinned_v2",
+                "false",
+                SettingCategory::Interface,
+            ),
+            ("logs_density_v2", "comfortable", SettingCategory::Interface),
+            ("logs_density_v2", "compact", SettingCategory::Interface),
+            (
+                "settings_sections_collapsed_v2",
+                "{}",
+                SettingCategory::Interface,
+            ),
+            (
+                "settings_sections_collapsed_v2",
+                r#"{"ai-provider":true,"github-pat":false,"remote_targets.v1":true}"#,
+                SettingCategory::Interface,
+            ),
+        ] {
+            assert_eq!(validate_setting(key, value), Ok(category), "{key}={value}");
+        }
+    }
+
+    #[test]
+    fn rejects_illegal_v2_preference_bridge_values_without_echoing_input() {
+        let too_many = serde_json::to_string(
+            &(0..65)
+                .map(|index| (format!("section-{index}"), true))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+        .unwrap();
+        let long_id = format!(r#"{{"{}":true}}"#, "a".repeat(65));
+        // 64 entries with 64-char ids: within the entry and id caps, above 4 KiB.
+        let oversized = serde_json::to_string(
+            &(0..64)
+                .map(|index| (format!("{index:0>64}"), false))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+        .unwrap();
+        for (key, value) in [
+            ("ui_language_v2", ""),
+            ("ui_language_v2", "zh-CN"),
+            ("ui_language_v2", "fr"),
+            ("ui_language_v2", "EN"),
+            ("theme_v2", "glass-light"),
+            ("theme_v2", "glass-dark"),
+            ("theme_v2", "mocha"),
+            ("theme_v2", "Dark"),
+            ("central_sidebar_pinned_v2", "1"),
+            ("central_sidebar_pinned_v2", "TRUE"),
+            ("central_sidebar_pinned_v2", ""),
+            ("logs_density_v2", "dense"),
+            ("logs_density_v2", ""),
+            ("settings_sections_collapsed_v2", ""),
+            ("settings_sections_collapsed_v2", "not json"),
+            ("settings_sections_collapsed_v2", "[true]"),
+            ("settings_sections_collapsed_v2", "null"),
+            ("settings_sections_collapsed_v2", r#"{"ai-provider":"yes"}"#),
+            ("settings_sections_collapsed_v2", r#"{"ai-provider":1}"#),
+            ("settings_sections_collapsed_v2", r#"{"":true}"#),
+            ("settings_sections_collapsed_v2", r#"{"bad id":true}"#),
+            ("settings_sections_collapsed_v2", r#"{"bad\nid":true}"#),
+            ("settings_sections_collapsed_v2", &long_id),
+            ("settings_sections_collapsed_v2", &too_many),
+            ("settings_sections_collapsed_v2", &oversized),
+        ] {
+            let error = validate_setting(key, value).unwrap_err();
+            assert_eq!(error, SETTING_VALUE_INVALID, "{key}={value}");
+            assert!(value.is_empty() || !error.contains(value));
+        }
+    }
+
+    #[test]
+    fn v2_preference_bridge_audit_reports_categories_only() {
+        let details = setting_audit_details(
+            [
+                "ui_language_v2",
+                "theme_v2",
+                "central_sidebar_pinned_v2",
+                "logs_density_v2",
+                "settings_sections_collapsed_v2",
+            ]
+            .into_iter(),
+            true,
+        );
+        let serialized = serde_json::to_string(&details).unwrap();
+        assert_eq!(
+            details["categories"],
+            serde_json::json!(["appearance", "interface"])
+        );
+        assert_eq!(details["keyCount"], 5);
+        assert!(!serialized.contains("_v2"));
     }
 
     #[test]
