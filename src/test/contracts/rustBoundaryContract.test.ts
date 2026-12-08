@@ -1,15 +1,28 @@
 /// <reference types="node" />
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
   FACADE_AND_OWNER_EXCLUSIONS,
   MIGRATION_TREES,
+  REPO_ROOT,
   SCAN_ROOTS,
   TEST_FILE_ALLOWLIST,
   formatHits,
+  isAllowlistedTestFile,
   scanRustBoundaries,
+  stripRustCommentsAndStrings,
+  toRepoPath,
+  walkRsFiles,
 } from "./rustBoundaryScan";
+
+/** Production part of a command module: everything before its test module. */
+function commandProductionSource(source: string): string {
+  const testModule = source.search(/^#\[cfg\(test\)\]\s*\n(?:#\[path[^\n]*\n)?mod /m);
+  return stripRustCommentsAndStrings(testModule < 0 ? source : source.slice(0, testModule));
+}
 
 /**
  * Historical production `crate::db::<repo_fn>` / `db::<repo_fn>` hits outside
@@ -59,5 +72,23 @@ describe("rust boundary contract", () => {
       scan.historicalHits.length,
       `baseline ${HISTORICAL_WIDE_REPO_FN_BASELINE}; current ${scan.historicalHits.length}\n${formatHits(scan.historicalHits)}`,
     ).toBeLessThanOrEqual(HISTORICAL_WIDE_REPO_FN_BASELINE);
+  });
+
+  it("keeps Tauri command adapters off sqlx and repository functions", () => {
+    // Command business logic lives in skillport-core services; adapters may
+    // name shared row types from `crate::db` but never query.
+    const commandsRoot = join(REPO_ROOT, "src-tauri", "src", "commands");
+    const violations = walkRsFiles(commandsRoot).flatMap((file) => {
+      const repoPath = toRepoPath(file);
+      if (isAllowlistedTestFile(repoPath)) return [];
+      const code = commandProductionSource(readFileSync(file, "utf8"));
+      const hits: string[] = [];
+      if (/\bsqlx\b/.test(code)) hits.push(`${repoPath}: sqlx`);
+      for (const match of code.matchAll(/\bdb::([a-z_][a-z0-9_]*)\s*\(/g)) {
+        hits.push(`${repoPath}: db::${match[1]}(`);
+      }
+      return hits;
+    });
+    expect(violations).toEqual([]);
   });
 });
