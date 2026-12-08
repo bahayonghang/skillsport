@@ -17,8 +17,12 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 
 ## Backend Routes
 
-- `src-tauri/src/commands/` is the IPC shell: argument translation, operation logging, and error
-  stringification. Domain behavior belongs in `crates/skillport-core/src/services/` and repositories.
+- `src-tauri/src/commands/` is the IPC shell: argument translation, target resolution, and calls into
+  `OperationRunner`. Domain behavior belongs in `crates/skillport-core/src/services/` and repositories;
+  commands never call `sqlx` or `db::` repository functions (`rustBoundaryContract.test.ts`).
+- `crates/skillport-core/src/operation_runner.rs` (`OperationRunner`, `state.operations()`) is the single
+  entry for external operations: registry policy lookup, Operation Log lifecycle and read side, and the
+  `ipc_boundary!` error boundary. Golden rows: `operation_runner/golden_tests.rs`.
 - `crates/skillport-core/src/services/installation/` owns Centralization and install/uninstall transport.
 - `crates/skillport-core/src/services/rules/` owns Local rule files, import backups, file symlinks, and recovery.
 - `crates/skillport-core/src/db/` owns SQLite schema and repositories; read the backend spec index before

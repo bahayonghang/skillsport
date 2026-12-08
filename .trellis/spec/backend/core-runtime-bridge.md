@@ -20,6 +20,7 @@ pub fn shutdown(timeout: Duration) -> bool;               // quit hook; true on 
 
 pub struct CoreRuntime;   // new(workers), spawn, spawn_blocking, shutdown, is_shut_down, worker_threads
 pub struct TaskHandle<T>; // Future<Output = Result<T, TaskError>> + Send + Unpin; Drop = abort
+impl<T> TaskHandle<T> { pub fn detach(self); } // fire-and-forget: no abort on drop
 pub enum TaskError { Cancelled, Panicked(String), ShutDown }
 ```
 
@@ -47,13 +48,17 @@ where
 - Dropping a `TaskHandle` aborts the task: a pending async task's future is dropped at its next
   yield point. A `spawn_blocking` closure that has not started never runs; once started it runs
   to completion. A GPUI `Task` wrapping the handle therefore cancels core work when dropped.
+- `TaskHandle::detach` gives up the handle without aborting: the task runs to completion, its
+  output and panic are dropped, and `shutdown` still cancels it. Core services use it for
+  background work started by an operation (usage local rescan in
+  `services/usage/refresh_page.rs`, the Tauri `add_project` rescan).
 - `shutdown(timeout)` is the single quit hook: it marks the runtime shut down, drops every
   pending async task, waits at most `timeout` for running blocking closures, and is idempotent.
   Later `spawn` / `spawn_blocking` calls resolve to `TaskError::ShutDown` without running.
   From inside a tokio context it shuts down in the background and ignores `timeout`.
 - `crates/skillport-core` never references `tauri::async_runtime` (or any `tauri*` / `gpui*`
-  crate). The 1.x Tauri shell keeps `tauri::async_runtime` for its own plumbing (startup,
-  window focus, `project:scanned` / usage emitters) and does not call `runtime::shutdown`.
+  crate). The 1.x Tauri shell keeps `tauri::async_runtime` for its own plumbing (startup
+  migrations, window focus, the folder picker) and does not call `runtime::shutdown`.
 - Core code already running on a tokio runtime may use `tokio::spawn` for detached sub-tasks
   (for example `services/usage/scan_flight.rs`); entry points reached from non-tokio threads use
   `runtime::spawn`.
