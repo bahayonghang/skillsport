@@ -852,8 +852,10 @@ async fn ac15_leftover_local_apply_is_busy_while_default_lock_held() {
     std::fs::create_dir_all(&leftover).unwrap();
     crate::test_support::set_agent_dir(&pool, "cursor", &cursor_dir).await;
 
-    let _holder = crate::services::central_mutation::acquire_central_mutation_guard_at(
-        crate::paths::central_mutation_lock_path(),
+    // Hold the default Local lock through the test-serialized path so this
+    // holder queues behind other default-lock tests instead of racing their
+    // file lock against a fixed timeout under parallel load.
+    let _holder = crate::services::central_mutation::acquire_central_mutation_guard(
         "hold leftover lock",
         std::time::Duration::from_secs(5),
     )
