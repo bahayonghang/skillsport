@@ -23,6 +23,10 @@ export default defineConfig({
     'research-report.md',
     'vitepress-plan.md',
     'codex-handoffs/**',
+    // Internal 2.0 migration specs and archived design contracts link to repo
+    // files outside docs/, so they stay out of the public site.
+    'specs/**',
+    'design/**',
   ],
   themeConfig: {
     socialLinks: [
