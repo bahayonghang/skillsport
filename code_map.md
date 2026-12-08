@@ -7,7 +7,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 | Path | Role | Search anchors |
 |---|---|---|
 | `src/` | React + TypeScript renderer | `src/i18n/`, `src/stores/`, `src/components/` |
-| `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `services/`, `db/`, `cli_api/`, `paths.rs`, `event_emitter.rs` |
+| `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`) |
 | `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
 | `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
 | `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs` |
