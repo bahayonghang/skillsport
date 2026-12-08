@@ -1,0 +1,15 @@
+//! SkillPort 2.0 GPUI desktop shell (spec `docs/specs/2.0-gpui/spec.md` §4).
+//!
+//! W0 walking skeleton: one window that reads the Central list through
+//! `OperationRunner` on the core runtime and shows the names in a virtual list,
+//! on Mica (Windows 11 >= 22621) or an opaque `window-bg`.
+
+pub mod app;
+pub mod bridge;
+pub mod data_dir;
+pub mod i18n;
+pub mod models;
+pub mod platform;
+pub mod shell;
+pub mod theme;
+pub mod ui;
