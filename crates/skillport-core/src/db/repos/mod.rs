@@ -8,6 +8,7 @@
 pub(crate) mod agents_repo;
 pub(crate) mod central_skills_page_repo;
 pub(crate) mod collections_repo;
+pub(crate) mod dashboard_repo;
 pub(crate) mod fs_db_operations_repo;
 pub(crate) mod installations_repo;
 pub(crate) mod observations_repo;

@@ -1,4 +1,6 @@
-pub(crate) fn deserialize_optional_optional_string<'de, D>(
+//! Shared serde adapters for service DTOs.
+
+pub fn deserialize_optional_optional_string<'de, D>(
     deserializer: D,
 ) -> Result<Option<Option<String>>, D::Error>
 where
