@@ -13,8 +13,8 @@ import { writeOrCheckGeneratedFile } from './generated-doc-file.mjs'
 import { resolveRepoRoot } from '../lib/repo-root.mjs'
 
 const repoRoot = resolveRepoRoot(import.meta.url)
-const schemaDir = join(repoRoot, 'src-tauri', 'src', 'db', 'schema')
-const migrationsDir = join(repoRoot, 'src-tauri', 'src', 'db', 'migrations', 'versions')
+const schemaDir = join(repoRoot, 'crates', 'skillport-core', 'src', 'db', 'schema')
+const migrationsDir = join(repoRoot, 'crates', 'skillport-core', 'src', 'db', 'migrations', 'versions')
 const outDir = join(repoRoot, 'docs', 'architecture', '_generated')
 const outFile = join(outDir, 'data-model.md')
 

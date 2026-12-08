@@ -4,7 +4,7 @@ import { resolveRepoRoot } from "../lib/repo-root.mjs";
 
 const repoRoot = resolveRepoRoot(import.meta.url);
 const MAX_LINES = 800;
-const SOURCE_ROOTS = ["src", "src-tauri/src"];
+const SOURCE_ROOTS = ["src", "src-tauri/src", "crates/skillport-core/src"];
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".rs"]);
 
 function normalizePath(path) {

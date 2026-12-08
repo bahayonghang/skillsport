@@ -2,6 +2,7 @@
 // scripts/docs/build-ipc-dict.mjs
 //
 // 扫描 src-tauri/src/commands 下所有 .rs 文件中的 `#[tauri::command]` 函数，
+// 并与 crates/skillport-core/src/ipc_registry.rs 的命令策略表核对，
 // 解析函数签名（名称、参数、返回类型、所属模块、首段 doc 注释），
 // 生成 docs/architecture/_generated/ipc-commands.md。
 // VitePress 通过 markdown 引入此文件，避免手工同步 80+ IPC 命令清单。
@@ -14,6 +15,9 @@ import { resolveRepoRoot } from "../lib/repo-root.mjs";
 
 const repoRoot = resolveRepoRoot(import.meta.url);
 const srcDir = join(repoRoot, "src-tauri", "src");
+// The command list and its policies live in skillport-core; the Tauri shell
+// only expands them into its handler.
+const registryFile = join(repoRoot, "crates", "skillport-core", "src", "ipc_registry.rs");
 const outDir = join(repoRoot, "docs", "architecture", "_generated");
 const outFile = join(outDir, "ipc-commands.md");
 
@@ -310,7 +314,9 @@ export function generateIpcDocs({
       "[build-ipc-dict] no #[tauri::command] entries found - refusing to overwrite",
     );
   }
-  const policies = parseCommandPolicies(join(sourceDir, "ipc_registry.rs"));
+  const policies = parseCommandPolicies(
+    sourceDir === srcDir ? registryFile : join(sourceDir, "ipc_registry.rs"),
+  );
   if (policies) {
     const commandNames = new Set(commands.map((command) => command.name));
     const missingPolicies = commands.filter(

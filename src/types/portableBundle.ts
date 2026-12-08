@@ -1,5 +1,5 @@
 // Portable bundle (format v2) DTOs mirrored from
-// `src-tauri/src/services/portable_bundle/types.rs`.
+// `crates/skillport-core/src/services/portable_bundle/types.rs`.
 
 export type PortableBundleTargetKind = "local" | "ssh" | "wsl";
 

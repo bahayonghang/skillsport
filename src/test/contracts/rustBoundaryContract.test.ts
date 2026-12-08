@@ -23,22 +23,22 @@ describe("rust boundary contract", () => {
 
   it("records fixed scan roots, exclusions, and per-file hits", () => {
     expect(SCAN_ROOTS).toEqual({
-      servicesCommands: "src-tauri/src/services",
-      wideRepoFns: "src-tauri/src",
-      repoFunctionOwners: "src-tauri/src/db/repos/*_repo.rs",
+      servicesCommands: ["crates/skillport-core/src/services", "src-tauri/src/services"],
+      wideRepoFns: ["crates/skillport-core/src", "src-tauri/src"],
+      repoFunctionOwners: "crates/skillport-core/src/db/repos/*_repo.rs",
     });
     expect([...MIGRATION_TREES]).toEqual([
-      "src-tauri/src/services/central_updates",
-      "src-tauri/src/services/skills_cli",
-      "src-tauri/src/services/installation",
+      "crates/skillport-core/src/services/central_updates",
+      "crates/skillport-core/src/services/skills_cli",
+      "crates/skillport-core/src/services/installation",
     ]);
     expect(TEST_FILE_ALLOWLIST.directorySegments).toEqual(["tests"]);
     expect(TEST_FILE_ALLOWLIST.exactBasenames).toEqual(["tests.rs"]);
     expect(TEST_FILE_ALLOWLIST.basenameSuffixes).toEqual(["_tests.rs"]);
     expect(TEST_FILE_ALLOWLIST.basenamePrefixes).toEqual(["test_"]);
     expect([...FACADE_AND_OWNER_EXCLUSIONS]).toEqual([
-      "src-tauri/src/db/mod.rs",
-      "src-tauri/src/db/repos/**",
+      "crates/skillport-core/src/db/mod.rs",
+      "crates/skillport-core/src/db/repos/**",
     ]);
     expect(scan.repoFunctionCount).toBeGreaterThan(0);
   });

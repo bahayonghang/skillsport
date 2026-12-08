@@ -1,6 +1,6 @@
 // Local skill archive (ZIP) import types.
 //
-// These mirror the Rust DTOs in `src-tauri/src/services/local_archive_import/types.rs`.
+// These mirror the Rust DTOs in `crates/skillport-core/src/services/local_archive_import/types.rs`.
 // Preview and result types never expose absolute user-directory paths; only
 // the archive basename, post-strip relative paths, the fingerprint, and the
 // conflict summary cross the IPC boundary.

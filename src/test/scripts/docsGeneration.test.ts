@@ -145,7 +145,7 @@ const repositoryRoot = resolve(process.cwd());
 
 function collectRegistryCommands(macroName: string): string[] {
   const registry = readFileSync(
-    join(repositoryRoot, "src-tauri", "src", "ipc_registry.rs"),
+    join(repositoryRoot, "crates", "skillport-core", "src", "ipc_registry.rs"),
     "utf8",
   );
   const macroStart = registry.indexOf(`macro_rules! ${macroName}`);
@@ -353,7 +353,8 @@ describe("schema table parser", () => {
   it("documents repository unique uid index and known incremental columns", () => {
     const sourceDir = join(
       repositoryRoot,
-      "src-tauri",
+      "crates",
+      "skillport-core",
       "src",
       "db",
       "schema",

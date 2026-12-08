@@ -22,7 +22,16 @@ const SRC_ROOT = join(process.cwd(), "src");
 const IPC_ADAPTER_DIR = join(SRC_ROOT, "lib", "ipc");
 const TAURI_SOURCE_ROOT = join(process.cwd(), "src-tauri", "src");
 const TAURI_COMMAND_ROOT = join(TAURI_SOURCE_ROOT, "commands");
+// The Tauri handler is built in src-tauri; the command list and policies it
+// expands live in skillport-core.
 const IPC_REGISTRY_PATH = join(TAURI_SOURCE_ROOT, "ipc_registry.rs");
+const IPC_COMMAND_LIST_PATH = join(
+  process.cwd(),
+  "crates",
+  "skillport-core",
+  "src",
+  "ipc_registry.rs",
+);
 const GENERATED_ARTIFACT_PATH = join(IPC_ADAPTER_DIR, "generatedCommandMap.ts");
 const BACKEND_ONLY_COMMANDS = [
   "detect_agents",
@@ -82,7 +91,7 @@ function scanInvokedCommands(): Map<string, string[]> {
 }
 
 function collectRegistryCommands(macroName: string): string[] {
-  const source = readFileSync(IPC_REGISTRY_PATH, "utf8");
+  const source = readFileSync(IPC_COMMAND_LIST_PATH, "utf8");
   const start = source.indexOf(`macro_rules! ${macroName}`);
   if (start < 0) throw new Error(`missing registry macro ${macroName}`);
   const bodyStart = source.indexOf("$callback! {", start);
@@ -129,7 +138,7 @@ function collectTauriCommandBodies(
 }
 
 function collectRegistryOperationCommands(): string[] {
-  const source = readFileSync(IPC_REGISTRY_PATH, "utf8");
+  const source = readFileSync(IPC_COMMAND_LIST_PATH, "utf8");
   const start = source.indexOf("macro_rules! __skillport_runtime_commands");
   const bodyStart = source.indexOf("$callback! {", start);
   const bodyEnd = source.indexOf("\n        }\n    };", bodyStart);

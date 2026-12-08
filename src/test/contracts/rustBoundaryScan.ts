@@ -4,21 +4,22 @@ import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 
 export const REPO_ROOT = resolve(process.cwd());
-export const SRC_TAURI_SRC = join(REPO_ROOT, "src-tauri", "src");
-export const SERVICES_ROOT = join(SRC_TAURI_SRC, "services");
-export const REPOS_ROOT = join(SRC_TAURI_SRC, "db", "repos");
+// Domain code lives in skillport-core; the Tauri shell keeps `commands/*` and
+// window-only services. Both trees are scanned so the ratchets keep covering
+// every production call site after the crate split.
+export const SCAN_ROOTS = {
+  servicesCommands: ["crates/skillport-core/src/services", "src-tauri/src/services"],
+  wideRepoFns: ["crates/skillport-core/src", "src-tauri/src"],
+  repoFunctionOwners: "crates/skillport-core/src/db/repos/*_repo.rs",
+} as const;
+
+const REPOS_ROOT = join(REPO_ROOT, "crates", "skillport-core", "src", "db", "repos");
 
 export const MIGRATION_TREES = [
-  "src-tauri/src/services/central_updates",
-  "src-tauri/src/services/skills_cli",
-  "src-tauri/src/services/installation",
+  "crates/skillport-core/src/services/central_updates",
+  "crates/skillport-core/src/services/skills_cli",
+  "crates/skillport-core/src/services/installation",
 ] as const;
-
-export const SCAN_ROOTS = {
-  servicesCommands: "src-tauri/src/services",
-  wideRepoFns: "src-tauri/src",
-  repoFunctionOwners: "src-tauri/src/db/repos/*_repo.rs",
-} as const;
 
 export const TEST_FILE_ALLOWLIST = {
   directorySegments: ["tests"],
@@ -28,8 +29,8 @@ export const TEST_FILE_ALLOWLIST = {
 } as const;
 
 export const FACADE_AND_OWNER_EXCLUSIONS = [
-  "src-tauri/src/db/mod.rs",
-  "src-tauri/src/db/repos/**",
+  "crates/skillport-core/src/db/mod.rs",
+  "crates/skillport-core/src/db/repos/**",
 ] as const;
 
 export type ServicesCommandHit = {
@@ -99,7 +100,10 @@ export function inMigrationTree(repoPath: string): boolean {
 }
 
 export function isFacadeOrOwnerPath(repoPath: string): boolean {
-  return repoPath === "src-tauri/src/db/mod.rs" || repoPath.startsWith("src-tauri/src/db/repos/");
+  return (
+    repoPath === "crates/skillport-core/src/db/mod.rs"
+    || repoPath.startsWith("crates/skillport-core/src/db/repos/")
+  );
 }
 
 export function stripRustCommentsAndStrings(source: string): string {
@@ -380,7 +384,9 @@ export function formatHits(hits: Array<{ file: string; line: number; text?: stri
 export function scanRustBoundaries(): BoundaryScan {
   const fnToOwner = loadRepoFunctions();
   const servicesCommandsHits: ServicesCommandHit[] = [];
-  for (const file of walkRsFiles(SERVICES_ROOT)) {
+  const scanFiles = (roots: readonly string[]) =>
+    roots.flatMap((root) => walkRsFiles(join(REPO_ROOT, ...root.split("/"))));
+  for (const file of scanFiles(SCAN_ROOTS.servicesCommands)) {
     const repoPath = toRepoPath(file);
     if (isAllowlistedTestFile(repoPath)) {
       continue;
@@ -390,7 +396,7 @@ export function scanRustBoundaries(): BoundaryScan {
 
   const migrationHits: WideRepoFnHit[] = [];
   const historicalHits: WideRepoFnHit[] = [];
-  for (const file of walkRsFiles(SRC_TAURI_SRC)) {
+  for (const file of scanFiles(SCAN_ROOTS.wideRepoFns)) {
     const repoPath = toRepoPath(file);
     if (isAllowlistedTestFile(repoPath) || isFacadeOrOwnerPath(repoPath)) {
       continue;
