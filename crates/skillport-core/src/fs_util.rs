@@ -3,12 +3,15 @@
 //!
 //! Heavy IO (recursive copy/delete/traversal, batch writes, directory moves)
 //! must go through [`run_blocking_fs_with`] (typed domain errors) so the
-//! async runtime workers are never blocked by disk latency. Domain
+//! async runtime workers are never blocked by disk latency. The closure runs
+//! on the process-wide core runtime's blocking pool
+//! ([`crate::runtime::spawn_blocking`]), whatever executor awaits the wrapper. Domain
 //! modules re-export or import this wrapper directly — do not introduce a
 //! second wrapping pattern.
 
-/// Run a synchronous filesystem task on the blocking-thread pool, mapping a
-/// failed join into the caller's error type via `join_error`.
+/// Run a synchronous filesystem task on the core runtime's blocking-thread
+/// pool, mapping a failed join (panic, cancellation, runtime shutdown) into the
+/// caller's error type via `join_error`.
 ///
 /// Typed-error domains (e.g. `InstallationError`, `ScannerError`) call this
 /// with their own join-error constructor so the task error type flows through
@@ -25,7 +28,7 @@ where
 {
     #[cfg(test)]
     let _benchmark_span = tracing::info_span!("blocking_fs_await", phase = label);
-    match tokio::task::spawn_blocking(task).await {
+    match crate::runtime::spawn_blocking(task).await {
         Ok(result) => result,
         Err(e) => Err(join_error(label, e.to_string())),
     }
@@ -57,4 +60,50 @@ pub(crate) fn rename_with_retry(
         }
     }
     unreachable!("rename retry loop always returns")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_blocking_fs_with;
+    use crate::runtime::tests::block_on_without_tokio;
+
+    #[derive(Debug, PartialEq)]
+    enum TestError {
+        Domain(&'static str),
+        Join(&'static str, String),
+    }
+
+    fn join_error(label: &'static str, message: String) -> TestError {
+        TestError::Join(label, message)
+    }
+
+    #[test]
+    fn runs_blocking_work_without_an_ambient_tokio_runtime() {
+        let result = block_on_without_tokio(run_blocking_fs_with(
+            "probe",
+            || Ok::<_, TestError>(std::thread::current().name().map(str::to_owned)),
+            join_error,
+        ));
+        assert_eq!(result, Ok(Some("skillport-core".to_owned())));
+    }
+
+    #[tokio::test]
+    async fn preserves_the_closure_domain_error() {
+        let result: Result<(), _> =
+            run_blocking_fs_with("copy", || Err(TestError::Domain("denied")), join_error).await;
+        assert_eq!(result, Err(TestError::Domain("denied")));
+    }
+
+    #[tokio::test]
+    async fn maps_a_panicking_closure_to_the_join_error() {
+        let result: Result<(), TestError> =
+            run_blocking_fs_with("copy", || panic!("disk gone"), join_error).await;
+        assert_eq!(
+            result,
+            Err(TestError::Join(
+                "copy",
+                "task panicked: disk gone".to_owned()
+            ))
+        );
+    }
 }
