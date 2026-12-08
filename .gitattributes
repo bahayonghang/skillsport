@@ -18,3 +18,6 @@ crates/skillport-core/src/db/migrations/versions/*.source.txt text eol=lf
 src/lib/ipc/generatedCommandMap.ts text eol=lf
 crates/skillport-core/tests/fixtures/db/*.sql text eol=lf
 docs/architecture/_generated/*.md text eol=lf
+
+# Vendored tauri-bundler NSIS template: keep upstream bytes verbatim.
+packaging/windows/nsis/** -text
