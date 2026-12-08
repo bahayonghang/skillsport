@@ -99,7 +99,7 @@ npm run cli -- tags add <uid> --tag docs --dry-run
 使用以下命令把 binary 安装到 `PATH`：
 
 ```powershell
-cargo install --path src-tauri --bin skillport-cli --locked --force
+cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 ```
 
 完整的命令参数、JSON 输出、退出码、写操作确认和 Agent 用法见

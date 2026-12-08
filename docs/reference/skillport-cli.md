@@ -21,8 +21,8 @@ Build the release binary:
 npm run build:cli
 ```
 
-The output is `src-tauri/target/release/skillport-cli.exe` on Windows and
-`src-tauri/target/release/skillport-cli` on macOS or Linux.
+The output is `target/release/skillport-cli.exe` on Windows and
+`target/release/skillport-cli` on macOS or Linux.
 
 Install the binary on `PATH` from the checkout:
 
@@ -33,7 +33,7 @@ npm run install:cli
 The equivalent Cargo command is:
 
 ```powershell
-cargo install --path src-tauri --bin skillport-cli --locked --force
+cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 ```
 
 The desktop NSIS installer does not add the CLI to `PATH`. The desktop binary is

@@ -82,7 +82,7 @@ pub enum XxxError {
 
 - 错误断言用 `err.to_string().contains(...)` 或 `matches!`，不得依赖错误类型为 String。
 - 迁移/改动错误类型时不得删除或弱化既有用例；断言调整逐条在 PR 列明。
-- 验收 grep（排除 tests 与 commands/）：`grep -rn "Result<.*, String>" src-tauri/src/services/<domain> | grep -v tests` 应 0 命中。
+- 验收 grep（排除 tests 与 commands/）：`grep -rn "Result<.*, String>" crates/skillport-core/src/services/<domain> | grep -v tests` 应 0 命中。
 
 ## 7. Wrong vs Correct
 

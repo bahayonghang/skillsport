@@ -15,7 +15,7 @@
 
 ## 命令策略与关联追踪
 
-`src-tauri/src/ipc_registry.rs` 是全部 runtime command 及其唯一日志策略的权威来源：`operation`、
+`crates/skillport-core/src/ipc_registry.rs` 是全部 runtime command 及其唯一日志策略的权威来源：`operation`、
 `runtime-only` 或 `excluded`。生成的 [IPC 命令字典](./ipc-commands.md) 同时是当前命令审计矩阵；它直接从
 registry 生成，不依赖手工维护的命令总数。
 

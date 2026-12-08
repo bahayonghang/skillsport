@@ -57,7 +57,7 @@ The complete handler list is generated automatically — see [IPC Commands](./ip
 
 ## Services Layer
 
-Services in `src-tauri/src/services/` host business logic. Commands stay thin (parse arguments, call a service, format the response).
+Services in `crates/skillport-core/src/services/` host business logic. Commands stay thin (parse arguments, call a service, format the response).
 
 ```text
 services/

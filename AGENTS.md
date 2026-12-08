@@ -61,7 +61,7 @@ does not pin a pnpm version. The standard local entry points are `just doctor`, 
 - Keep credentials behind `SecretStore`; do not place PATs, API keys, passwords, or private keys
   in SQLite, logs, errors, telemetry, or portable exports.
 - Treat generated architecture documents as build outputs: after changing Tauri commands or
-  `src-tauri/src/db/schema/`, run `pnpm docs:gen` and include the generated files; keep
+  `crates/skillport-core/src/db/schema/`, run `pnpm docs:gen` and include the generated files; keep
   `docs:gen:check` and `docs:build` read-only.
 - For Windows updater delivery, preserve the Authenticode -> updater signature -> metadata order
   and keep NSIS, `.sig`, `latest.json`, MSI, and ZIP artifacts consistent. See the release guide.

@@ -35,9 +35,9 @@ SkillPort 是一个三层桌面应用：React UI 通过 Tauri IPC 与 Rust 后�
 | `src/stores/` | UI 状态 + IPC 调用 | `invoke()` 和 Tauri 事件 |
 | `src/components/` | 复用 UI | 通过 hook 访问 stores |
 | `src-tauri/src/commands/` | `#[tauri::command]` 处理函数 | `services/*`、`db/*`、`targets/*` |
-| `src-tauri/src/services/` | 纯业务逻辑 | `db/repos`、OS、HTTP |
-| `src-tauri/src/targets/` | 本地 + SSH 执行 | OS、`ssh` 二进制 |
-| `src-tauri/src/db/` | Schema + sqlx repos | SQLite 池 |
+| `crates/skillport-core/src/services/` | 纯业务逻辑 | `db/repos`、OS、HTTP |
+| `crates/skillport-core/src/targets/` | 本地 + SSH 执行 | OS、`ssh` 二进制 |
+| `crates/skillport-core/src/db/` | Schema + sqlx repos | SQLite 池 |
 
 组件不直接调用 `invoke()`。Stores 独占 IPC 入口，测试 mock 只挂一层即可。
 

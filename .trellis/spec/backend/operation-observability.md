@@ -4,8 +4,8 @@
 
 Apply this contract when adding or changing a runtime IPC command, Operation Log event, backend Runtime failure,
 operation-log query/export, IPC rejection, or startup audit recovery. The canonical code owners are
-`__skillport_runtime_commands` and `command_policy` in `src-tauri/src/ipc_registry.rs`, plus the public seam exported by
-`src-tauri/src/observability/mod.rs`.
+`__skillport_runtime_commands` and `command_policy` in `crates/skillport-core/src/ipc_registry.rs`, plus the public seam exported by
+`crates/skillport-core/src/observability/mod.rs`.
 
 ## 2. Signatures
 

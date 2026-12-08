@@ -15,7 +15,7 @@ These layers meet in the Observability Console UI, but they do not share storage
 
 ## Command policy and correlation
 
-`src-tauri/src/ipc_registry.rs` is the source of truth for every runtime command and its one log policy: `operation`,
+`crates/skillport-core/src/ipc_registry.rs` is the source of truth for every runtime command and its one log policy: `operation`,
 `runtime-only`, or `excluded`. The generated [IPC command dictionary](./ipc-commands.md) is the current command audit
 matrix; it is generated from the registry and intentionally does not rely on a hand-maintained command count.
 

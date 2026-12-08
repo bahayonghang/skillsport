@@ -1,6 +1,6 @@
 # SSH 模式
 
-`src-tauri/src/targets/` 让 SkillPort 用一致的方式驱动远端技能仓库。命令始终走 registry，不在调用点判断 `remote` 标志。
+`crates/skillport-core/src/targets/` 让 SkillPort 用一致的方式驱动远端技能仓库。命令始终走 registry，不在调用点判断 `remote` 标志。
 
 ## 目标（Target）
 

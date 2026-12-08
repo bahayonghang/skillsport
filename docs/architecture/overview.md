@@ -35,9 +35,9 @@ SkillPort is a three-layer desktop application: a React UI talks to a Rust backe
 | `src/stores/` | UI state + IPC calls | `invoke()` and Tauri events |
 | `src/components/` | Reusable UI | Stores via hooks |
 | `src-tauri/src/commands/` | `#[tauri::command]` handlers | `services/*`, `db/*`, `targets/*` |
-| `src-tauri/src/services/` | Pure business logic | `db/repos`, OS, HTTP |
-| `src-tauri/src/targets/` | Local + SSH + WSL execution and request target snapshots | OS, `ssh` / `wsl` binaries |
-| `src-tauri/src/db/` | Schema + sqlx repos | SQLite pool |
+| `crates/skillport-core/src/services/` | Pure business logic | `db/repos`, OS, HTTP |
+| `crates/skillport-core/src/targets/` | Local + SSH + WSL execution and request target snapshots | OS, `ssh` / `wsl` binaries |
+| `crates/skillport-core/src/db/` | Schema + sqlx repos | SQLite pool |
 
 Components never call `invoke()` directly. Stores own the IPC surface so test mocks can hook a single layer.
 

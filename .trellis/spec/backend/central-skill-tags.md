@@ -5,7 +5,7 @@
 ### 1. Scope / Trigger
 
 - Trigger: Changing Central Skills taxonomy, skill tag seed data, AI tag suggestions, CLI tag writes, or frontend tag-filter compatibility.
-- Owner files: `src-tauri/src/db/seed.rs`, `src-tauri/src/db/types.rs`, `src-tauri/src/services/ai_tagging/*`, and frontend Central Skills tag consumers.
+- Owner files: `crates/skillport-core/src/db/seed.rs`, `crates/skillport-core/src/db/types.rs`, `crates/skillport-core/src/services/ai_tagging/*`, and frontend Central Skills tag consumers.
 - Principle: treat `uncategorized` as a system fallback and smart-view filter, not as an ordinary user-facing category.
 
 ### 2. Signatures

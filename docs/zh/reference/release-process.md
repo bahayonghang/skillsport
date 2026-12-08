@@ -25,8 +25,8 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
 3. 核对以下版本字段：
    - `package.json`
    - `src-tauri/tauri.conf.json`
-   - `src-tauri/Cargo.toml`
-   - `src-tauri/Cargo.lock`
+   - `Cargo.toml` (`[workspace.package] version`)
+   - `Cargo.lock`
 4. 增加 `release-notes/<version>.md`，或提供
    `release-notes/<major>.<minor>.md` 作为版本线 fallback。
 5. 运行本地检查：
@@ -34,8 +34,8 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
    - `pnpm lint`
    - `pnpm test`
    - `pnpm sizecheck`
-   - `cargo test --manifest-path src-tauri/Cargo.toml`
-   - `cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings`
+   - `cargo test --workspace --locked`
+   - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 6. 先使用手动 `rehearsal`。它验证冻结 SHA 并保留 14 天 Actions artifact，绝不创建或修改 GitHub Release。`publish` 仍只能绑定现有 `v<semver>` tag。
 7. Authenticode 与 Tauri updater `.sig` 是两项独立检查。Windows 文件先做 Authenticode，之后才对最终 NSIS 字节生成并验证 updater 签名；`.sig` 不证明 Windows Authenticode。
 8. 将发布提交合入 `main`。

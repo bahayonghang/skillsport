@@ -100,7 +100,7 @@ For coding agents, the repository ships a guide skill in [`skills/skillport/`](s
 Install the binary on `PATH` with:
 
 ```powershell
-cargo install --path src-tauri --bin skillport-cli --locked --force
+cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 ```
 
 See the [full SkillPort CLI reference](docs/reference/skillport-cli.md) for command

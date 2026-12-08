@@ -57,7 +57,7 @@ src-tauri/src/
 
 ## Services 层
 
-业务逻辑在 `src-tauri/src/services/`，commands 保持薄壳：
+业务逻辑在 `crates/skillport-core/src/services/`，commands 保持薄壳：
 
 ```text
 services/

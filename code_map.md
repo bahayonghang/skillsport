@@ -7,7 +7,9 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 | Path | Role | Search anchors |
 |---|---|---|
 | `src/` | React + TypeScript renderer | `src/i18n/`, `src/stores/`, `src/components/` |
-| `src-tauri/src/` | Tauri/Rust backend | `commands/`, `services/`, `db/`, `linker.rs`, `paths.rs` |
+| `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `services/`, `db/`, `cli_api/`, `paths.rs`, `event_emitter.rs` |
+| `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
+| `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
 | `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs` |
 | `.github/workflows/` | CI, docs, and desktop release workflows | `just-ci`, `release`, `docs` |
 | `docs/` | User, architecture, and agent-facing documentation | `docs/agents/`, `docs/architecture/` |
@@ -16,12 +18,12 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 ## Backend Routes
 
 - `src-tauri/src/commands/` is the IPC shell: argument translation, operation logging, and error
-  stringification. Domain behavior belongs in `src-tauri/src/services/` and repositories.
-- `src-tauri/src/services/installation/` owns Centralization and install/uninstall transport.
-- `src-tauri/src/services/rules/` owns Local rule files, import backups, file symlinks, and recovery.
-- `src-tauri/src/db/` owns SQLite schema and repositories; read the backend spec index before
+  stringification. Domain behavior belongs in `crates/skillport-core/src/services/` and repositories.
+- `crates/skillport-core/src/services/installation/` owns Centralization and install/uninstall transport.
+- `crates/skillport-core/src/services/rules/` owns Local rule files, import backups, file symlinks, and recovery.
+- `crates/skillport-core/src/db/` owns SQLite schema and repositories; read the backend spec index before
   changing migrations or persistence.
-- `src-tauri/src/paths.rs` is the path-policy source for Central, Universal Agents, database, and
+- `crates/skillport-core/src/paths.rs` is the path-policy source for Central, Universal Agents, database, and
   target-cache paths.
 
 ## Frontend Routes

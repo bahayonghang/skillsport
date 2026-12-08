@@ -51,7 +51,7 @@ Development and installation entry points:
 
 ```powershell
 npm run cli -- <args>
-cargo install --path src-tauri --bin skillport-cli --locked --force
+cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 ```
 
 ### Write commands
@@ -145,6 +145,7 @@ cargo install --path src-tauri --bin skillport-cli --locked --force
 - Temporary HOME binary smoke with an empty Local DB. On Windows set both `HOME` and `USERPROFILE` to that directory so the test cannot open the developer profile database.
 - `pnpm entrypointcheck`, `just ci`, locked release CLI build, and Windows `pnpm tauri build`.
 - Single-target desktop release builds run Cargo with `--bins --features tauri/custom-protocol` and produce the application and CLI in the target's release directory. The macOS universal workflows build the CLI and signature verifier for both architectures and use `lipo` to place them in `target/universal-apple-darwin/release` before bundling.
+- The CLI implementation lives in `crates/skillport-cli` (depends only on `skillport-core`). The desktop package keeps a `skillport-cli` shim bin gated by `bundle-cli`, which `tauri.conf.json` `build.features` enables, so installers still ship `skillport-cli`.
 - Keep `pnpm build:cli` as the standalone CLI entry point. Running that separate Cargo build from `beforeBundleCommand` recompiles the shared library with a different Tauri feature set.
 - On Windows, verify the NSIS installation contains the desktop executable and a sibling `skillport-cli.exe`. Run the installed CLI with `--version` and check it matches the release version.
 

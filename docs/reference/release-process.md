@@ -25,8 +25,8 @@ signing and `latest.json` stay in sync.
 3. Verify the version fields in:
    - `package.json`
    - `src-tauri/tauri.conf.json`
-   - `src-tauri/Cargo.toml`
-   - `src-tauri/Cargo.lock`
+   - `Cargo.toml` (`[workspace.package] version`)
+   - `Cargo.lock`
 4. Add release notes at `release-notes/<version>.md`, or a series fallback at
    `release-notes/<major>.<minor>.md`.
 5. Run the local gates:
@@ -34,8 +34,8 @@ signing and `latest.json` stay in sync.
    - `pnpm lint`
    - `pnpm test`
    - `pnpm sizecheck`
-   - `cargo test --manifest-path src-tauri/Cargo.toml`
-   - `cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings`
+   - `cargo test --workspace --locked`
+   - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 6. Use manual `rehearsal` first. It validates the frozen SHA and retains a 14-day Actions artifact, but does not create or modify a GitHub Release. `publish` remains bound to an existing `v<semver>` tag.
 7. Authenticode and the Tauri updater `.sig` are separate checks. Windows files are Authenticode-signed first, then the final NSIS bytes are signed and verified with the updater key. An updater `.sig` never proves Windows Authenticode.
 8. Merge the release commit to `main`.

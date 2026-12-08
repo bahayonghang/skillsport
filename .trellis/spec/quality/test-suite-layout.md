@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-本约定适用于新增、移动或重命名前端测试与测试 helper，以及修改 Vitest include/setup、`pnpm test:serial` 或 Rust `src-tauri/tests` fixture。目标是让测试按生产代码归属可发现，并保证正常与串行两条发现路径不会漂移。
+本约定适用于新增、移动或重命名前端测试与测试 helper，以及修改 Vitest include/setup、`pnpm test:serial` 或 Rust `crates/skillport-core/tests` fixture。目标是让测试按生产代码归属可发现，并保证正常与串行两条发现路径不会漂移。
 
 ## 2. Signatures
 
@@ -23,7 +23,7 @@ collectTestFiles(rootDir?: string, baseDir?: string): string[]
 Rust integration fixture boundary：
 
 ```text
-src-tauri/tests/common/mod.rs
+crates/skillport-core/tests/common/mod.rs
   fresh_db()
   seed_central_skill(pool, canonical_dir, skill_id, name)
 ```
@@ -31,7 +31,7 @@ src-tauri/tests/common/mod.rs
 GitHub archive redirect regression ownership：
 
 ```text
-src-tauri/src/services/github_import/tests.rs
+crates/skillport-core/src/services/github_import/tests.rs
   production codeload + numeric API validators and hostile matrices
   local 302 -> 200 and trusted 301 -> 302 -> 200 transport/auth fixtures
   mirror provenance, request-count, parser-normalization, and Location rejection
@@ -51,14 +51,14 @@ src/test/contracts/rustBoundaryContract.test.ts
   services 不引用 commands；central_updates/skills_cli/installation 走 db::repos；
   历史宽 facade 函数调用 no-growth（388，不是审计文件数 87）
 
-src-tauri/src/services/central_updates/inventory/tests.rs
+crates/skillport-core/src/services/central_updates/inventory/tests.rs
   all-scope classification + unsupported persistence/reload + invalid source_path
   no-request behavior + inventory transaction rollback + baseline isolation
 
-src-tauri/src/services/scanner/tests.rs
+crates/skillport-core/src/services/scanner/tests.rs
   missing/unreadable/successfully-empty Central root reconciliation
 
-src-tauri/src/services/scanner/ssh_batch.rs tests
+crates/skillport-core/src/services/scanner/ssh_batch.rs tests
   ROOT_OK/ROOT_UNREADABLE protocol and readable/searchable root probe
 
 src/test/components/central/updateCenter/UnsupportedTabPanel.test.tsx
@@ -90,7 +90,7 @@ src/test/pages/CentralSkillsView.updates-and-search.test.tsx
 - `src` 内生产 import 优先使用 `@/*`；同组 test harness 可用短相对路径。
 - `scripts/check/run-vitest-sequential.mjs` 被 import 时不得执行测试，只在 CLI 直接运行时进入逐文件 runner。
 - 显式 `pnpm test:serial -- <nested-path>` 与无参数递归发现都必须工作。
-- `src-tauri/tests` 无法访问 `#[cfg(test)] test_support`；两个以上 integration crates 共用的数据库/skill fixture 放入 `tests/common/mod.rs`，单文件专用替身留在拥有者内。
+- `crates/skillport-core/tests` 无法访问 `#[cfg(test)] test_support`；两个以上 integration crates 共用的数据库/skill fixture 放入 `tests/common/mod.rs`，单文件专用替身留在拥有者内。
 
 ## 4. Validation & Error Matrix
 
@@ -128,7 +128,7 @@ src/test/pages/CentralSkillsView.updates-and-search.test.tsx
 - `pnpm exec vitest list --filesOnly`
   - 与移动前基线逐 basename 比较；新增测试单独列出，原测试不得减少。
 - Rust integration fixture 改动：分别运行每个受影响的 `cargo test --test <name> --locked`。
-- Archive redirect：`cargo test --manifest-path src-tauri/Cargo.toml --locked archive_redirect -- --nocapture`，
+- Archive redirect：`cargo test -p skillport-core --locked archive_redirect -- --nocapture`，
   覆盖 direct/mirror 302、trusted numeric 301、hostile parser shapes、最多三请求与
   Bearer scope；并保留既有 no-redirect、mirror auth isolation、inventory refresh 和预算定向测试。
 - Frontend coded error：定向运行 Update Center store、backend error、runtime IPC 和 i18n parity 测试。

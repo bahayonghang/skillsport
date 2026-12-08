@@ -16,7 +16,7 @@ pub async fn run_blocking_fs_with<T, E, F, M>(
 ) -> Result<T, E>;
 ```
 
-`src-tauri/src/fs_util.rs` is the single implementation; `services/installation/fs_util.rs` is only a compatibility re-export.
+`crates/skillport-core/src/fs_util.rs` is the single implementation; `services/installation/fs_util.rs` is only a compatibility re-export.
 
 ## 3. Contracts
 

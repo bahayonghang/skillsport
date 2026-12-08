@@ -2,7 +2,7 @@
 
 ## 契约
 
-1. **唯一策略点**：敏感字段脱敏的词表、匹配语义、打码标记全部在 `src-tauri/src/redaction.rs` 内部。禁止在其它模块私建词表或脱敏正则（历史教训：`operation_log.rs` 与 `logging.rs` 曾各持一份，`passphrase` 漂移导致 Runtime Log 泄漏，`"pat"` 子串匹配误伤 `path` 类 key）。
+1. **唯一策略点**：敏感字段脱敏的词表、匹配语义、打码标记全部在 `crates/skillport-core/src/redaction.rs` 内部。禁止在其它模块私建词表或脱敏正则（历史教训：`operation_log.rs` 与 `logging.rs` 曾各持一份，`passphrase` 漂移导致 Runtime Log 泄漏，`"pat"` 子串匹配误伤 `path` 类 key）。
 2. **调用方只挑入口**，不感知策略：
    - Operation Log details JSON → `redaction::redact_operation_details`（标记 `[redacted]`，持久化前脱敏）；
    - Runtime Log JSON 载荷 → `redaction::redact_runtime_json`（标记 `[REDACTED]`）；

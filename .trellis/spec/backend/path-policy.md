@@ -2,7 +2,7 @@
 
 ## 契约
 
-README 路径语义（Central Skills `~/.skillsmanage/skills/`、Universal Agents `~/.agents/skills/`、数据库 `~/.skillsmanage/db.sqlite`、targets 缓存 `~/.skillsmanage/targets/<id>/`）由 `src-tauri/src/paths.rs` 单点强制执行，local 与 remote 两个半边都是。
+README 路径语义（Central Skills `~/.skillsmanage/skills/`、Universal Agents `~/.agents/skills/`、数据库 `~/.skillsmanage/db.sqlite`、targets 缓存 `~/.skillsmanage/targets/<id>/`）由 `crates/skillport-core/src/paths.rs` 单点强制执行，local 与 remote 两个半边都是。
 
 ### 目录名常量（唯一来源 `paths.rs`）
 

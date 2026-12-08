@@ -6,7 +6,7 @@ The repository ships a `justfile` for repeatable development and packaging tasks
 
 | Recipe | What it does |
 | --- | --- |
-| `just sync-version` | Reads `package.json` and writes the version into `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock`. Idempotent. |
+| `just sync-version` | Reads `package.json` and writes the version into `src-tauri/tauri.conf.json`, the root `Cargo.toml` `[workspace.package]`, and every workspace member in `Cargo.lock`. Idempotent. |
 | `just ci` | Runs frontend `typecheck` → `lint` → `sizecheck` → `test` → production `build` in parallel with Rust entrypoint contract → `fmt --check` → all-target Clippy → locked tests. The full local gate. |
 | `just dev` | Starts the Tauri development app (`pnpm tauri dev`). |
 | `just build` | Builds the desktop app for the current platform and copies the bundle to `outputs/`. |
@@ -39,9 +39,9 @@ Reading the `justfile` plus the referenced Node scripts is the fastest way to le
                                  │        pnpm build
                                  │
                                  └─ rust: pnpm entrypointcheck
-                                          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-                                          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-                                          cargo test --manifest-path src-tauri/Cargo.toml --locked
+                                          cargo fmt --all -- --check
+                                          cargo clippy --workspace --all-targets --locked -- -D warnings
+                                          cargo test --workspace --locked
 ```
 
 The two chains run concurrently; either chain failing stops the sibling chain and fails the gate. `just ci` is what the CI workflow runs to gate PRs. Run it before pushing.

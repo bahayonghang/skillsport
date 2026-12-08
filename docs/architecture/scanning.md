@@ -4,7 +4,7 @@ Two services handle "find SKILL.md files on disk": `services::scanner` for the C
 
 ## Central Scanner
 
-Source: `src-tauri/src/services/scanner/`.
+Source: `crates/skillport-core/src/services/scanner/`.
 
 ```text
 [command::scan_all_skills] ──► services::scanner::scan_all
@@ -25,7 +25,7 @@ Source: `src-tauri/src/services/scanner/`.
 
 ## Project-Level Scan
 
-Source: `src-tauri/src/services/projects/`.
+Source: `crates/skillport-core/src/services/projects/`.
 
 ```text
 projects/

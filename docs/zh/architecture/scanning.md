@@ -4,7 +4,7 @@
 
 ## Central Scanner
 
-源代码：`src-tauri/src/services/scanner/`。
+源代码：`crates/skillport-core/src/services/scanner/`。
 
 ```text
 [command::scan_all_skills] ──► services::scanner::scan_all
@@ -25,7 +25,7 @@
 
 ## 项目级扫描
 
-源代码：`src-tauri/src/services/projects/`。
+源代码：`crates/skillport-core/src/services/projects/`。
 
 ```text
 projects/
