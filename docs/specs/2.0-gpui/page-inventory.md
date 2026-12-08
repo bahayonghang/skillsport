@@ -1,0 +1,139 @@
+# SkillPort 2.0 页面对齐清单
+
+> 配套 [`spec.md`](spec.md)。每一页在 2.0 中必须覆盖「1.x 能力」列的全部条目，界面按 [`DESIGN.md`](../../../DESIGN.md) 重新组织。行数为 2026-12-08 的 1.x 代码量（页面文件 + `src/pages/` 同前缀伴随文件 + `src/components/<area>/`），用于估算工作量。勾选在对应页面票验收时完成。
+
+## 路由
+
+| 1.x 路由 | 2.0 页面 | 工单 |
+| --- | --- | --- |
+| `/` → `/dashboard` | 启动默认页 Dashboard | W2-02 |
+| `dashboard` | Dashboard | W2-02 |
+| `central` | Central Skills | W2-03 ~ W2-06 |
+| `platform/:agentId` | Platform | W2-07 |
+| `skill/:skillId` | Skill 详情 | W2-08 |
+| `projects`、`projects/:projectId`（含 `discover` 重定向） | Projects | W2-09 |
+| `collections` | Collections | W2-10 |
+| `marketplace` | Marketplace | W2-11 |
+| `skills-cli` | Skills CLI | W2-12 |
+| `rules` | Rules | W2-13 |
+| `obsidian`、`obsidian/:vaultId` | Obsidian | W2-14 |
+| `logs` | Operation Logs | W2-15 |
+| `usage` | Usage | W2-16 |
+| `settings/*` | Settings | W2-17 |
+| `__primitives`（DEV） | `--gallery` 窗口（debug 构建） | W1-02 |
+
+## 全局（外壳）
+
+- [ ] 标题栏：侧栏收起（`Ctrl+B`）、标识、目标切换器（Local / SSH / WSL + 可达性状态，1.x `TargetQuickSwitcher`、`SshReachabilityStatus`）、全局搜索 / 命令面板（`Ctrl+K`，1.x `GlobalSearchDialog`、`CommandPalette`、`centralPaletteActions`）、明暗切换、原生标题按钮 — W1-04 / W1-08
+- [ ] 侧边栏：分组导航、平台分区（计数、Universal 成组、隐藏空平台、扫描状态）、项目分区（排序、置顶、扫描中指示）、可调宽、收起态 — W1-04
+- [ ] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08
+- [ ] 启动：`StartupGate` / `StartupRecoveryView`、迁移进度（`system://migration-progress`）、首次引导 — W1-09
+- [ ] 深链导入意图（`ImportIntentController`、`SkillImportLauncher`） — W1-07
+- [ ] Toast 与异步失败反馈（1.x `async-error-feedback` 契约） — W1-02
+- [ ] 外部变更监视（`externalChangeWatcher`）触发的刷新 — W1-09
+
+## Dashboard（1.x 约 1,780 行）— W2-02
+
+- [ ] 状态头（`StatusHeader`）与健康概览（`HealthOrbit`）
+- [ ] 平台面板（`AgentsPanel`）、工作队列（`WorkQueuePanel`）、最近日志（`LogsPanel`）
+- [ ] 活动图（`ActivityPanel`）、热门标签（`TopTagsPanel`）
+- [ ] 遵循 `.trellis/spec/frontend/dashboard-data-contract.md` 的数据契约（迁入 `.trellis/spec/desktop/`）
+
+## Central Skills（1.x 约 21,000 行，最大）
+
+### W2-03 列表、筛选与视图
+
+- [ ] 虚拟列表 / 网格（`CentralSkillListContent`、`CentralGroupedSkillList`、`centralSkillGrid`），分组：无 / 仓库 / 作者 / 标签 / 状态
+- [ ] 结构化查询（`tag:`、`repo:`、`owner:`、`has:source` 等，`CentralSearchBar`）、顶部筛选与已安装快速筛选
+- [ ] Facet 侧栏（`CentralSidebar`、`FacetSection`、`FacetItem`，pin 偏好 `central_sidebar_pinned_v2`）
+- [ ] 保存视图（`CentralSavedViewsSection`，含重排）、标签组（`CentralTagGroupsSection`，含重排）
+- [ ] 空态（`CentralSkillEmptyStates`）、进度顶线（`CentralProgressTopLine`）、SSH 库可用性门（`useCentralSshLibraryGate`）
+
+### W2-04 安装、卸载、删除与清理
+
+- [ ] 安装对话框 / 批量安装（`InstallDialog`、`BatchInstallCentralSkillsDialog`）
+- [ ] 批量卸载 / 删除（`BatchUninstall…`、`BatchDelete…`、`DeleteCentralSkillDialog`）、批量操作条（`BulkActionBar`）
+- [ ] 平台管理抽屉（`CentralPlatformManageDrawer`）
+- [ ] 清空 Central（`ClearCentralSkillsDialog`、`ClearPreviewSummary`、`ClearProgressPanel`、`ClearResultPanel`、`ClearAgentTable`、`ClearPathDetails`；`central://clear-progress`）
+- [ ] 任务中心（`TaskCenterDrawer`）
+
+### W2-05 更新中心与仓库同步
+
+- [ ] 更新检查模式（`UpdateCheckModeDialog`、`UpdateModePreferenceSelect`）
+- [ ] 更新中心对话框与各分页：可更新、远程新增、远程缺失、孤儿、平台重复、已删除平台副本、不支持（`UpdateCenter*`、`*TabPanel`）
+- [ ] 单个 / 批量更新确认与进度（`CentralUpdateConfirmDialog`；`central://skill-update-progress`、`update-center-job-progress`、`skill-update-inventory-progress`）
+- [ ] 仓库同步（`CentralRepositorySyncDialog`、`CentralRepositorySyncPanels`）、远程缺失技能（`RemoteMissingSkillsDialog`）
+
+### W2-06 导入、导出、位置与标签
+
+- [ ] 本地归档导入向导（`LocalArchiveImportWizard`）
+- [ ] Portable bundle 导出 / 导入预览与决策（`PortabilityDialog`、`ExportPanel`、`ImportFilePicker`、`ImportDecisionList`、`ImportResultView`；`central://portable-bundle-progress`）
+- [ ] Central 存储位置迁移（`CentralStoreLocationDialog`）
+- [ ] AI 标签与分类（`CentralSkillAiTagPanel`、`CentralSkillCategorizePanel`、`CategorizeDrawer`；`central://ai-tag-progress`）、卡片标签编辑（`CardTagEditor`）
+
+## Platform（1.x 约 2,130 行）— W2-07
+
+- [ ] 平台页头与来源导航（`PlatformPageHeader`、`PlatformOriginNav`，来源分类契约）
+- [ ] 分组列表与多选（`PlatformGroupedSkillList`、`PlatformMultiSelect`，平台分组契约）
+- [ ] 中转栏 / 安装到 Central（`PlatformTransferRail`）、批量删除（`BatchDeletePlatformSkillsDialog`）
+- [ ] 遗留清理扫描（`PlatformCleanupScanButtons`）、工具栏菜单（`PlatformSkillToolbarMenus`）
+- [ ] Claude Code 原生技能与只读插件技能同页展示
+
+## Skill 详情（1.x 约 5,030 行）— W2-08
+
+- [ ] 详情视图（整页与抽屉两种入口：`SkillDetailView`、`SkillDetailDrawer`、`SkillDetailModalShell`）
+- [ ] Markdown 预览（`SkillDetailPreview`、`SkillMarkdownRenderer`）与原文视图
+- [ ] Frontmatter 卡片、文件树、已安装平台（`SkillFrontmatterCard`、`SkillDetailFileTree`、`SkillDetailInstalledPlatforms`）
+- [ ] AI 解释流式生成（`skill:explanation:*`）
+
+## Projects（1.x 约 1,580 行）— W2-09
+
+- [ ] 项目列表与详情（`ProjectsShell`）、添加 / 重命名 / 移除 / 置顶
+- [ ] 项目级安装（`ProjectInstallDialog`）、Discover 扫描（`project:scanned`）
+
+## Collections（1.x 约 1,530 行）— W2-10
+
+- [ ] 集合列表与编辑（`CollectionEditor`）、技能选择（`SkillPickerDialog`、`CollectionPickerDialog`）
+- [ ] 批量安装到平台（`CollectionInstallDialog`）、导入 / 导出
+
+## Marketplace（1.x 约 5,770 行）— W2-11
+
+- [ ] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
+- [ ] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
+- [ ] skills.sh 来源、鉴权请求与重试回退
+
+## Skills CLI（1.x 约 7,070 行）— W2-12
+
+- [ ] 头部与库存普查（`SkillsCliHeader`、`InventoryCensus`）、工具栏与分组（`SkillsCliToolbar`、`SkillsCliGroupHeader`）
+- [ ] 安装多步骤（`SkillsCliInstallDialog*`、`SkillsCliInstallSurface`）、卸载、清理（`SkillsCliCleanupDialog`）
+- [ ] 批量条、详情抽屉、更新抽屉（`SkillsCliBatchBar`、`SkillsCliDetailDrawer`、`SkillsCliUpdateDrawer`；`skills-cli://update-progress`）、导出、最近来源
+
+## Rules（1.x 约 410 行）— W2-13
+
+- [ ] 规则列表、编辑与预览（`RuleEditor`，可调宽）
+- [ ] 从 Claude Code / OMP 预览导入、逐工具启用（`RuleTargets`）、备份恢复（Rules 前端状态契约）
+
+## Obsidian（1.x 约 540 行）— W2-14
+
+- [ ] Vault 列表与详情、导入技能
+
+## Operation Logs（1.x 约 3,020 行）— W2-15
+
+- [ ] KPI 行与活动卡（`LogsKpiRow`、`LogsActivityCard`）、快速筛选（`LogsQuickFilters`）
+- [ ] 虚拟化日志列表（`LogsListRow`，密度 `logs_density_v2`）、加载更多、详情对话框（`OperationLogDetailDialog`）
+- [ ] 运行时日志面板（`RuntimeLogsPanel`）、导出
+
+## Usage（1.x 约 2,840 行）— W2-16
+
+- [ ] 指标条、筛选与平台筛选（`UsageMetricStrip`、`UsageFilterControls`、`PlatformFilterBar`）
+- [ ] 活动热力图（自绘 canvas）、用量表（虚拟化）、详情面板
+- [ ] 最近调用、Provider 健康、未用技能与解除链接（`UnusedSkillsPanel`、`UnusedSkillUnlinkDialog`）；`usage://scan-completed`、`usage://target-changed`
+
+## Settings（1.x 约 7,340 行）— W2-17
+
+- [ ] 两栏布局与实时搜索（1.x `SettingsSideNav` + 设置结构约定）
+- [ ] 外观：主题、材质（`backdrop`）、字体（系统 / 自定义 / 回退 / 缩放）、语言
+- [ ] 平台：自定义平台、平台可见性、扫描目录（`CustomPlatformsSettingsSection`、`PlatformVisibilitySettingsSection`、`ScanDirectoriesSettingsSection`、`AddDirectoryDialog`、`PlatformDialog`）
+- [ ] 远程目标：SSH / WSL、同步（`RemoteTargetsSettingsSection`、`LocalRemoteSyncDialog`、`RemoteTargetSyncButton`）
+- [ ] AI provider、GitHub PAT（`SecretValueInput`，凭据只经 `SecretStore`）
+- [ ] Central 更新检查模式、关于与更新（updater）
