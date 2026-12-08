@@ -2,6 +2,15 @@
 
 本文件记录该项目的重要变更。
 
+## 2.0.0 - 未发布（开发中）
+
+SkillPort 2.0 用 GPUI（Zed 的 Rust 原生 UI 框架）重写桌面界面，并换用原生玻璃外观。目前在 `dev` 上开发；1.x 在 `release/1.x` 分支继续维护。计划见 `docs/specs/2.0-gpui/spec.md`。
+
+### 变更
+
+- `dev` 版本号提升到 2.0.0。在切换到 GPUI 之前，Tauri 壳不能发布 2.x 标签。
+- `DESIGN.md` 换成新的设计契约：Windows 11 Mica / Mica Alt 加不透明降级，emerald 主色与薰衣草辅助色，系统字体，4/6/8 px 圆角，卡片不加阴影。1.x 的轻盈毛玻璃契约存档于 `docs/design/DESIGN-1.x-light-glass.md`。
+
 ## 1.1.1 - 2026-10-29
 
 中央库可以在不依赖 GitHub 的情况下，在不同安装之间迁移。

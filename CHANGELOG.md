@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.0.0 - Unreleased (in development)
+
+SkillPort 2.0 rewrites the desktop UI in GPUI (Zed's native Rust UI framework) and moves to a native-glass look. It is in development on `dev`; 1.x continues on the `release/1.x` branch. Plan: `docs/specs/2.0-gpui/spec.md`.
+
+### Changed
+
+- Version moved to 2.0.0 on `dev`. Releases from the Tauri shell are blocked for 2.x tags until the GPUI cutover.
+- New design contract in `DESIGN.md`: Windows 11 Mica / Mica Alt with an opaque fallback, emerald primary and lavender secondary accents, system fonts, 4/6/8 px radii, and no card shadows. The 1.x Light Glass contract is archived in `docs/design/DESIGN-1.x-light-glass.md`.
+
 ## 1.1.1 - 2026-10-29
 
 Central libraries can move between installations without GitHub.
