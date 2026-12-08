@@ -31,6 +31,37 @@ pub async fn mem_pool() -> DbPool {
     pool
 }
 
+/// `AppState` over `pool` with default job registries, an in-memory
+/// `MockSecretStore` and an empty target registry. Tests that only need the
+/// Operation Log pool or a command-shaped state use this instead of copying
+/// the struct literal.
+pub fn app_state(pool: DbPool) -> crate::AppState {
+    use crate::services::exclusive_job::ExclusiveJobRegistry;
+    crate::AppState {
+        db: pool,
+        ai_tag_jobs: crate::AiTagJobRegistry::default(),
+        central_update_jobs: ExclusiveJobRegistry::new(
+            "job.central_update_busy",
+            "A Central update job is already running.",
+        ),
+        central_update_snapshots: crate::CentralUpdateSnapshotCache::default(),
+        portable_bundle_jobs: ExclusiveJobRegistry::new(
+            "job.portability_busy",
+            "A portability job is already running.",
+        ),
+        skills_cli_jobs: ExclusiveJobRegistry::new(
+            "job.skills_cli_busy",
+            "A Skills CLI job is already running.",
+        ),
+        central_clear_jobs: ExclusiveJobRegistry::new(
+            "job.central_clear_busy",
+            "A Central clear job is already running.",
+        ),
+        secrets: std::sync::Arc::new(crate::secrets::MockSecretStore::default()),
+        targets: crate::targets::TargetRegistry::default(),
+    }
+}
+
 /// `max_connections(1)` variant for tests that must observe a single shared
 /// connection (e.g. concurrent tasks sharing one in-memory database).
 pub async fn mem_pool_single_conn() -> DbPool {

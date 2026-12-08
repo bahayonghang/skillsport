@@ -5,6 +5,8 @@
 //! reviewed outcomes; UUID generation, stable diagnostic fields, redaction,
 //! timing and best-effort persistence stay private in the module.
 
+#[cfg(test)]
+mod golden_tests;
 mod operation;
 mod policy;
 
