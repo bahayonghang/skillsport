@@ -73,16 +73,21 @@ function removeStorage(key: string): void {
   }
 }
 
-/** Resolve the startup flavor: new key → migrated legacy flavor → system. */
-function readFlavor(): ThemeFlavor {
+/**
+ * The flavor the user saved: new key → migrated legacy flavor. Returns null
+ * when neither key holds a recognized value (no system fallback).
+ */
+export function readPersistedFlavor(): ThemeFlavor | null {
   const stored = readStorage(THEME_STORAGE_KEY);
   if (isThemeFlavor(stored)) return stored;
 
   const legacy = readStorage(LEGACY_FLAVOR_STORAGE_KEY);
-  const migrated = legacy === null ? undefined : LEGACY_FLAVOR_MIGRATION.get(legacy);
-  if (migrated) return migrated;
+  return (legacy === null ? undefined : LEGACY_FLAVOR_MIGRATION.get(legacy)) ?? null;
+}
 
-  return systemFlavor();
+/** Resolve the startup flavor: saved flavor → system. */
+function readFlavor(): ThemeFlavor {
+  return readPersistedFlavor() ?? systemFlavor();
 }
 
 let themeSwitchEpoch = 0;
