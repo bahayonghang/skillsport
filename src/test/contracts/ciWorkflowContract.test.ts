@@ -256,7 +256,7 @@ describe("CI workflow contract", () => {
     );
     expect(macSidecars?.run?.match(/--bin release-signature-verifier/g)).toHaveLength(2);
     expect(macSidecars?.run).toContain(
-      "-output src-tauri/target/universal-apple-darwin/release/release-signature-verifier",
+      "-output target/universal-apple-darwin/release/release-signature-verifier",
     );
   });
 

@@ -55,7 +55,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install Linux system deps
         run: |
@@ -105,7 +105,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Run platform Rust checks
         shell: pwsh
@@ -136,7 +136,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install Linux system deps
         run: |
@@ -182,7 +182,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Run platform Rust checks
         run: node scripts/check/run-ci.mjs --lane rust-platform
@@ -219,7 +219,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -323,7 +323,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install dependencies
         shell: pwsh
@@ -381,7 +381,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install Linux system deps
         run: |
@@ -448,7 +448,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -460,15 +460,15 @@ jobs:
         run: |
           cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
           cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
-          mkdir -p src-tauri/target/universal-apple-darwin/release
+          mkdir -p target/universal-apple-darwin/release
           lipo -create \
-            src-tauri/target/aarch64-apple-darwin/release/skillport-cli \
-            src-tauri/target/x86_64-apple-darwin/release/skillport-cli \
-            -output src-tauri/target/universal-apple-darwin/release/skillport-cli
+            target/aarch64-apple-darwin/release/skillport-cli \
+            target/x86_64-apple-darwin/release/skillport-cli \
+            -output target/universal-apple-darwin/release/skillport-cli
           lipo -create \
-            src-tauri/target/aarch64-apple-darwin/release/release-signature-verifier \
-            src-tauri/target/x86_64-apple-darwin/release/release-signature-verifier \
-            -output src-tauri/target/universal-apple-darwin/release/release-signature-verifier
+            target/aarch64-apple-darwin/release/release-signature-verifier \
+            target/x86_64-apple-darwin/release/release-signature-verifier \
+            -output target/universal-apple-darwin/release/release-signature-verifier
 
       - name: Build macOS universal app+dmg smoke packages
         run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg --no-sign --ci

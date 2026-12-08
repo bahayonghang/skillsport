@@ -154,7 +154,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -226,9 +226,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $nsis = @(Get-ChildItem -Path "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          $msi = @(Get-ChildItem -Path "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          $files = @("src-tauri/target/x86_64-pc-windows-msvc/release/skillport.exe") + $nsis.FullName + $msi.FullName
+          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
+          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
+          $files = @("target/x86_64-pc-windows-msvc/release/skillport.exe") + $nsis.FullName + $msi.FullName
           if ($files.Count -ne 3) { throw "Artifact Signing requires exactly skillport.exe, one NSIS installer, and one MSI installer." }
           $files | ForEach-Object { Resolve-Path -LiteralPath $_ -Relative } | Set-Content -LiteralPath artifact-signing-files.txt -Encoding utf8
 
@@ -253,9 +253,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
-          $nsis = @(Get-ChildItem -Path "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          $msi = @(Get-ChildItem -Path "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          $exePath = "src-tauri/target/x86_64-pc-windows-msvc/release/skillport.exe"
+          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
+          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
+          $exePath = "target/x86_64-pc-windows-msvc/release/skillport.exe"
           if ($nsis.Count -ne 1 -or $msi.Count -ne 1 -or -not (Test-Path $exePath)) { throw "Expected one NSIS, one MSI, and skillport.exe before signing." }
           pnpm tauri signer sign $nsis[0].FullName
           $files = @{ "skillport.exe" = $exePath; "nsis" = $nsis[0].FullName; "msi" = $msi[0].FullName }
@@ -276,18 +276,18 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          $nsis = @(Get-ChildItem -Path "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
+          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
           if ($nsis.Count -ne 1) { throw "Expected exactly one Windows NSIS bundle, found $($nsis.Count)." }
           $nsisAsset = "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64_nsis.exe"
           Copy-Item $nsis[0].FullName $nsisAsset
           if (-not (Test-Path "$($nsis[0].FullName).sig")) { throw "Windows NSIS updater signature not found after signing the final Authenticode bytes." }
           Copy-Item "$($nsis[0].FullName).sig" "$nsisAsset.sig"
 
-          $msi = @(Get-ChildItem -Path "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
+          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
           if ($msi.Count -ne 1) { throw "Expected exactly one Windows MSI bundle, found $($msi.Count)." }
           Copy-Item $msi[0].FullName "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64.msi"
 
-          $exePath = "src-tauri/target/x86_64-pc-windows-msvc/release/skillport.exe"
+          $exePath = "target/x86_64-pc-windows-msvc/release/skillport.exe"
           if (-not (Test-Path $exePath)) { throw "Windows executable not found at $exePath." }
           Compress-Archive -Path $exePath -DestinationPath "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64.zip" -Force
           node scripts/release/generate-latest-json.mjs --version $env:RELEASE_VERSION --tag $env:RELEASE_TAG --asset-dir release-assets
@@ -391,7 +391,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Sync version metadata
@@ -400,15 +400,15 @@ jobs:
         run: |
           cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
           cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
-          mkdir -p src-tauri/target/universal-apple-darwin/release
+          mkdir -p target/universal-apple-darwin/release
           lipo -create \
-            src-tauri/target/aarch64-apple-darwin/release/skillport-cli \
-            src-tauri/target/x86_64-apple-darwin/release/skillport-cli \
-            -output src-tauri/target/universal-apple-darwin/release/skillport-cli
+            target/aarch64-apple-darwin/release/skillport-cli \
+            target/x86_64-apple-darwin/release/skillport-cli \
+            -output target/universal-apple-darwin/release/skillport-cli
           lipo -create \
-            src-tauri/target/aarch64-apple-darwin/release/release-signature-verifier \
-            src-tauri/target/x86_64-apple-darwin/release/release-signature-verifier \
-            -output src-tauri/target/universal-apple-darwin/release/release-signature-verifier
+            target/aarch64-apple-darwin/release/release-signature-verifier \
+            target/x86_64-apple-darwin/release/release-signature-verifier \
+            -output target/universal-apple-darwin/release/release-signature-verifier
       - name: Build macOS bundles
         run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg --no-sign --ci
       - name: Prepare macOS assets
@@ -417,7 +417,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
         run: |
           set -euo pipefail
-          BUNDLE_ROOT="src-tauri/target/universal-apple-darwin/release/bundle"
+          BUNDLE_ROOT="target/universal-apple-darwin/release/bundle"
           mkdir -p release-assets
           shopt -s nullglob
           APPS=("$BUNDLE_ROOT/macos"/*.app)
@@ -474,7 +474,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
       - name: Install Linux system deps
         run: |
           sudo apt-get update
@@ -494,7 +494,7 @@ jobs:
           ASSET_ARCH: ${{ matrix.asset-arch }}
         run: |
           set -euo pipefail
-          BUNDLE_ROOT="src-tauri/target/release/bundle"
+          BUNDLE_ROOT="target/release/bundle"
           mkdir -p release-assets
           mapfile -d '' DEBS < <(find "$BUNDLE_ROOT/deb" -maxdepth 1 -type f -name "*.deb" -print0)
           mapfile -d '' RPMS < <(find "$BUNDLE_ROOT/rpm" -maxdepth 1 -type f -name "*.rpm" -print0)

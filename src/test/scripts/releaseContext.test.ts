@@ -10,6 +10,11 @@ type ExecOptions = {
 
 type ExecFn = (command: string, args: string[], cwd: string, options?: ExecOptions) => string;
 
+type CargoMetadata = {
+  packages: { id: string; name: string; version: string }[];
+  workspace_members: string[];
+};
+
 type ReleaseContextHelpers = {
   parseReleaseTag: (tag: string) => { tag: string; version: string };
   resolveReleaseTag: (args: {
@@ -29,6 +34,8 @@ type ReleaseContextHelpers = {
     exec?: ExecFn;
   }) => { sha: string };
   assertReleasableShell: (args: { version: string; hasTauriShell: boolean }) => void;
+  cargoWorkspaceVersion: (metadata: CargoMetadata) => string;
+  readCargoWorkspaceVersion: (args: { cwd: string; exec: ExecFn }) => string;
   run: ExecFn;
   RESOLVER_SUBPROCESS_TIMEOUT_MS: number;
   RESOLVER_OUTPUT_CAP_BYTES: number;
@@ -42,6 +49,8 @@ const {
   resolveRehearsalRef,
   validateVersionSet,
   assertReleasableShell,
+  cargoWorkspaceVersion,
+  readCargoWorkspaceVersion,
   run,
   RESOLVER_SUBPROCESS_TIMEOUT_MS,
   RESOLVER_OUTPUT_CAP_BYTES,
@@ -69,6 +78,45 @@ describe("release context", () => {
         cargoVersion: "1.2.3",
       }),
     ).toThrow(/tauri\.conf\.json version mismatch/);
+  });
+
+  it("reads one Cargo version from every workspace member", () => {
+    const member = (name: string, version: string) => ({ id: `${name}-id`, name, version });
+    const metadata = (coreVersion: string): CargoMetadata => ({
+      packages: [
+        member("skillport", "1.2.3"),
+        member("skillport-core", coreVersion),
+        member("serde", "1.0.0"),
+      ],
+      workspace_members: ["skillport-id", "skillport-core-id"],
+    });
+
+    expect(cargoWorkspaceVersion(metadata("1.2.3"))).toBe("1.2.3");
+    expect(() => cargoWorkspaceVersion(metadata("1.2.4"))).toThrow(
+      /Cargo workspace members disagree on version: skillport@1\.2\.3, skillport-core@1\.2\.4/,
+    );
+    expect(() =>
+      cargoWorkspaceVersion({ ...metadata("1.2.3"), workspace_members: ["skillport-core-id"] }),
+    ).toThrow(/does not contain the skillport package/);
+  });
+
+  it("queries locked metadata from the workspace root manifest", () => {
+    const calls: string[][] = [];
+    const version = readCargoWorkspaceVersion({
+      cwd: "repo",
+      exec: (_command, args) => {
+        calls.push(args);
+        return JSON.stringify({
+          packages: [{ id: "skillport-id", name: "skillport", version: "1.2.3" }],
+          workspace_members: ["skillport-id"],
+        });
+      },
+    });
+
+    expect(version).toBe("1.2.3");
+    expect(calls).toEqual([
+      ["metadata", "--manifest-path", "Cargo.toml", "--locked", "--no-deps", "--format-version", "1"],
+    ]);
   });
 
   it("refuses to publish 2.x from the Tauri shell and allows it after the GPUI cutover", () => {

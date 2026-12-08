@@ -13,7 +13,7 @@ const CARGO_ADVISORY_PATTERN = /^RUSTSEC-\d{4}-\d{4}$/;
 const BLOCKING_NPM_SEVERITIES = new Set(["high", "critical"]);
 const NPM_EVIDENCE_SEVERITIES = new Set(["moderate", "low"]);
 const NPM_AUDIT_COMMAND = "pnpm audit --prod --json";
-const CARGO_AUDIT_COMMAND = "cargo audit --file src-tauri/Cargo.lock --json";
+const CARGO_AUDIT_COMMAND = "cargo audit --file Cargo.lock --json";
 export const MAX_EVIDENCE_ROWS = 50;
 
 function sorted(values) {
@@ -336,7 +336,7 @@ export function runDependencyAudit() {
   const npmAudit = runJsonCommand("pnpm", ["audit", "--prod", "--json"], "pnpm audit");
   const cargoAudit = runJsonCommand(
     "cargo",
-    ["audit", "--file", "src-tauri/Cargo.lock", "--json"],
+    ["audit", "--file", "Cargo.lock", "--json"],
     "cargo audit",
   );
   const exceptions = JSON.parse(readFileSync(exceptionPath, "utf8"));

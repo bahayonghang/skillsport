@@ -25,28 +25,49 @@ const { parseSyncVersionArgs, syncVersion } = (await import("../../../scripts/ch
 
 const tempDirs: string[] = [];
 
+const MEMBERS = [
+  { name: "skillport", manifest: "src-tauri/Cargo.toml" },
+  { name: "skillport-cli", manifest: "crates/skillport-cli/Cargo.toml" },
+  { name: "skillport-core", manifest: "crates/skillport-core/Cargo.toml" },
+];
+
+function lockFixture(versions: Record<string, string> = {}) {
+  const members = MEMBERS.map(
+    ({ name }) => `[[package]]\nname = "${name}"\nversion = "${versions[name] ?? "0.0.1"}"\n`,
+  );
+  return [...members, '[[package]]\nname = "serde"\nversion = "1.0.0"\n'].join("\n");
+}
+
+function workspaceManifest(version: string) {
+  return [
+    '[workspace]\nmembers = ["crates/skillport-core", "crates/skillport-cli", "src-tauri"]\n',
+    `[workspace.package]\nversion = "${version}"\nedition = "2021"\n`,
+    '[workspace.dependencies]\nserde = { version = "1" }\n',
+  ].join("\n");
+}
+
 function createFixture(version = "1.2.3") {
   const rootDir = mkdtempSync(join(tmpdir(), "skillport-version-"));
   tempDirs.push(rootDir);
-  mkdirSync(join(rootDir, "src-tauri"), { recursive: true });
   writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version }, null, 2));
+  for (const { name, manifest } of MEMBERS) {
+    mkdirSync(join(rootDir, manifest, ".."), { recursive: true });
+    writeFileSync(
+      join(rootDir, manifest),
+      `[package]\nname = "${name}"\nversion.workspace = true\n`,
+    );
+  }
   writeFileSync(join(rootDir, "src-tauri", "tauri.conf.json"), '{"version":"0.0.1"}\n');
-  writeFileSync(
-    join(rootDir, "src-tauri", "Cargo.toml"),
-    '[package]\nname = "skillport"\nversion = "0.0.1"\n',
-  );
-  writeFileSync(
-    join(rootDir, "src-tauri", "Cargo.lock"),
-    '[[package]]\nname = "skillport"\nversion = "0.0.1"\n',
-  );
+  writeFileSync(join(rootDir, "Cargo.toml"), workspaceManifest("0.0.1"));
+  writeFileSync(join(rootDir, "Cargo.lock"), lockFixture());
   return rootDir;
 }
 
 function readTargets(rootDir: string) {
   return [
     "src-tauri/tauri.conf.json",
-    "src-tauri/Cargo.toml",
-    "src-tauri/Cargo.lock",
+    "Cargo.toml",
+    "Cargo.lock",
   ].map((relativePath) => readFileSync(join(rootDir, relativePath), "utf8"));
 }
 
@@ -75,27 +96,72 @@ describe("version metadata synchronization", () => {
     const before = readTargets(rootDir);
 
     expect(() => syncVersion({ rootDir, check: true, log: () => undefined })).toThrowError(
-      /src-tauri\/tauri\.conf\.json, src-tauri\/Cargo\.toml, src-tauri\/Cargo\.lock/,
+      /src-tauri\/tauri\.conf\.json, Cargo\.toml, Cargo\.lock/,
     );
     expect(readTargets(rootDir)).toEqual(before);
   });
 
-  it("keeps the explicit write mode compatible", () => {
+  it("syncs the workspace package version and every member lock entry", () => {
     const rootDir = createFixture();
 
     expect(syncVersion({ rootDir, log: () => undefined })).toEqual({
       changedFiles: [
         "src-tauri/tauri.conf.json",
-        "src-tauri/Cargo.toml",
-        "src-tauri/Cargo.lock",
+        "Cargo.toml",
+        "Cargo.lock",
       ],
       version: "1.2.3",
     });
     expect(readTargets(rootDir)).toEqual([
       '{"version":"1.2.3"}\n',
-      '[package]\nname = "skillport"\nversion = "1.2.3"\n',
-      '[[package]]\nname = "skillport"\nversion = "1.2.3"\n',
+      workspaceManifest("1.2.3"),
+      lockFixture({ skillport: "1.2.3", "skillport-cli": "1.2.3", "skillport-core": "1.2.3" }),
     ]);
+  });
+
+  it("follows the workspace members list instead of a fixed package set", () => {
+    const rootDir = createFixture();
+    writeFileSync(
+      join(rootDir, "Cargo.toml"),
+      workspaceManifest("0.0.1").replace(
+        '["crates/skillport-core", "crates/skillport-cli", "src-tauri"]',
+        '[\n  "src-tauri",\n]',
+      ),
+    );
+    writeFileSync(
+      join(rootDir, "Cargo.lock"),
+      '[[package]]\nname = "skillport"\nversion = "0.0.1"\n',
+    );
+
+    syncVersion({ rootDir, log: () => undefined });
+
+    expect(readFileSync(join(rootDir, "Cargo.lock"), "utf8")).toBe(
+      '[[package]]\nname = "skillport"\nversion = "1.2.3"\n',
+    );
+  });
+
+  it("rejects a workspace member that pins its own version", () => {
+    const rootDir = createFixture();
+    writeFileSync(
+      join(rootDir, "crates", "skillport-core", "Cargo.toml"),
+      '[package]\nname = "skillport-core"\nversion = "0.0.1"\n',
+    );
+
+    expect(() => syncVersion({ rootDir, check: true, log: () => undefined })).toThrowError(
+      /crates\/skillport-core\/Cargo\.toml must inherit version\.workspace = true/,
+    );
+  });
+
+  it("fails when a member package is missing from Cargo.lock", () => {
+    const rootDir = createFixture();
+    writeFileSync(
+      join(rootDir, "Cargo.lock"),
+      lockFixture().replace('name = "skillport-cli"', 'name = "other-cli"'),
+    );
+
+    expect(() => syncVersion({ rootDir, log: () => undefined })).toThrowError(
+      "Cargo.lock package version for skillport-cli was not found.",
+    );
   });
 
   it("passes a clean check without modifying metadata", () => {

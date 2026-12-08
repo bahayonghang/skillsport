@@ -143,7 +143,7 @@ export function collectTauriAlignmentIssues({
 export function assertTauriPackageAlignment(rootDir) {
   const packageJsonText = readFileSync(join(rootDir, "package.json"), "utf8");
   const lockText = readFileSync(join(rootDir, "pnpm-lock.yaml"), "utf8");
-  const cargoLockText = readFileSync(join(rootDir, "src-tauri", "Cargo.lock"), "utf8");
+  const cargoLockText = readFileSync(join(rootDir, "Cargo.lock"), "utf8");
   const installedVersions = new Map(
     directTauriPackages(packageJsonText).map((name) => [name, readInstalledVersion(rootDir, name)]),
   );

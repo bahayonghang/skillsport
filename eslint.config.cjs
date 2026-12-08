@@ -9,6 +9,7 @@ module.exports = [
     ignores: [
       "dist",
       "node_modules/**",
+      "target/**",
       "src-tauri/target/**",
       "tmp/**",
       "outputs/**",

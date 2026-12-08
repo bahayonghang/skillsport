@@ -18,14 +18,7 @@ const quickSteps = [
   {
     name: "fmt",
     command: "cargo",
-    args: [
-      "fmt",
-      "--manifest-path",
-      "src-tauri/Cargo.toml",
-      "--all",
-      "--",
-      "--check",
-    ],
+    args: ["fmt", "--all", "--", "--check"],
   },
 ];
 
@@ -44,8 +37,7 @@ export const CI_LANES = {
       command: "cargo",
       args: [
         "clippy",
-        "--manifest-path",
-        "src-tauri/Cargo.toml",
+        "--workspace",
         "--all-targets",
         "--locked",
         "--",
@@ -56,7 +48,7 @@ export const CI_LANES = {
     {
       name: "test",
       command: "cargo",
-      args: ["test", "--manifest-path", "src-tauri/Cargo.toml", "--locked"],
+      args: ["test", "--workspace", "--locked"],
     },
   ],
 };

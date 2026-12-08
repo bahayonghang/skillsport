@@ -105,6 +105,18 @@ describe("CI command lanes", () => {
     ]);
   });
 
+  it("runs every Rust gate across the whole Cargo workspace from the root manifest", () => {
+    const cargoSteps = [...CI_LANES.quick, ...CI_LANES["rust-platform"]].filter(
+      (step) => step.command === "cargo",
+    );
+
+    expect(cargoSteps.map((step) => step.args)).toEqual([
+      ["fmt", "--all", "--", "--check"],
+      ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"],
+      ["test", "--workspace", "--locked"],
+    ]);
+  });
+
   it("selects one lane or the default all lanes", async () => {
     const calls: string[] = [];
     const executeStep: ExecuteStep = async ({ lane, step }) => {

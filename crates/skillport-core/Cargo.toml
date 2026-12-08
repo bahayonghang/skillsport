@@ -1,0 +1,11 @@
+[package]
+name = "skillport-core"
+version.workspace = true
+description = "SkillPort domain core: services, database, paths, targets, secrets"
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[lib]
+name = "skillport_core"
+path = "src/lib.rs"
