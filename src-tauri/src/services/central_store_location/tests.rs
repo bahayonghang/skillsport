@@ -160,17 +160,19 @@ async fn seed_relocate_roots(pool: &DbPool, source: &Path, target: &Path) {
 }
 
 async fn create_relocate_trigger(pool: &DbPool, name: &str, sql: &str) {
-    sqlx::query(&format!("CREATE TRIGGER {name} {sql}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER {name} {sql}")))
         .execute(pool)
         .await
         .unwrap();
 }
 
 async fn drop_relocate_trigger(pool: &DbPool, name: &str) {
-    sqlx::query(&format!("DROP TRIGGER IF EXISTS {name}"))
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER IF EXISTS {name}"
+    )))
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

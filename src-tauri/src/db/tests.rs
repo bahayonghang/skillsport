@@ -46,9 +46,12 @@ async fn test_init_creates_all_tables() {
         "skill_call_scan_state",
     ];
     for table in &tables {
-        let result = sqlx::query(&format!("SELECT COUNT(*) as cnt FROM {}", table))
-            .fetch_one(&pool)
-            .await;
+        let result = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) as cnt FROM {}",
+            table
+        )))
+        .fetch_one(&pool)
+        .await;
         assert!(result.is_ok(), "Table '{}' should exist", table);
     }
 }
@@ -110,7 +113,7 @@ async fn test_init_upgrades_ai_review_proposal_columns() {
 }
 
 async fn table_columns(pool: &DbPool, table: &str) -> Vec<String> {
-    sqlx::query(&format!("PRAGMA table_info({table})"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -120,7 +123,7 @@ async fn table_columns(pool: &DbPool, table: &str) -> Vec<String> {
 }
 
 async fn table_indexes(pool: &DbPool, table: &str) -> Vec<String> {
-    sqlx::query(&format!("PRAGMA index_list({table})"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA index_list({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -137,7 +140,7 @@ struct PragmaColumn {
 }
 
 async fn pragma_column(pool: &DbPool, table: &str, column: &str) -> PragmaColumn {
-    let row = sqlx::query(&format!("PRAGMA table_info({table})"))
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -152,7 +155,7 @@ async fn pragma_column(pool: &DbPool, table: &str, column: &str) -> PragmaColumn
 }
 
 async fn index_is_unique(pool: &DbPool, table: &str, index: &str) -> bool {
-    sqlx::query(&format!("PRAGMA index_list({table})"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA index_list({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -364,9 +367,9 @@ async fn insert_owned_skill_relation_rows(pool: &DbPool, skill_id: &str) {
 
 async fn assert_owned_skill_relation_counts(pool: &DbPool, skill_id: &str, expected: i64) {
     for table in OWNED_SKILL_RELATION_TABLES {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE skill_id = ?"
-        ))
+        )))
         .bind(skill_id)
         .fetch_one(pool)
         .await
@@ -377,12 +380,12 @@ async fn assert_owned_skill_relation_counts(pool: &DbPool, skill_id: &str, expec
 
 async fn assert_no_owned_skill_relation_orphans(pool: &DbPool) {
     for table in OWNED_SKILL_RELATION_TABLES {
-        let orphan_count = sqlx::query_scalar::<_, i64>(&format!(
+        let orphan_count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*)
              FROM {table} relation
              LEFT JOIN skills ON skills.id = relation.skill_id
              WHERE skills.id IS NULL"
-        ))
+        )))
         .fetch_one(pool)
         .await
         .unwrap();
@@ -461,9 +464,9 @@ async fn assert_independent_skill_history_rows(pool: &DbPool, skill_id: &str) {
         ("skill_calls", "skill"),
         ("skill_usage_metadata", "resolved_skill_id"),
     ] {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE {column} = ?"
-        ))
+        )))
         .bind(skill_id)
         .fetch_one(pool)
         .await
@@ -1250,7 +1253,7 @@ async fn test_delete_skill() {
         "skill_installations",
     ] {
         let query = format!("SELECT COUNT(*) FROM {table} WHERE skill_id = ?");
-        let count = sqlx::query_scalar::<_, i64>(&query)
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(query))
             .bind("to-delete")
             .fetch_one(&pool)
             .await
@@ -2855,9 +2858,9 @@ async fn transactional_detach_remote_source_rolls_back_all_metadata() {
         .unwrap_err();
     assert!(error.to_string().contains("injected detach failure"));
     for table in ["skill_update_states", "skill_repository_members"] {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE skill_id = 'detach-rollback'"
-        ))
+        )))
         .fetch_one(&pool)
         .await
         .unwrap();

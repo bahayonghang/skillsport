@@ -265,7 +265,7 @@ pub async fn unassign_skill_tags(
         "DELETE FROM skill_tag_links WHERE skill_id = ? AND tag_id IN ({})",
         placeholders
     );
-    let mut q = sqlx::query(&sql).bind(skill_id);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(skill_id);
     for tag_id in tag_ids {
         q = q.bind(tag_id);
     }
@@ -677,7 +677,7 @@ pub async fn get_skill_tags_for_skills(
              ORDER BY l.skill_id, t.is_builtin DESC, t.name",
             placeholders
         );
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         for skill_id in chunk {
             query = query.bind(skill_id);
         }

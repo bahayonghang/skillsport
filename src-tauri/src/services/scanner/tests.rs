@@ -1484,9 +1484,9 @@ async fn test_rescan_removes_deleted_skills_from_db() {
         "skill_explanations",
         "skill_installations",
     ] {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE skill_id = 'skill-remove'"
-        ))
+        )))
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -1634,9 +1634,9 @@ async fn test_missing_central_root_preserves_skill_identity_and_owned_relations(
         "skill_explanations",
         "skill_installations",
     ] {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE skill_id = 'central-preserve'"
-        ))
+        )))
         .fetch_one(&pool)
         .await
         .unwrap();

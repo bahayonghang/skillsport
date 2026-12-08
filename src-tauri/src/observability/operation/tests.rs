@@ -413,7 +413,6 @@ fn named_ipc_boundary_records_reviewed_target_kinds_without_raw_error() {
     let planted = r"C:\Users\alice\private.log ghp_super_secret";
 
     let errors = tracing::dispatcher::with_default(&dispatch, || {
-        tracing::callsite::rebuild_interest_cache();
         [
             OperationTargetKind::Local,
             OperationTargetKind::Ssh,
@@ -456,7 +455,6 @@ async fn named_async_ipc_boundary_uses_the_same_safe_failure_path() {
         .compact()
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
     let planted = r"C:\Users\alice\private.log ghp_super_secret";
     let error = crate::ipc_boundary_async!(
         "get_central_skills",

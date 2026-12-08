@@ -205,7 +205,10 @@ pub(super) mod suite {
              WHEN NEW.key = '{failing_key}' \
              BEGIN SELECT RAISE(FAIL, 'target mutation persistence failure'); END"
         );
-        sqlx::query(&trigger_sql).execute(&pool).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(trigger_sql))
+            .execute(&pool)
+            .await
+            .unwrap();
 
         assert!(matches!(
             delete_target_impl(&registry, &pool, &ssh.id).await,
@@ -230,7 +233,7 @@ pub(super) mod suite {
             Some("owned")
         );
 
-        sqlx::query(&format!("DROP TRIGGER {trigger_name}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP TRIGGER {trigger_name}")))
             .execute(&pool)
             .await
             .unwrap();
@@ -1619,11 +1622,11 @@ mkdir -p -- "$HOME/.skillsmanage/skills" && printf 'MKDIR_OK\n'"#
     }
 
     async fn reject_setting_key(pool: &DbPool, key: &str, trigger_name: &str) {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TRIGGER {trigger_name} BEFORE INSERT ON settings \
              WHEN NEW.key = '{key}' \
              BEGIN SELECT RAISE(FAIL, 'target mutation persistence failure'); END"
-        ))
+        )))
         .execute(pool)
         .await
         .unwrap();

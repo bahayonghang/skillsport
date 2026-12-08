@@ -130,7 +130,7 @@ describe("CI workflow contract", () => {
     const platformJobs = {
       "windows-rust": "windows-2022",
       "linux-rust": "ubuntu-22.04",
-      "macos-rust": "macos-14",
+      "macos-rust": "macos-15",
     };
     for (const [jobId, runner] of Object.entries(platformJobs)) {
       const job = workflow.jobs[jobId];

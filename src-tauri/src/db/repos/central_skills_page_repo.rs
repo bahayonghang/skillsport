@@ -36,9 +36,9 @@ pub struct CentralSkillPageQuery {
     pub offset: i64,
 }
 
-fn push_central_skill_page_predicates<'args>(
-    builder: &mut QueryBuilder<'args, Sqlite>,
-    filter: &'args CentralSkillPageQuery,
+fn push_central_skill_page_predicates(
+    builder: &mut QueryBuilder<Sqlite>,
+    filter: &CentralSkillPageQuery,
 ) {
     builder.push(" WHERE s.is_central = 1");
 
@@ -154,7 +154,7 @@ fn push_central_skill_page_predicates<'args>(
 }
 
 fn push_central_skill_page_order(
-    builder: &mut QueryBuilder<'_, Sqlite>,
+    builder: &mut QueryBuilder<Sqlite>,
     sort: CentralSkillPageSort,
     descending: bool,
 ) {

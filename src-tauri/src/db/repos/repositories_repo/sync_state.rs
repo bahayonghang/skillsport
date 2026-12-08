@@ -21,7 +21,7 @@ pub async fn get_skill_repository_sync_skips(
          ORDER BY repository_id, source_path",
         placeholders
     );
-    let mut query = sqlx::query_as::<_, SkillRepositorySyncSkip>(&sql);
+    let mut query = sqlx::query_as::<_, SkillRepositorySyncSkip>(sqlx::AssertSqlSafe(sql));
     for repository_id in repository_ids {
         query = query.bind(repository_id);
     }

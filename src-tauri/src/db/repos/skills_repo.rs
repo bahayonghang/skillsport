@@ -8,9 +8,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use sqlx::{
-    query::Query, sqlite::SqliteArguments, FromRow, QueryBuilder, Row, Sqlite, Transaction,
-};
+use sqlx::{FromRow, QueryBuilder, Row, Sqlite, Transaction};
 
 use crate::db::repos::observations_repo::get_agent_skill_observations;
 use crate::db::repos::repositories_repo::{
@@ -63,9 +61,9 @@ const UPSERT_SKILL_SQL: &str = "INSERT INTO skills
                            END";
 
 fn bind_upsert_skill<'q>(
-    query: Query<'q, Sqlite, SqliteArguments<'q>>,
+    query: sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments>,
     skill: &'q Skill,
-) -> Query<'q, Sqlite, SqliteArguments<'q>> {
+) -> sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments> {
     query
         .bind(&skill.id)
         .bind(&skill.uid)
@@ -547,7 +545,7 @@ pub async fn get_skills_by_ids(
 
     let placeholders = skill_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!("SELECT * FROM skills WHERE id IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Skill>(&sql);
+    let mut query = sqlx::query_as::<_, Skill>(sqlx::AssertSqlSafe(sql));
     for skill_id in skill_ids {
         query = query.bind(skill_id);
     }
@@ -569,7 +567,7 @@ pub async fn get_skills_by_uids(
 
     let placeholders = uids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!("SELECT * FROM skills WHERE uid IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Skill>(&sql);
+    let mut query = sqlx::query_as::<_, Skill>(sqlx::AssertSqlSafe(sql));
     for uid in uids {
         query = query.bind(uid);
     }
@@ -592,7 +590,7 @@ pub async fn get_central_skills_by_ids(
 
     let placeholders = skill_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!("SELECT * FROM skills WHERE is_central = 1 AND id IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Skill>(&sql);
+    let mut query = sqlx::query_as::<_, Skill>(sqlx::AssertSqlSafe(sql));
     for skill_id in skill_ids {
         query = query.bind(skill_id);
     }

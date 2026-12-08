@@ -39,7 +39,9 @@ async fn inventory_orphan_skill_relations(
             table = relation.table,
             skill_column = relation.skill_column,
         );
-        let rows = sqlx::query(&sql).fetch_all(&mut **transaction).await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&mut **transaction)
+            .await?;
         if rows.is_empty() {
             continue;
         }
@@ -90,7 +92,9 @@ async fn delete_orphan_skill_relations(
             table = relation.table,
             skill_column = relation.skill_column,
         );
-        sqlx::query(&sql).execute(&mut **transaction).await?;
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut **transaction)
+            .await?;
     }
     Ok(())
 }

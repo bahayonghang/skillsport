@@ -353,7 +353,10 @@ async fn transactional_marketplace_remove_rolls_back_children_and_preserves_spec
          BEGIN SELECT RAISE(ABORT, 'injected registry delete failure'); END",
         registry.id
     );
-    sqlx::query(&trigger_sql).execute(&pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(trigger_sql))
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let error = remove_registry_impl(&pool, registry.id.clone())
         .await
@@ -447,7 +450,10 @@ async fn transactional_marketplace_snapshot_replaces_clears_and_rolls_back_failu
          BEGIN SELECT RAISE(ABORT, 'injected second snapshot insert failure'); END",
         registry.id
     );
-    sqlx::query(&trigger_sql).execute(&pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(trigger_sql))
+        .execute(&pool)
+        .await
+        .unwrap();
     let error = replace_registry_cache_snapshot(
         &pool,
         &registry.id,
@@ -624,7 +630,10 @@ async fn transactional_marketplace_snapshot_rolls_back_a_later_batch() {
          BEGIN SELECT RAISE(ABORT, 'injected later snapshot batch failure'); END",
         registry.id
     );
-    sqlx::query(&trigger_sql).execute(&pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(trigger_sql))
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let error = replace_registry_cache_snapshot(
         &pool,

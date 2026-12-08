@@ -3047,12 +3047,12 @@ async fn seed_non_central_skill(pool: &DbPool, source_dir: &Path, skill_id: &str
 }
 
 async fn inject_ensure_centralized_upsert_failure(pool: &DbPool, skill_id: &str) {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE TRIGGER fail_ensure_centralized_upsert
          BEFORE UPDATE ON skills
          WHEN NEW.id = '{skill_id}' AND NEW.is_central = 1
          BEGIN SELECT RAISE(ABORT, 'injected ensure_centralized upsert failure'); END"
-    ))
+    )))
     .execute(pool)
     .await
     .unwrap();

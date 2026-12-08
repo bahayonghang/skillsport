@@ -160,7 +160,7 @@ async fn usage_bench_synthetic_pipeline() {
                 "skill_usage_metadata",
                 "skill_call_scan_state",
             ] {
-                sqlx::query(&format!("DELETE FROM {table}"))
+                sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
                     .execute(&pool)
                     .await
                     .unwrap();
@@ -688,7 +688,7 @@ async fn usage_synthetic_warm_and_file_delta_have_zero_unrelated_reads_writes() 
         ("DELETE", "delete"),
         ("UPDATE", "update"),
     ] {
-        sqlx::query(&format!("CREATE TRIGGER observe_{kind} AFTER {event} ON skill_calls BEGIN INSERT INTO fact_mutations VALUES('{kind}'); END")).execute(&pool).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER observe_{kind} AFTER {event} ON skill_calls BEGIN INSERT INTO fact_mutations VALUES('{kind}'); END"))).execute(&pool).await.unwrap();
     }
     // Invalid legacy payload must never be selected/decoded on fingerprint hits.
     sqlx::query("UPDATE skill_call_file_cache SET calls_json='invalid-json'")

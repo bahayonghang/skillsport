@@ -37,7 +37,7 @@ pub async fn list_pending_additions_for_repos(
          ORDER BY repository_id, discovered_at DESC, source_path",
         placeholders
     );
-    let mut query = sqlx::query_as::<_, SkillRepositoryPendingAddition>(&sql);
+    let mut query = sqlx::query_as::<_, SkillRepositoryPendingAddition>(sqlx::AssertSqlSafe(sql));
     for repository_id in repository_ids {
         query = query.bind(repository_id);
     }
@@ -128,7 +128,7 @@ pub async fn clear_pending_additions_for_repos(
         "DELETE FROM skill_repository_pending_additions WHERE repository_id IN ({})",
         placeholders
     );
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for repository_id in repository_ids {
         query = query.bind(repository_id);
     }
@@ -148,7 +148,7 @@ pub async fn clear_pending_additions_for_skill_ids(
         "DELETE FROM skill_repository_pending_additions WHERE skill_id IN ({})",
         placeholders
     );
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for skill_id in skill_ids {
         query = query.bind(skill_id);
     }

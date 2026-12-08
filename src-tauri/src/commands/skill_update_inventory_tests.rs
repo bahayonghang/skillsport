@@ -17,14 +17,21 @@ impl Write for SharedLogBuffer {
     }
 }
 
-fn capture_subscriber(logs: Arc<Mutex<Vec<u8>>>) -> tracing::Dispatch {
+fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let writer = Arc::clone(&logs);
     let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || SharedLogBuffer(Arc::clone(&logs)))
+        .with_writer(move || SharedLogBuffer(Arc::clone(&writer)))
         .with_ansi(false)
         .with_target(true)
         .compact()
         .finish();
-    tracing::Dispatch::new(subscriber)
+    let dispatch = tracing::Dispatch::new(subscriber);
+    // `Dispatch::new` registers this always-interested formatter with tracing's
+    // callsite registry. A process-global rebuild_interest_cache would race with
+    // parallel capture tests; keep the guard scoped to this current-thread test.
+    let guard = tracing::dispatcher::set_default(&dispatch);
+    (logs, guard)
 }
 
 fn test_app_state(pool: DbPool) -> AppState {
@@ -244,10 +251,7 @@ async fn refresh_inventory_logs_bounded_diagnostics_and_drops_adversarial_seeds(
     }))
     .unwrap();
 
-    let logs = Arc::new(Mutex::new(Vec::new()));
-    let dispatch = capture_subscriber(Arc::clone(&logs));
-    let _guard = tracing::dispatcher::set_default(&dispatch);
-    tracing::callsite::rebuild_interest_cache();
+    let (logs, _guard) = capture_logs();
 
     crate::observability::run_operation(
         &state,
@@ -395,10 +399,7 @@ async fn retry_inventory_logs_retry_action_on_recovered_and_stays_silent_when_cl
     }))
     .unwrap();
 
-    let logs = Arc::new(Mutex::new(Vec::new()));
-    let dispatch = capture_subscriber(Arc::clone(&logs));
-    let _guard = tracing::dispatcher::set_default(&dispatch);
-    tracing::callsite::rebuild_interest_cache();
+    let (logs, _guard) = capture_logs();
 
     crate::observability::run_operation(
         &state,

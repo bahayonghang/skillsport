@@ -158,8 +158,8 @@ jobs:
         run: node scripts/check/run-ci.mjs --lane rust-platform
 
   macos-rust:
-    name: rust (macos-14)
-    runs-on: macos-14
+    name: rust (macos-15)
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - name: Checkout

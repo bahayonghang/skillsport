@@ -23,7 +23,7 @@ pub async fn get_skill_update_states_for_skills(
         "SELECT * FROM skill_update_states WHERE skill_id IN ({})",
         placeholders
     );
-    let mut query = sqlx::query_as::<_, SkillUpdateState>(&sql);
+    let mut query = sqlx::query_as::<_, SkillUpdateState>(sqlx::AssertSqlSafe(sql));
     for skill_id in skill_ids {
         query = query.bind(skill_id);
     }

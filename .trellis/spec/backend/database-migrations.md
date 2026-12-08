@@ -39,6 +39,12 @@ pool-only initialization are test-only or documented legacy-fixture seams.
   isolated from mutable runtime repair/repository code before their source is
   added with `include_str!`; otherwise an unrelated runtime fix would make
   already-migrated databases fail checksum preflight.
+- If a dependency upgrade requires adapting a checksummed migration's runtime
+  code (for example, SQLx 0.9's explicit dynamic-SQL audit), preserve its exact
+  released source bytes in a dedicated snapshot included by `SOURCE`. Adapt the
+  executable module without redefining the locked digest. The snapshot is
+  immutable history, not a second implementation. Its path must have a scoped
+  `text eol=lf` Git attribute so an `autocrlf` checkout preserves its bytes.
 - Frozen tag SQL fixtures are raw-byte locked by `fixtureSha256`. Every
   `src-tauri/tests/fixtures/db/*.sql` file must be checked out as LF through a
   path-scoped `.gitattributes` rule. Do not normalize the checksum assertion or
@@ -162,6 +168,9 @@ repair audit, restore, and FK validation are never best effort.
   digests before the focused fixture-lock test runs.
 - A locked digest for each descriptor, including migrations 3 and 4; changing
   runtime repair code alone must not change an already-released migration digest.
+- `git check-attr eol -- src-tauri/src/db/migrations/versions/v1.source.txt` and
+  the equivalent `v2.source.txt` path report `lf`; an `autocrlf` checkout preserves
+  the snapshot bytes and the locked migration-1/2 digests.
 - Fixture pre-schema assertions, six contiguous migration rows, preserved
   sentinel data, seven cascade FKs, empty `foreign_key_check`, and idempotent
   current reopen with no extra backup.

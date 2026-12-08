@@ -127,7 +127,7 @@ pub async fn get_central_repository_members_by_repositories(
          ORDER BY r.name, s.name, s.id",
         placeholders
     );
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for repository_id in repository_ids {
         query = query.bind(repository_id);
     }
@@ -476,7 +476,7 @@ pub async fn get_skill_repository_provenance_for_skills(
              WHERE skill_id IN ({})",
             placeholders
         );
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         for skill_id in chunk {
             query = query.bind(skill_id);
         }
@@ -641,7 +641,7 @@ pub async fn get_skill_repository_assignments_for_skills(
              WHERE m.skill_id IN ({})",
             placeholders
         );
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         for skill_id in chunk {
             query = query.bind(skill_id);
         }

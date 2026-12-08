@@ -55,7 +55,7 @@ impl ScanPersistenceBatch {
 
 async fn execute_scan_query<'q>(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    query: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
+    query: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
 ) -> Result<(), ScannerError> {
     query.execute(&mut **tx).await?;
     Ok(())

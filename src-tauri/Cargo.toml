@@ -25,8 +25,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-sql = { version = "2", default-features = false, features = ["sqlite"] }
-tauri-plugin-dialog = "2"
+tauri-plugin-sql = { version = "2.7", default-features = false, features = ["sqlite"] }
+tauri-plugin-dialog = "2.9"
 tauri-plugin-shell = "2"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.3.1"
@@ -35,7 +35,7 @@ tauri-plugin-single-instance = "2.4.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_norway = "0.9.42"
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "derive"] }
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "derive"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }

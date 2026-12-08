@@ -38,7 +38,7 @@ impl Fixture {
         let mut counts = Vec::new();
         for table in ["skills", "skill_installations", "operation_logs"] {
             counts.push(
-                sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
                     .fetch_one(&self.pool)
                     .await
                     .unwrap(),

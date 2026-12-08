@@ -35,7 +35,7 @@ pub async fn get_settings(
         "SELECT key, value FROM settings WHERE key IN ({})",
         placeholders
     );
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for key in keys {
         query = query.bind(key);
     }

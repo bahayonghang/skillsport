@@ -49,7 +49,7 @@ Required lanes (no inter-lane needs):
   common: ubuntu-22.04, node scripts/check/run-ci.mjs --lane common
   windows-rust: windows-2022, node scripts/check/run-ci.mjs --lane rust-platform
   linux-rust: ubuntu-22.04, node scripts/check/run-ci.mjs --lane rust-platform
-  macos-rust: macos-14, node scripts/check/run-ci.mjs --lane rust-platform
+  macos-rust: macos-15, node scripts/check/run-ci.mjs --lane rust-platform
   supply-chain: ubuntu-22.04, pnpm audit:dependencies
 
 Reusable CI:
@@ -226,12 +226,14 @@ binary build does not prove that required sidecars or package utilities exist.
 - Exceptions are exact `(ecosystem, advisory)` entries with non-empty owner and
   reason plus an ISO expiry date. Malformed, duplicate, expired, cross-ecosystem,
   or unused entries fail closed.
-- Current exceptions expire on 2026-11-30. SQLx 0.8.6's optional MySQL lock
-  closure retains `rsa 0.9.10`, whose advisory has no patched release, and
-  `rust_decimal 1.41.0` retains optional `rkyv 0.7.46`, whose fix begins at the
-  incompatible 0.8.17 line. Both packages remain in `Cargo.lock` but are absent
-  from normal and `--target all` inverse dependency trees. The exceptions are
-  advisory-specific and do not permit a package-wide or severity-wide ignore.
+- The exception list is empty. SQLx 0.9 with `libsqlite3-sys 0.39.1` removes
+  the vulnerable SQLite wrapper and the old `rsa 0.9.10` closure; the
+  `rust_decimal` upgrade removes the old `rkyv 0.7.46` closure. Do not retain
+  expired or unused exceptions after dependency upgrades.
+- SQLx 0.9 requires `AssertSqlSafe` for dynamic SQL. Every use must be backed by
+  an audited construction path: fixed SQL fragments and placeholders, bound
+  values, or an internal identifier allowlist. Do not bypass this check merely
+  to silence the compiler or for unexamined user-controlled input.
 
 ### Branch protection contract
 
@@ -413,7 +415,7 @@ jobs:
   linux-rust:
     runs-on: ubuntu-22.04
   macos-rust:
-    runs-on: macos-14
+    runs-on: macos-15
   supply-chain:
     name: supply-chain
   ci:

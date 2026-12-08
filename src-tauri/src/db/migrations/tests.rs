@@ -44,7 +44,7 @@ async fn materialize_fixture(entry: &FixtureEntry, path: &Path) {
     let pool = crate::db::pool::create_pool(path)
         .await
         .expect("open raw fixture database");
-    sqlx::raw_sql(&sql)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
         .execute(&pool)
         .await
         .expect("materialize tag fixture");
@@ -90,7 +90,11 @@ fn sibling_files(path: &Path, marker: &str) -> Vec<PathBuf> {
 async fn assert_owned_foreign_keys(pool: &db::DbPool) {
     for relation in db::repos::skill_relations_spec::owned_skill_relations() {
         let sql = format!("PRAGMA foreign_key_list({})", relation.table);
-        let rows = sqlx::query(&sql).fetch_all(pool).await.unwrap();
+        // Table identifiers come from the immutable owned-skill relation allowlist.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .fetch_all(pool)
+            .await
+            .unwrap();
         assert!(
             rows.iter().any(|row| {
                 row.try_get::<String, _>("table")
@@ -1183,7 +1187,8 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
                 "SELECT COUNT(*) AS count FROM {} WHERE {} = 'fixture-skill'",
                 relation.table, relation.skill_column
             );
-            let count = sqlx::query(&sql)
+            // Table and column identifiers come from the immutable relation specs.
+            let count = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .fetch_one(&pool)
                 .await
                 .unwrap()
@@ -1197,7 +1202,8 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
             "skill_usage_metadata",
         ] {
             let sql = format!("SELECT COUNT(*) AS count FROM {table}");
-            let count = sqlx::query(&sql)
+            // The table identifier comes from this test's fixed allowlist.
+            let count = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .fetch_one(&pool)
                 .await
                 .unwrap()
@@ -1220,7 +1226,7 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
     }
 }
 
-async fn assert_preflight_rejection(mutation_sql: &str, expected: &str) {
+async fn assert_preflight_rejection(mutation_sql: sqlx::AssertSqlSafe<&str>, expected: &str) {
     let directory = TempDir::new().unwrap();
     let database_path = directory.path().join("db.sqlite");
     let pool = db::open_database(&database_path).await.unwrap();
@@ -1300,31 +1306,43 @@ async fn preflight_accepts_the_published_pre_final_schema_v1_checksum_without_re
 #[tokio::test]
 async fn preflight_rejects_checksum_gap_and_future_versions_without_backup() {
     assert_preflight_rejection(
-        "UPDATE schema_migrations SET checksum = 'tampered' WHERE version = 1",
+        sqlx::AssertSqlSafe("UPDATE schema_migrations SET checksum = 'tampered' WHERE version = 1"),
         "checksum mismatch",
     )
     .await;
     let uppercase_alias = versions::PUBLISHED_WINDOWS_V1_CHECKSUM.to_ascii_uppercase();
     let uppercase_mutation =
         format!("UPDATE schema_migrations SET checksum = '{uppercase_alias}' WHERE version = 1");
-    assert_preflight_rejection(&uppercase_mutation, "checksum mismatch").await;
+    assert_preflight_rejection(
+        sqlx::AssertSqlSafe(uppercase_mutation.as_str()),
+        "checksum mismatch",
+    )
+    .await;
     let prefixed_mutation = format!(
         "UPDATE schema_migrations SET checksum = 'legacy-{}' WHERE version = 1",
         versions::PUBLISHED_WINDOWS_V1_CHECKSUM
     );
-    assert_preflight_rejection(&prefixed_mutation, "checksum mismatch").await;
+    assert_preflight_rejection(
+        sqlx::AssertSqlSafe(prefixed_mutation.as_str()),
+        "checksum mismatch",
+    )
+    .await;
     let cross_version_mutation = format!(
         "UPDATE schema_migrations SET checksum = '{}' WHERE version = 2",
         versions::PUBLISHED_WINDOWS_V1_CHECKSUM
     );
-    assert_preflight_rejection(&cross_version_mutation, "checksum mismatch").await;
     assert_preflight_rejection(
-        "DELETE FROM schema_migrations WHERE version = 1",
+        sqlx::AssertSqlSafe(cross_version_mutation.as_str()),
+        "checksum mismatch",
+    )
+    .await;
+    assert_preflight_rejection(
+        sqlx::AssertSqlSafe("DELETE FROM schema_migrations WHERE version = 1"),
         "not contiguous",
     )
     .await;
     assert_preflight_rejection(
-        "INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (12, 'future', 'now')",
+        sqlx::AssertSqlSafe("INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (12, 'future', 'now')"),
         "newer than supported",
     )
     .await;

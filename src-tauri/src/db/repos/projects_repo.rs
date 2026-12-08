@@ -375,7 +375,7 @@ pub async fn list_linked_projects_for_skills(
               WHERE psi.skill_id IN ({})",
             placeholders
         );
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         for id in chunk {
             query = query.bind(id);
         }
