@@ -8,6 +8,9 @@
 
 use super::*;
 
+const GITHUB_COMMIT_SHA_ACCEPT_HEADER: &str = "application/vnd.github.sha";
+const COMMIT_SHA_RESPONSE_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
 /// Resolve a branch (or tag) tip to an immutable commit SHA.
 pub(crate) async fn resolve_commit_sha(
     client: &reqwest::Client,
@@ -15,9 +18,10 @@ pub(crate) async fn resolve_commit_sha(
     auth_token: Option<&str>,
 ) -> Result<String, GithubImportError> {
     validate_repo_ref(repo)?;
-    let response = send_github_request_with_fallback(
+    let response = send_github_request_with_accept_and_fallback(
         client,
         GitHubFetchSurface::Api,
+        GITHUB_COMMIT_SHA_ACCEPT_HEADER,
         |endpoint| {
             github_endpoint_url(
                 endpoint,
@@ -34,6 +38,44 @@ pub(crate) async fn resolve_commit_sha(
     .await
     .map_err(branch_not_found_from_commit_status)?;
 
+    finish_resolve_commit_sha_response(response).await
+}
+
+#[cfg(test)]
+pub(super) async fn resolve_commit_sha_with_test_endpoints(
+    client: &reqwest::Client,
+    repo: &GitHubRepoRef,
+    endpoints: &[GitHubMirrorEndpoint],
+    auth_token: Option<&str>,
+) -> Result<String, GithubImportError> {
+    validate_repo_ref(repo)?;
+    let response = send_github_request_with_accept_and_test_endpoints(
+        client,
+        GitHubFetchSurface::Api,
+        GITHUB_COMMIT_SHA_ACCEPT_HEADER,
+        endpoints,
+        |endpoint| {
+            github_endpoint_url(
+                endpoint,
+                GitHubFetchSurface::Api,
+                &format!(
+                    "/repos/{}/{}/commits/{}",
+                    repo.owner, repo.repo, repo.branch
+                ),
+            )
+        },
+        "Failed to resolve GitHub repository commit",
+        auth_token,
+    )
+    .await
+    .map_err(branch_not_found_from_commit_status)?;
+
+    finish_resolve_commit_sha_response(response).await
+}
+
+async fn finish_resolve_commit_sha_response(
+    response: reqwest::Response,
+) -> Result<String, GithubImportError> {
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(GithubImportError::RepoNotFound);
     }
@@ -54,13 +96,41 @@ pub(crate) async fn resolve_commit_sha(
         );
     }
 
-    let payload: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| GithubImportError::Parse(e.to_string()))?;
+    let body = crate::services::bounded_ingestion::read_response_text_bounded(
+        response,
+        crate::services::bounded_ingestion::ReadLimit::new(
+            "GitHub commit SHA response",
+            COMMIT_SHA_RESPONSE_MAX_BYTES,
+        ),
+    )
+    .await
+    .map_err(|error| match error {
+        crate::services::bounded_ingestion::BoundedReadError::LimitExceeded {
+            label,
+            actual,
+            limit,
+        } => GithubImportError::Budget(crate::services::resource_budget::BudgetExceeded::new(
+            label, actual, limit,
+        )),
+        crate::services::bounded_ingestion::BoundedReadError::Http { .. } => {
+            GithubImportError::Http("Failed to read GitHub commit SHA response.".to_string())
+        }
+        crate::services::bounded_ingestion::BoundedReadError::Timeout { label } => {
+            GithubImportError::Http(format!("Timed out reading {label}."))
+        }
+        other => GithubImportError::Parse(other.to_string()),
+    })?;
+
+    let trimmed = body.trim();
+    if validate_commit_sha(trimmed).is_ok() {
+        return Ok(trimmed.to_string());
+    }
+
+    let payload: serde_json::Value =
+        serde_json::from_str(trimmed).map_err(|e| GithubImportError::Parse(e.to_string()))?;
     let sha = payload
         .get("sha")
-        .and_then(|value| value.as_str())
+        .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
         .to_string();
     validate_commit_sha(&sha)?;

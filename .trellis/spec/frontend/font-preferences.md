@@ -1,112 +1,75 @@
-# 字体偏好与中文 fallback 契约
+# 字体偏好与可选回退字体契约
 
-> 建立于 2026-07-12（任务 07-12-theme-default-fonts），由任务 07-12-typography-theme-density 扩展为亮色/暗色双 profile。字体偏好统一由 `src/lib/displayFont.ts` 管理；Source Han 只查找系统字体，不进入仓库或安装包。
+> 建立于 2026-07-12，于 2026-12-02 收敛为全局单一界面字体 + 可选回退字体（`v3`）。字体偏好统一由 `src/lib/displayFont.ts` 管理；Source Han 只查找系统字体，不进入仓库或安装包。
 
 ## 1. Scope / Trigger
 
-修改 Display/Body 字体预设、自定义 family、中文 fallback、主题字体模式、字号或对应设置项时适用。组件不得自行拼接 CSS font stack，也不得直接调用 Tauri `invoke()`。
+修改全局界面字体预设、自定义 family、可选回退字体、字号或对应设置项时适用。组件不得自行拼接 CSS font stack，也不得直接调用 Tauri `invoke()`。
 
 ## 2. Signatures
 
 ```ts
-type FontThemeMode = "light" | "dark";
-type ChineseFallbackKey = "system" | "sourceHanSerif" | "custom";
+type UiFontKey = "system" | "geist" | "inter" | "jetbrains" | "serif" | "custom";
+type FallbackFontKey = "system" | "sourceHanSerif" | "custom";
 
-interface FontProfile {
-  display: DisplayFontKey;
-  displayCustom: string;
-  displayChineseFallback: ChineseFallbackKey;
-  displayChineseFallbackCustom: string;
-  body: BodyFontKey;
-  bodyCustom: string;
-  bodyChineseFallback: ChineseFallbackKey;
-  bodyChineseFallbackCustom: string;
+interface UiFontProfile {
+  font: UiFontKey;
+  fontCustom: string;
+  fallback: FallbackFontKey;
+  fallbackCustom: string;
 }
 
-interface ThemedFontPreferences {
-  light: FontProfile;
-  dark: FontProfile;
+interface FontPreferences extends UiFontProfile {
   scale: number;
 }
 
-loadThemedFontPreferences(): Promise<ThemedFontPreferences>;
-applyThemedFontPreferences(prefs, activeMode): void;
-activateFontTheme(mode): void;
-saveDisplayFont(mode, key, custom): Promise<void>;
-saveDisplayChineseFallback(mode, key, custom): Promise<void>;
-saveBodyFont(mode, key, custom): Promise<void>;
-saveBodyChineseFallback(mode, key, custom): Promise<void>;
+loadFontPreferences(legacySourceMode?: FontThemeMode): Promise<FontPreferences>;
+applyFontPreferences(prefs: FontPreferences): void;
+applyUiFont(key, custom, fallback, fallbackCustom): void;
+saveUiFont(key, custom): Promise<void>;
+saveFallbackFont(key, custom): Promise<void>;
+saveFontScale(scale): Promise<void>;
+resolveUiFontFamily(profile: UiFontProfile): string;
 ```
-
-`fontThemeModeForFlavor()` 是 flavor 到 mode 的唯一分类边界：`glass-light` 为 `light`，`glass-dark` 为 `dark`（1.1.0 起只有这两个主题）。
 
 ## 3. Contracts
 
-| 字段 | light setting key | dark setting key | 默认值 |
+| 字段 | setting key | 允许值 | 默认值 |
 | --- | --- | --- | --- |
-| Display Primary | `display_font_light_v2` | `display_font_dark_v2` | `geist` |
-| Display Custom | `display_font_custom_light_v2` | `display_font_custom_dark_v2` | 空 |
-| Display Chinese Fallback | `display_chinese_fallback_light_v2` | `display_chinese_fallback_dark_v2` | `system` |
-| Display Fallback Custom | `display_chinese_fallback_custom_light_v2` | `display_chinese_fallback_custom_dark_v2` | 空 |
-| Body Primary | `body_font_light_v2` | `body_font_dark_v2` | `geist`（1.1.0 起；1.0.x 为 `jetbrains`） |
-| Body Custom | `body_font_custom_light_v2` | `body_font_custom_dark_v2` | 空 |
-| Body Chinese Fallback | `body_chinese_fallback_light_v2` | `body_chinese_fallback_dark_v2` | `system` |
-| Body Fallback Custom | `body_chinese_fallback_custom_light_v2` | `body_chinese_fallback_custom_dark_v2` | 空 |
-| Scale | `font_scale_v1` | `font_scale_v1` | `1` |
-| 1.1.0 默认值迁移标记 | `font_defaults_v1_1_applied` | 同左（全局一个） | 未设置；迁移完成写 `1` |
+| 界面主字体 | `ui_font_v3` | `system \| geist \| inter \| jetbrains \| serif \| custom` | `system` |
+| 界面自定义字体族 | `ui_font_custom_v3` | 最长 256 字节、无控制字符（允许空串） | 空 |
+| 回退字体（可选） | `ui_font_fallback_v3` | `system \| sourceHanSerif \| custom` | `system` |
+| 回退自定义字体族 | `ui_font_fallback_custom_v3` | 最长 256 字节、无控制字符（允许空串） | 空 |
+| 字号缩放 | `font_scale_v1` | `0.875 \| 1 \| 1.125` | `1` |
 
-- 同明暗类别 flavor 共享 profile；Scale 保持全局，不按 mode 拆分。
-- **1.1.0 正文默认值迁移（D-F1 方案 A）**：v1→v2 迁移会把整份 profile（含默认 `jetbrains`）落盘，无法区分主动选择与默认值。因此加载时若 `font_defaults_v1_1_applied` 不等于 `1`，对每个 mode：解析后的 Body Primary 为 `jetbrains` 且 Body Custom 去空白后为空，则改为 `geist`；有 Custom family 的不改。改写走同一 per-key 写入队列：profile 需要补写时随整份写入，否则只写 `body_font_{mode}_v2`；读取期间用户改过 body 的 mode 不写（revision 合并已保留用户值）。profile 写入完成后再写标记 `1`，之后永不再执行；主动选择 JetBrains Mono 的老用户需要重选一次（CHANGELOG 明示）。
-- 空 Custom 的 Body 回退链与 `data-body-font` 均为 `geist`（与默认值一致）。
-- 加载优先级固定为有效 v2 -> 旧全局 v1 -> 默认值。首次迁移把同一份旧 profile 同时写入 light/dark v2，旧 key 保留。
-- 部分迁移按字段回退；加载期间发生的用户编辑必须通过 revision/合并保护，不得被迁移补写覆盖。
-- 所有 `set_setting` 写入必须按 setting key 串行；迁移补写先入队，后续用户保存后入队并最终获胜。加载 Promise 在迁移写入结束后返回当时的最新缓存，不能返回写入前捕获的旧快照。
-- active mode 保存后实时应用；inactive mode 只更新目标缓存与 setting，不能修改根节点字体 data attributes 或 CSS variables。
-- 字体链顺序固定为 `Primary -> optional Chinese Fallback -> role-specific system tail`。
-- fallback 使用标准 CSS 缺字机制，不通过 `unicode-range` 强制切换脚本。
-- `system` 不追加指定 family；`sourceHanSerif` 追加 `"Source Han Serif SC VF", "思源宋体 VF"`；`custom` 作为单个加引号 family 安全序列化。
-- 自定义 family 的反斜线、引号和控制字符必须被处理，不能把输入解释成任意 CSS stack。
-- specimen 与 DOM apply 必须复用 `displayFont.ts` 的同一字体链解析函数。
-- 禁止为 fallback 新增 `@font-face`、字体二进制、下载/安装逻辑或 Tauri resource。
+- 不再区分亮色 / 暗色主题字体，不再区分标题 Display / 正文 Body 角色；单一 `--font-ui` 同时驱动 `--font-display`（`--font-heading`）与 `--font-body`（`--font-sans`）；代码等宽 `--font-mono` 保持独立。
+- 四个 `v3` key 均注册在 `src-tauri/src/commands/settings_policy.rs` 的 `SettingCategory::Font` 白名单中；旧 `_v1` / `_light_v2` / `_dark_v2` key 保留只读迁移兼容，不删除数据库旧行。
+- 首次加载若 `ui_font_v3` 有效，则直接按 `v3` 加载并补全缺失字段，不执行旧配置迁移。
+- 若 `ui_font_v3` 缺失（全新安装或旧版升级），按当前主题 `legacySourceMode` 从 `body_*_{mode}_v2 → body_*_v1` 读取旧正文配置：
+  - 若旧主字体为历史默认（`geist` 或 `jetbrains` 且 custom 为空）或缺失，迁为新默认 `system`。
+  - 若旧主字体为非空 `custom` 或显式非默认预设（如 `inter` / `serif` / `system`），保留其选择。
+  - 若旧回退字体为 `sourceHanSerif` 或非空 `custom`，完整保留。
+  - 迁移结果落盘到 4 个 `v3` key；加载期间用户通过 UI 保存的字段受 revision 保护并走同 key 串行写入队列，用户最新值永远胜出。
+- 字体链顺序固定为 `Primary -> optional Fallback -> system tail`；不通过 `unicode-range` 强制切换脚本。
+- 当主字体为 `system`（或空 `custom`）且设置了非空回退字体时，使用 `-apple-system, "Segoe UI", <fallback>, ui-sans-serif, system-ui, sans-serif`，避免 Windows WebView2 下前置 `ui-sans-serif` 吞掉用户指定的 CJK 回退字体。
+- 自定义 family 的反斜线、引号和控制字符必须经 `quoteFontFamily()` 清洗序列化，不能把输入解释成任意 CSS stack。
+- specimen 与 DOM apply 必须复用 `resolveUiFontFamily()`；禁止为 fallback 新增 `@font-face`、字体二进制、下载/安装逻辑或 Tauri resource。
+- 外观页两个字体选择器使用 `FontFamilyPicker`（`presetNamespace`: `"uiFontOption" | "fallbackFontOption"`），本机列表只经 `src/lib/systemFonts.ts` 获取。
 
 ## 4. Validation & Error Matrix
 
 | 条件 | 行为 |
 | --- | --- |
-| v2 preset 缺失、读取失败或非法 | 回退同字段旧 v1；旧值也无效时回退默认值 |
-| v2 Custom 为空字符串 | 视为明确值，不回退旧 Custom |
-| Custom 仅空白 | 应用时按 `system` 处理，但保留原 setting |
-| Custom 包含引号、反斜线或控制字符 | 序列化为一个有效 family，不允许 CSS 注入或整条声明失效 |
-| Source Han / Custom 未安装或缺字 | 浏览器继续尝试 system tail，不阻塞启动 |
-| scale 非数字 | 回落默认值；有效数字限制在 `0.75..1.5` |
-| 迁移读取期间保存某字段 | 最终缓存和 v2 值保留用户新值，不被旧值/默认值覆盖 |
-| 迁移补写期间再次保存同一 key | 新保存等待该 key 的迁移写入结束，最终持久化值与返回缓存都采用新值 |
-| 标记缺失、Body=`jetbrains` 且 Custom 非空 | 不改写 Body，仍写标记 |
-| 标记读取失败（视为缺失） | 迁移重跑一次；只影响 Body=`jetbrains` 且无 Custom 的 mode |
+| `ui_font_v3` 有效 | 直接使用 `v3` 值，不读旧 key |
+| `ui_font_v3` 缺失或非法 | 执行一次性 `v2/v1 → v3` 迁移并持久化 `v3` |
+| `custom` 仅空白 | 应用时按 `system` 处理，清空内联 `--font-ui` |
+| `custom` 含引号、反斜线或控制字符 | 序列化为单个安全加引号 family，防止 CSS 注入 |
+| `scale` 非数字 | 回落默认值 `1`；有效数字钳制在 `0.75..1.5` |
+| 加载或迁移写回期间用户保存某字段 | revision 保护 + per-key 串行队列确保用户新值最终获胜 |
 
-## 5. Good / Base / Bad Cases
+## 5. Tests Required
 
-- Good：active=`dark`，编辑 light Display 只更新 light specimen；切到 glass-light 后立即应用该 light profile。
-- Base：新安装的 light/dark 均为 Display=`geist`、Body=`geist`、两个 fallback=`system`，Scale=`1`。
-- 1.1.0 upgrade：老用户 v2 落盘 Body=`jetbrains`、Custom 为空且无标记，首次加载后 light/dark Body 均为 `geist`，标记写入；再次把 Body 选回 `jetbrains` 后不会被改写。
-- Migration：旧 v1 Display=`serif` 时，首次加载的 light/dark 都为 `serif`，后续可独立修改。
-- Bad：在 Appearance 组件里拼 `font-family`、把用户输入当逗号 stack，或保存 inactive mode 时修改当前 DOM。
-
-## 6. Tests Required
-
-- `src/test/stores/themeStore.test.ts`：两个 flavor 到 light/dark 的完整映射。
-- `src/test/lib/displayFont.test.ts`：默认值、三种 fallback、v1 双份迁移、部分/非法 v2、并发编辑保护、mode 隔离、安全字体链与全局 Scale；1.1.0 迁移：旧默认 `jetbrains` → `geist`、v1-only `jetbrains`、有 Custom 不改、标记已存在不重复、读取期间与改写期间的用户保存获胜。
-- 并发编辑测试必须分别覆盖读取阶段和迁移写回阶段，并断言未编辑字段仍从持久化结果合并、同 key 的最新用户值最终落盘。
-- `src/test/pages/SettingsView.test.tsx`：亮/暗 editor、当前标识、不切 Theme、Custom 渐进显示、mode-specific key 写入、specimen 与可访问名称。
-- `src/test/contracts/fontContract.test.ts`：CSS token 生效、根 `--font-body` 默认 Geist，且没有 fallback `@font-face` 声明。
-- 改动后至少运行定向 Vitest、`pnpm build` 与 `just ci`。
-
-## 7. Wrong vs Correct
-
-```ts
-// Wrong: 组件拼 stack，用户输入可改变 CSS 结构
-style={{ fontFamily: `${custom}, sans-serif` }}
-
-// Correct: 组件提交 mode + 结构化偏好，共享边界负责缓存、持久化和应用
-await saveDisplayChineseFallback(editorMode, key, custom);
-```
+- `src-tauri/src/commands/settings_policy.rs`：4 个 `v3` key 白名单校验与拒绝非法值测试。
+- `src/test/lib/displayFont.test.ts`：默认 `system`、`system + fallback` 链、自定义转义、一次性迁移（旧默认 `geist`/`jetbrains` → `system`、自定义与显式预设保留、`v3` 不重复迁移）、并发编辑保护与克隆返回。
+- `src/test/pages/SettingsView.test.tsx`：无亮/暗主题字体切换与标题/正文拆分、单预览卡、切换主题不改字体、预设/手输写入 `v3` key。
+- `src/test/contracts/fontContract.test.ts`：CSS `--font-ui` 默认系统栈并驱动 `--font-display` / `--font-body`，无 fallback `@font-face`。

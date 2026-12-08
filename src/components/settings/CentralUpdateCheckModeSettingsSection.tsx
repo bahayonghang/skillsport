@@ -44,7 +44,7 @@ export function CentralUpdateCheckModeSettingsSection({
           onClick={() => onChange("sync")}
         />
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">
+      <p className="mt-3 max-w-3xl text-xs leading-5 text-muted-foreground">
         {t("settings.centralUpdateCheckModeHint")}
       </p>
     </SettingsSection>
@@ -73,7 +73,7 @@ function ModeButton({
       disabled={disabled}
       aria-pressed={active}
       className={cn(
-        "h-auto justify-start whitespace-normal rounded-inner p-4 text-left",
+        "h-auto min-h-[40px] justify-start whitespace-normal rounded-inner p-4 text-left",
         active &&
           "border-primary-stroke bg-primary-tint text-foreground hover:bg-primary-tint",
       )}

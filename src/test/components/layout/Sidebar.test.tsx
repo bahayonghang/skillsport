@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { useProjectsStore } from "@/stores/projectsStore";
+import { useTargetStore } from "@/stores/targetStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { SIDEBAR_WORKSPACE_SECTIONS_KEY } from "@/lib/sidebarWorkspacePrefs";
-import type { Project } from "@/types";
+import type { Project, TargetSummary } from "@/types";
 
 vi.mock("@/stores/platformStore", () => ({
   usePlatformStore: vi.fn(),
@@ -137,6 +138,11 @@ describe("Sidebar", () => {
       projects: [],
       scanningProjectIds: new Set(),
     });
+    useTargetStore.setState({
+      activeTarget: { id: "local", kind: "local", label: "Local", isActive: true },
+      sshReachability: { phase: "idle" },
+      targetsResolved: true,
+    });
   });
 
   it("has no header row: the first focusable entry is Dashboard", () => {
@@ -204,6 +210,87 @@ describe("Sidebar", () => {
     expect(within(central).getByText("10").closest("[data-slot=badge]")).toHaveAttribute("data-tone", "primary");
     const universal = screen.getByRole("button", { name: /Universal/ });
     expect(within(universal).getByText("7").closest("[data-slot=badge]")).toHaveAttribute("data-tone", "neutral");
+  });
+
+  it.each([
+    {
+      name: "local",
+      activeTarget: { id: "local", kind: "local", label: "Local", isActive: true } satisfies TargetSummary,
+      reachability: { phase: "idle" as const },
+      visible: true,
+    },
+    {
+      name: "wsl with a stale ssh failure",
+      activeTarget: {
+        id: "wsl-ubuntu",
+        kind: "wsl",
+        label: "Ubuntu",
+        isActive: true,
+      } satisfies TargetSummary,
+      reachability: {
+        phase: "unreachable" as const,
+        targetId: "ssh-demo",
+        message: "connection refused",
+      },
+      visible: true,
+    },
+    {
+      name: "reachable ssh",
+      activeTarget: {
+        id: "ssh-demo",
+        kind: "ssh",
+        label: "Lab",
+        host: "lab.local",
+        isActive: true,
+      } satisfies TargetSummary,
+      reachability: { phase: "reachable" as const, targetId: "ssh-demo" },
+      visible: true,
+    },
+    {
+      name: "checking ssh",
+      activeTarget: {
+        id: "ssh-demo",
+        kind: "ssh",
+        label: "Lab",
+        host: "lab.local",
+        isActive: true,
+      } satisfies TargetSummary,
+      reachability: { phase: "checking" as const, targetId: "ssh-demo" },
+      visible: false,
+    },
+    {
+      name: "unreachable ssh",
+      activeTarget: {
+        id: "ssh-demo",
+        kind: "ssh",
+        label: "Lab",
+        host: "lab.local",
+        isActive: true,
+      } satisfies TargetSummary,
+      reachability: {
+        phase: "unreachable" as const,
+        targetId: "ssh-demo",
+        message: "connection refused",
+      },
+      visible: false,
+    },
+  ])("central count visibility when the active target is $name", ({ activeTarget, reachability, visible }) => {
+    useTargetStore.setState({ activeTarget, sshReachability: reachability });
+    renderSidebar("/central");
+    const central = screen.getByRole("button", { name: /中央技能库/ });
+    if (visible) {
+      expect(within(central).getByText("10")).toBeInTheDocument();
+    } else {
+      expect(within(central).queryByText("10")).not.toBeInTheDocument();
+    }
+    expect(within(screen.getByRole("button", { name: /Universal/ })).getByText("7")).toBeInTheDocument();
+  });
+
+  it("hides the central count before the target list resolves", () => {
+    useTargetStore.setState({ targetsResolved: false });
+    renderSidebar("/central");
+    const central = screen.getByRole("button", { name: /中央技能库/ });
+    expect(within(central).queryByText("10")).not.toBeInTheDocument();
   });
 
   it("renders expanded sidebar by default", () => {
@@ -382,6 +469,54 @@ describe("Sidebar", () => {
 
     expect(within(universalButton).getByText("7")).toBeInTheDocument();
     expect(within(universalButton).queryByText("10")).not.toBeInTheDocument();
+  });
+
+  it("folds enabled Antigravity into Universal without showing a duplicate standalone platform", () => {
+    vi.mocked(usePlatformStore).mockImplementation((selector?: unknown) => {
+      const state = buildPlatformStoreState({
+        agents: [
+          ...mockAgents,
+          {
+            id: "antigravity",
+            display_name: "Antigravity",
+            category: "coding",
+            global_skills_dir: "~/.agents/skills/",
+            is_detected: true,
+            is_builtin: true,
+            is_enabled: true,
+          },
+          {
+            id: "gemini-cli",
+            display_name: "Gemini CLI (legacy)",
+            category: "coding",
+            global_skills_dir: "~/.gemini/skills/",
+            is_detected: true,
+            is_builtin: true,
+            is_enabled: true,
+          },
+        ],
+        skillsByAgent: {
+          "claude-code": 5,
+          codex: 7,
+          antigravity: 7,
+          cursor: 3,
+          "gemini-cli": 2,
+          central: 10,
+        },
+      });
+      if (typeof selector === "function") return selector(state);
+      return state;
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/central"]}>
+        <Sidebar />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("button", { name: /Universal/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Gemini CLI \(legacy\)/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Antigravity/ })).not.toBeInTheDocument();
   });
 
   it("keeps lobster platforms out of the sidebar when the lobster group is enabled", () => {

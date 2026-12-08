@@ -111,7 +111,7 @@ pub async fn delete_leftover_installations_and_observations_for_paths(
              WHERE installed_path IN ({placeholders})
                AND skill_id NOT IN (SELECT id FROM skills WHERE is_central = 1)"
         );
-        let mut install_query = sqlx::query(&install_sql);
+        let mut install_query = sqlx::query(sqlx::AssertSqlSafe(install_sql));
         for path in chunk {
             install_query = install_query.bind(path);
         }
@@ -123,7 +123,7 @@ pub async fn delete_leftover_installations_and_observations_for_paths(
                AND is_read_only = 0
                AND source_kind != 'plugin'"
         );
-        let mut observation_query = sqlx::query(&observation_sql);
+        let mut observation_query = sqlx::query(sqlx::AssertSqlSafe(observation_sql));
         for path in chunk {
             observation_query = observation_query.bind(path);
         }
@@ -158,7 +158,7 @@ pub async fn delete_stale_skill_installations(
         placeholders
     );
 
-    let mut q = sqlx::query(&sql).bind(agent_id);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(agent_id);
     for id in found_skill_ids {
         q = q.bind(id.as_str());
     }
@@ -192,7 +192,7 @@ pub async fn get_skill_installations_for_skills(
             "SELECT * FROM skill_installations WHERE skill_id IN ({})",
             placeholders
         );
-        let mut query = sqlx::query_as::<_, SkillInstallation>(&sql);
+        let mut query = sqlx::query_as::<_, SkillInstallation>(sqlx::AssertSqlSafe(sql));
         for id in chunk {
             query = query.bind(id);
         }

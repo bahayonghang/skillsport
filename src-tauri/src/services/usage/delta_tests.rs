@@ -449,7 +449,7 @@ async fn snapshot(pool: &DbPool) -> Vec<String> {
         "skill_call_scan_state",
     ] {
         let columns: Vec<(i64, String, String, i64, Option<String>, i64)> =
-            sqlx::query_as(&format!("PRAGMA table_info({table})"))
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
                 .fetch_all(pool)
                 .await
                 .unwrap();
@@ -458,7 +458,7 @@ async fn snapshot(pool: &DbPool) -> Vec<String> {
             .map(|c| c.1.as_str())
             .collect::<Vec<_>>()
             .join(",");
-        let data:String=sqlx::query_scalar(&format!("SELECT json_group_array(json_array({names})) FROM (SELECT * FROM {table} ORDER BY rowid)")).fetch_one(pool).await.unwrap();
+        let data:String=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT json_group_array(json_array({names})) FROM (SELECT * FROM {table} ORDER BY rowid)"))).fetch_one(pool).await.unwrap();
         result.push(format!("{table}:{data}"));
     }
     result
@@ -481,7 +481,7 @@ async fn usage_delta_all_publication_stages_rollback_and_retry() {
         .await;
         publish(&pool, p, true).await;
         let before = snapshot(&pool).await;
-        sqlx::query(&format!("CREATE TRIGGER reject_publication BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'fixture'); END")).execute(&pool).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER reject_publication BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'fixture'); END"))).execute(&pool).await.unwrap();
         let p = plan(
             &pool,
             "claude-code",

@@ -1,6 +1,7 @@
 //! Shared Local/SSH/WSL Central-skill delete batch orchestration.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::db::{self, DbPool};
@@ -112,15 +113,54 @@ pub(in crate::services::central_skills) async fn recover_selected_pending_operat
     Ok(failures)
 }
 
+pub type DeleteProgressCallback<'a> = &'a (dyn Fn(&str, Option<bool>) + Send + Sync);
+
 pub(super) async fn delete_central_skills_for_target(
     pool: &DbPool,
     active_target: &ActiveTarget,
     requests: &[BatchDeleteCentralSkillRequest],
     batch_id: Option<&str>,
 ) -> Result<Vec<CentralSkillDeleteItemOutcome>, CentralSkillsError> {
+    let (outcomes, _) =
+        delete_central_skills_for_target_inner(pool, active_target, requests, batch_id, None, None)
+            .await?;
+    Ok(outcomes)
+}
+
+pub async fn delete_central_skills_for_target_cancellable(
+    pool: &DbPool,
+    active_target: &ActiveTarget,
+    requests: &[BatchDeleteCentralSkillRequest],
+    cancel: Option<&AtomicBool>,
+    on_item: Option<DeleteProgressCallback<'_>>,
+) -> Result<(BatchDeleteCentralSkillResult, bool), CentralSkillsError> {
+    let batch_id = uuid::Uuid::new_v4().to_string();
+    let (outcomes, cancelled) = delete_central_skills_for_target_inner(
+        pool,
+        active_target,
+        requests,
+        Some(&batch_id),
+        cancel,
+        on_item,
+    )
+    .await?;
+    Ok((public_delete_batch_result(outcomes), cancelled))
+}
+
+async fn delete_central_skills_for_target_inner(
+    pool: &DbPool,
+    active_target: &ActiveTarget,
+    requests: &[BatchDeleteCentralSkillRequest],
+    batch_id: Option<&str>,
+    cancel: Option<&AtomicBool>,
+    on_item: Option<DeleteProgressCallback<'_>>,
+) -> Result<(Vec<CentralSkillDeleteItemOutcome>, bool), CentralSkillsError> {
     let ordered_requests = deduplicate_delete_requests(requests);
     if ordered_requests.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
+    }
+    if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+        return Ok((Vec::new(), true));
     }
 
     let _mutation_guard = crate::services::central_mutation::acquire_target_mutation_guard(
@@ -138,12 +178,14 @@ pub(super) async fn delete_central_skills_for_target(
     } else {
         None
     };
-    delete_central_skills_under_guard(
+    delete_central_skills_under_guard_cancellable(
         pool,
         active_target,
         ordered_requests,
         batch_id,
         remote.as_ref(),
+        cancel,
+        on_item,
     )
     .await
 }
@@ -155,6 +197,28 @@ pub(in crate::services::central_skills) async fn delete_central_skills_under_gua
     batch_id: Option<&str>,
     remote: Option<&Arc<crate::targets::ConnectedRemoteTarget>>,
 ) -> Result<Vec<CentralSkillDeleteItemOutcome>, CentralSkillsError> {
+    let (outcomes, _) = delete_central_skills_under_guard_cancellable(
+        pool,
+        active_target,
+        ordered_requests,
+        batch_id,
+        remote,
+        None,
+        None,
+    )
+    .await?;
+    Ok(outcomes)
+}
+
+async fn delete_central_skills_under_guard_cancellable(
+    pool: &DbPool,
+    active_target: &ActiveTarget,
+    ordered_requests: Vec<BatchDeleteCentralSkillRequest>,
+    batch_id: Option<&str>,
+    remote: Option<&Arc<crate::targets::ConnectedRemoteTarget>>,
+    cancel: Option<&AtomicBool>,
+    on_item: Option<DeleteProgressCallback<'_>>,
+) -> Result<(Vec<CentralSkillDeleteItemOutcome>, bool), CentralSkillsError> {
     let selected_skill_ids = ordered_requests
         .iter()
         .map(|request| request.skill_id.clone())
@@ -208,8 +272,16 @@ pub(in crate::services::central_skills) async fn delete_central_skills_under_gua
     recovery_failures.extend(force_failures);
 
     let mut outcomes = Vec::with_capacity(ordered_requests.len());
+    let mut cancelled = false;
     for request in ordered_requests {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            cancelled = true;
+            break;
+        }
         let skill_id = request.skill_id;
+        if let Some(on_item) = on_item {
+            on_item(&skill_id, None);
+        }
         let result = if let Some(error) = recovery_failures.remove(&skill_id) {
             Err(error)
         } else if let Some(connection) = remote {
@@ -233,9 +305,12 @@ pub(in crate::services::central_skills) async fn delete_central_skills_under_gua
             .await
             .map_err(|error| CentralSkillDeleteItemError::new("prepare", error))
         };
+        if let Some(on_item) = on_item {
+            on_item(&skill_id, Some(result.is_ok()));
+        }
         outcomes.push(CentralSkillDeleteItemOutcome { skill_id, result });
     }
-    Ok(outcomes)
+    Ok((outcomes, cancelled))
 }
 
 #[cfg(test)]

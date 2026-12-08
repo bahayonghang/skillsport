@@ -50,9 +50,12 @@ describe("updateCenterStore", () => {
     useUpdateCenterStore.setState({
       inventory: null,
       isRefreshing: false,
+      retryingRepositoryIds: [],
       refreshProgress: null,
       isApplying: false,
       isForcing: false,
+      activeJob: null,
+      lastResult: null,
       lastRefreshedAt: null,
       error: null,
       requiresInventoryReload: false,
@@ -427,6 +430,293 @@ describe("updateCenterStore", () => {
 
       expect(result).toEqual({ succeeded: [], failed: [] });
       expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("subscribes to inventory progress events while retrying failed repositories", async () => {
+      let progressHandler:
+        | ((event: { payload: Record<string, unknown> }) => void)
+        | undefined;
+      const unlisten = vi.fn();
+      mockListen.mockImplementation(async (_event, handler) => {
+        progressHandler = handler;
+        return unlisten;
+      });
+      let resolveInvoke: ((inventory: SkillUpdateInventory) => void) | undefined;
+      mockInvoke.mockImplementation(
+        () =>
+          new Promise<SkillUpdateInventory>((resolve) => {
+            resolveInvoke = resolve;
+          }),
+      );
+
+      const pending = useUpdateCenterStore
+        .getState()
+        .retryRepositories(["repo-a"], { kind: "all", mode: "sync" });
+      await vi.waitFor(() => expect(mockInvoke).toHaveBeenCalledOnce());
+      expect(mockListen.mock.invocationCallOrder[0]).toBeLessThan(
+        mockInvoke.mock.invocationCallOrder[0],
+      );
+      const operationId = mockInvoke.mock.calls[0][1].operationId as string;
+      progressHandler?.({
+        payload: {
+          operationId,
+          status: "repository_started",
+          total: 1,
+          completed: 0,
+          repositoryKey: "owner/repo-a/main",
+          repositoryName: "owner/repo-a",
+        },
+      });
+      expect(useUpdateCenterStore.getState().refreshProgress).toMatchObject({
+        phase: "checking",
+        total: 1,
+        completed: 0,
+        activeRepositories: [
+          { key: "owner/repo-a/main", name: "owner/repo-a" },
+        ],
+      });
+
+      resolveInvoke?.(emptyInventory());
+      await pending;
+      expect(unlisten).toHaveBeenCalledOnce();
+      expect(useUpdateCenterStore.getState().refreshProgress).toBeNull();
+    });
+  });
+
+  describe("execution progress and cancellation", () => {
+    const sampleDecisions: SkillUpdateDecisions = {
+      updates: ["skill-a", "skill-b"],
+      keepMissing: [],
+      deleteMissing: [],
+      importAdditions: [],
+      skipAdditions: [],
+      unskipAdditions: [],
+      removePlatformDuplicates: [],
+      removeDeletedPlatformCopies: [],
+    };
+
+    it("subscribes before apply invoke, merges matching jobId, ignores stale events, and collapses on clean success", async () => {
+      let handler: ((event: { payload: Record<string, unknown> }) => void) | undefined;
+      const unlisten = vi.fn();
+      mockListen.mockImplementation(async (_event, cb) => {
+        handler = cb;
+        return unlisten;
+      });
+      let resolveApply: ((result: SkillUpdateApplyResult) => void) | undefined;
+      mockInvoke.mockImplementation((command: string) => {
+        if (command === "apply_skill_update_decisions") {
+          return new Promise<SkillUpdateApplyResult>((resolve) => {
+            resolveApply = resolve;
+          });
+        }
+        return Promise.resolve(emptyInventory());
+      });
+
+      const pending = useUpdateCenterStore
+        .getState()
+        .apply(sampleDecisions, { kind: "all" });
+
+      await vi.waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith(
+          "apply_skill_update_decisions",
+          expect.objectContaining({ jobId: expect.any(String) }),
+        ),
+      );
+      expect(mockListen.mock.calls[0]?.[0]).toBe(
+        "central://update-center-job-progress",
+      );
+      expect(mockListen.mock.invocationCallOrder[0]).toBeLessThan(
+        mockInvoke.mock.invocationCallOrder[0],
+      );
+
+      const jobId = mockInvoke.mock.calls[0][1].jobId as string;
+      handler?.({
+        payload: {
+          jobId: "stale-job",
+          kind: "apply",
+          status: "running",
+          phase: "updating_skills",
+          stepIndex: 1,
+          stepTotal: 2,
+          completed: 2,
+          total: 2,
+          succeeded: 2,
+          failed: 0,
+          skipped: 0,
+        },
+      });
+      expect(useUpdateCenterStore.getState().activeJob?.completed).toBe(0);
+
+      handler?.({
+        payload: {
+          jobId,
+          kind: "apply",
+          status: "running",
+          phase: "staging_updates",
+          stepIndex: 1,
+          stepTotal: 2,
+          completed: 1,
+          total: 2,
+          succeeded: 1,
+          failed: 0,
+          skipped: 0,
+          currentItem: "skill-a",
+          batchIndex: 1,
+          batchTotal: 1,
+        },
+      });
+      expect(useUpdateCenterStore.getState().activeJob).toMatchObject({
+        jobId,
+        phase: "staging_updates",
+        completed: 1,
+        total: 2,
+        currentItem: "skill-a",
+      });
+
+      resolveApply?.({
+        updatedSkillIds: ["skill-a", "skill-b"],
+        keptMissingSkillIds: [],
+        deletedSkillIds: [],
+        importedSkillIds: [],
+        skippedAdditions: [],
+        unskippedAdditions: [],
+        removedPlatformDuplicatePaths: [],
+        removedDeletedPlatformCopyPaths: [],
+        failures: [],
+        cancelled: false,
+      });
+      await pending;
+
+      expect(unlisten).toHaveBeenCalledOnce();
+      expect(useUpdateCenterStore.getState().activeJob).toBeNull();
+      expect(useUpdateCenterStore.getState().lastResult).toBeNull();
+    });
+
+    it("cancels active job via cancel_central_skill_updates and keeps cancelled result banner", async () => {
+      let resolveApply: ((result: SkillUpdateApplyResult) => void) | undefined;
+      mockInvoke.mockImplementation((command: string) => {
+        if (command === "apply_skill_update_decisions") {
+          return new Promise<SkillUpdateApplyResult>((resolve) => {
+            resolveApply = resolve;
+          });
+        }
+        if (command === "cancel_central_skill_updates") {
+          return Promise.resolve(undefined);
+        }
+        return Promise.resolve(emptyInventory());
+      });
+
+      const pending = useUpdateCenterStore
+        .getState()
+        .apply(sampleDecisions, { kind: "all" });
+      await vi.waitFor(() =>
+        expect(useUpdateCenterStore.getState().activeJob?.jobId).toBeTruthy(),
+      );
+      const jobId = useUpdateCenterStore.getState().activeJob!.jobId;
+
+      await useUpdateCenterStore.getState().cancelActiveJob();
+      await useUpdateCenterStore.getState().cancelActiveJob();
+      expect(mockInvoke).toHaveBeenCalledWith("cancel_central_skill_updates", {
+        jobId,
+      });
+      expect(
+        mockInvoke.mock.calls.filter(
+          ([cmd]) => cmd === "cancel_central_skill_updates",
+        ),
+      ).toHaveLength(1);
+      expect(useUpdateCenterStore.getState().activeJob?.status).toBe(
+        "cancelling",
+      );
+
+      resolveApply?.({
+        updatedSkillIds: ["skill-a"],
+        keptMissingSkillIds: [],
+        deletedSkillIds: [],
+        importedSkillIds: [],
+        skippedAdditions: [],
+        unskippedAdditions: [],
+        removedPlatformDuplicatePaths: [],
+        removedDeletedPlatformCopyPaths: [],
+        failures: [],
+        cancelled: true,
+      });
+      await pending;
+
+      expect(useUpdateCenterStore.getState().lastResult).toMatchObject({
+        kind: "apply",
+        status: "cancelled",
+        succeeded: 1,
+        cancelled: true,
+      });
+      useUpdateCenterStore.getState().dismissLastResult();
+      expect(useUpdateCenterStore.getState().lastResult).toBeNull();
+    });
+
+    it("passes jobId and subscribes for forceUpdateSkills and forceMirrorRepositories", async () => {
+      const unlisten = vi.fn();
+      mockListen.mockResolvedValue(unlisten);
+      mockInvoke
+        .mockResolvedValueOnce({
+          overwritten: [],
+          skipped: [],
+          failed: [{ skillId: "skill-a", error: "failed" }],
+          cancelled: false,
+        })
+        .mockResolvedValueOnce(emptyInventory())
+        .mockResolvedValueOnce({
+          overwritten: [],
+          imported: [],
+          deleted: { succeeded: [], failed: [] },
+          skipped: [],
+          failedRepositories: [],
+          failedItems: [],
+          cancelled: false,
+        })
+        .mockResolvedValueOnce(emptyInventory());
+
+      await useUpdateCenterStore
+        .getState()
+        .forceUpdateSkills({ skillIds: ["skill-a"] }, { kind: "all" });
+      expect(mockInvoke).toHaveBeenNthCalledWith(
+        1,
+        "force_update_central_skills",
+        {
+          jobId: expect.any(String),
+          request: { skillIds: ["skill-a"] },
+        },
+      );
+      expect(useUpdateCenterStore.getState().lastResult).toMatchObject({
+        kind: "force_update",
+        status: "failed",
+        failed: 1,
+      });
+
+      await useUpdateCenterStore.getState().forceMirrorRepositories(
+        {
+          repositoryIds: ["repo-1"],
+          deleteMissing: true,
+          importAdded: true,
+          overwriteTracked: true,
+          removeCopyInstallationsForDeleted: true,
+        },
+        { kind: "all" },
+      );
+      expect(mockInvoke).toHaveBeenNthCalledWith(
+        3,
+        "force_mirror_central_repositories",
+        {
+          jobId: expect.any(String),
+          request: {
+            repositoryIds: ["repo-1"],
+            deleteMissing: true,
+            importAdded: true,
+            overwriteTracked: true,
+            removeCopyInstallationsForDeleted: true,
+          },
+        },
+      );
+      expect(useUpdateCenterStore.getState().lastResult).toBeNull();
+      expect(unlisten).toHaveBeenCalledTimes(2);
     });
   });
 });

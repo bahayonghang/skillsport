@@ -8,12 +8,11 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use sqlx::{
-    query::Query, sqlite::SqliteArguments, FromRow, QueryBuilder, Row, Sqlite, Transaction,
-};
+use sqlx::{FromRow, QueryBuilder, Row, Sqlite, Transaction};
 
 use crate::db::repos::observations_repo::get_agent_skill_observations;
 use crate::db::repos::repositories_repo::{
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction,
     get_skill_repository_assignments_for_skills, prune_empty_skill_repositories_in_transaction,
 };
 use crate::db::types::{
@@ -62,9 +61,9 @@ const UPSERT_SKILL_SQL: &str = "INSERT INTO skills
                            END";
 
 fn bind_upsert_skill<'q>(
-    query: Query<'q, Sqlite, SqliteArguments<'q>>,
+    query: sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments>,
     skill: &'q Skill,
-) -> Query<'q, Sqlite, SqliteArguments<'q>> {
+) -> sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments> {
     query
         .bind(&skill.id)
         .bind(&skill.uid)
@@ -382,8 +381,9 @@ fn repository_from_installed_row(
         updated_at: row.repository_updated_at.clone().ok_or_else(|| {
             sqlx::Error::InvalidArgument("Repository row missing updated_at".to_string())
         })?,
-        // 这条派生路径不需要 last_synced_at（仅在 update inventory 展示用），置 None。
+        // 这条派生路径不需要 last_synced_at / last_synced_commit_sha（仅在 update inventory 用），置 None。
         last_synced_at: None,
+        last_synced_commit_sha: None,
     }))
 }
 
@@ -545,7 +545,7 @@ pub async fn get_skills_by_ids(
 
     let placeholders = skill_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!("SELECT * FROM skills WHERE id IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Skill>(&sql);
+    let mut query = sqlx::query_as::<_, Skill>(sqlx::AssertSqlSafe(sql));
     for skill_id in skill_ids {
         query = query.bind(skill_id);
     }
@@ -567,7 +567,7 @@ pub async fn get_skills_by_uids(
 
     let placeholders = uids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!("SELECT * FROM skills WHERE uid IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Skill>(&sql);
+    let mut query = sqlx::query_as::<_, Skill>(sqlx::AssertSqlSafe(sql));
     for uid in uids {
         query = query.bind(uid);
     }
@@ -590,7 +590,7 @@ pub async fn get_central_skills_by_ids(
 
     let placeholders = skill_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!("SELECT * FROM skills WHERE is_central = 1 AND id IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Skill>(&sql);
+    let mut query = sqlx::query_as::<_, Skill>(sqlx::AssertSqlSafe(sql));
     for skill_id in skill_ids {
         query = query.bind(skill_id);
     }
@@ -609,6 +609,8 @@ pub async fn get_central_skills_by_ids(
 /// Delete a skill; owned relations are removed by database FK cascades.
 pub async fn delete_skill(pool: &DbPool, skill_id: &str) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction(&mut transaction, skill_id)
+        .await?;
     sqlx::query("DELETE FROM skills WHERE id = ?")
         .bind(skill_id)
         .execute(&mut *transaction)
@@ -632,10 +634,25 @@ pub async fn delete_skills_not_in_scope(
 ) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
     if found_skill_ids.is_empty() {
+        sqlx::query("UPDATE skill_repositories SET last_synced_commit_sha = NULL")
+            .execute(&mut *transaction)
+            .await?;
         sqlx::query("DELETE FROM skills")
             .execute(&mut *transaction)
             .await?;
     } else {
+        let mut invalidate = QueryBuilder::<Sqlite>::new(
+            "UPDATE skill_repositories SET last_synced_commit_sha = NULL \
+             WHERE id IN (SELECT DISTINCT m.repository_id FROM skill_repository_members m \
+             JOIN skills s ON s.id = m.skill_id WHERE s.id NOT IN (",
+        );
+        let mut invalidate_sep = invalidate.separated(", ");
+        for skill_id in found_skill_ids {
+            invalidate_sep.push_bind(skill_id);
+        }
+        invalidate_sep.push_unseparated("))");
+        invalidate.build().execute(&mut *transaction).await?;
+
         let mut builder = QueryBuilder::<Sqlite>::new("DELETE FROM skills WHERE id NOT IN (");
         let mut separated = builder.separated(", ");
         for skill_id in found_skill_ids {

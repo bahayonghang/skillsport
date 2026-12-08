@@ -548,7 +548,7 @@ pub(crate) async fn search_marketplace_skills_impl(
     }
     sql.push_str(" ORDER BY name");
 
-    let mut q = sqlx::query(&sql);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
     for b in &bindings {
         q = q.bind(b);
     }

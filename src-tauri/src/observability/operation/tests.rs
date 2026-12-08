@@ -413,7 +413,6 @@ fn named_ipc_boundary_records_reviewed_target_kinds_without_raw_error() {
     let planted = r"C:\Users\alice\private.log ghp_super_secret";
 
     let errors = tracing::dispatcher::with_default(&dispatch, || {
-        tracing::callsite::rebuild_interest_cache();
         [
             OperationTargetKind::Local,
             OperationTargetKind::Ssh,
@@ -456,7 +455,6 @@ async fn named_async_ipc_boundary_uses_the_same_safe_failure_path() {
         .compact()
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
     let planted = r"C:\Users\alice\private.log ghp_super_secret";
     let error = crate::ipc_boundary_async!(
         "get_central_skills",
@@ -576,4 +574,147 @@ async fn diagnostics_without_stage_or_status_omit_the_optional_keys() {
         serde_json::from_str(page.entries[0].details_json.as_deref().unwrap()).unwrap();
     assert!(details.get("failureStage").is_none());
     assert!(details.get("httpStatus").is_none());
+}
+
+#[test]
+fn safe_identifier_with_fallback_sanitizes_and_downgrades_unsafe_values() {
+    assert_eq!(
+        SafeIdentifier::new_with_fallback("repo_1:main-v2.0", "batch").into_string(),
+        "repo_1:main-v2.0"
+    );
+    for unsafe_value in [
+        "",
+        "repo with space",
+        "https://github.com/org/repo?token=ghp_seed123",
+        r"C:\Users\alice\repo",
+        "/etc/passwd",
+        &"a".repeat(161),
+    ] {
+        assert_eq!(
+            SafeIdentifier::new_with_fallback(unsafe_value, "batch").into_string(),
+            "batch",
+            "expected unsafe identifier {unsafe_value:?} to downgrade to batch"
+        );
+    }
+}
+
+#[test]
+fn safe_diagnostic_label_enforces_ascii_allowlist_and_fallback() {
+    assert_eq!(
+        SafeDiagnosticLabel::new(
+            Some("github_import.archive_timeout"),
+            "central_updates.repository_check_failed",
+        )
+        .as_str(),
+        "github_import.archive_timeout"
+    );
+    for rejected in [
+        None,
+        Some(""),
+        Some("code:with:colon"),
+        Some("code with spaces"),
+        Some("https://example.invalid/token=ghp_seed999"),
+        Some(r"C:\Users\bob\secret"),
+        Some("/var/private/path"),
+    ] {
+        assert_eq!(
+            SafeDiagnosticLabel::new(rejected, "fallback.code").as_str(),
+            "fallback.code",
+            "expected label {rejected:?} to fall back"
+        );
+    }
+    let too_long = "x".repeat(161);
+    assert_eq!(
+        SafeDiagnosticLabel::new(Some(&too_long), "fallback.code").as_str(),
+        "fallback.code"
+    );
+}
+
+#[tokio::test]
+async fn safe_operation_result_caps_diagnostic_labels_and_failure_items_at_50_and_drops_seeds() {
+    let pool = crate::test_support::mem_pool().await;
+    let state = test_app_state(pool.clone());
+    let pat_seed = "ghp_adversarial_pat_seed_81";
+    let url_seed = "https://private.example.invalid/owner/repo";
+    let path_seed = r"C:\Users\demo\private\skills";
+
+    let labels: Vec<SafeDiagnosticLabel> = (0..65)
+        .map(|idx| {
+            SafeDiagnosticLabel::new(Some(&format!("github_import.code_{idx:02}")), "fallback")
+        })
+        .collect();
+    let mut failure_items: Vec<SafeFailureItem> = (0..60)
+        .map(|idx| SafeFailureItem {
+            repository_id: SafeIdentifier::new_with_fallback(format!("repo-{idx:02}"), "batch"),
+            error_code: SafeDiagnosticLabel::new(
+                Some("github_import.transport_failed"),
+                "central_updates.repository_check_failed",
+            ),
+            error_category: SafeDiagnosticLabel::new(
+                Some("github_import.archive_timeout"),
+                "central_updates.repository_failure",
+            ),
+        })
+        .collect();
+    failure_items[0] = SafeFailureItem {
+        repository_id: SafeIdentifier::new_with_fallback(
+            format!("{url_seed}?token={pat_seed}"),
+            "batch",
+        ),
+        error_code: SafeDiagnosticLabel::new(
+            Some(path_seed),
+            "central_updates.repository_check_failed",
+        ),
+        error_category: SafeDiagnosticLabel::new(
+            Some(pat_seed),
+            "central_updates.repository_failure",
+        ),
+    };
+
+    run_operation(
+        &state,
+        definition(OperationLifecycle::TerminalOnly),
+        OperationTarget::local(),
+        |_| {
+            SafeOperationResult::partial("Completed with diagnostics.")
+                .count(SafeDetailKey::SnapshotRetryAttempted, 3)
+                .count(SafeDetailKey::SnapshotRetryRecovered, 1)
+                .diagnostic_labels(SafeDetailKey::FailureCodes, labels.clone())
+                .diagnostic_labels(SafeDetailKey::FailureCategories, labels.clone())
+                .failure_items(failure_items.clone())
+                .count(SafeDetailKey::FailureItemsTruncated, 10)
+        },
+        || async { Ok::<_, ReviewedFailure>(()) },
+    )
+    .await
+    .unwrap();
+
+    let page = db::list_operation_logs(&pool, db::OperationLogFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(page.entries.len(), 1);
+    let entry = &page.entries[0];
+    let serialized = serde_json::to_string(entry).unwrap();
+    for seed in [pat_seed, url_seed, path_seed] {
+        assert!(!serialized.contains(seed), "seed leaked: {seed}");
+    }
+
+    let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
+    assert_eq!(details["snapshotRetryAttempted"], 3);
+    assert_eq!(details["snapshotRetryRecovered"], 1);
+    assert_eq!(details["failureCodes"].as_array().unwrap().len(), 50);
+    assert_eq!(details["failureCategories"].as_array().unwrap().len(), 50);
+    let persisted_items = details["failureItems"].as_array().unwrap();
+    assert_eq!(persisted_items.len(), 50);
+    assert_eq!(details["failureItemsTruncated"], 10);
+    assert_eq!(persisted_items[0]["repositoryId"], "batch");
+    assert_eq!(
+        persisted_items[0]["errorCode"],
+        "central_updates.repository_check_failed"
+    );
+    assert_eq!(
+        persisted_items[0]["errorCategory"],
+        "central_updates.repository_failure"
+    );
+    assert_eq!(persisted_items[1]["repositoryId"], "repo-01");
 }

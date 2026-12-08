@@ -12,6 +12,7 @@ import {
   MenuTrigger,
 } from "@/components/ui/menu"
 import { PageHeader } from "@/components/ui/page-header"
+import { Select } from "@/components/ui/select"
 import {
   Sheet,
   SheetContent,
@@ -147,6 +148,80 @@ describe("PageHeader", () => {
     const { container } = render(<PageHeader title="Only title" />)
     expect(container.querySelector("[data-slot=page-header-aside]")).toBeNull()
   })
+
+  it("omits the status slot when status is not passed", () => {
+    const { container } = render(<PageHeader title="T" meta="M" />)
+    expect(container.querySelector("[data-slot=page-header-status]")).toBeNull()
+    expect(container.querySelector("[data-slot=page-header-title-group]")).toBeNull()
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toBe(
+      container.querySelector("[data-slot=page-header]")!.firstElementChild,
+    )
+  })
+
+  it("places status on the title row and lets it wrap with the title", () => {
+    const { container } = render(
+      <PageHeader
+        title="T"
+        meta="M"
+        actions={<button type="button">A</button>}
+        status={<button type="button">Flag</button>}
+      />,
+    )
+    const group = container.querySelector("[data-slot=page-header-title-group]")!
+    const status = container.querySelector<HTMLElement>(
+      "[data-slot=page-header-status]",
+    )!
+    const aside = container.querySelector("[data-slot=page-header-aside]")!
+    expect(group).toHaveClass("flex-wrap")
+    expect(group).toContainElement(screen.getByRole("heading", { level: 1 }))
+    expect(group).toContainElement(status)
+    expect(status).toHaveTextContent("Flag")
+    expect(aside).toHaveTextContent("M")
+    expect(aside).toHaveTextContent("A")
+    expect(group.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("omits the description slot when description is not passed", () => {
+    const { container } = render(<PageHeader title="T" meta="M" />)
+    expect(container.querySelector("[data-slot=page-header-description]")).toBeNull()
+  })
+
+  it("renders a stacked description directly beneath h1 without creating an aside", () => {
+    const { container } = render(
+      <PageHeader title="Appearance" description="Configure theme, language, and fonts." />,
+    )
+    const heading = screen.getByRole("heading", { level: 1, name: "Appearance" })
+    const description = container.querySelector("[data-slot=page-header-description]")!
+    expect(description).toBeInTheDocument()
+    expect(description).toHaveTextContent("Configure theme, language, and fonts.")
+    expect(description).toHaveClass("text-sm", "text-muted-foreground")
+    expect(container.querySelector("[data-slot=page-header-aside]")).toBeNull()
+    expect(
+      heading.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it("keeps stacked description with the title stack ahead of aside when actions and status are present", () => {
+    const { container } = render(
+      <PageHeader
+        title="Settings"
+        status={<span>Active</span>}
+        description="Manage workspace defaults."
+        meta="Updated"
+        actions={<button type="button">Save</button>}
+      />,
+    )
+    const heading = screen.getByRole("heading", { level: 1, name: "Settings" })
+    const description = container.querySelector("[data-slot=page-header-description]")!
+    const aside = container.querySelector("[data-slot=page-header-aside]")!
+    expect(description).toHaveTextContent("Manage workspace defaults.")
+    expect(
+      heading.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      description.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
 })
 
 describe("Card", () => {
@@ -238,6 +313,29 @@ describe("Menu", () => {
     )
     expect(within(menu).getByRole("menuitem", { name: "Delete" })).toHaveClass(
       "text-destructive-text",
+    )
+  })
+})
+
+describe("Select", () => {
+  it("opens a glass overlay listbox", async () => {
+    render(
+      <Select
+        ariaLabel="Tone"
+        value="mint"
+        onValueChange={() => {}}
+        options={[
+          { value: "mint", label: "Mint" },
+          { value: "ink", label: "Ink" },
+        ]}
+      />,
+    )
+    fireEvent.click(screen.getByRole("combobox", { name: "Tone" }))
+    const list = await screen.findByRole("listbox")
+    const popup = list.closest("[data-slot=select-popup]")
+    expect(popup).toHaveClass("glass-overlay", "rounded-card")
+    expect(within(list).getByRole("option", { name: "Mint" })).toHaveClass(
+      "rounded-control",
     )
   })
 })

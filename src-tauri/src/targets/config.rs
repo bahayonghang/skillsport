@@ -543,11 +543,11 @@ mod tests {
         db::set_setting(&pool, ACTIVE_TARGET_SETTING_KEY, "ssh-missing")
             .await
             .unwrap();
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TRIGGER reject_target_quarantine BEFORE INSERT ON settings \
              WHEN NEW.key = '{TARGETS_SETTING_KEY}' AND NEW.value = '[]' \
              BEGIN SELECT RAISE(ABORT, 'test transaction failure'); END"
-        ))
+        )))
         .execute(&pool)
         .await
         .unwrap();

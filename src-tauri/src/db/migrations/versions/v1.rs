@@ -1,7 +1,8 @@
 use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 
 pub(super) const SOURCE: &str = concat!(
-    include_str!("v1.rs"),
+    // Preserve the released source digest; SQLx 0.9 runtime adaptation lives in v1.rs.
+    include_str!("v1.source.txt"),
     include_str!("../../schema/mod.rs"),
     include_str!("../../schema/core.rs"),
     include_str!("../../schema/collections.rs"),
@@ -21,12 +22,17 @@ pub(crate) async fn ensure_column(
     alter_sql: &str,
 ) -> Result<(), sqlx::Error> {
     let pragma = format!("PRAGMA table_info({table})");
-    let rows = sqlx::query(&pragma).fetch_all(&mut *connection).await?;
+    // Table and ALTER SQL come from fixed migration-1 callers.
+    let rows = sqlx::query(sqlx::AssertSqlSafe(pragma.as_str()))
+        .fetch_all(&mut *connection)
+        .await?;
     let has_column = rows
         .iter()
         .any(|row| row.get::<String, _>("name") == column);
     if !has_column {
-        sqlx::query(alter_sql).execute(&mut *connection).await?;
+        sqlx::query(sqlx::AssertSqlSafe(alter_sql))
+            .execute(&mut *connection)
+            .await?;
     }
     Ok(())
 }

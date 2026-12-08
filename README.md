@@ -10,7 +10,7 @@
 
 ## Overview
 
-`SkillPort` follows the [Agent Skills](https://github.com/anthropics/agent-skills) open pattern, but keeps its private Central library in `~/.skillsmanage/skills/` by default. On the Local target, the Central page can change this location with a previewed migrate-and-switch flow: current Central skills overwrite same-name target skills, target-only skills are kept and scanned in, and the old directory is not deleted. The shared Universal Agents target remains `~/.agents/skills/`, so only skills explicitly installed there are exposed to Codex CLI, Cursor, OpenCode, Amp, Copilot, and other tools that read that location. Grok is managed as its own upstream-compatible target at `~/.grok/skills/`, with project installs under `.grok/skills/`. SkillPort distinguishes Google's Antigravity app target from Antigravity CLI: Antigravity global skills stay in `~/.gemini/antigravity/skills/`, Antigravity CLI global skills use `~/.gemini/antigravity-cli/skills/`, and both use `.agents/skills/` for workspace/project installs. Gemini CLI remains available as a legacy/shared Google target at `~/.gemini/skills/`.
+`SkillPort` follows the [Agent Skills](https://github.com/anthropics/agent-skills) open pattern, but keeps its private Central library in `~/.skillsmanage/skills/` by default. On the Local target, the Central page can change this location with a previewed migrate-and-switch flow: current Central skills overwrite same-name target skills, target-only skills are kept and scanned in, and the old directory is not deleted. The shared Universal Agents target remains `~/.agents/skills/`, so only skills explicitly installed there are exposed to Antigravity (Desktop 2.36.0+ and CLI `agy`), Codex CLI, Cursor, OpenCode, Amp, Copilot, and other universal tools that read that location (with workspace/project installs continuing to share `.agents/skills/`). Grok is managed as its own upstream-compatible target at `~/.grok/skills/`, with project installs under `.grok/skills/`. Gemini CLI remains available as a legacy/shared Google target at `~/.gemini/skills/`.
 
 ## Relationship to upstream
 
@@ -87,10 +87,15 @@ npm run cli -- skills list
 npm run cli -- skills show <uid-or-slug-or-unique-name>
 npm run cli -- skills search "react" --limit 10
 npm run cli -- skills install vercel-labs/agent-skills@react-best-practices --sync
+npm run cli -- skills import --from-dir ./my-skill --dry-run
 npm run cli -- skills sync <uid-or-slug> --agent codex --method copy --dry-run
+npm run cli -- projects install . <uid> --agent claude-code --dry-run
+npm run cli -- tags add <uid> --tag docs --dry-run
 ```
 
-Duplicate installs stop by default; use `--replace` explicitly, and add `--yes` when replacing multiple skills from one GitHub URL. The first CLI release manages only the Local target. A running desktop window does not receive a push event from CLI changes, so refresh the relevant view to reload state. GitHub credentials continue to come from SkillPort's existing protected secret store.
+Beyond `skills`, the CLI has `agents`, `projects`, `tags`, and `notes` command groups. Write commands support `--dry-run`, and riskier writes require `--yes`. Duplicate installs stop by default; use `--replace` explicitly. The CLI manages only the Local target. A running desktop window reloads changed data when it regains focus. GitHub credentials continue to come from SkillPort's existing protected secret store.
+
+For coding agents, the repository ships a guide skill in [`skills/skillport/`](skills/skillport/SKILL.md). Import it with `skillport-cli skills import --from-dir skills/skillport`, then sync it to your agents so they can manage SkillPort from any project.
 
 Install the binary on `PATH` with:
 
@@ -99,7 +104,7 @@ cargo install --path src-tauri --bin skillport-cli --locked --force
 ```
 
 See the [full SkillPort CLI reference](docs/reference/skillport-cli.md) for command
-options, JSON output, exit codes, duplicate safety, and sync workflows.
+options, JSON output, exit codes, write confirmation, and agent usage.
 
 ## Download
 
@@ -135,8 +140,7 @@ Then launch the app again from Finder. If your app is stored somewhere else, rep
 | Coding | Codex CLI | `~/.agents/skills/` |
 | Coding | Grok | `~/.grok/skills/` |
 | Coding | Cursor | `~/.agents/skills/` |
-| Coding | Antigravity | `~/.gemini/antigravity/skills/` |
-| Coding | Antigravity CLI | `~/.gemini/antigravity-cli/skills/` |
+| Coding | Antigravity | `~/.agents/skills/` |
 | Coding | Zed (community-compatible) | `~/.config/zed/skills/` |
 | Coding | Gemini CLI (legacy) | `~/.gemini/skills/` |
 | Coding | Trae | `~/.trae/skills/` |
@@ -165,6 +169,12 @@ Then launch the app again from Finder. If your app is stored somewhere else, rep
 | Central | Central Skills | `~/.skillsmanage/skills/` |
 
 > Note: Claude Code also surfaces marketplace plugin directories under `~/.claude/plugins/marketplaces/*` as read-only rows in the Claude view. Those entries are display-only and are not managed like native skills in `~/.claude/skills/`. Antigravity plugin bundles are a separate CLI plugin mechanism; SkillPort currently manages Google `SKILL.md` skill folders only, not plugin bundle import/export. Zed is listed with a community-compatible skills path; SkillPort does not claim this is an official Zed-native skills specification.
+
+> **Antigravity upgrade & `~/.gemini/config/skills/` warning**
+>
+> - **Same-name shadowing precedence**: Antigravity Desktop (2.36.0+) and CLI (`agy`) read global skills from `~/.agents/skills/`, but any same-named skill left in `~/.gemini/config/skills/` still takes precedence over `~/.agents/skills/`.
+> - **No automatic disk deletion & manual cleanup**: Upgrading SkillPort cleans stale database metadata only and intentionally does **not** delete, move, or modify files in `~/.gemini/config/skills/` on disk. To avoid shadowing after upgrading: (1) inspect `~/.gemini/config/skills/` for skills sharing names with `~/.agents/skills/`, (2) confirm those skills are already backed up in Central (`~/.skillsmanage/skills/`) or installed in `~/.agents/skills/`, and (3) manually remove the redundant copies from `~/.gemini/config/skills/`.
+> - **Antigravity IDE fallback**: Official Antigravity IDE documentation has not yet announced `~/.agents/skills/` support. If you use Antigravity IDE and still want SkillPort to manage `~/.gemini/config/skills/`, add `~/.gemini/config/skills/` via **Settings → Custom Platforms**.
 
 Custom platforms can be added through Settings.
 

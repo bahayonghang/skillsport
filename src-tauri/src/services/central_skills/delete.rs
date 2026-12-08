@@ -18,7 +18,8 @@ use batch::delete_central_skills_for_target;
 #[cfg(test)]
 pub(super) use batch::delete_central_skills_for_target_with_connection_for_tests;
 pub use batch::{
-    delete_central_skills_impl, delete_central_skills_remote_impl, delete_central_skills_ssh_impl,
+    delete_central_skills_for_target_cancellable, delete_central_skills_impl,
+    delete_central_skills_remote_impl, delete_central_skills_ssh_impl,
 };
 pub(super) use batch::{
     delete_central_skills_under_guard, public_delete_batch_result,

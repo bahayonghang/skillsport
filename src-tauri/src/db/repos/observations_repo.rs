@@ -113,7 +113,7 @@ pub async fn delete_stale_agent_skill_observations(
         placeholders
     );
 
-    let mut q = sqlx::query(&sql).bind(agent_id);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(agent_id);
     for row_id in found_row_ids {
         q = q.bind(row_id.as_str());
     }

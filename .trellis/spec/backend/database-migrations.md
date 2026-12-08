@@ -39,6 +39,12 @@ pool-only initialization are test-only or documented legacy-fixture seams.
   isolated from mutable runtime repair/repository code before their source is
   added with `include_str!`; otherwise an unrelated runtime fix would make
   already-migrated databases fail checksum preflight.
+- If a dependency upgrade requires adapting a checksummed migration's runtime
+  code (for example, SQLx 0.9's explicit dynamic-SQL audit), preserve its exact
+  released source bytes in a dedicated snapshot included by `SOURCE`. Adapt the
+  executable module without redefining the locked digest. The snapshot is
+  immutable history, not a second implementation. Its path must have a scoped
+  `text eol=lf` Git attribute so an `autocrlf` checkout preserves its bytes.
 - Frozen tag SQL fixtures are raw-byte locked by `fixtureSha256`. Every
   `src-tauri/tests/fixtures/db/*.sql` file must be checked out as LF through a
   path-scoped `.gitattributes` rule. Do not normalize the checksum assertion or
@@ -80,6 +86,31 @@ foreign_key_check -> seed -> publish pool`.
   them with one immutable repository identity. Migration 1's live table builder
   remains unchanged so the released migration-1 checksum and the v6 `ALTER`
   history do not collide.
+- Migration 9 unifies retired `antigravity-cli` into `antigravity`
+  (`~/.gemini/config/skills`): it preserves enabled state if either legacy entry
+  was enabled, removes retired `antigravity-cli` and legacy
+  `~/.gemini/antigravity/skills` rows from `skill_installations` /
+  `agent_skill_observations`, deduplicates conflicting `(project_id, skill_id)`
+  pairs before remapping `project_skill_installations` to `antigravity`, cleans
+  `skill_update_inventory_entries`, and removes the retired builtin `agents` row
+  on both local and remote target-cache DBs.
+- Migration 10 cleans stale `antigravity` rows referencing the retired
+  `~/.gemini/config/skills/` global path after Antigravity moves into the global
+  Universal Agents group (`~/.agents/skills/`): it deletes `skill_installations`
+  rows for `antigravity` whose normalized `installed_path` falls under
+  `/.gemini/config/skills/`, deletes `agent_skill_observations` rows for
+  `antigravity` whose normalized `dir_path` or `source_root` matches
+  `/.gemini/config/skills` or falls beneath it, and clears cached
+  `skill_update_inventory_entries` rows for `antigravity` on both local and
+  remote target-cache DBs. It preserves `agents.is_enabled`, all
+  `project_skill_installations`, non-legacy rows, unrelated platforms, and every
+  existing file under `~/.gemini/config/skills/` on disk.
+- Migration 11 is append-only: it adds nullable `last_synced_commit_sha TEXT` to
+  `skill_repositories` so Update Center Sync-mode checks can verify commit-SHA
+  short-circuit eligibility without downloading full tarballs. Existing rows
+  stay `NULL` ("not yet Sync-verified") until a Sync refresh succeeds. Released
+  Migrations 1–10 and `schema/metadata.rs` remain immutable so v1–v10 locked
+  checksums never drift.
 
 ## 4. Validation & Error Matrix
 
@@ -98,6 +129,8 @@ foreign_key_check -> seed -> publish pool`.
 | Migration 3 active-operation uniqueness or schema check fails | Roll back migration 3 and restore the pre-migration database backup    |
 | Migration 4 `ADD COLUMN` fails                                | Roll back migration 4 and restore the pre-migration database backup    |
 | Migration 6 pending-addition `ADD COLUMN` fails                | Roll back migration 6 and restore the pre-migration database backup    |
+| Migration 10 legacy Antigravity cleanup fails                  | Roll back migration 10 and restore the pre-migration database backup   |
+| Migration 11 `last_synced_commit_sha` `ADD COLUMN` fails       | Roll back migration 11 and restore the pre-migration database backup   |
 | A later writer supplies no provenance for an existing row     | `COALESCE` keeps the stored commit/digest; never overwrite with `NULL` |
 
 All errors below command boundaries remain `sqlx::Error`; backup, metadata,
@@ -135,6 +168,9 @@ repair audit, restore, and FK validation are never best effort.
   digests before the focused fixture-lock test runs.
 - A locked digest for each descriptor, including migrations 3 and 4; changing
   runtime repair code alone must not change an already-released migration digest.
+- `git check-attr eol -- src-tauri/src/db/migrations/versions/v1.source.txt` and
+  the equivalent `v2.source.txt` path report `lf`; an `autocrlf` checkout preserves
+  the snapshot bytes and the locked migration-1/2 digests.
 - Fixture pre-schema assertions, six contiguous migration rows, preserved
   sentinel data, seven cascade FKs, empty `foreign_key_check`, and idempotent
   current reopen with no extra backup.
@@ -147,6 +183,28 @@ repair audit, restore, and FK validation are never best effort.
 - Pending-addition provenance coverage: pre-v6 rows survive with `(None, None)`,
   new upserts replace both identity fields together, current/new databases open
   at v6, and the future-version fixture remains exactly one version ahead.
+- Antigravity unification coverage (Migration 9): pre-v9 enablement transfer
+  from `antigravity-cli` -> `antigravity`, legacy path cleanup in
+  `skill_installations` / `agent_skill_observations`, `project_skill_installations`
+  conflict deduplication & remap, `skill_update_inventory_entries` cleanup, and
+  `open_database_for_remote_home` upgrade.
+- Antigravity Universal cleanup coverage (Migration 10): pre-v10 -> v10 upgrades
+  on both local (`open_database`) and remote-home
+  (`open_database_for_remote_home`) DBs delete stale `antigravity` rows pointing
+  to `/.gemini/config/skills` across `skill_installations` (Windows backslash
+  and POSIX paths, case-insensitive), `agent_skill_observations` (`dir_path` and
+  `source_root` exact or subpath matches), and `skill_update_inventory_entries`,
+  while preserving `agents.is_enabled` (both `0` and `1`),
+  `project_skill_installations`, non-legacy `/.agents/skills/` rows, unrelated
+  platforms, and on-disk `~/.gemini/config/skills/` files; lock v1–v10 digests
+  (with v1–v9 unchanged), bump the future-version preflight fixture to v11, and
+  confirm idempotent reopen creates no redundant backup.
+- Sync commit-SHA tracking coverage (Migration 11): pre-v11 -> v11 upgrades on
+  both local (`open_database`) and remote-home (`open_database_for_remote_home`)
+  DBs plus frozen tag fixtures add nullable `skill_repositories.last_synced_commit_sha`
+  defaulting to `NULL` for existing rows; lock v1–v11 digests (with v1–v10
+  unchanged), bump the future-version preflight fixture to v12, and confirm
+  idempotent reopen creates no redundant backup.
 - Multiple simultaneous pool connections each report `foreign_keys=1`.
 - Checksum drift, applied gap, and future version reject without backup/write.
 - The exact migration-1 Windows alias opens without rewrite or backup; a random

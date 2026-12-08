@@ -4,7 +4,7 @@
 
 ## Overview
 
-`SkillPort` follows the [Agent Skills](https://github.com/anthropics/agent-skills) open pattern, but keeps its private Central library in `~/.skillsmanage/skills/`. The shared Universal Agents target remains `~/.agents/skills/`, so only skills explicitly installed there are exposed to Codex CLI, Cursor, OpenCode, Amp, Copilot, and other tools that read that location. SkillPort distinguishes Google's Antigravity app target from Antigravity CLI: Antigravity global skills stay in `~/.gemini/antigravity/skills/`, Antigravity CLI global skills use `~/.gemini/antigravity-cli/skills/`, and both use `.agents/skills/` for workspace/project installs. Gemini CLI remains available as a legacy/shared Google target at `~/.gemini/skills/`.
+`SkillPort` follows the [Agent Skills](https://github.com/anthropics/agent-skills) open pattern, but keeps its private Central library in `~/.skillsmanage/skills/`. The shared Universal Agents target remains `~/.agents/skills/`, so only skills explicitly installed there are exposed to Antigravity (Desktop 2.36.0+ and CLI `agy`), Codex CLI, Cursor, OpenCode, Amp, Copilot, and other universal tools that read that location (with workspace/project installs continuing to share `.agents/skills/`). Gemini CLI remains available as a legacy/shared Google target at `~/.gemini/skills/`. Upgrading Antigravity users and Antigravity IDE users should also see [Platforms](./platforms) for `~/.gemini/config/skills/` shadowing precedence and Custom Platform notes.
 
 The app combines four roles in a single window:
 
@@ -22,7 +22,7 @@ The app combines four roles in a single window:
 - Discover scan for project-level skill libraries on local disks.
 - Marketplace browsing and GitHub repository import with authenticated requests and retry fallback.
 - Fast search for large skill libraries with deferred queries, lazy indexing, and virtualization.
-- Light Glass interface (Glass Light / Glass Dark themes, Geist body font, Windows 11 Mica window material), bilingual UI, onboarding, and responsive navigation.
+- Light Glass interface (Glass Light / Glass Dark themes, native system UI font with optional fallback, Windows 11 Mica window material), bilingual UI, onboarding, and responsive navigation.
 
 ## Privacy
 
@@ -43,4 +43,4 @@ The app combines four roles in a single window:
 
 ---
 
-Last reviewed: 2026-05-25
+Last reviewed: 2026-11-27

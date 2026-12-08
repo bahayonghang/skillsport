@@ -12,9 +12,17 @@ use crate::db::repos::skills_repo::upsert_skill_in_transaction;
 use crate::db::sqlite_batch::{sqlite_rows_per_batch, validate_text_ids_exist, TextIdTable};
 use crate::db::types::{
     DbPool, Skill, SkillRepository, SkillRepositoryAssignment, SkillRepositoryMember,
-    SkillRepositorySyncSkip, SkillRepositoryWithStats, LOCAL_UNKNOWN_REPOSITORY_ID,
+    SkillRepositoryWithStats, LOCAL_UNKNOWN_REPOSITORY_ID,
 };
 use crate::db::util::now_rfc3339;
+
+mod sync_state;
+pub(crate) use sync_state::clear_repository_last_synced_commit_sha_for_skill_in_transaction;
+pub use sync_state::{
+    delete_skill_repository_sync_skip, get_skill_repository_sync_skips,
+    record_repository_sync_success, set_repository_last_synced_at,
+    upsert_skill_repository_sync_skip,
+};
 
 /// Lowercase + slug-safe normalization shared with `tags_repo` for ID derivation.
 pub(crate) fn normalize_repository_component(value: &str) -> String {
@@ -107,7 +115,8 @@ pub async fn get_central_repository_members_by_repositories(
             r.is_unknown AS repository_is_unknown,
             r.created_at AS repository_created_at,
             r.updated_at AS repository_updated_at,
-            r.last_synced_at AS repository_last_synced_at
+            r.last_synced_at AS repository_last_synced_at,
+            r.last_synced_commit_sha AS repository_last_synced_commit_sha
          FROM skill_repository_members m
          JOIN skill_repositories r ON r.id = m.repository_id
          JOIN skills s ON s.id = m.skill_id
@@ -118,7 +127,7 @@ pub async fn get_central_repository_members_by_repositories(
          ORDER BY r.name, s.name, s.id",
         placeholders
     );
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for repository_id in repository_ids {
         query = query.bind(repository_id);
     }
@@ -140,6 +149,7 @@ pub async fn get_central_repository_members_by_repositories(
             created_at: row.try_get("repository_created_at")?,
             updated_at: row.try_get("repository_updated_at")?,
             last_synced_at: row.try_get("repository_last_synced_at")?,
+            last_synced_commit_sha: row.try_get("repository_last_synced_commit_sha")?,
         };
         members.push(SkillRepositoryMember {
             skill_id: row.try_get("skill_id")?,
@@ -151,95 +161,10 @@ pub async fn get_central_repository_members_by_repositories(
     Ok(members)
 }
 
-pub async fn get_skill_repository_sync_skips(
-    pool: &DbPool,
-    repository_ids: &[String],
-) -> Result<Vec<SkillRepositorySyncSkip>, sqlx::Error> {
-    if repository_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let placeholders = repository_ids
-        .iter()
-        .map(|_| "?")
-        .collect::<Vec<_>>()
-        .join(",");
-    let sql = format!(
-        "SELECT *
-         FROM skill_repository_sync_skips
-         WHERE repository_id IN ({})
-         ORDER BY repository_id, source_path",
-        placeholders
-    );
-    let mut query = sqlx::query_as::<_, SkillRepositorySyncSkip>(&sql);
-    for repository_id in repository_ids {
-        query = query.bind(repository_id);
-    }
-
-    query.fetch_all(pool).await
-}
-
-pub async fn upsert_skill_repository_sync_skip(
-    pool: &DbPool,
-    repository_id: &str,
-    source_path: &str,
-    skill_id: &str,
-    skill_name: &str,
-) -> Result<SkillRepositorySyncSkip, sqlx::Error> {
-    let now = now_rfc3339();
-    sqlx::query(
-        "INSERT INTO skill_repository_sync_skips
-         (repository_id, source_path, skill_id, skill_name, created_at, updated_at, last_seen_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(repository_id, source_path) DO UPDATE SET
-           skill_id = excluded.skill_id,
-           skill_name = excluded.skill_name,
-           updated_at = excluded.updated_at,
-           last_seen_at = excluded.last_seen_at",
-    )
-    .bind(repository_id)
-    .bind(source_path)
-    .bind(skill_id)
-    .bind(skill_name)
-    .bind(&now)
-    .bind(&now)
-    .bind(&now)
-    .execute(pool)
-    .await?;
-
-    sqlx::query_as::<_, SkillRepositorySyncSkip>(
-        "SELECT *
-         FROM skill_repository_sync_skips
-         WHERE repository_id = ? AND source_path = ?",
-    )
-    .bind(repository_id)
-    .bind(source_path)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| {
-        sqlx::Error::InvalidArgument("Failed to retrieve repository sync skip".to_string())
-    })
-}
-
-pub async fn delete_skill_repository_sync_skip(
-    pool: &DbPool,
-    repository_id: &str,
-    source_path: &str,
-) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query(
-        "DELETE FROM skill_repository_sync_skips
-         WHERE repository_id = ? AND source_path = ?",
-    )
-    .bind(repository_id)
-    .bind(source_path)
-    .execute(pool)
-    .await?;
-
-    Ok(result.rows_affected() > 0)
-}
-
 pub async fn detach_skill_remote_source(pool: &DbPool, skill_id: &str) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
+    clear_repository_last_synced_commit_sha_for_skill_in_transaction(&mut transaction, skill_id)
+        .await?;
     sqlx::query("DELETE FROM skill_update_states WHERE skill_id = ?")
         .bind(skill_id)
         .execute(&mut *transaction)
@@ -534,6 +459,38 @@ pub async fn get_skill_repository_provenance(
     }))
 }
 
+pub async fn get_skill_repository_provenance_for_skills(
+    pool: &DbPool,
+    skill_ids: &[String],
+) -> Result<HashMap<String, (Option<String>, Option<String>)>, sqlx::Error> {
+    if skill_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let mut provenance = HashMap::with_capacity(skill_ids.len());
+    for chunk in skill_ids.chunks(crate::db::sqlite_batch::SQLITE_IN_QUERY_BATCH_SIZE) {
+        let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT skill_id, resolved_commit_sha, content_digest
+             FROM skill_repository_members
+             WHERE skill_id IN ({})",
+            placeholders
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for skill_id in chunk {
+            query = query.bind(skill_id);
+        }
+        for row in query.fetch_all(pool).await? {
+            let skill_id: String = row.try_get("skill_id")?;
+            let resolved_commit_sha: Option<String> = row.try_get("resolved_commit_sha")?;
+            let content_digest: Option<String> = row.try_get("content_digest")?;
+            provenance.insert(skill_id, (resolved_commit_sha, content_digest));
+        }
+    }
+
+    Ok(provenance)
+}
+
 pub async fn set_skill_repository_pinned(
     pool: &DbPool,
     repository_id: &str,
@@ -677,13 +634,14 @@ pub async fn get_skill_repository_assignments_for_skills(
                 r.is_unknown AS repository_is_unknown,
                 r.created_at AS repository_created_at,
                 r.updated_at AS repository_updated_at,
-                r.last_synced_at AS repository_last_synced_at
+                r.last_synced_at AS repository_last_synced_at,
+                r.last_synced_commit_sha AS repository_last_synced_commit_sha
              FROM skill_repository_members m
              JOIN skill_repositories r ON r.id = m.repository_id
              WHERE m.skill_id IN ({})",
             placeholders
         );
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         for skill_id in chunk {
             query = query.bind(skill_id);
         }
@@ -703,6 +661,7 @@ pub async fn get_skill_repository_assignments_for_skills(
                 created_at: row.try_get("repository_created_at")?,
                 updated_at: row.try_get("repository_updated_at")?,
                 last_synced_at: row.try_get("repository_last_synced_at")?,
+                last_synced_commit_sha: row.try_get("repository_last_synced_commit_sha")?,
             };
             assignments.insert(
                 skill_id,
@@ -725,6 +684,7 @@ pub async fn get_skill_repositories_with_stats(
         "SELECT
             r.id, r.name, r.source_type, r.owner, r.repo, r.branch, r.url,
             r.pinned, r.is_unknown, r.created_at, r.updated_at, r.last_synced_at,
+            r.last_synced_commit_sha,
             CASE
               WHEN r.id = ? THEN (
                 SELECT COUNT(*)
@@ -771,6 +731,7 @@ pub async fn get_skill_repositories_with_stats(
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
             last_synced_at: row.try_get("last_synced_at")?,
+            last_synced_commit_sha: row.try_get("last_synced_commit_sha")?,
         };
         result.push(SkillRepositoryWithStats {
             unknown_skill_count: row.try_get("unknown_skill_count")?,
@@ -782,19 +743,5 @@ pub async fn get_skill_repositories_with_stats(
     Ok(result)
 }
 
-/// 写 `skill_repositories.last_synced_at` —— Phase P2 引入。
-///
-/// 仅由 inventory refresh 流程调用，所以无需走 upsert / unknown 守卫，直接 UPDATE。
-/// 未命中（repo 已被删除）静默忽略。
-pub async fn set_repository_last_synced_at(
-    pool: &DbPool,
-    repository_id: &str,
-    timestamp: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE skill_repositories SET last_synced_at = ? WHERE id = ?")
-        .bind(timestamp)
-        .bind(repository_id)
-        .execute(pool)
-        .await
-        .map(|_| ())
-}
+#[cfg(test)]
+mod tests;

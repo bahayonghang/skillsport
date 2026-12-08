@@ -7,8 +7,9 @@ import { formatBackendError } from "@/lib/backendError";
 import { useWindowMaterialStore } from "@/stores/windowMaterialStore";
 
 /**
- * Window material switch (Mica / off). Minimal control only; the Appearance
- * page layout is owned by the settings migration task.
+ * Windows 11 Mica window material switch rendered inside the Appearance Theme
+ * card (or standalone). Reads and updates state exclusively via
+ * `useWindowMaterialStore`.
  */
 export function WindowMaterialSetting() {
   const { t } = useTranslation();
@@ -39,32 +40,41 @@ export function WindowMaterialSetting() {
 
   return (
     <div
-      className="flex items-start justify-between gap-4"
+      className="min-w-0 space-y-2"
       data-testid="window-material-setting"
     >
-      <div className="min-w-0 space-y-1">
-        <div className="text-sm font-medium text-foreground">
-          {t("settings.appearance.windowMaterial")}
-        </div>
-        <p id={descriptionId} className="text-pretty text-xs text-muted-foreground">
+      <div className="text-sm font-medium text-foreground">
+        {t("settings.appearance.windowMaterial")}
+      </div>
+      <div className="flex min-h-[40px] items-center justify-between gap-4 rounded-inner bg-accent px-4 py-3.5">
+        <p
+          id={descriptionId}
+          className="min-w-0 text-pretty text-xs leading-5 text-muted-foreground"
+        >
           {unavailableReason
             ? t(`settings.appearance.windowMaterialUnavailable.${unavailableReason}`)
             : t("settings.appearance.windowMaterialDesc")}
         </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <span className="text-xs text-muted-foreground" aria-hidden="true">
-          {checked
-            ? t("settings.appearance.windowMaterialOn")
-            : t("settings.appearance.windowMaterialOff")}
-        </span>
-        <Switch
-          checked={checked}
-          disabled={unsupported || isSaving}
-          onCheckedChange={(next) => void handleChange(next)}
-          aria-label={t("settings.appearance.windowMaterialToggle")}
-          aria-describedby={descriptionId}
-        />
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span
+            className="text-xs font-medium text-muted-foreground"
+            aria-hidden="true"
+          >
+            {checked
+              ? t("settings.appearance.windowMaterialOn")
+              : t("settings.appearance.windowMaterialOff")}
+          </span>
+          <span className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center">
+            <Switch
+              checked={checked}
+              disabled={unsupported || isSaving}
+              onCheckedChange={(next) => void handleChange(next)}
+              aria-label={t("settings.appearance.windowMaterialToggle")}
+              aria-describedby={descriptionId}
+              className="after:absolute after:left-1/2 after:top-1/2 after:size-10 after:min-h-[40px] after:min-w-[40px] after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']"
+            />
+          </span>
+        </div>
       </div>
     </div>
   );

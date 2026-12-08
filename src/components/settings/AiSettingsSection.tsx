@@ -1,5 +1,6 @@
 import {
   Bot,
+  Check,
   ChevronDown,
   ChevronRight,
   ExternalLink,
@@ -7,6 +8,7 @@ import {
   Loader2,
   ServerCog,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -27,6 +29,7 @@ import {
   type RegionId,
 } from "@/data/aiProviders";
 import { formatBackendError } from "@/lib/backendError";
+import { cn } from "@/lib/utils";
 import { AI_BROWSER_FIXTURE_TEST_CODE } from "@/stores/settingsStore.aiSlice";
 import type {
   AiConnectionTestResult,
@@ -93,15 +96,15 @@ export function AiSettingsSection({
       icon={<Bot className="size-5 shrink-0 text-muted-foreground" />}
     >
       <div className="space-y-4">
-        <div className="rounded-inner bg-accent p-3">
+        <div className="rounded-inner bg-accent p-4">
           <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div
+              <h3
                 id="settings-ai-provider-label"
                 className="text-xs font-medium text-foreground"
               >
                 {t("settings.aiProviderLabel")}
-              </div>
+              </h3>
               <p className="mt-1 text-xs text-muted-foreground">
                 {t("settings.aiProviderConsoleHint")}
               </p>
@@ -116,7 +119,7 @@ export function AiSettingsSection({
             </Badge>
           </div>
           <div
-            className="flex flex-wrap gap-1.5"
+            className="flex flex-wrap gap-2"
             role="group"
             aria-labelledby="settings-ai-provider-label"
           >
@@ -127,7 +130,10 @@ export function AiSettingsSection({
                 onClick={() => onProviderChange(provider.id)}
                 disabled={aiControlsDisabled}
                 aria-pressed={aiSettings.provider === provider.id}
-                className={`focus-ring min-h-8 px-3 py-1.5 rounded-full text-xs transition-colors cursor-pointer border md:min-h-7 ${aiSettings.provider === provider.id ? "border-primary-stroke bg-primary-tint text-primary-text font-medium" : "border-glass-stroke bg-popover text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+                className={getAiOptionPillClass(
+                  aiSettings.provider === provider.id,
+                  "pill",
+                )}
               >
                 {t(provider.labelKey)}
               </button>
@@ -136,133 +142,135 @@ export function AiSettingsSection({
         </div>
 
         <div className="space-y-3">
-          <div className="rounded-inner bg-accent p-3">
-            <div className="mb-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <KeyRound className="size-3.5" />
-              {t("settings.aiSecretConsoleTitle")}
-            </div>
-            <SecretValueInput
-              id="settings-ai-api-key"
-              label={t("settings.aiApiKeyLabel")}
-              labelAction={
-                providerApiKeyUrl ? (
-                  <a
-                    href={providerApiKeyUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="focus-ring inline-flex items-center gap-1 rounded-control text-xs font-medium text-primary-text hover:underline"
-                    aria-label={t("settings.aiApiKeyGetLinkAria", {
-                      provider: currentProviderLabel,
-                    })}
-                  >
-                    <span>{t("settings.aiApiKeyGetLink")}</span>
-                    <ExternalLink className="size-3" aria-hidden="true" />
-                  </a>
-                ) : null
-              }
-              value={aiSettings.apiKey}
-              configured={aiApiKeyState.configured}
-              disabled={aiControlsDisabled}
-              placeholder={t("settings.aiApiKeyPlaceholder")}
-              savedHiddenHint={t("settings.aiApiKeyConfiguredNoReveal", {
-                provider: currentProviderLabel,
-              })}
-              inputReplacementHint={t("settings.aiApiKeyWillReplace", {
-                provider: currentProviderLabel,
-              })}
-              onChange={(nextValue) =>
-                onUpdateAiSettings({ apiKey: nextValue })
-              }
-            />
-            <div className="mt-3 space-y-2 text-xs text-muted-foreground">
-              <p>
-                {t("settings.aiApiKeyActiveState", {
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="flex min-w-0 flex-col rounded-inner bg-accent p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                <KeyRound className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{t("settings.aiSecretConsoleTitle")}</span>
+              </h3>
+              <SecretValueInput
+                id="settings-ai-api-key"
+                label={t("settings.aiApiKeyLabel")}
+                labelAction={
+                  providerApiKeyUrl ? (
+                    <a
+                      href={providerApiKeyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="focus-ring inline-flex items-center gap-1 rounded-control text-xs font-medium text-primary-text hover:underline"
+                      aria-label={t("settings.aiApiKeyGetLinkAria", {
+                        provider: currentProviderLabel,
+                      })}
+                    >
+                      <span>{t("settings.aiApiKeyGetLink")}</span>
+                      <ExternalLink className="size-3" aria-hidden="true" />
+                    </a>
+                  ) : null
+                }
+                value={aiSettings.apiKey}
+                configured={aiApiKeyState.configured}
+                disabled={aiControlsDisabled}
+                placeholder={t("settings.aiApiKeyPlaceholder")}
+                savedHiddenHint={t("settings.aiApiKeyConfiguredNoReveal", {
                   provider: currentProviderLabel,
-                  state: getAiApiKeyActiveStateLabel(t, aiApiKeyState),
                 })}
-              </p>
-              {aiApiKeyState.configured && aiApiKeyState.fingerprint ? (
+                inputReplacementHint={t("settings.aiApiKeyWillReplace", {
+                  provider: currentProviderLabel,
+                })}
+                onChange={(nextValue) =>
+                  onUpdateAiSettings({ apiKey: nextValue })
+                }
+              />
+              <div className="mt-3 space-y-2 text-xs text-muted-foreground">
                 <p>
-                  {t("settings.aiApiKeyFingerprint", {
-                    fingerprint: aiApiKeyState.fingerprint,
+                  {t("settings.aiApiKeyActiveState", {
+                    provider: currentProviderLabel,
+                    state: getAiApiKeyActiveStateLabel(t, aiApiKeyState),
                   })}
                 </p>
-              ) : null}
-              {aiApiKeyState.error ? (
-                <p className="text-warning-foreground">
-                  {t("settings.aiApiKeyMigrationWarning")}
-                </p>
-              ) : null}
-            </div>
-            <Button
-              variant="glass"
-              size="sm"
-              className="mt-3"
-              disabled={aiControlsDisabled || !aiApiKeyState.configured}
-              onClick={onClearApiKey}
-            >
-              {t("settings.aiApiKeyClear")}
-            </Button>
-          </div>
-
-          <div className="rounded-inner bg-accent p-3">
-            <div className="mb-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <ServerCog className="size-3.5" />
-              {t("settings.aiRuntimeConsoleTitle")}
-            </div>
-            <div className="space-y-3">
-              {currentProvider && currentProvider.regions.length > 1 ? (
-                <AiRegionPicker
-                  lang={lang}
-                  region={aiSettings.region}
-                  regions={currentProvider.regions}
-                  disabled={aiControlsDisabled}
-                  onChange={(region) => onUpdateAiSettings({ region })}
-                />
-              ) : null}
-              <div>
-                <label
-                  htmlFor="settings-ai-model"
-                  className="text-xs text-muted-foreground mb-1 block"
-                >
-                  {t("settings.aiModelLabel")}
-                </label>
-                <Input
-                  id="settings-ai-model"
-                  placeholder={t("settings.aiModelPlaceholder")}
-                  value={aiSettings.model}
-                  disabled={aiControlsDisabled}
-                  onChange={(event) =>
-                    onUpdateAiSettings({ model: event.target.value })
-                  }
-                />
+                {aiApiKeyState.configured && aiApiKeyState.fingerprint ? (
+                  <p>
+                    {t("settings.aiApiKeyFingerprint", {
+                      fingerprint: aiApiKeyState.fingerprint,
+                    })}
+                  </p>
+                ) : null}
+                {aiApiKeyState.error ? (
+                  <p className="text-warning-foreground">
+                    {t("settings.aiApiKeyMigrationWarning")}
+                  </p>
+                ) : null}
               </div>
-              {aiSettings.provider === "custom" && (
-                <div className="space-y-3">
-                  <div>
-                    <label
-                      htmlFor="settings-ai-api-url"
-                      className="text-xs text-muted-foreground mb-1 block"
-                    >
-                      {t("settings.aiApiUrlLabel")}
-                    </label>
-                    <Input
-                      id="settings-ai-api-url"
-                      placeholder={t("settings.aiApiUrlPlaceholder")}
-                      value={aiSettings.customUrl}
-                      disabled={aiControlsDisabled}
-                      onChange={(event) =>
-                        onUpdateAiSettings({ customUrl: event.target.value })
-                      }
-                    />
-                  </div>
-                  <AiProtocolPicker
-                    protocol={aiSettings.protocol}
+              <Button
+                variant="glass"
+                size="sm"
+                className="mt-3 self-start"
+                disabled={aiControlsDisabled || !aiApiKeyState.configured}
+                onClick={onClearApiKey}
+              >
+                {t("settings.aiApiKeyClear")}
+              </Button>
+            </div>
+
+            <div className="flex min-w-0 flex-col rounded-inner bg-accent p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                <ServerCog className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{t("settings.aiRuntimeConsoleTitle")}</span>
+              </h3>
+              <div className="space-y-3">
+                {currentProvider && currentProvider.regions.length > 1 ? (
+                  <AiRegionPicker
+                    lang={lang}
+                    region={aiSettings.region}
+                    regions={currentProvider.regions}
                     disabled={aiControlsDisabled}
-                    onChange={(protocol) => onUpdateAiSettings({ protocol })}
+                    onChange={(region) => onUpdateAiSettings({ region })}
+                  />
+                ) : null}
+                <div>
+                  <label
+                    htmlFor="settings-ai-model"
+                    className="mb-1 block text-xs text-muted-foreground"
+                  >
+                    {t("settings.aiModelLabel")}
+                  </label>
+                  <Input
+                    id="settings-ai-model"
+                    placeholder={t("settings.aiModelPlaceholder")}
+                    value={aiSettings.model}
+                    disabled={aiControlsDisabled}
+                    onChange={(event) =>
+                      onUpdateAiSettings({ model: event.target.value })
+                    }
                   />
                 </div>
-              )}
+                {aiSettings.provider === "custom" && (
+                  <div className="space-y-3">
+                    <div>
+                      <label
+                        htmlFor="settings-ai-api-url"
+                        className="mb-1 block text-xs text-muted-foreground"
+                      >
+                        {t("settings.aiApiUrlLabel")}
+                      </label>
+                      <Input
+                        id="settings-ai-api-url"
+                        placeholder={t("settings.aiApiUrlPlaceholder")}
+                        value={aiSettings.customUrl}
+                        disabled={aiControlsDisabled}
+                        onChange={(event) =>
+                          onUpdateAiSettings({ customUrl: event.target.value })
+                        }
+                      />
+                    </div>
+                    <AiProtocolPicker
+                      protocol={aiSettings.protocol}
+                      disabled={aiControlsDisabled}
+                      onChange={(protocol) => onUpdateAiSettings({ protocol })}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           <AiSaveStatusRow
@@ -272,19 +280,22 @@ export function AiSettingsSection({
           />
         </div>
 
-        <div className="rounded-inner bg-accent p-3">
-          <div className="mb-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <SlidersHorizontal className="size-3.5" />
-            {t("settings.aiControlsConsoleTitle")}
-          </div>
+        <div className="rounded-inner bg-accent p-4">
+          <h3 className="mb-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{t("settings.aiControlsConsoleTitle")}</span>
+          </h3>
           <AiTagRateSettings
             aiSettings={aiSettings}
             onUpdateAiSettings={onUpdateAiSettings}
           />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {resolvedUrl && (
-            <div className="text-ui-meta text-muted-foreground bg-input-surface rounded-control px-3 py-2 font-mono truncate flex-1 min-w-0">
+            <div
+              className="min-w-0 flex-1 truncate rounded-control bg-input-surface px-3 py-2 font-mono text-ui-meta text-muted-foreground"
+              title={resolvedUrl}
+            >
               {resolvedUrl}
             </div>
           )}
@@ -298,12 +309,12 @@ export function AiSettingsSection({
               !resolvedUrl
             }
             onClick={onTestConnection}
-            className="shrink-0"
+            className="min-h-[40px] shrink-0"
           >
             {aiTesting ? (
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <Bot className="size-3.5" />
+              <Bot className="size-3.5" aria-hidden="true" />
             )}
             <span>{t("settings.aiTestConnection")}</span>
           </Button>
@@ -376,7 +387,7 @@ function AiRegionPicker({
         {t("settings.aiRegionLabel")}
       </div>
       <div
-        className="flex gap-1.5"
+        className="flex flex-wrap gap-2"
         role="group"
         aria-labelledby="settings-ai-region-label"
       >
@@ -387,13 +398,31 @@ function AiRegionPicker({
             onClick={() => onChange(item)}
             disabled={disabled}
             aria-pressed={region === item}
-            className={`focus-ring min-h-8 px-3 py-1.5 rounded-full text-xs transition-colors cursor-pointer border md:min-h-7 ${region === item ? "border-primary-stroke bg-primary-tint text-primary-text font-medium" : "border-glass-stroke bg-popover text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+            className={getAiOptionPillClass(region === item, "pill")}
           >
             {t(REGION_LABEL_KEYS[item])}
           </button>
         ))}
       </div>
     </div>
+  );
+}
+
+function getAiOptionPillClass(
+  active: boolean,
+  shape: "pill" | "control" = "pill",
+): string {
+  return cn(
+    "focus-ring min-h-[40px] cursor-pointer border text-xs transition-[transform,background-color,color,border-color] duration-150 active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50",
+    shape === "pill"
+      ? "inline-flex items-center justify-center rounded-pill px-3.5 py-2"
+      : "min-w-0 rounded-control px-3 py-2 text-left",
+    active
+      ? cn(
+          "tint-primary border-primary-stroke text-primary-text",
+          shape === "pill" && "font-medium",
+        )
+      : "border-glass-stroke bg-input-surface text-muted-foreground hover:bg-accent hover:text-foreground",
   );
 }
 
@@ -414,7 +443,7 @@ function AiProtocolPicker({
     <div>
       <div
         id="settings-ai-protocol-label"
-        className="text-xs text-muted-foreground mb-2"
+        className="mb-2 text-xs text-muted-foreground"
       >
         {t("settings.aiProtocolLabel")}
       </div>
@@ -431,7 +460,7 @@ function AiProtocolPicker({
             disabled={disabled}
             aria-checked={protocol === item.id}
             onClick={() => onChange(item.id)}
-            className={`focus-ring rounded-control border px-3 py-2 text-left text-xs transition-colors ${protocol === item.id ? "border-primary-stroke bg-primary-tint text-primary-text" : "border-glass-stroke bg-popover text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+            className={getAiOptionPillClass(protocol === item.id, "control")}
           >
             <span className="block font-medium">{t(item.labelKey)}</span>
             <span className="mt-1 block text-ui-meta text-muted-foreground">
@@ -491,37 +520,43 @@ function AiTagRateSettings({
   const { t } = useTranslation();
 
   return (
-    <div className="rounded-inner bg-accent p-3">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <div id="settings-ai-tag-rate-title" className="text-sm font-medium">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-control bg-input-surface p-3">
+        <div className="min-w-0 flex-1">
+          <div
+            id="settings-ai-tag-rate-title"
+            className="text-sm font-medium text-foreground"
+          >
             {t("settings.aiTagRateTitle")}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
             {t("settings.aiTagRateDesc")}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <span
             id="settings-ai-tag-stop-on-rate-limit-label"
             className="text-xs text-muted-foreground"
           >
             {t("settings.aiTagStopOn429Label")}
           </span>
-          <Switch
-            checked={aiSettings.tagStopOnRateLimit}
-            onCheckedChange={(checked) =>
-              onUpdateAiSettings({ tagStopOnRateLimit: checked })
-            }
-            aria-labelledby="settings-ai-tag-stop-on-rate-limit-label"
-          />
+          <span className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center">
+            <Switch
+              checked={aiSettings.tagStopOnRateLimit}
+              onCheckedChange={(checked) =>
+                onUpdateAiSettings({ tagStopOnRateLimit: checked })
+              }
+              aria-labelledby="settings-ai-tag-stop-on-rate-limit-label"
+              className="after:absolute after:left-1/2 after:top-1/2 after:size-10 after:min-h-[40px] after:min-w-[40px] after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']"
+            />
+          </span>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label
             htmlFor="settings-ai-tag-concurrency"
-            className="text-xs text-muted-foreground mb-1 block"
+            className="mb-1 block text-xs text-muted-foreground"
           >
             {t("settings.aiTagConcurrencyLabel")}
           </label>
@@ -539,7 +574,7 @@ function AiTagRateSettings({
         <div>
           <label
             htmlFor="settings-ai-tag-interval"
-            className="text-xs text-muted-foreground mb-1 block"
+            className="mb-1 block text-xs text-muted-foreground"
           >
             {t("settings.aiTagIntervalLabel")}
           </label>
@@ -603,29 +638,38 @@ function AiTestResultPanel({
 
   return (
     <div
-      className={`text-xs rounded-control px-3 py-2 space-y-1.5 ${aiTestResult.ok ? "bg-primary-tint text-success-foreground" : "bg-destructive-tint text-destructive-text"}`}
+      className={cn(
+        "space-y-1.5 rounded-control px-3 py-2 text-xs",
+        aiTestResult.ok
+          ? "bg-primary-tint text-success-foreground"
+          : "bg-destructive-tint text-destructive-text",
+      )}
     >
-      <p>
-        {aiTestResult.ok ? "✓ " : "✕ "}
-        {message}
+      <p className="flex items-start gap-1.5">
+        {aiTestResult.ok ? (
+          <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        ) : (
+          <X className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        )}
+        <span>{message}</span>
       </p>
       {!aiTestResult.ok && aiTestResult.details && (
         <div>
           <button
             type="button"
-            className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            className="focus-ring -ml-2 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-control px-2 text-xs text-muted-foreground transition-[transform,background-color,color] duration-150 hover:bg-accent hover:text-foreground active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0"
             onClick={() => onSetShowAiTestDetails((current) => !current)}
             aria-expanded={showAiTestDetails}
           >
             {showAiTestDetails ? (
-              <ChevronDown className="size-3" />
+              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
             ) : (
-              <ChevronRight className="size-3" />
+              <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
             )}
-            {t("settings.aiTestDetails")}
+            <span>{t("settings.aiTestDetails")}</span>
           </button>
           {showAiTestDetails && (
-            <pre className="mt-1 text-ui-meta leading-4 font-mono text-muted-foreground whitespace-pre-wrap break-all bg-input-surface rounded-control p-2 max-h-32 overflow-auto">
+            <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-control bg-input-surface p-2 font-mono text-ui-meta leading-4 text-muted-foreground">
               {aiTestResult.details}
             </pre>
           )}

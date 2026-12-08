@@ -73,7 +73,7 @@ impl From<&OperationLogFilter> for NormalizedOperationLogFilter {
 }
 
 fn push_operation_log_filters(
-    builder: &mut QueryBuilder<'_, Sqlite>,
+    builder: &mut QueryBuilder<Sqlite>,
     filter: &NormalizedOperationLogFilter,
 ) {
     builder.push(" WHERE 1 = 1");

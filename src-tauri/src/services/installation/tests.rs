@@ -2060,7 +2060,7 @@ async fn test_project_install_uses_agents_dir_for_antigravity() {
     assert!(
         !project_dir
             .join(".gemini")
-            .join("antigravity")
+            .join("config")
             .join("skills")
             .join("antigravity-project-skill")
             .exists(),
@@ -2069,50 +2069,81 @@ async fn test_project_install_uses_agents_dir_for_antigravity() {
 }
 
 #[tokio::test]
-async fn test_project_install_uses_agents_dir_for_antigravity_cli() {
+async fn test_global_install_and_uninstall_antigravity_shares_universal_root_isolated_from_gemini_cli(
+) {
     let tmp = TempDir::new().unwrap();
     let central_dir = tmp.path().join("central");
-    let claude_agent_dir = crate::paths::resolve_home_dir()
-        .join(".claude")
-        .join("skills");
-    let codex_agent_dir = crate::paths::resolve_home_dir()
-        .join(".agents")
-        .join("skills");
-    let project_dir = tmp.path().join("project");
+    let universal_dir = tmp.path().join("universal");
+    let gemini_cli_dir = tmp.path().join("gemini-cli");
     fs::create_dir_all(&central_dir).unwrap();
-    fs::create_dir_all(&project_dir).unwrap();
+    fs::create_dir_all(&universal_dir).unwrap();
+    fs::create_dir_all(&gemini_cli_dir).unwrap();
 
-    let pool = setup_db_with_codex(&central_dir, &claude_agent_dir, &codex_agent_dir).await;
-    create_central_skill(&pool, &central_dir, "antigravity-cli-project-skill").await;
+    let pool = crate::test_support::mem_pool().await;
+    let seeded_codex = db::get_agent_by_id(&pool, "codex").await.unwrap().unwrap();
+    let seeded_antigravity = db::get_agent_by_id(&pool, "antigravity")
+        .await
+        .unwrap()
+        .unwrap();
+    let seeded_gemini = db::get_agent_by_id(&pool, "gemini-cli")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(crate::paths::paths_equivalent(
+        Path::new(&seeded_antigravity.global_skills_dir),
+        Path::new(&seeded_codex.global_skills_dir),
+    ));
+    assert!(!crate::paths::paths_equivalent(
+        Path::new(&seeded_gemini.global_skills_dir),
+        Path::new(&seeded_codex.global_skills_dir),
+    ));
 
-    let result = install_central_skill_to_project_outcome_impl(
-        &pool,
-        "antigravity-cli-project-skill",
-        "antigravity-cli",
-        &project_dir,
-        "copy",
-    )
-    .await
-    .unwrap();
-    let result = match result {
-        InstallOutcome::Installed(result) => result,
-        InstallOutcome::Skipped(skipped) => panic!("expected install, got skip: {:?}", skipped),
-    };
-    let target = project_dir
-        .join(".agents")
-        .join("skills")
-        .join("antigravity-cli-project-skill");
+    crate::test_support::set_agent_dir(&pool, "central", &central_dir).await;
+    crate::test_support::set_agent_dir(&pool, "codex", &universal_dir).await;
+    crate::test_support::set_agent_dir(&pool, "antigravity", &universal_dir).await;
+    crate::test_support::set_agent_dir(&pool, "gemini-cli", &gemini_cli_dir).await;
 
-    assert_eq!(PathBuf::from(result.symlink_path), target);
-    assert!(target.join("SKILL.md").exists());
+    let central_skill =
+        create_central_skill(&pool, &central_dir, "antigravity-universal-global-skill").await;
+
+    let installed =
+        install_symlink_local(&pool, "antigravity-universal-global-skill", "antigravity")
+            .await
+            .unwrap();
+    let expected_target = universal_dir.join("antigravity-universal-global-skill");
+    assert!(crate::paths::paths_equivalent(
+        Path::new(&installed.symlink_path),
+        &expected_target,
+    ));
+    assert!(expected_target.join("SKILL.md").exists());
     assert!(
-        !project_dir
-            .join(".gemini")
-            .join("antigravity-cli")
-            .join("skills")
-            .join("antigravity-cli-project-skill")
+        !gemini_cli_dir
+            .join("antigravity-universal-global-skill")
             .exists(),
-        "Antigravity CLI project installs must use the shared .agents/skills directory"
+        "installing to Antigravity Universal root must not touch standalone gemini-cli dir"
+    );
+
+    let installations = db::get_skill_installations(&pool, "antigravity-universal-global-skill")
+        .await
+        .unwrap();
+    assert!(installations.iter().any(|row| {
+        row.agent_id == "antigravity"
+            && crate::paths::paths_equivalent(Path::new(&row.installed_path), &expected_target)
+    }));
+
+    uninstall_local(&pool, "antigravity-universal-global-skill", "antigravity")
+        .await
+        .unwrap();
+    assert!(!expected_target.exists());
+    assert!(
+        db::get_skill_installations(&pool, "antigravity-universal-global-skill")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        central_skill.join("SKILL.md").exists(),
+        "uninstalling from Universal must preserve the Central skill"
     );
 }
 
@@ -3016,12 +3047,12 @@ async fn seed_non_central_skill(pool: &DbPool, source_dir: &Path, skill_id: &str
 }
 
 async fn inject_ensure_centralized_upsert_failure(pool: &DbPool, skill_id: &str) {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE TRIGGER fail_ensure_centralized_upsert
          BEFORE UPDATE ON skills
          WHEN NEW.id = '{skill_id}' AND NEW.is_central = 1
          BEGIN SELECT RAISE(ABORT, 'injected ensure_centralized upsert failure'); END"
-    ))
+    )))
     .execute(pool)
     .await
     .unwrap();

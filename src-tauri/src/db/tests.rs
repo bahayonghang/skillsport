@@ -46,9 +46,12 @@ async fn test_init_creates_all_tables() {
         "skill_call_scan_state",
     ];
     for table in &tables {
-        let result = sqlx::query(&format!("SELECT COUNT(*) as cnt FROM {}", table))
-            .fetch_one(&pool)
-            .await;
+        let result = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) as cnt FROM {}",
+            table
+        )))
+        .fetch_one(&pool)
+        .await;
         assert!(result.is_ok(), "Table '{}' should exist", table);
     }
 }
@@ -110,7 +113,7 @@ async fn test_init_upgrades_ai_review_proposal_columns() {
 }
 
 async fn table_columns(pool: &DbPool, table: &str) -> Vec<String> {
-    sqlx::query(&format!("PRAGMA table_info({table})"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -120,7 +123,7 @@ async fn table_columns(pool: &DbPool, table: &str) -> Vec<String> {
 }
 
 async fn table_indexes(pool: &DbPool, table: &str) -> Vec<String> {
-    sqlx::query(&format!("PRAGMA index_list({table})"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA index_list({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -137,7 +140,7 @@ struct PragmaColumn {
 }
 
 async fn pragma_column(pool: &DbPool, table: &str, column: &str) -> PragmaColumn {
-    let row = sqlx::query(&format!("PRAGMA table_info({table})"))
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -152,7 +155,7 @@ async fn pragma_column(pool: &DbPool, table: &str, column: &str) -> PragmaColumn
 }
 
 async fn index_is_unique(pool: &DbPool, table: &str, index: &str) -> bool {
-    sqlx::query(&format!("PRAGMA index_list({table})"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA index_list({table})")))
         .fetch_all(pool)
         .await
         .unwrap()
@@ -364,9 +367,9 @@ async fn insert_owned_skill_relation_rows(pool: &DbPool, skill_id: &str) {
 
 async fn assert_owned_skill_relation_counts(pool: &DbPool, skill_id: &str, expected: i64) {
     for table in OWNED_SKILL_RELATION_TABLES {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE skill_id = ?"
-        ))
+        )))
         .bind(skill_id)
         .fetch_one(pool)
         .await
@@ -377,12 +380,12 @@ async fn assert_owned_skill_relation_counts(pool: &DbPool, skill_id: &str, expec
 
 async fn assert_no_owned_skill_relation_orphans(pool: &DbPool) {
     for table in OWNED_SKILL_RELATION_TABLES {
-        let orphan_count = sqlx::query_scalar::<_, i64>(&format!(
+        let orphan_count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*)
              FROM {table} relation
              LEFT JOIN skills ON skills.id = relation.skill_id
              WHERE skills.id IS NULL"
-        ))
+        )))
         .fetch_one(pool)
         .await
         .unwrap();
@@ -461,9 +464,9 @@ async fn assert_independent_skill_history_rows(pool: &DbPool, skill_id: &str) {
         ("skill_calls", "skill"),
         ("skill_usage_metadata", "resolved_skill_id"),
     ] {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE {column} = ?"
-        ))
+        )))
         .bind(skill_id)
         .fetch_one(pool)
         .await
@@ -715,7 +718,7 @@ async fn operation_log_export_contains_metadata_and_entries() {
 async fn test_builtin_agents_seeded() {
     let pool = setup_test_db().await;
     let agents = get_all_agents(&pool).await.unwrap();
-    assert_eq!(agents.len(), 37, "Should have exactly 37 built-in agents");
+    assert_eq!(agents.len(), 36, "Should have exactly 36 built-in agents");
 
     let ids: Vec<&str> = agents.iter().map(|a| a.id.as_str()).collect();
     // Coding platforms
@@ -737,7 +740,7 @@ async fn test_builtin_agents_seeded() {
     assert!(ids.contains(&"ob1"));
     assert!(ids.contains(&"amp"));
     assert!(ids.contains(&"antigravity"));
-    assert!(ids.contains(&"antigravity-cli"));
+    assert!(!ids.contains(&"antigravity-cli"));
     assert!(ids.contains(&"zed"));
     assert!(ids.contains(&"cline"));
     assert!(ids.contains(&"deep-agents"));
@@ -791,6 +794,9 @@ async fn test_universal_agents_share_universal_skills_dir() {
         "central should not share the Universal Agents directory"
     );
 
+    assert_eq!(UNIVERSAL_AGENT_IDS.len(), 11);
+    assert!(UNIVERSAL_AGENT_IDS.contains(&"antigravity"));
+
     for agent_id in UNIVERSAL_AGENT_IDS {
         let agent = agents
             .iter()
@@ -808,15 +814,8 @@ async fn test_universal_agents_share_universal_skills_dir() {
         .expect("antigravity agent should exist");
     assert_eq!(antigravity.display_name, "Antigravity");
     assert!(
-        !crate::paths::paths_equivalent(Path::new(&antigravity.global_skills_dir), &universal_dir),
-        "antigravity global skills should stay separate from ~/.agents/skills"
-    );
-    assert!(
-        antigravity
-            .global_skills_dir
-            .replace('\\', "/")
-            .ends_with(".gemini/antigravity/skills"),
-        "antigravity should use ~/.gemini/antigravity/skills"
+        crate::paths::paths_equivalent(Path::new(&antigravity.global_skills_dir), &universal_dir),
+        "antigravity global skills should share ~/.agents/skills"
     );
     assert_eq!(
         antigravity.project_skills_dir.as_deref(),
@@ -841,35 +840,6 @@ async fn test_universal_agents_share_universal_skills_dir() {
         "grok should use ~/.grok/skills"
     );
     assert_eq!(grok.project_skills_dir.as_deref(), Some(".grok/skills"));
-
-    let antigravity_cli = agents
-        .iter()
-        .find(|agent| agent.id == "antigravity-cli")
-        .expect("antigravity-cli agent should exist");
-    assert_eq!(antigravity_cli.display_name, "Antigravity CLI");
-    assert_ne!(antigravity_cli.id, antigravity.id);
-    assert_ne!(
-        antigravity_cli.global_skills_dir,
-        antigravity.global_skills_dir
-    );
-    assert!(
-        !crate::paths::paths_equivalent(
-            Path::new(&antigravity_cli.global_skills_dir),
-            &universal_dir
-        ),
-        "antigravity-cli global skills should stay separate from ~/.agents/skills"
-    );
-    assert!(
-        antigravity_cli
-            .global_skills_dir
-            .replace('\\', "/")
-            .ends_with(".gemini/antigravity-cli/skills"),
-        "antigravity-cli should use ~/.gemini/antigravity-cli/skills"
-    );
-    assert_eq!(
-        antigravity_cli.project_skills_dir.as_deref(),
-        Some(UNIVERSAL_PROJECT_SKILLS_DIR)
-    );
 
     let zed = agents
         .iter()
@@ -918,10 +888,7 @@ fn test_remote_builtin_agents_rewrite_google_platform_paths() {
         .iter()
         .find(|agent| agent.id == "antigravity")
         .expect("antigravity agent should exist");
-    let antigravity_cli = agents
-        .iter()
-        .find(|agent| agent.id == "antigravity-cli")
-        .expect("antigravity-cli agent should exist");
+    assert!(agents.iter().all(|agent| agent.id != "antigravity-cli"));
     let gemini_cli = agents
         .iter()
         .find(|agent| agent.id == "gemini-cli")
@@ -929,17 +896,10 @@ fn test_remote_builtin_agents_rewrite_google_platform_paths() {
 
     assert_eq!(grok.global_skills_dir, "/home/alice/.grok/skills");
     assert_eq!(grok.project_skills_dir.as_deref(), Some(".grok/skills"));
-    assert_eq!(
-        antigravity.global_skills_dir,
-        "/home/alice/.gemini/antigravity/skills"
-    );
-    assert_eq!(
-        antigravity_cli.global_skills_dir,
-        "/home/alice/.gemini/antigravity-cli/skills"
-    );
+    assert_eq!(antigravity.global_skills_dir, "/home/alice/.agents/skills");
     assert_eq!(gemini_cli.global_skills_dir, "/home/alice/.gemini/skills");
     assert_eq!(
-        antigravity_cli.project_skills_dir.as_deref(),
+        antigravity.project_skills_dir.as_deref(),
         Some(UNIVERSAL_PROJECT_SKILLS_DIR)
     );
 }
@@ -960,7 +920,6 @@ async fn test_builtin_agents_seed_default_enabled_subset() {
         "codex",
         "grok",
         "antigravity",
-        "antigravity-cli",
         "opencode",
         "kiro",
         "central",
@@ -974,7 +933,7 @@ async fn test_init_does_not_duplicate_agents_on_reinit() {
     let pool = setup_test_db().await;
     init_database(&pool).await.unwrap(); // Call a second time
     let agents = get_all_agents(&pool).await.unwrap();
-    assert_eq!(agents.len(), 37, "Reinit must not duplicate agents");
+    assert_eq!(agents.len(), 36, "Reinit must not duplicate agents");
 }
 
 // ── Skills ────────────────────────────────────────────────────────────────
@@ -1294,7 +1253,7 @@ async fn test_delete_skill() {
         "skill_installations",
     ] {
         let query = format!("SELECT COUNT(*) FROM {table} WHERE skill_id = ?");
-        let count = sqlx::query_scalar::<_, i64>(&query)
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(query))
             .bind("to-delete")
             .fetch_one(&pool)
             .await
@@ -1782,7 +1741,7 @@ async fn test_insert_custom_agent() {
     insert_custom_agent(&pool, &custom).await.unwrap();
 
     let all = get_all_agents(&pool).await.unwrap();
-    assert_eq!(all.len(), 38, "Should have 37 builtins + 1 custom");
+    assert_eq!(all.len(), 37, "Should have 36 builtins + 1 custom");
 
     let retrieved = get_agent_by_id(&pool, "my-custom-agent")
         .await
@@ -2899,9 +2858,9 @@ async fn transactional_detach_remote_source_rolls_back_all_metadata() {
         .unwrap_err();
     assert!(error.to_string().contains("injected detach failure"));
     for table in ["skill_update_states", "skill_repository_members"] {
-        let count = sqlx::query_scalar::<_, i64>(&format!(
+        let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {table} WHERE skill_id = 'detach-rollback'"
-        ))
+        )))
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -3359,9 +3318,8 @@ async fn transactional_project_delete_uses_per_connection_fk_and_cascade() {
 
 /// Returns the number of *unique* global_skills_dir paths across all
 /// built-in agents. This is the number of rows that seed_builtin_scan_directories
-/// inserts, with global Universal agents sharing ~/.agents/skills,
-/// Antigravity using ~/.gemini/antigravity/skills, and Central using
-/// ~/.skillsmanage/skills.
+/// inserts, with global Universal agents (including Antigravity) sharing
+/// ~/.agents/skills and Central using ~/.skillsmanage/skills.
 fn expected_builtin_scan_dir_count() -> usize {
     let mut paths = std::collections::HashSet::new();
     for agent in builtin_agents() {
@@ -3423,6 +3381,53 @@ async fn test_builtin_scan_dirs_seeded_is_idempotent() {
         dirs.len(),
         builtin_count,
         "Repeated init must not create duplicate scan directory rows"
+    );
+}
+
+#[tokio::test]
+async fn test_builtin_scan_dir_reconciliation_drops_retired_antigravity_root() {
+    let pool = setup_test_db().await;
+    let retired_builtin = crate::paths::resolve_home_dir()
+        .join(".gemini")
+        .join("config")
+        .join("skills")
+        .to_string_lossy()
+        .into_owned();
+    let custom_dir = "/tmp/user-custom-antigravity-skills";
+
+    sqlx::query(
+        "INSERT OR IGNORE INTO scan_directories (path, label, is_active, is_builtin, added_at)
+         VALUES (?, 'Antigravity', 1, 1, '2026-01-01T00:00:00Z'),
+                (?, 'Custom Antigravity', 1, 0, '2026-01-01T00:00:00Z')",
+    )
+    .bind(&retired_builtin)
+    .bind(custom_dir)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    init_database(&pool).await.unwrap();
+
+    let dirs = get_scan_directories(&pool).await.unwrap();
+    assert!(
+        !dirs.iter().any(|dir| dir.is_builtin
+            && dir
+                .path
+                .replace('\\', "/")
+                .ends_with(".gemini/config/skills")),
+        "retired ~/.gemini/config/skills built-in scan root must be dropped"
+    );
+    let universal_dir = crate::paths::universal_skills_dir();
+    assert!(
+        dirs.iter().any(|dir| dir.is_builtin
+            && dir.is_active
+            && crate::paths::paths_equivalent(Path::new(&dir.path), &universal_dir)),
+        "Universal ~/.agents/skills built-in scan root must remain active"
+    );
+    assert!(
+        dirs.iter()
+            .any(|dir| !dir.is_builtin && dir.path == custom_dir),
+        "user custom scan directories must be preserved"
     );
 }
 

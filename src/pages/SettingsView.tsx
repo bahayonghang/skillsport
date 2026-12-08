@@ -192,7 +192,7 @@ export function SettingsView() {
     [location.hash, location.pathname, location.search],
   );
   const activePage = getSettingsPageById(activePageId);
-  const settingsContentRef = useRef<HTMLElement | null>(null);
+  const settingsContentRef = useRef<HTMLDivElement | null>(null);
   const settingsSubpath = normalizeSettingsSubpath(location.pathname);
   const isKnownSettingsSubpath =
     !settingsSubpath || isSettingsPageId(settingsSubpath);
@@ -379,20 +379,34 @@ export function SettingsView() {
   }, [activePageId]);
 
   useEffect(() => {
-    if (!activePage.sectionIds.includes("remote-targets")) return;
     const requestedSection =
       location.hash.replace(/^#/, "") ||
       new URLSearchParams(location.search).get("section");
-    if (
-      requestedSection !== "remote-targets" &&
-      requestedSection !== "remote-targets-section"
-    ) {
-      return;
-    }
+    if (!requestedSection) return;
+
+    const scrollableSections = [
+      {
+        sectionId: "remote-targets",
+        elementId: "remote-targets-section",
+        aliases: ["remote-targets", "remote-targets-section"],
+      },
+      {
+        sectionId: "github-pat",
+        elementId: "github-pat-section",
+        aliases: ["github-pat", "github-pat-section"],
+      },
+    ] as const;
+
+    const targetSection = scrollableSections.find(
+      (section) =>
+        activePage.sectionIds.includes(section.sectionId) &&
+        (section.aliases as readonly string[]).includes(requestedSection),
+    );
+    if (!targetSection) return;
 
     window.requestAnimationFrame(() => {
       document
-        .getElementById("remote-targets-section")
+        .getElementById(targetSection.elementId)
         ?.scrollIntoView({ block: "start", behavior: "smooth" });
     });
   }, [activePage.sectionIds, location.hash, location.search]);
@@ -453,28 +467,34 @@ export function SettingsView() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <SettingsSideNav activePageId={activePageId} />
-        <main
-          ref={settingsContentRef}
-          className="min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6 lg:py-6"
-        >
-          <div className="mx-auto w-full max-w-6xl space-y-6">
-            <PageHeader
-              title={t(activePage.titleKey)}
-              meta={
-                <>
-                  {t(activePage.descriptionKey)}
-                  {!isKnownSettingsSubpath ? (
-                    <span className="block">
-                      {t("settings.pages.legacyFallback")}
-                    </span>
-                  ) : null}
-                </>
-              }
-            />
-
-            <SettingsPageSections
+      <div
+        data-settings-header=""
+        className="shrink-0 px-4 pt-4 pb-3 lg:px-6 lg:pt-6 lg:pb-4"
+      >
+        <div className="w-full max-w-[1440px] space-y-4">
+          <PageHeader
+            title={t(activePage.titleKey)}
+            description={
+              <>
+                {t(activePage.descriptionKey)}
+                {!isKnownSettingsSubpath ? (
+                  <span className="mt-1 block">
+                    {t("settings.pages.legacyFallback")}
+                  </span>
+                ) : null}
+              </>
+            }
+          />
+          <SettingsSideNav activePageId={activePageId} />
+        </div>
+      </div>
+      <div
+        ref={settingsContentRef}
+        data-settings-scroll-container=""
+        className="scrollbar-subtle min-h-0 flex-1 overflow-auto px-4 pt-1 pb-6 lg:px-6"
+      >
+        <div className="w-full max-w-[1440px]">
+          <SettingsPageSections
               activeTarget={resolvedActiveTarget}
               aiApiKeyState={aiApiKeyState}
               aiSaveError={aiSaveError}
@@ -642,9 +662,8 @@ export function SettingsView() {
               }}
               onUpdateWslTargetEditForm={updateWslTargetEditFormField}
               onUpdateWslTargetForm={updateWslTargetFormField}
-            />
-          </div>
-        </main>
+          />
+        </div>
       </div>
     </div>
   );

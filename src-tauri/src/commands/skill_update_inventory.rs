@@ -4,7 +4,9 @@
 //! This module keeps the existing command names and payload shapes stable
 //! while translating `State<AppState>` into service inputs.
 
-use tauri::{AppHandle, State};
+use std::sync::Arc;
+
+use tauri::{AppHandle, Emitter, State};
 
 use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
 use crate::observability::{
@@ -13,14 +15,15 @@ use crate::observability::{
     SafeOperationResult,
 };
 use crate::services::central_updates::inventory::{
-    apply_skill_update_decisions_impl, clear_skill_update_inventory_impl,
-    force_mirror_central_repositories_impl, force_update_central_skills_impl,
+    apply_skill_update_decisions_with_progress, clear_skill_update_inventory_impl,
+    force_mirror_central_repositories_with_progress, force_update_central_skills_with_progress,
     get_skill_update_inventory_impl_scoped, refresh_skill_update_inventory_impl,
     retry_failed_repositories_impl, scan_deleted_platform_copies_for_target,
     scan_platform_duplicate_skills_with_pool, DeletedPlatformCopyGroup,
     ForceRepositoryMirrorRequest, ForceRepositoryMirrorResult, ForceSkillUpdateRequest,
     ForceSkillUpdateResult, PlatformDuplicateGroup, SkillRefreshMode, SkillRefreshScope,
-    SkillUpdateApplyResult, SkillUpdateDecisions, SkillUpdateInventory,
+    SkillUpdateApplyResult, SkillUpdateDecisions, SkillUpdateInventory, UpdateCenterProgressSink,
+    UPDATE_CENTER_JOB_PROGRESS_EVENT,
 };
 use crate::services::central_updates::{CentralFs, CentralUpdatesError, SnapshotCachePolicy};
 use crate::services::github_import;
@@ -28,7 +31,6 @@ use crate::targets::ActiveTarget;
 use crate::AppState;
 
 #[path = "skill_update_inventory_refresh_log.rs"]
-#[allow(dead_code)]
 mod refresh_log;
 use refresh_log::inventory_progress_reporter;
 
@@ -106,22 +108,6 @@ fn reviewed_phase(phase: &str) -> OperationPhase {
     }
 }
 
-fn inventory_result(result: &SkillUpdateInventory, summary: &'static str) -> SafeOperationResult {
-    let safe = if result.failed_repositories.is_empty() {
-        SafeOperationResult::succeeded(summary)
-    } else {
-        SafeOperationResult::partial("Update inventory completed with repository failures.")
-    };
-    safe.count(
-        SafeDetailKey::AffectedCount,
-        (result.updatable.len() + result.remote_added.len() + result.remote_missing.len()) as u64,
-    )
-    .count(
-        SafeDetailKey::FailedCount,
-        result.failed_repositories.len() as u64,
-    )
-}
-
 fn apply_success_count(result: &SkillUpdateApplyResult) -> usize {
     result.updated_skill_ids.len()
         + result.kept_missing_skill_ids.len()
@@ -133,10 +119,19 @@ fn apply_success_count(result: &SkillUpdateApplyResult) -> usize {
         + result.removed_deleted_platform_copy_paths.len()
 }
 
+fn update_center_progress_sink(app: AppHandle) -> UpdateCenterProgressSink {
+    let emitter = Arc::new(app);
+    Arc::new(move |payload| {
+        let _ = emitter.emit(UPDATE_CENTER_JOB_PROGRESS_EVENT, payload);
+    })
+}
+
 fn apply_result(result: &SkillUpdateApplyResult) -> SafeOperationResult {
     let succeeded = apply_success_count(result) as u64;
     let failed = result.failures.len() as u64;
-    let safe = if failed == 0 {
+    let safe = if result.cancelled {
+        SafeOperationResult::cancelled("Skill update decisions cancelled.")
+    } else if failed == 0 {
         SafeOperationResult::succeeded("Skill update decisions applied.")
     } else if succeeded == 0 {
         SafeOperationResult::partial("Skill update decisions could not be applied.")
@@ -148,7 +143,9 @@ fn apply_result(result: &SkillUpdateApplyResult) -> SafeOperationResult {
 }
 
 fn force_update_result(result: &ForceSkillUpdateResult) -> SafeOperationResult {
-    let safe = if result.failed.is_empty() {
+    let safe = if result.cancelled {
+        SafeOperationResult::cancelled("Central skills force-update cancelled.")
+    } else if result.failed.is_empty() {
         SafeOperationResult::succeeded("Central skills force-updated.")
     } else {
         SafeOperationResult::partial("Central skills force-update completed with failures.")
@@ -166,7 +163,9 @@ fn force_mirror_result(result: &ForceRepositoryMirrorResult) -> SafeOperationRes
         result.overwritten.len() + result.imported.len() + result.deleted.succeeded.len();
     let failed =
         result.deleted.failed.len() + result.failed_repositories.len() + result.failed_items.len();
-    let safe = if failed == 0 {
+    let safe = if result.cancelled {
+        SafeOperationResult::cancelled("Central repository mirror cancelled.")
+    } else if failed == 0 {
         SafeOperationResult::succeeded("Central repositories force-mirrored.")
     } else {
         SafeOperationResult::partial("Central repository mirror completed with failures.")
@@ -204,7 +203,13 @@ pub async fn refresh_skill_update_inventory(
                 &state,
                 definition,
                 OperationContext::new(target).batch(batch_id),
-                |result| inventory_result(result, "Skill update inventory refreshed."),
+                |result| {
+                    refresh_log::inventory_operation_result(
+                        refresh_log::REFRESH_RUNTIME_ACTION,
+                        result,
+                        "Skill update inventory refreshed.",
+                    )
+                },
                 || async {
                     let fs = CentralFs::from_active_target(active_target)
                         .await
@@ -271,7 +276,13 @@ pub async fn retry_failed_update_repositories(
                 &state,
                 definition,
                 OperationContext::new(target).batch(batch_id),
-                |result| inventory_result(result, "Failed update repositories retried."),
+                |result| {
+                    refresh_log::inventory_operation_result(
+                        refresh_log::RETRY_RUNTIME_ACTION,
+                        result,
+                        "Failed update repositories retried.",
+                    )
+                },
                 || async {
                     let fs = CentralFs::from_active_target(active_target)
                         .await
@@ -401,7 +412,8 @@ pub async fn apply_skill_update_decisions(
                     })?;
                     let client = github_import::github_client()
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    apply_skill_update_decisions_impl(
+                    let progress_sink = update_center_progress_sink(app.clone());
+                    apply_skill_update_decisions_with_progress(
                         Some(&app),
                         lease.job_id(),
                         &pool,
@@ -412,6 +424,7 @@ pub async fn apply_skill_update_decisions(
                         &client,
                         &state.central_update_snapshots,
                         decisions,
+                        Some(progress_sink),
                     )
                     .await
                     .map_err(|error| central_failure(definition, error))
@@ -426,7 +439,9 @@ pub async fn apply_skill_update_decisions(
 #[tauri::command]
 #[cfg_attr(feature = "ipc-codegen", specta::specta)]
 pub async fn force_update_central_skills(
+    app: AppHandle,
     state: State<'_, AppState>,
+    job_id: String,
     request: ForceSkillUpdateRequest,
 ) -> crate::ipc_error::IpcResult<ForceSkillUpdateResult> {
     crate::ipc_boundary!(
@@ -437,12 +452,17 @@ pub async fn force_update_central_skills(
             let pool = request_context.db().clone();
             let (_, target) = audit_target(&active_target);
             let definition = operation_definition("force_update_central_skills");
+            let batch_id = OperationBatchId::parse(&job_id).unwrap_or_default();
             crate::observability::run_operation(
                 &state,
                 definition,
-                OperationContext::new(target),
+                OperationContext::new(target).batch(batch_id),
                 force_update_result,
                 || async {
+                    let lease = state
+                        .central_update_jobs
+                        .acquire(&job_id)
+                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
                     let fs = CentralFs::from_active_target(active_target)
                         .await
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
@@ -456,14 +476,18 @@ pub async fn force_update_central_skills(
                     })?;
                     let client = github_import::github_client()
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    force_update_central_skills_impl(
+                    let progress_sink = update_center_progress_sink(app.clone());
+                    force_update_central_skills_with_progress(
                         &pool,
                         &fs,
+                        lease.job_id(),
+                        lease.cancel_flag(),
                         auth.as_deref(),
                         &client,
                         &state.central_update_snapshots,
                         SnapshotCachePolicy::Bypass,
                         request,
+                        Some(progress_sink),
                     )
                     .await
                     .map_err(|error| central_failure(definition, error))
@@ -480,6 +504,7 @@ pub async fn force_update_central_skills(
 pub async fn force_mirror_central_repositories(
     app: AppHandle,
     state: State<'_, AppState>,
+    job_id: String,
     request: ForceRepositoryMirrorRequest,
 ) -> crate::ipc_error::IpcResult<ForceRepositoryMirrorResult> {
     crate::ipc_boundary!(
@@ -490,12 +515,17 @@ pub async fn force_mirror_central_repositories(
             let pool = request_context.db().clone();
             let (_, target) = audit_target(&active_target);
             let definition = operation_definition("force_mirror_central_repositories");
+            let batch_id = OperationBatchId::parse(&job_id).unwrap_or_default();
             crate::observability::run_operation(
                 &state,
                 definition,
-                OperationContext::new(target),
+                OperationContext::new(target).batch(batch_id),
                 force_mirror_result,
                 || async {
+                    let lease = state
+                        .central_update_jobs
+                        .acquire(&job_id)
+                        .map_err(|error| unexpected_failure(definition, error.to_string()))?;
                     let fs = CentralFs::from_active_target(active_target.clone())
                         .await
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
@@ -509,16 +539,20 @@ pub async fn force_mirror_central_repositories(
                     })?;
                     let client = github_import::github_client()
                         .map_err(|error| unexpected_failure(definition, error.to_string()))?;
-                    force_mirror_central_repositories_impl(
+                    let progress_sink = update_center_progress_sink(app.clone());
+                    force_mirror_central_repositories_with_progress(
                         Some(&app),
                         &pool,
                         &active_target,
                         &fs,
+                        lease.job_id(),
+                        lease.cancel_flag(),
                         auth.as_deref(),
                         &client,
                         &state.central_update_snapshots,
                         SnapshotCachePolicy::Bypass,
                         request,
+                        Some(progress_sink),
                     )
                     .await
                     .map_err(|error| central_failure(definition, error))
@@ -531,205 +565,8 @@ pub async fn force_mirror_central_repositories(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::db::{self, DbPool, OperationLogFilter};
-    use serde_json::{json, Value};
-
-    fn test_app_state(pool: DbPool) -> AppState {
-        AppState {
-            db: pool,
-            ai_tag_jobs: crate::AiTagJobRegistry::default(),
-            central_update_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-                "job.central_update_busy",
-                "A Central update job is already running.",
-            ),
-            central_update_snapshots: crate::CentralUpdateSnapshotCache::default(),
-            portable_bundle_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-                "job.portability_busy",
-                "A portability job is already running.",
-            ),
-            skills_cli_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-                "job.skills_cli_busy",
-                "A Skills CLI job is already running.",
-            ),
-            central_clear_jobs: crate::services::exclusive_job::ExclusiveJobRegistry::new(
-                "job.central_clear_busy",
-                "A Central clear job is already running.",
-            ),
-            secrets: std::sync::Arc::new(crate::secrets::MockSecretStore::default()),
-            targets: crate::targets::TargetRegistry::default(),
-        }
-    }
-
-    #[test]
-    fn every_owned_mutation_uses_the_registry_operation_definition() {
-        for command in [
-            "refresh_skill_update_inventory",
-            "retry_failed_update_repositories",
-            "clear_skill_update_inventory",
-            "apply_skill_update_decisions",
-            "force_update_central_skills",
-            "force_mirror_central_repositories",
-            "scan_platform_duplicate_skills",
-            "scan_deleted_platform_copies",
-        ] {
-            assert_eq!(operation_definition(command).action().as_str(), command);
-        }
-    }
-
-    #[tokio::test]
-    async fn failed_boundary_preserves_operation_id_and_drops_raw_seed() {
-        let pool = crate::test_support::mem_pool().await;
-        let state = test_app_state(pool.clone());
-        let definition = operation_definition("refresh_skill_update_inventory");
-        let raw_seed = "token=boundary_secret_7f91 https://boundary-host-7f91.invalid \
-                        C:\\Users\\boundary_user_7f91\\private HTTP boundary_status_301_7f91";
-        let result = crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()),
-            |_| SafeOperationResult::succeeded("Skill update inventory refreshed."),
-            || async {
-                Err::<(), _>(central_failure(
-                    definition,
-                    CentralUpdatesError::GithubImport(
-                        crate::services::github_import::GithubImportError::Http(
-                            raw_seed.to_string(),
-                        ),
-                    ),
-                ))
-            },
-        )
-        .await;
-        let operation_error = result.unwrap_err();
-        let operation_id = operation_error.correlation_id.clone().unwrap();
-        let boundary_error = crate::ipc_error::complete_named_boundary(
-            "refresh_skill_update_inventory",
-            std::time::Instant::now(),
-            Err::<(), _>(operation_error),
-        )
-        .unwrap_err();
-        assert_eq!(
-            boundary_error.correlation_id.as_deref(),
-            Some(operation_id.as_str())
-        );
-
-        let page = db::list_operation_logs(&pool, OperationLogFilter::default())
-            .await
-            .unwrap();
-        assert_eq!(page.total, 1);
-        let entry = &page.entries[0];
-        assert_eq!(entry.id, operation_id);
-        assert_eq!(entry.status, "failed");
-        assert_eq!(entry.action, "refresh_skill_update_inventory");
-        let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
-        assert_eq!(details["operationId"], operation_id);
-        assert_eq!(details["errorCode"], "github_import.transport_failed");
-        assert_eq!(details["errorCategory"], "github_import.transport_failed");
-        assert_eq!(details["phase"], "network");
-        let serialized = serde_json::to_string(entry).unwrap();
-        for seed in [
-            "boundary_secret_7f91",
-            "boundary-host-7f91.invalid",
-            "boundary_user_7f91",
-            "boundary_status_301_7f91",
-        ] {
-            assert!(!serialized.contains(seed), "leaked {seed}");
-        }
-    }
-
-    #[tokio::test]
-    async fn partial_inventory_uses_one_row_and_keeps_progress_id_as_batch_only() {
-        let pool = crate::test_support::mem_pool().await;
-        let state = test_app_state(pool.clone());
-        let definition = operation_definition("retry_failed_update_repositories");
-        let progress_id = OperationBatchId::new();
-        let raw_seed = "token=secret https://example.invalid/C:/Users/private";
-        let inventory: SkillUpdateInventory = serde_json::from_value(json!({
-            "updatable": [],
-            "remoteAdded": [],
-            "remoteMissing": [],
-            "unsupported": [],
-            "platformDuplicates": [],
-            "deletedPlatformCopies": [],
-            "orphans": [],
-            "failedRepositories": [{
-                "repositoryId": raw_seed,
-                "error": raw_seed,
-                "errorCode": "github_import.transport_failed",
-                "diagnosticCategory": "github_import.archive_timeout",
-                "retry": "retryable"
-            }],
-            "generatedAt": "2026-08-09T00:00:00Z"
-        }))
-        .unwrap();
-
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()).batch(progress_id.clone()),
-            |result| inventory_result(result, "Failed update repositories retried."),
-            || async { Ok::<_, ReviewedFailure>(inventory) },
-        )
-        .await
-        .unwrap();
-
-        let page = db::list_operation_logs(&pool, OperationLogFilter::default())
-            .await
-            .unwrap();
-        assert_eq!(page.total, 1);
-        let entry = &page.entries[0];
-        assert_eq!(entry.status, "partial");
-        assert_eq!(entry.batch_id.as_deref(), Some(progress_id.as_str()));
-        assert_ne!(entry.id, progress_id.as_str());
-        let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
-        assert_eq!(details["affectedCount"], 0);
-        assert_eq!(details["failedCount"], 1);
-        assert!(!serde_json::to_string(entry).unwrap().contains(raw_seed));
-    }
-
-    #[tokio::test]
-    async fn apply_batch_partial_details_are_counts_only() {
-        let pool = crate::test_support::mem_pool().await;
-        let state = test_app_state(pool.clone());
-        let definition = operation_definition("apply_skill_update_decisions");
-        let batch_id = OperationBatchId::new();
-        let raw_seed = "token=secret https://example.invalid/C:/Users/private";
-        let result = SkillUpdateApplyResult {
-            updated_skill_ids: vec![raw_seed.to_string()],
-            failures: vec![
-                crate::services::central_updates::inventory::SkillUpdateApplyFailure::new(
-                    "update", raw_seed,
-                ),
-            ],
-            ..SkillUpdateApplyResult::default()
-        };
-
-        crate::observability::run_operation(
-            &state,
-            definition,
-            OperationContext::new(OperationTarget::local()).batch(batch_id.clone()),
-            apply_result,
-            || async { Ok::<_, ReviewedFailure>(result) },
-        )
-        .await
-        .unwrap();
-
-        let page = db::list_operation_logs(&pool, OperationLogFilter::default())
-            .await
-            .unwrap();
-        assert_eq!(page.total, 1);
-        let entry = &page.entries[0];
-        assert_eq!(entry.status, "partial");
-        assert_eq!(entry.batch_id.as_deref(), Some(batch_id.as_str()));
-        let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
-        assert_eq!(details["succeededCount"], 1);
-        assert_eq!(details["failedCount"], 1);
-        assert_eq!(details.as_object().unwrap().len(), 4);
-        assert!(!serde_json::to_string(entry).unwrap().contains(raw_seed));
-    }
-}
+#[path = "skill_update_inventory_tests.rs"]
+mod tests;
 
 #[tauri::command]
 #[cfg_attr(feature = "ipc-codegen", specta::specta)]

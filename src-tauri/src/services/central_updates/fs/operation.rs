@@ -36,6 +36,22 @@ pub(crate) struct OperationUpdateStageOutcome {
     pub(crate) result: Result<(), CentralUpdatesError>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) enum StageBatchProgressEvent {
+    LocalSkill {
+        skill_id: String,
+        index: usize,
+        total: usize,
+    },
+    RemoteChunk {
+        batch_index: usize,
+        batch_total: usize,
+    },
+}
+
+pub(crate) type StageBatchProgressObserver<'a> =
+    &'a (dyn Fn(StageBatchProgressEvent) + Send + Sync);
+
 impl CentralFs {
     pub(crate) fn target_id(&self) -> &str {
         match self {
@@ -221,20 +237,40 @@ impl CentralFs {
             write_chunks = stages.len().div_ceil(REMOTE_WRITE_CHUNK_SIZE)
         )
     )]
+    #[cfg(test)]
     pub(crate) async fn stage_operation_updates_with_progress(
         &self,
         stages: Vec<OperationUpdateStage>,
         cancel: Option<&AtomicBool>,
         progress: Option<StageWriteProgressReporter>,
     ) -> Vec<OperationUpdateStageOutcome> {
+        self.stage_operation_updates_with_observers(stages, cancel, progress, None)
+            .await
+    }
+
+    pub(crate) async fn stage_operation_updates_with_observers(
+        &self,
+        stages: Vec<OperationUpdateStage>,
+        cancel: Option<&AtomicBool>,
+        progress: Option<StageWriteProgressReporter>,
+        observer: Option<StageBatchProgressObserver<'_>>,
+    ) -> Vec<OperationUpdateStageOutcome> {
         match self {
             Self::Local => {
-                let mut outcomes = Vec::with_capacity(stages.len());
-                for stage in stages {
+                let total = stages.len();
+                let mut outcomes = Vec::with_capacity(total);
+                for (index, stage) in stages.into_iter().enumerate() {
                     let operation_id = stage.manifest.operation_id.clone();
                     let result = if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
                         Err(CentralUpdatesError::BatchCancelled)
                     } else {
+                        if let Some(observer) = observer {
+                            observer(StageBatchProgressEvent::LocalSkill {
+                                skill_id: stage.write.skill_id.clone(),
+                                index: index + 1,
+                                total,
+                            });
+                        }
                         self.stage_operation_update_with_progress(
                             &stage.manifest,
                             stage.write,
@@ -250,7 +286,7 @@ impl CentralFs {
                 outcomes
             }
             Self::Remote(connection) => {
-                stage_operation_updates_remote(self, connection, stages, cancel).await
+                stage_operation_updates_remote(self, connection, stages, cancel, observer).await
             }
         }
     }
@@ -478,6 +514,7 @@ async fn stage_operation_updates_remote(
     connection: &crate::targets::ConnectedRemoteTarget,
     stages: Vec<OperationUpdateStage>,
     cancel: Option<&AtomicBool>,
+    observer: Option<StageBatchProgressObserver<'_>>,
 ) -> Vec<OperationUpdateStageOutcome> {
     let mut outcomes = Vec::with_capacity(stages.len());
     let mut groups = BTreeMap::<String, Vec<OperationUpdateStage>>::new();
@@ -494,6 +531,11 @@ async fn stage_operation_updates_remote(
         groups.entry(parent).or_default().push(stage);
     }
 
+    let total_chunks: usize = groups
+        .values()
+        .map(|group| group.len().div_ceil(REMOTE_WRITE_CHUNK_SIZE))
+        .sum();
+    let mut completed_chunks = 0usize;
     let mut staged = Vec::new();
     for (parent, group) in groups {
         let mut group = group.into_iter();
@@ -505,12 +547,19 @@ async fn stage_operation_updates_remote(
             if chunk.is_empty() {
                 break;
             }
+            completed_chunks += 1;
             if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
                 outcomes.extend(chunk.into_iter().map(|stage| OperationUpdateStageOutcome {
                     operation_id: stage.manifest.operation_id,
                     result: Err(CentralUpdatesError::BatchCancelled),
                 }));
                 continue;
+            }
+            if let Some(observer) = observer {
+                observer(StageBatchProgressEvent::RemoteChunk {
+                    batch_index: completed_chunks,
+                    batch_total: total_chunks,
+                });
             }
             let operation_ids = chunk
                 .iter()

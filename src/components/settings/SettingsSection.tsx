@@ -116,9 +116,9 @@ export function SettingsSection({
         <div className="flex min-w-0 items-start gap-2.5">
           <SectionIcon icon={icon} />
           <div className="min-w-0">
-            <h3 className="text-balance font-heading text-base font-semibold leading-6">
+            <h2 className="text-balance font-heading text-base font-semibold leading-6">
               {title}
-            </h3>
+            </h2>
             {description ? (
               <p className="mt-0.5 max-w-3xl text-pretty text-sm leading-6 text-muted-foreground">
                 {description}
@@ -132,7 +132,7 @@ export function SettingsSection({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-10 text-muted-foreground hover:text-foreground"
+            className="size-10 min-h-[40px] min-w-[40px] text-muted-foreground hover:text-foreground"
             aria-controls={contentId}
             aria-expanded={!isCollapsed}
             aria-label={t(

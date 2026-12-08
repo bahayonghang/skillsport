@@ -12,7 +12,8 @@ pub use operation::{
     mark_interrupted_operations_best_effort, record_runtime_failure, record_terminal,
     run_operation, OperationBatchId, OperationContext, OperationId, OperationStatus,
     OperationSubjectKind, OperationTarget, OperationTargetKind, ReviewedDiagnostic,
-    ReviewedFailure, RuntimeFailureContext, SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    ReviewedFailure, RuntimeFailureContext, SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem,
+    SafeIdentifier, SafeOperationResult,
 };
 pub use policy::{
     CommandLogPolicy, CommandPolicyEntry, ExclusionReason, OperationAction, OperationCategory,

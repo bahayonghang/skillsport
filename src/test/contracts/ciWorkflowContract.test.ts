@@ -130,7 +130,7 @@ describe("CI workflow contract", () => {
     const platformJobs = {
       "windows-rust": "windows-2022",
       "linux-rust": "ubuntu-22.04",
-      "macos-rust": "macos-14",
+      "macos-rust": "macos-15",
     };
     for (const [jobId, runner] of Object.entries(platformJobs)) {
       const job = workflow.jobs[jobId];
@@ -146,7 +146,7 @@ describe("CI workflow contract", () => {
     }
   });
 
-  it("runs Trellis Python tests once per rust-platform host without a new lane or Action", () => {
+  it("runs Rust clippy and tests once per rust-platform host without Python steps or Actions", () => {
     expect(CI_LANES.quick.map((step) => step.name)).toEqual([
       "version",
       "docs-generated",
@@ -167,24 +167,7 @@ describe("CI workflow contract", () => {
     expect(CI_LANES["rust-platform"].map((step) => step.name)).toEqual([
       "clippy",
       "test",
-      "trellis-python",
     ]);
-    expect(CI_LANES["rust-platform"][2]).toEqual({
-      name: "trellis-python",
-      command: process.platform === "win32" ? "python" : "python3",
-      args: [
-        "-X",
-        "utf8",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        ".trellis/scripts/tests",
-        "-p",
-        "test_*.py",
-        "-v",
-      ],
-    });
 
     const rustJobIds = ["windows-rust", "linux-rust", "macos-rust"] as const;
     expect(requiredLaneIds.filter((jobId) => jobId.endsWith("-rust"))).toEqual([...rustJobIds]);
@@ -234,6 +217,16 @@ describe("CI workflow contract", () => {
     expect(
       findStep(supplyChain, (step) => step.run?.includes("pnpm audit:dependencies") ?? false),
     ).toBeDefined();
+  });
+
+  it("keeps the standalone CLI build out of the desktop pre-bundle hook", () => {
+    const tauri = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+    const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+    const hook = tauri.build.beforeBundleCommand;
+    const hookScript = typeof hook === "string" ? hook : hook?.script;
+
+    expect(manifest.scripts["build:cli"]).toContain("--bin skillport-cli");
+    expect(hookScript ?? "").not.toContain("build:cli");
   });
 
   it("limits smoke packaging to direct manual dispatches", () => {

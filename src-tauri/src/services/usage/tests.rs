@@ -414,7 +414,6 @@ fn remote_fatal_logs_omit_path_command_and_streams() {
     // Hold a thread-local default across the whole block_on so capture stays valid
     // under parallel cargo test (sibling tests install other subscribers).
     let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
     let error = runtime
         .block_on(refresh_with_providers(
             &pool,

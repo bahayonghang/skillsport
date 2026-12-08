@@ -49,8 +49,12 @@ fetchGitHubSkillMarkdown(repo: GitHubRepoRef, sourcePath: string): Promise<void>
 - Every production API/raw request is HTTPS, uses the endpoint's exact host and
   base-path prefix, has no userinfo or fragment, and uses the standard HTTPS
   port. Bearer auth is sent only to the direct GitHub endpoint.
-- The shared client has a 5-second connect timeout, a 30-second total timeout,
-  and `redirect::Policy::none()`. API/raw requests never follow a 3xx. Archive
+- The shared metadata client (`github_client`) has a 5-second connect timeout, a
+  30-second total timeout, and `redirect::Policy::none()` for lightweight API
+  and single-file raw fetches. Archive body transfers use a dedicated shared
+  streaming client (`github_archive_client`) with a 10-second connect timeout, a
+  30-second per-read idle `read_timeout`, a 300-second total safety cap, and
+  `redirect::Policy::none()`. API/raw requests never follow a 3xx. Archive
   acquisition alone may execute one of the finite, explicitly validated redirect
   chains described under _Archive Canonical Redirect Boundary_ below.
 - Raw response bodies are checked against `content_length` when present and are
@@ -1492,3 +1496,72 @@ return Err(GithubImportError::HttpStatus {
     status: status.as_u16(),
 });
 ```
+
+## Scenario: Denial Attribution, Public-Repo 403 Fallback, Mirror Cooldown, Lightweight SHA And Streaming Archive Timeouts
+
+### 1. Scope / Trigger
+
+Apply this contract when modifying `services/github_import/raw_http.rs`,
+`pat.rs`, `archive.rs`, `snapshot.rs::resolve_commit_sha`, `types.rs`, or
+`services/bounded_ingestion.rs`.
+
+### 2. Contracts
+
+- **Bearer-auth attribution (`sent_auth`)**: `used_auth` passed to
+  `parse_github_denial_response` is `true` **only** when
+  `provenance == GitHubEndpointProvenance::TrustedDirect && auth_token.is_some()`.
+  Mirror `401` / `403` / `429` responses never classify as
+  `ConfiguredTokenAccessDenied`, never abort mirror fallback, and never
+  overwrite a prior direct `last_archive_error` or direct `last_retryable_denial`.
+- **Rate-limit classification & 401/403 distinction**: `x-ratelimit-resource`
+  alone never triggers `RateLimited`. `RateLimited` triggers only on HTTP `429`,
+  `x-ratelimit-remaining == "0"`, presence of `retry-after`, or rate-limit /
+  secondary-rate-limit / abuse-detection response messages. Non-rate-limited
+  `401` and `403` stay `AuthenticationOrPermission` with typed `401`
+  (invalid/expired credentials) vs `403` (repository/scope permission)
+  distinction via `GitHubAuthDenialReason`.
+- **Automatic anonymous direct retry on public-repo 403**: When a
+  `TrustedDirect` request carrying a configured PAT receives a non-rate-limited
+  HTTP `403`, issue at most one direct anonymous retry (preserving optional
+  `Accept`, host rate-limiting, and HTTPS policy, without `Authorization`).
+  - If accepted (`2xx`, or `301`/`302` for archive), emit one redacted
+    `tracing::warn!(target: "skillport::github_import", action = "github.anonymous_fallback", ...)`
+    carrying zero secrets, URLs, or repository identifiers, and set
+    `GitHubArchiveInitialResponse::used_anonymous_fallback = true` so a
+    subsequent `301` numeric API redirect hop suppresses `auth_token`.
+  - HTTP `401` never retries anonymously; anonymous retry failure (`401`/`403`/
+    `404`/transport) returns the original `ConfiguredTokenAccessDenied`
+    (fail-closed for private repositories).
+- **Per-session mirror cooldown**: Non-direct mirrors failing with transport
+  errors, `5xx`, or `401`/`403`/`429` enter a 5-minute in-memory cooldown
+  (keyed by endpoint label + API/raw base URLs) and are skipped without network
+  I/O or host rate-limiter waits until expiry. `TrustedDirect` is never cooled
+  down. Tests use deterministic `reset_mirror_cooldowns` / configurable window
+  hooks.
+- **Lightweight commit SHA resolution**: `resolve_commit_sha` sends
+  `Accept: application/vnd.github.sha` via `RequestPolicy::accept_header`,
+  reads bounded text (2 MiB), accepts a trimmed 40-char ASCII hex SHA directly,
+  falls back to JSON `"sha"` extraction, and preserves HTTP `422` ->
+  `BranchNotFound`.
+- **Idle read-timeout archive streaming & timeout preservation**:
+  `github_archive_client` (10s connect, 30s idle `read_timeout`, 300s total cap,
+  `redirect::Policy::none()`) owns terminal archive transfers (initial direct
+  `200` and `codeload` hops), while `301` numeric API metadata hops stay on the
+  metadata client. `read_response_bytes_bounded` maps streaming timeout errors
+  (`error.is_timeout()` or `io::ErrorKind::TimedOut` in error source chain) to
+  `BoundedReadError::Timeout`, which `archive.rs` maps to
+  `GithubImportError::ArchiveTimeout` (`github_import.archive_timeout`,
+  retryable, IPC code `github_import.transport_failed`), while abrupt mid-body
+  drops remain `ArchiveResponseBody` (`github_import.archive_response_body`).
+
+### 3. Tests Required
+
+- `services/github_import/raw_http/tests.rs`: mirror 401/403 non-misattribution,
+  rate-limit header/body matrix, 403 anonymous retry success & fail-closed 401/
+  private-repo cases, mirror cooldown skip/expiry/reset, and `Accept` SHA/JSON/
+  422 resolution.
+- `services/bounded_ingestion.rs` & `services/github_import/archive_tests.rs`:
+  slow-drip chunked streams past `read_timeout` (direct 200 and 302->codeload
+  without Bearer), stalled streams -> `ArchiveTimeout`, mid-body disconnects ->
+  `ArchiveResponseBody`, over-budget -> `Budget` before EOF.
+- Full gate: `just ci`.

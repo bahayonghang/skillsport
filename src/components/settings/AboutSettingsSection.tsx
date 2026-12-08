@@ -1,7 +1,6 @@
 import {
   Activity,
   CheckCircle2,
-  CircleDot,
   Code2,
   Cpu,
   Database,
@@ -95,21 +94,18 @@ export function AboutSettingsSection({
   return (
     <Card
       variant="glass"
-      className="gap-5 rounded-shell p-5 text-foreground sm:p-6"
+      className="gap-5 rounded-card p-5 text-foreground sm:p-6"
       data-testid="about-cockpit"
     >
       <section className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
-        <div className="max-w-3xl space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="primary" icon={<CircleDot />}>
-              {t("settings.aboutCockpit.eyebrow")}
-            </Badge>
-            <StatusChip status={status} label={statusLabel} />
-          </div>
+        <div className="min-w-0 max-w-3xl flex-1 space-y-4">
           <div>
-            <h3 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-              SkillPort
-            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
+                SkillPort
+              </h2>
+              <StatusChip status={status} label={statusLabel} />
+            </div>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {t("settings.aboutCockpit.heroDesc")}
             </p>
@@ -133,7 +129,7 @@ export function AboutSettingsSection({
           </div>
         </div>
 
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:w-md">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:w-md xl:shrink-0">
           <StatTile
             size="compact"
             tone="neutral"
@@ -238,10 +234,14 @@ function ReleaseUpdateCard({
   onInstall: () => void;
 }) {
   const { t } = useTranslation();
+  const clampedProgressPercent = Number.isFinite(progressPercent)
+    ? Math.min(100, Math.max(0, progressPercent))
+    : 0;
+  const progressRatio = clampedProgressPercent / 100;
   const progressLabel = t("settings.aboutCockpit.downloadProgress", {
     downloaded: downloadedLabel,
     total: totalLabel,
-    percent: progressPercent,
+    percent: clampedProgressPercent,
   });
 
   return (
@@ -278,9 +278,12 @@ function ReleaseUpdateCard({
               onClick={onCheck}
             >
               {isChecking ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2
+                  className="size-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
               ) : (
-                <RotateCcw className="size-4" />
+                <RotateCcw className="size-4" aria-hidden="true" />
               )}
               {isChecking
                 ? t("settings.aboutCockpit.checking")
@@ -292,9 +295,12 @@ function ReleaseUpdateCard({
               onClick={onInstall}
             >
               {isDownloading || isInstalling ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2
+                  className="size-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
               ) : (
-                <Download className="size-4" />
+                <Download className="size-4" aria-hidden="true" />
               )}
               {isInstalling
                 ? t("settings.aboutCockpit.installing")
@@ -306,19 +312,19 @@ function ReleaseUpdateCard({
         <div className="rounded-control bg-input-surface p-4">
           <div className="mb-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
             <span>{t("settings.aboutCockpit.artifact")}</span>
-            <span>{progressLabel}</span>
+            <span className="tabular-nums">{progressLabel}</span>
           </div>
           <div
             className="h-2 overflow-hidden rounded-full bg-accent"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={progressPercent}
+            aria-valuenow={clampedProgressPercent}
             aria-label={t("settings.aboutCockpit.progressAria")}
           >
             <div
-              className="h-full rounded-full bg-primary transition-[width] duration-300"
-              style={{ width: `${progressPercent}%` }}
+              className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-200 motion-reduce:transition-none"
+              style={{ transform: `scaleX(${progressRatio})` }}
             />
           </div>
         </div>
@@ -487,9 +493,9 @@ function CockpitCard({
           {icon}
         </span>
         <div>
-          <h4 className="font-heading text-base font-semibold text-foreground">
+          <h3 className="font-heading text-base font-semibold text-foreground">
             {title}
-          </h4>
+          </h3>
           <p className="mt-1 text-sm leading-5 text-muted-foreground">
             {description}
           </p>
@@ -547,7 +553,7 @@ function DiagnosticRow({
       {value}
     </a>
   ) : (
-    <span className="break-all">{value}</span>
+    <span className={mono ? "break-all" : "break-words"}>{value}</span>
   );
 
   return (

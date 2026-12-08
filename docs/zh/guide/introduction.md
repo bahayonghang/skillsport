@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-`SkillPort` 遵循 [Agent Skills](https://github.com/anthropics/agent-skills) 的开放模式，但中央技能库使用私有目录 `~/.skillsmanage/skills/`。共享的 Universal Agents 目标仍然是 `~/.agents/skills/`，只有显式安装到这里的 skills 才会被 Codex CLI、Cursor、OpenCode、Amp、Copilot 等读取该目录的工具看到。SkillPort 明确区分 Google 的 Antigravity 应用目标与 Antigravity CLI：Antigravity 全局 skills 保留在 `~/.gemini/antigravity/skills/`，Antigravity CLI 全局 skills 使用 `~/.gemini/antigravity-cli/skills/`，两者的 workspace / project 安装都使用 `.agents/skills/`。Gemini CLI 仍作为 legacy/shared Google 目标保留在 `~/.gemini/skills/`。
+`SkillPort` 遵循 [Agent Skills](https://github.com/anthropics/agent-skills) 的开放模式，但中央技能库使用私有目录 `~/.skillsmanage/skills/`。共享的 Universal Agents 目标仍然是 `~/.agents/skills/`，只有显式安装到这里的 skills 才会被 Antigravity（Desktop 2.36.0+ 与 CLI `agy`）、Codex CLI、Cursor、OpenCode、Amp、Copilot 等读取该目录的通用工具看到（workspace / project 安装继续共享 `.agents/skills/`）。Gemini CLI 仍作为 legacy/shared Google 目标保留在 `~/.gemini/skills/`。升级 Antigravity 的用户或 Antigravity IDE 用户另请参阅[平台](./platforms)中关于 `~/.gemini/config/skills/` 遮蔽优先级与自定义平台的说明。
 
 应用在一个窗口里同时承担四个角色：
 
@@ -22,7 +22,7 @@
 - 支持扫描本地项目级 skill 库的 Discover 能力。
 - 支持 Marketplace 浏览，以及带鉴权请求和重试回退的 GitHub 仓库导入。
 - 通过延迟查询、懒加载索引和虚拟列表提升大规模 skill 库搜索体验。
-- 轻盈毛玻璃界面（浅色 / 深色玻璃主题、Geist 正文字体、Windows 11 Mica 窗口材质）、中英双语界面、首启引导和响应式导航。
+- 轻盈毛玻璃界面（浅色 / 深色玻璃主题、系统默认界面字体与可选回退、Windows 11 Mica 窗口材质）、中英双语界面、首启引导和响应式导航。
 
 ## 隐私与安全
 
@@ -43,4 +43,4 @@
 
 ---
 
-Last reviewed: 2026-05-25
+Last reviewed: 2026-11-27

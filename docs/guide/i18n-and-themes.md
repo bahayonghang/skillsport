@@ -43,9 +43,9 @@ Windows 10 and other platforms do not support Mica; the toggle explains this and
 
 ## Fonts
 
-Body text, titles, and buttons default to Geist (sans-serif). JetBrains Mono is kept for machine-readable values such as code, paths, IDs, and key caps. **Settings → Appearance → Typography** lets you choose display and body fonts per light / dark theme, a Chinese fallback, and the font size.
+Interface text, titles, and buttons default to the native system UI font. JetBrains Mono is kept for machine-readable values such as code, paths, IDs, and key caps. **Settings → Appearance → Typography** lets you choose one global interface font, an optional fallback font, and the font size across all themes.
 
-When upgrading from 1.0.x, a body font that is still the old default (JetBrains Mono, with no custom font) is switched to Geist once. A custom body font is kept. You can switch back at any time.
+When upgrading from earlier versions, a legacy default body font (`Geist` or `JetBrains Mono` with no custom font) switches to the native system font once, while explicit custom or non-default font choices and fallbacks are preserved. You can change the font at any time.
 
 ## Customizing
 

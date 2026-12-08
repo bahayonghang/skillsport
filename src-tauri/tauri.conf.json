@@ -1,14 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SkillPort",
-  "version": "1.1.1",
+  "version": "1.1.3",
   "identifier": "com.bahayonghang.skillport",
   "mainBinaryName": "skillport",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:24200",
     "beforeBuildCommand": "pnpm build",
-    "beforeBundleCommand": "pnpm build:cli",
     "frontendDist": "../dist"
   },
   "app": {
@@ -21,7 +20,8 @@
         "minHeight": 600,
         "visible": false,
         "transparent": true,
-        "backgroundColor": "#eef3f4"
+        "backgroundColor": "#eef3f4",
+        "titleBarStyle": "Transparent"
       }
     ],
     "security": {
@@ -53,7 +53,8 @@
         "upgradeCode": "28d41c68-f4a4-5134-b959-34babea58f7f"
       },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
       }
     },
     "linux": {

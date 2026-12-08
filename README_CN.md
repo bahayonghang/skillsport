@@ -10,7 +10,7 @@
 
 ## 项目简介
 
-`SkillPort` 遵循 [Agent Skills](https://github.com/anthropics/agent-skills) 的开放模式，但中央技能库默认使用私有目录 `~/.skillsmanage/skills/`。在本机 Local 目标下，可以在中央技能库页面修改这个位置：切换前会先预览，迁移时当前中央库覆盖目标目录同名技能，目标目录独有技能会保留并扫描导入，旧目录不会删除。共享的 Universal Agents 目标仍是 `~/.agents/skills/`，只有显式安装到这里的技能才会暴露给 Codex CLI、Cursor、OpenCode、Amp、Copilot 等读取该目录的工具。Grok 按上游兼容的独立目标管理，全局目录为 `~/.grok/skills/`，项目安装目录为 `.grok/skills/`。SkillPort 明确区分 Google 的 Antigravity 应用目标与 Antigravity CLI：Antigravity 全局技能保留在 `~/.gemini/antigravity/skills/`，Antigravity CLI 全局技能使用 `~/.gemini/antigravity-cli/skills/`，两者的 workspace / project 安装都使用 `.agents/skills/`。Gemini CLI 仍作为 legacy/shared Google 目标保留在 `~/.gemini/skills/`。
+`SkillPort` 遵循 [Agent Skills](https://github.com/anthropics/agent-skills) 的开放模式，但中央技能库默认使用私有目录 `~/.skillsmanage/skills/`。在本机 Local 目标下，可以在中央技能库页面修改这个位置：切换前会先预览，迁移时当前中央库覆盖目标目录同名技能，目标目录独有技能会保留并扫描导入，旧目录不会删除。共享的 Universal Agents 目标仍是 `~/.agents/skills/`，只有显式安装到这里的技能才会暴露给 Antigravity（Desktop 2.36.0+ 与 CLI `agy`）、Codex CLI、Cursor、OpenCode、Amp、Copilot 等读取该目录的通用工具（workspace / project 安装继续共享 `.agents/skills/`）。Grok 按上游兼容的独立目标管理，全局目录为 `~/.grok/skills/`，项目安装目录为 `.grok/skills/`。Gemini CLI 仍作为 legacy/shared Google 目标保留在 `~/.gemini/skills/`。
 
 ## 与上游关系
 
@@ -86,10 +86,15 @@ npm run cli -- skills list
 npm run cli -- skills show <uid、slug 或唯一名称>
 npm run cli -- skills search "react" --limit 10
 npm run cli -- skills install vercel-labs/agent-skills@react-best-practices --sync
+npm run cli -- skills import --from-dir ./my-skill --dry-run
 npm run cli -- skills sync <uid 或 slug> --agent codex --method copy --dry-run
+npm run cli -- projects install . <uid> --agent claude-code --dry-run
+npm run cli -- tags add <uid> --tag docs --dry-run
 ```
 
-重复安装默认停止，不会静默覆盖；需要覆盖时必须显式传入 `--replace`，从一个 GitHub URL 批量覆盖多个技能时还需 `--yes`。首版 CLI 只管理 Local 目标。CLI 修改不会向已经运行的桌面窗口推送事件，请在对应页面手动刷新。GitHub 凭据继续读取 SkillPort 现有的受保护 secret store。
+除 `skills` 外，CLI 还提供 `agents`、`projects`、`tags` 和 `notes` 命令组。写命令支持 `--dry-run`，风险较高的写入需要 `--yes`。重复安装默认停止，不会静默覆盖；需要覆盖时必须显式传入 `--replace`。CLI 只管理 Local 目标。已经运行的桌面窗口重新获得焦点时会重新加载变化的数据。GitHub 凭据继续读取 SkillPort 现有的受保护 secret store。
+
+仓库在 [`skills/skillport/`](skills/skillport/SKILL.md) 中提供一份面向编码 Agent 的指导 skill。用 `skillport-cli skills import --from-dir skills/skillport` 导入后同步到各 Agent，它们就能在任意项目中管理 SkillPort。
 
 使用以下命令把 binary 安装到 `PATH`：
 
@@ -97,7 +102,7 @@ npm run cli -- skills sync <uid 或 slug> --agent codex --method copy --dry-run
 cargo install --path src-tauri --bin skillport-cli --locked --force
 ```
 
-完整的命令参数、JSON 输出、退出码、重复项安全规则和同步工作流见
+完整的命令参数、JSON 输出、退出码、写操作确认和 Agent 用法见
 [SkillPort CLI 使用参考](docs/zh/reference/skillport-cli.md)。
 
 ## 下载
@@ -134,8 +139,7 @@ xattr -dr com.apple.quarantine "/Applications/SkillPort.app"
 | Coding | Codex CLI | `~/.agents/skills/` |
 | Coding | Grok | `~/.grok/skills/` |
 | Coding | Cursor | `~/.agents/skills/` |
-| Coding | Antigravity | `~/.gemini/antigravity/skills/` |
-| Coding | Antigravity CLI | `~/.gemini/antigravity-cli/skills/` |
+| Coding | Antigravity | `~/.agents/skills/` |
 | Coding | Zed（社区兼容） | `~/.config/zed/skills/` |
 | Coding | Gemini CLI（legacy） | `~/.gemini/skills/` |
 | Coding | Trae | `~/.trae/skills/` |
@@ -163,7 +167,13 @@ xattr -dr com.apple.quarantine "/Applications/SkillPort.app"
 | Lobster | WorkBuddy（打工搭子） | `~/.workbuddy/skills-marketplace/skills/` |
 | Central | 中央技能库 | `~/.skillsmanage/skills/` |
 
-> 说明：Claude Code 还会把 `~/.claude/plugins/marketplaces/*` 下的 marketplace plugin 目录显示成只读行。这些条目只做展示，不按 `~/.claude/skills/` 里的原生技能那套方式管理。Antigravity plugin bundle 属于独立 CLI 插件机制；SkillPort 当前只管理 Google 平台的 `SKILL.md` 技能目录，不导入或导出 plugin bundle。 Zed 以社区兼容 skills 路径列出；SkillPort 不宣称该目录是 Zed 官方原生 skills 规范。
+> 说明：Claude Code 还会把 `~/.claude/plugins/marketplaces/*` 下的 marketplace plugin 目录显示成只读行。这些条目只做展示，不按 `~/.claude/skills/` 里的原生技能那套方式管理。Antigravity plugin bundle 属于独立 CLI 插件机制；SkillPort 当前只管理 Google 平台的 `SKILL.md` 技能目录，不导入或导出 plugin bundle。Zed 以社区兼容 skills 路径列出；SkillPort 不宣称该目录是 Zed 官方原生 skills 规范。
+
+> **Antigravity 升级与 `~/.gemini/config/skills/` 遮蔽警告**
+>
+> - **同名技能遮蔽优先级**：Antigravity Desktop（2.36.0+）与 CLI（`agy`）已支持读取全局 `~/.agents/skills/`，但当 `~/.gemini/config/skills/` 中仍存在同名技能时，`~/.gemini/config/skills/` 的加载优先级仍高于 `~/.agents/skills/`。
+> - **不自动删盘与手动清理步骤**：SkillPort 升级仅清理旧数据库元数据，**不会**自动删除、移动或修改磁盘上 `~/.gemini/config/skills/` 里的任何文件。升级后建议按以下步骤手动排查：（1）检查 `~/.gemini/config/skills/` 中是否残留与 `~/.agents/skills/` 同名的技能目录；（2）确认所需技能已备份在中央技能库（`~/.skillsmanage/skills/`）或已安装至 `~/.agents/skills/`；（3）再手动移除 `~/.gemini/config/skills/` 中的多余副本。
+> - **Antigravity IDE 回退方案**：Antigravity IDE 官方文档尚未宣布支持 `~/.agents/skills/`。如果你仍使用 Antigravity IDE 并希望通过 SkillPort 管理 `~/.gemini/config/skills/`，可在 **Settings → 自定义平台（Custom Platforms）** 中手动添加 `~/.gemini/config/skills/`。
 
 也可以在 Settings 中添加自定义平台。
 

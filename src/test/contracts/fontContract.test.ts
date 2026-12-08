@@ -75,9 +75,11 @@ describe("font contract", () => {
     expect(indexCss).not.toContain("--text-display-stat--line-height");
   });
 
-  it("defaults the body font to Geist (sans body rule)", () => {
+  it("defaults the global UI font to the native system stack", () => {
     expect(indexCss).toContain(
-      '--font-body: "Geist Variable", ui-sans-serif, system-ui, sans-serif;',
+      '--font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;',
     );
+    expect(indexCss).toContain("--font-display: var(--font-ui);");
+    expect(indexCss).toContain("--font-body: var(--font-ui);");
   });
 });

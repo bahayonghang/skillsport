@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { TFunction } from "i18next";
 
+import { useCentralSshLibraryGate } from "@/components/central/useCentralSshLibraryGate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -236,6 +237,10 @@ export function CentralSkillsShell(props: CentralSkillsShellProps) {
 
   const openUpdateCenter = useUpdateCenterStore((s) => s.openDialog);
   const refreshButton = useCentralRefreshButton();
+  const sshLibrary = useCentralSshLibraryGate(
+    dialogs.activeTarget,
+    dialogs.loadCentralSkills,
+  );
   const openLocalArchiveImport = useLocalArchiveImportStore(
     (state) => state.openWizard,
   );
@@ -329,6 +334,13 @@ export function CentralSkillsShell(props: CentralSkillsShellProps) {
     taskCenter.updateJob,
     taskCenter.portabilityJob,
   );
+  const { selectedCount, currentResultCount, onSelectCurrentResults, onClearSelection } =
+    selectionControls;
+  const showSelectionActions = !sshLibrary.gate && (viewState.repos.length === 1 || selectedCount > 0);
+  const allResultsSelected =
+    currentResultCount > 0 &&
+    selectedCount === currentResultCount &&
+    listContent.sortedSkills.every((skill) => listContent.selectedSkillIdSet.has(skill.id));
 
   return (
     <div className="relative flex flex-col h-full" data-shell="v2">
@@ -341,35 +353,38 @@ export function CentralSkillsShell(props: CentralSkillsShellProps) {
       <div className="shrink-0 space-y-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5">
         <PageHeader
           title={t("central.title")}
+          status={sshLibrary.status}
           meta={
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <Badge
-                size="sm"
-                data-testid="central-result-count"
-                className="tabular-nums"
-              >
-                {listContent.sortedSkills.length}
-              </Badge>
-              <span
-                className="min-w-0 max-w-48 truncate font-mono text-ui-meta"
-                title={centralSkillsDir}
-              >
-                {centralSkillsDir}
+            sshLibrary.gate ? undefined : (
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <Badge
+                  size="sm"
+                  data-testid="central-result-count"
+                  className="tabular-nums"
+                >
+                  {listContent.sortedSkills.length}
+                </Badge>
+                <span
+                  className="min-w-0 max-w-48 truncate font-mono text-ui-meta"
+                  title={centralSkillsDir}
+                >
+                  {centralSkillsDir}
+                </span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="h-6 shrink-0 gap-1 px-1 text-xs"
+                  disabled={centralStoreLocation.disabled}
+                  onClick={centralStoreLocation.onOpen}
+                  title={centralStoreLocation.disabledReason}
+                  data-testid="central-store-location-open"
+                >
+                  <MapPin className="size-3" aria-hidden="true" />
+                  {t("central.storeLocation.changeButton")}
+                </Button>
               </span>
-              <Button
-                type="button"
-                variant="link"
-                size="xs"
-                className="h-6 shrink-0 gap-1 px-1 text-xs"
-                disabled={centralStoreLocation.disabled}
-                onClick={centralStoreLocation.onOpen}
-                title={centralStoreLocation.disabledReason}
-                data-testid="central-store-location-open"
-              >
-                <MapPin className="size-3" aria-hidden="true" />
-                {t("central.storeLocation.changeButton")}
-              </Button>
-            </span>
+            )
           }
           actions={
             // PageHeader 的 actions 槽自带 max-w-full + flex-wrap，窄窗口自动换行。
@@ -467,30 +482,57 @@ export function CentralSkillsShell(props: CentralSkillsShellProps) {
         />
 
         {/* Search + toolbar ──────────────────────────────────────────── */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-72 flex-1">
-            <CentralSearchBar
-              t={t}
-              value={viewState.q}
-              onChange={handleQueryChange}
-              queryAst={queryAst}
-              onRemoveFilter={handleRemoveFilter}
-              onClear={handleQueryClear}
-              onOpenPalette={onOpenPalette}
-              selectedRepoIds={viewState.repos}
-              selectedTagIds={selectedTagIds}
-              repositories={repositories}
-              tags={tags}
-              onRemoveRepoFilter={handleRemoveRepo}
-              onRemoveTagFilter={handleRemoveTag}
-              installedFilterValue={installedSkillsFilter.value}
-              installedFilterMatchCount={installedSkillsFilter.filteredCount}
-              availableInstallAgents={
-                installedSkillsFilter.availableInstallAgents
-              }
-              onClearInstalledFilter={installedSkillsFilter.onClear}
-            />
-          </div>
+        <CentralSearchBar
+          t={t}
+          value={viewState.q}
+          onChange={handleQueryChange}
+          queryAst={queryAst}
+          onRemoveFilter={handleRemoveFilter}
+          onClear={handleQueryClear}
+          onOpenPalette={onOpenPalette}
+          selectedRepoIds={viewState.repos}
+          selectedTagIds={selectedTagIds}
+          repositories={repositories}
+          tags={tags}
+          onRemoveRepoFilter={handleRemoveRepo}
+          onRemoveTagFilter={handleRemoveTag}
+          installedFilterValue={installedSkillsFilter.value}
+          installedFilterMatchCount={installedSkillsFilter.filteredCount}
+          availableInstallAgents={installedSkillsFilter.availableInstallAgents}
+          onClearInstalledFilter={installedSkillsFilter.onClear}
+          selectionActions={showSelectionActions && (
+            <>
+              <Button
+                type="button"
+                variant="glass"
+                size="sm"
+                disabled={currentResultCount === 0}
+                onClick={allResultsSelected ? onClearSelection : onSelectCurrentResults}
+                data-testid={allResultsSelected ? "central-clear-selection" : "central-select-current-results"}
+              >
+                {allResultsSelected
+                  ? t("central.clearSelection")
+                  : t("central.selectCurrentResults", { count: currentResultCount })}
+              </Button>
+              {selectedCount > 0 && (
+                <span data-testid="central-selection-summary" className="text-xs font-medium tabular-nums">
+                  {t("central.selectionInlineSummary", { count: selectedCount })}
+                </span>
+              )}
+              {selectedCount > 0 && !allResultsSelected && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onClearSelection}
+                  data-testid="central-clear-selection"
+                >
+                  {t("central.clearSelection")}
+                </Button>
+              )}
+            </>
+          )}
+        >
           {checkModeControl}
           <ToolbarSortMenu
             t={t}
@@ -529,40 +571,7 @@ export function CentralSkillsShell(props: CentralSkillsShellProps) {
               </span>
             </Button>
           )}
-          {selectionControls.selectedCount > 0 && (
-            <div
-              data-testid="central-selection-summary"
-              className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
-            >
-              <span className="font-medium text-foreground">
-                {t("central.selectionInlineSummary", {
-                  count: selectionControls.selectedCount,
-                })}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="px-2 text-xs"
-                disabled={selectionControls.currentResultCount === 0}
-                onClick={selectionControls.onSelectCurrentResults}
-                data-testid="central-select-current-results"
-              >
-                {t("central.selectCurrentResults")}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="px-2 text-xs"
-                onClick={selectionControls.onClearSelection}
-                data-testid="central-clear-selection"
-              >
-                {t("central.clearSelection")}
-              </Button>
-            </div>
-          )}
-        </div>
+        </CentralSearchBar>
       </div>
 
       <CentralTopFilters
@@ -599,8 +608,9 @@ export function CentralSkillsShell(props: CentralSkillsShellProps) {
           }}
           savedViewsSlot={savedViewsSlot}
         />
-        {viewState.group === "none" ||
-        (listContent.skillsCount === 0 && !listContent.isLoading) ? (
+        {sshLibrary.panel ??
+        (viewState.group === "none" ||
+          (listContent.skillsCount === 0 && !listContent.isLoading) ? (
           <CentralSkillListContent
             {...listContent}
             selectedCount={bulkBar.selectedCount}
@@ -618,7 +628,7 @@ export function CentralSkillsShell(props: CentralSkillsShellProps) {
             group={viewState.group}
             t={t}
           />
-        )}
+        ))}
       </div>
 
       <CentralSkillDialogs {...dialogs} t={t} />

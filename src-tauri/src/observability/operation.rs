@@ -15,7 +15,12 @@ use super::policy::{
 };
 
 mod reviewed;
+mod safe_values;
 pub use reviewed::{ReviewedDiagnostic, ReviewedFailure};
+pub use safe_values::{
+    SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult,
+};
+use safe_values::{SafeDetailValue, MAX_SAFE_DETAIL_ITEMS};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OperationId(String);
@@ -89,29 +94,6 @@ impl OperationTargetKind {
             Self::Ssh => "ssh",
             Self::Wsl => "wsl",
         }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SafeIdentifier(String);
-
-impl SafeIdentifier {
-    pub fn new(value: impl AsRef<str>) -> Self {
-        let value = value.as_ref();
-        let valid = !value.is_empty()
-            && value.len() <= 160
-            && value.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':')
-            });
-        if valid {
-            Self(value.to_string())
-        } else {
-            Self("unknown".to_string())
-        }
-    }
-
-    fn into_string(self) -> String {
-        self.0
     }
 }
 
@@ -238,92 +220,6 @@ impl OperationStatus {
             Self::Partial => "partial",
             Self::Cancelled => "cancelled",
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SafeDetailKey {
-    AffectedCount,
-    RequestedCount,
-    SucceededCount,
-    FailedCount,
-    SkippedCount,
-    Changed,
-    Mode,
-    Scope,
-    Identifier,
-}
-
-impl SafeDetailKey {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::AffectedCount => "affectedCount",
-            Self::RequestedCount => "requestedCount",
-            Self::SucceededCount => "succeededCount",
-            Self::FailedCount => "failedCount",
-            Self::SkippedCount => "skippedCount",
-            Self::Changed => "changed",
-            Self::Mode => "mode",
-            Self::Scope => "scope",
-            Self::Identifier => "identifier",
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum SafeDetailValue {
-    Count(u64),
-    Bool(bool),
-    Static(&'static str),
-    Identifier(SafeIdentifier),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SafeOperationResult {
-    status: OperationStatus,
-    summary: &'static str,
-    details: Vec<(SafeDetailKey, SafeDetailValue)>,
-}
-
-impl SafeOperationResult {
-    pub fn succeeded(summary: &'static str) -> Self {
-        Self::new(OperationStatus::Succeeded, summary)
-    }
-
-    pub fn partial(summary: &'static str) -> Self {
-        Self::new(OperationStatus::Partial, summary)
-    }
-
-    pub fn cancelled(summary: &'static str) -> Self {
-        Self::new(OperationStatus::Cancelled, summary)
-    }
-
-    fn new(status: OperationStatus, summary: &'static str) -> Self {
-        Self {
-            status,
-            summary,
-            details: Vec::new(),
-        }
-    }
-
-    pub fn count(mut self, key: SafeDetailKey, value: u64) -> Self {
-        self.details.push((key, SafeDetailValue::Count(value)));
-        self
-    }
-
-    pub fn flag(mut self, key: SafeDetailKey, value: bool) -> Self {
-        self.details.push((key, SafeDetailValue::Bool(value)));
-        self
-    }
-
-    pub fn stable(mut self, key: SafeDetailKey, value: &'static str) -> Self {
-        self.details.push((key, SafeDetailValue::Static(value)));
-        self
-    }
-
-    pub fn identifier(mut self, key: SafeDetailKey, value: SafeIdentifier) -> Self {
-        self.details.push((key, SafeDetailValue::Identifier(value)));
-        self
     }
 }
 
@@ -526,6 +422,35 @@ fn safe_result_details(
             SafeDetailValue::Bool(value) => Value::from(value),
             SafeDetailValue::Static(value) => Value::String(value.to_string()),
             SafeDetailValue::Identifier(value) => Value::String(value.into_string()),
+            SafeDetailValue::DiagnosticLabels(values) => Value::Array(
+                values
+                    .into_iter()
+                    .take(MAX_SAFE_DETAIL_ITEMS)
+                    .map(|label| Value::String(label.into_string()))
+                    .collect(),
+            ),
+            SafeDetailValue::FailureItems(items) => Value::Array(
+                items
+                    .into_iter()
+                    .take(MAX_SAFE_DETAIL_ITEMS)
+                    .map(|item| {
+                        let mut object = Map::new();
+                        object.insert(
+                            "repositoryId".to_string(),
+                            Value::String(item.repository_id.into_string()),
+                        );
+                        object.insert(
+                            "errorCode".to_string(),
+                            Value::String(item.error_code.into_string()),
+                        );
+                        object.insert(
+                            "errorCategory".to_string(),
+                            Value::String(item.error_category.into_string()),
+                        );
+                        Value::Object(object)
+                    })
+                    .collect(),
+            ),
         };
         details.insert(key.as_str().to_string(), value);
     }

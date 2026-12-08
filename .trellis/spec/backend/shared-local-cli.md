@@ -91,6 +91,7 @@ cargo install --path src-tauri --bin skillport-cli --locked --force
 - `--sync` after an import calls `sync_skills` for the new skill. If that sync fails as a whole, the import result is still returned with `syncError` set, and the process exits 5.
 - Windows renames of freshly written Central directories go through `fs_util::rename_with_retry` (OS error 5/32, bounded to about 2 s) inside a blocking closure. Antivirus or indexer handles otherwise make the swap flaky.
 - `skills show` explanation reads `skill_explanations` for `--lang` (default `en`) through `get_skill_explanation_record_impl`. That read does not call the AI provider and does not delete empty rows. No row, or blank text, is `explanation: null`.
+- The agent guide skill lives in `skills/skillport/` (`SKILL.md` plus `references/commands.md`) and is distributed as an ordinary skill: `skills import --from-dir skills/skillport`, then `skills sync skillport --agent <id>`. It may reference only commands and flags present in `skillport-cli --help`. Any change to the command surface, plan/result keys, error codes, or confirmation policy updates, in the same change, `skills/skillport/`, `docs/reference/skillport-cli.md`, and `docs/zh/reference/skillport-cli.md` (same section structure in both languages).
 
 ## 4. Validation & Error Matrix
 
@@ -143,7 +144,9 @@ cargo install --path src-tauri --bin skillport-cli --locked --force
 - Binary lock test (`tests/cli_api_e2e.rs`): with the test process holding `HOME/.skillsmanage/locks/central-mutation.lock`, ZIP import, directory import, and `skills unlink --yes` each exit 4 with `mutation.busy` and the Central and agent trees are unchanged; after release the ZIP import succeeds.
 - Temporary HOME binary smoke with an empty Local DB. On Windows set both `HOME` and `USERPROFILE` to that directory so the test cannot open the developer profile database.
 - `pnpm entrypointcheck`, `just ci`, locked release CLI build, and Windows `pnpm tauri build`.
-- Verify both `target/release/skillport.exe` and `target/release/skillport-cli.exe` exist and run their expected entry points.
+- Single-target desktop release builds run Cargo with `--bins --features tauri/custom-protocol` and produce the application and CLI in the target's release directory. The macOS universal workflows build the CLI and signature verifier for both architectures and use `lipo` to place them in `target/universal-apple-darwin/release` before bundling.
+- Keep `pnpm build:cli` as the standalone CLI entry point. Running that separate Cargo build from `beforeBundleCommand` recompiles the shared library with a different Tauri feature set.
+- On Windows, verify the NSIS installation contains the desktop executable and a sibling `skillport-cli.exe`. Run the installed CLI with `--version` and check it matches the release version.
 
 ## 7. Wrong vs Correct
 

@@ -63,12 +63,11 @@ impl std::str::FromStr for SkillUpdateStatus {
 
 /// Global Universal Agents targets share the user-level `~/.agents/skills` directory.
 ///
-/// Google-branded global targets are intentionally not part of this set:
-/// Antigravity uses `~/.gemini/antigravity/skills`, Antigravity CLI uses
-/// `~/.gemini/antigravity-cli/skills`, and legacy Gemini CLI carries the
-/// shared Google `~/.gemini/skills` target.
-pub const UNIVERSAL_AGENT_IDS: [&str; 10] = [
+/// Unified Antigravity shares `~/.agents/skills` as part of this set, while
+/// legacy Gemini CLI remains separate on the shared Google `~/.gemini/skills` target.
+pub const UNIVERSAL_AGENT_IDS: [&str; 11] = [
     "amp",
+    "antigravity",
     "cline",
     "codex",
     "cursor",
@@ -84,10 +83,9 @@ pub const UNIVERSAL_AGENT_IDS: [&str; 10] = [
 pub const UNIVERSAL_PROJECT_SKILLS_DIR: &str = crate::paths::UNIVERSAL_SKILLS_REL;
 
 /// Workspace-level Universal Agents targets share `<workspace>/.agents/skills`.
-pub const UNIVERSAL_PROJECT_AGENT_IDS: [&str; 13] = [
+pub const UNIVERSAL_PROJECT_AGENT_IDS: [&str; 12] = [
     "amp",
     "antigravity",
-    "antigravity-cli",
     "cline",
     "codex",
     "cursor",
@@ -102,10 +100,9 @@ pub const UNIVERSAL_PROJECT_AGENT_IDS: [&str; 13] = [
 
 /// Preferred raw agent id used when a project-level Universal directory is
 /// stored in `project_skill_installations`.
-pub const UNIVERSAL_PROJECT_REPRESENTATIVE_AGENT_IDS: [&str; 7] = [
+pub const UNIVERSAL_PROJECT_REPRESENTATIVE_AGENT_IDS: [&str; 6] = [
     "codex",
     "opencode",
-    "antigravity-cli",
     "antigravity",
     "gemini-cli",
     "cursor",
@@ -261,6 +258,9 @@ pub struct SkillRepository {
     /// 旧 DB 升级时通过 ensure_column 安全加列，默认为 NULL。
     #[serde(default)]
     pub last_synced_at: Option<String>,
+    /// Last commit SHA successfully synced by Update Center Sync mode (v11).
+    #[serde(default)]
+    pub last_synced_commit_sha: Option<String>,
 }
 
 #[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]

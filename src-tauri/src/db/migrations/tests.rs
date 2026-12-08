@@ -44,7 +44,7 @@ async fn materialize_fixture(entry: &FixtureEntry, path: &Path) {
     let pool = crate::db::pool::create_pool(path)
         .await
         .expect("open raw fixture database");
-    sqlx::raw_sql(&sql)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
         .execute(&pool)
         .await
         .expect("materialize tag fixture");
@@ -90,7 +90,11 @@ fn sibling_files(path: &Path, marker: &str) -> Vec<PathBuf> {
 async fn assert_owned_foreign_keys(pool: &db::DbPool) {
     for relation in db::repos::skill_relations_spec::owned_skill_relations() {
         let sql = format!("PRAGMA foreign_key_list({})", relation.table);
-        let rows = sqlx::query(&sql).fetch_all(pool).await.unwrap();
+        // Table identifiers come from the immutable owned-skill relation allowlist.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .fetch_all(pool)
+            .await
+            .unwrap();
         assert!(
             rows.iter().any(|row| {
                 row.try_get::<String, _>("table")
@@ -185,6 +189,9 @@ fn migration_sources_are_checksum_locked() {
         descriptor_checksum(6).unwrap(),
         descriptor_checksum(7).unwrap(),
         descriptor_checksum(8).unwrap(),
+        descriptor_checksum(9).unwrap(),
+        descriptor_checksum(10).unwrap(),
+        descriptor_checksum(11).unwrap(),
     ];
     assert_eq!(
         checksums,
@@ -197,6 +204,9 @@ fn migration_sources_are_checksum_locked() {
             "1144ab4443ad86e574690ad1c7ebe2e15b9b546031a63ddf596a5e9aba6c502d",
             "739c87f61d50e40dc06a4e2fdc3a7f7bcd3643067ec15e951f0a3fda04e977d2",
             "6c2e9684a9d991e689f40686bbd1bf27d7a26dc33fb9426351db4718b5d714de",
+            "5fdc467c6d855f325d1444dab0a55d97c0524ef109f540a6ffe215d5309a0039",
+            "1b48a027b70072e349a8c585e65b7b55e04366f472c28e35b3cfa60d0fa69db7",
+            "9689d9f9ec27e1bf61eaac07688c6ad36c3422ea7dc70156ed0547905cfee0c0",
         ]
     );
     assert_eq!(checksums.len(), versions::MIGRATIONS.len());
@@ -344,8 +354,716 @@ async fn migration_seven_creates_skills_cli_update_tables_and_reopens() {
         .fetch_all(&reopened)
         .await
         .unwrap();
-    assert_eq!(reopened_versions.len(), 8);
+    assert_eq!(reopened_versions.len(), 11);
     reopened.close().await;
+}
+
+#[tokio::test]
+async fn migration_nine_unifies_antigravity_and_cleans_legacy_cli_rows() {
+    let _guard = DATABASE_OPEN_TEST_LOCK.lock().await;
+    let directory = TempDir::new().unwrap();
+    let database_path = directory.path().join("migration-nine.sqlite");
+    let pool = crate::db::pool::create_pool(&database_path).await.unwrap();
+    for version in 1..=8 {
+        apply_migration(&pool, version).await.unwrap();
+    }
+
+    sqlx::query(
+        "INSERT INTO agents (id, display_name, category, global_skills_dir, project_skills_dir, icon_name, is_detected, is_builtin, is_enabled)
+         VALUES
+           ('antigravity', 'Antigravity', 'coding', '/legacy/.gemini/antigravity/skills', '.agents/skills', 'antigravity', 1, 1, 0),
+           ('antigravity-cli', 'Antigravity CLI', 'coding', '/legacy/.gemini/antigravity-cli/skills', '.agents/skills', 'antigravity', 1, 1, 1),
+           ('claude-code', 'Claude Code', 'coding', '/legacy/.claude/skills', '.claude/skills', 'claude', 1, 1, 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skills (id, uid, name, file_path, is_central, scanned_at)
+         VALUES ('s1', 'uid-1', 'S1', '/central/s1/SKILL.md', 1, '2026-01-01T00:00:00Z'),
+                ('s2', 'uid-2', 'S2', '/central/s2/SKILL.md', 1, '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_installations (skill_id, agent_id, installed_path, link_type, created_at)
+         VALUES
+           ('s1', 'antigravity', 'C:\\Users\\fixture\\.gemini\\antigravity\\skills\\s1', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s1', 'antigravity-cli', '/legacy/.gemini/antigravity-cli/skills/s1', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s2', 'antigravity', '/new/.gemini/config/skills/s2', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s1', 'claude-code', '/legacy/.claude/skills/s1', 'symlink', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_skill_observations
+         (row_id, agent_id, skill_id, name, file_path, dir_path, source_kind, source_root, link_type, is_read_only, scanned_at)
+         VALUES
+           ('r1', 'antigravity-cli', 's1', 'S1', '/legacy/.gemini/antigravity-cli/skills/s1/SKILL.md', '/legacy/.gemini/antigravity-cli/skills/s1', 'global', '/legacy/.gemini/antigravity-cli/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('r2', 'antigravity', 's1', 'S1', '/legacy/.gemini/antigravity/skills/s1/SKILL.md', '/legacy/.gemini/antigravity/skills/s1', 'global', '/legacy/.gemini/antigravity/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('r3', 'claude-code', 's1', 'S1', '/legacy/.claude/skills/s1/SKILL.md', '/legacy/.claude/skills/s1', 'global', '/legacy/.claude/skills', 'symlink', 0, '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO projects (id, path, name, added_at)
+         VALUES ('p1', '/tmp/p1', 'p1', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO project_skill_installations
+         (project_id, skill_id, name, file_path, source_origin, agent_id, installed_path, link_type, created_at)
+         VALUES
+           ('p1', 's1', 'S1', '/tmp/p1/.agents/skills/s1/SKILL.md', 'central', 'antigravity', '/tmp/p1/.agents/skills/s1', 'symlink', '2026-01-01T00:00:00Z'),
+           ('p1', 's1', 'S1', '/tmp/p1/.agents/skills/s1/SKILL.md', 'central', 'antigravity-cli', '/tmp/p1/.agents/skills/s1', 'symlink', '2026-01-01T00:00:00Z'),
+           ('p1', 's2', 'S2', '/tmp/p1/.agents/skills/s2/SKILL.md', 'central', 'antigravity-cli', '/tmp/p1/.agents/skills/s2', 'symlink', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_update_inventory_runs
+         (inventory_id, scope_kind, mode, cache_policy, generated_at)
+         VALUES ('inv-1', 'global', 'check', 'default', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_update_inventory_entries
+         (inventory_id, bucket, entity_key, agent_id, cache_policy, cache_hit, generated_at, payload_json)
+         VALUES ('inv-1', 'updates', 'k1', 'antigravity-cli', 'default', 0, '2026-01-01T00:00:00Z', '{}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    apply_migration(&pool, 9).await.unwrap();
+    let v9_ag_enabled: (i64,) =
+        sqlx::query_as("SELECT is_enabled FROM agents WHERE id = 'antigravity'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        v9_ag_enabled.0, 1,
+        "v9 should preserve enabled state from retired antigravity-cli"
+    );
+    let v9_cli_count: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM agents WHERE id = 'antigravity-cli'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(v9_cli_count.0, 0);
+    let v9_installs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        v9_installs,
+        vec![
+            ("s1".to_string(), "claude-code".to_string()),
+            ("s2".to_string(), "antigravity".to_string()),
+        ],
+        "v9 alone retains /new/.gemini/config/skills/s2 before v10 cleans it"
+    );
+    let v9_obs_rows: Vec<(String,)> =
+        sqlx::query_as("SELECT row_id FROM agent_skill_observations ORDER BY row_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(v9_obs_rows, vec![("r3".to_string(),)]);
+    let v9_psi_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM project_skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        v9_psi_rows,
+        vec![
+            ("s1".to_string(), "antigravity".to_string()),
+            ("s2".to_string(), "antigravity".to_string()),
+        ]
+    );
+    let v9_inv_count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM skill_update_inventory_entries WHERE agent_id = 'antigravity-cli'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(v9_inv_count.0, 0);
+    super::validate_foreign_keys(&pool).await.unwrap();
+    pool.close().await;
+
+    let reopened = db::open_database(&database_path).await.unwrap();
+    let ag = db::get_agent_by_id(&reopened, "antigravity")
+        .await
+        .unwrap()
+        .expect("antigravity agent must exist");
+    assert!(
+        ag.is_enabled,
+        "antigravity should preserve enabled state from retired antigravity-cli"
+    );
+    assert!(ag
+        .global_skills_dir
+        .replace('\\', "/")
+        .ends_with(".agents/skills"));
+    assert!(db::get_agent_by_id(&reopened, "antigravity-cli")
+        .await
+        .unwrap()
+        .is_none());
+
+    let installs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        installs,
+        vec![("s1".to_string(), "claude-code".to_string())],
+        "v10 cleans retired /new/.gemini/config/skills/s2 when opening through latest migration"
+    );
+
+    let obs_rows: Vec<(String,)> =
+        sqlx::query_as("SELECT row_id FROM agent_skill_observations ORDER BY row_id")
+            .fetch_all(&reopened)
+            .await
+            .unwrap();
+    assert_eq!(obs_rows, vec![("r3".to_string(),)]);
+
+    let psi_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM project_skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        psi_rows,
+        vec![
+            ("s1".to_string(), "antigravity".to_string()),
+            ("s2".to_string(), "antigravity".to_string()),
+        ]
+    );
+
+    let inv_count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM skill_update_inventory_entries WHERE agent_id = 'antigravity-cli'",
+    )
+    .fetch_one(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(inv_count.0, 0);
+    super::validate_foreign_keys(&reopened).await.unwrap();
+    reopened.close().await;
+
+    let remote_path = directory.path().join("remote-v8.sqlite");
+    let remote_pool = crate::db::pool::create_pool(&remote_path).await.unwrap();
+    for version in 1..=8 {
+        apply_migration(&remote_pool, version).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO agents (id, display_name, category, global_skills_dir, project_skills_dir, icon_name, is_detected, is_builtin, is_enabled)
+         VALUES ('antigravity-cli', 'Antigravity CLI', 'coding', '/home/alice/.gemini/antigravity-cli/skills', '.agents/skills', 'antigravity', 1, 1, 1)",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    remote_pool.close().await;
+
+    let remote_reopened = db::open_database_for_remote_home(&remote_path, "/home/alice")
+        .await
+        .unwrap();
+    let remote_ag = db::get_agent_by_id(&remote_reopened, "antigravity")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(remote_ag.global_skills_dir, "/home/alice/.agents/skills");
+    assert!(db::get_agent_by_id(&remote_reopened, "antigravity-cli")
+        .await
+        .unwrap()
+        .is_none());
+    remote_reopened.close().await;
+}
+
+#[tokio::test]
+async fn migration_ten_cleans_legacy_antigravity_config_skills_rows_for_local_databases() {
+    let _guard = DATABASE_OPEN_TEST_LOCK.lock().await;
+    let directory = TempDir::new().unwrap();
+
+    // Simulate an untouched legacy ~/.gemini/config/skills/<skill>/SKILL.md file on disk.
+    let legacy_disk_root = directory
+        .path()
+        .join("fake-home")
+        .join(".gemini")
+        .join("config")
+        .join("skills");
+    let legacy_disk_dir = legacy_disk_root.join("s-disk");
+    std::fs::create_dir_all(&legacy_disk_dir).unwrap();
+    let legacy_disk_skill_md = legacy_disk_dir.join("SKILL.md");
+    let legacy_disk_bytes = b"---\nname: s-disk\n---\n# Legacy Antigravity skill kept on disk\n";
+    std::fs::write(&legacy_disk_skill_md, legacy_disk_bytes).unwrap();
+
+    let database_path = directory.path().join("migration-ten-disabled.sqlite");
+    let pool = crate::db::pool::create_pool(&database_path).await.unwrap();
+    for version in 1..=9 {
+        apply_migration(&pool, version).await.unwrap();
+    }
+
+    sqlx::query(
+        "INSERT INTO agents (id, display_name, category, global_skills_dir, project_skills_dir, icon_name, is_detected, is_builtin, is_enabled)
+         VALUES
+           ('antigravity', 'Antigravity', 'coding', '/home/fixture/.gemini/config/skills', '.agents/skills', 'antigravity', 1, 1, 0),
+           ('claude-code', 'Claude Code', 'coding', '/home/fixture/.claude/skills', '.claude/skills', 'claude', 1, 1, 1),
+           ('gemini-cli', 'Gemini CLI', 'coding', '/home/fixture/.gemini/skills', '.agents/skills', 'gemini', 1, 1, 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skills (id, uid, name, file_path, is_central, scanned_at)
+         VALUES
+           ('s-win', 'uid-win', 'S Win', '/central/s-win/SKILL.md', 1, '2026-01-01T00:00:00Z'),
+           ('s-posix', 'uid-posix', 'S Posix', '/central/s-posix/SKILL.md', 1, '2026-01-01T00:00:00Z'),
+           ('s-disk', 'uid-disk', 'S Disk', '/central/s-disk/SKILL.md', 1, '2026-01-01T00:00:00Z'),
+           ('s-universal', 'uid-universal', 'S Universal', '/central/s-universal/SKILL.md', 1, '2026-01-01T00:00:00Z'),
+           ('s-other', 'uid-other', 'S Other', '/central/s-other/SKILL.md', 1, '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_installations (skill_id, agent_id, installed_path, link_type, created_at)
+         VALUES
+           ('s-win', 'antigravity', 'C:\\Users\\Fixture\\.GEMINI\\Config\\Skills\\s-win', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-posix', 'antigravity', '/home/fixture/.gemini/config/skills/s-posix', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-disk', 'antigravity', ?, 'native', '2026-01-01T00:00:00Z'),
+           ('s-universal', 'antigravity', '/home/fixture/.agents/skills/s-universal', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-win', 'claude-code', '/home/fixture/.claude/skills/s-win', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-posix', 'gemini-cli', '/home/fixture/.gemini/skills/s-posix', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-other', 'claude-code', '/home/fixture/.gemini/config/skills/s-other', 'symlink', '2026-01-01T00:00:00Z')",
+    )
+    .bind(legacy_disk_dir.to_string_lossy().as_ref())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_skill_observations
+         (row_id, agent_id, skill_id, name, file_path, dir_path, source_kind, source_root, link_type, is_read_only, scanned_at)
+         VALUES
+           ('obs-win-dir', 'antigravity', 's-win', 'S Win', 'C:\\Users\\Fixture\\.GEMINI\\Config\\Skills\\s-win\\SKILL.md', 'C:\\Users\\Fixture\\.GEMINI\\Config\\Skills\\s-win', 'global', 'C:\\Users\\Fixture\\other', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-exact-dir', 'antigravity', 's-posix', 'S Posix', '/home/fixture/.gemini/config/skills/SKILL.md', '/home/fixture/.gemini/config/skills', 'global', '/home/fixture/other', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-exact-root', 'antigravity', 's-posix', 'S Posix', '/home/fixture/other/s-posix/SKILL.md', '/home/fixture/other/s-posix', 'global', '/home/fixture/.gemini/config/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-sub-root', 'antigravity', 's-win', 'S Win', '/home/fixture/other/s-win/SKILL.md', '/home/fixture/other/s-win', 'global', 'C:\\Users\\Fixture\\.GEMINI\\Config\\Skills\\nested', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-disk', 'antigravity', 's-disk', 'S Disk', ?, ?, 'global', ?, 'native', 0, '2026-01-01T00:00:00Z'),
+           ('obs-universal', 'antigravity', 's-universal', 'S Universal', '/home/fixture/.agents/skills/s-universal/SKILL.md', '/home/fixture/.agents/skills/s-universal', 'global', '/home/fixture/.agents/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-project', 'antigravity', 's-win', 'S Win', '/tmp/p1/.agents/skills/s-win/SKILL.md', '/tmp/p1/.agents/skills/s-win', 'project', '/tmp/p1/.agents/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-claude', 'claude-code', 's-win', 'S Win', '/home/fixture/.claude/skills/s-win/SKILL.md', '/home/fixture/.claude/skills/s-win', 'global', '/home/fixture/.claude/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-gemini-cli', 'gemini-cli', 's-posix', 'S Posix', '/home/fixture/.gemini/skills/s-posix/SKILL.md', '/home/fixture/.gemini/skills/s-posix', 'global', '/home/fixture/.gemini/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('obs-other-agent-legacy-path', 'claude-code', 's-other', 'S Other', '/home/fixture/.gemini/config/skills/s-other/SKILL.md', '/home/fixture/.gemini/config/skills/s-other', 'global', '/home/fixture/.gemini/config/skills', 'symlink', 0, '2026-01-01T00:00:00Z')",
+    )
+    .bind(legacy_disk_skill_md.to_string_lossy().as_ref())
+    .bind(legacy_disk_dir.to_string_lossy().as_ref())
+    .bind(legacy_disk_root.to_string_lossy().as_ref())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO projects (id, path, name, added_at)
+         VALUES ('p1', '/tmp/p1', 'p1', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO project_skill_installations
+         (project_id, skill_id, name, file_path, source_origin, agent_id, installed_path, link_type, created_at)
+         VALUES
+           ('p1', 's-win', 'S Win', '/tmp/p1/.agents/skills/s-win/SKILL.md', 'central', 'antigravity', '/tmp/p1/.agents/skills/s-win', 'symlink', '2026-01-01T00:00:00Z'),
+           ('p1', 's-posix', 'S Posix', '/tmp/p1/.agents/skills/s-posix/SKILL.md', 'central', 'antigravity', '/tmp/p1/.agents/skills/s-posix', 'symlink', '2026-01-01T00:00:00Z'),
+           ('p1', 's-win', 'S Win', '/tmp/p1/.claude/skills/s-win/SKILL.md', 'central', 'claude-code', '/tmp/p1/.claude/skills/s-win', 'symlink', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_update_inventory_runs
+         (inventory_id, scope_kind, mode, cache_policy, generated_at)
+         VALUES ('inv-1', 'global', 'check', 'default', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_update_inventory_entries
+         (inventory_id, bucket, entity_key, agent_id, cache_policy, cache_hit, generated_at, payload_json)
+         VALUES
+           ('inv-1', 'updates', 'k-ag-1', 'antigravity', 'default', 0, '2026-01-01T00:00:00Z', '{}'),
+           ('inv-1', 'updates', 'k-ag-2', 'antigravity', 'default', 0, '2026-01-01T00:00:00Z', '{}'),
+           ('inv-1', 'updates', 'k-claude', 'claude-code', 'default', 0, '2026-01-01T00:00:00Z', '{}'),
+           ('inv-1', 'updates', 'k-gemini', 'gemini-cli', 'default', 0, '2026-01-01T00:00:00Z', '{}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let reopened = db::open_database(&database_path).await.unwrap();
+    let versions: Vec<(i64,)> =
+        sqlx::query_as("SELECT version FROM schema_migrations ORDER BY version")
+            .fetch_all(&reopened)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 11);
+    assert_eq!(
+        sibling_files(&database_path, ".pre-migration-v9-").len(),
+        1,
+        "v9 -> v10 upgrade must create exactly one pre-migration backup"
+    );
+
+    let ag = db::get_agent_by_id(&reopened, "antigravity")
+        .await
+        .unwrap()
+        .expect("antigravity agent must exist");
+    assert!(
+        !ag.is_enabled,
+        "v10 must preserve an existing disabled antigravity preference (is_enabled = 0)"
+    );
+    assert!(ag
+        .global_skills_dir
+        .replace('\\', "/")
+        .ends_with(".agents/skills"));
+
+    let installs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        installs,
+        vec![
+            ("s-other".to_string(), "claude-code".to_string()),
+            ("s-posix".to_string(), "gemini-cli".to_string()),
+            ("s-universal".to_string(), "antigravity".to_string()),
+            ("s-win".to_string(), "claude-code".to_string()),
+        ]
+    );
+
+    let obs_rows: Vec<(String,)> =
+        sqlx::query_as("SELECT row_id FROM agent_skill_observations ORDER BY row_id")
+            .fetch_all(&reopened)
+            .await
+            .unwrap();
+    assert_eq!(
+        obs_rows,
+        vec![
+            ("obs-claude".to_string(),),
+            ("obs-gemini-cli".to_string(),),
+            ("obs-other-agent-legacy-path".to_string(),),
+            ("obs-project".to_string(),),
+            ("obs-universal".to_string(),),
+        ]
+    );
+
+    let inv_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT entity_key, agent_id FROM skill_update_inventory_entries ORDER BY entity_key",
+    )
+    .fetch_all(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        inv_rows,
+        vec![
+            ("k-claude".to_string(), "claude-code".to_string()),
+            ("k-gemini".to_string(), "gemini-cli".to_string()),
+        ]
+    );
+
+    let psi_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM project_skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        psi_rows,
+        vec![
+            ("s-posix".to_string(), "antigravity".to_string()),
+            ("s-win".to_string(), "antigravity".to_string()),
+            ("s-win".to_string(), "claude-code".to_string()),
+        ]
+    );
+
+    assert_eq!(
+        std::fs::read(&legacy_disk_skill_md).unwrap(),
+        legacy_disk_bytes,
+        "v10 must never delete or alter files under ~/.gemini/config/skills on disk"
+    );
+    super::validate_foreign_keys(&reopened).await.unwrap();
+    reopened.close().await;
+
+    // Idempotent reopen must not create another backup.
+    let reopened_again = db::open_database(&database_path).await.unwrap();
+    assert_eq!(
+        sibling_files(&database_path, ".pre-migration-").len(),
+        1,
+        "idempotent reopen at v10 must not create redundant backups"
+    );
+    reopened_again.close().await;
+
+    // Verify existing is_enabled = 1 is also preserved unchanged across v9 -> v10.
+    let enabled_path = directory.path().join("migration-ten-enabled.sqlite");
+    let enabled_pool = crate::db::pool::create_pool(&enabled_path).await.unwrap();
+    for version in 1..=9 {
+        apply_migration(&enabled_pool, version).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO agents (id, display_name, category, global_skills_dir, project_skills_dir, icon_name, is_detected, is_builtin, is_enabled)
+         VALUES ('antigravity', 'Antigravity', 'coding', '/home/fixture/.gemini/config/skills', '.agents/skills', 'antigravity', 1, 1, 1)",
+    )
+    .execute(&enabled_pool)
+    .await
+    .unwrap();
+    enabled_pool.close().await;
+
+    let enabled_reopened = db::open_database(&enabled_path).await.unwrap();
+    let enabled_ag = db::get_agent_by_id(&enabled_reopened, "antigravity")
+        .await
+        .unwrap()
+        .expect("antigravity agent must exist");
+    assert!(
+        enabled_ag.is_enabled,
+        "v10 must preserve an existing enabled antigravity preference (is_enabled = 1)"
+    );
+    assert!(enabled_ag
+        .global_skills_dir
+        .replace('\\', "/")
+        .ends_with(".agents/skills"));
+    super::validate_foreign_keys(&enabled_reopened)
+        .await
+        .unwrap();
+    enabled_reopened.close().await;
+}
+
+#[tokio::test]
+async fn migration_ten_cleans_legacy_antigravity_config_skills_rows_for_remote_home() {
+    let _guard = DATABASE_OPEN_TEST_LOCK.lock().await;
+    let directory = TempDir::new().unwrap();
+    let remote_path = directory.path().join("remote-v9-disabled.sqlite");
+    let remote_pool = crate::db::pool::create_pool(&remote_path).await.unwrap();
+    for version in 1..=9 {
+        apply_migration(&remote_pool, version).await.unwrap();
+    }
+
+    sqlx::query(
+        "INSERT INTO agents (id, display_name, category, global_skills_dir, project_skills_dir, icon_name, is_detected, is_builtin, is_enabled)
+         VALUES
+           ('antigravity', 'Antigravity', 'coding', '/home/alice/.gemini/config/skills', '.agents/skills', 'antigravity', 1, 1, 0),
+           ('claude-code', 'Claude Code', 'coding', '/home/alice/.claude/skills', '.claude/skills', 'claude', 1, 1, 1),
+           ('gemini-cli', 'Gemini CLI', 'coding', '/home/alice/.gemini/skills', '.agents/skills', 'gemini', 1, 1, 1)",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skills (id, uid, name, file_path, is_central, scanned_at)
+         VALUES
+           ('s-legacy', 'uid-legacy', 'S Legacy', '/home/alice/.skillport/s-legacy/SKILL.md', 1, '2026-01-01T00:00:00Z'),
+           ('s-universal', 'uid-universal', 'S Universal', '/home/alice/.skillport/s-universal/SKILL.md', 1, '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_installations (skill_id, agent_id, installed_path, link_type, created_at)
+         VALUES
+           ('s-legacy', 'antigravity', '/home/alice/.gemini/config/skills/s-legacy', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-universal', 'antigravity', '/home/alice/.agents/skills/s-universal', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-legacy', 'gemini-cli', '/home/alice/.gemini/skills/s-legacy', 'symlink', '2026-01-01T00:00:00Z'),
+           ('s-legacy', 'claude-code', '/home/alice/.claude/skills/s-legacy', 'symlink', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_skill_observations
+         (row_id, agent_id, skill_id, name, file_path, dir_path, source_kind, source_root, link_type, is_read_only, scanned_at)
+         VALUES
+           ('r-legacy-sub', 'antigravity', 's-legacy', 'S Legacy', '/home/alice/.gemini/config/skills/s-legacy/SKILL.md', '/home/alice/.gemini/config/skills/s-legacy', 'global', '/home/alice/.gemini/config/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('r-legacy-exact', 'antigravity', 's-legacy', 'S Legacy', '/home/alice/.gemini/config/skills/SKILL.md', '/home/alice/.gemini/config/skills', 'global', '/home/alice/other', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('r-universal', 'antigravity', 's-universal', 'S Universal', '/home/alice/.agents/skills/s-universal/SKILL.md', '/home/alice/.agents/skills/s-universal', 'global', '/home/alice/.agents/skills', 'symlink', 0, '2026-01-01T00:00:00Z'),
+           ('r-gemini', 'gemini-cli', 's-legacy', 'S Legacy', '/home/alice/.gemini/skills/s-legacy/SKILL.md', '/home/alice/.gemini/skills/s-legacy', 'global', '/home/alice/.gemini/skills', 'symlink', 0, '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO projects (id, path, name, added_at)
+         VALUES ('p-remote', '/home/alice/repo', 'repo', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO project_skill_installations
+         (project_id, skill_id, name, file_path, source_origin, agent_id, installed_path, link_type, created_at)
+         VALUES
+           ('p-remote', 's-legacy', 'S Legacy', '/home/alice/repo/.agents/skills/s-legacy/SKILL.md', 'central', 'antigravity', '/home/alice/repo/.agents/skills/s-legacy', 'symlink', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_update_inventory_runs
+         (inventory_id, scope_kind, mode, cache_policy, generated_at)
+         VALUES ('inv-remote', 'global', 'check', 'default', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skill_update_inventory_entries
+         (inventory_id, bucket, entity_key, agent_id, cache_policy, cache_hit, generated_at, payload_json)
+         VALUES
+           ('inv-remote', 'updates', 'k-ag', 'antigravity', 'default', 0, '2026-01-01T00:00:00Z', '{}'),
+           ('inv-remote', 'updates', 'k-gemini', 'gemini-cli', 'default', 0, '2026-01-01T00:00:00Z', '{}')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    remote_pool.close().await;
+
+    let remote_reopened = db::open_database_for_remote_home(&remote_path, "/home/alice")
+        .await
+        .unwrap();
+    let versions: Vec<(i64,)> =
+        sqlx::query_as("SELECT version FROM schema_migrations ORDER BY version")
+            .fetch_all(&remote_reopened)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 11);
+    assert_eq!(
+        sibling_files(&remote_path, ".pre-migration-v9-").len(),
+        1,
+        "remote v9 -> v10 upgrade must create one pre-migration backup"
+    );
+
+    let remote_ag = db::get_agent_by_id(&remote_reopened, "antigravity")
+        .await
+        .unwrap()
+        .expect("remote antigravity agent must exist");
+    assert_eq!(remote_ag.global_skills_dir, "/home/alice/.agents/skills");
+    assert!(
+        !remote_ag.is_enabled,
+        "remote v10 upgrade must preserve is_enabled = 0"
+    );
+
+    let installs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&remote_reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        installs,
+        vec![
+            ("s-legacy".to_string(), "claude-code".to_string()),
+            ("s-legacy".to_string(), "gemini-cli".to_string()),
+            ("s-universal".to_string(), "antigravity".to_string()),
+        ]
+    );
+
+    let obs_rows: Vec<(String,)> =
+        sqlx::query_as("SELECT row_id FROM agent_skill_observations ORDER BY row_id")
+            .fetch_all(&remote_reopened)
+            .await
+            .unwrap();
+    assert_eq!(
+        obs_rows,
+        vec![("r-gemini".to_string(),), ("r-universal".to_string(),)]
+    );
+
+    let inv_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT entity_key, agent_id FROM skill_update_inventory_entries ORDER BY entity_key",
+    )
+    .fetch_all(&remote_reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        inv_rows,
+        vec![("k-gemini".to_string(), "gemini-cli".to_string())]
+    );
+
+    let psi_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT skill_id, agent_id FROM project_skill_installations ORDER BY skill_id, agent_id",
+    )
+    .fetch_all(&remote_reopened)
+    .await
+    .unwrap();
+    assert_eq!(
+        psi_rows,
+        vec![("s-legacy".to_string(), "antigravity".to_string())]
+    );
+    super::validate_foreign_keys(&remote_reopened)
+        .await
+        .unwrap();
+    remote_reopened.close().await;
+
+    let remote_again = db::open_database_for_remote_home(&remote_path, "/home/alice")
+        .await
+        .unwrap();
+    assert_eq!(
+        sibling_files(&remote_path, ".pre-migration-").len(),
+        1,
+        "idempotent remote reopen at v10 must not create redundant backups"
+    );
+    remote_again.close().await;
+
+    // Verify remote is_enabled = 1 is preserved unchanged across v9 -> v10.
+    let remote_enabled_path = directory.path().join("remote-v9-enabled.sqlite");
+    let remote_enabled_pool = crate::db::pool::create_pool(&remote_enabled_path)
+        .await
+        .unwrap();
+    for version in 1..=9 {
+        apply_migration(&remote_enabled_pool, version)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO agents (id, display_name, category, global_skills_dir, project_skills_dir, icon_name, is_detected, is_builtin, is_enabled)
+         VALUES ('antigravity', 'Antigravity', 'coding', '/home/alice/.gemini/config/skills', '.agents/skills', 'antigravity', 1, 1, 1)",
+    )
+    .execute(&remote_enabled_pool)
+    .await
+    .unwrap();
+    remote_enabled_pool.close().await;
+
+    let remote_enabled_reopened =
+        db::open_database_for_remote_home(&remote_enabled_path, "/home/alice")
+            .await
+            .unwrap();
+    let remote_enabled_ag = db::get_agent_by_id(&remote_enabled_reopened, "antigravity")
+        .await
+        .unwrap()
+        .expect("remote antigravity agent must exist");
+    assert_eq!(
+        remote_enabled_ag.global_skills_dir,
+        "/home/alice/.agents/skills"
+    );
+    assert!(
+        remote_enabled_ag.is_enabled,
+        "remote v10 upgrade must preserve is_enabled = 1"
+    );
+    super::validate_foreign_keys(&remote_enabled_reopened)
+        .await
+        .unwrap();
+    remote_enabled_reopened.close().await;
 }
 
 #[tokio::test]
@@ -371,7 +1089,7 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(versions.len(), 8);
+        assert_eq!(versions.len(), 11);
         for (index, row) in versions.iter().enumerate() {
             let version = i64::try_from(index + 1).unwrap();
             assert_eq!(row.try_get::<i64, _>("version").unwrap(), version);
@@ -380,6 +1098,25 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
                 descriptor_checksum(version).unwrap()
             );
         }
+        let repo_columns = sqlx::query("PRAGMA table_info(skill_repositories)")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.try_get::<String, _>("name").unwrap())
+            .collect::<Vec<_>>();
+        assert!(repo_columns.contains(&"last_synced_commit_sha".to_string()));
+        let non_null_repo_shas: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM skill_repositories WHERE last_synced_commit_sha IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            non_null_repo_shas.0, 0,
+            "{} pre-existing repositories must default last_synced_commit_sha to NULL",
+            fixture.tag
+        );
         let sentinel = sqlx::query("SELECT name, uid FROM skills WHERE id = 'fixture-skill'")
             .fetch_one(&pool)
             .await
@@ -450,7 +1187,8 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
                 "SELECT COUNT(*) AS count FROM {} WHERE {} = 'fixture-skill'",
                 relation.table, relation.skill_column
             );
-            let count = sqlx::query(&sql)
+            // Table and column identifiers come from the immutable relation specs.
+            let count = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .fetch_one(&pool)
                 .await
                 .unwrap()
@@ -464,7 +1202,8 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
             "skill_usage_metadata",
         ] {
             let sql = format!("SELECT COUNT(*) AS count FROM {table}");
-            let count = sqlx::query(&sql)
+            // The table identifier comes from this test's fixed allowlist.
+            let count = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .fetch_one(&pool)
                 .await
                 .unwrap()
@@ -487,7 +1226,7 @@ async fn selected_release_fixtures_upgrade_with_backup_and_cascades() {
     }
 }
 
-async fn assert_preflight_rejection(mutation_sql: &str, expected: &str) {
+async fn assert_preflight_rejection(mutation_sql: sqlx::AssertSqlSafe<&str>, expected: &str) {
     let directory = TempDir::new().unwrap();
     let database_path = directory.path().join("db.sqlite");
     let pool = db::open_database(&database_path).await.unwrap();
@@ -567,31 +1306,43 @@ async fn preflight_accepts_the_published_pre_final_schema_v1_checksum_without_re
 #[tokio::test]
 async fn preflight_rejects_checksum_gap_and_future_versions_without_backup() {
     assert_preflight_rejection(
-        "UPDATE schema_migrations SET checksum = 'tampered' WHERE version = 1",
+        sqlx::AssertSqlSafe("UPDATE schema_migrations SET checksum = 'tampered' WHERE version = 1"),
         "checksum mismatch",
     )
     .await;
     let uppercase_alias = versions::PUBLISHED_WINDOWS_V1_CHECKSUM.to_ascii_uppercase();
     let uppercase_mutation =
         format!("UPDATE schema_migrations SET checksum = '{uppercase_alias}' WHERE version = 1");
-    assert_preflight_rejection(&uppercase_mutation, "checksum mismatch").await;
+    assert_preflight_rejection(
+        sqlx::AssertSqlSafe(uppercase_mutation.as_str()),
+        "checksum mismatch",
+    )
+    .await;
     let prefixed_mutation = format!(
         "UPDATE schema_migrations SET checksum = 'legacy-{}' WHERE version = 1",
         versions::PUBLISHED_WINDOWS_V1_CHECKSUM
     );
-    assert_preflight_rejection(&prefixed_mutation, "checksum mismatch").await;
+    assert_preflight_rejection(
+        sqlx::AssertSqlSafe(prefixed_mutation.as_str()),
+        "checksum mismatch",
+    )
+    .await;
     let cross_version_mutation = format!(
         "UPDATE schema_migrations SET checksum = '{}' WHERE version = 2",
         versions::PUBLISHED_WINDOWS_V1_CHECKSUM
     );
-    assert_preflight_rejection(&cross_version_mutation, "checksum mismatch").await;
     assert_preflight_rejection(
-        "DELETE FROM schema_migrations WHERE version = 1",
+        sqlx::AssertSqlSafe(cross_version_mutation.as_str()),
+        "checksum mismatch",
+    )
+    .await;
+    assert_preflight_rejection(
+        sqlx::AssertSqlSafe("DELETE FROM schema_migrations WHERE version = 1"),
         "not contiguous",
     )
     .await;
     assert_preflight_rejection(
-        "INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (9, 'future', 'now')",
+        sqlx::AssertSqlSafe("INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (12, 'future', 'now')"),
         "newer than supported",
     )
     .await;
@@ -700,4 +1451,125 @@ async fn rejected_backup_blocks_migration_before_any_schema_write() {
         .contains("injected backup validation failure"));
     assert!(!file_has_table(&database_path, "schema_migrations").await);
     assert!(sibling_files(&database_path, ".pre-migration-").is_empty());
+}
+
+#[tokio::test]
+async fn migration_eleven_adds_last_synced_commit_sha_for_local_and_remote_home() {
+    let _guard = DATABASE_OPEN_TEST_LOCK.lock().await;
+    let directory = TempDir::new().unwrap();
+
+    // Local pre-v11 (v10) database with an existing repository row.
+    let local_path = directory.path().join("migration-eleven-local.sqlite");
+    let local_pool = crate::db::pool::create_pool(&local_path).await.unwrap();
+    for version in 1..=10 {
+        apply_migration(&local_pool, version).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO skill_repositories
+         (id, name, source_type, owner, repo, branch, url, pinned, is_unknown, created_at, updated_at, last_synced_at)
+         VALUES ('github:owner-repo-main', 'owner/repo', 'github', 'owner', 'repo', 'main',
+                 'https://github.com/owner/repo', 0, 0, '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')",
+    )
+    .execute(&local_pool)
+    .await
+    .unwrap();
+    local_pool.close().await;
+
+    let reopened = db::open_database(&local_path).await.unwrap();
+    let versions: Vec<(i64,)> =
+        sqlx::query_as("SELECT version FROM schema_migrations ORDER BY version")
+            .fetch_all(&reopened)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 11);
+    assert_eq!(
+        sibling_files(&local_path, ".pre-migration-v10-").len(),
+        1,
+        "v10 -> v11 upgrade must create one pre-migration backup"
+    );
+
+    let columns = sqlx::query("PRAGMA table_info(skill_repositories)")
+        .fetch_all(&reopened)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.try_get::<String, _>("name").unwrap())
+        .collect::<Vec<_>>();
+    assert!(
+        columns.contains(&"last_synced_commit_sha".to_string()),
+        "{columns:?}"
+    );
+    let stored_sha: (Option<String>,) = sqlx::query_as(
+        "SELECT last_synced_commit_sha FROM skill_repositories WHERE id = 'github:owner-repo-main'",
+    )
+    .fetch_one(&reopened)
+    .await
+    .unwrap();
+    assert_eq!(stored_sha.0, None);
+    super::validate_foreign_keys(&reopened).await.unwrap();
+    reopened.close().await;
+
+    // Idempotent reopen must not create a second backup.
+    let reopened_again = db::open_database(&local_path).await.unwrap();
+    assert_eq!(
+        sibling_files(&local_path, ".pre-migration-").len(),
+        1,
+        "idempotent reopen at v11 must not create redundant backups"
+    );
+    reopened_again.close().await;
+
+    // Remote-home pre-v11 (v10) database upgrade.
+    let remote_path = directory.path().join("migration-eleven-remote.sqlite");
+    let remote_pool = crate::db::pool::create_pool(&remote_path).await.unwrap();
+    for version in 1..=10 {
+        apply_migration(&remote_pool, version).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO skill_repositories
+         (id, name, source_type, owner, repo, branch, url, pinned, is_unknown, created_at, updated_at)
+         VALUES ('github:owner-remote-main', 'owner/remote', 'github', 'owner', 'remote', 'main',
+                 'https://github.com/owner/remote', 0, 0, '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z')",
+    )
+    .execute(&remote_pool)
+    .await
+    .unwrap();
+    remote_pool.close().await;
+
+    let remote_reopened = db::open_database_for_remote_home(&remote_path, "/home/fixture")
+        .await
+        .unwrap();
+    let remote_versions: Vec<(i64,)> =
+        sqlx::query_as("SELECT version FROM schema_migrations ORDER BY version")
+            .fetch_all(&remote_reopened)
+            .await
+            .unwrap();
+    assert_eq!(remote_versions.len(), 11);
+    assert_eq!(
+        sibling_files(&remote_path, ".pre-migration-v10-").len(),
+        1,
+        "remote v10 -> v11 upgrade must create one pre-migration backup"
+    );
+    let remote_sha: (Option<String>,) = sqlx::query_as(
+        "SELECT last_synced_commit_sha FROM skill_repositories WHERE id = 'github:owner-remote-main'",
+    )
+    .fetch_one(&remote_reopened)
+    .await
+    .unwrap();
+    assert_eq!(remote_sha.0, None);
+    super::validate_foreign_keys(&remote_reopened)
+        .await
+        .unwrap();
+    remote_reopened.close().await;
+
+    let remote_again = db::open_database_for_remote_home(&remote_path, "/home/fixture")
+        .await
+        .unwrap();
+    assert_eq!(
+        sibling_files(&remote_path, ".pre-migration-").len(),
+        1,
+        "idempotent remote reopen at v11 must not create redundant backups"
+    );
+    remote_again.close().await;
 }
