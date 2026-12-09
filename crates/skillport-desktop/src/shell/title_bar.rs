@@ -10,7 +10,7 @@ use gpui::{
 };
 use gpui_component::{Icon, IconName};
 
-use crate::i18n::t;
+use crate::i18n::{keys, t};
 use crate::theme;
 use crate::theme::tokens::{size, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -69,7 +69,7 @@ impl RenderOnce for TitleBar {
                     .window_control_area(WindowControlArea::Drag)
                     .text_role(TextRole::Body)
                     .semibold()
-                    .child(t("app.name")),
+                    .child(t(keys::app::name)),
             )
             .child(
                 gpui::div()

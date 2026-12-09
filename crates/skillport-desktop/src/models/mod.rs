@@ -1,3 +1,4 @@
-//! Domain entities (spec §4.3). W0 has only the Central list.
+//! Domain entities (spec §4.3).
 
 pub mod central;
+pub mod import_intent;
