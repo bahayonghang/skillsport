@@ -1,0 +1,186 @@
+//! The overlay layer: one gpui-base `RootPlugin` per window that draws the
+//! modal stack (dialogs, sheets) and the toast stack above the page.
+//!
+//! Pages never hold overlay views; they call [`Dialog::open`](super::Dialog)
+//! or [`Toast::push`](super::Toast) with the window. Opening a modal saves the
+//! focused handle and moves focus into the modal; closing it (button, `Esc`,
+//! sheet scrim) gives focus back.
+
+use std::time::Duration;
+
+use gpui::{
+    actions, App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window,
+};
+use gpui_base::{Root, RootPlugin};
+
+use super::dialog::{render_modal, Dialog};
+use super::toast::{render_toasts, Toast};
+
+actions!(ui_modal, [CloseModal]);
+
+pub(crate) const MODAL_CONTEXT: &str = "UiModal";
+
+/// How many toasts are visible at once; the oldest goes first.
+pub const MAX_TOASTS: usize = 3;
+
+pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", CloseModal, Some(MODAL_CONTEXT))]);
+    Root::register_plugin::<OverlayLayer>(cx, |_, _| OverlayLayer::default());
+}
+
+/// One open dialog or sheet.
+pub(crate) struct OpenModal {
+    pub dialog: Dialog,
+    pub focus: FocusHandle,
+    /// Focus to give back on close (`None` when nothing was focused).
+    pub restore: Option<FocusHandle>,
+}
+
+/// One visible toast.
+pub(crate) struct OpenToast {
+    pub id: u64,
+    pub toast: Toast,
+    _timer: Option<Task<()>>,
+}
+
+#[derive(Default)]
+pub struct OverlayLayer {
+    pub(crate) modals: Vec<OpenModal>,
+    pub(crate) toasts: Vec<OpenToast>,
+    next_toast: u64,
+}
+
+impl OverlayLayer {
+    /// The layer of `window`; `None` when the window has no gpui-base `Root`
+    /// or `ui::init` did not run before it opened.
+    pub fn of(window: &Window, cx: &App) -> Option<Entity<OverlayLayer>> {
+        window
+            .root::<Root>()
+            .flatten()
+            .and_then(|root| root.read(cx).plugin::<OverlayLayer>())
+    }
+
+    /// Ids of the open modals, bottom to top.
+    pub fn modal_ids(&self) -> Vec<SharedString> {
+        self.modals
+            .iter()
+            .map(|modal| modal.dialog.key.clone())
+            .collect()
+    }
+
+    /// Messages of the visible toasts, oldest first.
+    pub fn toast_messages(&self) -> Vec<SharedString> {
+        self.toasts
+            .iter()
+            .map(|open| open.toast.message.clone())
+            .collect()
+    }
+
+    pub(crate) fn open(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) {
+        // Re-opening the same id replaces it in place of stacking a twin.
+        self.modals.retain(|modal| modal.dialog.key != dialog.key);
+        let focus = cx.focus_handle();
+        let restore = window.focused(cx);
+        focus.focus(window, cx);
+        self.modals.push(OpenModal {
+            dialog,
+            focus,
+            restore,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn close(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.modals.iter().position(|m| m.dialog.key == key) else {
+            return;
+        };
+        let modal = self.modals.remove(index);
+        if let Some(restore) = modal.restore {
+            restore.focus(window, cx);
+        } else if let Some(top) = self.modals.last() {
+            top.focus.focus(window, cx);
+        }
+        if let Some(on_close) = modal.dialog.on_close.clone() {
+            on_close(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(key) = self.modals.last().map(|m| m.dialog.key.clone()) {
+            self.close(&key, window, cx);
+        }
+    }
+
+    pub(crate) fn push_toast(&mut self, toast: Toast, cx: &mut Context<Self>) -> u64 {
+        let id = self.next_toast;
+        self.next_toast += 1;
+        let timer = toast
+            .duration()
+            .map(|duration| Self::expire(id, duration, cx));
+        self.toasts.push(OpenToast {
+            id,
+            toast,
+            _timer: timer,
+        });
+        while self.toasts.len() > MAX_TOASTS {
+            self.toasts.remove(0);
+        }
+        cx.notify();
+        id
+    }
+
+    pub(crate) fn dismiss_toast(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.toasts.retain(|open| open.id != id);
+        cx.notify();
+    }
+
+    fn expire(id: u64, duration: Duration, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(duration).await;
+            this.update(cx, |layer, cx| layer.dismiss_toast(id, cx))
+                .ok();
+        })
+    }
+}
+
+impl Render for OverlayLayer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let top = self.modals.len().saturating_sub(1);
+        let modals: Vec<_> = self
+            .modals
+            .iter()
+            .enumerate()
+            .map(|(index, modal)| render_modal(modal, index == top, window, cx))
+            .collect();
+        gpui::div()
+            .id("ui-overlay")
+            .relative()
+            .size_full()
+            .children(modals)
+            .children(render_toasts(&self.toasts, cx))
+    }
+}
+
+impl RootPlugin for OverlayLayer {
+    fn has_open_layers(&self, _: &App) -> bool {
+        !self.modals.is_empty() || !self.toasts.is_empty()
+    }
+}
+
+/// Run `f` on the window's overlay layer; logs and does nothing when the
+/// window has none (it was opened without `gpui_kit::open_window` / `Root`).
+pub(crate) fn with_layer(
+    window: &mut Window,
+    cx: &mut App,
+    f: impl FnOnce(&mut OverlayLayer, &mut Window, &mut Context<OverlayLayer>),
+) {
+    match OverlayLayer::of(window, cx) {
+        Some(layer) => layer.update(cx, |layer, cx| f(layer, window, cx)),
+        None => tracing::warn!(
+            code = "ui_overlay_layer_missing",
+            "Window has no overlay layer; call ui::init before opening windows"
+        ),
+    }
+}

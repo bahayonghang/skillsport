@@ -1,15 +1,10 @@
 //! W0 walking-skeleton window: title bar, page header, Central names in a
 //! virtual list. No styling requirements beyond the material contract.
 
-use std::rc::Rc;
-use std::sync::Arc;
-
 use gpui::{
-    size, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Render, SharedString, Size, Styled as _, Subscription, Window,
+    Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
+    Styled as _, Subscription, Window,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{v_virtual_list, VirtualListScrollHandle};
 
 use super::title_bar::TitleBar;
 use crate::i18n::{keys, t, t_with};
@@ -19,18 +14,19 @@ use crate::perf;
 use crate::theme;
 use crate::theme::tokens::{size as metrics, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use crate::ui::{flat_menu, with_tooltip, MenuItem};
+use crate::ui::{
+    skeleton_rows, virtual_list, Button, EmptyState, FixedRows, IconButton, IconName, Menu,
+    MenuItem, VirtualListScrollHandle,
+};
 
 const ROW_HEIGHT: Pixels = metrics::LIST_ROW;
-
-/// Virtual-list row sizes, keyed by the name list they were built for.
-type RowSizes = (Arc<[String]>, Rc<Vec<Size<Pixels>>>);
+/// Skeleton rows shown while the first load runs.
+const SKELETON_ROWS: usize = 6;
 
 pub struct SkeletonView {
     central: Entity<CentralModel>,
     import_intents: Entity<ImportIntentModel>,
-    /// Row sizes for the virtual list, rebuilt only when the name list changes.
-    rows: Option<RowSizes>,
+    rows: FixedRows,
     scroll: VirtualListScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -52,45 +48,30 @@ impl SkeletonView {
         Self {
             central,
             import_intents,
-            rows: None,
+            rows: FixedRows::new(ROW_HEIGHT),
             scroll: VirtualListScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
 
-    fn row_sizes(&mut self, names: &Arc<[String]>) -> Rc<Vec<Size<Pixels>>> {
-        match &self.rows {
-            Some((cached, sizes)) if Arc::ptr_eq(cached, names) => sizes.clone(),
-            _ => {
-                let sizes = Rc::new(vec![size(Pixels::ZERO, ROW_HEIGHT); names.len()]);
-                self.rows = Some((names.clone(), sizes.clone()));
-                sizes
-            }
-        }
-    }
-
     fn render_header(&self) -> impl IntoElement {
         let central = self.central.clone();
-        let menu = flat_menu(
+        let menu = Menu::new(
             "header-more-menu",
-            Button::new("header-more")
-                .ghost()
-                .label(t(keys::central::toolbarMore)),
+            IconButton::new(
+                "header-more",
+                IconName::Ellipsis,
+                t(keys::central::toolbarMore),
+            ),
             vec![
-                MenuItem {
-                    id: "menu-retry".into(),
-                    label: t(keys::common::retry),
-                    on_click: Rc::new(move |_, cx| {
-                        central.update(cx, |model, cx| model.reload(cx))
-                    }),
-                },
-                MenuItem {
-                    id: "menu-close".into(),
-                    label: t(keys::common::close),
-                    on_click: Rc::new(|_, _| {}),
-                },
+                MenuItem::new("menu-retry", t(keys::common::retry), move |_, cx| {
+                    central.update(cx, |model, cx| model.reload(cx))
+                })
+                .icon(IconName::RefreshCw),
+                MenuItem::new("menu-close", t(keys::common::close), |_, _| {}),
             ],
-        );
+        )
+        .label(t(keys::central::toolbarMore));
         gpui::div()
             .flex()
             .flex_row()
@@ -104,37 +85,35 @@ impl SkeletonView {
                     .text_role(TextRole::Section)
                     .child(t(keys::central::title)),
             )
-            .child(with_tooltip(
-                "header-more-tooltip",
-                t(keys::central::toolbarMore),
-                menu,
-            ))
+            .child(menu)
     }
 
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let tokens = theme::tokens(cx);
-        let message = |text: SharedString| {
-            gpui::div()
-                .p(spacing::PAGE)
-                .text_role(TextRole::Body)
-                .text_color(tokens.muted)
-                .child(text)
-                .into_any_element()
-        };
         match self.central.read(cx).state().clone() {
-            CentralListState::Loading => message(t(keys::common::loading)),
-            CentralListState::Failed(error) => message(t_with(
-                keys::central::refreshError,
-                &[("error", error.as_str())],
-            )),
+            CentralListState::Loading => {
+                skeleton_rows("central-loading", SKELETON_ROWS, ROW_HEIGHT).into_any_element()
+            }
+            CentralListState::Failed(error) => {
+                let central = self.central.clone();
+                EmptyState::new(
+                    "central-error",
+                    t_with(keys::central::refreshError, &[("error", error.as_str())]),
+                )
+                .error(true)
+                .action(
+                    Button::new("central-retry", t(keys::common::retry))
+                        .on_click(move |_, _, cx| central.update(cx, |model, cx| model.reload(cx))),
+                )
+                .into_any_element()
+            }
             CentralListState::Loaded(names) if names.is_empty() => {
-                message(t(keys::empty::welcomeTitle))
+                EmptyState::new("central-empty", t(keys::empty::welcomeTitle)).into_any_element()
             }
             CentralListState::Loaded(names) => {
-                let sizes = self.row_sizes(&names);
+                let sizes = self.rows.sizes(names.len());
                 perf::list_rendered(names.len(), window, cx);
                 perf::drive_autoscroll(&self.scroll, ROW_HEIGHT * 3.0, window);
-                v_virtual_list(
+                virtual_list(
                     cx.entity(),
                     "central-names",
                     sizes,
