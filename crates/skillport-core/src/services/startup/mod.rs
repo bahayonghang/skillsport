@@ -1,4 +1,5 @@
 mod error;
+mod ready;
 
 use std::ffi::OsString;
 use std::io;
@@ -14,6 +15,7 @@ use crate::db::{self, DatabaseOpenFailure, DatabaseOpenStage, DbPool};
 use crate::fs_util::run_blocking_fs_with;
 
 pub use error::StartupError;
+pub use ready::{run_startup_attempt, StartupHost};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

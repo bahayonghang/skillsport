@@ -35,6 +35,7 @@ pub mod settings;
 pub mod skill_update_inventory;
 pub mod skills;
 pub mod skills_cli;
+pub mod startup;
 pub mod tag_groups;
 pub mod targets;
 pub mod usage;

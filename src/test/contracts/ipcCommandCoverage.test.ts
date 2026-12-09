@@ -33,13 +33,7 @@ const CORE_OPERATIONS_ROOT = join(
 );
 const OPERATION_ROOTS = [CORE_OPERATIONS_ROOT, TAURI_COMMAND_ROOT];
 // Commands whose whole behaviour is a Tauri window concern.
-const SHELL_OWNED_COMMANDS = [
-  "exit_startup",
-  "get_startup_status",
-  "rebuild_startup_database",
-  "retry_startup",
-  "set_window_material",
-] as const;
+const SHELL_OWNED_COMMANDS = ["set_window_material"] as const;
 // The Tauri handler is built in src-tauri; the command list and policies it
 // expands live in skillport-core.
 const IPC_REGISTRY_PATH = join(TAURI_SOURCE_ROOT, "ipc_registry.rs");

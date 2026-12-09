@@ -37,6 +37,35 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Production state over the Local pool: empty job registries with their
+    /// reviewed busy codes, no cached snapshots, the Local active target.
+    pub fn new(db: DbPool, secrets: Arc<dyn secrets::SecretStore>) -> Self {
+        use services::exclusive_job::ExclusiveJobRegistry;
+        Self {
+            db,
+            ai_tag_jobs: AiTagJobRegistry::default(),
+            central_update_jobs: ExclusiveJobRegistry::new(
+                "job.central_update_busy",
+                "A Central update job is already running.",
+            ),
+            central_update_snapshots: CentralUpdateSnapshotCache::default(),
+            portable_bundle_jobs: ExclusiveJobRegistry::new(
+                "job.portability_busy",
+                "A portability job is already running.",
+            ),
+            skills_cli_jobs: ExclusiveJobRegistry::new(
+                "job.skills_cli_busy",
+                "A Skills CLI job is already running.",
+            ),
+            central_clear_jobs: ExclusiveJobRegistry::new(
+                "job.central_clear_busy",
+                "A Central clear job is already running.",
+            ),
+            secrets,
+            targets: targets::TargetRegistry::default(),
+        }
+    }
+
     pub async fn resolve_target_context(&self) -> Result<targets::TargetContext, String> {
         self.targets
             .resolve_active_context(&self.db)

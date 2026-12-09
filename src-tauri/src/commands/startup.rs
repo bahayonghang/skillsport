@@ -1,30 +1,18 @@
-use skillport_core::OperationRunner;
+//! Thin Tauri adapters over `skillport_core::operations::startup`: the shell
+//! only supplies its [`StartupHost`](crate::startup_host::TauriStartupHost)
+//! and how to exit.
+
+use skillport_core::ipc_error::IpcResult;
+use skillport_core::operations;
+use skillport_core::services::startup::{StartupCoordinator, StartupStatus};
+use skillport_core::AppState;
 use tauri::{AppHandle, State};
 
-use skillport_core::observability::{
-    OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
-    SafeOperationResult,
-};
-use skillport_core::services::startup::{
-    backup_database_set, StartupCoordinator, StartupError, StartupIssue, StartupStatus,
-};
-use skillport_core::AppState;
-
-fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
-    ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-}
-
-fn startup_result(status: &StartupStatus) -> SafeOperationResult {
-    if *status == StartupStatus::Ready {
-        SafeOperationResult::succeeded("Startup completed.")
-    } else {
-        SafeOperationResult::partial("Startup requires attention.")
-    }
-}
+use crate::startup_host::TauriStartupHost;
 
 #[tauri::command]
 pub fn get_startup_status(coordinator: State<'_, StartupCoordinator>) -> StartupStatus {
-    coordinator.status()
+    operations::startup::get_startup_status(&coordinator)
 }
 
 #[tauri::command]
@@ -32,29 +20,8 @@ pub async fn retry_startup(
     app: AppHandle,
     state: State<'_, AppState>,
     coordinator: State<'_, StartupCoordinator>,
-) -> skillport_core::ipc_error::IpcResult<StartupStatus> {
-    skillport_core::ipc_boundary!(
-        "retry_startup",
-        async move {
-            let definition = OperationRunner::definition("retry_startup");
-            state
-                .operations()
-                .run_operation(
-                    definition,
-                    OperationContext::new(OperationTarget::local()),
-                    startup_result,
-                    || async {
-                        let _operation = coordinator.lock_operation().await;
-                        if coordinator.status() == StartupStatus::Ready {
-                            return Ok::<_, ReviewedFailure>(StartupStatus::Ready);
-                        }
-                        Ok(crate::run_startup_attempt(&app, coordinator.inner(), false).await)
-                    },
-                )
-                .await
-        }
-        .await
-    )
+) -> IpcResult<StartupStatus> {
+    operations::startup::retry_startup(&TauriStartupHost::new(app), &state, &coordinator).await
 }
 
 #[tauri::command]
@@ -62,112 +29,12 @@ pub async fn rebuild_startup_database(
     app: AppHandle,
     state: State<'_, AppState>,
     coordinator: State<'_, StartupCoordinator>,
-) -> skillport_core::ipc_error::IpcResult<StartupStatus> {
-    skillport_core::ipc_boundary!(
-        "rebuild_startup_database",
-        async move {
-            let definition = OperationRunner::definition("rebuild_startup_database");
-            state
-                .operations()
-                .run_operation(
-                    definition,
-                    OperationContext::new(OperationTarget::local()),
-                    startup_result,
-                    || async {
-                        let _operation = coordinator.lock_operation().await;
-                        let previous = coordinator.status();
-                        let diagnostic = match previous {
-                            StartupStatus::RecoveryRequired {
-                                diagnostic,
-                                can_rebuild: true,
-                                ..
-                            } => diagnostic,
-                            _ => return Err(reviewed_failure(definition)),
-                        };
-
-                        coordinator.set_status(StartupStatus::Checking);
-                        match backup_database_set(coordinator.db_path()).await {
-                            Ok(_) => {
-                                Ok(crate::run_startup_attempt(&app, coordinator.inner(), true)
-                                    .await)
-                            }
-                            Err(error) => {
-                                tracing::error!(
-                                    code = StartupIssue::DatabaseRecoveryFailed.code(),
-                                    "Startup database recovery backup failed"
-                                );
-                                let status =
-                                    if matches!(error, StartupError::RecoveryRollback { .. }) {
-                                        StartupStatus::Fatal {
-                                            issue: StartupIssue::DatabaseRecoveryFailed,
-                                        }
-                                    } else {
-                                        StartupStatus::RecoveryRequired {
-                                            issue: StartupIssue::DatabaseRecoveryFailed,
-                                            diagnostic,
-                                            can_rebuild: coordinator.db_path().is_file(),
-                                            backup_created: false,
-                                        }
-                                    };
-                                coordinator.set_status(status.clone());
-                                Ok(status)
-                            }
-                        }
-                    },
-                )
-                .await
-        }
+) -> IpcResult<StartupStatus> {
+    operations::startup::rebuild_startup_database(&TauriStartupHost::new(app), &state, &coordinator)
         .await
-    )
 }
 
 #[tauri::command]
-pub async fn exit_startup(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> skillport_core::ipc_error::IpcResult<()> {
-    skillport_core::ipc_boundary!(
-        "exit_startup",
-        async move {
-            let definition = OperationRunner::definition("exit_startup");
-            state
-                .operations()
-                .record_terminal(
-                    definition,
-                    OperationContext::new(OperationTarget::local()),
-                    SafeOperationResult::succeeded("Startup exit requested."),
-                )
-                .await;
-            app.exit(0);
-            Ok::<(), String>(())
-        }
-        .await
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use skillport_core::services::startup::StartupDiagnostic;
-
-    #[test]
-    fn startup_status_serialization_never_contains_paths_or_internal_errors() {
-        let status = StartupStatus::RecoveryRequired {
-            issue: StartupIssue::DatabaseOpenFailed,
-            diagnostic: StartupDiagnostic::Corrupt,
-            can_rebuild: true,
-            backup_created: false,
-        };
-
-        let value = serde_json::to_value(status).unwrap();
-
-        assert_eq!(value["phase"], "recovery_required");
-        assert_eq!(value["issue"], "database_open_failed");
-        assert_eq!(value["diagnostic"], "corrupt");
-        assert_eq!(value["canRebuild"], true);
-        assert_eq!(value["backupCreated"], false);
-        let serialized = value.to_string();
-        assert!(!serialized.contains("db.sqlite"));
-        assert!(!serialized.contains("sqlx"));
-    }
+pub async fn exit_startup(app: AppHandle, state: State<'_, AppState>) -> IpcResult<()> {
+    operations::startup::exit_startup(&state, || app.exit(0)).await
 }

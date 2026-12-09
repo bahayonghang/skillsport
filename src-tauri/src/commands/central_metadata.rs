@@ -3,13 +3,13 @@
 //! the service call live in the core operation.
 
 use crate::event_bridge::TauriEventSink;
-use crate::{
-    db::{CentralTopTag, SkillAiTagReview, SkillRepository, SkillRepositoryWithStats, SkillTag},
-    AppState,
-};
 use skillport_core::ipc_error::IpcResult;
 use skillport_core::operations;
 use skillport_core::services::ai_tagging::{SkillTagSuggestion, SkillTagSuggestionResult};
+use skillport_core::{
+    db::{CentralTopTag, SkillAiTagReview, SkillRepository, SkillRepositoryWithStats, SkillTag},
+    AppState,
+};
 use tauri::{AppHandle, State};
 
 #[tauri::command]

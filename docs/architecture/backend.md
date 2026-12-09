@@ -19,7 +19,7 @@ src-tauri/src/
 
 ## AppState
 
-`AppState` (in `lib.rs`) is shared via `tauri::State<AppState>`:
+`AppState` (`crates/skillport-core/src/state.rs`, built by `AppState::new` during core start-up) is shared via `tauri::State<AppState>`:
 
 | Field | Purpose |
 | --- | --- |

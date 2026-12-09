@@ -9,13 +9,9 @@ pub mod event_bridge;
 pub mod ipc_codegen;
 pub mod ipc_registry;
 pub mod services;
+pub mod startup_host;
 
-use skillport_core::db::DbPool;
-use skillport_core::{
-    central_migration, db, logging, observability, paths, secrets, targets, AiTagJobRegistry,
-    AppState, CentralUpdateSnapshotCache,
-};
-use std::sync::Arc;
+use skillport_core::{logging, paths};
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -94,134 +90,6 @@ fn force_windows_foreground(window: &tauri::WebviewWindow) -> bool {
     }
 }
 
-async fn install_ready_state(
-    app: &tauri::AppHandle,
-    pool: DbPool,
-) -> Result<(), skillport_core::services::startup::StartupError> {
-    if let Err(error) = skillport_core::services::central_operation::recover_pending_operations(
-        &pool,
-        &targets::ActiveTarget::Local,
-    )
-    .await
-    {
-        tracing::warn!(
-            code = error.code(),
-            "Local Central operation recovery remains pending"
-        );
-    }
-    if targets::recover_target_config(&pool).await.is_err() {
-        tracing::warn!(
-            code = "target_config_recovery_failed",
-            "Target configuration recovery remains pending"
-        );
-    }
-
-    let secrets: Arc<dyn secrets::SecretStore> = Arc::new(secrets::SystemSecretStore::default());
-    if !app.manage(AppState {
-        db: pool.clone(),
-        ai_tag_jobs: AiTagJobRegistry::default(),
-        central_update_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_update_busy",
-            "A Central update job is already running.",
-        ),
-        central_update_snapshots: CentralUpdateSnapshotCache::default(),
-        portable_bundle_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.portability_busy",
-            "A portability job is already running.",
-        ),
-        skills_cli_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.skills_cli_busy",
-            "A Skills CLI job is already running.",
-        ),
-        central_clear_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
-            "job.central_clear_busy",
-            "A Central clear job is already running.",
-        ),
-        secrets: Arc::clone(&secrets),
-        targets: targets::TargetRegistry::default(),
-    }) {
-        return Err(skillport_core::services::startup::StartupError::StateAlreadyInstalled);
-    }
-
-    // `AppHandle::manage` is the process-local once boundary: only the first
-    // successful state installation may sweep rows left by an older process.
-    // A retry after state installation therefore cannot relabel a current
-    // process operation as interrupted.
-    observability::mark_interrupted_operations_best_effort(&pool).await;
-
-    let github_pat_migration_pool = pool.clone();
-    let github_pat_migration_secrets = Arc::clone(&secrets);
-    tauri::async_runtime::spawn(async move {
-        if skillport_core::services::github_import::migrate_github_pat_on_startup(
-            &github_pat_migration_pool,
-            github_pat_migration_secrets.as_ref(),
-        )
-        .await
-        .is_err()
-        {
-            tracing::warn!("Failed to run GitHub token secure-storage migration");
-        }
-    });
-
-    let ai_api_key_migration_pool = pool.clone();
-    let ai_api_key_migration_secrets = Arc::clone(&secrets);
-    tauri::async_runtime::spawn(async move {
-        if skillport_core::services::ai_provider::migrate_ai_api_key_on_startup(
-            &ai_api_key_migration_pool,
-            ai_api_key_migration_secrets.as_ref(),
-        )
-        .await
-        .is_err()
-        {
-            tracing::warn!("Failed to run AI API key secure-storage migration");
-        }
-    });
-
-    // Publishes `system://migration-progress` (started → completed/failed);
-    // best effort, never blocks IPC availability.
-    let migration_events = TauriEventSink::new(app);
-    tauri::async_runtime::spawn(async move {
-        central_migration::migrate_legacy_central_skills_with_progress(&pool, &migration_events)
-            .await;
-    });
-    Ok(())
-}
-
-pub(crate) async fn run_startup_attempt(
-    app: &tauri::AppHandle,
-    coordinator: &skillport_core::services::startup::StartupCoordinator,
-    backup_created: bool,
-) -> skillport_core::services::startup::StartupStatus {
-    coordinator.set_status(skillport_core::services::startup::StartupStatus::Checking);
-    let status = match skillport_core::services::startup::attempt_startup(coordinator.db_path())
-        .await
-    {
-        Ok(pool) => match install_ready_state(app, pool).await {
-            Ok(()) => skillport_core::services::startup::StartupStatus::Ready,
-            Err(_error) => {
-                tracing::error!(
-                    code = skillport_core::services::startup::StartupIssue::DatabaseRecoveryFailed
-                        .code(),
-                    "Startup application state installation failed"
-                );
-                skillport_core::services::startup::StartupStatus::Fatal {
-                    issue: skillport_core::services::startup::StartupIssue::DatabaseRecoveryFailed,
-                }
-            }
-        },
-        Err(failure) => {
-            tracing::error!(
-                code = failure.issue.code(),
-                diagnostic = ?failure.diagnostic,
-                "Desktop startup prerequisites failed"
-            );
-            failure.status(backup_created)
-        }
-    };
-    coordinator.set_status(status.clone());
-    status
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[allow(deprecated)]
 pub fn run() {
@@ -295,7 +163,12 @@ pub fn run() {
                 let coordinator =
                     app_handle.state::<skillport_core::services::startup::StartupCoordinator>();
                 let _operation = coordinator.lock_operation().await;
-                run_startup_attempt(&app_handle, coordinator.inner(), false).await;
+                skillport_core::services::startup::run_startup_attempt(
+                    &startup_host::TauriStartupHost::new(app_handle.clone()),
+                    coordinator.inner(),
+                    false,
+                )
+                .await;
             });
             Ok(())
         })
