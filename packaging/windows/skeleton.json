@@ -1,0 +1,13 @@
+{
+  "productName": "SkillPort Skeleton",
+  "identifier": "com.bahayonghang.skillport.skeleton",
+  "publisher": "bahayonghang",
+  "mainBinaryName": "skillport",
+  "sourceBinary": "target/release/skillport-desktop.exe",
+  "homepage": "https://github.com/bahayonghang/skillsport",
+  "licenseFile": "LICENSE",
+  "installerIcon": "src-tauri/icons/icon.ico",
+  "installMode": "currentUser",
+  "compression": "lzma",
+  "languages": ["English"]
+}

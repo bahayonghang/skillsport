@@ -1,0 +1,52 @@
+[package]
+name = "skillport-core"
+version.workspace = true
+description = "SkillPort domain core: services, database, paths, targets, secrets"
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[lib]
+name = "skillport_core"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Derives `specta::Type` on DTOs for the 1.x IPC TypeScript generator.
+ipc-codegen = ["dep:specta", "dep:specta-typescript"]
+# Exposes `test_support` fixtures to dependent crates' unit tests.
+test-support = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+flate2.workspace = true
+tar.workspace = true
+keyring.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+walkdir.workspace = true
+regex.workspace = true
+urlencoding.workspace = true
+tempfile.workspace = true
+fs2.workspace = true
+zip.workspace = true
+specta = { workspace = true, optional = true }
+specta-typescript = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }

@@ -4,8 +4,13 @@
 
 Apply this contract when adding or changing a runtime IPC command, Operation Log event, backend Runtime failure,
 operation-log query/export, IPC rejection, or startup audit recovery. The canonical code owners are
-`__skillport_runtime_commands` and `command_policy` in `src-tauri/src/ipc_registry.rs`, plus the public seam exported by
-`src-tauri/src/observability/mod.rs`.
+`__skillport_runtime_commands` and `command_policy` in `crates/skillport-core/src/ipc_registry.rs`, the single operation
+entry `OperationRunner` in `crates/skillport-core/src/operation_runner.rs`, plus the value types exported by
+`crates/skillport-core/src/observability/mod.rs`. The per-command definitions (target resolution, Operation Log context,
+success summary, reviewed failure, boundary and service call) live in `crates/skillport-core/src/operations/`, one
+function per registered command. Every shell (1.x Tauri commands, 2.0 GPUI models) calls those functions; Tauri
+commands are thin adapters (argument translation and the call). The lifecycle engine in `observability` is
+crate-private.
 
 ## 2. Signatures
 
@@ -18,38 +23,66 @@ pub enum CommandLogPolicy {
 
 pub fn command_policy(command: &str) -> Option<&'static CommandPolicyEntry>;
 
-pub async fn run_operation<R, F, Fut, BuildSuccess, Context>(
-    state: &AppState,
-    definition: OperationDefinition,
-    context: Context,
-    build_success: BuildSuccess,
-    operation: F,
-) -> IpcResult<R>;
+#[derive(Clone)]
+pub struct OperationRunner { /* Local Operation Log pool */ }
 
-pub async fn record_terminal(
-    pool: &DbPool,
-    definition: OperationDefinition,
-    context: impl Into<OperationContext>,
-    result: SafeOperationResult,
-) -> OperationId;
+impl OperationRunner {
+    pub fn new(log_pool: DbPool) -> Self;
+    pub fn policy(command: &'static str) -> CommandPolicyEntry;      // debug: unregistered panics
+    pub fn definition(command: &'static str) -> OperationDefinition; // panics unless operation(...)
+    pub async fn run_operation<R, F, Fut, BuildSuccess, Context>(
+        &self,
+        definition: OperationDefinition,
+        context: Context,
+        build_success: BuildSuccess,
+        operation: F,
+    ) -> IpcResult<R>;
+    // run_operation for a service whose every error is the definition's
+    // reviewed `unexpected` diagnostic.
+    pub async fn run_reviewed<R, E, F, Fut, BuildSuccess, Context>(
+        &self,
+        definition: OperationDefinition,
+        context: Context,
+        build_success: BuildSuccess,
+        operation: F, // FnOnce() -> Future<Output = Result<R, E>>
+    ) -> IpcResult<R>;
+    pub async fn record_terminal(
+        &self,
+        definition: OperationDefinition,
+        context: impl Into<OperationContext>,
+        result: SafeOperationResult,
+    ) -> OperationId;
+    pub async fn boundary<T, E: Into<IpcError>, Fut>(
+        command: &'static str,
+        target_kind: Option<OperationTargetKind>,
+        body: Fut,
+    ) -> IpcResult<T>;
+    pub fn complete_boundary<T, E: Into<IpcError>>(
+        command: &'static str,
+        started_at: Instant,
+        target_kind: Option<OperationTargetKind>,
+        result: Result<T, E>,
+    ) -> IpcResult<T>; // ipc_boundary!/ipc_boundary_async! only forward to these two
+}
+
+impl AppState {
+    pub fn operations(&self) -> OperationRunner;
+    // Canonical active-target Operation: boundary + one TargetContext +
+    // OperationTarget::for_active + optional subject + run_reviewed.
+    pub async fn run_on_active_target<R, E, BuildSuccess, Op, Fut>(
+        &self,
+        command: &'static str,
+        subject: Option<(OperationSubjectKind, SafeIdentifier)>,
+        build_success: BuildSuccess,
+        operation: Op, // FnOnce(DbPool) -> Future<Output = Result<R, E>>
+    ) -> IpcResult<R>;
+}
+impl OperationTarget { pub fn for_active(target: &ActiveTarget) -> Self; }
 
 pub fn record_runtime_failure(
     context: RuntimeFailureContext,
     error: IpcError,
 ) -> IpcError;
-
-pub fn complete_named_boundary<T, E>(
-    command: &'static str,
-    started_at: Instant,
-    result: Result<T, E>,
-) -> IpcResult<T>;
-
-pub fn complete_named_boundary_with_target<T, E>(
-    command: &'static str,
-    started_at: Instant,
-    target_kind: Option<OperationTargetKind>,
-    result: Result<T, E>,
-) -> IpcResult<T>;
 
 pub struct IpcError {
     pub code: String,
@@ -114,7 +147,9 @@ Repository lifecycle entry points are `insert_operation_log_with_id`, `update_op
   that generated set; a direct domain `IpcError::new` code must enter the reviewed catalog with a fixed public message.
 - Existing Operation rows, missing optional IPC fields, filters and exports remain readable. No schema migration is needed
   because historical operation rows already use UUID IDs.
-- A registered Operation command must use `run_operation` or `record_terminal` as its only lifecycle owner; it must not
+- A registered Operation command must use `OperationRunner::run_operation` (directly or through `run_reviewed` /
+  `AppState::run_on_active_target`) or `OperationRunner::record_terminal` as its only lifecycle owner, inside its
+  `skillport_core::operations` function; a Tauri adapter owns no lifecycle or boundary. It must not
   call the compatibility `OperationLogEvent` recorder. Remaining non-registry CLI/startup/migration compatibility events
   use static actions/codes, bounded values and the shared redaction boundary, and never supply an IPC command's
   correlation ID or lifecycle.
@@ -146,7 +181,7 @@ Repository lifecycle entry points are `insert_operation_log_with_id`, `update_op
 ## 5. Good / Base / Bad Cases
 
 - Good: a command resolves its registry policy, creates an `OperationContext`, maps its typed domain result to a
-  `SafeOperationResult`, and calls `run_operation`.
+  `SafeOperationResult`, and calls `state.operations().run_operation(...)`.
 - Good: a failed read calls the named Runtime boundary and returns the same reviewed `IpcError` carrying the generated ID.
 - Good: a target-aware failure uses
   `ipc_boundary!("command", target_kind = OperationTargetKind::Ssh, expression)` and logs no target address.
@@ -159,6 +194,9 @@ Repository lifecycle entry points are `insert_operation_log_with_id`, `update_op
 
 - Registry parity: names, handler and policy inventory have identical unique membership; representative read/preview/
   operation/excluded policies retain their class.
+- Golden rows: `operation_runner/golden_tests.rs` pins the persisted fields of representative Operation commands
+  (started-then-terminal partial and failure, terminal-only success and cancel, failure-only, `record_terminal`) and the
+  IPC shape of Runtime-only / Operation / Excluded boundary rejections. Changing a persisted field must change a literal.
 - Lifecycle repository: caller UUID insert, same-row terminal update, missing-start terminal fallback, exact ID query and
   startup `started -> interrupted` behavior.
 - Module behavior: success/failure/partial/cancel, terminal-only/started-terminal, safe subject/batch persistence, and
@@ -187,12 +225,10 @@ with_operation_log(state, operation, |error| {
 ipc_boundary!(service_call())
 
 // Correct: registry policy plus typed, allowlisted context and diagnostics.
-let entry = command_policy("refresh_skill_update_inventory").expect("registered command");
-let CommandLogPolicy::Operation(definition) = entry.policy else { unreachable!() };
-run_operation(
-    state,
+let definition = OperationRunner::definition("refresh_skill_update_inventory");
+state.operations().run_operation(
     definition,
-    OperationContext::new(target),
+    OperationContext::new(OperationTarget::for_active(&active_target)),
     |result| SafeOperationResult::succeeded("Update inventory refreshed.")
         .count(SafeDetailKey::AffectedCount, result.len() as u64),
     || async { service_call().await.map_err(map_reviewed_failure) },

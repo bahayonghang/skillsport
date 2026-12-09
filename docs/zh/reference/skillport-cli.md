@@ -20,8 +20,8 @@ npm run cli -- skills list
 npm run build:cli
 ```
 
-Windows 产物位于 `src-tauri/target/release/skillport-cli.exe`；macOS 或 Linux
-产物位于 `src-tauri/target/release/skillport-cli`。
+Windows 产物位于 `target/release/skillport-cli.exe`；macOS 或 Linux
+产物位于 `target/release/skillport-cli`。
 
 从当前 checkout 安装到 `PATH`：
 
@@ -32,7 +32,7 @@ npm run install:cli
 等价的 Cargo 命令是：
 
 ```powershell
-cargo install --path src-tauri --bin skillport-cli --locked --force
+cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 ```
 
 桌面端 NSIS 安装器不会自动把 CLI 加入 `PATH`。桌面 binary 是 `skillport`，命令行

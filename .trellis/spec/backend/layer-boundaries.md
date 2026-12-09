@@ -3,8 +3,8 @@
 ## 1. Scope / Trigger
 
 Apply this contract when adding a service HTTP client, importing
-`crate::commands` from `src-tauri/src/services/**`, calling a repository
-function through `crate::db::<fn>`, or changing `src-tauri/src/db/mod.rs`
+`crate::commands` from `crates/skillport-core/src/services/**`, calling a repository
+function through `crate::db::<fn>`, or changing `crates/skillport-core/src/db/mod.rs`
 visibility.
 
 ## 2. Signatures
@@ -27,11 +27,11 @@ no Tauri, command, database, or service imports.
 
 ## 3. Contracts
 
-- Production `src-tauri/src/services/**` must not reference `crate::commands`
+- Production `crates/skillport-core/src/services/**` must not reference `crate::commands`
   (module docs that mention command shells are allowed; executable code is not).
 - HTTP clients that send SkillPort's identity use `crate::http_identity::APP_USER_AGENT`.
   Do not recreate the constant in `commands` or a service module.
-- Canonical SQL owners remain `src-tauri/src/db/repos/*_repo.rs`. Do not copy
+- Canonical SQL owners remain `crates/skillport-core/src/db/repos/*_repo.rs`. Do not copy
   SQL into services. Do not add a second DB facade, repository framework, or DI.
 - `central_updates`, `skills_cli`, and `installation` production code must call
   repository *functions* via `crate::db::repos::<owner>_repo`. `DbPool` and shared
@@ -70,7 +70,7 @@ no Tauri, command, database, or service imports.
   - services→commands production hits are `[]`
   - three-tree wide repo-fn hits are `[]`
   - historical wide-fn count `<= 388`
-- Directed Rust: `cargo test --manifest-path src-tauri/Cargo.toml --locked`
+- Directed Rust: `cargo test --workspace --locked`
   with filters `services::central_updates`, `services::skills_cli`, and
   `services::installation`. In PowerShell do not join filters with `|` (it is
   a pipeline). `as const` allowlist arrays used with `.includes(string)` must

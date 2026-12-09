@@ -9,7 +9,9 @@
 ```rust
 parse_import_deep_link(raw: &str) -> Result<ImportIntent, DeepLinkError>
 parse_import_intent_from_argv(argv: &[String]) -> Result<ImportIntent, DeepLinkError>
-submit_import_intent(app: &AppHandle, state: &ImportIntentState, intent: ImportIntent) -> Result<(), DeepLinkError>
+// core: delivery goes through EventSink::try_emit(CoreEvent::ImportIntent(..)); a refused
+// delivery maps to DeepLinkError::EventDelivery. The 1.x shell passes TauriEventSink.
+submit_import_intent(events: &dyn EventSink, state: &ImportIntentState, intent: ImportIntent) -> Result<(), DeepLinkError>
 mark_import_intent_frontend_ready(app: AppHandle, state: State<'_, ImportIntentState>) -> Result<(), String>
 ```
 

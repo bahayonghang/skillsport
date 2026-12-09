@@ -51,9 +51,17 @@ closed `issue` and `diagnostic` enums plus `canRebuild` and `backupCreated`.
   the actual current directory. Incomplete rollback is fatal and clean DB
   initialization must not run. Published recovery backups are never pruned
   automatically.
-- Cold-start and recovered-start success use the same `install_ready_state`
-  path. `AppState` is managed before ready-only secret and legacy-Central jobs
-  are spawned; the coordinator publishes `ready` only after installation.
+- Cold-start and recovered-start success use the same core path,
+  `skillport_core::services::startup::run_startup_attempt(host, coordinator,
+  backup_created)` (`services/startup/ready.rs`): pending Central operation
+  recovery, target-config recovery, one `AppState::new` installation through
+  the shell's `StartupHost::install_state` (Tauri: `app.manage`), the
+  interrupted-operation sweep, then the PAT / AI key secure-storage migrations
+  and the legacy Central migration detached on the core runtime. `AppState` is
+  installed before those jobs are spawned; the coordinator publishes `ready`
+  only after installation. The startup commands live in
+  `skillport_core::operations::startup`; the shell only supplies its host and
+  how to exit. Test: `crates/skillport-core/tests/startup_ready.rs`.
 - The renderer's Zustand startup store is the sole startup IPC owner.
   `StartupGate` mounts the normal app only for `ready`, while loading and both
   failure states still show the hidden main window after the first status call.

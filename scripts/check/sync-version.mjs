@@ -5,26 +5,70 @@ import { resolveRepoRoot } from "../lib/repo-root.mjs";
 
 const defaultRepoRoot = resolveRepoRoot(import.meta.url);
 
-const targets = [
-  {
-    relativePath: "src-tauri/tauri.conf.json",
-    pattern: /("version"\s*:\s*")[^"]+(")/,
-    replacement: (version) => `$1${version}$2`,
-    missingMessage: "tauri.conf.json version was not found.",
-  },
-  {
-    relativePath: "src-tauri/Cargo.toml",
-    pattern: /(\[package\]\s*name\s*=\s*"skillport"\s*version\s*=\s*")[^"]+(")/ms,
-    replacement: (version) => `$1${version}$2`,
-    missingMessage: "Cargo.toml package version was not found.",
-  },
-  {
-    relativePath: "src-tauri/Cargo.lock",
-    pattern: /(\[\[package\]\]\s*name\s*=\s*"skillport"\s*version\s*=\s*")[^"]+(")/ms,
-    replacement: (version) => `$1${version}$2`,
-    missingMessage: "Cargo.lock package version was not found.",
-  },
-];
+function readText(rootDir, relativePath) {
+  return readFileSync(join(rootDir, ...relativePath.split("/")), "utf8");
+}
+
+// The root manifest owns `[workspace.package] version`. Every member listed in
+// `[workspace] members` must inherit it, and each member has its own
+// `[[package]]` entry in the single workspace Cargo.lock.
+export function readWorkspaceMembers(rootDir) {
+  const manifest = readText(rootDir, "Cargo.toml");
+  const membersBlock = manifest.match(/^\[workspace\][^[]*?^members\s*=\s*\[([^\]]*)\]/m);
+  if (!membersBlock) {
+    throw new Error("Cargo.toml [workspace] members was not found.");
+  }
+  const memberPaths = [...membersBlock[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  return memberPaths.map((memberPath) => {
+    const manifestPath = `${memberPath}/Cargo.toml`;
+    const memberManifest = readText(rootDir, manifestPath);
+    const name = memberManifest.match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m)?.[1];
+    if (!name) {
+      throw new Error(`${manifestPath} [package] name was not found.`);
+    }
+    if (!/^version\.workspace\s*=\s*true\s*$/m.test(memberManifest)) {
+      throw new Error(`${manifestPath} must inherit version.workspace = true.`);
+    }
+    return { name, manifestPath };
+  });
+}
+
+function lockPackagePattern(name) {
+  return new RegExp(
+    `(\\[\\[package\\]\\]\\s*name\\s*=\\s*"${name}"\\s*version\\s*=\\s*")[^"]+(")`,
+    "m",
+  );
+}
+
+function versionTargets(members) {
+  return [
+    {
+      relativePath: "src-tauri/tauri.conf.json",
+      edits: [
+        {
+          pattern: /("version"\s*:\s*")[^"]+(")/,
+          missingMessage: "tauri.conf.json version was not found.",
+        },
+      ],
+    },
+    {
+      relativePath: "Cargo.toml",
+      edits: [
+        {
+          pattern: /(\[workspace\.package\][^[]*?^version\s*=\s*")[^"]+(")/m,
+          missingMessage: "Cargo.toml [workspace.package] version was not found.",
+        },
+      ],
+    },
+    {
+      relativePath: "Cargo.lock",
+      edits: members.map(({ name }) => ({
+        pattern: lockPackagePattern(name),
+        missingMessage: `Cargo.lock package version for ${name} was not found.`,
+      })),
+    },
+  ];
+}
 
 function replaceFirstOrFail(content, pattern, replacement, errorMessage) {
   if (!pattern.test(content)) {
@@ -32,6 +76,13 @@ function replaceFirstOrFail(content, pattern, replacement, errorMessage) {
   }
 
   return content.replace(pattern, replacement);
+}
+
+function applyEdits(content, edits, version) {
+  return edits.reduce(
+    (next, edit) => replaceFirstOrFail(next, edit.pattern, `$1${version}$2`, edit.missingMessage),
+    content,
+  );
 }
 
 export function parseSyncVersionArgs(args) {
@@ -59,15 +110,12 @@ export function syncVersion({
     throw new Error("package.json is missing a valid version.");
   }
 
+  const targets = versionTargets(readWorkspaceMembers(rootDir));
+
   const updates = targets.map((target) => {
     const filePath = join(rootDir, ...target.relativePath.split("/"));
     const currentContent = readFileSync(filePath, "utf8");
-    const nextContent = replaceFirstOrFail(
-      currentContent,
-      target.pattern,
-      target.replacement(version),
-      target.missingMessage,
-    );
+    const nextContent = applyEdits(currentContent, target.edits, version);
     return { ...target, filePath, currentContent, nextContent };
   });
   const changed = updates.filter((target) => target.currentContent !== target.nextContent);

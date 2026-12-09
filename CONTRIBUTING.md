@@ -16,7 +16,7 @@ Thanks for your interest in improving `skills-manage`.
 |------|-------|
 | Node.js | Node 26, pinned by `.node-version` and `package.json` |
 | pnpm | Latest stable pnpm; no repository version pin |
-| Rust | Rust 1.98.0 with `rustfmt` and `clippy`, pinned by `rust-toolchain.toml` |
+| Rust | Rust 1.100.0 with `rustfmt` and `clippy`, pinned by `rust-toolchain.toml` |
 | Tauri prerequisites | Install the system dependencies listed in the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) guide |
 
 ### Clone and run
@@ -64,7 +64,7 @@ routine pull requests do not build installers, and package smoke remains a
 direct-manual or release-workflow concern. CI is triggered by pull requests to
 `dev` or `main`, not ordinary pushes.
 
-When a change affects Tauri commands or `src-tauri/src/db/schema/`, refresh and
+When a change affects Tauri commands or `crates/skillport-core/src/db/schema/`, refresh and
 commit the generated documentation explicitly:
 
 ```bash
@@ -76,7 +76,7 @@ pnpm docs:build
 The last two commands never update tracked files. A drift failure must be fixed
 with `pnpm docs:gen`, then reviewed and committed with its authoritative source.
 
-- Keep production source files under `src/` and `src-tauri/src/` at or below 800 lines.
+- Keep production source files under `src/`, `src-tauri/src/`, and `crates/*/src/` at or below 800 lines.
 - `pnpm sizecheck` enforces the 800-line limit uniformly; no production file has a per-file allowlist bypass.
 - Components must not call Tauri `invoke()` directly. Route IPC through stores or service-layer helpers so UI code stays testable and platform boundaries remain explicit.
 

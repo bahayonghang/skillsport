@@ -99,7 +99,7 @@ npm run cli -- tags add <uid> --tag docs --dry-run
 使用以下命令把 binary 安装到 `PATH`：
 
 ```powershell
-cargo install --path src-tauri --bin skillport-cli --locked --force
+cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 ```
 
 完整的命令参数、JSON 输出、退出码、写操作确认和 Agent 用法见
@@ -208,10 +208,10 @@ xattr -dr com.apple.quarantine "/Applications/SkillPort.app"
 
 - [Node.js](https://nodejs.org/) 26（见 `.node-version`）
 - [pnpm](https://pnpm.io/) 最新稳定版
-- [Rust toolchain](https://rustup.rs/) 1.98.0（见 `rust-toolchain.toml`）
+- [Rust toolchain](https://rustup.rs/) 1.100.0（见 `rust-toolchain.toml`）
 - Tauri v2 系统依赖：<https://v2.tauri.app/start/prerequisites/>
 
-仓库固定 Node 26 和 Rust 1.98.0。pnpm 优先使用最新稳定版，仓库不声明固定版本。
+仓库固定 Node 26 和 Rust 1.100.0。pnpm 优先使用最新稳定版，仓库不声明固定版本。
 
 ### 安装依赖
 

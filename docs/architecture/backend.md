@@ -19,7 +19,7 @@ src-tauri/src/
 
 ## AppState
 
-`AppState` (in `lib.rs`) is shared via `tauri::State<AppState>`:
+`AppState` (`crates/skillport-core/src/state.rs`, built by `AppState::new` during core start-up) is shared via `tauri::State<AppState>`:
 
 | Field | Purpose |
 | --- | --- |
@@ -31,7 +31,7 @@ Commands that need target-scoped state begin with `AppState::resolve_target_cont
 
 ## Commands Layer
 
-Every `#[tauri::command]` lives under `src-tauri/src/commands/`. Files are domain-scoped; the full registry lives in `lib.rs::run()` inside `tauri::generate_handler!`.
+Every registered operation lives under `crates/skillport-core/src/operations/`, one function per command: target resolution, Operation Log context and success summary, reviewed failure, error boundary and the service call. The matching `#[tauri::command]` under `src-tauri/src/commands/` is a thin adapter that translates Tauri inputs and calls it; the 2.0 GPUI shell calls the same function. The command list and policies live in `skillport_core::ipc_registry`; `src-tauri/src/ipc_registry.rs` builds the `tauri::generate_handler!` from it. Files in both directories are domain-scoped:
 
 | File | Domain |
 | --- | --- |
@@ -57,7 +57,7 @@ The complete handler list is generated automatically — see [IPC Commands](./ip
 
 ## Services Layer
 
-Services in `src-tauri/src/services/` host business logic. Commands stay thin (parse arguments, call a service, format the response).
+Services in `crates/skillport-core/src/services/` host business logic. Commands stay thin (parse arguments, call a service, format the response).
 
 ```text
 services/

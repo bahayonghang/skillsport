@@ -16,7 +16,7 @@ import { assertTauriPackageAlignment } from "../check/tauri-package-alignment.mj
 const require = createRequire(import.meta.url);
 const repoRoot = resolveRepoRoot(import.meta.url);
 const outputDir = join(repoRoot, "outputs");
-const bundleRoot = join(repoRoot, "src-tauri", "target", "release", "bundle");
+const bundleRoot = join(repoRoot, "target", "release", "bundle");
 const tauriCliEntry = require.resolve("@tauri-apps/cli/tauri.js");
 
 const bundleConfigs = {

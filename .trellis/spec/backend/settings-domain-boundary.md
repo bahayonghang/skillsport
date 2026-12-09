@@ -7,8 +7,8 @@ Apply this contract when adding a generic settings write, changing persisted SSH
 ## 2. Signatures
 
 ```rust
-async fn set_setting_impl(pool: &DbPool, key: &str, value: &str) -> Result<(), String>;
-async fn set_settings_impl(
+async fn set_setting(pool: &DbPool, key: &str, value: &str) -> Result<(), String>;
+async fn set_settings(
     pool: &DbPool,
     values: &HashMap<String, String>,
 ) -> Result<(), String>;

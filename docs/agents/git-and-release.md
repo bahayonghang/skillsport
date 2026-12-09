@@ -50,10 +50,10 @@ python ./.trellis/scripts/task.py create "<title>" --base-branch dev
 ## Windows installer smoke and release-context toolchains
 
 `release-context` pins Node from `package.json#engines.node` (`26.x`) and Rust from
-`rust-toolchain.toml` (`1.98.0`) before resolver use:
+`rust-toolchain.toml` (`1.100.0`) before resolver use:
 
 checkout resolver → setup Node 26 → assert node 26.x → resolve-only checkout →
-setup Rust 1.98.0 → assert rustc 1.98.0 → full resolver.
+setup Rust 1.100.0 → assert rustc 1.100.0 → full resolver.
 
 `windows-install-smoke` runs two isolated matrix cases (`nsis` and `msi`) with unique
 `$RUNNER_TEMP` install roots. Each case uses `scripts/release/windows-installer-smoke.ps1`

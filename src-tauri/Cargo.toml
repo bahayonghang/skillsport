@@ -1,15 +1,19 @@
 [package]
 name = "skillport"
-version = "2.0.0"
+version.workspace = true
 default-run = "skillport"
 description = "AI Agent Skills Manager"
-authors = ["iamzhihuix"]
-license = "Apache-2.0"
-edition = "2021"
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
 
 [features]
 default = []
+# Builds the bundled `skillport-cli` shim; tauri.conf.json enables it for
+# `tauri build` / `tauri dev` so installers keep shipping the CLI.
+bundle-cli = ["dep:skillport-cli"]
 ipc-codegen = [
+  "skillport-core/ipc-codegen",
   "dep:specta",
   "dep:specta-serde",
   "dep:specta-typescript",
@@ -20,74 +24,47 @@ ipc-codegen = [
 name = "skillport_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "skillport-cli"
+path = "src/bin/skillport-cli.rs"
+required-features = ["bundle-cli"]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build.workspace = true
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-sql = { version = "2.7", default-features = false, features = ["sqlite"] }
-tauri-plugin-dialog = "2.9"
-tauri-plugin-shell = "2"
-tauri-plugin-updater = "2.14.1"
-tauri-plugin-process = "2.3.1"
-tauri-plugin-deep-link = "2.4.9"
-tauri-plugin-single-instance = "2.4.3"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-serde_norway = "0.9.42"
-sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "derive"] }
-uuid = { version = "1", features = ["v4"] }
-chrono = { version = "0.4", features = ["serde"] }
-reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }
-futures-util = "0.3"
-tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
-flate2 = "1"
-tar = "0.4"
-keyring = "3"
-tracing = "0.1"
-tracing-appender = "0.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-sha2 = { version = "0.11", default-features = false }
-thiserror = "2"
-async-trait = "0.1"
-base64 = { version = "0.23.1", default-features = false, features = ["std"] }
-minisign-verify = "0.2.5"
-walkdir = "2"
-regex = "1"
-urlencoding = "2"
-tempfile = "3"
-fs2 = "0.4"
-clap = { version = "4", features = ["derive"] }
-# Local archive (ZIP) skill import: pure-Rust reader, no shell extraction.
-# License: MIT OR Apache-2.0. Used by `services::local_archive_import`.
-zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-specta = { version = "=2.0.0-rc.25", features = ["derive", "function", "tokio"], optional = true }
-specta-serde = { version = "=0.0.12", optional = true }
-specta-typescript = { version = "=0.0.12", optional = true }
-tauri-specta = { version = "=2.0.0-rc.25", features = ["derive"], optional = true }
+skillport-core.workspace = true
+skillport-cli = { workspace = true, optional = true }
+tauri.workspace = true
+tauri-plugin-sql.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-shell.workspace = true
+tauri-plugin-updater.workspace = true
+tauri-plugin-process.workspace = true
+tauri-plugin-deep-link.workspace = true
+tauri-plugin-single-instance.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+base64.workspace = true
+minisign-verify.workspace = true
+tempfile.workspace = true
+clap.workspace = true
+specta = { workspace = true, optional = true }
+specta-serde = { workspace = true, optional = true }
+specta-typescript = { workspace = true, optional = true }
+tauri-specta = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-  "Win32_Foundation",
-  "Win32_Security",
-  "Win32_Storage_FileSystem",
-  "Win32_System_IO",
-  "Win32_System_Ioctl",
-  "Win32_System_JobObjects",
-  "Win32_System_SystemServices",
-  "Win32_System_Threading",
-  "Win32_Graphics_Gdi",
-  "Win32_Globalization",
-] }
-# Already in the tree via tauri -> window-vibrancy; used only to gate Mica on
-# Windows 11 (build >= 22000). Must stay on the locked 0.1.x version.
-windows-version = "0.1.7"
+windows-sys.workspace = true
+windows-version.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["full", "test-util"] }
-
-[profile.dev]
-debug = 0
-
-[profile.test]
-debug = 0
+skillport-core = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["full", "test-util"] }
+tracing-subscriber.workspace = true

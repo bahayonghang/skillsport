@@ -1,6 +1,6 @@
 # SSH Mode
 
-`src-tauri/src/targets/` lets SkillPort drive a remote skills store the same way it drives the local one. Commands always go through the registry instead of branching on a `remote` flag.
+`crates/skillport-core/src/targets/` lets SkillPort drive a remote skills store the same way it drives the local one. Commands always go through the registry instead of branching on a `remote` flag.
 
 ## Targets
 

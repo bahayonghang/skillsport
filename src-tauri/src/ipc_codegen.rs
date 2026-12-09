@@ -21,7 +21,7 @@ macro_rules! collect_generated_commands {
 
 #[allow(deprecated)]
 pub fn builder() -> Builder<tauri::Wry> {
-    Builder::<tauri::Wry>::new().commands(crate::__skillport_generated_commands!(
+    Builder::<tauri::Wry>::new().commands(skillport_core::__skillport_generated_commands!(
         collect_generated_commands
     ))
 }
@@ -140,7 +140,7 @@ fn render_contract(
         map.push_str(&format!("  \"{name}\",\n"));
     }
     map.push_str("] as const;\n\nexport const GENERATED_REVIEWED_IPC_ERROR_CODES = [\n");
-    for code in crate::ipc_error::REVIEWED_IPC_ERROR_CODES {
+    for code in skillport_core::ipc_error::REVIEWED_IPC_ERROR_CODES {
         map.push_str(&format!("  \"{code}\",\n"));
     }
     map.push_str("] as const;\n");
@@ -212,8 +212,8 @@ fn contract_error(message: String) -> Error {
 }
 
 mod rename_before {
-    use crate::ipc_error::IpcResult;
     use serde::{Deserialize, Serialize};
+    use skillport_core::ipc_error::IpcResult;
 
     #[derive(Deserialize, Serialize, specta::Type)]
     #[serde(rename = "RenameFixturePayload")]
@@ -231,8 +231,8 @@ mod rename_before {
 }
 
 mod rename_after {
-    use crate::ipc_error::IpcResult;
     use serde::{Deserialize, Serialize};
+    use skillport_core::ipc_error::IpcResult;
 
     #[derive(Deserialize, Serialize, specta::Type)]
     #[serde(rename = "RenameFixturePayload")]
@@ -318,9 +318,9 @@ mod tests {
 
     #[test]
     fn generated_commands_are_runtime_registry_subset() {
-        assert!(!crate::ipc_registry::GENERATED_COMMAND_NAMES.is_empty());
-        for command in crate::ipc_registry::GENERATED_COMMAND_NAMES {
-            assert!(crate::ipc_registry::RUNTIME_COMMAND_NAMES.contains(command));
+        assert!(!skillport_core::ipc_registry::GENERATED_COMMAND_NAMES.is_empty());
+        for command in skillport_core::ipc_registry::GENERATED_COMMAND_NAMES {
+            assert!(skillport_core::ipc_registry::RUNTIME_COMMAND_NAMES.contains(command));
         }
     }
 
@@ -332,14 +332,14 @@ mod tests {
 
     #[test]
     fn reviewed_error_codes_are_unique_and_have_public_messages() {
-        let codes = crate::ipc_error::REVIEWED_IPC_ERROR_CODES;
+        let codes = skillport_core::ipc_error::REVIEWED_IPC_ERROR_CODES;
         assert_eq!(
             codes.iter().copied().collect::<HashSet<_>>().len(),
             codes.len()
         );
         for code in codes {
             assert!(
-                crate::ipc_error::public_message_for_code(code).is_some(),
+                skillport_core::ipc_error::public_message_for_code(code).is_some(),
                 "reviewed IPC code has no public message: {code}"
             );
         }

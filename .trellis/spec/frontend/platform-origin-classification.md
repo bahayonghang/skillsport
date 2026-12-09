@@ -64,7 +64,7 @@ const origin = getPlatformSkillOrigin(skill);
 
 ## 约定 2（Gotcha）：`installed_at` 不是「SkillPort 装的」信号
 
-> **Warning**：扫描器对平台目录里发现的**所有**技能（含用户手工拷贝的）都会 upsert `skill_installations` 行（`src-tauri/src/services/scanner/persistence.rs:126-143`），所以 `installed_at` 实际是「首次被扫描到」的时间，与是否经 SkillPort 安装无关。
+> **Warning**：扫描器对平台目录里发现的**所有**技能（含用户手工拷贝的）都会 upsert `skill_installations` 行（`crates/skillport-core/src/services/scanner/persistence.rs:126-143`），所以 `installed_at` 实际是「首次被扫描到」的时间，与是否经 SkillPort 安装无关。
 
 **推论**：
 

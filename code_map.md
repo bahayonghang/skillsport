@@ -7,7 +7,11 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 | Path | Role | Search anchors |
 |---|---|---|
 | `src/` | React + TypeScript renderer | `src/i18n/`, `src/stores/`, `src/components/` |
-| `src-tauri/src/` | Tauri/Rust backend | `commands/`, `services/`, `db/`, `linker.rs`, `paths.rs` |
+| `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `operations/`, `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`) |
+| `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
+| `crates/skillport-desktop/` | 2.0 GPUI shell (W0 walking skeleton; bin `skillport-desktop` until W3-08) | `src/app.rs`, `src/bridge.rs`, `src/theme/`, `src/platform/material.rs`, `src/models/central.rs` |
+| `packaging/windows/` | Vendored tauri-bundler 2.11.0 NSIS template and the skeleton identity | `nsis/installer.nsi`, `skeleton.json`, `README.md` |
+| `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
 | `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs` |
 | `.github/workflows/` | CI, docs, and desktop release workflows | `just-ci`, `release`, `docs` |
 | `docs/` | User, architecture, and agent-facing documentation | `docs/agents/`, `docs/architecture/` |
@@ -15,14 +19,27 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 
 ## Backend Routes
 
-- `src-tauri/src/commands/` is the IPC shell: argument translation, operation logging, and error
-  stringification. Domain behavior belongs in `src-tauri/src/services/` and repositories.
-- `src-tauri/src/services/installation/` owns Centralization and install/uninstall transport.
-- `src-tauri/src/services/rules/` owns Local rule files, import backups, file symlinks, and recovery.
-- `src-tauri/src/db/` owns SQLite schema and repositories; read the backend spec index before
+- `crates/skillport-core/src/operations/` holds one function per registered command: target resolution,
+  Operation Log context and success summary, reviewed failure, error boundary and the service call. Both
+  shells call it; GPUI must not rebuild these per-operation definitions.
+- `src-tauri/src/commands/` is the thin IPC shell: argument translation (`State`/`AppHandle` to `&AppState`
+  and `Arc<dyn EventSink>`) and one call into `skillport_core::operations` (ipcCommandCoverage "thin
+  adapters" test). Only window-bound commands (`set_window_material`) own logic there. Domain behavior
+  belongs in `crates/skillport-core/src/services/` and repositories; operations never call `sqlx` or `db::`
+  repository functions (`rustBoundaryContract.test.ts`).
+- `crates/skillport-core/src/operation_runner.rs` (`OperationRunner`, `state.operations()`) is the single
+  entry for external operations: registry policy lookup, Operation Log lifecycle, the error boundary
+  (`OperationRunner::boundary`, `ipc_boundary!`), `run_reviewed` and the canonical active-target shape
+  `AppState::run_on_active_target`. Golden rows: `operation_runner/golden_tests.rs`.
+- `crates/skillport-core/src/services/installation/` owns Centralization and install/uninstall transport.
+- `crates/skillport-core/src/services/rules/` owns Local rule files, import backups, file symlinks, and recovery.
+- `crates/skillport-core/src/db/` owns SQLite schema and repositories; read the backend spec index before
   changing migrations or persistence.
-- `src-tauri/src/paths.rs` is the path-policy source for Central, Universal Agents, database, and
-  target-cache paths.
+- `crates/skillport-core/src/paths.rs` is the path-policy source for Central, Universal Agents, database, and
+  target-cache paths. `set_app_data_dir_override` (desktop `--data-dir` / `SKILLPORT_DATA_DIR` only) moves the
+  whole app data dir; see `.trellis/spec/backend/path-policy.md`.
+- `crates/skillport-core/src/runtime.rs` owns the process-wide tokio runtime and abort-on-drop
+  `TaskHandle`; shells start core async work there (`.trellis/spec/backend/core-runtime-bridge.md`).
 
 ## Frontend Routes
 

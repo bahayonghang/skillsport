@@ -703,7 +703,8 @@ export type CollectionDetail = {
 };
 
 /**
- *  IPC view of [`crate::db::data_change_marker`].
+ *  IPC view of [`db::data_change_marker`]: a monotonic marker that changes
+ *  whenever an Operation Log row is inserted.
  * 
  *  Serde emits a bare number. Specta cannot export `i64` without losing
  *  precision, so the field is typed as a TypeScript `number`.

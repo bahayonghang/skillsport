@@ -31,7 +31,7 @@ Managed by mini-trellis. Edits outside this block are preserved.
 SkillPort is a React + TypeScript + Tauri desktop application fork whose primary local delivery
 target is a stable Windows installer. Use `pnpm` and `just` from the repository root.
 
-The local toolchain pins Node 26 and Rust 1.98.0. Prefer the latest stable pnpm; the repository
+The local toolchain pins Node 26 and Rust 1.100.0. Prefer the latest stable pnpm; the repository
 does not pin a pnpm version. The standard local entry points are `just doctor`, `just check`, `just ci`, and `just audit`.
 
 ## Start Here
@@ -61,7 +61,7 @@ does not pin a pnpm version. The standard local entry points are `just doctor`, 
 - Keep credentials behind `SecretStore`; do not place PATs, API keys, passwords, or private keys
   in SQLite, logs, errors, telemetry, or portable exports.
 - Treat generated architecture documents as build outputs: after changing Tauri commands or
-  `src-tauri/src/db/schema/`, run `pnpm docs:gen` and include the generated files; keep
+  `crates/skillport-core/src/db/schema/`, run `pnpm docs:gen` and include the generated files; keep
   `docs:gen:check` and `docs:build` read-only.
 - For Windows updater delivery, preserve the Authenticode -> updater signature -> metadata order
   and keep NSIS, `.sig`, `latest.json`, MSI, and ZIP artifacts consistent. See the release guide.

@@ -82,7 +82,8 @@ crates/
   skillport-core/             # 领域核心：services、db、paths、linker、secrets、targets、
                               # operation log、OperationRunner、EventSink、runtime
   skillport-cli/              # clap CLI（原 src-tauri/src/bin/skillport-cli.rs + cli_api 入口）
-  skillport-desktop/          # GPUI 桌面端（bin 名仍为 skillport → skillport.exe）
+  skillport-desktop/          # GPUI 桌面端（最终 bin 名 skillport → skillport.exe；src-tauri 仍占用
+                              # skillport bin 期间为 skillport-desktop，打包时安装为 skillport.exe，W3-08 改回）
     build.rs                  # i18n 类型化键生成
     locales/{en,zh}.json      # W3-08 由 src/i18n/locales 迁入；此前 build.rs 直接读取 src/i18n/locales
     src/
@@ -112,7 +113,7 @@ src-tauri/ src/               # 1.x 壳与 React 前端，切换票（W3-08）�
 | --- | --- | --- |
 | `services/*`、`db/*`、`paths/*`、`linker`、`secrets`、`targets` | 原样迁入，去掉 `AppHandle` 参数 | `src-tauri/src/` |
 | `OperationRunner` | 每个对外操作的统一入口：按策略表（原 `ipc_registry.rs` 的 `runtime_only` / `operation(...)`）写操作日志、做错误分类与脱敏，调用对应服务 | `ipc_registry.rs`、`commands/*` |
-| `EventSink` | 进度与通知的唯一出口：`trait EventSink: Send + Sync { fn emit(&self, event: CoreEvent); }`；`CoreEvent` 为 14 个事件的 enum（§4.4） | `.emit(...)` 调用点 |
+| `EventSink` | 进度与通知的唯一出口：`trait EventSink: Send + Sync { fn emit(&self, event: CoreEvent); }`；`CoreEvent` 覆盖 §4.4 的 14 个 1.x 事件（`skill:explanation:*` 拆为 3 个变体，共 16 个变体）；需要感知投递失败的调用方（导入意图队列）用带默认实现的 `try_emit` | `.emit(...)` 调用点 |
 | `runtime` | 进程内唯一的多线程 tokio runtime（工作线程数 `min(4, 逻辑核)`），提供 `spawn` / `spawn_blocking` 与关闭钩子 | `tauri::async_runtime` |
 | `startup` | `StartupCoordinator`、待处理操作恢复、目标配置恢复、PAT / AI key 迁移、旧 Central 迁移 | `lib.rs` `install_ready_state` |
 

@@ -500,7 +500,7 @@ describe("dependency audit evidence", () => {
     });
     expect(result.provenance).toEqual({
       currentness: "unverified",
-      sources: ["pnpm audit --prod --json", "cargo audit --file src-tauri/Cargo.lock --json"],
+      sources: ["pnpm audit --prod --json", "cargo audit --file Cargo.lock --json"],
     });
   });
 });

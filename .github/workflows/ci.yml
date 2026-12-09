@@ -46,16 +46,16 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
           components: rustfmt
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install Linux system deps
         run: |
@@ -95,9 +95,9 @@ jobs:
           node-version: "26"
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
           components: clippy
           targets: x86_64-pc-windows-msvc
 
@@ -105,7 +105,7 @@ jobs:
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Run platform Rust checks
         shell: pwsh
@@ -127,16 +127,16 @@ jobs:
           node-version: "26"
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
           components: clippy
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install Linux system deps
         run: |
@@ -153,6 +153,15 @@ jobs:
             || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
           sudo apt-get install -y --no-install-recommends libsoup-3.0-dev \
             || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
+          # GPUI desktop shell (crates/skillport-desktop): xkbcommon, fontconfig,
+          # freetype and wayland/x11 headers for gpui-pre-linux.
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-xcb-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev
 
       - name: Run platform Rust checks
         run: node scripts/check/run-ci.mjs --lane rust-platform
@@ -173,16 +182,16 @@ jobs:
           node-version: "26"
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
           components: clippy
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Run platform Rust checks
         run: node scripts/check/run-ci.mjs --lane rust-platform
@@ -211,15 +220,15 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -314,16 +323,16 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
           targets: x86_64-pc-windows-msvc
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install dependencies
         shell: pwsh
@@ -373,15 +382,15 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install Linux system deps
         run: |
@@ -439,16 +448,16 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@f8be11a05b1d4f3fcebe6410cc16743212b999b0 # 1.98.0
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.0"
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: |
-            src-tauri -> target
+            . -> target
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -458,17 +467,17 @@ jobs:
 
       - name: Build universal sidecars
         run: |
-          cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
-          cargo build --manifest-path src-tauri/Cargo.toml --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
-          mkdir -p src-tauri/target/universal-apple-darwin/release
+          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
+          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
+          mkdir -p target/universal-apple-darwin/release
           lipo -create \
-            src-tauri/target/aarch64-apple-darwin/release/skillport-cli \
-            src-tauri/target/x86_64-apple-darwin/release/skillport-cli \
-            -output src-tauri/target/universal-apple-darwin/release/skillport-cli
+            target/aarch64-apple-darwin/release/skillport-cli \
+            target/x86_64-apple-darwin/release/skillport-cli \
+            -output target/universal-apple-darwin/release/skillport-cli
           lipo -create \
-            src-tauri/target/aarch64-apple-darwin/release/release-signature-verifier \
-            src-tauri/target/x86_64-apple-darwin/release/release-signature-verifier \
-            -output src-tauri/target/universal-apple-darwin/release/release-signature-verifier
+            target/aarch64-apple-darwin/release/release-signature-verifier \
+            target/x86_64-apple-darwin/release/release-signature-verifier \
+            -output target/universal-apple-darwin/release/release-signature-verifier
 
       - name: Build macOS universal app+dmg smoke packages
         run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg --no-sign --ci

@@ -43,7 +43,7 @@ resolveUiFontFamily(profile: UiFontProfile): string;
 | 字号缩放 | `font_scale_v1` | `0.875 \| 1 \| 1.125` | `1` |
 
 - 不再区分亮色 / 暗色主题字体，不再区分标题 Display / 正文 Body 角色；单一 `--font-ui` 同时驱动 `--font-display`（`--font-heading`）与 `--font-body`（`--font-sans`）；代码等宽 `--font-mono` 保持独立。
-- 四个 `v3` key 均注册在 `src-tauri/src/commands/settings_policy.rs` 的 `SettingCategory::Font` 白名单中；旧 `_v1` / `_light_v2` / `_dark_v2` key 保留只读迁移兼容，不删除数据库旧行。
+- 四个 `v3` key 均注册在 `crates/skillport-core/src/services/settings/policy.rs` 的 `SettingCategory::Font` 白名单中；旧 `_v1` / `_light_v2` / `_dark_v2` key 保留只读迁移兼容，不删除数据库旧行。
 - 首次加载若 `ui_font_v3` 有效，则直接按 `v3` 加载并补全缺失字段，不执行旧配置迁移。
 - 若 `ui_font_v3` 缺失（全新安装或旧版升级），按当前主题 `legacySourceMode` 从 `body_*_{mode}_v2 → body_*_v1` 读取旧正文配置：
   - 若旧主字体为历史默认（`geist` 或 `jetbrains` 且 custom 为空）或缺失，迁为新默认 `system`。
@@ -69,7 +69,7 @@ resolveUiFontFamily(profile: UiFontProfile): string;
 
 ## 5. Tests Required
 
-- `src-tauri/src/commands/settings_policy.rs`：4 个 `v3` key 白名单校验与拒绝非法值测试。
+- `crates/skillport-core/src/services/settings/policy.rs`：4 个 `v3` key 白名单校验与拒绝非法值测试。
 - `src/test/lib/displayFont.test.ts`：默认 `system`、`system + fallback` 链、自定义转义、一次性迁移（旧默认 `geist`/`jetbrains` → `system`、自定义与显式预设保留、`v3` 不重复迁移）、并发编辑保护与克隆返回。
 - `src/test/pages/SettingsView.test.tsx`：无亮/暗主题字体切换与标题/正文拆分、单预览卡、切换主题不改字体、预设/手输写入 `v3` key。
 - `src/test/contracts/fontContract.test.ts`：CSS `--font-ui` 默认系统栈并驱动 `--font-display` / `--font-body`，无 fallback `@font-face`。

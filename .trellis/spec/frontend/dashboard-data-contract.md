@@ -9,7 +9,7 @@
 
 - Dashboard 的全部计数（central 总数、updates、aiReview、uncategorized、
   unassigned、readiness、sources）只读 platformStore 的
-  `dashboardCentralSummary`（后端 `get_dashboard_central_summary_impl` 一次
+  `dashboardCentralSummary`（后端 `get_dashboard_central_summary` 一次
   SQL 聚合）。**禁止**在前端用全量 `centralSkills`/`repositories` 重算同批
   计数或覆盖 summary 字段。
 - Dashboard 不订阅 centralSkillsStore 的 skills/aiTagReviews/updateStatuses/

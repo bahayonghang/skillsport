@@ -6,7 +6,7 @@
 
 | 配方 | 作用 |
 | --- | --- |
-| `just sync-version` | 读取 `package.json`，把版本写入 `src-tauri/tauri.conf.json` / `Cargo.toml` / `Cargo.lock`。幂等。 |
+| `just sync-version` | 读取 `package.json`，把版本写入 `src-tauri/tauri.conf.json`、根 `Cargo.toml` 的 `[workspace.package]` 以及 `Cargo.lock` 中每个 workspace 成员。幂等。 |
 | `just ci` | 并行运行前端 `typecheck` → `lint` → `sizecheck` → `test` → 生产 `build`，以及 Rust entrypoint 契约 → `fmt --check` → 全 targets Clippy → 锁文件测试。完整本地门禁。 |
 | `just dev` | 启动 Tauri 开发模式（`pnpm tauri dev`）。 |
 | `just build` | 按当前平台构建，并把产物拷入 `outputs/`。 |
@@ -39,9 +39,11 @@ just help           →  just --list
                                  │        pnpm build
                                  │
                                  └─ rust: pnpm entrypointcheck
-                                          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-                                          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-                                          cargo test --manifest-path src-tauri/Cargo.toml --locked
+                                          cargo fmt --all -- --check
+                                          cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings
+                                          cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings
+                                          cargo test --workspace --exclude skillport-desktop --locked
+                                          cargo test -p skillport-desktop --locked
 ```
 
 两条链并发执行；任一链失败会停止另一条链并让门禁失败。`just ci` 是 CI workflow 用来卡 PR 的同一组命令。push 前先跑一次。

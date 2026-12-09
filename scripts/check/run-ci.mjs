@@ -7,6 +7,10 @@ import { resolveRepoRoot } from "../lib/repo-root.mjs";
 const repoRoot = resolveRepoRoot(import.meta.url);
 const isWindows = process.platform === "win32";
 
+// Cargo package selections for the Rust gates (see the rust-platform lane).
+export const RUST_1X_PACKAGES = ["--workspace", "--exclude", "skillport-desktop"];
+export const RUST_DESKTOP_PACKAGE = ["-p", "skillport-desktop"];
+
 const quickSteps = [
   { name: "version", command: "pnpm", args: ["version:check"] },
   { name: "docs-generated", command: "pnpm", args: ["docs:gen:check"] },
@@ -18,14 +22,7 @@ const quickSteps = [
   {
     name: "fmt",
     command: "cargo",
-    args: [
-      "fmt",
-      "--manifest-path",
-      "src-tauri/Cargo.toml",
-      "--all",
-      "--",
-      "--check",
-    ],
+    args: ["fmt", "--all", "--", "--check"],
   },
 ];
 
@@ -38,14 +35,31 @@ export const CI_LANES = {
     { name: "build", command: "pnpm", args: ["build"] },
     { name: "docs", command: "pnpm", args: ["docs:site:build"] },
   ],
+  // The GPUI crate (skillport-desktop) pulls gpui-pre, which enables serde_json
+  // `preserve_order`. Cargo unifies features across every package selected in
+  // one invocation, so the 1.x packages (core, cli, src-tauri) are checked and
+  // tested without the desktop crate, exactly as the shipped Tauri/CLI binaries
+  // are built, and the desktop crate runs in its own invocation.
   "rust-platform": [
     {
       name: "clippy",
       command: "cargo",
       args: [
         "clippy",
-        "--manifest-path",
-        "src-tauri/Cargo.toml",
+        ...RUST_1X_PACKAGES,
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+      ],
+    },
+    {
+      name: "clippy-desktop",
+      command: "cargo",
+      args: [
+        "clippy",
+        ...RUST_DESKTOP_PACKAGE,
         "--all-targets",
         "--locked",
         "--",
@@ -56,7 +70,12 @@ export const CI_LANES = {
     {
       name: "test",
       command: "cargo",
-      args: ["test", "--manifest-path", "src-tauri/Cargo.toml", "--locked"],
+      args: ["test", ...RUST_1X_PACKAGES, "--locked"],
+    },
+    {
+      name: "test-desktop",
+      command: "cargo",
+      args: ["test", ...RUST_DESKTOP_PACKAGE, "--locked"],
     },
   ],
 };

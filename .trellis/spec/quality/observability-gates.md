@@ -2,7 +2,7 @@
 
 ## Executable source of truth
 
-- `src-tauri/src/ipc_registry.rs` owns command membership and exactly one `operation`, `runtime-only` or `excluded` policy.
+- `crates/skillport-core/src/ipc_registry.rs` owns command membership and exactly one `operation`, `runtime-only` or `excluded` policy.
 - Contract tests compare sets and unique membership. They must not freeze hand-maintained command totals.
 - Every fallible production command uses a named IPC boundary; excluded commands still name the boundary so their typed
   exclusion reason is selected deliberately.

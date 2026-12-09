@@ -1,0 +1,125 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{AppContext as _, Entity, TestAppContext};
+
+use super::{CentralList, CentralListState, CentralModel, CentralSource};
+
+fn names(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+#[test]
+fn starts_loading_and_applies_a_successful_load() {
+    let mut list = CentralList::default();
+    assert_eq!(list.state(), &CentralListState::Loading);
+    let generation = list.begin_load();
+    assert!(list.finish_load(generation, Ok(names(&["alpha", "beta"]))));
+    assert_eq!(
+        list.state(),
+        &CentralListState::Loaded(names(&["alpha", "beta"]).into())
+    );
+}
+
+#[test]
+fn a_failed_load_shows_the_error() {
+    let mut list = CentralList::default();
+    let generation = list.begin_load();
+    assert!(list.finish_load(generation, Err("db locked".to_string())));
+    assert_eq!(list.state(), &CentralListState::Failed("db locked".into()));
+}
+
+#[test]
+fn a_stale_result_never_overwrites_a_newer_load() {
+    let mut list = CentralList::default();
+    let first = list.begin_load();
+    let second = list.begin_load();
+    assert!(list.finish_load(second, Ok(names(&["new"]))));
+    assert!(!list.finish_load(first, Ok(names(&["old"]))));
+    assert_eq!(
+        list.state(),
+        &CentralListState::Loaded(names(&["new"]).into())
+    );
+}
+
+#[test]
+fn a_refresh_keeps_rows_but_a_retry_after_failure_shows_loading() {
+    let mut list = CentralList::default();
+    let generation = list.begin_load();
+    list.finish_load(generation, Ok(names(&["kept"])));
+    list.begin_load();
+    assert_eq!(
+        list.state(),
+        &CentralListState::Loaded(names(&["kept"]).into())
+    );
+
+    let mut failed = CentralList::default();
+    let generation = failed.begin_load();
+    failed.finish_load(generation, Err("boom".into()));
+    failed.begin_load();
+    assert_eq!(failed.state(), &CentralListState::Loading);
+}
+
+fn counting_source(calls: Arc<AtomicUsize>) -> CentralSource {
+    Arc::new(move || {
+        let call = calls.fetch_add(1, Ordering::SeqCst) + 1;
+        Box::pin(async move {
+            // Needs the tokio reactor: proves the source runs on the core runtime.
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            Ok(vec![format!("skill-{call}")])
+        })
+    })
+}
+
+fn wait_for_loaded(model: &Entity<CentralModel>, cx: &mut TestAppContext) -> CentralListState {
+    for _ in 0..500 {
+        cx.run_until_parked();
+        let state = model.read_with(cx, |model, _| model.state().clone());
+        if !matches!(state, CentralListState::Loading) {
+            return state;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("central list never left Loading");
+}
+
+#[gpui::test]
+fn model_loads_names_through_the_bridge(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let source = counting_source(calls.clone());
+    let model = cx.new(|cx| CentralModel::new(source, cx));
+
+    assert_eq!(
+        wait_for_loaded(&model, cx),
+        CentralListState::Loaded(names(&["skill-1"]).into())
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
+fn model_reports_a_failing_source(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let source: CentralSource = Arc::new(|| Box::pin(async { Err("no database".to_string()) }));
+    let model = cx.new(|cx| CentralModel::new(source, cx));
+
+    assert_eq!(
+        wait_for_loaded(&model, cx),
+        CentralListState::Failed("no database".into())
+    );
+}
+
+#[gpui::test]
+fn core_source_reads_names_from_a_fresh_database(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let source = super::core_source(dir.path().join("db.sqlite"));
+    let model = cx.new(|cx| CentralModel::new(source, cx));
+
+    // A new database migrates, seeds agents and has no Central skills yet.
+    assert_eq!(
+        wait_for_loaded(&model, cx),
+        CentralListState::Loaded(Vec::<String>::new().into())
+    );
+}

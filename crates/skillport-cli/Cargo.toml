@@ -1,0 +1,30 @@
+[package]
+name = "skillport-cli"
+version.workspace = true
+description = "SkillPort command-line interface for the Local library"
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[lib]
+name = "skillport_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "skillport-cli"
+path = "src/main.rs"
+
+[dependencies]
+skillport-core.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+fs2.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["full", "test-util"] }
+zip.workspace = true
