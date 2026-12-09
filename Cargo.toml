@@ -80,8 +80,11 @@ gpui-kit = { version = "=0.13.0" }
 gpui-base = { version = "=0.13.0", default-features = false }
 gpui-component = { version = "=0.13.0", default-features = false }
 gpui-kit-assets = { version = "=0.13.0", default-features = false }
-# Already in the tree via tauri -> window-vibrancy; used only to gate Mica on
-# Windows 11 (build >= 22000). Must stay on the locked 0.1.x version.
+# Already in the tree via tauri -> window-vibrancy. Used only by the 1.x Tauri
+# shell (src-tauri/src/services/window_material.rs), which offers Mica from
+# Windows 11 build 22000. The 2.0 desktop does not use it: it gates Mica at
+# build 22621 (spec D3) via RtlGetVersion in crates/skillport-desktop/src/platform.
+# Must stay on the locked 0.1.x version.
 windows-version = "0.1.7"
 
 [profile.dev]
