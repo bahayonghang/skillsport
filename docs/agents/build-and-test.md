@@ -70,6 +70,11 @@ inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and ma
   `tests/ui_*.rs` keyboard / focus / overlay interaction tests.
 - Debug builds of `skillport-desktop` accept `--gallery` (component gallery; flags in
   `src/gallery/mod.rs`). It opens no database; still pass an isolated `--data-dir`.
+- Performance (spec §8): `cargo run -p skillport-core --example perf_fixture -- --count <n> --out <dir>`
+  builds an isolated 5k / 10k dataset; `skillport-desktop --data-dir <dir>/home/.skillsmanage
+  --perf-report <file>.json` writes the in-app timing report; `scripts/perf/measure-presentmon.ps1`
+  covers idle presents, start-up and memory. Steps and the 1.x baseline live in
+  `docs/specs/2.0-gpui/perf-baseline.md`.
 
 ## Desktop Build
 
