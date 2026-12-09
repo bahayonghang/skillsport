@@ -1,10 +1,13 @@
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
+use super::SettingsError;
 use crate::services::skills_cli::{parse_skill_source, SkillSource};
 
+#[cfg(test)]
 const SETTING_KEY_FORBIDDEN: &str =
     "setting_key_forbidden: This setting cannot be changed through the generic settings API.";
+#[cfg(test)]
 const SETTING_VALUE_INVALID: &str = "setting_value_invalid: The setting value is invalid.";
 const WINDOW_MATERIAL_KEY: &str = "window_material_v1";
 const SKILLS_CLI_RECENT_SOURCES_KEY: &str = "skills_cli.recent_sources";
@@ -69,8 +72,8 @@ pub fn category_for_key(key: &str) -> Option<SettingCategory> {
     }
 }
 
-pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, String> {
-    let category = category_for_key(key).ok_or_else(|| SETTING_KEY_FORBIDDEN.to_string())?;
+pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, SettingsError> {
+    let category = category_for_key(key).ok_or(SettingsError::KeyForbidden)?;
 
     let valid = match key {
         "platform_category_visibility" => validate_platform_visibility(value),
@@ -88,7 +91,7 @@ pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, Strin
     if valid {
         Ok(category)
     } else {
-        Err(SETTING_VALUE_INVALID.to_string())
+        Err(SettingsError::ValueInvalid)
     }
 }
 
@@ -347,7 +350,9 @@ mod tests {
             "feature_preview_enabled",
             "attacker_key_password=secret",
         ] {
-            let error = validate_setting(key, "credential-value").unwrap_err();
+            let error = validate_setting(key, "credential-value")
+                .unwrap_err()
+                .to_string();
             assert_eq!(error, SETTING_KEY_FORBIDDEN);
             assert!(!error.contains(key));
             assert!(!error.contains("credential-value"));
@@ -387,7 +392,7 @@ mod tests {
             ),
             ("skills_cli.recent_sources", r#"{"source":"owner/repo"}"#),
         ] {
-            let error = validate_setting(key, value).unwrap_err();
+            let error = validate_setting(key, value).unwrap_err().to_string();
             assert!(matches!(
                 error.as_str(),
                 SETTING_KEY_FORBIDDEN | SETTING_VALUE_INVALID
@@ -399,8 +404,8 @@ mod tests {
     #[test]
     fn window_material_audit_reports_appearance_category_only() {
         assert_eq!(
-            validate_setting("window_material_v1", "off"),
-            Ok(SettingCategory::Appearance)
+            validate_setting("window_material_v1", "off").ok(),
+            Some(SettingCategory::Appearance)
         );
         let details = setting_audit_details(std::iter::once("window_material_v1"), true);
         let serialized = serde_json::to_string(&details).unwrap();
@@ -430,7 +435,9 @@ mod tests {
         let oversized_item = format!("[\"{}\"]", "a".repeat(2049));
         assert!(validate_setting("skills_cli.recent_sources", &oversized_item).is_err());
         let control = "[\"owner/repo\\nextra\"]";
-        let error = validate_setting("skills_cli.recent_sources", control).unwrap_err();
+        let error = validate_setting("skills_cli.recent_sources", control)
+            .unwrap_err()
+            .to_string();
         assert_eq!(error, SETTING_VALUE_INVALID);
         assert!(!error.contains("owner/repo"));
     }

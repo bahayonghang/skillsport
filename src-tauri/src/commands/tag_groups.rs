@@ -23,7 +23,7 @@ pub async fn list_tag_groups(
         "list_tag_groups",
         async move {
             let pool = state.active_db().await?;
-            list_tag_groups_impl(&pool).await
+            list_tag_groups_impl(&pool).await.map_err(|e| e.to_string())
         }
         .await
     )

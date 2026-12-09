@@ -24,7 +24,9 @@ pub async fn list_saved_views(
         "list_saved_views",
         async move {
             let pool = state.active_db().await?;
-            list_saved_views_impl(&pool).await
+            list_saved_views_impl(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )

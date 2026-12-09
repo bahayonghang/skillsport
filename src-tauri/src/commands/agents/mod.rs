@@ -21,8 +21,10 @@ pub async fn get_agents(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             match active_target {
-                ActiveTarget::Local => get_agents_impl(&pool).await,
-                ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => get_agents_cached_impl(&pool).await,
+                ActiveTarget::Local => get_agents_impl(&pool).await.map_err(|e| e.to_string()),
+                ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => get_agents_cached_impl(&pool)
+                    .await
+                    .map_err(|e| e.to_string()),
             }
         }
         .await
@@ -40,7 +42,9 @@ pub async fn list_platform_paths(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let remote_home = active_target.remote_home();
-            list_platform_paths_impl(&pool, remote_home).await
+            list_platform_paths_impl(&pool, remote_home)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )

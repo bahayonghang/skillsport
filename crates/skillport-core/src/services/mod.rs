@@ -36,3 +36,6 @@ pub mod skills_cli;
 pub mod startup;
 pub mod tag_groups;
 pub mod usage;
+
+#[cfg(test)]
+mod domain_error_ipc_tests;

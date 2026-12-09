@@ -17,7 +17,9 @@ pub async fn get_scan_directories(
 ) -> crate::ipc_error::IpcResult<Vec<ScanDirectory>> {
     crate::ipc_boundary_async!("get_scan_directories", {
         let pool = state.active_db().await?;
-        get_scan_directories_impl(&pool).await
+        get_scan_directories_impl(&pool)
+            .await
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -116,7 +118,11 @@ pub async fn get_setting(
     state: State<'_, AppState>,
     key: String,
 ) -> crate::ipc_error::IpcResult<Option<String>> {
-    crate::ipc_boundary_async!("get_setting", { get_setting_impl(&state.db, &key).await })
+    crate::ipc_boundary_async!("get_setting", {
+        get_setting_impl(&state.db, &key)
+            .await
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]
@@ -126,7 +132,9 @@ pub async fn get_settings(
     keys: Vec<String>,
 ) -> crate::ipc_error::IpcResult<HashMap<String, Option<String>>> {
     crate::ipc_boundary_async!("get_settings", {
-        get_settings_impl(&state.db, &keys).await
+        get_settings_impl(&state.db, &keys)
+            .await
+            .map_err(|e| e.to_string())
     })
 }
 

@@ -294,7 +294,8 @@ async fn test_generic_setters_reject_internal_and_unknown_keys_with_stable_error
     ] {
         let error = set_setting_impl(&pool, key, "do-not-echo")
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(error.starts_with("setting_key_forbidden:"));
         assert!(!error.contains(key));
         assert!(!error.contains("do-not-echo"));
@@ -313,7 +314,10 @@ async fn test_batch_invalid_value_writes_nothing() {
         ),
     ]);
 
-    let error = set_settings_impl(&pool, &values).await.unwrap_err();
+    let error = set_settings_impl(&pool, &values)
+        .await
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         error,
         "setting_value_invalid: The setting value is invalid."
@@ -357,7 +361,8 @@ async fn skills_cli_recent_sources_roundtrip_and_zero_write() {
     let secret = r#"["https://user:token@github.com/owner/repo"]"#;
     let error = set_setting_impl(&pool, "skills_cli.recent_sources", secret)
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(error.starts_with("setting_value_invalid:"));
     assert!(!error.contains("token"));
     assert_eq!(
@@ -375,7 +380,10 @@ async fn skills_cli_recent_sources_roundtrip_and_zero_write() {
             r#"["owner/repo","owner/repo"]"#.to_string(),
         ),
     ]);
-    let batch_error = set_settings_impl(&pool, &values).await.unwrap_err();
+    let batch_error = set_settings_impl(&pool, &values)
+        .await
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         batch_error,
         "setting_value_invalid: The setting value is invalid."

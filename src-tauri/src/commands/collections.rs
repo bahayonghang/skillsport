@@ -56,7 +56,7 @@ pub async fn get_collections(
 ) -> crate::ipc_error::IpcResult<Vec<Collection>> {
     crate::ipc_boundary_async!("get_collections", {
         let pool = state.active_db().await?;
-        get_collections_impl(&pool).await
+        get_collections_impl(&pool).await.map_err(|e| e.to_string())
     })
 }
 
@@ -69,7 +69,9 @@ pub async fn get_collection_detail(
 ) -> crate::ipc_error::IpcResult<CollectionDetail> {
     crate::ipc_boundary_async!("get_collection_detail", {
         let pool = state.active_db().await?;
-        get_collection_detail_impl(&pool, &collection_id).await
+        get_collection_detail_impl(&pool, &collection_id)
+            .await
+            .map_err(|e| e.to_string())
     })
 }
 

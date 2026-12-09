@@ -7,6 +7,9 @@ use crate::db::{self, DbPool, SavedView};
 use crate::services::serde_helpers::deserialize_optional_optional_string;
 use serde::{Deserialize, Serialize};
 
+mod error;
+pub use error::SavedViewsError;
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateSavedViewInput {
@@ -32,20 +35,22 @@ pub struct UpdateSavedViewInput {
 
 // ─── impl layer (pool-driven, used by tests and command wrappers) ────────────
 
-pub async fn list_saved_views_impl(pool: &DbPool) -> Result<Vec<SavedView>, String> {
-    db::list_saved_views(pool).await.map_err(|e| e.to_string())
+pub async fn list_saved_views_impl(pool: &DbPool) -> Result<Vec<SavedView>, SavedViewsError> {
+    db::list_saved_views(pool)
+        .await
+        .map_err(SavedViewsError::from)
 }
 
 pub async fn create_saved_view_impl(
     pool: &DbPool,
     input: CreateSavedViewInput,
-) -> Result<SavedView, String> {
+) -> Result<SavedView, SavedViewsError> {
     let name = input.name.trim();
     if name.is_empty() {
-        return Err("Saved view name cannot be empty".to_string());
+        return Err(SavedViewsError::NameEmpty);
     }
     if input.query.trim().is_empty() {
-        return Err("Saved view query cannot be empty".to_string());
+        return Err(SavedViewsError::QueryEmpty);
     }
     db::create_saved_view(
         pool,
@@ -57,22 +62,22 @@ pub async fn create_saved_view_impl(
         },
     )
     .await
-    .map_err(|e| e.to_string())
+    .map_err(SavedViewsError::from)
 }
 
 pub async fn update_saved_view_impl(
     pool: &DbPool,
     id: &str,
     input: UpdateSavedViewInput,
-) -> Result<SavedView, String> {
+) -> Result<SavedView, SavedViewsError> {
     if let Some(ref name) = input.name {
         if name.trim().is_empty() {
-            return Err("Saved view name cannot be empty".to_string());
+            return Err(SavedViewsError::NameEmpty);
         }
     }
     if let Some(ref query) = input.query {
         if query.trim().is_empty() {
-            return Err("Saved view query cannot be empty".to_string());
+            return Err(SavedViewsError::QueryEmpty);
         }
     }
     let icon_patch: Option<Option<&str>> = input.icon.as_ref().map(|opt| opt.as_deref());
@@ -87,26 +92,25 @@ pub async fn update_saved_view_impl(
         },
     )
     .await
-    .map_err(|e| e.to_string())
+    .map_err(SavedViewsError::from)
 }
 
-pub async fn delete_saved_view_impl(pool: &DbPool, id: &str) -> Result<(), String> {
-    if db::get_saved_view(pool, id)
-        .await
-        .map_err(|e| e.to_string())?
-        .is_none()
-    {
-        return Err(format!("Saved view '{id}' not found"));
+pub async fn delete_saved_view_impl(pool: &DbPool, id: &str) -> Result<(), SavedViewsError> {
+    if db::get_saved_view(pool, id).await?.is_none() {
+        return Err(SavedViewsError::NotFound(id.to_string()));
     }
     db::delete_saved_view(pool, id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(SavedViewsError::from)
 }
 
-pub async fn reorder_saved_views_impl(pool: &DbPool, ids: Vec<String>) -> Result<(), String> {
+pub async fn reorder_saved_views_impl(
+    pool: &DbPool,
+    ids: Vec<String>,
+) -> Result<(), SavedViewsError> {
     db::reorder_saved_views(pool, &ids)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(SavedViewsError::from)
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -155,7 +159,7 @@ mod tests {
         let err = create_saved_view_impl(&pool, make_input("   ", "{}"))
             .await
             .unwrap_err();
-        assert!(err.contains("name"));
+        assert!(err.to_string().contains("name"));
     }
 
     #[tokio::test]
@@ -164,7 +168,7 @@ mod tests {
         let err = create_saved_view_impl(&pool, make_input("View", "   "))
             .await
             .unwrap_err();
-        assert!(err.contains("query"));
+        assert!(err.to_string().contains("query"));
     }
 
     #[tokio::test]
@@ -290,7 +294,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(err.contains("name"));
+        assert!(err.to_string().contains("name"));
     }
 
     #[tokio::test]
@@ -306,7 +310,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(err.contains("not found"));
+        assert!(err.to_string().contains("not found"));
     }
 
     #[tokio::test]
@@ -326,7 +330,7 @@ mod tests {
         let err = delete_saved_view_impl(&pool, "no-such-id")
             .await
             .unwrap_err();
-        assert!(err.contains("not found"));
+        assert!(err.to_string().contains("not found"));
     }
 
     #[tokio::test]

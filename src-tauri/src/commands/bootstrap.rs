@@ -11,7 +11,9 @@ pub async fn get_skill_counts_summary(
         "get_skill_counts_summary",
         async move {
             let pool = state.active_db().await?;
-            get_skill_counts_summary_impl(&pool).await
+            get_skill_counts_summary_impl(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -25,7 +27,9 @@ pub async fn get_dashboard_central_summary(
         "get_dashboard_central_summary",
         async move {
             let pool = state.active_db().await?;
-            get_dashboard_central_summary_impl(&pool).await
+            get_dashboard_central_summary_impl(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -39,7 +43,9 @@ pub async fn get_bootstrap_snapshot(
         "get_bootstrap_snapshot",
         async move {
             let pool = state.active_db().await?;
-            get_bootstrap_snapshot_impl(&pool).await
+            get_bootstrap_snapshot_impl(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )

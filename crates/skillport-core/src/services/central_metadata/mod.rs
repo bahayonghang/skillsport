@@ -2,6 +2,9 @@
 //! review decisions. Shells resolve the target pool and audit the call; the
 //! defaults (manual source type, manual tag source) live here.
 
+mod error;
+pub use error::CentralMetadataError;
+
 use crate::db::repos::{repositories_repo, tags_repo};
 use crate::db::{
     CentralTopTag, DbPool, SkillAiTagReview, SkillRepository, SkillRepositoryWithStats, SkillTag,
@@ -22,16 +25,18 @@ pub struct SkillRepositoryInput {
     pub is_unknown: Option<bool>,
 }
 
-pub async fn list_repositories(pool: &DbPool) -> Result<Vec<SkillRepositoryWithStats>, String> {
+pub async fn list_repositories(
+    pool: &DbPool,
+) -> Result<Vec<SkillRepositoryWithStats>, CentralMetadataError> {
     repositories_repo::get_skill_repositories_with_stats(pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
 pub async fn save_repository(
     pool: &DbPool,
     input: &SkillRepositoryInput,
-) -> Result<SkillRepository, String> {
+) -> Result<SkillRepository, CentralMetadataError> {
     repositories_repo::create_or_update_skill_repository(
         pool,
         input.id.as_deref(),
@@ -44,39 +49,42 @@ pub async fn save_repository(
         input.is_unknown.unwrap_or(false),
     )
     .await
-    .map_err(|e| e.to_string())
+    .map_err(CentralMetadataError::from)
 }
 
 pub async fn assign_skills_to_repository(
     pool: &DbPool,
     repository_id: &str,
     skill_ids: &[String],
-) -> Result<(), String> {
+) -> Result<(), CentralMetadataError> {
     repositories_repo::assign_skills_to_repository(pool, repository_id, skill_ids, None)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
 pub async fn set_repository_pinned(
     pool: &DbPool,
     repository_id: &str,
     pinned: bool,
-) -> Result<SkillRepository, String> {
+) -> Result<SkillRepository, CentralMetadataError> {
     repositories_repo::set_skill_repository_pinned(pool, repository_id, pinned)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
-pub async fn list_tags(pool: &DbPool) -> Result<Vec<SkillTag>, String> {
+pub async fn list_tags(pool: &DbPool) -> Result<Vec<SkillTag>, CentralMetadataError> {
     tags_repo::get_skill_tags(pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
-pub async fn list_top_tags(pool: &DbPool, limit: u32) -> Result<Vec<CentralTopTag>, String> {
+pub async fn list_top_tags(
+    pool: &DbPool,
+    limit: u32,
+) -> Result<Vec<CentralTopTag>, CentralMetadataError> {
     tags_repo::list_central_top_tags(pool, limit)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
 pub async fn create_tag(
@@ -84,10 +92,10 @@ pub async fn create_tag(
     name: &str,
     description: Option<&str>,
     color: Option<&str>,
-) -> Result<SkillTag, String> {
+) -> Result<SkillTag, CentralMetadataError> {
     tags_repo::create_skill_tag(pool, name, description, color)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
 /// Assign tags to skills as a manual (user) decision.
@@ -95,42 +103,44 @@ pub async fn assign_tags_manually(
     pool: &DbPool,
     skill_ids: &[String],
     tag_ids: &[String],
-) -> Result<(), String> {
+) -> Result<(), CentralMetadataError> {
     tags_repo::assign_skill_tags(pool, skill_ids, tag_ids, "manual", None, None)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
 pub async fn unassign_tags(
     pool: &DbPool,
     skill_id: &str,
     tag_ids: &[String],
-) -> Result<(), String> {
+) -> Result<(), CentralMetadataError> {
     tags_repo::unassign_skill_tags(pool, skill_id, tag_ids)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
-pub async fn list_pending_ai_reviews(pool: &DbPool) -> Result<Vec<SkillAiTagReview>, String> {
+pub async fn list_pending_ai_reviews(
+    pool: &DbPool,
+) -> Result<Vec<SkillAiTagReview>, CentralMetadataError> {
     tags_repo::get_pending_ai_tag_reviews(pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
 pub async fn accept_ai_review(
     pool: &DbPool,
     skill_id: &str,
     tag_ids: &[String],
-) -> Result<(), String> {
+) -> Result<(), CentralMetadataError> {
     tags_repo::accept_ai_tag_reviews(pool, skill_id, tag_ids)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
-pub async fn skip_ai_review(pool: &DbPool, skill_id: &str) -> Result<(), String> {
+pub async fn skip_ai_review(pool: &DbPool, skill_id: &str) -> Result<(), CentralMetadataError> {
     tags_repo::skip_ai_tag_reviews(pool, skill_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(CentralMetadataError::from)
 }
 
 #[cfg(test)]

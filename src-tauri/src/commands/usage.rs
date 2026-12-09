@@ -84,7 +84,9 @@ pub async fn usage_refresh(
     crate::ipc_boundary!(
         "usage_refresh",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             let definition = OperationRunner::definition("usage_refresh");
             let context = OperationContext::new(usage_operation_target(&target.active));
             state
@@ -115,7 +117,9 @@ pub async fn usage_get_page(
     crate::ipc_boundary!(
         "usage_get_page",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             usage::build_page(&state.db, &target.target_id, source.as_deref())
                 .await
                 .map_err(|e| e.to_string())
@@ -133,7 +137,9 @@ pub async fn usage_get_overview(
     crate::ipc_boundary!(
         "usage_get_overview",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             let limit = top_skills_limit.unwrap_or(0);
             usage::build_overview(&state.db, &target.target_id, source.as_deref(), limit)
                 .await
@@ -153,7 +159,9 @@ pub async fn usage_get_recent(
         "usage_get_recent",
         async move {
             let n = limit.unwrap_or(20).max(1);
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             usage::list_recent_usage(&state.db, &target.target_id, source.as_deref(), n)
                 .await
                 .map_err(|e| e.to_string())
@@ -169,7 +177,9 @@ pub async fn usage_get_providers(
     crate::ipc_boundary!(
         "usage_get_providers",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             usage::list_provider_health(&state.db, &target.target_id)
                 .await
                 .map_err(|e| e.to_string())
@@ -187,7 +197,9 @@ pub async fn usage_get_skill_detail(
     crate::ipc_boundary!(
         "usage_get_skill_detail",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             usage::build_skill_detail(&state.db, &target.target_id, &skill, source.as_deref())
                 .await
                 .map_err(|e| e.to_string())
@@ -210,8 +222,12 @@ pub async fn usage_get_skill_counts(
             if skills.is_empty() {
                 return Ok::<_, String>(HashMap::new());
             }
-            let target = active_usage_target(&state.targets, &state.db).await?;
-            refresh_page::skill_counts(&state.db, &target.target_id, &skills, days).await
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            refresh_page::skill_counts(&state.db, &target.target_id, &skills, days)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -232,8 +248,12 @@ pub async fn usage_get_skill_usage_stats(
             if skills.is_empty() {
                 return Ok::<_, String>(HashMap::new());
             }
-            let target = active_usage_target(&state.targets, &state.db).await?;
-            refresh_page::skill_usage_stats(&state.db, &target.target_id, &skills, days).await
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            refresh_page::skill_usage_stats(&state.db, &target.target_id, &skills, days)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -249,7 +269,9 @@ pub async fn usage_resolve_skill_id(
     crate::ipc_boundary!(
         "usage_resolve_skill_id",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             usage::resolve_skill_id(&state.db, &target.target_id, &skill_name)
                 .await
                 .map_err(|e| e.to_string())
@@ -273,7 +295,9 @@ pub async fn usage_get_unused_skills(
     crate::ipc_boundary!(
         "usage_get_unused_skills",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             let skills_db = state
                 .targets
                 .db_for_target(&state.db, &target.active)
@@ -309,7 +333,9 @@ pub async fn usage_get_scope_info(
     crate::ipc_boundary!(
         "usage_get_scope_info",
         async move {
-            let target = active_usage_target(&state.targets, &state.db).await?;
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
             // 只读 getter 不做 SSH/WSL 建连；显式 refresh 返回权威 reachability。
             Ok::<_, String>(scope_info_for_target(&target, None))
         }

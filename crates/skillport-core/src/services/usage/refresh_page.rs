@@ -10,12 +10,13 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use super::aggregate::{RecentSkillCall, UsageOverview};
+use super::UsageError;
 use super::{ProviderHealth, RefreshSummary, Scope};
 use crate::db::DbPool;
 use crate::events::EventSink;
 use crate::ipc_error::IpcError;
 use crate::observability::{SafeDetailKey, SafeOperationResult};
-use crate::targets::{connect_remote_target, ActiveTarget, TargetRegistry};
+use crate::targets::{connect_remote_target, ActiveTarget, TargetRegistry, TargetsError};
 
 /// 本地后台重扫在途标记（按 target id 去重，避免页面反复进入时叠加扫描）。
 static USAGE_SCAN_IN_FLIGHT: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
@@ -34,8 +35,8 @@ pub struct ActiveUsageTarget {
 pub async fn active_usage_target(
     targets: &TargetRegistry,
     db: &DbPool,
-) -> Result<ActiveUsageTarget, String> {
-    let active = targets.active_target(db).await.map_err(|e| e.to_string())?;
+) -> Result<ActiveUsageTarget, TargetsError> {
+    let active = targets.active_target(db).await?;
     Ok(ActiveUsageTarget {
         target_id: active.id().to_string(),
         label: active.label().to_string(),
@@ -138,11 +139,9 @@ pub async fn build_refresh_page(
     used_cached_data: bool,
     scanning: bool,
     refresh_error: Option<String>,
-) -> Result<UsageRefreshResult, String> {
+) -> Result<UsageRefreshResult, UsageError> {
     let (target_id, source) = page_scope;
-    let page = super::build_page(db, target_id, source)
-        .await
-        .map_err(|e| e.to_string())?;
+    let page = super::build_page(db, target_id, source).await?;
     Ok(UsageRefreshResult {
         summary,
         overview: page.overview,
@@ -231,7 +230,7 @@ pub async fn refresh_usage(
                     None,
                 )
                 .await
-                .map_err(IpcError::from);
+                .map_err(IpcError::from_display);
             }
         }
     }
@@ -267,7 +266,7 @@ pub async fn refresh_usage(
                             None,
                         )
                         .await
-                        .map_err(IpcError::from);
+                        .map_err(IpcError::from_display);
                     }
                 }
             }
@@ -284,7 +283,7 @@ pub async fn refresh_usage(
                 None,
             )
             .await
-            .map_err(IpcError::from)
+            .map_err(IpcError::from_display)
         }
         remote @ (ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_)) => {
             let remote_home = remote.remote_home().unwrap_or("/").to_string();
@@ -308,7 +307,7 @@ pub async fn refresh_usage(
                         None,
                     )
                     .await
-                    .map_err(IpcError::from)
+                    .map_err(IpcError::from_display)
                 }
                 Err(_error) => {
                     tracing::warn!(
@@ -327,7 +326,7 @@ pub async fn refresh_usage(
                         Some("Remote usage refresh failed.".to_string()),
                     )
                     .await
-                    .map_err(IpcError::from)
+                    .map_err(IpcError::from_display)
                 }
             }
         }
@@ -389,16 +388,13 @@ pub async fn skill_counts(
     target_id: &str,
     skills: &[String],
     days: u32,
-) -> Result<HashMap<String, i64>, String> {
+) -> Result<HashMap<String, i64>, UsageError> {
     if skills.is_empty() {
         return Ok(HashMap::new());
     }
     let cutoff = (Utc::now() - chrono::Duration::days(days as i64)).timestamp_millis();
     let mut out: HashMap<String, i64> = skills.iter().map(|s| (s.clone(), 0)).collect();
-    for (skill, count) in crate::db::list_skill_counts_since(db, target_id, skills, cutoff)
-        .await
-        .map_err(|e| e.to_string())?
-    {
+    for (skill, count) in crate::db::list_skill_counts_since(db, target_id, skills, cutoff).await? {
         out.insert(skill, count);
     }
     Ok(out)
@@ -410,14 +406,12 @@ pub async fn skill_usage_stats(
     target_id: &str,
     skills: &[String],
     days: Option<u32>,
-) -> Result<HashMap<String, SkillUsageStat>, String> {
+) -> Result<HashMap<String, SkillUsageStat>, UsageError> {
     if skills.is_empty() {
         return Ok(HashMap::new());
     }
     let cutoff_ms =
         days.map(|n| (Utc::now() - chrono::Duration::days(n as i64)).timestamp_millis());
-    let rows = crate::db::list_skill_usage_stats(db, target_id, skills, cutoff_ms)
-        .await
-        .map_err(|e| e.to_string())?;
+    let rows = crate::db::list_skill_usage_stats(db, target_id, skills, cutoff_ms).await?;
     Ok(overlay_skill_usage_stats(skills, rows))
 }

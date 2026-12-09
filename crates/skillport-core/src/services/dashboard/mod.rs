@@ -7,6 +7,9 @@ use crate::operation_log::{
 use crate::services::agents::AgentWithStatus;
 use serde::{Deserialize, Serialize};
 
+mod error;
+pub use error::DashboardError;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ScanState {
@@ -116,18 +119,13 @@ pub fn parse_scan_state(raw: Option<String>) -> ScanState {
     }
 }
 
-pub async fn recover_stale_scan_state_if_needed(pool: &DbPool) -> Result<(), String> {
-    let raw_scan_state = db::get_setting(pool, "scan_state")
-        .await
-        .map_err(|e| e.to_string())?;
+pub async fn recover_stale_scan_state_if_needed(pool: &DbPool) -> Result<(), DashboardError> {
+    let raw_scan_state = db::get_setting(pool, "scan_state").await?;
     if raw_scan_state.as_deref() != Some("refreshing") {
         return Ok(());
     }
 
-    let Some(last_scan_at) = db::get_setting(pool, "scan_last_completed_at")
-        .await
-        .map_err(|e| e.to_string())?
-    else {
+    let Some(last_scan_at) = db::get_setting(pool, "scan_last_completed_at").await? else {
         return Ok(());
     };
     let Ok(last_scan_at) = chrono::DateTime::parse_from_rfc3339(&last_scan_at) else {
@@ -138,9 +136,7 @@ pub async fn recover_stale_scan_state_if_needed(pool: &DbPool) -> Result<(), Str
         return Ok(());
     }
 
-    db::set_setting(pool, "scan_state", "idle")
-        .await
-        .map_err(|e| e.to_string())?;
+    db::set_setting(pool, "scan_state", "idle").await?;
     record_operation_log_best_effort(
         pool,
         local_target_context(),
@@ -160,16 +156,10 @@ pub async fn recover_stale_scan_state_if_needed(pool: &DbPool) -> Result<(), Str
     Ok(())
 }
 
-pub async fn load_scan_state(pool: &DbPool) -> Result<(Option<String>, ScanState), String> {
+pub async fn load_scan_state(pool: &DbPool) -> Result<(Option<String>, ScanState), DashboardError> {
     recover_stale_scan_state_if_needed(pool).await?;
-    let last_scan_at = db::get_setting(pool, "scan_last_completed_at")
-        .await
-        .map_err(|e| e.to_string())?;
-    let scan_state = parse_scan_state(
-        db::get_setting(pool, "scan_state")
-            .await
-            .map_err(|e| e.to_string())?,
-    );
+    let last_scan_at = db::get_setting(pool, "scan_last_completed_at").await?;
+    let scan_state = parse_scan_state(db::get_setting(pool, "scan_state").await?);
     Ok((last_scan_at, scan_state))
 }
 
@@ -187,10 +177,10 @@ pub fn to_cached_agent(agent: db::Agent) -> AgentWithStatus {
     }
 }
 
-pub async fn get_skill_counts_summary_impl(pool: &DbPool) -> Result<SkillCountsSummary, String> {
-    let cached_skill_counts = db::get_skill_counts_by_agent(pool)
-        .await
-        .map_err(|e| e.to_string())?;
+pub async fn get_skill_counts_summary_impl(
+    pool: &DbPool,
+) -> Result<SkillCountsSummary, DashboardError> {
+    let cached_skill_counts = db::get_skill_counts_by_agent(pool).await?;
     let (last_scan_at, scan_state) = load_scan_state(pool).await?;
 
     Ok(SkillCountsSummary {
@@ -200,13 +190,13 @@ pub async fn get_skill_counts_summary_impl(pool: &DbPool) -> Result<SkillCountsS
     })
 }
 
-pub async fn get_bootstrap_snapshot_impl(pool: &DbPool) -> Result<BootstrapSnapshot, String> {
-    let agents = db::get_all_agents(pool).await.map_err(|e| e.to_string())?;
+pub async fn get_bootstrap_snapshot_impl(
+    pool: &DbPool,
+) -> Result<BootstrapSnapshot, DashboardError> {
+    let agents = db::get_all_agents(pool).await?;
     let skill_counts = get_skill_counts_summary_impl(pool).await?;
     let dashboard_central_summary = get_dashboard_central_summary_impl(pool).await?;
-    let collection_count = db::get_collection_count(pool)
-        .await
-        .map_err(|e| e.to_string())?;
+    let collection_count = db::get_collection_count(pool).await?;
 
     Ok(BootstrapSnapshot {
         agents: agents.into_iter().map(to_cached_agent).collect(),
@@ -220,16 +210,10 @@ pub async fn get_bootstrap_snapshot_impl(pool: &DbPool) -> Result<BootstrapSnaps
 
 pub async fn get_dashboard_central_summary_impl(
     pool: &DbPool,
-) -> Result<DashboardCentralSummary, String> {
-    let counts = crate::db::repos::dashboard_repo::count_dashboard_central_summary(pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    let source_repositories = db::get_skill_repositories_with_stats(pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    let readiness_counts = db::count_central_readiness_inputs(pool)
-        .await
-        .map_err(|e| e.to_string())?;
+) -> Result<DashboardCentralSummary, DashboardError> {
+    let counts = crate::db::repos::dashboard_repo::count_dashboard_central_summary(pool).await?;
+    let source_repositories = db::get_skill_repositories_with_stats(pool).await?;
+    let readiness_counts = db::count_central_readiness_inputs(pool).await?;
     let readiness = DashboardReadiness::from_counts(readiness_counts);
 
     Ok(DashboardCentralSummary {

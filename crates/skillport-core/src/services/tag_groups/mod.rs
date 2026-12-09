@@ -6,6 +6,9 @@ use crate::db::{self, DbPool, TagGroup};
 use crate::services::serde_helpers::deserialize_optional_optional_string;
 use serde::{Deserialize, Serialize};
 
+mod error;
+pub use error::TagGroupsError;
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateTagGroupInput {
@@ -25,17 +28,19 @@ pub struct UpdateTagGroupInput {
 
 // ─── impl layer ──────────────────────────────────────────────────────────────
 
-pub async fn list_tag_groups_impl(pool: &DbPool) -> Result<Vec<TagGroup>, String> {
-    db::list_tag_groups(pool).await.map_err(|e| e.to_string())
+pub async fn list_tag_groups_impl(pool: &DbPool) -> Result<Vec<TagGroup>, TagGroupsError> {
+    db::list_tag_groups(pool)
+        .await
+        .map_err(TagGroupsError::from)
 }
 
 pub async fn create_tag_group_impl(
     pool: &DbPool,
     input: CreateTagGroupInput,
-) -> Result<TagGroup, String> {
+) -> Result<TagGroup, TagGroupsError> {
     let name = input.name.trim();
     if name.is_empty() {
-        return Err("Tag group name cannot be empty".to_string());
+        return Err(TagGroupsError::NameEmpty);
     }
     db::create_tag_group(
         pool,
@@ -45,17 +50,17 @@ pub async fn create_tag_group_impl(
         },
     )
     .await
-    .map_err(|e| e.to_string())
+    .map_err(TagGroupsError::from)
 }
 
 pub async fn update_tag_group_impl(
     pool: &DbPool,
     id: &str,
     input: UpdateTagGroupInput,
-) -> Result<TagGroup, String> {
+) -> Result<TagGroup, TagGroupsError> {
     if let Some(ref name) = input.name {
         if name.trim().is_empty() {
-            return Err("Tag group name cannot be empty".to_string());
+            return Err(TagGroupsError::NameEmpty);
         }
     }
     let color_patch: Option<Option<&str>> = input.color.as_ref().map(|opt| opt.as_deref());
@@ -68,36 +73,35 @@ pub async fn update_tag_group_impl(
         },
     )
     .await
-    .map_err(|e| e.to_string())
+    .map_err(TagGroupsError::from)
 }
 
-pub async fn delete_tag_group_impl(pool: &DbPool, id: &str) -> Result<(), String> {
-    if db::get_tag_group(pool, id)
-        .await
-        .map_err(|e| e.to_string())?
-        .is_none()
-    {
-        return Err(format!("Tag group '{id}' not found"));
+pub async fn delete_tag_group_impl(pool: &DbPool, id: &str) -> Result<(), TagGroupsError> {
+    if db::get_tag_group(pool, id).await?.is_none() {
+        return Err(TagGroupsError::NotFound(id.to_string()));
     }
     db::delete_tag_group(pool, id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(TagGroupsError::from)
 }
 
-pub async fn reorder_tag_groups_impl(pool: &DbPool, ids: Vec<String>) -> Result<(), String> {
+pub async fn reorder_tag_groups_impl(
+    pool: &DbPool,
+    ids: Vec<String>,
+) -> Result<(), TagGroupsError> {
     db::reorder_tag_groups(pool, &ids)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(TagGroupsError::from)
 }
 
 pub async fn set_tag_group_impl(
     pool: &DbPool,
     tag_id: &str,
     group_id: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), TagGroupsError> {
     db::set_tag_group(pool, tag_id, group_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(TagGroupsError::from)
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -134,7 +138,7 @@ mod tests {
         let err = create_tag_group_impl(&pool, make_input("   "))
             .await
             .unwrap_err();
-        assert!(err.contains("name"));
+        assert!(err.to_string().contains("name"));
     }
 
     #[tokio::test]
@@ -217,7 +221,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(err.contains("not found"));
+        assert!(err.to_string().contains("not found"));
     }
 
     #[tokio::test]
@@ -246,7 +250,7 @@ mod tests {
     async fn delete_nonexistent_tag_group_fails() {
         let pool = setup_test_db().await;
         let err = delete_tag_group_impl(&pool, "no-such").await.unwrap_err();
-        assert!(err.contains("not found"));
+        assert!(err.to_string().contains("not found"));
     }
 
     #[tokio::test]
@@ -305,13 +309,13 @@ mod tests {
         let err1 = set_tag_group_impl(&pool, "missing-tag", None)
             .await
             .unwrap_err();
-        assert!(err1.contains("Tag"));
+        assert!(err1.to_string().contains("Tag"));
         let tag = db::create_skill_tag(&pool, "demo3", None, None)
             .await
             .unwrap();
         let err2 = set_tag_group_impl(&pool, &tag.id, Some("missing-group"))
             .await
             .unwrap_err();
-        assert!(err2.contains("group"));
+        assert!(err2.to_string().contains("group"));
     }
 }

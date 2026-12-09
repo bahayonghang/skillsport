@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use uuid::Uuid;
 
+mod error;
+pub use error::AgentsError;
+
 /// An agent enriched with a live `is_detected` flag derived from the file
 /// system at query time, rather than from the last scan run.
 #[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
@@ -51,21 +54,15 @@ pub fn resolved_paths_for_agent(
     agent: &Agent,
     specs: &[PlatformPathSpec<'_>],
     remote_home: Option<&str>,
-) -> Result<ResolvedPlatformPaths, String> {
+) -> Result<ResolvedPlatformPaths, AgentsError> {
     let (global_skills_dir, project_skills_dir) = match remote_home {
         Some(home) => (
-            platform_global_skills_dir_for_remote(&agent.id, specs, home)
-                .map_err(|e| e.to_string())?,
-            platform_project_skills_dir_for_remote(&agent.id, specs, home)
-                .map_err(|e| e.to_string())?,
+            platform_global_skills_dir_for_remote(&agent.id, specs, home)?,
+            platform_project_skills_dir_for_remote(&agent.id, specs, home)?,
         ),
         None => (
-            path_to_string(
-                &platform_global_skills_dir(&agent.id, specs).map_err(|e| e.to_string())?,
-            ),
-            platform_project_skills_dir(&agent.id, specs)
-                .map_err(|e| e.to_string())?
-                .map(|path| path_to_string(&path)),
+            path_to_string(&platform_global_skills_dir(&agent.id, specs)?),
+            platform_project_skills_dir(&agent.id, specs)?.map(|path| path_to_string(&path)),
         ),
     };
 
@@ -78,8 +75,8 @@ pub fn resolved_paths_for_agent(
 pub async fn list_platform_paths_impl(
     pool: &DbPool,
     remote_home: Option<&str>,
-) -> Result<std::collections::HashMap<String, ResolvedPlatformPaths>, String> {
-    let agents = db::get_all_agents(pool).await.map_err(|e| e.to_string())?;
+) -> Result<std::collections::HashMap<String, ResolvedPlatformPaths>, AgentsError> {
+    let agents = db::get_all_agents(pool).await?;
     let specs = agent_path_specs(&agents);
     let mut paths = std::collections::HashMap::with_capacity(agents.len());
 
@@ -156,20 +153,20 @@ pub fn agent_to_with_status_with_detected(agent: Agent, is_detected: bool) -> Ag
 }
 
 /// Return all agents from the DB with live detection status.
-pub async fn get_agents_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, String> {
-    let agents = db::get_all_agents(pool).await.map_err(|e| e.to_string())?;
+pub async fn get_agents_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
+    let agents = db::get_all_agents(pool).await?;
     Ok(agents.into_iter().map(agent_to_with_status).collect())
 }
 
-pub async fn get_agents_cached_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, String> {
-    let agents = db::get_all_agents(pool).await.map_err(|e| e.to_string())?;
+pub async fn get_agents_cached_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
+    let agents = db::get_all_agents(pool).await?;
     Ok(agents.into_iter().map(agent_to_cached_status).collect())
 }
 
 /// Scan the filesystem to update each agent's `is_detected` flag, then return
 /// all agents with their refreshed status.
-pub async fn detect_agents_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, String> {
-    let agents = db::get_all_agents(pool).await.map_err(|e| e.to_string())?;
+pub async fn detect_agents_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
+    let agents = db::get_all_agents(pool).await?;
     let mut result = Vec::with_capacity(agents.len());
 
     for agent in agents {
@@ -208,17 +205,17 @@ pub async fn is_remote_agent_detected(
 pub async fn detect_remote_agents_impl(
     pool: &DbPool,
     active_target: &ActiveTarget,
-) -> Result<Vec<AgentWithStatus>, String> {
-    let agents = db::get_all_agents(pool).await.map_err(|e| e.to_string())?;
+) -> Result<Vec<AgentWithStatus>, AgentsError> {
+    let agents = db::get_all_agents(pool).await?;
     let connection = connect_remote_target(active_target)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| AgentsError::Remote(e.to_string()))?;
     let mut result = Vec::with_capacity(agents.len());
 
     for agent in agents {
         let is_detected = is_remote_agent_detected(&connection, &agent.global_skills_dir)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| AgentsError::Remote(e.to_string()))?;
         if db::update_agent_detected(pool, &agent.id, is_detected)
             .await
             .is_err()
@@ -240,7 +237,7 @@ pub async fn detect_remote_agents_impl(
 pub async fn add_custom_agent_impl(
     pool: &DbPool,
     config: CustomAgentConfig,
-) -> Result<AgentWithStatus, String> {
+) -> Result<AgentWithStatus, AgentsError> {
     add_custom_agent_impl_for_home(pool, config, None).await
 }
 
@@ -248,7 +245,7 @@ pub async fn add_custom_agent_impl_for_home(
     pool: &DbPool,
     config: CustomAgentConfig,
     remote_home: Option<&str>,
-) -> Result<AgentWithStatus, String> {
+) -> Result<AgentWithStatus, AgentsError> {
     let id = match config.id.as_deref() {
         Some(s) if !s.trim().is_empty() => s.trim().to_lowercase().replace(' ', "-"),
         _ => {
@@ -269,7 +266,7 @@ pub async fn add_custom_agent_impl_for_home(
     };
 
     if id.is_empty() {
-        return Err("Agent ID cannot be empty".to_string());
+        return Err(AgentsError::IdEmpty);
     }
 
     let category = config.category.unwrap_or_else(|| "other".to_string());
@@ -287,14 +284,11 @@ pub async fn add_custom_agent_impl_for_home(
         is_enabled: true,
     };
 
-    db::insert_custom_agent(pool, &agent)
-        .await
-        .map_err(|e| e.to_string())?;
+    db::insert_custom_agent(pool, &agent).await?;
 
     let persisted = db::get_agent_by_id(pool, &id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Failed to retrieve newly created agent".to_string())?;
+        .await?
+        .ok_or(AgentsError::CreatedAgentMissing)?;
 
     Ok(agent_to_with_status(persisted))
 }
@@ -304,7 +298,7 @@ pub async fn update_custom_agent_impl(
     pool: &DbPool,
     agent_id: &str,
     config: UpdateCustomAgentConfig,
-) -> Result<AgentWithStatus, String> {
+) -> Result<AgentWithStatus, AgentsError> {
     update_custom_agent_impl_for_home(pool, agent_id, config, None).await
 }
 
@@ -313,12 +307,12 @@ pub async fn update_custom_agent_impl_for_home(
     agent_id: &str,
     config: UpdateCustomAgentConfig,
     remote_home: Option<&str>,
-) -> Result<AgentWithStatus, String> {
+) -> Result<AgentWithStatus, AgentsError> {
     if config.display_name.trim().is_empty() {
-        return Err("Agent display name cannot be empty".to_string());
+        return Err(AgentsError::DisplayNameEmpty);
     }
     if config.global_skills_dir.trim().is_empty() {
-        return Err("Agent global skills directory cannot be empty".to_string());
+        return Err(AgentsError::GlobalSkillsDirEmpty);
     }
 
     let category = config.category.unwrap_or_else(|| "other".to_string());
@@ -331,8 +325,7 @@ pub async fn update_custom_agent_impl_for_home(
         &category,
         &global_skills_dir,
     )
-    .await
-    .map_err(|e| e.to_string())?;
+    .await?;
 
     Ok(agent_to_with_status(updated))
 }
@@ -345,10 +338,10 @@ pub fn expand_agent_skills_dir(path: &str, remote_home: Option<&str>) -> String 
 }
 
 /// Remove a user-defined (non-builtin) agent by ID.
-pub async fn remove_custom_agent_impl(pool: &DbPool, agent_id: &str) -> Result<(), String> {
+pub async fn remove_custom_agent_impl(pool: &DbPool, agent_id: &str) -> Result<(), AgentsError> {
     db::delete_custom_agent(pool, agent_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(AgentsError::from)
 }
 
 /// Update the enabled state for any agent and return the refreshed representation.
@@ -356,10 +349,8 @@ pub async fn set_agent_enabled_impl(
     pool: &DbPool,
     agent_id: &str,
     is_enabled: bool,
-) -> Result<AgentWithStatus, String> {
-    let updated = db::update_agent_enabled(pool, agent_id, is_enabled)
-        .await
-        .map_err(|e| e.to_string())?;
+) -> Result<AgentWithStatus, AgentsError> {
+    let updated = db::update_agent_enabled(pool, agent_id, is_enabled).await?;
     Ok(agent_to_with_status(updated))
 }
 

@@ -35,7 +35,9 @@ pub async fn get_skill_repositories(
         "get_skill_repositories",
         async move {
             let pool = state.active_db().await?;
-            central_metadata::list_repositories(&pool).await
+            central_metadata::list_repositories(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -183,7 +185,9 @@ pub async fn get_skill_tags(
         "get_skill_tags",
         async move {
             let pool = state.active_db().await?;
-            central_metadata::list_tags(&pool).await
+            central_metadata::list_tags(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -199,7 +203,9 @@ pub async fn get_central_top_tags(
         "get_central_top_tags",
         async move {
             let pool = state.active_db().await?;
-            central_metadata::list_top_tags(&pool, limit).await
+            central_metadata::list_top_tags(&pool, limit)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -322,7 +328,9 @@ pub async fn get_pending_ai_tag_reviews(
         "get_pending_ai_tag_reviews",
         async move {
             let pool = state.active_db().await?;
-            central_metadata::list_pending_ai_reviews(&pool).await
+            central_metadata::list_pending_ai_reviews(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
