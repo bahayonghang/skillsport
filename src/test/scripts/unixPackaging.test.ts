@@ -163,6 +163,48 @@ describe("macOS packaging configuration", () => {
   });
 });
 
+describe("identity shared with the Windows installers", () => {
+  const windows = readJson<{
+    productName: string;
+    identifier: string;
+    publisher: string;
+    mainBinaryName: string;
+    homepage: string;
+    shortDescription: string;
+    longDescription: string;
+    deepLinkSchemes: string[];
+  }>("packaging/windows/skillport.json");
+
+  it.each(["macos", "linux"])("%s uses the Windows release identity", (platform) => {
+    const config = readJson<PackagerConfig>(`packaging/${platform}/cargo-packager.json`);
+    expect({
+      productName: config.productName,
+      identifier: config.identifier,
+      publisher: config.publisher,
+      mainBinary: config.binaries.find((binary) => binary.main)?.path,
+      homepage: config.homepage,
+      description: config.description,
+      longDescription: config.longDescription,
+    }).toEqual({
+      productName: windows.productName,
+      identifier: windows.identifier,
+      publisher: windows.publisher,
+      mainBinary: windows.mainBinaryName,
+      homepage: windows.homepage,
+      description: windows.shortDescription,
+      longDescription: windows.longDescription,
+    });
+  });
+
+  it("registers the same deep-link schemes as the Windows installers", () => {
+    const plist = parsePlist(readRepo("packaging/macos/Info.plist"));
+    const urlTypes = plist.CFBundleURLTypes as { CFBundleURLSchemes: string[] }[];
+    expect(urlTypes.flatMap((type) => type.CFBundleURLSchemes)).toEqual(windows.deepLinkSchemes);
+    const mime = parseDesktopEntry(readRepo("packaging/linux/skillport.desktop")).MimeType;
+    expect(mime).toBe(windows.deepLinkSchemes.map((scheme) => `x-scheme-handler/${scheme};`).join(""));
+  });
+});
+
 describe("Linux packaging configuration", () => {
   const config = readJson<PackagerConfig>("packaging/linux/cargo-packager.json");
 
