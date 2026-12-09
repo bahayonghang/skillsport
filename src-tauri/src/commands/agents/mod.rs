@@ -21,10 +21,14 @@ pub async fn get_agents(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             match active_target {
-                ActiveTarget::Local => get_agents_impl(&pool).await.map_err(|e| e.to_string()),
-                ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => get_agents_cached_impl(&pool)
+                ActiveTarget::Local => crate::services::agents::get_agents(&pool)
                     .await
                     .map_err(|e| e.to_string()),
+                ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                    crate::services::agents::get_agents_cached(&pool)
+                        .await
+                        .map_err(|e| e.to_string())
+                }
             }
         }
         .await
@@ -42,7 +46,7 @@ pub async fn list_platform_paths(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let remote_home = active_target.remote_home();
-            list_platform_paths_impl(&pool, remote_home)
+            crate::services::agents::list_platform_paths(&pool, remote_home)
                 .await
                 .map_err(|e| e.to_string())
         }
@@ -71,9 +75,10 @@ pub async fn detect_agents(
                 },
                 || async move {
                     let result = match active_target {
-                        ActiveTarget::Local => detect_agents_impl(&pool).await,
+                        ActiveTarget::Local => crate::services::agents::detect_agents(&pool).await,
                         ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                            detect_remote_agents_impl(&pool, &active_target).await
+                            crate::services::agents::detect_remote_agents(&pool, &active_target)
+                                .await
                         }
                     };
                     result.map_err(|_| {
@@ -106,11 +111,13 @@ pub async fn add_custom_agent(
                         .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&agent.id))
                 },
                 || async move {
-                    add_custom_agent_impl_for_home(&pool, config, active_target.remote_home())
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
+                    crate::services::agents::add_custom_agent_for_home(
+                        &pool,
+                        config,
+                        active_target.remote_home(),
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
                 },
             )
             .await
@@ -138,7 +145,7 @@ pub async fn update_custom_agent(
                 context,
                 |_| SafeOperationResult::succeeded("Custom agent updated."),
                 || async move {
-                    update_custom_agent_impl_for_home(
+                    crate::services::agents::update_custom_agent_for_home(
                         &pool,
                         &agent_id,
                         config,
@@ -171,7 +178,7 @@ pub async fn remove_custom_agent(
                 context,
                 |_| SafeOperationResult::succeeded("Custom agent removed."),
                 || async move {
-                    remove_custom_agent_impl(&pool, &agent_id)
+                    crate::services::agents::remove_custom_agent(&pool, &agent_id)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -206,7 +213,7 @@ pub async fn set_agent_enabled(
                         .stable(SafeDetailKey::Mode, mode)
                 },
                 || async move {
-                    set_agent_enabled_impl(&pool, &agent_id, is_enabled)
+                    crate::services::agents::set_agent_enabled(&pool, &agent_id, is_enabled)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))

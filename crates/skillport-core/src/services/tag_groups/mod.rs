@@ -28,13 +28,13 @@ pub struct UpdateTagGroupInput {
 
 // ─── impl layer ──────────────────────────────────────────────────────────────
 
-pub async fn list_tag_groups_impl(pool: &DbPool) -> Result<Vec<TagGroup>, TagGroupsError> {
+pub async fn list_tag_groups(pool: &DbPool) -> Result<Vec<TagGroup>, TagGroupsError> {
     db::list_tag_groups(pool)
         .await
         .map_err(TagGroupsError::from)
 }
 
-pub async fn create_tag_group_impl(
+pub async fn create_tag_group(
     pool: &DbPool,
     input: CreateTagGroupInput,
 ) -> Result<TagGroup, TagGroupsError> {
@@ -53,7 +53,7 @@ pub async fn create_tag_group_impl(
     .map_err(TagGroupsError::from)
 }
 
-pub async fn update_tag_group_impl(
+pub async fn update_tag_group(
     pool: &DbPool,
     id: &str,
     input: UpdateTagGroupInput,
@@ -76,7 +76,7 @@ pub async fn update_tag_group_impl(
     .map_err(TagGroupsError::from)
 }
 
-pub async fn delete_tag_group_impl(pool: &DbPool, id: &str) -> Result<(), TagGroupsError> {
+pub async fn delete_tag_group(pool: &DbPool, id: &str) -> Result<(), TagGroupsError> {
     if db::get_tag_group(pool, id).await?.is_none() {
         return Err(TagGroupsError::NotFound(id.to_string()));
     }
@@ -85,16 +85,13 @@ pub async fn delete_tag_group_impl(pool: &DbPool, id: &str) -> Result<(), TagGro
         .map_err(TagGroupsError::from)
 }
 
-pub async fn reorder_tag_groups_impl(
-    pool: &DbPool,
-    ids: Vec<String>,
-) -> Result<(), TagGroupsError> {
+pub async fn reorder_tag_groups(pool: &DbPool, ids: Vec<String>) -> Result<(), TagGroupsError> {
     db::reorder_tag_groups(pool, &ids)
         .await
         .map_err(TagGroupsError::from)
 }
 
-pub async fn set_tag_group_impl(
+pub async fn set_tag_group(
     pool: &DbPool,
     tag_id: &str,
     group_id: Option<&str>,
@@ -122,9 +119,7 @@ mod tests {
     #[tokio::test]
     async fn create_tag_group_returns_row_with_generated_id() {
         let pool = setup_test_db().await;
-        let group = create_tag_group_impl(&pool, make_input("Status"))
-            .await
-            .unwrap();
+        let group = create_tag_group(&pool, make_input("Status")).await.unwrap();
         assert_eq!(group.name, "Status");
         assert!(!group.id.is_empty());
         assert_eq!(group.sort_order, 0);
@@ -135,7 +130,7 @@ mod tests {
     #[tokio::test]
     async fn create_tag_group_rejects_empty_name() {
         let pool = setup_test_db().await;
-        let err = create_tag_group_impl(&pool, make_input("   "))
+        let err = create_tag_group(&pool, make_input("   "))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("name"));
@@ -144,9 +139,9 @@ mod tests {
     #[tokio::test]
     async fn create_tag_group_increments_sort_order() {
         let pool = setup_test_db().await;
-        let a = create_tag_group_impl(&pool, make_input("A")).await.unwrap();
-        let b = create_tag_group_impl(&pool, make_input("B")).await.unwrap();
-        let c = create_tag_group_impl(&pool, make_input("C")).await.unwrap();
+        let a = create_tag_group(&pool, make_input("A")).await.unwrap();
+        let b = create_tag_group(&pool, make_input("B")).await.unwrap();
+        let c = create_tag_group(&pool, make_input("C")).await.unwrap();
         assert_eq!(a.sort_order, 0);
         assert_eq!(b.sort_order, 1);
         assert_eq!(c.sort_order, 2);
@@ -155,10 +150,10 @@ mod tests {
     #[tokio::test]
     async fn list_tag_groups_orders_by_sort_order() {
         let pool = setup_test_db().await;
-        create_tag_group_impl(&pool, make_input("A")).await.unwrap();
-        let b = create_tag_group_impl(&pool, make_input("B")).await.unwrap();
-        create_tag_group_impl(&pool, make_input("C")).await.unwrap();
-        let list = list_tag_groups_impl(&pool).await.unwrap();
+        create_tag_group(&pool, make_input("A")).await.unwrap();
+        let b = create_tag_group(&pool, make_input("B")).await.unwrap();
+        create_tag_group(&pool, make_input("C")).await.unwrap();
+        let list = list_tag_groups(&pool).await.unwrap();
         assert_eq!(list.len(), 3);
         assert_eq!(list[1].id, b.id);
     }
@@ -166,10 +161,8 @@ mod tests {
     #[tokio::test]
     async fn update_tag_group_changes_name_and_color() {
         let pool = setup_test_db().await;
-        let g = create_tag_group_impl(&pool, make_input("Old"))
-            .await
-            .unwrap();
-        let updated = update_tag_group_impl(
+        let g = create_tag_group(&pool, make_input("Old")).await.unwrap();
+        let updated = update_tag_group(
             &pool,
             &g.id,
             UpdateTagGroupInput {
@@ -186,7 +179,7 @@ mod tests {
     #[tokio::test]
     async fn update_tag_group_can_clear_color() {
         let pool = setup_test_db().await;
-        let g = create_tag_group_impl(
+        let g = create_tag_group(
             &pool,
             CreateTagGroupInput {
                 name: "WithColor".into(),
@@ -195,7 +188,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let updated = update_tag_group_impl(
+        let updated = update_tag_group(
             &pool,
             &g.id,
             UpdateTagGroupInput {
@@ -211,7 +204,7 @@ mod tests {
     #[tokio::test]
     async fn update_nonexistent_tag_group_fails() {
         let pool = setup_test_db().await;
-        let err = update_tag_group_impl(
+        let err = update_tag_group(
             &pool,
             "no-such",
             UpdateTagGroupInput {
@@ -227,15 +220,15 @@ mod tests {
     #[tokio::test]
     async fn delete_tag_group_removes_row_and_clears_member_tags_group_id() {
         let pool = setup_test_db().await;
-        let group = create_tag_group_impl(&pool, make_input("G")).await.unwrap();
+        let group = create_tag_group(&pool, make_input("G")).await.unwrap();
         let tag = db::create_skill_tag(&pool, "team-a", None, None)
             .await
             .unwrap();
-        set_tag_group_impl(&pool, &tag.id, Some(&group.id))
+        set_tag_group(&pool, &tag.id, Some(&group.id))
             .await
             .unwrap();
 
-        delete_tag_group_impl(&pool, &group.id).await.unwrap();
+        delete_tag_group(&pool, &group.id).await.unwrap();
 
         // 删除后 tag 仍存在但 group_id 应为 NULL
         let tag_after = db::get_skill_tag_by_id(&pool, &tag.id)
@@ -243,26 +236,26 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(tag_after.group_id.is_none(), "tag.group_id must be cleared");
-        assert!(list_tag_groups_impl(&pool).await.unwrap().is_empty());
+        assert!(list_tag_groups(&pool).await.unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn delete_nonexistent_tag_group_fails() {
         let pool = setup_test_db().await;
-        let err = delete_tag_group_impl(&pool, "no-such").await.unwrap_err();
+        let err = delete_tag_group(&pool, "no-such").await.unwrap_err();
         assert!(err.to_string().contains("not found"));
     }
 
     #[tokio::test]
     async fn reorder_tag_groups_updates_sort_order() {
         let pool = setup_test_db().await;
-        let a = create_tag_group_impl(&pool, make_input("A")).await.unwrap();
-        let b = create_tag_group_impl(&pool, make_input("B")).await.unwrap();
-        let c = create_tag_group_impl(&pool, make_input("C")).await.unwrap();
-        reorder_tag_groups_impl(&pool, vec![c.id.clone(), b.id.clone(), a.id.clone()])
+        let a = create_tag_group(&pool, make_input("A")).await.unwrap();
+        let b = create_tag_group(&pool, make_input("B")).await.unwrap();
+        let c = create_tag_group(&pool, make_input("C")).await.unwrap();
+        reorder_tag_groups(&pool, vec![c.id.clone(), b.id.clone(), a.id.clone()])
             .await
             .unwrap();
-        let list = list_tag_groups_impl(&pool).await.unwrap();
+        let list = list_tag_groups(&pool).await.unwrap();
         assert_eq!(list[0].id, c.id);
         assert_eq!(list[1].id, b.id);
         assert_eq!(list[2].id, a.id);
@@ -271,11 +264,11 @@ mod tests {
     #[tokio::test]
     async fn set_tag_group_assigns_tag_to_group() {
         let pool = setup_test_db().await;
-        let group = create_tag_group_impl(&pool, make_input("G")).await.unwrap();
+        let group = create_tag_group(&pool, make_input("G")).await.unwrap();
         let tag = db::create_skill_tag(&pool, "demo", None, None)
             .await
             .unwrap();
-        set_tag_group_impl(&pool, &tag.id, Some(&group.id))
+        set_tag_group(&pool, &tag.id, Some(&group.id))
             .await
             .unwrap();
         let after = db::get_skill_tag_by_id(&pool, &tag.id)
@@ -288,14 +281,14 @@ mod tests {
     #[tokio::test]
     async fn set_tag_group_can_clear_assignment() {
         let pool = setup_test_db().await;
-        let group = create_tag_group_impl(&pool, make_input("G")).await.unwrap();
+        let group = create_tag_group(&pool, make_input("G")).await.unwrap();
         let tag = db::create_skill_tag(&pool, "demo2", None, None)
             .await
             .unwrap();
-        set_tag_group_impl(&pool, &tag.id, Some(&group.id))
+        set_tag_group(&pool, &tag.id, Some(&group.id))
             .await
             .unwrap();
-        set_tag_group_impl(&pool, &tag.id, None).await.unwrap();
+        set_tag_group(&pool, &tag.id, None).await.unwrap();
         let after = db::get_skill_tag_by_id(&pool, &tag.id)
             .await
             .unwrap()
@@ -306,14 +299,12 @@ mod tests {
     #[tokio::test]
     async fn set_tag_group_rejects_unknown_tag_or_group() {
         let pool = setup_test_db().await;
-        let err1 = set_tag_group_impl(&pool, "missing-tag", None)
-            .await
-            .unwrap_err();
+        let err1 = set_tag_group(&pool, "missing-tag", None).await.unwrap_err();
         assert!(err1.to_string().contains("Tag"));
         let tag = db::create_skill_tag(&pool, "demo3", None, None)
             .await
             .unwrap();
-        let err2 = set_tag_group_impl(&pool, &tag.id, Some("missing-group"))
+        let err2 = set_tag_group(&pool, &tag.id, Some("missing-group"))
             .await
             .unwrap_err();
         assert!(err2.to_string().contains("group"));

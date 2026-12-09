@@ -72,7 +72,7 @@ pub fn resolved_paths_for_agent(
     })
 }
 
-pub async fn list_platform_paths_impl(
+pub async fn list_platform_paths(
     pool: &DbPool,
     remote_home: Option<&str>,
 ) -> Result<std::collections::HashMap<String, ResolvedPlatformPaths>, AgentsError> {
@@ -153,19 +153,19 @@ pub fn agent_to_with_status_with_detected(agent: Agent, is_detected: bool) -> Ag
 }
 
 /// Return all agents from the DB with live detection status.
-pub async fn get_agents_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
+pub async fn get_agents(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
     let agents = db::get_all_agents(pool).await?;
     Ok(agents.into_iter().map(agent_to_with_status).collect())
 }
 
-pub async fn get_agents_cached_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
+pub async fn get_agents_cached(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
     let agents = db::get_all_agents(pool).await?;
     Ok(agents.into_iter().map(agent_to_cached_status).collect())
 }
 
 /// Scan the filesystem to update each agent's `is_detected` flag, then return
 /// all agents with their refreshed status.
-pub async fn detect_agents_impl(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
+pub async fn detect_agents(pool: &DbPool) -> Result<Vec<AgentWithStatus>, AgentsError> {
     let agents = db::get_all_agents(pool).await?;
     let mut result = Vec::with_capacity(agents.len());
 
@@ -202,7 +202,7 @@ pub async fn is_remote_agent_detected(
     connection.exists(&parent).await
 }
 
-pub async fn detect_remote_agents_impl(
+pub async fn detect_remote_agents(
     pool: &DbPool,
     active_target: &ActiveTarget,
 ) -> Result<Vec<AgentWithStatus>, AgentsError> {
@@ -234,14 +234,14 @@ pub async fn detect_remote_agents_impl(
 }
 
 /// Insert a new user-defined agent and return its representation.
-pub async fn add_custom_agent_impl(
+pub async fn add_custom_agent(
     pool: &DbPool,
     config: CustomAgentConfig,
 ) -> Result<AgentWithStatus, AgentsError> {
-    add_custom_agent_impl_for_home(pool, config, None).await
+    add_custom_agent_for_home(pool, config, None).await
 }
 
-pub async fn add_custom_agent_impl_for_home(
+pub async fn add_custom_agent_for_home(
     pool: &DbPool,
     config: CustomAgentConfig,
     remote_home: Option<&str>,
@@ -294,15 +294,15 @@ pub async fn add_custom_agent_impl_for_home(
 }
 
 /// Update an existing user-defined (non-builtin) agent and return its updated representation.
-pub async fn update_custom_agent_impl(
+pub async fn update_custom_agent(
     pool: &DbPool,
     agent_id: &str,
     config: UpdateCustomAgentConfig,
 ) -> Result<AgentWithStatus, AgentsError> {
-    update_custom_agent_impl_for_home(pool, agent_id, config, None).await
+    update_custom_agent_for_home(pool, agent_id, config, None).await
 }
 
-pub async fn update_custom_agent_impl_for_home(
+pub async fn update_custom_agent_for_home(
     pool: &DbPool,
     agent_id: &str,
     config: UpdateCustomAgentConfig,
@@ -338,14 +338,14 @@ pub fn expand_agent_skills_dir(path: &str, remote_home: Option<&str>) -> String 
 }
 
 /// Remove a user-defined (non-builtin) agent by ID.
-pub async fn remove_custom_agent_impl(pool: &DbPool, agent_id: &str) -> Result<(), AgentsError> {
+pub async fn remove_custom_agent(pool: &DbPool, agent_id: &str) -> Result<(), AgentsError> {
     db::delete_custom_agent(pool, agent_id)
         .await
         .map_err(AgentsError::from)
 }
 
 /// Update the enabled state for any agent and return the refreshed representation.
-pub async fn set_agent_enabled_impl(
+pub async fn set_agent_enabled(
     pool: &DbPool,
     agent_id: &str,
     is_enabled: bool,

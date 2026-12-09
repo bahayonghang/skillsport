@@ -25,7 +25,7 @@ fn make_skill(id: &str) -> Skill {
 #[tokio::test]
 async fn test_create_collection_returns_collection() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "My Collection", Some("A test"))
+    let col = create_collection(&pool, "My Collection", Some("A test"))
         .await
         .unwrap();
 
@@ -39,9 +39,7 @@ async fn test_create_collection_returns_collection() {
 #[tokio::test]
 async fn test_create_collection_without_description() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "No Desc", None)
-        .await
-        .unwrap();
+    let col = create_collection(&pool, "No Desc", None).await.unwrap();
     assert_eq!(col.name, "No Desc");
     assert!(col.description.is_none());
 }
@@ -49,22 +47,22 @@ async fn test_create_collection_without_description() {
 #[tokio::test]
 async fn test_create_collection_rejects_empty_name() {
     let pool = setup_test_db().await;
-    let result = create_collection_impl(&pool, "", None).await;
+    let result = create_collection(&pool, "", None).await;
     assert!(result.is_err(), "empty name should be rejected");
 
-    let result = create_collection_impl(&pool, "   ", None).await;
+    let result = create_collection(&pool, "   ", None).await;
     assert!(result.is_err(), "whitespace-only name should be rejected");
 }
 
 #[tokio::test]
 async fn test_get_collections_returns_all() {
     let pool = setup_test_db().await;
-    create_collection_impl(&pool, "Col A", None).await.unwrap();
-    create_collection_impl(&pool, "Col B", Some("Desc"))
+    create_collection(&pool, "Col A", None).await.unwrap();
+    create_collection(&pool, "Col B", Some("Desc"))
         .await
         .unwrap();
 
-    let all = get_collections_impl(&pool).await.unwrap();
+    let all = get_collections(&pool).await.unwrap();
     assert_eq!(all.len(), 2, "should return both collections");
     let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
     assert!(names.contains(&"Col A"));
@@ -74,7 +72,7 @@ async fn test_get_collections_returns_all() {
 #[tokio::test]
 async fn test_get_collections_empty_when_none() {
     let pool = setup_test_db().await;
-    let all = get_collections_impl(&pool).await.unwrap();
+    let all = get_collections(&pool).await.unwrap();
     assert!(all.is_empty(), "should be empty when no collections exist");
 }
 
@@ -87,17 +85,15 @@ async fn test_get_collection_detail_includes_skills() {
     db::upsert_skill(&pool, &skill_a).await.unwrap();
     db::upsert_skill(&pool, &skill_b).await.unwrap();
 
-    let col = create_collection_impl(&pool, "Detail Col", None)
+    let col = create_collection(&pool, "Detail Col", None).await.unwrap();
+    add_skill_to_collection(&pool, &col.id, "skill-a")
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "skill-a")
-        .await
-        .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "skill-b")
+    add_skill_to_collection(&pool, &col.id, "skill-b")
         .await
         .unwrap();
 
-    let detail = get_collection_detail_impl(&pool, &col.id).await.unwrap();
+    let detail = get_collection_detail(&pool, &col.id).await.unwrap();
     assert_eq!(detail.id, col.id);
     assert_eq!(detail.name, "Detail Col");
     assert_eq!(detail.skills.len(), 2);
@@ -109,17 +105,15 @@ async fn test_get_collection_detail_includes_skills() {
 #[tokio::test]
 async fn test_get_collection_detail_empty_skills() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "Empty Col", None)
-        .await
-        .unwrap();
-    let detail = get_collection_detail_impl(&pool, &col.id).await.unwrap();
+    let col = create_collection(&pool, "Empty Col", None).await.unwrap();
+    let detail = get_collection_detail(&pool, &col.id).await.unwrap();
     assert!(detail.skills.is_empty());
 }
 
 #[tokio::test]
 async fn test_get_collection_detail_not_found() {
     let pool = setup_test_db().await;
-    let result = get_collection_detail_impl(&pool, "nonexistent-id").await;
+    let result = get_collection_detail(&pool, "nonexistent-id").await;
     assert!(result.is_err(), "should error for unknown collection_id");
 }
 
@@ -130,14 +124,12 @@ async fn test_add_skill_to_collection_success() {
     let skill = make_skill("add-skill");
     db::upsert_skill(&pool, &skill).await.unwrap();
 
-    let col = create_collection_impl(&pool, "Add Test", None)
-        .await
-        .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "add-skill")
+    let col = create_collection(&pool, "Add Test", None).await.unwrap();
+    add_skill_to_collection(&pool, &col.id, "add-skill")
         .await
         .unwrap();
 
-    let detail = get_collection_detail_impl(&pool, &col.id).await.unwrap();
+    let detail = get_collection_detail(&pool, &col.id).await.unwrap();
     assert_eq!(detail.skills.len(), 1);
     assert_eq!(detail.skills[0].id, "add-skill");
 }
@@ -149,17 +141,15 @@ async fn test_add_skill_to_collection_is_idempotent() {
     let skill = make_skill("idem-skill");
     db::upsert_skill(&pool, &skill).await.unwrap();
 
-    let col = create_collection_impl(&pool, "Idem Col", None)
+    let col = create_collection(&pool, "Idem Col", None).await.unwrap();
+    add_skill_to_collection(&pool, &col.id, "idem-skill")
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "idem-skill")
-        .await
-        .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "idem-skill")
+    add_skill_to_collection(&pool, &col.id, "idem-skill")
         .await
         .unwrap();
 
-    let detail = get_collection_detail_impl(&pool, &col.id).await.unwrap();
+    let detail = get_collection_detail(&pool, &col.id).await.unwrap();
     assert_eq!(
         detail.skills.len(),
         1,
@@ -170,7 +160,7 @@ async fn test_add_skill_to_collection_is_idempotent() {
 #[tokio::test]
 async fn test_add_skill_to_nonexistent_collection_fails() {
     let pool = setup_test_db().await;
-    let result = add_skill_to_collection_impl(&pool, "bad-id", "some-skill").await;
+    let result = add_skill_to_collection(&pool, "bad-id", "some-skill").await;
     assert!(result.is_err());
 }
 
@@ -181,38 +171,34 @@ async fn test_remove_skill_from_collection_success() {
     let skill = make_skill("remove-skill");
     db::upsert_skill(&pool, &skill).await.unwrap();
 
-    let col = create_collection_impl(&pool, "Remove Test", None)
-        .await
-        .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "remove-skill")
-        .await
-        .unwrap();
-
-    remove_skill_from_collection_impl(&pool, &col.id, "remove-skill")
+    let col = create_collection(&pool, "Remove Test", None).await.unwrap();
+    add_skill_to_collection(&pool, &col.id, "remove-skill")
         .await
         .unwrap();
 
-    let detail = get_collection_detail_impl(&pool, &col.id).await.unwrap();
+    remove_skill_from_collection(&pool, &col.id, "remove-skill")
+        .await
+        .unwrap();
+
+    let detail = get_collection_detail(&pool, &col.id).await.unwrap();
     assert!(detail.skills.is_empty(), "skill should be removed");
 }
 
 #[tokio::test]
 async fn test_remove_skill_from_nonexistent_collection_fails() {
     let pool = setup_test_db().await;
-    let result = remove_skill_from_collection_impl(&pool, "bad-id", "some-skill").await;
+    let result = remove_skill_from_collection(&pool, "bad-id", "some-skill").await;
     assert!(result.is_err());
 }
 
 #[tokio::test]
 async fn test_delete_collection_removes_it() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "To Delete", None)
-        .await
-        .unwrap();
+    let col = create_collection(&pool, "To Delete", None).await.unwrap();
 
-    delete_collection_impl(&pool, &col.id).await.unwrap();
+    delete_collection(&pool, &col.id).await.unwrap();
 
-    let all = get_collections_impl(&pool).await.unwrap();
+    let all = get_collections(&pool).await.unwrap();
     assert!(all.is_empty(), "collection should be gone");
 }
 
@@ -223,14 +209,12 @@ async fn test_delete_collection_also_removes_skills_memberships() {
     let skill = make_skill("cascade-skill");
     db::upsert_skill(&pool, &skill).await.unwrap();
 
-    let col = create_collection_impl(&pool, "Cascade Col", None)
-        .await
-        .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "cascade-skill")
+    let col = create_collection(&pool, "Cascade Col", None).await.unwrap();
+    add_skill_to_collection(&pool, &col.id, "cascade-skill")
         .await
         .unwrap();
 
-    delete_collection_impl(&pool, &col.id).await.unwrap();
+    delete_collection(&pool, &col.id).await.unwrap();
 
     // The collection_skills rows should also be gone.
     let count: i64 =
@@ -248,7 +232,7 @@ async fn test_delete_collection_also_removes_skills_memberships() {
 #[tokio::test]
 async fn test_delete_nonexistent_collection_fails() {
     let pool = setup_test_db().await;
-    let result = delete_collection_impl(&pool, "no-such-id").await;
+    let result = delete_collection(&pool, "no-such-id").await;
     assert!(result.is_err());
 }
 
@@ -259,14 +243,12 @@ async fn test_delete_collection_does_not_delete_skills() {
     let skill = make_skill("safe-skill");
     db::upsert_skill(&pool, &skill).await.unwrap();
 
-    let col = create_collection_impl(&pool, "Safe Delete", None)
-        .await
-        .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "safe-skill")
+    let col = create_collection(&pool, "Safe Delete", None).await.unwrap();
+    add_skill_to_collection(&pool, &col.id, "safe-skill")
         .await
         .unwrap();
 
-    delete_collection_impl(&pool, &col.id).await.unwrap();
+    delete_collection(&pool, &col.id).await.unwrap();
 
     // The skill itself should still exist.
     let found = db::get_skill_by_id(&pool, "safe-skill").await.unwrap();
@@ -276,11 +258,9 @@ async fn test_delete_collection_does_not_delete_skills() {
 #[tokio::test]
 async fn test_update_collection_name_and_description() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "Old Name", None)
-        .await
-        .unwrap();
+    let col = create_collection(&pool, "Old Name", None).await.unwrap();
 
-    let updated = update_collection_impl(&pool, &col.id, "New Name", Some("New Desc"))
+    let updated = update_collection(&pool, &col.id, "New Name", Some("New Desc"))
         .await
         .unwrap();
     assert_eq!(updated.name, "New Name");
@@ -290,18 +270,16 @@ async fn test_update_collection_name_and_description() {
 #[tokio::test]
 async fn test_update_collection_rejects_empty_name() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "Valid Name", None)
-        .await
-        .unwrap();
+    let col = create_collection(&pool, "Valid Name", None).await.unwrap();
 
-    let result = update_collection_impl(&pool, &col.id, "", None).await;
+    let result = update_collection(&pool, &col.id, "", None).await;
     assert!(result.is_err(), "empty name should be rejected on update");
 }
 
 #[tokio::test]
 async fn test_update_nonexistent_collection_fails() {
     let pool = setup_test_db().await;
-    let result = update_collection_impl(&pool, "no-such-id", "Name", None).await;
+    let result = update_collection(&pool, "no-such-id", "Name", None).await;
     assert!(result.is_err());
 }
 
@@ -314,17 +292,17 @@ async fn test_export_collection_produces_valid_json() {
     db::upsert_skill(&pool, &skill_a).await.unwrap();
     db::upsert_skill(&pool, &skill_b).await.unwrap();
 
-    let col = create_collection_impl(&pool, "Export Col", Some("Export desc"))
+    let col = create_collection(&pool, "Export Col", Some("Export desc"))
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "export-skill-a")
+    add_skill_to_collection(&pool, &col.id, "export-skill-a")
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "export-skill-b")
+    add_skill_to_collection(&pool, &col.id, "export-skill-b")
         .await
         .unwrap();
 
-    let json_str = export_collection_impl(&pool, &col.id).await.unwrap();
+    let json_str = export_collection(&pool, &col.id).await.unwrap();
     let parsed: CollectionExport = serde_json::from_str(&json_str).unwrap();
 
     assert_eq!(parsed.version, 1);
@@ -340,11 +318,11 @@ async fn test_export_collection_produces_valid_json() {
 #[tokio::test]
 async fn test_export_collection_empty_skills() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "Empty Export", None)
+    let col = create_collection(&pool, "Empty Export", None)
         .await
         .unwrap();
 
-    let json_str = export_collection_impl(&pool, &col.id).await.unwrap();
+    let json_str = export_collection(&pool, &col.id).await.unwrap();
     let parsed: CollectionExport = serde_json::from_str(&json_str).unwrap();
 
     assert_eq!(parsed.skills.len(), 0);
@@ -353,11 +331,9 @@ async fn test_export_collection_empty_skills() {
 #[tokio::test]
 async fn test_export_collection_json_has_required_fields() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "Field Check", None)
-        .await
-        .unwrap();
+    let col = create_collection(&pool, "Field Check", None).await.unwrap();
 
-    let json_str = export_collection_impl(&pool, &col.id).await.unwrap();
+    let json_str = export_collection(&pool, &col.id).await.unwrap();
     let json_value: serde_json::Value = serde_json::from_str(&json_str).unwrap();
 
     assert!(json_value.get("version").is_some());
@@ -370,7 +346,7 @@ async fn test_export_collection_json_has_required_fields() {
 #[tokio::test]
 async fn test_export_nonexistent_collection_fails() {
     let pool = setup_test_db().await;
-    let result = export_collection_impl(&pool, "no-such-id").await;
+    let result = export_collection(&pool, "no-such-id").await;
     assert!(result.is_err());
 }
 
@@ -391,11 +367,11 @@ async fn test_import_collection_creates_collection() {
     })
     .unwrap();
 
-    let col = import_collection_impl(&pool, &json).await.unwrap();
+    let col = import_collection(&pool, &json).await.unwrap();
     assert_eq!(col.name, "Imported Col");
     assert_eq!(col.description.as_deref(), Some("Imported desc"));
 
-    let detail = get_collection_detail_impl(&pool, &col.id).await.unwrap();
+    let detail = get_collection_detail(&pool, &col.id).await.unwrap();
     assert_eq!(detail.skills.len(), 1);
     assert_eq!(detail.skills[0].id, "import-skill");
 }
@@ -418,8 +394,8 @@ async fn test_import_collection_skips_unknown_skills() {
     })
     .unwrap();
 
-    let col = import_collection_impl(&pool, &json).await.unwrap();
-    let detail = get_collection_detail_impl(&pool, &col.id).await.unwrap();
+    let col = import_collection(&pool, &json).await.unwrap();
+    let detail = get_collection_detail(&pool, &col.id).await.unwrap();
 
     // Only known-skill should be linked.
     assert_eq!(detail.skills.len(), 1);
@@ -429,7 +405,7 @@ async fn test_import_collection_skips_unknown_skills() {
 #[tokio::test]
 async fn test_import_collection_rejects_invalid_json() {
     let pool = setup_test_db().await;
-    let result = import_collection_impl(&pool, "not valid json").await;
+    let result = import_collection(&pool, "not valid json").await;
     assert!(result.is_err(), "invalid JSON should be rejected");
 }
 
@@ -447,7 +423,7 @@ async fn test_import_collection_rejects_empty_name() {
     })
     .unwrap();
 
-    let result = import_collection_impl(&pool, &json).await;
+    let result = import_collection(&pool, &json).await;
     assert!(
         result.is_err(),
         "empty name in import JSON should be rejected"
@@ -462,20 +438,18 @@ async fn test_import_then_export_roundtrip() {
     db::upsert_skill(&pool, &skill).await.unwrap();
 
     // Export from original collection.
-    let original = create_collection_impl(&pool, "Roundtrip", Some("desc"))
+    let original = create_collection(&pool, "Roundtrip", Some("desc"))
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &original.id, "roundtrip-skill")
+    add_skill_to_collection(&pool, &original.id, "roundtrip-skill")
         .await
         .unwrap();
 
-    let json = export_collection_impl(&pool, &original.id).await.unwrap();
+    let json = export_collection(&pool, &original.id).await.unwrap();
 
     // Import from that JSON.
-    let imported = import_collection_impl(&pool, &json).await.unwrap();
-    let detail = get_collection_detail_impl(&pool, &imported.id)
-        .await
-        .unwrap();
+    let imported = import_collection(&pool, &json).await.unwrap();
+    let detail = get_collection_detail(&pool, &imported.id).await.unwrap();
 
     assert_eq!(detail.name, "Roundtrip");
     assert_eq!(detail.skills.len(), 1);
@@ -532,17 +506,17 @@ async fn test_batch_install_collection_creates_symlinks() {
     }
 
     // Create a collection with both skills.
-    let col = create_collection_impl(&pool, "Batch Install Col", None)
+    let col = create_collection(&pool, "Batch Install Col", None)
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "batch-col-skill-1")
+    add_skill_to_collection(&pool, &col.id, "batch-col-skill-1")
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "batch-col-skill-2")
+    add_skill_to_collection(&pool, &col.id, "batch-col-skill-2")
         .await
         .unwrap();
 
-    let result = batch_install_collection_impl(
+    let result = batch_install_collection(
         &pool,
         &ActiveTarget::Local,
         &col.id,
@@ -616,17 +590,17 @@ async fn test_batch_install_collection_partial_failure() {
         db::upsert_skill(&pool, &skill).await.unwrap();
     }
 
-    let col = create_collection_impl(&pool, "Partial Batch", None)
+    let col = create_collection(&pool, "Partial Batch", None)
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "good-skill")
+    add_skill_to_collection(&pool, &col.id, "good-skill")
         .await
         .unwrap();
-    add_skill_to_collection_impl(&pool, &col.id, "missing-on-disk")
+    add_skill_to_collection(&pool, &col.id, "missing-on-disk")
         .await
         .unwrap();
 
-    let result = batch_install_collection_impl(
+    let result = batch_install_collection(
         &pool,
         &ActiveTarget::Local,
         &col.id,
@@ -642,7 +616,7 @@ async fn test_batch_install_collection_partial_failure() {
 #[tokio::test]
 async fn test_batch_install_nonexistent_collection_fails() {
     let pool = setup_test_db().await;
-    let result = batch_install_collection_impl(
+    let result = batch_install_collection(
         &pool,
         &ActiveTarget::Local,
         "no-such-collection",
@@ -655,11 +629,9 @@ async fn test_batch_install_nonexistent_collection_fails() {
 #[tokio::test]
 async fn test_batch_install_empty_collection_succeeds() {
     let pool = setup_test_db().await;
-    let col = create_collection_impl(&pool, "Empty Batch", None)
-        .await
-        .unwrap();
+    let col = create_collection(&pool, "Empty Batch", None).await.unwrap();
 
-    let result = batch_install_collection_impl(
+    let result = batch_install_collection(
         &pool,
         &ActiveTarget::Local,
         &col.id,

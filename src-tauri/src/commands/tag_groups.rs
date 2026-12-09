@@ -23,7 +23,9 @@ pub async fn list_tag_groups(
         "list_tag_groups",
         async move {
             let pool = state.active_db().await?;
-            list_tag_groups_impl(&pool).await.map_err(|e| e.to_string())
+            crate::services::tag_groups::list_tag_groups(&pool)
+                .await
+                .map_err(|e| e.to_string())
         }
         .await
     )
@@ -49,9 +51,11 @@ pub async fn create_tag_group(
                         .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&group.id))
                 },
                 || async move {
-                    create_tag_group_impl(&pool, input).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::tag_groups::create_tag_group(&pool, input)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await
@@ -78,9 +82,11 @@ pub async fn update_tag_group(
                 context,
                 |_| SafeOperationResult::succeeded("Tag group updated."),
                 || async move {
-                    update_tag_group_impl(&pool, &id, input).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::tag_groups::update_tag_group(&pool, &id, input)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await
@@ -106,9 +112,11 @@ pub async fn delete_tag_group(
                 context,
                 |_| SafeOperationResult::succeeded("Tag group deleted."),
                 || async move {
-                    delete_tag_group_impl(&pool, &id).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::tag_groups::delete_tag_group(&pool, &id)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await
@@ -136,9 +144,11 @@ pub async fn reorder_tag_groups(
                         .count(SafeDetailKey::RequestedCount, requested_count)
                 },
                 || async move {
-                    reorder_tag_groups_impl(&pool, ids).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::tag_groups::reorder_tag_groups(&pool, ids)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await
@@ -173,7 +183,7 @@ pub async fn set_tag_group(
                         .stable(SafeDetailKey::Mode, mode)
                 },
                 || async move {
-                    set_tag_group_impl(&pool, &tag_id, group_id.as_deref())
+                    crate::services::tag_groups::set_tag_group(&pool, &tag_id, group_id.as_deref())
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))

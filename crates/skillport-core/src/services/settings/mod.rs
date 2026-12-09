@@ -56,7 +56,7 @@ pub fn protected_settings_error(key: &str) -> SettingsError {
 }
 
 /// Return all scan directories, built-in first then custom ordered by added_at.
-pub async fn get_scan_directories_impl(pool: &DbPool) -> Result<Vec<ScanDirectory>, SettingsError> {
+pub async fn get_scan_directories(pool: &DbPool) -> Result<Vec<ScanDirectory>, SettingsError> {
     db::get_scan_directories(pool)
         .await
         .map_err(SettingsError::from)
@@ -64,15 +64,15 @@ pub async fn get_scan_directories_impl(pool: &DbPool) -> Result<Vec<ScanDirector
 
 /// Add a new custom (non-builtin) scan directory.
 /// Returns the newly created record.
-pub async fn add_scan_directory_impl(
+pub async fn add_scan_directory(
     pool: &DbPool,
     path: &str,
     label: Option<&str>,
 ) -> Result<ScanDirectory, SettingsError> {
-    add_scan_directory_impl_for_home(pool, path, label, None).await
+    add_scan_directory_for_home(pool, path, label, None).await
 }
 
-pub async fn add_scan_directory_impl_for_home(
+pub async fn add_scan_directory_for_home(
     pool: &DbPool,
     path: &str,
     label: Option<&str>,
@@ -97,14 +97,14 @@ pub fn expand_scan_directory_path(path: &str, remote_home: Option<&str>) -> Stri
 
 /// Remove a custom (non-builtin) scan directory by path.
 /// Returns an error if the directory is built-in or not found.
-pub async fn remove_scan_directory_impl(pool: &DbPool, path: &str) -> Result<(), SettingsError> {
+pub async fn remove_scan_directory(pool: &DbPool, path: &str) -> Result<(), SettingsError> {
     db::remove_scan_directory(pool, path)
         .await
         .map_err(SettingsError::from)
 }
 
 /// Toggle the `is_active` flag on a scan directory by path.
-pub async fn set_scan_directory_active_impl(
+pub async fn set_scan_directory_active(
     pool: &DbPool,
     path: &str,
     is_active: bool,
@@ -115,7 +115,7 @@ pub async fn set_scan_directory_active_impl(
 }
 
 /// Get a settings value by key. Returns `None` if the key is not set.
-pub async fn get_setting_impl(pool: &DbPool, key: &str) -> Result<Option<String>, SettingsError> {
+pub async fn get_setting(pool: &DbPool, key: &str) -> Result<Option<String>, SettingsError> {
     if is_protected_settings_key(key) {
         return Err(protected_settings_error(key));
     }
@@ -125,7 +125,7 @@ pub async fn get_setting_impl(pool: &DbPool, key: &str) -> Result<Option<String>
 }
 
 /// Get multiple settings values by key. Missing keys map to `None`.
-pub async fn get_settings_impl(
+pub async fn get_settings(
     pool: &DbPool,
     keys: &[String],
 ) -> Result<HashMap<String, Option<String>>, SettingsError> {
@@ -138,7 +138,7 @@ pub async fn get_settings_impl(
 }
 
 /// Set (upsert) a settings value.
-pub async fn set_setting_impl(pool: &DbPool, key: &str, value: &str) -> Result<(), SettingsError> {
+pub async fn set_setting(pool: &DbPool, key: &str, value: &str) -> Result<(), SettingsError> {
     validate_setting(key, value)?;
     db::set_setting(pool, key, value)
         .await
@@ -146,7 +146,7 @@ pub async fn set_setting_impl(pool: &DbPool, key: &str, value: &str) -> Result<(
 }
 
 /// Set (upsert) multiple settings values in one batch.
-pub async fn set_settings_impl(
+pub async fn set_settings(
     pool: &DbPool,
     values: &HashMap<String, String>,
 ) -> Result<(), SettingsError> {

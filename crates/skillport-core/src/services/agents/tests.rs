@@ -45,9 +45,9 @@ async fn test_list_platform_paths_resolves_local_paths() {
         category: Some("coding".to_string()),
         global_skills_dir: global_dir.to_string_lossy().into_owned(),
     };
-    add_custom_agent_impl(&pool, config).await.unwrap();
+    add_custom_agent(&pool, config).await.unwrap();
 
-    let paths = list_platform_paths_impl(&pool, None).await.unwrap();
+    let paths = list_platform_paths(&pool, None).await.unwrap();
     let custom = paths.get("path-agent").unwrap();
     assert_eq!(custom.global_skills_dir, global_dir.to_string_lossy());
     assert_eq!(custom.project_skills_dir, None);
@@ -64,7 +64,7 @@ async fn test_list_platform_paths_resolves_local_paths() {
 async fn test_list_platform_paths_resolves_remote_paths() {
     let pool = crate::test_support::mem_pool_with_home("/home/alice").await;
 
-    let paths = list_platform_paths_impl(&pool, Some("/home/alice"))
+    let paths = list_platform_paths(&pool, Some("/home/alice"))
         .await
         .unwrap();
     let claude = paths.get("claude-code").unwrap();
@@ -86,7 +86,7 @@ async fn test_list_platform_paths_resolves_remote_paths() {
 #[tokio::test]
 async fn test_get_agents_returns_all_builtin() {
     let pool = setup_test_db().await;
-    let agents = get_agents_impl(&pool).await.unwrap();
+    let agents = get_agents(&pool).await.unwrap();
     assert_eq!(
         agents.len(),
         BUILTIN_AGENT_COUNT,
@@ -105,7 +105,7 @@ async fn test_get_agents_detected_flag_reflects_fs() {
         .await
         .unwrap();
 
-    let agents = get_agents_impl(&pool).await.unwrap();
+    let agents = get_agents(&pool).await.unwrap();
     let claude = agents.iter().find(|a| a.id == "claude-code").unwrap();
     assert!(
         claude.is_detected,
@@ -123,7 +123,7 @@ async fn test_get_agents_not_detected_when_dir_missing() {
         .await
         .unwrap();
 
-    let agents = get_agents_impl(&pool).await.unwrap();
+    let agents = get_agents(&pool).await.unwrap();
     let claude = agents.iter().find(|a| a.id == "claude-code").unwrap();
     assert!(
         !claude.is_detected,
@@ -143,7 +143,7 @@ async fn test_get_agents_cached_uses_persisted_detection_state() {
     .await
     .unwrap();
 
-    let agents = get_agents_cached_impl(&pool).await.unwrap();
+    let agents = get_agents_cached(&pool).await.unwrap();
     let claude = agents.iter().find(|a| a.id == "claude-code").unwrap();
     assert!(
         claude.is_detected,
@@ -168,7 +168,7 @@ async fn test_detect_agents_updates_db() {
         .unwrap();
     assert!(!before.is_detected);
 
-    detect_agents_impl(&pool).await.unwrap();
+    detect_agents(&pool).await.unwrap();
 
     let after = db::get_agent_by_id(&pool, "claude-code")
         .await
@@ -183,7 +183,7 @@ async fn test_detect_agents_updates_db() {
 #[tokio::test]
 async fn test_detect_agents_returns_all_agents() {
     let pool = setup_test_db().await;
-    let agents = detect_agents_impl(&pool).await.unwrap();
+    let agents = detect_agents(&pool).await.unwrap();
     assert_eq!(agents.len(), BUILTIN_AGENT_COUNT);
 }
 
@@ -198,9 +198,9 @@ async fn test_add_custom_agent_appears_in_list() {
         global_skills_dir: "/tmp/my-custom/skills".to_string(),
     };
 
-    add_custom_agent_impl(&pool, config).await.unwrap();
+    add_custom_agent(&pool, config).await.unwrap();
 
-    let agents = get_agents_impl(&pool).await.unwrap();
+    let agents = get_agents(&pool).await.unwrap();
     assert_eq!(
         agents.len(),
         BUILTIN_AGENT_COUNT + 1,
@@ -223,7 +223,7 @@ async fn test_add_custom_agent_auto_generates_id() {
         global_skills_dir: "/tmp/auto/skills".to_string(),
     };
 
-    let agent = add_custom_agent_impl(&pool, config).await.unwrap();
+    let agent = add_custom_agent(&pool, config).await.unwrap();
     assert!(
         !agent.id.is_empty(),
         "auto-generated ID should not be empty"
@@ -249,7 +249,7 @@ async fn test_add_custom_agent_with_detected_dir() {
         global_skills_dir: skills_dir.to_string_lossy().into_owned(),
     };
 
-    let agent = add_custom_agent_impl(&pool, config).await.unwrap();
+    let agent = add_custom_agent(&pool, config).await.unwrap();
     assert!(
         agent.is_detected,
         "agent should be detected when skills dir exists"
@@ -266,7 +266,7 @@ async fn test_add_custom_agent_duplicate_id_fails() {
         category: None,
         global_skills_dir: "/tmp/first/skills".to_string(),
     };
-    add_custom_agent_impl(&pool, config).await.unwrap();
+    add_custom_agent(&pool, config).await.unwrap();
 
     let config2 = CustomAgentConfig {
         id: Some("unique-id".to_string()),
@@ -274,7 +274,7 @@ async fn test_add_custom_agent_duplicate_id_fails() {
         category: None,
         global_skills_dir: "/tmp/second/skills".to_string(),
     };
-    let result = add_custom_agent_impl(&pool, config2).await;
+    let result = add_custom_agent(&pool, config2).await;
     assert!(result.is_err(), "duplicate agent ID should fail");
 }
 
@@ -289,7 +289,7 @@ async fn test_add_custom_agent_default_category() {
         global_skills_dir: "/tmp/nc/skills".to_string(),
     };
 
-    let agent = add_custom_agent_impl(&pool, config).await.unwrap();
+    let agent = add_custom_agent(&pool, config).await.unwrap();
     assert_eq!(
         agent.category, "other",
         "default category should be 'other'"
@@ -307,7 +307,7 @@ async fn test_add_custom_agent_expands_tilde_path() {
         global_skills_dir: "~/.tilde-agent/skills".to_string(),
     };
 
-    let agent = add_custom_agent_impl(&pool, config).await.unwrap();
+    let agent = add_custom_agent(&pool, config).await.unwrap();
     assert!(
         !agent.global_skills_dir.starts_with('~'),
         "tilde paths must be expanded before persistence"
@@ -326,7 +326,7 @@ async fn test_add_custom_agent_expands_tilde_path_with_remote_home() {
         global_skills_dir: "~/.remote-agent/skills".to_string(),
     };
 
-    let agent = add_custom_agent_impl_for_home(&pool, config, Some("/home/alice"))
+    let agent = add_custom_agent_for_home(&pool, config, Some("/home/alice"))
         .await
         .unwrap();
     assert_eq!(agent.global_skills_dir, "/home/alice/.remote-agent/skills");
@@ -339,7 +339,7 @@ async fn add_test_custom_agent(pool: &DbPool, id: &str) {
         category: Some("other".to_string()),
         global_skills_dir: format!("/tmp/{}/skills", id),
     };
-    add_custom_agent_impl(pool, config).await.unwrap();
+    add_custom_agent(pool, config).await.unwrap();
 }
 
 #[tokio::test]
@@ -353,7 +353,7 @@ async fn test_update_custom_agent_changes_fields() {
         global_skills_dir: "/tmp/updated/skills".to_string(),
     };
 
-    let updated = update_custom_agent_impl(&pool, "update-me", config)
+    let updated = update_custom_agent(&pool, "update-me", config)
         .await
         .unwrap();
     assert_eq!(updated.display_name, "Updated Name");
@@ -373,7 +373,7 @@ async fn test_update_custom_agent_default_category() {
         global_skills_dir: "/tmp/cat-default/skills".to_string(),
     };
 
-    let updated = update_custom_agent_impl(&pool, "cat-default", config)
+    let updated = update_custom_agent(&pool, "cat-default", config)
         .await
         .unwrap();
     assert_eq!(
@@ -393,7 +393,7 @@ async fn test_update_custom_agent_expands_tilde_path() {
         global_skills_dir: "~/.tilde-update/skills".to_string(),
     };
 
-    let updated = update_custom_agent_impl(&pool, "tilde-update", config)
+    let updated = update_custom_agent(&pool, "tilde-update", config)
         .await
         .unwrap();
     assert!(
@@ -414,14 +414,10 @@ async fn test_update_custom_agent_expands_tilde_path_with_remote_home() {
         global_skills_dir: "~/.remote-update/skills".to_string(),
     };
 
-    let updated = update_custom_agent_impl_for_home(
-        &pool,
-        "remote-tilde-update",
-        config,
-        Some("/home/alice"),
-    )
-    .await
-    .unwrap();
+    let updated =
+        update_custom_agent_for_home(&pool, "remote-tilde-update", config, Some("/home/alice"))
+            .await
+            .unwrap();
     assert_eq!(
         updated.global_skills_dir,
         "/home/alice/.remote-update/skills"
@@ -438,7 +434,7 @@ async fn test_update_custom_agent_not_found_fails() {
         global_skills_dir: "/tmp/ghost/skills".to_string(),
     };
 
-    let result = update_custom_agent_impl(&pool, "nonexistent-agent", config).await;
+    let result = update_custom_agent(&pool, "nonexistent-agent", config).await;
     assert!(result.is_err(), "Updating a nonexistent agent should fail");
 }
 
@@ -452,7 +448,7 @@ async fn test_update_builtin_agent_fails() {
         global_skills_dir: "/tmp/hacked/skills".to_string(),
     };
 
-    let result = update_custom_agent_impl(&pool, "claude-code", config).await;
+    let result = update_custom_agent(&pool, "claude-code", config).await;
     assert!(result.is_err(), "Updating a built-in agent should fail");
 }
 
@@ -467,7 +463,7 @@ async fn test_update_custom_agent_empty_display_name_fails() {
         global_skills_dir: "/tmp/empty-name/skills".to_string(),
     };
 
-    let result = update_custom_agent_impl(&pool, "empty-name", config).await;
+    let result = update_custom_agent(&pool, "empty-name", config).await;
     assert!(result.is_err(), "Empty display name should fail validation");
 }
 
@@ -476,9 +472,9 @@ async fn test_remove_custom_agent_success() {
     let pool = setup_test_db().await;
     add_test_custom_agent(&pool, "removable").await;
 
-    remove_custom_agent_impl(&pool, "removable").await.unwrap();
+    remove_custom_agent(&pool, "removable").await.unwrap();
 
-    let agents = get_agents_impl(&pool).await.unwrap();
+    let agents = get_agents(&pool).await.unwrap();
     assert!(
         agents.iter().all(|a| a.id != "removable"),
         "Removed agent should no longer appear in agent list"
@@ -488,14 +484,14 @@ async fn test_remove_custom_agent_success() {
 #[tokio::test]
 async fn test_remove_custom_agent_not_found_fails() {
     let pool = setup_test_db().await;
-    let result = remove_custom_agent_impl(&pool, "ghost-agent").await;
+    let result = remove_custom_agent(&pool, "ghost-agent").await;
     assert!(result.is_err(), "Removing a nonexistent agent should fail");
 }
 
 #[tokio::test]
 async fn test_remove_builtin_agent_fails() {
     let pool = setup_test_db().await;
-    let result = remove_custom_agent_impl(&pool, "cursor").await;
+    let result = remove_custom_agent(&pool, "cursor").await;
     assert!(result.is_err(), "Removing a built-in agent should fail");
 }
 
@@ -503,13 +499,11 @@ async fn test_remove_builtin_agent_fails() {
 async fn test_set_agent_enabled_updates_builtin_agent() {
     let pool = setup_test_db().await;
 
-    let disabled = set_agent_enabled_impl(&pool, "claude-code", false)
+    let disabled = set_agent_enabled(&pool, "claude-code", false)
         .await
         .unwrap();
     assert!(!disabled.is_enabled);
 
-    let reenabled = set_agent_enabled_impl(&pool, "claude-code", true)
-        .await
-        .unwrap();
+    let reenabled = set_agent_enabled(&pool, "claude-code", true).await.unwrap();
     assert!(reenabled.is_enabled);
 }

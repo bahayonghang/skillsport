@@ -11,7 +11,7 @@ pub async fn get_skill_counts_summary(
         "get_skill_counts_summary",
         async move {
             let pool = state.active_db().await?;
-            get_skill_counts_summary_impl(&pool)
+            crate::services::dashboard::get_skill_counts_summary(&pool)
                 .await
                 .map_err(|e| e.to_string())
         }
@@ -27,7 +27,7 @@ pub async fn get_dashboard_central_summary(
         "get_dashboard_central_summary",
         async move {
             let pool = state.active_db().await?;
-            get_dashboard_central_summary_impl(&pool)
+            crate::services::dashboard::get_dashboard_central_summary(&pool)
                 .await
                 .map_err(|e| e.to_string())
         }
@@ -43,7 +43,7 @@ pub async fn get_bootstrap_snapshot(
         "get_bootstrap_snapshot",
         async move {
             let pool = state.active_db().await?;
-            get_bootstrap_snapshot_impl(&pool)
+            crate::services::dashboard::get_bootstrap_snapshot(&pool)
                 .await
                 .map_err(|e| e.to_string())
         }

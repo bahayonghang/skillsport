@@ -2,7 +2,7 @@ use crate::db::{self, Collection, DbPool, Skill};
 use crate::services::installation::{install_skill, InstallTransport};
 use crate::services::installation::{BatchInstallResult, FailedInstall};
 use crate::targets::ActiveTarget;
-pub use export_import::{export_collection_impl, import_collection_impl, CollectionExport};
+pub use export_import::{export_collection, import_collection, CollectionExport};
 use serde::{Deserialize, Serialize};
 
 mod error;
@@ -27,7 +27,7 @@ pub struct CollectionDetail {
 // ─── Core Implementations (testable without Tauri State) ─────────────────────
 
 /// Create a new collection and return it.
-pub async fn create_collection_impl(
+pub async fn create_collection(
     pool: &DbPool,
     name: &str,
     description: Option<&str>,
@@ -41,7 +41,7 @@ pub async fn create_collection_impl(
 }
 
 /// Return all collections.
-pub async fn get_collections_impl(pool: &DbPool) -> Result<Vec<Collection>, CollectionsError> {
+pub async fn get_collections(pool: &DbPool) -> Result<Vec<Collection>, CollectionsError> {
     db::get_all_collections(pool)
         .await
         .map_err(CollectionsError::from)
@@ -57,7 +57,7 @@ pub async fn get_collection_or_err(
 }
 
 /// Return a collection with its member skills.
-pub async fn get_collection_detail_impl(
+pub async fn get_collection_detail(
     pool: &DbPool,
     collection_id: &str,
 ) -> Result<CollectionDetail, CollectionsError> {
@@ -76,7 +76,7 @@ pub async fn get_collection_detail_impl(
 }
 
 /// Add a skill to a collection (idempotent).
-pub async fn add_skill_to_collection_impl(
+pub async fn add_skill_to_collection(
     pool: &DbPool,
     collection_id: &str,
     skill_id: &str,
@@ -89,7 +89,7 @@ pub async fn add_skill_to_collection_impl(
 }
 
 /// Remove a skill from a collection.
-pub async fn remove_skill_from_collection_impl(
+pub async fn remove_skill_from_collection(
     pool: &DbPool,
     collection_id: &str,
     skill_id: &str,
@@ -102,10 +102,7 @@ pub async fn remove_skill_from_collection_impl(
 }
 
 /// Delete a collection and all its skill memberships.
-pub async fn delete_collection_impl(
-    pool: &DbPool,
-    collection_id: &str,
-) -> Result<(), CollectionsError> {
+pub async fn delete_collection(pool: &DbPool, collection_id: &str) -> Result<(), CollectionsError> {
     get_collection_or_err(pool, collection_id).await?;
 
     db::delete_collection(pool, collection_id)
@@ -114,7 +111,7 @@ pub async fn delete_collection_impl(
 }
 
 /// Update a collection's name and optional description.
-pub async fn update_collection_impl(
+pub async fn update_collection(
     pool: &DbPool,
     collection_id: &str,
     name: &str,
@@ -137,7 +134,7 @@ pub async fn update_collection_impl(
 ///
 /// Each (skill, agent) pair is attempted independently. Failures are collected
 /// in the `failed` list rather than aborting the whole batch.
-pub async fn batch_install_collection_impl(
+pub async fn batch_install_collection(
     pool: &DbPool,
     active_target: &ActiveTarget,
     collection_id: &str,

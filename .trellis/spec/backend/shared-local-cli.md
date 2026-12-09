@@ -167,7 +167,7 @@ select a Cargo target and must not replace the `package.default-run` contract.
 
 ```rust
 // Wrong: cli_api calls a Tauri command impl, or skills list grows show-only fields.
-commands::agents::get_agents_impl(&pool).await?;
+commands::agents::get_agents(&pool).await?;
 
 // Correct: read agents from the repository and resolve paths in cli_api.
 let agents = crate::db::repos::agents_repo::get_all_agents(&pool).await?;

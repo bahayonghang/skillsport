@@ -3,7 +3,7 @@ use super::*;
 use crate::db;
 use crate::test_support::mem_pool as setup_test_db;
 
-// ── get_scan_directories_impl ─────────────────────────────────────────────
+// ── get_scan_directories ─────────────────────────────────────────────
 
 /// Counts unique global_skills_dir paths across all built-in agents — the
 /// same number that seed_builtin_scan_directories inserts.
@@ -18,7 +18,7 @@ fn expected_builtin_count() -> usize {
 #[tokio::test]
 async fn test_get_scan_directories_has_builtin_dirs_initially() {
     let pool = setup_test_db().await;
-    let dirs = get_scan_directories_impl(&pool).await.unwrap();
+    let dirs = get_scan_directories(&pool).await.unwrap();
     let builtin_count = expected_builtin_count();
     // After init, built-in scan directories are seeded automatically.
     assert_eq!(
@@ -41,14 +41,14 @@ async fn test_get_scan_directories_has_builtin_dirs_initially() {
 #[tokio::test]
 async fn test_get_scan_directories_returns_added() {
     let pool = setup_test_db().await;
-    add_scan_directory_impl(&pool, "/tmp/proj-a", Some("Project A"))
+    add_scan_directory(&pool, "/tmp/proj-a", Some("Project A"))
         .await
         .unwrap();
-    add_scan_directory_impl(&pool, "/tmp/proj-b", None)
+    add_scan_directory(&pool, "/tmp/proj-b", None)
         .await
         .unwrap();
 
-    let dirs = get_scan_directories_impl(&pool).await.unwrap();
+    let dirs = get_scan_directories(&pool).await.unwrap();
     // N built-in dirs are already there; we added 2 custom ones.
     let builtin_count = expected_builtin_count();
     assert_eq!(dirs.len(), builtin_count + 2);
@@ -57,12 +57,12 @@ async fn test_get_scan_directories_returns_added() {
     assert!(paths.contains(&"/tmp/proj-b"));
 }
 
-// ── add_scan_directory_impl ───────────────────────────────────────────────
+// ── add_scan_directory ───────────────────────────────────────────────
 
 #[tokio::test]
 async fn test_add_scan_directory_creates_non_builtin() {
     let pool = setup_test_db().await;
-    let dir = add_scan_directory_impl(&pool, "/tmp/my-project", Some("My Project"))
+    let dir = add_scan_directory(&pool, "/tmp/my-project", Some("My Project"))
         .await
         .unwrap();
 
@@ -78,7 +78,7 @@ async fn test_add_scan_directory_creates_non_builtin() {
 #[tokio::test]
 async fn test_add_scan_directory_without_label() {
     let pool = setup_test_db().await;
-    let dir = add_scan_directory_impl(&pool, "/tmp/no-label", None)
+    let dir = add_scan_directory(&pool, "/tmp/no-label", None)
         .await
         .unwrap();
     assert!(dir.label.is_none());
@@ -87,7 +87,7 @@ async fn test_add_scan_directory_without_label() {
 #[tokio::test]
 async fn test_add_scan_directory_expands_tilde() {
     let pool = setup_test_db().await;
-    let dir = add_scan_directory_impl(&pool, "~/.skillsmanage/custom-scan", None)
+    let dir = add_scan_directory(&pool, "~/.skillsmanage/custom-scan", None)
         .await
         .unwrap();
     assert!(
@@ -100,7 +100,7 @@ async fn test_add_scan_directory_expands_tilde() {
 #[tokio::test]
 async fn test_add_scan_directory_expands_tilde_with_remote_home() {
     let pool = setup_test_db().await;
-    let dir = add_scan_directory_impl_for_home(
+    let dir = add_scan_directory_for_home(
         &pool,
         "~/.skillsmanage/remote-scan",
         None,
@@ -115,37 +115,37 @@ async fn test_add_scan_directory_expands_tilde_with_remote_home() {
 #[tokio::test]
 async fn test_add_scan_directory_empty_path_fails() {
     let pool = setup_test_db().await;
-    let result = add_scan_directory_impl(&pool, "   ", None).await;
+    let result = add_scan_directory(&pool, "   ", None).await;
     assert!(result.is_err(), "Empty path should fail validation");
 }
 
 #[tokio::test]
 async fn test_add_scan_directory_duplicate_path_fails() {
     let pool = setup_test_db().await;
-    add_scan_directory_impl(&pool, "/tmp/same-path", None)
+    add_scan_directory(&pool, "/tmp/same-path", None)
         .await
         .unwrap();
-    let result = add_scan_directory_impl(&pool, "/tmp/same-path", None).await;
+    let result = add_scan_directory(&pool, "/tmp/same-path", None).await;
     assert!(
         result.is_err(),
         "Duplicate path should fail (UNIQUE constraint)"
     );
 }
 
-// ── remove_scan_directory_impl ────────────────────────────────────────────
+// ── remove_scan_directory ────────────────────────────────────────────
 
 #[tokio::test]
 async fn test_remove_scan_directory_success() {
     let pool = setup_test_db().await;
-    add_scan_directory_impl(&pool, "/tmp/removable", None)
+    add_scan_directory(&pool, "/tmp/removable", None)
         .await
         .unwrap();
 
-    remove_scan_directory_impl(&pool, "/tmp/removable")
+    remove_scan_directory(&pool, "/tmp/removable")
         .await
         .unwrap();
 
-    let dirs = get_scan_directories_impl(&pool).await.unwrap();
+    let dirs = get_scan_directories(&pool).await.unwrap();
     // Built-in dirs remain; only the custom /tmp/removable should be gone.
     let builtin_count = expected_builtin_count();
     assert_eq!(
@@ -162,7 +162,7 @@ async fn test_remove_scan_directory_success() {
 #[tokio::test]
 async fn test_remove_nonexistent_scan_directory_fails() {
     let pool = setup_test_db().await;
-    let result = remove_scan_directory_impl(&pool, "/nonexistent/path").await;
+    let result = remove_scan_directory(&pool, "/nonexistent/path").await;
     assert!(
         result.is_err(),
         "Removing a nonexistent directory should fail"
@@ -181,22 +181,22 @@ async fn test_remove_builtin_scan_directory_fails() {
     .await
     .unwrap();
 
-    let result = remove_scan_directory_impl(&pool, "/builtin/path").await;
+    let result = remove_scan_directory(&pool, "/builtin/path").await;
     assert!(result.is_err(), "Removing a built-in directory should fail");
 }
 
-// ── set_scan_directory_active_impl ────────────────────────────────────────
+// ── set_scan_directory_active ────────────────────────────────────────
 
 #[tokio::test]
 async fn test_set_scan_directory_active_disables() {
     let pool = setup_test_db().await;
-    add_scan_directory_impl(&pool, "/tmp/toggle-me", None)
+    add_scan_directory(&pool, "/tmp/toggle-me", None)
         .await
         .unwrap();
-    set_scan_directory_active_impl(&pool, "/tmp/toggle-me", false)
+    set_scan_directory_active(&pool, "/tmp/toggle-me", false)
         .await
         .unwrap();
-    let dirs = get_scan_directories_impl(&pool).await.unwrap();
+    let dirs = get_scan_directories(&pool).await.unwrap();
     let dir = dirs.iter().find(|d| d.path == "/tmp/toggle-me").unwrap();
     assert!(!dir.is_active, "Directory should be inactive");
 }
@@ -204,28 +204,28 @@ async fn test_set_scan_directory_active_disables() {
 #[tokio::test]
 async fn test_set_scan_directory_active_enables() {
     let pool = setup_test_db().await;
-    add_scan_directory_impl(&pool, "/tmp/re-enable-me", None)
+    add_scan_directory(&pool, "/tmp/re-enable-me", None)
         .await
         .unwrap();
     // First disable
-    set_scan_directory_active_impl(&pool, "/tmp/re-enable-me", false)
+    set_scan_directory_active(&pool, "/tmp/re-enable-me", false)
         .await
         .unwrap();
     // Then re-enable
-    set_scan_directory_active_impl(&pool, "/tmp/re-enable-me", true)
+    set_scan_directory_active(&pool, "/tmp/re-enable-me", true)
         .await
         .unwrap();
-    let dirs = get_scan_directories_impl(&pool).await.unwrap();
+    let dirs = get_scan_directories(&pool).await.unwrap();
     let dir = dirs.iter().find(|d| d.path == "/tmp/re-enable-me").unwrap();
     assert!(dir.is_active, "Directory should be active again");
 }
 
-// ── get_setting_impl ──────────────────────────────────────────────────────
+// ── get_setting ──────────────────────────────────────────────────────
 
 #[tokio::test]
 async fn test_get_setting_not_set_returns_none() {
     let pool = setup_test_db().await;
-    let value = get_setting_impl(&pool, "unset_key").await.unwrap();
+    let value = get_setting(&pool, "unset_key").await.unwrap();
     assert!(value.is_none(), "Unset key should return None");
 }
 
@@ -233,11 +233,9 @@ async fn test_get_setting_not_set_returns_none() {
 async fn test_protected_secret_settings_are_blocked() {
     let pool = setup_test_db().await;
 
-    assert!(get_setting_impl(&pool, "github_pat").await.is_err());
-    assert!(get_setting_impl(&pool, "ai_api_key").await.is_err());
-    assert!(get_setting_impl(&pool, "ai_api_key__deepseek")
-        .await
-        .is_err());
+    assert!(get_setting(&pool, "github_pat").await.is_err());
+    assert!(get_setting(&pool, "ai_api_key").await.is_err());
+    assert!(get_setting(&pool, "ai_api_key__deepseek").await.is_err());
 }
 
 #[tokio::test]
@@ -250,9 +248,9 @@ async fn test_batch_settings_block_protected_secret_keys() {
     );
     values.insert("ai_api_key__deepseek".to_string(), "token".to_string());
 
-    assert!(set_settings_impl(&pool, &values).await.is_err());
+    assert!(set_settings(&pool, &values).await.is_err());
     assert!(
-        get_settings_impl(&pool, &values.keys().cloned().collect::<Vec<_>>())
+        get_settings(&pool, &values.keys().cloned().collect::<Vec<_>>())
             .await
             .is_err()
     );
@@ -274,9 +272,9 @@ async fn test_batch_settings_block_protected_secret_keys() {
 #[tokio::test]
 async fn test_set_setting_empty_value_is_allowed() {
     let pool = setup_test_db().await;
-    let result = set_setting_impl(&pool, "ai_model__custom", "").await;
+    let result = set_setting(&pool, "ai_model__custom", "").await;
     assert!(result.is_ok(), "Setting an empty value should succeed");
-    let value = get_setting_impl(&pool, "ai_model__custom").await.unwrap();
+    let value = get_setting(&pool, "ai_model__custom").await.unwrap();
     assert_eq!(value.as_deref(), Some(""));
 }
 
@@ -292,7 +290,7 @@ async fn test_generic_setters_reject_internal_and_unknown_keys_with_stable_error
         "feature_gate_v1",
         "unknown_key",
     ] {
-        let error = set_setting_impl(&pool, key, "do-not-echo")
+        let error = set_setting(&pool, key, "do-not-echo")
             .await
             .unwrap_err()
             .to_string();
@@ -314,10 +312,7 @@ async fn test_batch_invalid_value_writes_nothing() {
         ),
     ]);
 
-    let error = set_settings_impl(&pool, &values)
-        .await
-        .unwrap_err()
-        .to_string();
+    let error = set_settings(&pool, &values).await.unwrap_err().to_string();
     assert_eq!(
         error,
         "setting_value_invalid: The setting value is invalid."
@@ -347,11 +342,11 @@ fn test_setting_audit_details_never_include_caller_keys_or_values() {
 async fn skills_cli_recent_sources_roundtrip_and_zero_write() {
     let pool = setup_test_db().await;
     let value = r#"["owner/repo"]"#;
-    set_setting_impl(&pool, "skills_cli.recent_sources", value)
+    set_setting(&pool, "skills_cli.recent_sources", value)
         .await
         .unwrap();
     assert_eq!(
-        get_setting_impl(&pool, "skills_cli.recent_sources")
+        get_setting(&pool, "skills_cli.recent_sources")
             .await
             .unwrap()
             .as_deref(),
@@ -359,14 +354,14 @@ async fn skills_cli_recent_sources_roundtrip_and_zero_write() {
     );
 
     let secret = r#"["https://user:token@github.com/owner/repo"]"#;
-    let error = set_setting_impl(&pool, "skills_cli.recent_sources", secret)
+    let error = set_setting(&pool, "skills_cli.recent_sources", secret)
         .await
         .unwrap_err()
         .to_string();
     assert!(error.starts_with("setting_value_invalid:"));
     assert!(!error.contains("token"));
     assert_eq!(
-        get_setting_impl(&pool, "skills_cli.recent_sources")
+        get_setting(&pool, "skills_cli.recent_sources")
             .await
             .unwrap()
             .as_deref(),
@@ -380,17 +375,14 @@ async fn skills_cli_recent_sources_roundtrip_and_zero_write() {
             r#"["owner/repo","owner/repo"]"#.to_string(),
         ),
     ]);
-    let batch_error = set_settings_impl(&pool, &values)
-        .await
-        .unwrap_err()
-        .to_string();
+    let batch_error = set_settings(&pool, &values).await.unwrap_err().to_string();
     assert_eq!(
         batch_error,
         "setting_value_invalid: The setting value is invalid."
     );
     assert_eq!(db::get_setting(&pool, "font_scale_v1").await.unwrap(), None);
     assert_eq!(
-        get_setting_impl(&pool, "skills_cli.recent_sources")
+        get_setting(&pool, "skills_cli.recent_sources")
             .await
             .unwrap()
             .as_deref(),

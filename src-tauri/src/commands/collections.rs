@@ -37,11 +37,13 @@ pub async fn create_collection(
                     )
                 },
                 || async move {
-                    create_collection_impl(&pool, &name, description.as_deref())
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
+                    crate::services::collections::create_collection(
+                        &pool,
+                        &name,
+                        description.as_deref(),
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
                 },
             )
             .await
@@ -56,7 +58,9 @@ pub async fn get_collections(
 ) -> crate::ipc_error::IpcResult<Vec<Collection>> {
     crate::ipc_boundary_async!("get_collections", {
         let pool = state.active_db().await?;
-        get_collections_impl(&pool).await.map_err(|e| e.to_string())
+        crate::services::collections::get_collections(&pool)
+            .await
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -69,7 +73,7 @@ pub async fn get_collection_detail(
 ) -> crate::ipc_error::IpcResult<CollectionDetail> {
     crate::ipc_boundary_async!("get_collection_detail", {
         let pool = state.active_db().await?;
-        get_collection_detail_impl(&pool, &collection_id)
+        crate::services::collections::get_collection_detail(&pool, &collection_id)
             .await
             .map_err(|e| e.to_string())
     })
@@ -102,11 +106,13 @@ pub async fn add_skill_to_collection(
                         .count(SafeDetailKey::AffectedCount, 1)
                 },
                 || async move {
-                    add_skill_to_collection_impl(&pool, &collection_id, &skill_id)
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
+                    crate::services::collections::add_skill_to_collection(
+                        &pool,
+                        &collection_id,
+                        &skill_id,
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
                 },
             )
             .await
@@ -140,11 +146,13 @@ pub async fn remove_skill_from_collection(
                         .count(SafeDetailKey::AffectedCount, 1)
                 },
                 || async move {
-                    remove_skill_from_collection_impl(&pool, &collection_id, &skill_id)
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
+                    crate::services::collections::remove_skill_from_collection(
+                        &pool,
+                        &collection_id,
+                        &skill_id,
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
                 },
             )
             .await
@@ -174,7 +182,7 @@ pub async fn delete_collection(
                 context,
                 |_| SafeOperationResult::succeeded("Collection deleted."),
                 || async move {
-                    delete_collection_impl(&pool, &collection_id)
+                    crate::services::collections::delete_collection(&pool, &collection_id)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -210,11 +218,14 @@ pub async fn update_collection(
                 context,
                 |_| SafeOperationResult::succeeded("Collection updated."),
                 || async move {
-                    update_collection_impl(&pool, &collection_id, &name, description.as_deref())
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
+                    crate::services::collections::update_collection(
+                        &pool,
+                        &collection_id,
+                        &name,
+                        description.as_deref(),
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
                 },
             )
             .await
@@ -261,11 +272,14 @@ pub async fn batch_install_collection(
                         .count(SafeDetailKey::SkippedCount, skipped)
                 },
                 || async move {
-                    batch_install_collection_impl(&pool, &active_target, &collection_id, &agent_ids)
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
+                    crate::services::collections::batch_install_collection(
+                        &pool,
+                        &active_target,
+                        &collection_id,
+                        &agent_ids,
+                    )
+                    .await
+                    .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
                 },
             )
             .await
@@ -295,7 +309,7 @@ pub async fn export_collection(
                 context,
                 |_| SafeOperationResult::succeeded("Collection exported."),
                 || async move {
-                    export_collection_impl(&pool, &collection_id)
+                    crate::services::collections::export_collection(&pool, &collection_id)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -330,9 +344,11 @@ pub async fn import_collection(
                     )
                 },
                 || async move {
-                    import_collection_impl(&pool, &json).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::collections::import_collection(&pool, &json)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await

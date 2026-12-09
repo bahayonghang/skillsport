@@ -35,13 +35,13 @@ pub struct UpdateSavedViewInput {
 
 // ─── impl layer (pool-driven, used by tests and command wrappers) ────────────
 
-pub async fn list_saved_views_impl(pool: &DbPool) -> Result<Vec<SavedView>, SavedViewsError> {
+pub async fn list_saved_views(pool: &DbPool) -> Result<Vec<SavedView>, SavedViewsError> {
     db::list_saved_views(pool)
         .await
         .map_err(SavedViewsError::from)
 }
 
-pub async fn create_saved_view_impl(
+pub async fn create_saved_view(
     pool: &DbPool,
     input: CreateSavedViewInput,
 ) -> Result<SavedView, SavedViewsError> {
@@ -65,7 +65,7 @@ pub async fn create_saved_view_impl(
     .map_err(SavedViewsError::from)
 }
 
-pub async fn update_saved_view_impl(
+pub async fn update_saved_view(
     pool: &DbPool,
     id: &str,
     input: UpdateSavedViewInput,
@@ -95,7 +95,7 @@ pub async fn update_saved_view_impl(
     .map_err(SavedViewsError::from)
 }
 
-pub async fn delete_saved_view_impl(pool: &DbPool, id: &str) -> Result<(), SavedViewsError> {
+pub async fn delete_saved_view(pool: &DbPool, id: &str) -> Result<(), SavedViewsError> {
     if db::get_saved_view(pool, id).await?.is_none() {
         return Err(SavedViewsError::NotFound(id.to_string()));
     }
@@ -104,10 +104,7 @@ pub async fn delete_saved_view_impl(pool: &DbPool, id: &str) -> Result<(), Saved
         .map_err(SavedViewsError::from)
 }
 
-pub async fn reorder_saved_views_impl(
-    pool: &DbPool,
-    ids: Vec<String>,
-) -> Result<(), SavedViewsError> {
+pub async fn reorder_saved_views(pool: &DbPool, ids: Vec<String>) -> Result<(), SavedViewsError> {
     db::reorder_saved_views(pool, &ids)
         .await
         .map_err(SavedViewsError::from)
@@ -142,7 +139,7 @@ mod tests {
     #[tokio::test]
     async fn create_saved_view_returns_row_with_generated_id_and_timestamps() {
         let pool = setup_test_db().await;
-        let view = create_saved_view_impl(&pool, make_input("Recent", "{\"q\":\"\"}"))
+        let view = create_saved_view(&pool, make_input("Recent", "{\"q\":\"\"}"))
             .await
             .unwrap();
         assert_eq!(view.name, "Recent");
@@ -156,7 +153,7 @@ mod tests {
     #[tokio::test]
     async fn create_saved_view_rejects_empty_name() {
         let pool = setup_test_db().await;
-        let err = create_saved_view_impl(&pool, make_input("   ", "{}"))
+        let err = create_saved_view(&pool, make_input("   ", "{}"))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("name"));
@@ -165,7 +162,7 @@ mod tests {
     #[tokio::test]
     async fn create_saved_view_rejects_empty_query() {
         let pool = setup_test_db().await;
-        let err = create_saved_view_impl(&pool, make_input("View", "   "))
+        let err = create_saved_view(&pool, make_input("View", "   "))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("query"));
@@ -174,18 +171,18 @@ mod tests {
     #[tokio::test]
     async fn list_saved_views_orders_pinned_first_then_sort_order() {
         let pool = setup_test_db().await;
-        let a = create_saved_view_impl(&pool, make_input("A", "{}"))
+        let a = create_saved_view(&pool, make_input("A", "{}"))
             .await
             .unwrap();
-        let b = create_saved_view_impl(&pool, make_input("B", "{}"))
+        let b = create_saved_view(&pool, make_input("B", "{}"))
             .await
             .unwrap();
-        let c = create_saved_view_impl(&pool, make_input("C", "{}"))
+        let c = create_saved_view(&pool, make_input("C", "{}"))
             .await
             .unwrap();
 
         // Pin B
-        update_saved_view_impl(
+        update_saved_view(
             &pool,
             &b.id,
             UpdateSavedViewInput {
@@ -196,7 +193,7 @@ mod tests {
         .await
         .unwrap();
 
-        let list = list_saved_views_impl(&pool).await.unwrap();
+        let list = list_saved_views(&pool).await.unwrap();
         assert_eq!(list.len(), 3);
         assert_eq!(list[0].id, b.id, "pinned first");
         // A 与 C 按 sort_order 升序：A 先创建（order 0），C 后（order 2）
@@ -207,13 +204,13 @@ mod tests {
     #[tokio::test]
     async fn create_saved_view_assigns_increasing_sort_order() {
         let pool = setup_test_db().await;
-        let a = create_saved_view_impl(&pool, make_input("A", "{}"))
+        let a = create_saved_view(&pool, make_input("A", "{}"))
             .await
             .unwrap();
-        let b = create_saved_view_impl(&pool, make_input("B", "{}"))
+        let b = create_saved_view(&pool, make_input("B", "{}"))
             .await
             .unwrap();
-        let c = create_saved_view_impl(&pool, make_input("C", "{}"))
+        let c = create_saved_view(&pool, make_input("C", "{}"))
             .await
             .unwrap();
         assert_eq!(a.sort_order, 0);
@@ -224,11 +221,11 @@ mod tests {
     #[tokio::test]
     async fn update_saved_view_changes_name_query_icon_pinned() {
         let pool = setup_test_db().await;
-        let v = create_saved_view_impl(&pool, make_input("Old", "{}"))
+        let v = create_saved_view(&pool, make_input("Old", "{}"))
             .await
             .unwrap();
 
-        let updated = update_saved_view_impl(
+        let updated = update_saved_view(
             &pool,
             &v.id,
             UpdateSavedViewInput {
@@ -252,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn update_saved_view_can_clear_icon_with_some_none() {
         let pool = setup_test_db().await;
-        let v = create_saved_view_impl(
+        let v = create_saved_view(
             &pool,
             CreateSavedViewInput {
                 name: "WithIcon".into(),
@@ -264,7 +261,7 @@ mod tests {
         .await
         .unwrap();
 
-        let updated = update_saved_view_impl(
+        let updated = update_saved_view(
             &pool,
             &v.id,
             UpdateSavedViewInput {
@@ -281,10 +278,10 @@ mod tests {
     #[tokio::test]
     async fn update_saved_view_rejects_empty_name() {
         let pool = setup_test_db().await;
-        let v = create_saved_view_impl(&pool, make_input("V", "{}"))
+        let v = create_saved_view(&pool, make_input("V", "{}"))
             .await
             .unwrap();
-        let err = update_saved_view_impl(
+        let err = update_saved_view(
             &pool,
             &v.id,
             UpdateSavedViewInput {
@@ -300,7 +297,7 @@ mod tests {
     #[tokio::test]
     async fn update_nonexistent_saved_view_fails() {
         let pool = setup_test_db().await;
-        let err = update_saved_view_impl(
+        let err = update_saved_view(
             &pool,
             "no-such-id",
             UpdateSavedViewInput {
@@ -316,42 +313,40 @@ mod tests {
     #[tokio::test]
     async fn delete_saved_view_removes_row() {
         let pool = setup_test_db().await;
-        let v = create_saved_view_impl(&pool, make_input("Doomed", "{}"))
+        let v = create_saved_view(&pool, make_input("Doomed", "{}"))
             .await
             .unwrap();
-        delete_saved_view_impl(&pool, &v.id).await.unwrap();
-        let list = list_saved_views_impl(&pool).await.unwrap();
+        delete_saved_view(&pool, &v.id).await.unwrap();
+        let list = list_saved_views(&pool).await.unwrap();
         assert!(list.is_empty());
     }
 
     #[tokio::test]
     async fn delete_nonexistent_saved_view_fails() {
         let pool = setup_test_db().await;
-        let err = delete_saved_view_impl(&pool, "no-such-id")
-            .await
-            .unwrap_err();
+        let err = delete_saved_view(&pool, "no-such-id").await.unwrap_err();
         assert!(err.to_string().contains("not found"));
     }
 
     #[tokio::test]
     async fn reorder_saved_views_updates_sort_order_to_index() {
         let pool = setup_test_db().await;
-        let a = create_saved_view_impl(&pool, make_input("A", "{}"))
+        let a = create_saved_view(&pool, make_input("A", "{}"))
             .await
             .unwrap();
-        let b = create_saved_view_impl(&pool, make_input("B", "{}"))
+        let b = create_saved_view(&pool, make_input("B", "{}"))
             .await
             .unwrap();
-        let c = create_saved_view_impl(&pool, make_input("C", "{}"))
+        let c = create_saved_view(&pool, make_input("C", "{}"))
             .await
             .unwrap();
 
         // 翻转顺序：C, B, A
-        reorder_saved_views_impl(&pool, vec![c.id.clone(), b.id.clone(), a.id.clone()])
+        reorder_saved_views(&pool, vec![c.id.clone(), b.id.clone(), a.id.clone()])
             .await
             .unwrap();
 
-        let list = list_saved_views_impl(&pool).await.unwrap();
+        let list = list_saved_views(&pool).await.unwrap();
         assert_eq!(list[0].id, c.id);
         assert_eq!(list[1].id, b.id);
         assert_eq!(list[2].id, a.id);
@@ -363,18 +358,18 @@ mod tests {
     #[tokio::test]
     async fn reorder_partial_list_only_updates_listed_ids() {
         let pool = setup_test_db().await;
-        let a = create_saved_view_impl(&pool, make_input("A", "{}"))
+        let a = create_saved_view(&pool, make_input("A", "{}"))
             .await
             .unwrap();
-        let _b = create_saved_view_impl(&pool, make_input("B", "{}"))
+        let _b = create_saved_view(&pool, make_input("B", "{}"))
             .await
             .unwrap();
-        let c = create_saved_view_impl(&pool, make_input("C", "{}"))
+        let c = create_saved_view(&pool, make_input("C", "{}"))
             .await
             .unwrap();
 
         // 只把 C 提到最前，A 退到位置 1。B 保持原 sort_order=1。
-        reorder_saved_views_impl(&pool, vec![c.id.clone(), a.id.clone()])
+        reorder_saved_views(&pool, vec![c.id.clone(), a.id.clone()])
             .await
             .unwrap();
 
@@ -403,7 +398,7 @@ mod tests {
                         .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&view.id))
                 },
                 || async move {
-                    create_saved_view_impl(
+                    create_saved_view(
                         &success_pool,
                         CreateSavedViewInput {
                             name: planted_name.to_string(),
@@ -427,7 +422,7 @@ mod tests {
                 OperationTarget::local(),
                 |_| SafeOperationResult::succeeded("Saved view created."),
                 || async move {
-                    create_saved_view_impl(
+                    create_saved_view(
                         &failure_pool,
                         CreateSavedViewInput {
                             name: " ".to_string(),

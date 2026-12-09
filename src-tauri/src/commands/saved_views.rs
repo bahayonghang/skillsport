@@ -24,7 +24,7 @@ pub async fn list_saved_views(
         "list_saved_views",
         async move {
             let pool = state.active_db().await?;
-            list_saved_views_impl(&pool)
+            crate::services::saved_views::list_saved_views(&pool)
                 .await
                 .map_err(|e| e.to_string())
         }
@@ -52,9 +52,11 @@ pub async fn create_saved_view(
                         .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&view.id))
                 },
                 || async move {
-                    create_saved_view_impl(&pool, input).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::saved_views::create_saved_view(&pool, input)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await
@@ -81,7 +83,7 @@ pub async fn update_saved_view(
                 context,
                 |_| SafeOperationResult::succeeded("Saved view updated."),
                 || async move {
-                    update_saved_view_impl(&pool, &id, input)
+                    crate::services::saved_views::update_saved_view(&pool, &id, input)
                         .await
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -111,9 +113,11 @@ pub async fn delete_saved_view(
                 context,
                 |_| SafeOperationResult::succeeded("Saved view deleted."),
                 || async move {
-                    delete_saved_view_impl(&pool, &id).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::saved_views::delete_saved_view(&pool, &id)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await
@@ -141,9 +145,11 @@ pub async fn reorder_saved_views(
                         .count(SafeDetailKey::RequestedCount, requested_count)
                 },
                 || async move {
-                    reorder_saved_views_impl(&pool, ids).await.map_err(|_| {
-                        ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                    })
+                    crate::services::saved_views::reorder_saved_views(&pool, ids)
+                        .await
+                        .map_err(|_| {
+                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                        })
                 },
             )
             .await

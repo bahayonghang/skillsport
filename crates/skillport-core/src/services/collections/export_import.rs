@@ -23,7 +23,7 @@ pub struct CollectionExport {
 }
 
 /// Export a collection to a JSON string matching the spec in docs/desktop-design.md.
-pub async fn export_collection_impl(
+pub async fn export_collection(
     pool: &DbPool,
     collection_id: &str,
 ) -> Result<String, CollectionsError> {
@@ -51,10 +51,7 @@ pub async fn export_collection_impl(
 /// silently skipped (they may not yet be scanned on this machine).
 ///
 /// Returns the newly created collection.
-pub async fn import_collection_impl(
-    pool: &DbPool,
-    json: &str,
-) -> Result<Collection, CollectionsError> {
+pub async fn import_collection(pool: &DbPool, json: &str) -> Result<Collection, CollectionsError> {
     let export: CollectionExport =
         serde_json::from_str(json).map_err(CollectionsError::InvalidJson)?;
 

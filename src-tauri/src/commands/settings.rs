@@ -17,7 +17,7 @@ pub async fn get_scan_directories(
 ) -> crate::ipc_error::IpcResult<Vec<ScanDirectory>> {
     crate::ipc_boundary_async!("get_scan_directories", {
         let pool = state.active_db().await?;
-        get_scan_directories_impl(&pool)
+        crate::services::settings::get_scan_directories(&pool)
             .await
             .map_err(|e| e.to_string())
     })
@@ -44,9 +44,14 @@ pub async fn add_scan_directory(
                 OperationContext::new(audit_target),
                 |_| SafeOperationResult::succeeded("Scan directory added."),
                 || async {
-                    add_scan_directory_impl_for_home(&pool, &path, label.as_deref(), remote_home)
-                        .await
-                        .map_err(|_| reviewed_failure(definition))
+                    crate::services::settings::add_scan_directory_for_home(
+                        &pool,
+                        &path,
+                        label.as_deref(),
+                        remote_home,
+                    )
+                    .await
+                    .map_err(|_| reviewed_failure(definition))
                 },
             )
             .await
@@ -72,7 +77,7 @@ pub async fn remove_scan_directory(
                 OperationContext::new(audit_target),
                 |_| SafeOperationResult::succeeded("Scan directory removed."),
                 || async {
-                    remove_scan_directory_impl(&pool, &path)
+                    crate::services::settings::remove_scan_directory(&pool, &path)
                         .await
                         .map_err(|_| reviewed_failure(definition))
                 },
@@ -104,7 +109,7 @@ pub async fn set_scan_directory_active(
                         .flag(SafeDetailKey::Changed, true)
                 },
                 || async {
-                    set_scan_directory_active_impl(&pool, &path, is_active)
+                    crate::services::settings::set_scan_directory_active(&pool, &path, is_active)
                         .await
                         .map_err(|_| reviewed_failure(definition))
                 },
@@ -119,7 +124,7 @@ pub async fn get_setting(
     key: String,
 ) -> crate::ipc_error::IpcResult<Option<String>> {
     crate::ipc_boundary_async!("get_setting", {
-        get_setting_impl(&state.db, &key)
+        crate::services::settings::get_setting(&state.db, &key)
             .await
             .map_err(|e| e.to_string())
     })
@@ -132,7 +137,7 @@ pub async fn get_settings(
     keys: Vec<String>,
 ) -> crate::ipc_error::IpcResult<HashMap<String, Option<String>>> {
     crate::ipc_boundary_async!("get_settings", {
-        get_settings_impl(&state.db, &keys)
+        crate::services::settings::get_settings(&state.db, &keys)
             .await
             .map_err(|e| e.to_string())
     })
@@ -242,7 +247,7 @@ pub async fn set_setting(
                         .stable(SafeDetailKey::Scope, category)
                 },
                 || async {
-                    set_setting_impl(&state.db, &key, &value)
+                    crate::services::settings::set_setting(&state.db, &key, &value)
                         .await
                         .map_err(|_| reviewed_failure(definition))
                 },
@@ -276,7 +281,7 @@ pub async fn set_settings(
                         .flag(SafeDetailKey::Changed, true)
                 },
                 || async {
-                    set_settings_impl(&state.db, &values)
+                    crate::services::settings::set_settings(&state.db, &values)
                         .await
                         .map_err(|_| reviewed_failure(definition))
                 },

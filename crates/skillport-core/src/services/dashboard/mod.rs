@@ -177,9 +177,7 @@ pub fn to_cached_agent(agent: db::Agent) -> AgentWithStatus {
     }
 }
 
-pub async fn get_skill_counts_summary_impl(
-    pool: &DbPool,
-) -> Result<SkillCountsSummary, DashboardError> {
+pub async fn get_skill_counts_summary(pool: &DbPool) -> Result<SkillCountsSummary, DashboardError> {
     let cached_skill_counts = db::get_skill_counts_by_agent(pool).await?;
     let (last_scan_at, scan_state) = load_scan_state(pool).await?;
 
@@ -190,12 +188,10 @@ pub async fn get_skill_counts_summary_impl(
     })
 }
 
-pub async fn get_bootstrap_snapshot_impl(
-    pool: &DbPool,
-) -> Result<BootstrapSnapshot, DashboardError> {
+pub async fn get_bootstrap_snapshot(pool: &DbPool) -> Result<BootstrapSnapshot, DashboardError> {
     let agents = db::get_all_agents(pool).await?;
-    let skill_counts = get_skill_counts_summary_impl(pool).await?;
-    let dashboard_central_summary = get_dashboard_central_summary_impl(pool).await?;
+    let skill_counts = get_skill_counts_summary(pool).await?;
+    let dashboard_central_summary = get_dashboard_central_summary(pool).await?;
     let collection_count = db::get_collection_count(pool).await?;
 
     Ok(BootstrapSnapshot {
@@ -208,7 +204,7 @@ pub async fn get_bootstrap_snapshot_impl(
     })
 }
 
-pub async fn get_dashboard_central_summary_impl(
+pub async fn get_dashboard_central_summary(
     pool: &DbPool,
 ) -> Result<DashboardCentralSummary, DashboardError> {
     let counts = crate::db::repos::dashboard_repo::count_dashboard_central_summary(pool).await?;
@@ -237,7 +233,7 @@ mod tests {
     async fn test_get_skill_counts_summary_defaults_to_idle_without_settings() {
         let pool = setup_test_db().await;
 
-        let summary = get_skill_counts_summary_impl(&pool).await.unwrap();
+        let summary = get_skill_counts_summary(&pool).await.unwrap();
         assert!(summary.cached_skill_counts.is_empty());
         assert_eq!(summary.scan_state, ScanState::Idle);
         assert!(summary.last_scan_at.is_none());
@@ -287,7 +283,7 @@ mod tests {
             .await
             .unwrap();
 
-        let snapshot = get_bootstrap_snapshot_impl(&pool).await.unwrap();
+        let snapshot = get_bootstrap_snapshot(&pool).await.unwrap();
 
         assert_eq!(
             snapshot.cached_skill_counts.get("central").copied(),
@@ -344,7 +340,7 @@ mod tests {
     async fn test_readiness_zero_when_no_central_skills() {
         let pool = setup_test_db().await;
 
-        let summary = get_dashboard_central_summary_impl(&pool).await.unwrap();
+        let summary = get_dashboard_central_summary(&pool).await.unwrap();
 
         assert_eq!(summary.readiness.score, 0);
         assert_eq!(summary.readiness.categorized_ratio, 0.0);
@@ -406,7 +402,7 @@ mod tests {
         .await
         .unwrap();
 
-        let summary = get_dashboard_central_summary_impl(&pool).await.unwrap();
+        let summary = get_dashboard_central_summary(&pool).await.unwrap();
 
         assert_eq!(summary.readiness.score, 100);
         assert!((summary.readiness.categorized_ratio - 1.0).abs() < f32::EPSILON);
@@ -474,7 +470,7 @@ mod tests {
             .unwrap();
         }
 
-        let summary = get_dashboard_central_summary_impl(&pool).await.unwrap();
+        let summary = get_dashboard_central_summary(&pool).await.unwrap();
 
         // 期望比率：分类 1/4、描述 2/4、有源 1/4、安装 2/4
         assert!((summary.readiness.categorized_ratio - 0.25).abs() < 1e-5);
