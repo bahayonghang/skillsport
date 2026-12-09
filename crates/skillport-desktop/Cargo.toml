@@ -47,9 +47,14 @@ windows-sys = { workspace = true, features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
-# build.rs turns src/i18n/locales/{en,zh}.json into typed keys (spec D20).
+# build.rs turns src/i18n/locales/{en,zh}.json into typed keys (spec D20), embeds
+# the exe VERSIONINFO and icon and links the VC runtime statically, as tauri-build
+# did for the 1.x exe (W3-01). embed-resource and static_vcruntime are already in
+# Cargo.lock through gpui-pre and tauri-build.
 [build-dependencies]
+embed-resource = "3.0.8"
 serde_json.workspace = true
+static_vcruntime = "3.0.0"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

@@ -1,0 +1,24 @@
+{
+  "productName": "SkillPort",
+  "identifier": "com.bahayonghang.skillport",
+  "publisher": "bahayonghang",
+  "mainBinaryName": "skillport",
+  "artifactPrefix": "skillport",
+  "homepage": "https://github.com/bahayonghang/skillsport",
+  "shortDescription": "AI Agent Skills Manager",
+  "longDescription": "Manage, discover, and install AI agent skills across local platforms from a SkillPort desktop app.",
+  "copyright": "",
+  "licenseFile": "LICENSE",
+  "icon": "src-tauri/icons/icon.ico",
+  "deepLinkSchemes": ["skillport"],
+  "allowDowngrades": false,
+  "nsis": {
+    "installMode": "currentUser",
+    "compression": "lzma",
+    "languages": ["English"]
+  },
+  "wix": {
+    "language": "en-US",
+    "upgradeCode": "28d41c68-f4a4-5134-b959-34babea58f7f"
+  }
+}

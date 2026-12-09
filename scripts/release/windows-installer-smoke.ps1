@@ -39,11 +39,33 @@
 .PARAMETER TimeoutMs
   Per-process deadline in milliseconds. Default 120000.
 
+.PARAMETER IdentityPath
+  Packaging identity JSON of the artifact (packaging/windows/*.json), for the
+  GPUI artifacts from scripts/release/build-windows-artifacts.mjs. Adds the
+  spec 6.3 checks: uninstall entry, install-dir key and protocol key written
+  for this identity, a seeded legacy WebView2 directory
+  (%LOCALAPPDATA%\<identifier>\EBWebView) deleted on install while its
+  siblings stay, and all of it gone again after uninstall.
+
+.PARAMETER AllowReleaseIdentity
+  Required with the release identity (packaging/windows/skillport.json).
+  Installing it replaces an installed SkillPort, so only use it on a
+  disposable machine such as a CI runner; local runs use
+  packaging/windows/smoke-identity.json.
+
+.NOTES
+  Every case launches the installed app with SKILLPORT_DATA_DIR, HOME and
+  USERPROFILE pointing at an empty directory next to the install root, and
+  fails if the real ~/.skillsmanage changed (file list, sizes, write times).
+
 .EXAMPLE
   pwsh -NoProfile -File scripts/release/windows-installer-smoke.ps1 -Fixture timeout
 
 .EXAMPLE
   pwsh -NoProfile -File scripts/release/windows-installer-smoke.ps1 -InstallerKind nsis -ArtifactPath <final-nsis-path> -ExpectedVersion <release-version> -InstallRoot <unique-temp-root> -SigningStatePath windows-signing.json
+
+.EXAMPLE
+  pwsh -NoProfile -File scripts/release/windows-installer-smoke.ps1 -InstallerKind nsis -ArtifactPath target/release/bundle/windows/skillport-smoke_2.0.0_windows_x64_nsis.exe -ExpectedVersion 2.0.0 -InstallRoot <unique-temp-root> -SigningStatePath <not-configured-state.json> -IdentityPath packaging/windows/smoke-identity.json
 #>
 [CmdletBinding()]
 param(
@@ -61,7 +83,11 @@ param(
 
   [string]$SigningStatePath,
 
-  [int]$TimeoutMs = 120000
+  [int]$TimeoutMs = 120000,
+
+  [string]$IdentityPath,
+
+  [switch]$AllowReleaseIdentity
 )
 
 Set-StrictMode -Version Latest
@@ -70,6 +96,7 @@ $script:ProcessTreeReapMs = 5000
 $script:LaunchSettleMs = 5000
 $script:FixtureHangTimeoutMs = 3000
 $script:MsiSuccessExitCodes = @(0, 3010)
+$script:LegacyVerifierName = "release-signature-verifier.exe"
 
 function Write-StageRecord {
   param(
@@ -343,6 +370,200 @@ function Stop-LaunchedApplication {
   return $cleaned
 }
 
+function Read-PackagingIdentity {
+  param([Parameter(Mandatory)][string]$Path)
+  if (-not (Test-Path -LiteralPath $Path)) {
+    throw "Packaging identity not found."
+  }
+  $identity = Get-Content -LiteralPath $Path -Raw -Encoding utf8 | ConvertFrom-Json
+  foreach ($field in @("productName", "identifier", "publisher", "deepLinkSchemes")) {
+    if ($null -eq $identity.PSObject.Properties[$field]) {
+      throw "Packaging identity is missing $field."
+    }
+  }
+  $releasePath = Join-Path $PSScriptRoot "..\..\packaging\windows\skillport.json"
+  $isRelease = $false
+  if (Test-Path -LiteralPath $releasePath) {
+    $release = Get-Content -LiteralPath $releasePath -Raw -Encoding utf8 | ConvertFrom-Json
+    $isRelease = ([string]$identity.identifier -eq [string]$release.identifier) -or ([string]$identity.productName -eq [string]$release.productName)
+  }
+  if ($isRelease -and -not $AllowReleaseIdentity) {
+    throw "The release identity replaces an installed SkillPort; pass -AllowReleaseIdentity only on a disposable machine, or use packaging/windows/smoke-identity.json."
+  }
+  $identity | Add-Member -NotePropertyName IsRelease -NotePropertyValue $isRelease
+  return $identity
+}
+
+function Get-AppDataFingerprint {
+  # The real app data directory, resolved before the launch environment is
+  # redirected. File list, sizes and write times; no contents are read.
+  $dir = Join-Path ([Environment]::GetFolderPath("UserProfile")) ".skillsmanage"
+  if (-not (Test-Path -LiteralPath $dir)) {
+    return "absent"
+  }
+  $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object FullName)
+  $lines = $files | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
+  $hash = [System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes)
+  return "$($files.Count):" + (($hash | ForEach-Object { $_.ToString("x2") }) -join "")
+}
+
+function Get-LegacyWebViewPaths {
+  param([Parameter(Mandatory)]$Identity)
+  $parent = Join-Path $env:LOCALAPPDATA ([string]$Identity.identifier)
+  return [pscustomobject]@{
+    Parent = $parent
+    WebView = Join-Path $parent "EBWebView"
+    Sibling = Join-Path $parent "skillport-smoke-keep.txt"
+  }
+}
+
+function Initialize-LegacyWebViewData {
+  param([Parameter(Mandatory)]$Identity)
+  # Stand-in for the 1.x WebView2 profile, plus a sibling that must survive.
+  $paths = Get-LegacyWebViewPaths -Identity $Identity
+  $storage = Join-Path $paths.WebView "Default\Local Storage\leveldb"
+  New-Item -ItemType Directory -Force -Path $storage | Out-Null
+  Set-Content -LiteralPath (Join-Path $storage "000003.log") -Value "skillport-smoke" -Encoding utf8
+  Set-Content -LiteralPath $paths.Sibling -Value "keep" -Encoding utf8
+}
+
+function Get-RegistryDefault {
+  param([Parameter(Mandatory)][string]$Path, [string]$Name = "")
+  $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+  if ($null -eq $key) {
+    return $null
+  }
+  return $key.GetValue($Name, $null, "DoNotExpandEnvironmentNames")
+}
+
+function Assert-Equal {
+  param($Actual, $Expected, [Parameter(Mandatory)][string]$What)
+  if ([string]$Actual -ne [string]$Expected) {
+    throw "$What is '$Actual', expected '$Expected'."
+  }
+}
+
+function Assert-InstalledIdentity {
+  param(
+    [Parameter(Mandatory)]$Identity,
+    [Parameter(Mandatory)]$Executable,
+    [Parameter(Mandatory)][string]$Version,
+    [string]$ProductCode
+  )
+  $exe = $Executable.FullName
+  $command = "`"$exe`" `"%1`""
+  if ($InstallerKind -eq "nsis") {
+    $uninstall = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($Identity.productName)"
+    Assert-Equal (Get-RegistryDefault $uninstall "DisplayName") $Identity.productName "Uninstall DisplayName"
+    Assert-Equal (Get-RegistryDefault $uninstall "DisplayVersion") $Version "Uninstall DisplayVersion"
+    Assert-Equal (Get-RegistryDefault $uninstall "Publisher") $Identity.publisher "Uninstall Publisher"
+    Assert-Equal (Get-RegistryDefault $uninstall "MainBinaryName") "skillport.exe" "Uninstall MainBinaryName"
+    Assert-Equal (Get-RegistryDefault $uninstall "InstallLocation") "`"$InstallRoot`"" "Uninstall InstallLocation"
+    Assert-Equal (Get-RegistryDefault "HKCU:\Software\$($Identity.publisher)\$($Identity.productName)") $InstallRoot "Remembered install dir"
+    $classes = "HKCU:\Software\Classes"
+    $protocolName = "URL:$($Identity.identifier) protocol"
+  }
+  else {
+    $uninstall = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$ProductCode"
+    Assert-Equal (Get-RegistryDefault $uninstall "DisplayName") $Identity.productName "MSI DisplayName"
+    $classes = "HKLM:\Software\Classes"
+    # tauri-bundler 2.11.0 main.wxs renders bundle_id empty inside the scheme loop.
+    $protocolName = "URL: protocol"
+  }
+  foreach ($scheme in @($Identity.deepLinkSchemes)) {
+    $key = "$classes\$scheme"
+    Assert-Equal (Get-RegistryDefault $key) $protocolName "$scheme protocol name"
+    Assert-Equal (Get-RegistryDefault $key "URL Protocol") "" "$scheme URL Protocol"
+    Assert-Equal (Get-RegistryDefault "$key\shell\open\command") $command "$scheme open command"
+  }
+  Write-StageRecord -Stage "registration" -Outcome "ok" -TimedOut $false -CleanupOutcome "not-required"
+
+  $paths = Get-LegacyWebViewPaths -Identity $Identity
+  if (Test-Path -LiteralPath $paths.WebView) {
+    throw "Legacy WebView2 data was not deleted on install."
+  }
+  if (-not (Test-Path -LiteralPath $paths.Sibling)) {
+    throw "Install deleted more than the legacy WebView2 data directory."
+  }
+  Write-StageRecord -Stage "legacy-webview" -Outcome "ok" -TimedOut $false -CleanupOutcome "not-required"
+
+  # 1.x installed skillport-cli.exe next to the app; 2.0 keeps it and drops the
+  # 1.x release-signature-verifier.exe (seeded before an NSIS install).
+  $installDir = $Executable.DirectoryName
+  if (-not (Test-Path -LiteralPath (Join-Path $installDir "skillport-cli.exe"))) {
+    throw "skillport-cli.exe was not installed next to skillport.exe."
+  }
+  if (Test-Path -LiteralPath (Join-Path $installDir $script:LegacyVerifierName)) {
+    throw "The 1.x release-signature-verifier.exe was not deleted on install."
+  }
+  Write-StageRecord -Stage "layout" -Outcome "ok" -TimedOut $false -CleanupOutcome "not-required"
+}
+
+function Test-IdentityRemoved {
+  param([Parameter(Mandatory)]$Identity, [string]$ProductCode)
+  $leftovers = @()
+  if ($InstallerKind -eq "nsis") {
+    $uninstall = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($Identity.productName)"
+    $classes = "HKCU:\Software\Classes"
+  }
+  else {
+    $uninstall = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$ProductCode"
+    $classes = "HKLM:\Software\Classes"
+  }
+  if (Test-Path -LiteralPath $uninstall) {
+    $leftovers += "uninstall entry"
+  }
+  foreach ($scheme in @($Identity.deepLinkSchemes)) {
+    if (Test-Path -LiteralPath "$classes\$scheme") {
+      $leftovers += "$scheme protocol"
+    }
+  }
+  return $leftovers
+}
+
+function Remove-SmokeIdentityResidue {
+  param([Parameter(Mandatory)]$Identity)
+  # Only what this script seeded, and (for test identities) the install-dir
+  # key the NSIS uninstaller keeps on purpose. Never the release keys.
+  $paths = Get-LegacyWebViewPaths -Identity $Identity
+  Remove-Item -LiteralPath $paths.Sibling -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $paths.WebView -Recurse -Force -ErrorAction SilentlyContinue
+  if ((Test-Path -LiteralPath $paths.Parent) -and @(Get-ChildItem -LiteralPath $paths.Parent -Force).Count -eq 0) {
+    Remove-Item -LiteralPath $paths.Parent -Force
+  }
+  if (-not $Identity.IsRelease) {
+    $publisherKey = "HKCU:\Software\$($Identity.publisher)"
+    Remove-Item -LiteralPath "$publisherKey\$($Identity.productName)" -Recurse -Force -ErrorAction SilentlyContinue
+    if ((Test-Path -LiteralPath $publisherKey) -and @(Get-ChildItem -LiteralPath $publisherKey).Count -eq 0 -and @((Get-Item -LiteralPath $publisherKey).GetValueNames()).Count -eq 0) {
+      Remove-Item -LiteralPath $publisherKey -Force
+    }
+  }
+}
+
+function Start-IsolatedApplication {
+  param([Parameter(Mandatory)]$Executable, [Parameter(Mandatory)][string]$DataRoot)
+  # The installed app must never open the real ~/.skillsmanage: point its data
+  # dir override and both home variables at an empty directory.
+  $profileDir = Join-Path $DataRoot "home"
+  $dataDir = Join-Path $profileDir ".skillsmanage"
+  New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+  $overrides = @{ SKILLPORT_DATA_DIR = $dataDir; HOME = $profileDir; USERPROFILE = $profileDir }
+  $saved = @{}
+  foreach ($name in $overrides.Keys) {
+    $saved[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
+    [Environment]::SetEnvironmentVariable($name, $overrides[$name], "Process")
+  }
+  try {
+    return Start-Process -FilePath $Executable.FullName -WorkingDirectory $Executable.DirectoryName -PassThru -WindowStyle Hidden
+  }
+  finally {
+    foreach ($name in $saved.Keys) {
+      [Environment]::SetEnvironmentVariable($name, $saved[$name], "Process")
+    }
+  }
+}
+
 function Invoke-TimeoutFixture {
   $shell = (Get-Command pwsh -ErrorAction Stop).Source
   $result = Invoke-BoundedProcess -FilePath $shell -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 60") -DeadlineMs $script:FixtureHangTimeoutMs -Stage "fixture-timeout"
@@ -368,7 +589,16 @@ function Invoke-InstallerCase {
     throw "Installer artifact was not found."
   }
 
+  # NSIS only honours an absolute `/D=` path with backslashes (it falls back to
+  # the default install dir otherwise), and the registry checks compare paths.
+  $script:InstallRoot = [System.IO.Path]::GetFullPath($InstallRoot).TrimEnd([char]92)
   $signingState = Read-SigningState -Path $SigningStatePath
+  $identity = $null
+  if (-not [string]::IsNullOrWhiteSpace($IdentityPath)) {
+    $identity = Read-PackagingIdentity -Path $IdentityPath
+  }
+  $dataRoot = "$($InstallRoot.TrimEnd([char]92))-appdata"
+  $appDataBefore = Get-AppDataFingerprint
   $digest = (Get-FileHash -LiteralPath $ArtifactPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $appProcess = $null
   $productCode = $null
@@ -379,6 +609,13 @@ function Invoke-InstallerCase {
 
   try {
     New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
+    if ($null -ne $identity) {
+      Initialize-LegacyWebViewData -Identity $identity
+      if ($InstallerKind -eq "nsis") {
+        # Stand-in for the 1.x copy an /UPDATE or silent upgrade leaves behind.
+        Set-Content -LiteralPath (Join-Path $InstallRoot $script:LegacyVerifierName) -Value "skillport-smoke" -Encoding utf8
+      }
+    }
     $installResult = $null
     if ($InstallerKind -eq "nsis") {
       $installResult = Invoke-BoundedProcess -FilePath $ArtifactPath -ArgumentList @("/S", "/D=$InstallRoot") -DeadlineMs $TimeoutMs -Stage "install"
@@ -399,8 +636,11 @@ function Invoke-InstallerCase {
 
     $executable = Resolve-InstalledSkillPort -CaseInstallRoot $InstallRoot
     Assert-InstalledExecutable -Executable $executable -Version $ExpectedVersion -SigningState $signingState
+    if ($null -ne $identity) {
+      Assert-InstalledIdentity -Identity $identity -Executable $executable -Version $ExpectedVersion -ProductCode $productCode
+    }
 
-    $appProcess = Start-Process -FilePath $executable.FullName -WorkingDirectory $executable.DirectoryName -PassThru -WindowStyle Hidden
+    $appProcess = Start-IsolatedApplication -Executable $executable -DataRoot $dataRoot
     if ($null -eq $appProcess) {
       throw "Failed to launch installed skillport.exe."
     }
@@ -428,6 +668,16 @@ function Invoke-InstallerCase {
         if (Test-Path -LiteralPath $InstallRoot) {
           $uninstaller = Get-ChildItem -LiteralPath $InstallRoot -Recurse -File -Filter "uninstall.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
         }
+        if ($null -eq $uninstaller -and $null -ne $identity) {
+          # The installer ignored /D= and used its default directory: remove
+          # that install too, found through this identity's uninstall entry.
+          $registered = Get-RegistryDefault "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($identity.productName)" "UninstallString"
+          if (-not [string]::IsNullOrWhiteSpace($registered)) {
+            $uninstaller = Get-Item -LiteralPath ([string]$registered).Trim('"') -ErrorAction SilentlyContinue
+            $cleanupFailed = $true
+            Write-StageRecord -Stage "install-location" -Outcome "failed" -TimedOut $false -CleanupOutcome "pending"
+          }
+        }
         if ($null -ne $uninstaller) {
           $uninstallResult = Invoke-BoundedProcess -FilePath $uninstaller.FullName -ArgumentList @("/S") -DeadlineMs $TimeoutMs -Stage "uninstall"
           $uninstallExit = @{}
@@ -450,6 +700,31 @@ function Invoke-InstallerCase {
         if ($uninstallResult.timedOut -or $uninstallResult.outcome -ne "ok") {
           $cleanupFailed = $true
         }
+      }
+
+      if ($null -ne $identity) {
+        # The NSIS uninstaller re-launches itself from %TEMP% and the first
+        # process exits at once, so wait (bounded) for the copy to finish.
+        $removalDeadline = [datetime]::UtcNow.AddMilliseconds($TimeoutMs)
+        do {
+          $leftovers = @(Test-IdentityRemoved -Identity $identity -ProductCode $productCode)
+          if ($leftovers.Count -eq 0) {
+            break
+          }
+          Start-Sleep -Milliseconds 250
+        } while ([datetime]::UtcNow -lt $removalDeadline)
+        Remove-SmokeIdentityResidue -Identity $identity
+        $unregistered = $(if ($leftovers.Count -eq 0) { "ok" } else { "failed" })
+        Write-StageRecord -Stage "unregister" -Outcome $unregistered -TimedOut $false -CleanupOutcome $unregistered
+        if ($leftovers.Count -gt 0) {
+          $cleanupFailed = $true
+        }
+      }
+      Remove-Item -LiteralPath $dataRoot -Recurse -Force -ErrorAction SilentlyContinue
+      $appDataOutcome = $(if ((Get-AppDataFingerprint) -eq $appDataBefore) { "ok" } else { "failed" })
+      Write-StageRecord -Stage "app-data-unchanged" -Outcome $appDataOutcome -TimedOut $false -CleanupOutcome "not-required"
+      if ($appDataOutcome -ne "ok") {
+        $cleanupFailed = $true
       }
 
       $residue = @()

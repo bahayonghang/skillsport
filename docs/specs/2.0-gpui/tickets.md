@@ -285,6 +285,7 @@
 ### W3-04 Release workflow 改造为 GPUI 产物
 
 - **范围**：`.github/workflows/release-desktop.yml` 改为构建 desktop crate 并调用 W3-01 / W3-02 的打包；保持签名顺序 Authenticode → `.sig`（`npx @tauri-apps/cli signer sign`）→ `generate-latest-json.mjs`；`release-context.mjs` 的版本来源与 Tauri 壳闸门随之调整；release / signing / artifacts 相关脚本与测试更新；`updater-staging-smoke` 改造。
+- **W3-01 交接**：打包入口是 `scripts/release/build-windows-artifacts.mjs`，安装包需要 `cargo build -p skillport-desktop -p skillport-cli --release --locked` 的两个 exe（`--binary` / `--cli-binary`）；Authenticode 是否覆盖 `skillport-cli.exe` 需按 1.x 的签名范围核对（W3-01 未核对）。
 - **验收**：rehearsal 模式完整跑通并产出全部产物；NSIS、`.sig`、`latest.json`、MSI、ZIP 版本与哈希一致。
 - **W3-02 交接**：macOS / Linux 改为 `cargo build -p skillport-desktop -p skillport-cli --release --locked`（macOS 两个 Apple target 各一次）后运行 `node scripts/release/build-unix-artifacts.mjs --platform macos` 或 `--platform linux --arch x86_64|arm64`，产物直接用发布名写入 `--out`；runner 先 `cargo install --locked cargo-packager --version 0.11.8`（Linux 另装 `cargo-generate-rpm --version 0.21.1`）；Linux apt 依赖换成 `ci.yml` linux lane 中的 GPUI 一组（`libxkbcommon-dev`、`libxkbcommon-x11-dev`、`libwayland-dev`、`libx11-xcb-dev`、`libfontconfig1-dev`、`libfreetype6-dev`）加 `build-essential`、`pkg-config`、`libssl-dev`，保留 `libfuse2`、`file`（AppImage）；WebKitGTK 一组可删。AppImage 打包时 cargo-packager 从 GitHub 下载 linuxdeploy / AppRun（其中 linuxdeploy-plugin-appimage 是 `continuous`，未固定）。冒烟步骤见 W3-02 报告。
 
@@ -307,5 +308,6 @@
 ### W3-08 切换：删除 React / Tauri，收敛 CI，发布 2.0.0（ready-for-human）
 
 - **范围**：删除 `src/`、`src-tauri/` 壳、`index.html`、vite / vitest / eslint / tsc / React 相关依赖与配置；locales 迁入 desktop crate；`just ci` 收敛为 spec §10 的 Rust 为主流程；删除 IPC 字典与 `ipc:codegen`；desktop bin 由 `skillport-desktop` 改名为 `skillport` 并移除 entrypoint 检查中的过渡规则；移除 release-context 的 Tauri 壳闸门；契约测试按 spec §9 处置完毕；正式发布 2.0.0（维护者执行）。
+- **W3-01 交接**：`src-tauri/icons/icon.ico` 仍被 `packaging/windows/{skillport,smoke-identity}.json` 与 `crates/skillport-desktop/build-support/windows_resources.rs` 引用，删除 `src-tauri/` 前先迁走；`windowsPackaging.test.ts` 中与 `tauri.conf.json` 的一致性用例随之删除（键值已记录在 spec §6.3）。
 - **验收**：`just ci` 通过；rehearsal 与 W3-05、W3-06 报告齐全；2.0.0 发布后 `latest.json` 指向 2.0 NSIS；`release/1.x` 后续发布按 `docs/agents/git-and-release.md` 关闭 latest。
 - **W3-02 交接**：`packaging/macos/cargo-packager.json` 与 `packaging/linux/cargo-packager.json` 引用 `src-tauri/icons/`（`icon.icns` 与 4 个 PNG），删除 `src-tauri/` 前先迁走；bin 改名为 `skillport` 后 `build-unix-artifacts.mjs` 的 `BINARIES` 暂存改名随之去掉；`unixPackaging.test.ts` 中与 `tauri.conf.json` 的一致性断言改为字面值。
