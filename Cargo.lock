@@ -8536,6 +8536,7 @@ dependencies = [
  "serde_json",
  "skillport-core",
  "sqlx",
+ "static_vcruntime",
  "tempfile",
  "tokio",
  "zip",
