@@ -4,7 +4,6 @@ use gpui::{px, size, AppContext as _, TaskExt as _, TitlebarOptions, WindowBound
 use gpui_component::Theme;
 
 use crate::bridge;
-use crate::data_dir;
 use crate::i18n::{self, t};
 use crate::models::central::{core_source, CentralModel};
 use crate::platform::{self, material::resolve_backdrop};
@@ -16,7 +15,6 @@ pub const APP_ID: &str = "com.bahayonghang.skillport";
 
 pub fn run() {
     i18n::init(i18n::system_language());
-    let data_dir = data_dir::resolve();
     let backdrop = resolve_backdrop(platform::material_inputs());
 
     gpui_kit::application()
@@ -60,7 +58,7 @@ pub fn run() {
                 app_id: Some(APP_ID.to_string()),
                 ..Default::default()
             };
-            let database = data_dir.database();
+            let database = skillport_core::paths::app_database_path();
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let central = cx.new(|cx| CentralModel::new(core_source(database), cx));
                 cx.new(|cx| SkeletonView::new(central, window, cx))

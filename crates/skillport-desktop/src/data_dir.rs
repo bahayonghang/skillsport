@@ -1,83 +1,95 @@
-//! Where the desktop shell finds its database.
+//! Isolated app data for the desktop binary (`--data-dir` / `SKILLPORT_DATA_DIR`).
 //!
 //! The default is the 1.x policy unchanged: `paths::app_data_dir()`
-//! (`~/.skillsmanage`, with the Windows legacy-HOME rule). `SKILLPORT_DATA_DIR`
-//! is a development / test override that points the shell at an isolated copy
-//! (for example a backup of a real library) so a 2.0 build never migrates,
-//! seeds or locks the real directory during verification. W3-05 ("isolated
-//! app data") builds on it.
+//! (`~/.skillsmanage`, with the Windows legacy-HOME rule). The override is a
+//! development / test switch that points the shell at an isolated copy (for
+//! example a backup of a real library) so a 2.0 build never migrates, seeds or
+//! locks the real directory during verification. W3-05 ("isolated app data")
+//! builds on it.
 //!
-//! The override only moves the database this crate opens. Core helpers that
-//! call `paths::app_data_dir()` themselves (logs, the Central mutation lock)
-//! are not redirected; the W0 skeleton calls none of them.
+//! `main` installs it through `skillport_core::paths::set_app_data_dir_override`
+//! before anything resolves a path, so the whole app data directory moves:
+//! database, logs, the Central mutation lock, protected secrets and the
+//! recovery and cache dirs. The 1.x Tauri shell never installs one.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use skillport_core::paths;
+use skillport_core::paths::{self, AppDataDirOverrideError};
 
 pub const DATA_DIR_ENV: &str = "SKILLPORT_DATA_DIR";
-pub const DATABASE_FILE_NAME: &str = "db.sqlite";
+pub const DATA_DIR_FLAG: &str = "--data-dir";
 
-/// The app data directory and whether it came from the override.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataDir {
-    pub path: PathBuf,
-    pub overridden: bool,
-}
-
-impl DataDir {
-    pub fn database(&self) -> PathBuf {
-        self.path.join(DATABASE_FILE_NAME)
+/// Pure selection: `--data-dir <path>` or `--data-dir=<path>` wins over the
+/// environment variable; empty values count as absent.
+pub fn requested_override(
+    args: impl IntoIterator<Item = OsString>,
+    env_value: Option<OsString>,
+) -> Option<PathBuf> {
+    let mut args = args.into_iter();
+    let mut from_flag = None;
+    while let Some(arg) = args.next() {
+        if arg == DATA_DIR_FLAG {
+            from_flag = args.next();
+        } else if let Some(value) = arg
+            .to_str()
+            .and_then(|text| text.strip_prefix(DATA_DIR_FLAG))
+            .and_then(|rest| rest.strip_prefix('='))
+        {
+            from_flag = Some(OsString::from(value));
+        }
     }
+    from_flag
+        .or(env_value)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
-/// Pure resolution: a non-empty override wins, otherwise the default.
-pub fn resolve_from(
-    override_value: Option<OsString>,
-    default: impl FnOnce() -> PathBuf,
-) -> DataDir {
-    match override_value.filter(|value| !value.is_empty()) {
-        Some(value) => DataDir {
-            path: PathBuf::from(value),
-            overridden: true,
-        },
-        None => DataDir {
-            path: default(),
-            overridden: false,
-        },
+/// Read the process arguments and environment and install the override, if
+/// any. Call first thing in `main`.
+pub fn install_from_process() -> Result<Option<PathBuf>, AppDataDirOverrideError> {
+    let requested = requested_override(std::env::args_os().skip(1), std::env::var_os(DATA_DIR_ENV));
+    if let Some(dir) = &requested {
+        paths::set_app_data_dir_override(dir.clone())?;
     }
-}
-
-pub fn resolve() -> DataDir {
-    resolve_from(std::env::var_os(DATA_DIR_ENV), paths::app_data_dir)
+    Ok(requested)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_from, DATABASE_FILE_NAME};
+    use super::{requested_override, DATA_DIR_FLAG};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    #[test]
-    fn default_policy_is_used_without_an_override() {
-        let dir = resolve_from(None, || PathBuf::from("default-home/.skillsmanage"));
-        assert!(!dir.overridden);
-        assert_eq!(dir.path, PathBuf::from("default-home/.skillsmanage"));
-        let empty = resolve_from(Some(OsString::new()), || PathBuf::from("fallback"));
-        assert!(!empty.overridden);
-        assert_eq!(empty.path, PathBuf::from("fallback"));
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
     }
 
     #[test]
-    fn override_points_at_the_isolated_copy() {
-        let dir = resolve_from(Some(OsString::from("isolated-copy")), || {
-            panic!("default must not be consulted when overridden")
-        });
-        assert!(dir.overridden);
+    fn no_flag_and_no_env_keeps_the_default() {
+        assert_eq!(requested_override(args(&[]), None), None);
+        assert_eq!(requested_override(args(&[]), Some(OsString::new())), None);
+        assert_eq!(requested_override(args(&[DATA_DIR_FLAG, ""]), None), None);
+    }
+
+    #[test]
+    fn env_points_at_the_isolated_copy() {
         assert_eq!(
-            dir.database(),
-            PathBuf::from("isolated-copy").join(DATABASE_FILE_NAME)
+            requested_override(args(&[]), Some(OsString::from("isolated-copy"))),
+            Some(PathBuf::from("isolated-copy"))
+        );
+    }
+
+    #[test]
+    fn flag_wins_over_env_in_both_spellings() {
+        let env = Some(OsString::from("from-env"));
+        assert_eq!(
+            requested_override(args(&[DATA_DIR_FLAG, "from-flag"]), env.clone()),
+            Some(PathBuf::from("from-flag"))
+        );
+        assert_eq!(
+            requested_override(args(&["--data-dir=from-flag"]), env),
+            Some(PathBuf::from("from-flag"))
         );
     }
 }

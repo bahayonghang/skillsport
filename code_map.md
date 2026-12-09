@@ -36,7 +36,8 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 - `crates/skillport-core/src/db/` owns SQLite schema and repositories; read the backend spec index before
   changing migrations or persistence.
 - `crates/skillport-core/src/paths.rs` is the path-policy source for Central, Universal Agents, database, and
-  target-cache paths.
+  target-cache paths. `set_app_data_dir_override` (desktop `--data-dir` / `SKILLPORT_DATA_DIR` only) moves the
+  whole app data dir; see `.trellis/spec/backend/path-policy.md`.
 - `crates/skillport-core/src/runtime.rs` owns the process-wide tokio runtime and abort-on-drop
   `TaskHandle`; shells start core async work there (`.trellis/spec/backend/core-runtime-bridge.md`).
 

@@ -25,6 +25,20 @@ manifests live under `app_data / SKILLS_CLI_DIR_NAME / SKILLS_CLI_REMOVE_RECOVER
 and are SkillPort-owned, not the official CLI lock and not the Central
 `fs_db_operations` journal. See `skills-cli-global.md`.
 
+### App data 目录覆盖（2.0 desktop 专用）
+
+- `paths::app_data_dir()` 是 app data 下所有路径的唯一入口：数据库 `app_database_path()`、日志 `logging::logs_dir()`、
+  Central mutation lock、protected secrets、skills-cli recovery、targets 缓存都由它派生；默认值为
+  `default_app_data_dir()`（1.x 规则，含 Windows legacy-HOME 回退）。数据库文件名不得在调用方重写，用
+  `app_database_path()`。
+- `paths::set_app_data_dir_override(dir)` 把整个 app data 目录指向 `dir`，进程内一次性：已设置返回
+  `AlreadySet`，在首次 `app_data_dir()` 解析之后调用返回 `AlreadyResolved`，空路径返回 `Empty`。
+- 只有 2.0 desktop 二进制在 `main` 第一行安装覆盖（`--data-dir <path>` / `--data-dir=<path>` 优先于
+  `SKILLPORT_DATA_DIR`，空值视为未设置；`crates/skillport-desktop/src/data_dir.rs`）。1.x Tauri shell 与 CLI 不调用，
+  行为不变。用途：验证时指向真实库的备份副本，2.0 进程不得迁移、写入或加锁真实 `~/.skillsmanage`。
+- 测试：`crates/skillport-core/tests/app_data_dir_override.rs`（覆盖后 db / logs / lock / recovery 全部跟随）与
+  `app_data_dir_default.rs`（无覆盖时为默认值、迟到的覆盖被拒）各占独立进程，因为覆盖是进程级状态。
+
 ### remote 路径构造（唯一来源 `paths.rs`）
 
 - `remote_join(parent, child)`：POSIX 拼接原语，本体在 `paths.rs`，`targets` 模块 `pub use` re-export（调用方继续写 `crate::targets::remote_join` 也合法）。

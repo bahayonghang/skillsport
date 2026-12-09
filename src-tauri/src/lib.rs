@@ -282,7 +282,7 @@ pub fn run() {
                 ),
             }
 
-            let db_path = paths::app_data_dir().join("db.sqlite");
+            let db_path = paths::app_database_path();
             if !app.manage(skillport_core::services::startup::StartupCoordinator::new(
                 db_path,
             )) {

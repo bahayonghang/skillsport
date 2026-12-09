@@ -1,7 +1,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+mod app_data;
 mod skills_cli;
+pub use app_data::AppDataDirOverrideError;
 pub use skills_cli::{
     skills_cli_local_home, skills_cli_remove_recovery_dir,
     skills_cli_remove_recovery_dir_for_target,
@@ -49,8 +51,9 @@ pub const REMOTE_REPOS_REL_FROM_HOME: &str = ".skillsmanage/repos";
 pub const TARGETS_CACHE_DIR_NAME: &str = "targets";
 pub const UNIVERSAL_AGENTS_DIR_NAME: &str = ".agents";
 pub const UNIVERSAL_SKILLS_REL: &str = ".agents/skills";
-#[cfg(windows)]
 const APP_DATABASE_FILE_NAME: &str = "db.sqlite";
+
+static APP_DATA_DIR: app_data::AppDataDirSlot = app_data::AppDataDirSlot::new();
 
 /*
  * ========================================================================
@@ -252,7 +255,32 @@ fn non_empty_str(value: &str) -> Option<&str> {
  * 1) 统一 `.skillsmanage` 数据目录解析
  * 2) 统一 `~` 展开与 Path -> String 转换
  */
+/// The app data directory every path below it derives from: the override when
+/// a shell installed one, otherwise [`default_app_data_dir`].
 pub fn app_data_dir() -> PathBuf {
+    APP_DATA_DIR.resolve(default_app_data_dir)
+}
+
+/// Point the whole app data directory (database, logs, locks, protected
+/// secrets, recovery and cache dirs) at `dir` for the rest of the process.
+/// Only the 2.0 desktop binary calls this, from `main` before anything
+/// resolves a path; it is refused once set or after the first resolution.
+pub fn set_app_data_dir_override(dir: impl Into<PathBuf>) -> Result<(), AppDataDirOverrideError> {
+    APP_DATA_DIR.set(dir.into())
+}
+
+/// The installed override, if any.
+pub fn app_data_dir_override() -> Option<&'static Path> {
+    APP_DATA_DIR.overridden()
+}
+
+/// The SQLite database of the app data directory.
+pub fn app_database_path() -> PathBuf {
+    app_data_dir().join(APP_DATABASE_FILE_NAME)
+}
+
+/// The 1.x policy, ignoring any override.
+pub fn default_app_data_dir() -> PathBuf {
     // 3.1 复用家目录规则构造应用数据目录；Windows 兼容旧 Git Bash HOME 数据目录
     app_data_dir_from_env_vars(
         std::env::var_os("HOME"),

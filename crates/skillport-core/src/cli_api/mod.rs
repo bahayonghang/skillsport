@@ -286,7 +286,7 @@ impl CliContext {
         let app_dir = crate::paths::app_data_dir();
         std::fs::create_dir_all(&app_dir)
             .map_err(|error| CliApiError::Internal(error.to_string()))?;
-        let db_path = app_dir.join("db.sqlite");
+        let db_path = crate::paths::app_database_path();
         let db = db::open_database(&db_path).await?;
         Ok(Self {
             db,
