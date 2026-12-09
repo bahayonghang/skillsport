@@ -35,3 +35,28 @@ pub fn high_contrast() -> bool {
     };
     ok != 0 && info.dwFlags & HCF_HIGHCONTRASTON != 0
 }
+
+/// The user's UI language as a locale name such as `zh-CN` or `en-US`
+/// (`GetUserDefaultUILanguage` + `LCIDToLocaleName`); `None` when the
+/// conversion fails.
+pub fn ui_locale_name() -> Option<String> {
+    use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+    use windows_sys::Win32::System::SystemServices::LOCALE_NAME_MAX_LENGTH;
+
+    // SAFETY: no arguments; returns the LANGID of the user's UI language.
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    let mut buffer = [0u16; LOCALE_NAME_MAX_LENGTH as usize];
+    // SAFETY: a LANGID with SORT_DEFAULT (0) is a valid LCID, and `buffer` is
+    // writable for the `cchname` UTF-16 units passed alongside it.
+    let written = unsafe {
+        LCIDToLocaleName(
+            u32::from(lang_id),
+            buffer.as_mut_ptr(),
+            buffer.len() as i32,
+            0,
+        )
+    };
+    // `written` counts the terminating NUL; 0 means failure.
+    let len = usize::try_from(written).ok()?.checked_sub(1)?;
+    Some(String::from_utf16_lossy(&buffer[..len]))
+}

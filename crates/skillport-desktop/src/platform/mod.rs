@@ -53,3 +53,20 @@ fn high_contrast() -> bool {
 fn high_contrast() -> bool {
     false
 }
+
+/// The user's UI language as a BCP 47 / POSIX locale tag (`zh-CN`,
+/// `en_US.UTF-8`), or `None` when the host does not say. `i18n` maps it to a
+/// supported language.
+#[cfg(windows)]
+pub fn ui_locale_tag() -> Option<String> {
+    windows::ui_locale_name()
+}
+
+/// POSIX precedence for the message language: `LC_ALL`, `LC_MESSAGES`, `LANG`.
+#[cfg(not(windows))]
+pub fn ui_locale_tag() -> Option<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty())
+}
