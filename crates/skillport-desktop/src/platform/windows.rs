@@ -10,6 +10,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GET
 pub fn os_build() -> Option<u32> {
     let mut info = OSVERSIONINFOW {
         dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+        // SAFETY: OSVERSIONINFOW is a plain C struct of integers and a u16
+        // array; the all-zero bit pattern is a valid value for every field.
         ..unsafe { std::mem::zeroed() }
     };
     // SAFETY: `info` is a properly sized, writable OSVERSIONINFOW.
