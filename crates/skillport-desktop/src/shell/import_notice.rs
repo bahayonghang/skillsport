@@ -2,12 +2,13 @@
 //! source an import intent opened and the pending FIFO, with the 1.x
 //! open-next / discard / close actions. It never previews or imports.
 
-use gpui::{px, AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
+use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
 use gpui_component::button::{Button, ButtonVariants as _};
 
 use crate::i18n::{keys, t, t_with};
 use crate::models::import_intent::ImportIntentModel;
 use crate::theme;
+use crate::theme::tokens::{radius, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 
 /// Locale keys this notice uses (all from the 1.x import-intent UI). The typed
@@ -36,11 +37,11 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
     let mut notice = gpui::div()
         .flex()
         .flex_col()
-        .gap(px(8.))
-        .mx(px(24.))
-        .mb(px(12.))
-        .p(px(12.))
-        .rounded(px(8.))
+        .gap(spacing::SM)
+        .mx(spacing::PAGE)
+        .mb(spacing::MD)
+        .p(spacing::MD)
+        .rounded(radius::CARD)
         .border_1()
         .border_color(tokens.border)
         .text_role(TextRole::Body);
@@ -53,7 +54,7 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .gap(px(12.))
+                .gap(spacing::MD)
                 .child(
                     gpui::div()
                         .flex()
@@ -83,7 +84,7 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(spacing::SM)
             .child(gpui::div().flex_1().child(t_with(
                 keys::importIntent::pendingTitle,
                 &[("count", count.as_str())],
