@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SkillPort 2.0 MSI fragment (ticket W3-01, spec §6.3 item 4); not part of the
+  vendored tauri-bundler template. main.wxs references the component through
+  `component_refs`, the hook tauri's `bundle > windows > wix > componentRefs`
+  config fills.
+
+  1.x kept its WebView2 profile in %LOCALAPPDATA%\<identifier>\EBWebView.
+  GPUI never reads it, so install and major upgrade delete it with
+  util:RemoveFolderEx. The app data directory is never touched.
+
+  Rendered with scripts/release/bundler-template.mjs (no escaping, like
+  main.wxs): bundle_id, manufacturer, product_name, component_id.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+    <Fragment>
+        <!-- Runs before WixRemoveFoldersEx, which is scheduled before CostInitialize. -->
+        <SetProperty Id="SKILLPORTLEGACYWEBVIEWDIR" Value="[LocalAppDataFolder]{{bundle_id}}\EBWebView" After="AppSearch" Sequence="both" />
+
+        <DirectoryRef Id="INSTALLDIR">
+            <Component Id="{{component_id}}" Guid="*">
+                <RegistryValue Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="Legacy WebView2 Data Cleanup" Type="integer" Value="1" KeyPath="yes" />
+                <util:RemoveFolderEx On="install" Property="SKILLPORTLEGACYWEBVIEWDIR" />
+            </Component>
+        </DirectoryRef>
+    </Fragment>
+</Wix>
