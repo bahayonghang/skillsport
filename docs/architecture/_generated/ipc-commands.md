@@ -383,10 +383,10 @@ Source: `src-tauri/src/commands/startup.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `exit_startup` | operation | Startup | Startup | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `skillport_core::ipc_error::IpcResult<()>` | — |
+| `exit_startup` | operation | Startup | Startup | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<()>` | — |
 | `get_startup_status` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `StartupStatus` | — |
-| `rebuild_startup_database` | operation | Startup | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `skillport_core::ipc_error::IpcResult<StartupStatus>` | — |
-| `retry_startup` | operation | Startup | Startup | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `skillport_core::ipc_error::IpcResult<StartupStatus>` | — |
+| `rebuild_startup_database` | operation | Startup | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<StartupStatus>` | — |
+| `retry_startup` | operation | Startup | Startup | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<StartupStatus>` | — |
 
 ## `commands::tag_groups`
 
