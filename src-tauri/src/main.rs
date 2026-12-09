@@ -14,7 +14,7 @@ fn main() {
         return;
     }
 
-    if skillport_lib::targets::maybe_run_ssh_askpass_helper() {
+    if skillport_core::targets::maybe_run_ssh_askpass_helper() {
         return;
     }
 

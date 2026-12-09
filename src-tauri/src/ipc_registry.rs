@@ -2,8 +2,6 @@
 // This module adds the Tauri handler built from the same list, so the handler,
 // the policy table, and the parity inventories cannot drift apart.
 
-pub use skillport_core::ipc_registry::*;
-
 #[macro_export]
 #[doc(hidden)]
 macro_rules! __skillport_build_handler {

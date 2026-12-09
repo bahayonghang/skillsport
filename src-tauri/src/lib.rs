@@ -1,7 +1,7 @@
 //! SkillPort 1.x Tauri shell: IPC command adapters, window and plugin wiring.
 //!
-//! Domain logic lives in `skillport_core`. The modules re-exported below keep
-//! the historical `crate::<module>` paths working for `commands/*`.
+//! Domain logic and the registered operations live in `skillport_core`; this
+//! crate only translates Tauri inputs and owns window-bound behaviour.
 
 pub mod commands;
 pub mod event_bridge;
@@ -10,17 +10,11 @@ pub mod ipc_codegen;
 pub mod ipc_registry;
 pub mod services;
 
-pub use skillport_core::{
-    central_migration, cli_api, db, events, fs_util, http_identity, ipc_error, logging,
-    observability, operation_log, paths, redaction, secrets, skill_time, targets,
+use skillport_core::db::DbPool;
+use skillport_core::{
+    central_migration, db, logging, observability, paths, secrets, targets, AiTagJobRegistry,
+    AppState, CentralUpdateSnapshotCache,
 };
-pub use skillport_core::{ipc_boundary, ipc_boundary_async};
-pub use skillport_core::{AiTagJobRegistry, AppState, CentralUpdateSnapshotCache, OperationRunner};
-
-#[cfg(test)]
-pub use skillport_core::test_support;
-
-use db::DbPool;
 use std::sync::Arc;
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -103,8 +97,8 @@ fn force_windows_foreground(window: &tauri::WebviewWindow) -> bool {
 async fn install_ready_state(
     app: &tauri::AppHandle,
     pool: DbPool,
-) -> Result<(), services::startup::StartupError> {
-    if let Err(error) = services::central_operation::recover_pending_operations(
+) -> Result<(), skillport_core::services::startup::StartupError> {
+    if let Err(error) = skillport_core::services::central_operation::recover_pending_operations(
         &pool,
         &targets::ActiveTarget::Local,
     )
@@ -126,27 +120,27 @@ async fn install_ready_state(
     if !app.manage(AppState {
         db: pool.clone(),
         ai_tag_jobs: AiTagJobRegistry::default(),
-        central_update_jobs: services::exclusive_job::ExclusiveJobRegistry::new(
+        central_update_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
             "job.central_update_busy",
             "A Central update job is already running.",
         ),
         central_update_snapshots: CentralUpdateSnapshotCache::default(),
-        portable_bundle_jobs: services::exclusive_job::ExclusiveJobRegistry::new(
+        portable_bundle_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
             "job.portability_busy",
             "A portability job is already running.",
         ),
-        skills_cli_jobs: services::exclusive_job::ExclusiveJobRegistry::new(
+        skills_cli_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
             "job.skills_cli_busy",
             "A Skills CLI job is already running.",
         ),
-        central_clear_jobs: services::exclusive_job::ExclusiveJobRegistry::new(
+        central_clear_jobs: skillport_core::services::exclusive_job::ExclusiveJobRegistry::new(
             "job.central_clear_busy",
             "A Central clear job is already running.",
         ),
         secrets: Arc::clone(&secrets),
         targets: targets::TargetRegistry::default(),
     }) {
-        return Err(services::startup::StartupError::StateAlreadyInstalled);
+        return Err(skillport_core::services::startup::StartupError::StateAlreadyInstalled);
     }
 
     // `AppHandle::manage` is the process-local once boundary: only the first
@@ -158,7 +152,7 @@ async fn install_ready_state(
     let github_pat_migration_pool = pool.clone();
     let github_pat_migration_secrets = Arc::clone(&secrets);
     tauri::async_runtime::spawn(async move {
-        if services::github_import::migrate_github_pat_on_startup(
+        if skillport_core::services::github_import::migrate_github_pat_on_startup(
             &github_pat_migration_pool,
             github_pat_migration_secrets.as_ref(),
         )
@@ -172,7 +166,7 @@ async fn install_ready_state(
     let ai_api_key_migration_pool = pool.clone();
     let ai_api_key_migration_secrets = Arc::clone(&secrets);
     tauri::async_runtime::spawn(async move {
-        if services::ai_provider::migrate_ai_api_key_on_startup(
+        if skillport_core::services::ai_provider::migrate_ai_api_key_on_startup(
             &ai_api_key_migration_pool,
             ai_api_key_migration_secrets.as_ref(),
         )
@@ -195,20 +189,23 @@ async fn install_ready_state(
 
 pub(crate) async fn run_startup_attempt(
     app: &tauri::AppHandle,
-    coordinator: &services::startup::StartupCoordinator,
+    coordinator: &skillport_core::services::startup::StartupCoordinator,
     backup_created: bool,
-) -> services::startup::StartupStatus {
-    coordinator.set_status(services::startup::StartupStatus::Checking);
-    let status = match services::startup::attempt_startup(coordinator.db_path()).await {
+) -> skillport_core::services::startup::StartupStatus {
+    coordinator.set_status(skillport_core::services::startup::StartupStatus::Checking);
+    let status = match skillport_core::services::startup::attempt_startup(coordinator.db_path())
+        .await
+    {
         Ok(pool) => match install_ready_state(app, pool).await {
-            Ok(()) => services::startup::StartupStatus::Ready,
+            Ok(()) => skillport_core::services::startup::StartupStatus::Ready,
             Err(_error) => {
                 tracing::error!(
-                    code = services::startup::StartupIssue::DatabaseRecoveryFailed.code(),
+                    code = skillport_core::services::startup::StartupIssue::DatabaseRecoveryFailed
+                        .code(),
                     "Startup application state installation failed"
                 );
-                services::startup::StartupStatus::Fatal {
-                    issue: services::startup::StartupIssue::DatabaseRecoveryFailed,
+                skillport_core::services::startup::StartupStatus::Fatal {
+                    issue: skillport_core::services::startup::StartupIssue::DatabaseRecoveryFailed,
                 }
             }
         },
@@ -229,18 +226,19 @@ pub(crate) async fn run_startup_attempt(
 #[allow(deprecated)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(services::deep_link::ImportIntentState::default())
+        .manage(skillport_core::services::deep_link::ImportIntentState::default())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             focus_main_window(app);
 
-            let state = app.state::<services::deep_link::ImportIntentState>();
-            match services::deep_link::parse_import_intent_from_argv(&argv).and_then(|intent| {
-                services::deep_link::submit_import_intent(
-                    &TauriEventSink::new(app),
-                    state.inner(),
-                    intent,
-                )
-            }) {
+            let state = app.state::<skillport_core::services::deep_link::ImportIntentState>();
+            match skillport_core::services::deep_link::parse_import_intent_from_argv(&argv)
+                .and_then(|intent| {
+                    skillport_core::services::deep_link::submit_import_intent(
+                        &TauriEventSink::new(app),
+                        state.inner(),
+                        intent,
+                    )
+                }) {
                 Ok(()) => {}
                 Err(error) => tracing::warn!(
                     code = error.code(),
@@ -260,13 +258,16 @@ pub fn run() {
 
             match app.deep_link().get_current() {
                 Ok(Some(urls)) => {
-                    let state = app.state::<services::deep_link::ImportIntentState>();
+                    let state =
+                        app.state::<skillport_core::services::deep_link::ImportIntentState>();
                     for url in urls {
-                        if let Err(error) = services::deep_link::submit_import_deep_link(
-                            &TauriEventSink::new(app.handle()),
-                            state.inner(),
-                            url.as_str(),
-                        ) {
+                        if let Err(error) =
+                            skillport_core::services::deep_link::submit_import_deep_link(
+                                &TauriEventSink::new(app.handle()),
+                                state.inner(),
+                                url.as_str(),
+                            )
+                        {
                             tracing::warn!(
                                 code = error.code(),
                                 "Rejected cold-start import intent"
@@ -282,14 +283,17 @@ pub fn run() {
             }
 
             let db_path = paths::app_data_dir().join("db.sqlite");
-            if !app.manage(services::startup::StartupCoordinator::new(db_path)) {
+            if !app.manage(skillport_core::services::startup::StartupCoordinator::new(
+                db_path,
+            )) {
                 return Err(
                     std::io::Error::other("Startup coordinator is already installed").into(),
                 );
             }
             let app_handle = app.handle().clone();
             tauri::async_runtime::block_on(async {
-                let coordinator = app_handle.state::<services::startup::StartupCoordinator>();
+                let coordinator =
+                    app_handle.state::<skillport_core::services::startup::StartupCoordinator>();
                 let _operation = coordinator.lock_operation().await;
                 run_startup_attempt(&app_handle, coordinator.inner(), false).await;
             });
