@@ -101,6 +101,17 @@ pub fn set_appearance(appearance: Appearance, cx: &mut App) {
     }
 }
 
+/// Apply a font preference at runtime (spec D12): re-probe the faces with
+/// the custom / fallback family, then re-map the gpui-kit theme (UI / code
+/// family and the scaled rem) and refresh every window. Views read
+/// [`typography`] in `render`, so the next frame uses the new faces and sizes.
+pub fn set_font_preference(preference: typography::FontPreference, cx: &mut App) {
+    typography::install_font_preference(preference, cx);
+    let tokens = tokens(cx);
+    kit::apply(&tokens, cx);
+    cx.refresh_windows();
+}
+
 /// Paints the root surface: transparent under Mica so the system material
 /// shows, solid `window-bg` when opaque; sets the root text contract. It is
 /// registered after `gpui_kit::init`, so its `style` runs after (and

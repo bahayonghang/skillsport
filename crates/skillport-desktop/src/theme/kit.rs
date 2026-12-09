@@ -20,7 +20,8 @@
 //! | `table` / `list` | transparent (rows sit on `content-bg`) |
 //!
 //! Plus `shadow = false`, radius 6 / 8 px (`control` / `card`), the 13 px
-//! body size as rem, the resolved UI and code families.
+//! body size at the user's font scale as rem, the resolved UI and code
+//! families.
 
 use gpui::App;
 use gpui_component::{Theme, ThemeMode};
@@ -67,7 +68,7 @@ pub fn apply(tokens: &Tokens, cx: &mut App) {
         semantic.typography.sans = fonts.ui.family.clone();
         semantic.typography.mono = fonts.code.family.clone();
         semantic.typography.md.size = typography::rem();
-        semantic.typography.mono_md.size = TextRole::Code.size();
+        semantic.typography.mono_md.size = TextRole::Code.scaled_size();
         semantic.shadow = Default::default();
         theme.apply_semantic_tokens(&semantic);
         theme.shadow = false;
