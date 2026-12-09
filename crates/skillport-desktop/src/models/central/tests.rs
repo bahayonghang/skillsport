@@ -114,7 +114,9 @@ fn model_reports_a_failing_source(cx: &mut TestAppContext) {
 fn core_source_reads_names_from_a_fresh_database(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let dir = tempfile::tempdir().expect("temp dir");
-    let source = super::core_source(dir.path().join("db.sqlite"));
+    let source = super::core_source(crate::core_state::CoreState::new(
+        dir.path().join("db.sqlite"),
+    ));
     let model = cx.new(|cx| CentralModel::new(source, cx));
 
     // A new database migrates, seeds agents and has no Central skills yet.

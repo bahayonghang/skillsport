@@ -4,17 +4,15 @@
 //! be tested without GPUI; the entity wires it to the bridge.
 
 use std::future::Future;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use gpui::{Context, Task};
-use skillport_core::db::{self, DbPool};
 use skillport_core::services::central_skills;
 use skillport_core::OperationRunner;
-use tokio::sync::OnceCell;
 
 use crate::bridge::spawn_core;
+use crate::core_state::CoreState;
 
 /// What the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,21 +73,16 @@ type LoadFuture = Pin<Box<dyn Future<Output = Result<Vec<String>, String>> + Sen
 /// Produces Central skill names. Runs on the core runtime.
 pub type CentralSource = Arc<dyn Fn() -> LoadFuture + Send + Sync>;
 
-/// The real source: opens the SQLite database once (migrations and seeding
-/// exactly as 1.x does at startup) and reads the list through the
+/// The real source: the shared [`CoreState`] (opened once, migrations and
+/// seeding exactly as 1.x does at startup); reads the list through the
 /// `get_central_skills` runtime boundary of `OperationRunner`.
-pub fn core_source(db_path: PathBuf) -> CentralSource {
-    let pool: Arc<OnceCell<DbPool>> = Arc::new(OnceCell::new());
+pub fn core_source(core: CoreState) -> CentralSource {
     Arc::new(move || {
-        let pool = pool.clone();
-        let db_path = db_path.clone();
+        let core = core.clone();
         Box::pin(async move {
-            let pool = pool
-                .get_or_try_init(|| db::open_database(&db_path))
-                .await
-                .map_err(|error| error.to_string())?;
+            let state = core.get().await?;
             let skills = OperationRunner::boundary("get_central_skills", None, async {
-                central_skills::get_central_skills_impl(pool)
+                central_skills::get_central_skills_impl(&state.db)
                     .await
                     .map_err(|error| error.to_string())
             })
