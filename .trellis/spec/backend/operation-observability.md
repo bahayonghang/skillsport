@@ -6,9 +6,11 @@ Apply this contract when adding or changing a runtime IPC command, Operation Log
 operation-log query/export, IPC rejection, or startup audit recovery. The canonical code owners are
 `__skillport_runtime_commands` and `command_policy` in `crates/skillport-core/src/ipc_registry.rs`, the single operation
 entry `OperationRunner` in `crates/skillport-core/src/operation_runner.rs`, plus the value types exported by
-`crates/skillport-core/src/observability/mod.rs`. Every shell (1.x Tauri commands, 2.0 GPUI models) reaches the
-Operation Log lifecycle and the IPC error boundary only through `OperationRunner`; the lifecycle engine in
-`observability` is crate-private.
+`crates/skillport-core/src/observability/mod.rs`. The per-command definitions (target resolution, Operation Log context,
+success summary, reviewed failure, boundary and service call) live in `crates/skillport-core/src/operations/`, one
+function per registered command. Every shell (1.x Tauri commands, 2.0 GPUI models) calls those functions; Tauri
+commands are thin adapters (argument translation and the call). The lifecycle engine in `observability` is
+crate-private.
 
 ## 2. Signatures
 
@@ -35,6 +37,15 @@ impl OperationRunner {
         build_success: BuildSuccess,
         operation: F,
     ) -> IpcResult<R>;
+    // run_operation for a service whose every error is the definition's
+    // reviewed `unexpected` diagnostic.
+    pub async fn run_reviewed<R, E, F, Fut, BuildSuccess, Context>(
+        &self,
+        definition: OperationDefinition,
+        context: Context,
+        build_success: BuildSuccess,
+        operation: F, // FnOnce() -> Future<Output = Result<R, E>>
+    ) -> IpcResult<R>;
     pub async fn record_terminal(
         &self,
         definition: OperationDefinition,
@@ -51,12 +62,21 @@ impl OperationRunner {
         started_at: Instant,
         target_kind: Option<OperationTargetKind>,
         result: Result<T, E>,
-    ) -> IpcResult<T>;
-    // Operation Log read side: list_logs, get_log, data_change_marker,
-    // clear_logs, export_logs_json, daily_counts.
+    ) -> IpcResult<T>; // ipc_boundary!/ipc_boundary_async! only forward to these two
 }
 
-impl AppState { pub fn operations(&self) -> OperationRunner; }
+impl AppState {
+    pub fn operations(&self) -> OperationRunner;
+    // Canonical active-target Operation: boundary + one TargetContext +
+    // OperationTarget::for_active + optional subject + run_reviewed.
+    pub async fn run_on_active_target<R, E, BuildSuccess, Op, Fut>(
+        &self,
+        command: &'static str,
+        subject: Option<(OperationSubjectKind, SafeIdentifier)>,
+        build_success: BuildSuccess,
+        operation: Op, // FnOnce(DbPool) -> Future<Output = Result<R, E>>
+    ) -> IpcResult<R>;
+}
 impl OperationTarget { pub fn for_active(target: &ActiveTarget) -> Self; }
 
 pub fn record_runtime_failure(
@@ -127,8 +147,9 @@ Repository lifecycle entry points are `insert_operation_log_with_id`, `update_op
   that generated set; a direct domain `IpcError::new` code must enter the reviewed catalog with a fixed public message.
 - Existing Operation rows, missing optional IPC fields, filters and exports remain readable. No schema migration is needed
   because historical operation rows already use UUID IDs.
-- A registered Operation command must use `OperationRunner::run_operation` or `OperationRunner::record_terminal` as its
-  only lifecycle owner; it must not
+- A registered Operation command must use `OperationRunner::run_operation` (directly or through `run_reviewed` /
+  `AppState::run_on_active_target`) or `OperationRunner::record_terminal` as its only lifecycle owner, inside its
+  `skillport_core::operations` function; a Tauri adapter owns no lifecycle or boundary. It must not
   call the compatibility `OperationLogEvent` recorder. Remaining non-registry CLI/startup/migration compatibility events
   use static actions/codes, bounded values and the shared redaction boundary, and never supply an IPC command's
   correlation ID or lifecycle.
