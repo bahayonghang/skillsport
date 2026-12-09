@@ -208,4 +208,3 @@ impl crate::AppState {
 
 #[cfg(test)]
 mod golden_tests;
-mod history;

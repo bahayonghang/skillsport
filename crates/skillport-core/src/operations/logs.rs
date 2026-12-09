@@ -8,7 +8,10 @@
 use crate::OperationRunner;
 use serde::{Deserialize, Serialize};
 
-use crate::db::{DailyOperationCount, OperationLogEntry, OperationLogFilter, OperationLogPage};
+use crate::db::{
+    self, DailyOperationCount, OperationLogEntry, OperationLogFilter, OperationLogPage,
+};
+use crate::ipc_error::IpcError;
 use crate::logging::{
     self, FrontendRuntimeLogPayload, RuntimeLogClearRequest, RuntimeLogFile, RuntimeLogReadRequest,
     RuntimeLogReadResult,
@@ -22,7 +25,8 @@ use crate::services::central_operation::{
 };
 use crate::AppState;
 
-/// IPC view of [`crate::OperationRunner::data_change_marker`].
+/// IPC view of [`db::data_change_marker`]: a monotonic marker that changes
+/// whenever an Operation Log row is inserted.
 ///
 /// Serde emits a bare number. Specta cannot export `i64` without losing
 /// precision, so the field is typed as a TypeScript `number`.
@@ -47,7 +51,9 @@ pub async fn list_operation_logs(
 ) -> crate::ipc_error::IpcResult<OperationLogPage> {
     crate::ipc_boundary!(
         "list_operation_logs",
-        async move { state.operations().list_logs(filter).await }.await
+        db::list_operation_logs(&state.db, filter)
+            .await
+            .map_err(IpcError::from_display)
     )
 }
 
@@ -56,14 +62,10 @@ pub async fn get_data_change_marker(
 ) -> crate::ipc_error::IpcResult<DataChangeMarker> {
     crate::ipc_boundary!(
         "get_data_change_marker",
-        async move {
-            state
-                .operations()
-                .data_change_marker()
-                .await
-                .map(DataChangeMarker)
-        }
-        .await
+        db::data_change_marker(&state.db)
+            .await
+            .map(DataChangeMarker)
+            .map_err(IpcError::from_display)
     )
 }
 
@@ -73,7 +75,9 @@ pub async fn get_operation_log(
 ) -> crate::ipc_error::IpcResult<Option<OperationLogEntry>> {
     crate::ipc_boundary!(
         "get_operation_log",
-        async move { state.operations().get_log(&log_id).await }.await
+        db::get_operation_log(&state.db, &log_id)
+            .await
+            .map_err(IpcError::from_display)
     )
 }
 
@@ -95,9 +99,7 @@ pub async fn clear_operation_logs(
                             .count(SafeDetailKey::AffectedCount, *count)
                     },
                     || async {
-                        state
-                            .operations()
-                            .clear_logs(filter)
+                        db::clear_operation_logs(&state.db, filter)
                             .await
                             .map_err(|_| reviewed_failure(definition))
                     },
@@ -116,7 +118,7 @@ pub async fn export_operation_logs(
         "export_operation_logs",
         async move {
             let definition = OperationRunner::definition("export_operation_logs");
-            match state.operations().export_logs_json(filter).await {
+            match db::export_operation_logs_json(&state.db, filter).await {
                 Ok(payload) => {
                     state
                         .operations()
@@ -276,7 +278,13 @@ pub async fn get_daily_operation_counts(
 ) -> crate::ipc_error::IpcResult<Vec<DailyOperationCount>> {
     crate::ipc_boundary!(
         "get_daily_operation_counts",
-        async move { state.operations().daily_counts(days).await }.await
+        async move {
+            let today = chrono::Local::now().date_naive();
+            db::list_daily_operation_counts(&state.db, today, days)
+                .await
+                .map_err(IpcError::from_display)
+        }
+        .await
     )
 }
 
@@ -355,7 +363,53 @@ pub fn record_frontend_runtime_log(payload: FrontendRuntimeLogPayload) {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_operation_id;
+    use super::*;
+
+    #[tokio::test]
+    async fn log_read_side_lists_fetches_exports_and_clears_runner_rows() {
+        let state = crate::test_support::app_state(crate::test_support::mem_pool().await);
+        let empty_marker = get_data_change_marker(&state).await.unwrap();
+        let id = state
+            .operations()
+            .record_terminal(
+                OperationRunner::definition("exit_startup"),
+                OperationTarget::local(),
+                SafeOperationResult::succeeded("Startup exit requested."),
+            )
+            .await;
+
+        assert!(get_data_change_marker(&state).await.unwrap().0 > empty_marker.0);
+        let page = list_operation_logs(&state, OperationLogFilter::default())
+            .await
+            .unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].id, id.as_str());
+        let row = get_operation_log(&state, id.as_str().to_string())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.action, "exit_startup");
+        let exported = export_operation_logs(&state, OperationLogFilter::default())
+            .await
+            .unwrap();
+        assert!(exported.contains(id.as_str()));
+        assert_eq!(
+            get_daily_operation_counts(&state, 7).await.unwrap().len(),
+            7
+        );
+
+        // The export above recorded its own terminal row.
+        assert_eq!(
+            clear_operation_logs(&state, OperationLogFilter::default())
+                .await
+                .unwrap(),
+            2
+        );
+        assert!(get_operation_log(&state, id.as_str().to_string())
+            .await
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn retry_operation_id_rejects_untrusted_diagnostic_text() {
