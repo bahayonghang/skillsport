@@ -1,0 +1,139 @@
+//! Placeholder for the GitHub import flow until the W2 wizard lands: shows the
+//! source an import intent opened and the pending FIFO, with the 1.x
+//! open-next / discard / close actions. It never previews or imports.
+
+use gpui::{px, AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
+use gpui_component::button::{Button, ButtonVariants as _};
+
+use crate::i18n::{t, t_with};
+use crate::models::import_intent::ImportIntentModel;
+use crate::theme::{self, typography};
+
+/// Locale keys this notice uses (all from the 1.x import-intent UI).
+pub const KEYS: [&str; 6] = [
+    "marketplace.githubImportTitle",
+    "importIntent.pendingTitle",
+    "importIntent.closeCurrentFirst",
+    "importIntent.openPending",
+    "importIntent.discard",
+    "common.close",
+];
+
+/// `None` when there is nothing to show.
+pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement> {
+    let session = model.read(cx).session();
+    let wizard_open = session.wizard_open();
+    let source = session.source().to_string();
+    let pending = session.pending().len();
+    if !wizard_open && pending == 0 {
+        return None;
+    }
+    let tokens = theme::tokens(cx);
+
+    let mut notice = gpui::div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .mx(px(24.))
+        .mb(px(12.))
+        .p(px(12.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(tokens.border)
+        .text_size(typography::BODY);
+
+    if wizard_open {
+        let dismiss = model.clone();
+        notice = notice.child(
+            gpui::div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    gpui::div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(
+                            gpui::div()
+                                .font_weight(typography::SEMIBOLD)
+                                .child(t("marketplace.githubImportTitle")),
+                        )
+                        .child(gpui::div().text_color(tokens.muted).child(source)),
+                )
+                .child(
+                    Button::new("import-notice-close")
+                        .ghost()
+                        .label(t("common.close"))
+                        .on_click(move |_, _, cx| {
+                            dismiss.update(cx, |model, cx| model.dismiss(cx))
+                        }),
+                ),
+        );
+    }
+
+    if pending > 0 {
+        let count = pending.to_string();
+        let mut row = gpui::div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .child(gpui::div().flex_1().child(t_with(
+                "importIntent.pendingTitle",
+                &[("count", count.as_str())],
+            )));
+        if wizard_open {
+            row = row.child(
+                gpui::div()
+                    .text_color(tokens.muted)
+                    .child(t("importIntent.closeCurrentFirst")),
+            );
+        } else {
+            let consume = model.clone();
+            row = row.child(
+                Button::new("import-notice-open-next")
+                    .label(t("importIntent.openPending"))
+                    .on_click(move |_, _, cx| {
+                        consume.update(cx, |model, cx| model.consume_pending(cx))
+                    }),
+            );
+        }
+        let discard = model.clone();
+        row = row.child(
+            Button::new("import-notice-discard")
+                .ghost()
+                .label(t("importIntent.discard"))
+                .on_click(move |_, _, cx| {
+                    discard.update(cx, |model, cx| model.discard_pending(cx))
+                }),
+        );
+        notice = notice.child(row);
+    }
+
+    Some(notice.into_any_element())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::KEYS;
+
+    #[test]
+    fn every_key_exists_in_both_locales() {
+        for source in [
+            include_str!("../../../../src/i18n/locales/en.json"),
+            include_str!("../../../../src/i18n/locales/zh.json"),
+        ] {
+            let catalog: serde_json::Value = serde_json::from_str(source).expect("locale JSON");
+            for key in KEYS {
+                let value = key
+                    .split('.')
+                    .try_fold(&catalog, |node, part| node.get(part))
+                    .and_then(|node| node.as_str());
+                assert!(value.is_some_and(|text| !text.is_empty()), "missing {key}");
+            }
+        }
+    }
+}
