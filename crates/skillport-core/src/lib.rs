@@ -32,3 +32,17 @@ pub mod test_support;
 pub use operation_runner::OperationRunner;
 pub use services::central_updates::CentralUpdateSnapshotCache;
 pub use state::{AiTagJobRegistry, AppState};
+
+#[cfg(test)]
+mod feature_unification_tests {
+    /// The shipped 1.x binaries build serde_json without `preserve_order`, so
+    /// maps serialize with sorted keys. gpui-pre enables `preserve_order`; if
+    /// a test invocation selects skillport-desktop together with this crate,
+    /// Cargo unifies the feature in and this assertion fails. Run the desktop
+    /// crate in its own invocation (see scripts/check/run-ci.mjs).
+    #[test]
+    fn serde_json_maps_keep_the_sorted_key_order_of_the_shipped_binaries() {
+        let value = serde_json::json!({ "b": 1, "a": { "d": 2, "c": 3 } });
+        assert_eq!(value.to_string(), r#"{"a":{"c":3,"d":2},"b":1}"#);
+    }
+}

@@ -101,7 +101,9 @@ describe("CI command lanes", () => {
     );
     expect(CI_LANES["rust-platform"].map((step) => step.name)).toEqual([
       "clippy",
+      "clippy-desktop",
       "test",
+      "test-desktop",
     ]);
   });
 
@@ -112,9 +114,50 @@ describe("CI command lanes", () => {
 
     expect(cargoSteps.map((step) => step.args)).toEqual([
       ["fmt", "--all", "--", "--check"],
-      ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"],
-      ["test", "--workspace", "--locked"],
+      [
+        "clippy",
+        "--workspace",
+        "--exclude",
+        "skillport-desktop",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+      ],
+      ["clippy", "-p", "skillport-desktop", "--all-targets", "--locked", "--", "-D", "warnings"],
+      ["test", "--workspace", "--exclude", "skillport-desktop", "--locked"],
+      ["test", "-p", "skillport-desktop", "--locked"],
     ]);
+  });
+
+  // gpui-pre turns on serde_json `preserve_order`; Cargo unifies features over
+  // every package in one invocation. No Rust gate may select the 1.x packages
+  // and skillport-desktop together, or the 1.x tests stop seeing the
+  // serde_json feature set of the shipped Tauri and CLI binaries.
+  it("never builds the 1.x packages and the GPUI desktop crate in one Cargo invocation", () => {
+    const cargoBuildSteps = Object.values(CI_LANES)
+      .flat()
+      .filter((step) => step.command === "cargo" && step.args[0] !== "fmt");
+    expect(cargoBuildSteps.length).toBeGreaterThan(0);
+
+    for (const step of cargoBuildSteps) {
+      const args = step.args.slice(0, step.args.includes("--") ? step.args.indexOf("--") : undefined);
+      const selectsWorkspace = args.includes("--workspace") || args.includes("--all");
+      const excludesDesktop = args.some(
+        (arg, index) => arg === "--exclude" && args[index + 1] === "skillport-desktop",
+      );
+      const packages = args.flatMap((arg, index) =>
+        arg === "-p" || arg === "--package" ? [args[index + 1]] : [],
+      );
+      const label = `${step.name}: cargo ${step.args.join(" ")}`;
+
+      if (selectsWorkspace) {
+        expect(excludesDesktop, label).toBe(true);
+      } else {
+        expect(packages, label).toEqual(["skillport-desktop"]);
+      }
+    }
   });
 
   it("selects one lane or the default all lanes", async () => {
@@ -185,7 +228,7 @@ describe("CI command lanes", () => {
     await expect(
       runCi({ lane: "rust-platform", executeStep, summaryPath: null }),
     ).rejects.toThrowError("cargo test failed");
-    expect(calls).toEqual(["clippy", "test"]);
+    expect(calls).toEqual(["clippy", "clippy-desktop", "test"]);
   });
 
   it("does not run cargo test after an earlier rust-platform failure", async () => {
@@ -293,7 +336,9 @@ describe("CI command lanes", () => {
     const summary = readFileSync(summaryPath, "utf8");
     expect(summary).toContain("## CI lane summary");
     expect(summary).toContain("| rust-platform | clippy | success | 1.0 |");
+    expect(summary).toContain("| rust-platform | clippy-desktop | success | 1.0 |");
     expect(summary).toContain("| rust-platform | test | success | 1.0 |");
+    expect(summary).toContain("| rust-platform | test-desktop | success | 1.0 |");
     expect(summary).not.toContain("trellis-python");
     expect(summary).toContain("| rust-platform | success |");
   });

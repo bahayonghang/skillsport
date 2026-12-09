@@ -302,6 +302,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    /// Same guard as skillport-core: the 1.x shell must be tested with the
+    /// serde_json feature set it ships with (no gpui-pre `preserve_order`).
+    #[test]
+    fn serde_json_maps_keep_the_sorted_key_order_of_the_shipped_binary() {
+        let value = serde_json::json!({ "b": 1, "a": { "d": 2, "c": 3 } });
+        assert_eq!(value.to_string(), r#"{"a":{"c":3,"d":2},"b":1}"#);
+    }
+
     #[test]
     fn command_modules_do_not_mix_ambient_target_and_db_resolution() {
         fn visit(directory: &std::path::Path, violations: &mut Vec<String>) {

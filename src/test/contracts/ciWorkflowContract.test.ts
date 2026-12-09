@@ -166,7 +166,9 @@ describe("CI workflow contract", () => {
     ]);
     expect(CI_LANES["rust-platform"].map((step) => step.name)).toEqual([
       "clippy",
+      "clippy-desktop",
       "test",
+      "test-desktop",
     ]);
 
     const rustJobIds = ["windows-rust", "linux-rust", "macos-rust"] as const;
