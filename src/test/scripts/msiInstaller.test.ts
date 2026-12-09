@@ -17,11 +17,14 @@ type MsiHelpers = {
     identity: Identity;
     version: string;
     mainBinaryPath: string;
+    binaries?: { guid: string; path: string; id: string }[];
     iconPath: string;
     licenseRtfPath?: string;
     componentRefs: string[];
   }) => Record<string, unknown>;
   wixVersion: (version: string) => string;
+  wixIdentifier: (name: string) => string;
+  wixBinary: (identity: Identity, name: string, binaryPath: string) => { guid: string; path: string; id: string };
   uuidV5: (namespace: Uint8Array, name: string) => string;
   TAURI_UUID_NAMESPACE: Uint8Array;
   licenseRtf: (text: string) => string;
@@ -51,6 +54,8 @@ const identityModule = await import("../../../scripts/release/windows-identity.m
 const {
   buildWixTemplateData,
   wixVersion,
+  wixIdentifier,
+  wixBinary,
   uuidV5,
   TAURI_UUID_NAMESPACE,
   licenseRtf,
@@ -65,12 +70,14 @@ const { loadIdentity, RELEASE_IDENTITY_PATH, SMOKE_IDENTITY_PATH } = identityMod
 
 const template = fs.readFileSync(path.join(WIX_TEMPLATE_DIR, "main.wxs"), "utf8");
 const release = loadIdentity(RELEASE_IDENTITY_PATH);
+const CLI_PATH = "C:\\stage\\bin\\skillport-cli.exe";
 
 function wixData(identity: Identity) {
   return buildWixTemplateData({
     identity,
     version: "2.0.0",
     mainBinaryPath: "C:\\stage\\skillport.exe",
+    binaries: [wixBinary(identity, "skillport-cli", CLI_PATH)],
     iconPath: "C:\\stage\\icon.ico",
     licenseRtfPath: "C:\\stage\\LICENSE.rtf",
     componentRefs: [CLEANUP_COMPONENT_ID],
@@ -95,6 +102,25 @@ describe("WiX template data", () => {
     expect(wixData(release).path_component_guid).toBe(
       uuidV5(TAURI_UUID_NAMESPACE, "com.bahayonghang.skillport"),
     );
+  });
+
+  it("names extra binary components like tauri-bundler's wix_identifier", () => {
+    expect(wixIdentifier("skillport-cli")).toBe("skillport_cli");
+    expect(wixIdentifier("1st-tool!")).toBe("_1st_tool");
+  });
+
+  // tauri-bundler draws a random GUID per build; a stable one keeps the
+  // component the same across builds.
+  it("gives the skillport-cli component a GUID derived from the identifier", () => {
+    const bin = wixBinary(release, "skillport-cli", CLI_PATH);
+    expect(bin).toEqual({
+      guid: uuidV5(TAURI_UUID_NAMESPACE, "com.bahayonghang.skillport.bin.skillport-cli"),
+      path: CLI_PATH,
+      id: "skillport_cli",
+    });
+    // Same value from the Rust `uuid` crate (w3-01 reference harness).
+    expect(bin.guid).toBe("d4e46542-1cc1-5e68-9f30-8aef173d9a4a");
+    expect(bin.guid).not.toBe(wixData(release).path_component_guid);
   });
 
   it("writes the license as tauri-bundler's RTF wrapper", () => {
@@ -140,6 +166,16 @@ describe("release-identity MSI", () => {
     expect(rendered).toContain('<RegistryKey Root="HKLM" Key="Software\\Classes\\skillport">');
     expect(rendered).toContain('<RegistryValue Type="string" Value="URL: protocol"/>');
     expect(rendered).toContain('<RegistryValue Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />');
+  });
+
+  // The 1.x MSI had the same component for skillport-cli.exe (and one for
+  // release-signature-verifier.exe, which 2.0 does not ship).
+  it("installs skillport-cli.exe next to the app like the 1.x MSI", () => {
+    const bin = wixBinary(release, "skillport-cli", CLI_PATH);
+    expect(rendered).toContain(`<Component Id="skillport_cli" Guid="${bin.guid}" Win64="$(var.Win64)">`);
+    expect(rendered).toContain(`<File Id="Bin_skillport_cli" Source="${CLI_PATH}" KeyPath="yes"/>`);
+    expect(rendered).toContain('<ComponentRef Id="skillport_cli"/>');
+    expect(rendered).not.toContain("release-signature-verifier");
   });
 
   it("drops WebView2 and references the legacy WebView2 data cleanup component", () => {

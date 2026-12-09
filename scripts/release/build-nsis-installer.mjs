@@ -31,15 +31,20 @@ export function versionWithBuild(version) {
 
 /**
  * The handlebars data tauri-bundler 2.11.0 builds for the 1.x bundle config
- * (current-user, unsigned, single binary, English, one deep-link scheme),
- * with two deliberate differences: no WebView2 (GPUI does not use it, so
- * `install_webview2_mode` is empty and the section compiles out) and the
- * SkillPort `installer_hooks`.
+ * (current-user, unsigned, English, one deep-link scheme). `binaries` maps a
+ * staged source path to the installed file name, like tauri's map of the
+ * package's other bin targets (1.x shipped `skillport-cli.exe` that way).
+ * Deliberate differences: no WebView2 (GPUI does not use it, so
+ * `install_webview2_mode` is empty and the section compiles out), the
+ * SkillPort `installer_hooks`, and no `release-signature-verifier.exe` (a
+ * release tool 1.x shipped only because it was a bin of the same package; the
+ * hooks delete the 1.x copy).
  */
 export function buildNsisTemplateData({
   identity,
   version,
   mainBinaryPath,
+  binaries = {},
   licensePath,
   installerIconPath,
   installerHooksPath,
@@ -74,7 +79,7 @@ export function buildNsisTemplateData({
     resources_ancestors: [],
     resources_dirs: [],
     resources: {},
-    binaries: {},
+    binaries,
     estimated_size: estimatedSizeKb,
     deep_link_protocols: identity.deepLinkSchemes,
     installer_hooks: installerHooksPath,
@@ -104,7 +109,10 @@ function copyIncludes(fromDir, toDir) {
  * Stage, render and compile the installer for `identity`.
  * Writes `outputPath` and returns it.
  */
-export function buildNsisInstaller({ identity, binary, version, stagingRoot, outputPath }, env = process.env) {
+export function buildNsisInstaller(
+  { identity, binary, extraBinaries = [], version, stagingRoot, outputPath },
+  env = process.env,
+) {
   const toolchain = resolveNsisToolchain(env);
   const staging = path.join(stagingRoot, "nsis", ARCH);
   fs.rmSync(staging, { recursive: true, force: true });
@@ -113,6 +121,12 @@ export function buildNsisInstaller({ identity, binary, version, stagingRoot, out
   // The NSIS `File` command installs under the source file name.
   const mainBinaryPath = path.join(staging, `${identity.mainBinaryName}.exe`);
   fs.copyFileSync(binary, mainBinaryPath);
+  const binaries = {};
+  for (const extra of extraBinaries) {
+    const staged = path.join(staging, `${extra.name}.exe`);
+    fs.copyFileSync(extra.path, staged);
+    binaries[staged] = `${extra.name}.exe`;
+  }
 
   copyIncludes(path.join(NSIS_TEMPLATE_DIR, "includes"), staging);
   const languageFiles = (identity.nsis.languages ?? ["English"]).map((language) => {
@@ -130,12 +144,16 @@ export function buildNsisInstaller({ identity, binary, version, stagingRoot, out
     identity,
     version,
     mainBinaryPath,
+    binaries,
     licensePath,
     installerIconPath: path.join(REPO_ROOT, identity.icon),
     installerHooksPath: NSIS_HOOKS_PATH,
     pluginsPath: toolchain.pluginsPath,
     languageFiles,
-    estimatedSizeKb: Math.floor(fs.statSync(mainBinaryPath).size / 1024),
+    // tauri-bundler `generate_estimated_size`: main binary plus binaries.
+    estimatedSizeKb: Math.floor(
+      [mainBinaryPath, ...Object.keys(binaries)].reduce((sum, file) => sum + fs.statSync(file).size, 0) / 1024,
+    ),
   });
   const template = fs.readFileSync(path.join(NSIS_TEMPLATE_DIR, "installer.nsi"), "utf8");
   const installerNsi = path.join(staging, "installer.nsi");

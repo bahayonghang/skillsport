@@ -5,8 +5,11 @@
 // (template data, RTF license, locale file, candle / light arguments and
 // environment), so the MSI keeps the 1.x upgrade code, product name, install
 // directory and `Path` component GUID and replaces a 1.x MSI through its
-// MajorUpgrade. Two deliberate differences: no WebView2 bootstrapper, and the
-// legacy WebView2 data cleanup fragment (spec §6.3 item 4). Run it through
+// MajorUpgrade. Deliberate differences: no WebView2 bootstrapper, the legacy
+// WebView2 data cleanup fragment (spec §6.3 item 4), stable GUIDs for the
+// extra binary components (tauri draws random ones per build), and no
+// `release-signature-verifier.exe` (the MajorUpgrade removes the 1.x copy
+// with the rest of the old product). Run it through
 // scripts/release/build-windows-artifacts.mjs.
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -86,12 +89,40 @@ export function localeWxl(language, productName) {
   return localeContents.replace("</WixLocalization>", `${unset}</WixLocalization>`);
 }
 
+/** tauri-bundler `wix_identifier`: a WiX id from a bin name. */
+export function wixIdentifier(name) {
+  let id = name.replaceAll("-", "_").replace(/[^A-Za-z0-9_.]/g, "");
+  if (!/^[A-Za-z_]/.test(id)) id = `_${id}`;
+  return id;
+}
+
+/**
+ * tauri-bundler's entry for a non-main bin target. The component GUID is
+ * derived from the identifier and the bin name rather than random, so it stays
+ * the same across builds and versions.
+ */
+export function wixBinary(identity, name, binaryPath) {
+  return {
+    guid: uuidV5(TAURI_UUID_NAMESPACE, `${identity.identifier}.bin.${name}`),
+    path: binaryPath,
+    id: wixIdentifier(name),
+  };
+}
+
 /**
  * The handlebars data tauri-bundler 2.11.0 builds for the 1.x WiX config
  * (`wix.language`, `wix.upgradeCode`, no fragments, no elevated update task),
  * without WebView2 and with `componentRefs` naming the cleanup component.
  */
-export function buildWixTemplateData({ identity, version, mainBinaryPath, iconPath, licenseRtfPath, componentRefs }) {
+export function buildWixTemplateData({
+  identity,
+  version,
+  mainBinaryPath,
+  binaries = [],
+  iconPath,
+  licenseRtfPath,
+  componentRefs,
+}) {
   const pathGuid = uuidV5(TAURI_UUID_NAMESPACE, identity.identifier);
   const data = {
     install_webview: false,
@@ -106,7 +137,7 @@ export function buildWixTemplateData({ identity, version, mainBinaryPath, iconPa
     allow_downgrades: identity.allowDowngrades ?? false,
     path_component_guid: pathGuid,
     shortcut_guid: pathGuid,
-    binaries: [],
+    binaries,
     resources: "",
     resource_file_ids: [],
     merge_modules: [],
@@ -158,7 +189,10 @@ function run(tool, args, cwd, env) {
 }
 
 /** Stage, render, compile and link the MSI for `identity`. Returns `outputPath`. */
-export function buildMsiInstaller({ identity, binary, version, stagingRoot, outputPath }, env = process.env) {
+export function buildMsiInstaller(
+  { identity, binary, extraBinaries = [], version, stagingRoot, outputPath },
+  env = process.env,
+) {
   const wix = resolveWixToolset(env);
   const staging = path.join(stagingRoot, "wix", ARCH);
   fs.rmSync(staging, { recursive: true, force: true });
@@ -169,6 +203,11 @@ export function buildMsiInstaller({ identity, binary, version, stagingRoot, outp
   const mainBinaryPath = path.join(staging, "bin", `${identity.mainBinaryName}.exe`);
   fs.mkdirSync(path.dirname(mainBinaryPath), { recursive: true });
   fs.copyFileSync(binary, mainBinaryPath);
+  const binaries = extraBinaries.map((extra) => {
+    const staged = path.join(staging, "bin", `${extra.name}.exe`);
+    fs.copyFileSync(extra.path, staged);
+    return wixBinary(identity, extra.name, staged);
+  });
   const iconPath = path.join(staging, "icon.ico");
   fs.copyFileSync(path.join(REPO_ROOT, identity.icon), iconPath);
   let licenseRtfPath;
@@ -181,6 +220,7 @@ export function buildMsiInstaller({ identity, binary, version, stagingRoot, outp
     identity,
     version,
     mainBinaryPath,
+    binaries,
     iconPath,
     licenseRtfPath,
     componentRefs: [CLEANUP_COMPONENT_ID],

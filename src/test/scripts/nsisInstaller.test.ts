@@ -21,6 +21,7 @@ type NsisHelpers = {
     identity: Identity;
     version: string;
     mainBinaryPath: string;
+    binaries?: Record<string, string>;
     licensePath?: string;
     installerIconPath?: string;
     installerHooksPath: string;
@@ -58,6 +59,7 @@ function nsisData(identity: Identity) {
     identity,
     version: "2.0.0",
     mainBinaryPath: "C:\\stage\\skillport.exe",
+    binaries: { "C:\\stage\\skillport-cli.exe": "skillport-cli.exe" },
     licensePath: "C:\\stage\\license_file",
     installerIconPath: "C:\\repo\\src-tauri\\icons\\icon.ico",
     installerHooksPath: "C:\\stage\\installer-hooks.nsh",
@@ -202,6 +204,14 @@ describe("release-identity NSIS installer", () => {
     expect(rendered).toContain('DeleteRegKey SHCTX "Software\\Classes\\skillport"');
   });
 
+  // The 1.x installer rendered these two lines (plus the same pair for
+  // release-signature-verifier.exe) from its other bin targets.
+  it("installs and removes skillport-cli.exe next to the app like 1.x", () => {
+    expect(rendered).toContain('File /a "/oname=skillport-cli.exe" "C:\\stage\\skillport-cli.exe"');
+    expect(rendered).toContain('Delete "$INSTDIR\\skillport-cli.exe"');
+    expect(rendered).not.toContain("release-signature-verifier.exe");
+  });
+
   // GPUI does not use WebView2; spec §6.3 item 4 is the installer hook.
   it("compiles WebView2 out and includes the SkillPort installer hooks", () => {
     expect(rendered).toContain('!define INSTALLWEBVIEW2MODE ""');
@@ -237,6 +247,12 @@ describe("SkillPort NSIS installer hooks", () => {
     expect(hooks).toContain('RMDir /r "$LOCALAPPDATA\\${BUNDLEID}\\EBWebView"');
     // Only the then-empty parent goes, never recursively.
     expect(hooks).toContain('RMDir "$LOCALAPPDATA\\${BUNDLEID}"');
+  });
+
+  // An /UPDATE or silent upgrade skips the 1.x uninstaller, which knew this file.
+  it("deletes the 1.x release-signature-verifier.exe after installing", () => {
+    expect(hooks).toMatch(/!macro NSIS_HOOK_POSTINSTALL[\s\S]*SKILLPORT_DELETE_LEGACY_BINARIES[\s\S]*!macroend/);
+    expect(hooks).toContain('Delete "$INSTDIR\\release-signature-verifier.exe"');
   });
 
   it("refuses install modes whose $LOCALAPPDATA is not the user's", () => {

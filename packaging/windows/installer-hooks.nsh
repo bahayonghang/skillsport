@@ -35,6 +35,15 @@
   Pop $0
 !macroend
 
+; 1.x installed release-signature-verifier.exe next to the app because it was a
+; bin target of the Tauri package. It is a release tool, so 2.0 does not ship it.
+; An /UPDATE or silent upgrade does not run the 1.x uninstaller, so delete the
+; 1.x copy here; otherwise it would stay behind after the 2.0 uninstall.
+!macro SKILLPORT_DELETE_LEGACY_BINARIES
+  Delete "$INSTDIR\release-signature-verifier.exe"
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro SKILLPORT_DELETE_LEGACY_WEBVIEW_DATA
+  !insertmacro SKILLPORT_DELETE_LEGACY_BINARIES
 !macroend

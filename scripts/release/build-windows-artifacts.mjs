@@ -5,9 +5,13 @@
 // the exe and both installers, then the NSIS updater signature and
 // latest.json follow (spec §7.2).
 //
-//   cargo build -p skillport-desktop --release --locked
+//   cargo build -p skillport-desktop -p skillport-cli --release --locked
 //   node scripts/release/build-windows-artifacts.mjs [--identity <json>]
-//     [--binary <exe>] [--version <semver>] [--out <dir>] [--only nsis,msi,zip]
+//     [--binary <exe>] [--cli-binary <exe>] [--version <semver>] [--out <dir>]
+//     [--only nsis,msi,zip]
+//
+// The installers put skillport-cli.exe next to skillport.exe, as the 1.x
+// installers did; the ZIP holds skillport.exe only, like the 1.x ZIP.
 //
 // The default identity is the release one (packaging/windows/skillport.json):
 // those installers replace an installed SkillPort 1.x. Use
@@ -23,17 +27,26 @@ import { windowsReleaseAssetNames } from "./release-artifacts.mjs";
 import { loadIdentity, REPO_ROOT } from "./windows-identity.mjs";
 
 export const DEFAULT_BINARY = path.join(REPO_ROOT, "target", "release", "skillport-desktop.exe");
+export const DEFAULT_CLI_BINARY = path.join(REPO_ROOT, "target", "release", "skillport-cli.exe");
 export const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "target", "release", "bundle", "windows");
 const KINDS = ["nsis", "msi", "zip"];
 
 export function parseArgs(argv) {
-  const options = { identity: undefined, binary: DEFAULT_BINARY, version: undefined, out: DEFAULT_OUT_DIR, only: KINDS };
+  const options = {
+    identity: undefined,
+    binary: DEFAULT_BINARY,
+    cliBinary: DEFAULT_CLI_BINARY,
+    version: undefined,
+    out: DEFAULT_OUT_DIR,
+    only: KINDS,
+  };
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
     if (value === undefined) throw new Error(`${flag} needs a value`);
     if (flag === "--identity") options.identity = path.resolve(value);
     else if (flag === "--binary") options.binary = path.resolve(value);
+    else if (flag === "--cli-binary") options.cliBinary = path.resolve(value);
     else if (flag === "--version") options.version = value.replace(/^v/, "");
     else if (flag === "--out") options.out = path.resolve(value);
     else if (flag === "--only") {
@@ -53,9 +66,19 @@ export function buildWindowsArtifacts(options, env = process.env) {
   if (!fs.existsSync(options.binary)) {
     throw new Error(`${options.binary} not found; run cargo build -p skillport-desktop --release first`);
   }
+  const installers = options.only.filter((kind) => kind !== "zip");
+  if (installers.length > 0 && !fs.existsSync(options.cliBinary)) {
+    throw new Error(`${options.cliBinary} not found; run cargo build -p skillport-cli --release first`);
+  }
   const names = windowsReleaseAssetNames(version, identity.artifactPrefix);
   const stagingRoot = path.join(REPO_ROOT, "target", "release", "windows-packaging", identity.artifactPrefix);
-  const common = { identity, binary: options.binary, version, stagingRoot };
+  const common = {
+    identity,
+    binary: options.binary,
+    extraBinaries: [{ name: "skillport-cli", path: options.cliBinary }],
+    version,
+    stagingRoot,
+  };
   const built = {};
   if (options.only.includes("nsis")) {
     built.nsis = buildNsisInstaller({ ...common, outputPath: path.join(options.out, names.nsis) }, env);

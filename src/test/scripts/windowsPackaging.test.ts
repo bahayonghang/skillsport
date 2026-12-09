@@ -37,6 +37,12 @@ type ArtifactHelpers = {
   };
 };
 
+type BuildHelpers = {
+  parseArgs: (argv: string[]) => { binary: string; cliBinary: string; only: string[] };
+  DEFAULT_BINARY: string;
+  DEFAULT_CLI_BINARY: string;
+};
+
 type ZipHelpers = {
   createZip: (entries: { name: string; data: Buffer; modified: Date }[]) => Buffer;
 };
@@ -51,6 +57,9 @@ const { loadIdentity, classifyIdentity, RELEASE_IDENTITY_PATH, SMOKE_IDENTITY_PA
   identityModule as IdentityHelpers;
 const { expectedReleaseAssets, windowsReleaseAssetNames } = artifactModule as ArtifactHelpers;
 const { createZip } = zipModule as ZipHelpers;
+// @ts-expect-error ESM Node script outside the TS source tree.
+const buildModule = await import("../../../scripts/release/build-windows-artifacts.mjs");
+const { parseArgs, DEFAULT_BINARY, DEFAULT_CLI_BINARY } = buildModule as BuildHelpers;
 
 const release = loadIdentity(RELEASE_IDENTITY_PATH);
 const smoke = loadIdentity(SMOKE_IDENTITY_PATH);
@@ -149,6 +158,24 @@ describe("Windows release artifact names", () => {
       `${smoke.artifactPrefix}_2.0.0_windows_x64_nsis.exe`,
     );
     expect(smoke.artifactPrefix).not.toBe(release.artifactPrefix);
+  });
+});
+
+// The 1.x installers shipped skillport-cli.exe next to the app; 2.0 takes it
+// from the skillport-cli crate's release build.
+describe("build-windows-artifacts arguments", () => {
+  it("defaults to the desktop and CLI release binaries", () => {
+    const options = parseArgs([]);
+    expect(options.binary).toBe(DEFAULT_BINARY);
+    expect(options.cliBinary).toBe(DEFAULT_CLI_BINARY);
+    expect(path.basename(DEFAULT_CLI_BINARY)).toBe("skillport-cli.exe");
+    expect(options.only).toEqual(["nsis", "msi", "zip"]);
+  });
+
+  it("takes another CLI binary and rejects unknown flags", () => {
+    expect(parseArgs(["--cli-binary", "cli.exe"]).cliBinary).toBe(path.resolve("cli.exe"));
+    expect(() => parseArgs(["--cli", "cli.exe"])).toThrow(/Unknown argument/);
+    expect(() => parseArgs(["--only", "appx"])).toThrow(/Unknown artifact kind/);
   });
 });
 
