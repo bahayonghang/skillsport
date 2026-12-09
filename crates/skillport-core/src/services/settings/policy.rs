@@ -10,6 +10,10 @@ const SETTING_KEY_FORBIDDEN: &str =
 #[cfg(test)]
 const SETTING_VALUE_INVALID: &str = "setting_value_invalid: The setting value is invalid.";
 const WINDOW_MATERIAL_KEY: &str = "window_material_v1";
+/// 2.0 theme (spec §6.2; 1.1.4 writes `light` / `dark`).
+const THEME_V2_KEY: &str = "theme_v2";
+/// 2.0 window material (spec D13); replaces `window_material_v1`.
+const BACKDROP_KEY: &str = "backdrop";
 const SKILLS_CLI_RECENT_SOURCES_KEY: &str = "skills_cli.recent_sources";
 const RECENT_SOURCES_MAX_ITEMS: usize = 8;
 const RECENT_SOURCES_MAX_SERIALIZED: usize = 16 * 1024;
@@ -60,7 +64,7 @@ pub fn category_for_key(key: &str) -> Option<SettingCategory> {
         "platform_category_visibility" => Some(SettingCategory::Platform),
         "central_update_check_mode_v1" => Some(SettingCategory::Update),
         "font_scale_v1" => Some(SettingCategory::Font),
-        WINDOW_MATERIAL_KEY => Some(SettingCategory::Appearance),
+        WINDOW_MATERIAL_KEY | THEME_V2_KEY | BACKDROP_KEY => Some(SettingCategory::Appearance),
         SKILLS_CLI_RECENT_SOURCES_KEY => Some(SettingCategory::SkillsCli),
         "ai_provider"
         | "ai_tag_concurrency"
@@ -80,6 +84,8 @@ pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, Setti
         "central_update_check_mode_v1" => matches!(value, "regular" | "sync"),
         "font_scale_v1" => matches!(value, "0.875" | "1" | "1.125"),
         WINDOW_MATERIAL_KEY => matches!(value, "mica" | "off"),
+        THEME_V2_KEY => matches!(value, "system" | "light" | "dark"),
+        BACKDROP_KEY => matches!(value, "mica" | "mica_alt" | "solid"),
         "ai_provider" => AI_PROVIDERS.contains(&value),
         "ai_tag_concurrency" => parse_integer_in_range(value, 1, 8),
         "ai_tag_interval_ms" => parse_integer_in_range(value, 0, 60_000),
@@ -411,6 +417,36 @@ mod tests {
         let serialized = serde_json::to_string(&details).unwrap();
         assert_eq!(details["categories"], serde_json::json!(["appearance"]));
         assert!(!serialized.contains("window_material_v1"));
+    }
+
+    #[test]
+    fn theme_and_backdrop_v2_accept_only_their_2_0_values() {
+        for (key, value) in [
+            ("theme_v2", "system"),
+            ("theme_v2", "light"),
+            ("theme_v2", "dark"),
+            ("backdrop", "mica"),
+            ("backdrop", "mica_alt"),
+            ("backdrop", "solid"),
+        ] {
+            assert_eq!(
+                validate_setting(key, value).ok(),
+                Some(SettingCategory::Appearance),
+                "{key}={value}"
+            );
+        }
+        for (key, value) in [
+            ("theme_v2", "black"),
+            ("theme_v2", "glass-dark"),
+            ("theme_v2", "Dark"),
+            ("backdrop", "off"),
+            ("backdrop", "acrylic"),
+            ("backdrop", "Mica"),
+        ] {
+            let error = validate_setting(key, value).unwrap_err().to_string();
+            assert_eq!(error, SETTING_VALUE_INVALID, "{key}={value}");
+            assert!(!error.contains(value));
+        }
     }
 
     #[test]

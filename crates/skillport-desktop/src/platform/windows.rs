@@ -38,6 +38,31 @@ pub fn high_contrast() -> bool {
     ok != 0 && info.dwFlags & HCF_HIGHCONTRASTON != 0
 }
 
+/// `SPI_GETCLIENTAREAANIMATION`: whether Windows animates client areas
+/// ("Animation effects" in Settings); `None` when the query fails.
+pub fn client_area_animation() -> Option<bool> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SPI_GETCLIENTAREAANIMATION;
+
+    let mut enabled: windows_sys::core::BOOL = 1;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to `enabled`.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&mut enabled as *mut windows_sys::core::BOOL).cast(),
+            0,
+        )
+    };
+    (ok != 0).then_some(enabled != 0)
+}
+
+/// `UISettings.AdvancedEffectsEnabled` (system "Transparency effects");
+/// `None` when the WinRT call fails.
+pub fn transparency_effects() -> Option<bool> {
+    let settings = ::windows::UI::ViewManagement::UISettings::new().ok()?;
+    settings.AdvancedEffectsEnabled().ok()
+}
+
 /// The user's UI language as a locale name such as `zh-CN` or `en-US`
 /// (`GetUserDefaultUILanguage` + `LCIDToLocaleName`); `None` when the
 /// conversion fails.

@@ -690,6 +690,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
   - **字重 400/600**：单元测试与截图目视成立（标题 600、列表 400）；未测量实际解析到的字体文件。
   - **`.cached` 标题栏**：源码复核仍成立，0.3.16 的 `reuse_prepaint` / `reuse_paint` 不回放 `window_control_hitboxes`。未缓存的标题栏实测 `WM_NCHITTEST` 返回 2 / 8 / 9 / 20（拖动 / 最小化 / 最大化 / 关闭），内容区返回 1；缓存版本未实测。
   - **未验证**：浅色模式、100% / 150% DPI、高对比度、关闭透明效果、非活动窗口的平色、Windows 10。
+  - **W1-03 运行时切换**（同一主机，debug 构建，隔离数据目录）：浅 / 深 × Mica / Mica Alt / 纯色无需重启，前台读回 `DWMWA_SYSTEMBACKDROP_TYPE` 依次为 2 / 4 / 1（纯色时应用写入 `DWMSBT_NONE`），`DWMWA_USE_IMMERSIVE_DARK_MODE` 与应用模式一致；纯色时标题栏一行只有一种颜色（浅 `#F3F3F3`、深 `#202020`）。固定深色时模拟系统切换（先按 GPUI 的做法写入系统值 0），应用随后写回 1，标题栏采样与切换前逐像素相同；深色系统上固定浅色读回 0。高对比度与关闭透明效果在应用内模拟（不改系统设置）后变为不透明。真实系统开关下的行为仍未验证。
 - **Mica 下的对比度**：Mica 采样壁纸，构建期无法确定背景；对比度以「Mica 参考链（合成到 `#F3F3F3` / `#202020`）+ 不透明链」两条 token 链门禁，真实壁纸下的抽样属于发布前人工检查。
 - **1.x 品牌连续性**：1.x 的薄荷→薰衣草渐变 canvas、Geist 字体与 18–20 px 圆角不再使用；薄荷识别度由 emerald 主色延续。1.x 契约原文见 `docs/design/DESIGN-1.x-light-glass.md`。
 - Offline HTML preview (`assets/reference/native-glass/index.html`) approximates native OS backdrop blur using browser CSS for interactive inspection only; real Windows 10, macOS 26 / 13–15, Tauri, and live **HyperGlass** GPU pipelines require host-side verification per `references/desktop-materials.md`.

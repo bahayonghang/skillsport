@@ -30,6 +30,7 @@ tokio.workspace = true
 tracing.workspace = true
 serde.workspace = true
 async-channel = "2.5"
+futures-util.workspace = true
 # Single-instance forwarding (spec D31): Windows named pipe / Unix local socket.
 # License: 0BSD OR Apache-2.0 (deps recvmsg, doctest-file: 0BSD; widestring: MIT OR Apache-2.0).
 interprocess = "2.4"
@@ -37,15 +38,18 @@ thiserror.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+# WinRT `UISettings.AdvancedEffectsEnabled` (system transparency, W1-03). Same
+# 0.62 line and feature gpui-pre-windows already builds, so no new crate.
+windows = { version = "0.62", features = ["UI_ViewManagement"] }
 windows-sys = { workspace = true, features = [
   "Wdk_System_SystemServices",
-  # Debug `--gallery` DWM dark-mode write (src/gallery/dwm.rs).
   "Win32_Graphics_Dwm",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Accessibility",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
 

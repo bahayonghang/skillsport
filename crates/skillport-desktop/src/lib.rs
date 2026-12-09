@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod bridge;
+pub mod core_state;
 pub mod data_dir;
 #[cfg(debug_assertions)]
 pub mod gallery;

@@ -29,7 +29,8 @@ use gpui::{
 };
 
 use crate::i18n::{self, keys, t, Language};
-use crate::platform::{self, material::resolve_backdrop, material::Backdrop};
+use crate::platform::material::{resolve_backdrop, Backdrop, BackdropPreference};
+use crate::platform::{self};
 use crate::shell::title_bar::TitleBar;
 use crate::theme::tokens::{radius, size as metrics, spacing, Mode};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -96,9 +97,10 @@ pub fn run(options: GalleryOptions) {
     let language = options
         .language
         .unwrap_or_else(|| i18n::resolve_language(None, i18n::system_language()));
-    let backdrop = options
-        .backdrop
-        .unwrap_or_else(|| resolve_backdrop(platform::material_inputs()));
+    let backdrop = options.backdrop.unwrap_or_else(|| {
+        let system = platform::system_settings();
+        resolve_backdrop(system.material_inputs(BackdropPreference::Mica))
+    });
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {

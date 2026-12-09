@@ -1,26 +1,36 @@
 //! Application start-up: single instance, deep links, GPUI, theme, material,
 //! the skeleton window.
 
+use std::pin::pin;
+use std::time::Duration;
+
 use gpui::{
     size, App, AppContext as _, Entity, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions,
 };
 
 use crate::bridge;
+use crate::core_state::CoreState;
 use crate::i18n::{self, keys, t};
 use crate::launch::{
     self, Dispatched, ForwardOpenUrls as _, LaunchRouter, ShellMessage, ShellReceiver,
 };
+use crate::models::appearance::{AppearanceDeps, AppearanceModel};
 use crate::models::central::{core_source, CentralModel};
 use crate::models::import_intent::ImportIntentModel;
 use crate::platform::protocol::{self, ProtocolRegistration};
 use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInstance};
-use crate::platform::{self, launch_args, material::resolve_backdrop};
+use crate::platform::{self, launch_args};
 use crate::shell::skeleton::SkeletonView;
-use crate::theme::{self, tokens::size as metrics};
+use crate::theme::tokens::size as metrics;
 use crate::ui;
 
 /// Same identifier as 1.x (spec §6.1).
 pub const APP_ID: &str = "com.bahayonghang.skillport";
+
+/// How long the first window waits for the stored theme / material, so it
+/// does not open in the system theme and then flip. On timeout it opens with
+/// the defaults and switches when the settings arrive.
+const APPEARANCE_WAIT: Duration = Duration::from_millis(600);
 
 pub fn run() {
     // Debug builds: `--gallery` shows the component gallery instead, before
@@ -50,15 +60,18 @@ pub fn run() {
     // Cold start: queued in core until the import model is ready.
     router.submit_args(&argv);
 
-    let backdrop = resolve_backdrop(platform::material_inputs());
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .forward_open_urls(router.sender())
         .run(move |cx| {
             i18n::switch_language(language, cx);
             gpui_kit::init(cx);
-            theme::init(backdrop, theme::mode_for(cx.window_appearance()), cx);
+            let core = CoreState::new(skillport_core::paths::app_database_path());
+            // Runs `theme::init`, so `ui::init` comes after it.
+            let appearance = AppearanceModel::install(AppearanceDeps::production(core.clone()), cx);
             ui::init(cx);
+            #[cfg(debug_assertions)]
+            crate::models::appearance::debug::install(cx);
             bridge::install_quit_hook(cx);
 
             cx.on_window_closed(|cx, _| {
@@ -68,29 +81,45 @@ pub fn run() {
             })
             .detach();
 
-            let window_size = size(metrics::WINDOW_W, metrics::WINDOW_H);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, window_size, cx)),
-                window_min_size: Some(size(metrics::WINDOW_MIN_W, metrics::WINDOW_MIN_H)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(t(keys::app::name)),
-                    appears_transparent: true,
-                    traffic_light_position: None,
-                }),
-                window_background: backdrop.window_background(),
-                app_id: Some(APP_ID.to_string()),
-                ..Default::default()
-            };
             let import_intents = cx.new(|_| ImportIntentModel::default());
             start_shell_pump(receiver, router, import_intents.clone(), cx);
 
-            let database = skillport_core::paths::app_database_path();
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                let central = cx.new(|cx| CentralModel::new(core_source(database), cx));
-                cx.new(|cx| SkeletonView::new(central, import_intents, window, cx))
+            let ready = appearance.read(cx).ready();
+            cx.spawn(async move |cx| {
+                let timeout = cx.background_executor().timer(APPEARANCE_WAIT);
+                futures_util::future::select(pin!(ready), pin!(timeout)).await;
+                cx.update(|cx| open_main_window(appearance, core, import_intents, cx));
             })
-            .detach_and_log_err(cx);
+            .detach();
         });
+}
+
+fn open_main_window(
+    appearance: Entity<AppearanceModel>,
+    core: CoreState,
+    import_intents: Entity<ImportIntentModel>,
+    cx: &mut App,
+) {
+    let backdrop = appearance.read(cx).resolved().material.backdrop;
+    let window_size = size(metrics::WINDOW_W, metrics::WINDOW_H);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::centered(None, window_size, cx)),
+        window_min_size: Some(size(metrics::WINDOW_MIN_W, metrics::WINDOW_MIN_H)),
+        titlebar: Some(TitlebarOptions {
+            title: Some(t(keys::app::name)),
+            appears_transparent: true,
+            traffic_light_position: None,
+        }),
+        window_background: backdrop.window_background(),
+        app_id: Some(APP_ID.to_string()),
+        ..Default::default()
+    };
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        appearance.update(cx, |model, cx| model.attach_window(window, cx));
+        let central = cx.new(|cx| CentralModel::new(core_source(core), cx));
+        cx.new(|cx| SkeletonView::new(central, import_intents, window, cx))
+    })
+    .detach_and_log_err(cx);
 }
 
 /// Acquire the single-instance lock, or forward `argv` to the running
