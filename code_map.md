@@ -9,7 +9,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 | `src/` | React + TypeScript renderer | `src/i18n/`, `src/stores/`, `src/components/` |
 | `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`) |
 | `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
-| `crates/skillport-desktop/` | 2.0 GPUI shell (W0 walking skeleton; bin `skillport-desktop` until W3-08) | `src/app.rs`, `src/bridge.rs`, `src/theme/`, `src/platform/material.rs`, `src/models/central.rs` |
+| `crates/skillport-desktop/` | 2.0 GPUI shell (W0 walking skeleton; bin `skillport-desktop` until W3-08) | `src/app.rs`, `src/bridge.rs`, `src/launch.rs` (shell channel, deep-link routing), `src/theme/`, `src/platform/{material,single_instance,protocol,launch_args}.rs`, `src/models/{central,import_intent}.rs` |
 | `packaging/windows/` | Vendored tauri-bundler 2.11.0 NSIS template and the skeleton identity | `nsis/installer.nsi`, `skeleton.json`, `README.md` |
 | `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
 | `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs` |

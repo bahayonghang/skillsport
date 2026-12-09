@@ -32,6 +32,29 @@ mark_import_intent_frontend_ready(app: AppHandle, state: State<'_, ImportIntentS
 - On Windows, call Tauri `set_focus()` first, then use the dependency-free `AttachThreadInput`/`BringWindowToTop`/`SetForegroundWindow` fallback for user-initiated warm activation. The fallback is `cfg(target_os = "windows")` and must verify the foreground handle.
 - `tauri.conf.json` registers only `plugins.deep-link.desktop.schemes = ["skillport"]`; no JavaScript deep-link package, guest capability, or custom NSIS template is required.
 
+### 2.0 desktop shell (`crates/skillport-desktop`, W1-07)
+
+- Parser and queue are unchanged (`services::deep_link`); the shell only adapts transport. Cold argv,
+  forwarded argv and macOS `on_open_urls` all go through `platform::launch_args` ->
+  `parse_os_import_deep_link` -> `submit_import_intent`; `launch::LaunchRouter::mark_ready` replaces
+  `mark_import_intent_frontend_ready` and runs once the `ImportIntentModel` and the shell pump exist.
+- argv rule: arguments without the `skillport:` scheme are shell flags (e.g. `--data-dir <dir>`); a deep
+  link must be the single, last argument, otherwise `UnexpectedImportArguments`. The registry command
+  shape `"exe" "%1"` is the common case. A plain second launch only raises the window.
+- Single instance: `CreateMutexW` (`Local\<app_id>.<fnv1a(data_dir)>`) + `interprocess` local socket
+  `<app_id>.<hash>.ipc` (remote pipe clients rejected). Names are scoped to the data dir and differ from
+  the 1.x plugin, so a 1.x instance is never taken for a 2.0 primary. Frame: primary PID (`u32` LE,
+  secondary calls `AllowSetForegroundWindow`) -> `u32` LE length + JSON `{version, argv}` (<= 64 KiB)
+  -> 1-byte ack. The primary raises the window (`activate_window` + `platform::foreground::force_foreground`,
+  the 1.x `force_windows_foreground`) before the intent reaches the model.
+- Registry self-check at start-up (`platform::protocol`): repair `HKCU\Software\Classes\skillport` with
+  the installer's four values when the command is missing, `URL Protocol` is missing, or the command names
+  a non-existent exe; leave a command that names another existing exe alone (no hijack between installed
+  and development builds). Tests use throwaway `skillport-test-<pid>-<n>` schemes only.
+- `ImportIntentModel` keeps the 1.x store semantics (dirty session -> FIFO of 8, dedupe, consume only with
+  the wizard closed, branch cleared on consume). It carries core `ImportIntent` values, so no second
+  validation pass exists in the desktop shell.
+
 ## 4. Validation & Error Matrix
 
 | Input/state | Required behavior |
