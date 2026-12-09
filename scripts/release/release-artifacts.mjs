@@ -30,6 +30,21 @@ export function expectedReleaseAssets(version, includeArm64 = false) {
   return assets.sort();
 }
 
+/** macOS universal release asset names (the 1.x names; built by build-unix-artifacts.mjs). */
+export function macosReleaseAssetNames(version) {
+  const base = `skillport_${version}_macos_universal`;
+  return { dmg: `${base}.dmg`, zip: `${base}.zip`, tarGz: `${base}.tar.gz` };
+}
+
+/** Linux release asset names for `arch` "x86_64" or "arm64" (the 1.x names). */
+export function linuxReleaseAssetNames(version, arch) {
+  if (arch !== "x86_64" && arch !== "arm64") {
+    throw new Error(`Linux release arch must be x86_64 or arm64, got ${arch}.`);
+  }
+  const base = `skillport_${version}_linux_${arch}`;
+  return { deb: `${base}.deb`, rpm: `${base}.rpm`, appImage: `${base}.AppImage` };
+}
+
 export function validateArtifactInventory(fileNames, version, { includeChecksums = false } = {}) {
   const normalized = fileNames.map((name) => path.basename(name));
   const duplicates = normalized.filter((name, index) => normalized.indexOf(name) !== index);
