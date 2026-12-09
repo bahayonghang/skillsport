@@ -1,14 +1,14 @@
-use crate::OperationRunner;
+use skillport_core::OperationRunner;
 use tauri::{AppHandle, State};
 
-use crate::observability::{
+use skillport_core::observability::{
     OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
     SafeOperationResult,
 };
-use crate::services::startup::{
+use skillport_core::services::startup::{
     backup_database_set, StartupCoordinator, StartupError, StartupIssue, StartupStatus,
 };
-use crate::AppState;
+use skillport_core::AppState;
 
 fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
     ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
@@ -32,8 +32,8 @@ pub async fn retry_startup(
     app: AppHandle,
     state: State<'_, AppState>,
     coordinator: State<'_, StartupCoordinator>,
-) -> crate::ipc_error::IpcResult<StartupStatus> {
-    crate::ipc_boundary!(
+) -> skillport_core::ipc_error::IpcResult<StartupStatus> {
+    skillport_core::ipc_boundary!(
         "retry_startup",
         async move {
             let definition = OperationRunner::definition("retry_startup");
@@ -62,8 +62,8 @@ pub async fn rebuild_startup_database(
     app: AppHandle,
     state: State<'_, AppState>,
     coordinator: State<'_, StartupCoordinator>,
-) -> crate::ipc_error::IpcResult<StartupStatus> {
-    crate::ipc_boundary!(
+) -> skillport_core::ipc_error::IpcResult<StartupStatus> {
+    skillport_core::ipc_boundary!(
         "rebuild_startup_database",
         async move {
             let definition = OperationRunner::definition("rebuild_startup_database");
@@ -125,8 +125,8 @@ pub async fn rebuild_startup_database(
 pub async fn exit_startup(
     app: AppHandle,
     state: State<'_, AppState>,
-) -> crate::ipc_error::IpcResult<()> {
-    crate::ipc_boundary!(
+) -> skillport_core::ipc_error::IpcResult<()> {
+    skillport_core::ipc_boundary!(
         "exit_startup",
         async move {
             let definition = OperationRunner::definition("exit_startup");
@@ -148,7 +148,7 @@ pub async fn exit_startup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::startup::StartupDiagnostic;
+    use skillport_core::services::startup::StartupDiagnostic;
 
     #[test]
     fn startup_status_serialization_never_contains_paths_or_internal_errors() {

@@ -21,8 +21,8 @@ use crate::db::DbPool;
 use crate::ipc_error::{IpcError, IpcResult};
 use crate::observability::{
     self, CommandLogPolicy, CommandPolicyEntry, OperationContext, OperationDefinition, OperationId,
-    OperationTargetKind, ReviewedFailure, RuntimeFailureContext, RuntimeOnlyReason,
-    SafeOperationResult,
+    OperationSubjectKind, OperationTarget, OperationTargetKind, ReviewedDiagnostic,
+    ReviewedFailure, RuntimeFailureContext, RuntimeOnlyReason, SafeIdentifier, SafeOperationResult,
 };
 
 /// Runs registered operations against one Operation Log pool (the Local
@@ -88,6 +88,30 @@ impl OperationRunner {
         .await
     }
 
+    /// [`Self::run_operation`] for a service whose every error is recorded as
+    /// the definition's reviewed `unexpected` diagnostic. The source error
+    /// never reaches the log or the caller.
+    pub async fn run_reviewed<R, E, F, Fut, BuildSuccess, Context>(
+        &self,
+        definition: OperationDefinition,
+        context: Context,
+        build_success: BuildSuccess,
+        operation: F,
+    ) -> IpcResult<R>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<R, E>>,
+        BuildSuccess: FnOnce(&R) -> SafeOperationResult,
+        Context: Into<OperationContext>,
+    {
+        self.run_operation(definition, context, build_success, || async move {
+            operation()
+                .await
+                .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
+        })
+        .await
+    }
+
     /// Record an already-computed terminal result under a fresh operation id.
     pub async fn record_terminal(
         &self,
@@ -142,6 +166,43 @@ impl crate::AppState {
     /// Runner over this state's Operation Log pool.
     pub fn operations(&self) -> OperationRunner {
         OperationRunner::new(self.db.clone())
+    }
+
+    /// The canonical shape of an `Operation` command on the active target.
+    /// Inside the `command` boundary: resolve one request-scoped
+    /// `TargetContext`, audit it as the active target (with the optional
+    /// subject), run `operation` on that target's pool and record any service
+    /// error as the definition's reviewed `unexpected` diagnostic.
+    pub async fn run_on_active_target<R, E, BuildSuccess, Op, Fut>(
+        &self,
+        command: &'static str,
+        subject: Option<(OperationSubjectKind, SafeIdentifier)>,
+        build_success: BuildSuccess,
+        operation: Op,
+    ) -> IpcResult<R>
+    where
+        BuildSuccess: FnOnce(&R) -> SafeOperationResult,
+        Op: FnOnce(DbPool) -> Fut,
+        Fut: Future<Output = Result<R, E>>,
+    {
+        OperationRunner::boundary(command, None, async move {
+            let request_context = self.resolve_target_context().await?;
+            let mut context =
+                OperationContext::new(OperationTarget::for_active(request_context.target()));
+            if let Some((kind, identifier)) = subject {
+                context = context.subject(kind, identifier);
+            }
+            let pool = request_context.db().clone();
+            self.operations()
+                .run_reviewed(
+                    OperationRunner::definition(command),
+                    context,
+                    build_success,
+                    || operation(pool),
+                )
+                .await
+        })
+        .await
     }
 }
 

@@ -22,6 +22,24 @@ const SRC_ROOT = join(process.cwd(), "src");
 const IPC_ADAPTER_DIR = join(SRC_ROOT, "lib", "ipc");
 const TAURI_SOURCE_ROOT = join(process.cwd(), "src-tauri", "src");
 const TAURI_COMMAND_ROOT = join(TAURI_SOURCE_ROOT, "commands");
+// Registered operations (boundary, lifecycle, service call) live in core; the
+// Tauri commands are thin adapters over them.
+const CORE_OPERATIONS_ROOT = join(
+  process.cwd(),
+  "crates",
+  "skillport-core",
+  "src",
+  "operations",
+);
+const OPERATION_ROOTS = [CORE_OPERATIONS_ROOT, TAURI_COMMAND_ROOT];
+// Commands whose whole behaviour is a Tauri window concern.
+const SHELL_OWNED_COMMANDS = [
+  "exit_startup",
+  "get_startup_status",
+  "rebuild_startup_database",
+  "retry_startup",
+  "set_window_material",
+] as const;
 // The Tauri handler is built in src-tauri; the command list and policies it
 // expands live in skillport-core.
 const IPC_REGISTRY_PATH = join(TAURI_SOURCE_ROOT, "ipc_registry.rs");
@@ -122,10 +140,35 @@ function collectTauriCommandSignatures(
 function collectTauriCommandBodies(
   root = TAURI_COMMAND_ROOT,
 ): Map<string, { file: string; source: string }> {
+  return collectFunctionBodies(
+    [root],
+    /#\[tauri::command\][\s\S]*?\bpub\s+(?:async\s+)?fn\s+([a-z0-9_]+)\s*\(/g,
+  );
+}
+
+/** Bodies of the public operation functions, keyed by command name. */
+function collectOperationBodies(): Map<
+  string,
+  { file: string; source: string }
+> {
+  const bodies = collectFunctionBodies(
+    [CORE_OPERATIONS_ROOT],
+    /^pub\s+(?:async\s+)?fn\s+([a-z0-9_]+)\s*[<(]/gm,
+  );
+  for (const [command, body] of collectTauriCommandBodies()) {
+    if (!bodies.has(command)) bodies.set(command, body);
+  }
+  return bodies;
+}
+
+function collectFunctionBodies(
+  roots: string[],
+  commandPattern: RegExp,
+): Map<string, { file: string; source: string }> {
   const bodies = new Map<string, { file: string; source: string }>();
-  const commandPattern =
-    /#\[tauri::command\][\s\S]*?\bpub\s+(?:async\s+)?fn\s+([a-z0-9_]+)\s*\(/g;
-  for (const file of collectProductionFiles(root, /\.rs$/)) {
+  for (const file of roots.flatMap((root) =>
+    collectProductionFiles(root, /\.rs$/),
+  )) {
     const source = readFileSync(file, "utf8");
     const matches = [...source.matchAll(commandPattern)];
     for (const [index, match] of matches.entries()) {
@@ -152,10 +195,13 @@ function collectRegistryOperationCommands(): string[] {
   ].map((match) => match[1]);
 }
 
-function collectNamedIpcBoundaryCommands(root = TAURI_COMMAND_ROOT): string[] {
+function collectNamedIpcBoundaryCommands(roots = OPERATION_ROOTS): string[] {
   const commands: string[] = [];
-  const namedBoundaryPattern = /\bipc_boundary(?:_async)?!\(\s*"([a-z0-9_]+)"/g;
-  for (const file of collectProductionFiles(root, /\.rs$/)) {
+  const namedBoundaryPattern =
+    /(?:\bipc_boundary(?:_async)?!|\.run_on_active_target|\bOperationRunner::boundary)\(\s*"([a-z0-9_]+)"/g;
+  for (const file of roots.flatMap((root) =>
+    collectProductionFiles(root, /\.rs$/),
+  )) {
     const source = readFileSync(file, "utf8");
     for (const match of source.matchAll(namedBoundaryPattern)) {
       commands.push(match[1]);
@@ -164,10 +210,12 @@ function collectNamedIpcBoundaryCommands(root = TAURI_COMMAND_ROOT): string[] {
   return commands;
 }
 
-function collectUnnamedIpcBoundaries(root = TAURI_COMMAND_ROOT): string[] {
+function collectUnnamedIpcBoundaries(roots = OPERATION_ROOTS): string[] {
   const unnamed: string[] = [];
   const boundaryPattern = /\bipc_boundary(?:_async)?!\(\s*([^"\s])/g;
-  for (const file of collectProductionFiles(root, /\.rs$/)) {
+  for (const file of roots.flatMap((root) =>
+    collectProductionFiles(root, /\.rs$/),
+  )) {
     const source = readFileSync(file, "utf8");
     for (const match of source.matchAll(boundaryPattern)) {
       unnamed.push(`${file}:${match.index ?? 0}:${match[1]}`);
@@ -298,8 +346,9 @@ describe("ipc command coverage ratchet", () => {
   });
 
   it("keeps registered operation commands on the typed lifecycle owner", () => {
-    const bodies = collectTauriCommandBodies();
-    const typedLifecycleOwner = /\b(?:run_operation|record_terminal)\s*\(/;
+    const bodies = collectOperationBodies();
+    const typedLifecycleOwner =
+      /\b(?:run_operation|run_reviewed|run_on_active_target|record_terminal)\s*\(/;
     const forbiddenLegacyOwners = [
       /\brecord_operation_log_best_effort\s*\(/,
       /\bwith_operation_log\s*\(/,
@@ -320,10 +369,31 @@ describe("ipc command coverage ratchet", () => {
     expect(violations).toEqual([]);
   });
 
+  it("keeps Tauri commands as thin adapters over the core operations", () => {
+    const lifecycle =
+      /\b(?:ipc_boundary(?:_async)?!|run_operation|run_reviewed|run_on_active_target|record_terminal|resolve_target_context|OperationRunner|SafeOperationResult)/;
+    const shellOwned = new Set<string>(SHELL_OWNED_COMMANDS);
+    const violations = [...collectTauriCommandBodies().entries()].flatMap(
+      ([command, body]) => {
+        if (shellOwned.has(command)) return [];
+        const issues: string[] = [];
+        if (lifecycle.test(body.source)) {
+          issues.push(`${command}: owns operation lifecycle <- ${body.file}`);
+        }
+        if (!body.source.includes("operations::")) {
+          issues.push(`${command}: no core operation call <- ${body.file}`);
+        }
+        return issues;
+      },
+    );
+    expect(violations).toEqual([]);
+  });
+
   it("does not expose saved-secret plaintext reveal commands", () => {
     const productionFiles = [
       ...collectProductionFiles(SRC_ROOT, /\.(ts|tsx)$/),
       ...collectProductionFiles(TAURI_SOURCE_ROOT, /\.rs$/),
+      ...collectProductionFiles(CORE_OPERATIONS_ROOT, /\.rs$/),
     ];
     const forbidden = ["reveal_github_pat", "reveal_ai_api_key"];
     const matches = productionFiles.flatMap((file) => {
@@ -341,14 +411,15 @@ describe("ipc command coverage ratchet", () => {
       /\b(?:path|log_dir|logs_dir|directory|target_path|project_path|host|username|url|fallback_url|stdout|stderr|stack|argv|args)\s*=\s*%/,
       /\bmessage\s*=\s*%/,
     ];
-    const matches = collectProductionFiles(TAURI_SOURCE_ROOT, /\.rs$/).flatMap(
-      (file) => {
-        const production = readFileSync(file, "utf8").split("#[cfg(test)]")[0];
-        return forbiddenPatterns
-          .filter((pattern) => pattern.test(production))
-          .map((pattern) => `${pattern.source} <- ${file}`);
-      },
-    );
+    const matches = [
+      ...collectProductionFiles(TAURI_SOURCE_ROOT, /\.rs$/),
+      ...collectProductionFiles(CORE_OPERATIONS_ROOT, /\.rs$/),
+    ].flatMap((file) => {
+      const production = readFileSync(file, "utf8").split("#[cfg(test)]")[0];
+      return forbiddenPatterns
+        .filter((pattern) => pattern.test(production))
+        .map((pattern) => `${pattern.source} <- ${file}`);
+    });
     expect(matches).toEqual([]);
   });
 });

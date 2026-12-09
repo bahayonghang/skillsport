@@ -36,7 +36,7 @@ crates/skillport-core/src/services/github_import/tests.rs
   local 302 -> 200 and trusted 301 -> 302 -> 200 transport/auth fixtures
   mirror provenance, request-count, parser-normalization, and Location rejection
 
-src-tauri/src/commands/skill_update_inventory.rs tests
+crates/skillport-core/src/operations/skill_update_inventory_tests.rs
   static IPC envelope + Operation Log code/phase
 
 src/test/stores/updateCenterStore.test.ts

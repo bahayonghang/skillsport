@@ -1,52 +1,26 @@
-#[allow(unused_imports)]
-pub use crate::services::dashboard::*;
-use crate::AppState;
+//! Thin Tauri adapters over `skillport_core::operations::bootstrap`:
+//! argument translation and the call. Logging, error classification and
+//! the service call live in the core operation.
+
+use skillport_core::ipc_error::IpcResult;
+use skillport_core::operations;
+use skillport_core::services::dashboard::*;
+use skillport_core::AppState;
 use tauri::State;
 
 #[tauri::command]
-pub async fn get_skill_counts_summary(
-    state: State<'_, AppState>,
-) -> crate::ipc_error::IpcResult<SkillCountsSummary> {
-    crate::ipc_boundary!(
-        "get_skill_counts_summary",
-        async move {
-            let pool = state.active_db().await?;
-            crate::services::dashboard::get_skill_counts_summary(&pool)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+pub async fn get_skill_counts_summary(state: State<'_, AppState>) -> IpcResult<SkillCountsSummary> {
+    operations::bootstrap::get_skill_counts_summary(&state).await
 }
 
 #[tauri::command]
 pub async fn get_dashboard_central_summary(
     state: State<'_, AppState>,
-) -> crate::ipc_error::IpcResult<DashboardCentralSummary> {
-    crate::ipc_boundary!(
-        "get_dashboard_central_summary",
-        async move {
-            let pool = state.active_db().await?;
-            crate::services::dashboard::get_dashboard_central_summary(&pool)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<DashboardCentralSummary> {
+    operations::bootstrap::get_dashboard_central_summary(&state).await
 }
 
 #[tauri::command]
-pub async fn get_bootstrap_snapshot(
-    state: State<'_, AppState>,
-) -> crate::ipc_error::IpcResult<BootstrapSnapshot> {
-    crate::ipc_boundary!(
-        "get_bootstrap_snapshot",
-        async move {
-            let pool = state.active_db().await?;
-            crate::services::dashboard::get_bootstrap_snapshot(&pool)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+pub async fn get_bootstrap_snapshot(state: State<'_, AppState>) -> IpcResult<BootstrapSnapshot> {
+    operations::bootstrap::get_bootstrap_snapshot(&state).await
 }

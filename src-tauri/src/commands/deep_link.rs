@@ -1,16 +1,17 @@
-use crate::event_bridge::TauriEventSink;
-use tauri::{AppHandle, State};
+//! Thin Tauri adapters over `skillport_core::operations::deep_link`:
+//! argument translation and the call. Logging, error classification and
+//! the service call live in the core operation.
 
-use crate::services::deep_link::{mark_import_intent_ready, ImportIntentState};
+use crate::event_bridge::TauriEventSink;
+use skillport_core::ipc_error::IpcResult;
+use skillport_core::operations;
+use skillport_core::services::deep_link::ImportIntentState;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub fn mark_import_intent_frontend_ready(
     app: AppHandle,
     state: State<'_, ImportIntentState>,
-) -> crate::ipc_error::IpcResult<()> {
-    crate::ipc_boundary!(
-        "mark_import_intent_frontend_ready",
-        mark_import_intent_ready(&TauriEventSink::new(&app), state.inner())
-            .map_err(|error| error.to_string())
-    )
+) -> IpcResult<()> {
+    operations::deep_link::mark_import_intent_frontend_ready(TauriEventSink::shared(&app), &state)
 }

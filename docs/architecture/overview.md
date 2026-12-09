@@ -15,7 +15,7 @@ SkillPort is a three-layer desktop application: a React UI talks to a Rust backe
                │  invoke() / event listen()
 ┌──────────────▼───────────────────────────────────────────────────┐
 │ Rust + Tauri v2 (src-tauri/src/)                                 │
-│   commands/*  thin IPC handlers                                  │
+│   commands/*  thin IPC adapters over skillport-core operations   │
 │   services/*  business logic (scanner / installation / projects) │
 │   targets/*   local + SSH + WSL execution adapters               │
 │   db/*        sqlx pool + schema + repos                         │
@@ -34,7 +34,8 @@ SkillPort is a three-layer desktop application: a React UI talks to a Rust backe
 | `src/pages/` | Route-level views | Stores only |
 | `src/stores/` | UI state + IPC calls | `invoke()` and Tauri events |
 | `src/components/` | Reusable UI | Stores via hooks |
-| `src-tauri/src/commands/` | `#[tauri::command]` handlers | `services/*`, `db/*`, `targets/*` |
+| `src-tauri/src/commands/` | Thin `#[tauri::command]` adapters | `skillport_core::operations` |
+| `crates/skillport-core/src/operations/` | Registered operations (log context, boundary, service call) | `services/*`, `targets/*`, `OperationRunner` |
 | `crates/skillport-core/src/services/` | Pure business logic | `db/repos`, OS, HTTP |
 | `crates/skillport-core/src/targets/` | Local + SSH + WSL execution and request target snapshots | OS, `ssh` / `wsl` binaries |
 | `crates/skillport-core/src/db/` | Schema + sqlx repos | SQLite pool |

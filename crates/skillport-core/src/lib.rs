@@ -17,6 +17,7 @@ pub mod logging;
 pub mod observability;
 pub mod operation_log;
 pub mod operation_runner;
+pub mod operations;
 pub mod paths;
 pub mod redaction;
 pub mod runtime;

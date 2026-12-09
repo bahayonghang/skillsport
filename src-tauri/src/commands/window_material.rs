@@ -11,9 +11,11 @@ pub async fn set_window_material(
     window: tauri::WebviewWindow,
     enabled: bool,
     dark: bool,
-) -> crate::ipc_error::IpcResult<WindowMaterialState> {
-    crate::ipc_boundary!(
+) -> skillport_core::ipc_error::IpcResult<WindowMaterialState> {
+    skillport_core::ipc_boundary!(
         "set_window_material",
-        Ok::<_, crate::ipc_error::IpcError>(window_material::apply(&window, enabled, dark))
+        Ok::<_, skillport_core::ipc_error::IpcError>(window_material::apply(
+            &window, enabled, dark
+        ))
     )
 }

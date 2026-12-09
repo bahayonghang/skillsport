@@ -1,66 +1,25 @@
-//! Saved Views commands — Central Skills V2 / M2.
-//!
-//! 5 个 IPC：list / create / update / delete / reorder。
-//! `query` 字段是前端 `CentralViewState` 的 JSON，后端透传不解析。
+//! Thin Tauri adapters over `skillport_core::operations::saved_views`:
+//! argument translation and the call. Logging, error classification and
+//! the service call live in the core operation.
 
-use crate::db::SavedView;
-use crate::observability::{
-    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
-    SafeDetailKey, SafeIdentifier, SafeOperationResult,
-};
-#[allow(unused_imports)]
-pub use crate::services::saved_views::*;
-use crate::AppState;
-use crate::OperationRunner;
+use skillport_core::db::SavedView;
+use skillport_core::ipc_error::IpcResult;
+use skillport_core::operations;
+use skillport_core::services::saved_views::*;
+use skillport_core::AppState;
 use tauri::State;
 
-// ─── Tauri commands ──────────────────────────────────────────────────────────
-
 #[tauri::command]
-pub async fn list_saved_views(
-    state: State<'_, AppState>,
-) -> crate::ipc_error::IpcResult<Vec<SavedView>> {
-    crate::ipc_boundary!(
-        "list_saved_views",
-        async move {
-            let pool = state.active_db().await?;
-            crate::services::saved_views::list_saved_views(&pool)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+pub async fn list_saved_views(state: State<'_, AppState>) -> IpcResult<Vec<SavedView>> {
+    operations::saved_views::list_saved_views(&state).await
 }
 
 #[tauri::command]
 pub async fn create_saved_view(
     state: State<'_, AppState>,
     input: CreateSavedViewInput,
-) -> crate::ipc_error::IpcResult<SavedView> {
-    crate::ipc_boundary_async!("create_saved_view", {
-        let request_context = state.resolve_target_context().await?;
-        let audit_target = OperationTarget::for_active(request_context.target());
-        let pool = request_context.db().clone();
-        let definition = OperationRunner::definition("create_saved_view");
-        state
-            .operations()
-            .run_operation(
-                definition,
-                OperationContext::new(audit_target),
-                |view: &SavedView| {
-                    SafeOperationResult::succeeded("Saved view created.")
-                        .identifier(SafeDetailKey::Identifier, SafeIdentifier::new(&view.id))
-                },
-                || async move {
-                    crate::services::saved_views::create_saved_view(&pool, input)
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
-                },
-            )
-            .await
-    })
+) -> IpcResult<SavedView> {
+    operations::saved_views::create_saved_view(&state, input).await
 }
 
 #[tauri::command]
@@ -68,90 +27,16 @@ pub async fn update_saved_view(
     state: State<'_, AppState>,
     id: String,
     input: UpdateSavedViewInput,
-) -> crate::ipc_error::IpcResult<SavedView> {
-    crate::ipc_boundary_async!("update_saved_view", {
-        let request_context = state.resolve_target_context().await?;
-        let audit_target = OperationTarget::for_active(request_context.target());
-        let pool = request_context.db().clone();
-        let definition = OperationRunner::definition("update_saved_view");
-        let context = OperationContext::new(audit_target)
-            .subject(OperationSubjectKind::SavedView, SafeIdentifier::new(&id));
-        state
-            .operations()
-            .run_operation(
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Saved view updated."),
-                || async move {
-                    crate::services::saved_views::update_saved_view(&pool, &id, input)
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
-                },
-            )
-            .await
-    })
+) -> IpcResult<SavedView> {
+    operations::saved_views::update_saved_view(&state, id, input).await
 }
 
 #[tauri::command]
-pub async fn delete_saved_view(
-    state: State<'_, AppState>,
-    id: String,
-) -> crate::ipc_error::IpcResult<()> {
-    crate::ipc_boundary_async!("delete_saved_view", {
-        let request_context = state.resolve_target_context().await?;
-        let audit_target = OperationTarget::for_active(request_context.target());
-        let pool = request_context.db().clone();
-        let definition = OperationRunner::definition("delete_saved_view");
-        let context = OperationContext::new(audit_target)
-            .subject(OperationSubjectKind::SavedView, SafeIdentifier::new(&id));
-        state
-            .operations()
-            .run_operation(
-                definition,
-                context,
-                |_| SafeOperationResult::succeeded("Saved view deleted."),
-                || async move {
-                    crate::services::saved_views::delete_saved_view(&pool, &id)
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
-                },
-            )
-            .await
-    })
+pub async fn delete_saved_view(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    operations::saved_views::delete_saved_view(&state, id).await
 }
 
 #[tauri::command]
-pub async fn reorder_saved_views(
-    state: State<'_, AppState>,
-    ids: Vec<String>,
-) -> crate::ipc_error::IpcResult<()> {
-    crate::ipc_boundary_async!("reorder_saved_views", {
-        let request_context = state.resolve_target_context().await?;
-        let audit_target = OperationTarget::for_active(request_context.target());
-        let pool = request_context.db().clone();
-        let requested_count = ids.len() as u64;
-        let definition = OperationRunner::definition("reorder_saved_views");
-        state
-            .operations()
-            .run_operation(
-                definition,
-                OperationContext::new(audit_target),
-                move |_| {
-                    SafeOperationResult::succeeded("Saved views reordered.")
-                        .count(SafeDetailKey::RequestedCount, requested_count)
-                },
-                || async move {
-                    crate::services::saved_views::reorder_saved_views(&pool, ids)
-                        .await
-                        .map_err(|_| {
-                            ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
-                        })
-                },
-            )
-            .await
-    })
+pub async fn reorder_saved_views(state: State<'_, AppState>, ids: Vec<String>) -> IpcResult<()> {
+    operations::saved_views::reorder_saved_views(&state, ids).await
 }

@@ -7,7 +7,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 | Path | Role | Search anchors |
 |---|---|---|
 | `src/` | React + TypeScript renderer | `src/i18n/`, `src/stores/`, `src/components/` |
-| `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`) |
+| `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `operations/`, `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`) |
 | `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
 | `crates/skillport-desktop/` | 2.0 GPUI shell (W0 walking skeleton; bin `skillport-desktop` until W3-08) | `src/app.rs`, `src/bridge.rs`, `src/theme/`, `src/platform/material.rs`, `src/models/central.rs` |
 | `packaging/windows/` | Vendored tauri-bundler 2.11.0 NSIS template and the skeleton identity | `nsis/installer.nsi`, `skeleton.json`, `README.md` |
@@ -19,12 +19,18 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 
 ## Backend Routes
 
-- `src-tauri/src/commands/` is the IPC shell: argument translation, target resolution, and calls into
-  `OperationRunner`. Domain behavior belongs in `crates/skillport-core/src/services/` and repositories;
-  commands never call `sqlx` or `db::` repository functions (`rustBoundaryContract.test.ts`).
+- `crates/skillport-core/src/operations/` holds one function per registered command: target resolution,
+  Operation Log context and success summary, reviewed failure, error boundary and the service call. Both
+  shells call it; GPUI must not rebuild these per-operation definitions.
+- `src-tauri/src/commands/` is the thin IPC shell: argument translation (`State`/`AppHandle` to `&AppState`
+  and `Arc<dyn EventSink>`) and one call into `skillport_core::operations` (ipcCommandCoverage "thin
+  adapters" test). Only window-bound commands (`set_window_material`) own logic there. Domain behavior
+  belongs in `crates/skillport-core/src/services/` and repositories; operations never call `sqlx` or `db::`
+  repository functions (`rustBoundaryContract.test.ts`).
 - `crates/skillport-core/src/operation_runner.rs` (`OperationRunner`, `state.operations()`) is the single
-  entry for external operations: registry policy lookup, Operation Log lifecycle and read side, and the
-  `ipc_boundary!` error boundary. Golden rows: `operation_runner/golden_tests.rs`.
+  entry for external operations: registry policy lookup, Operation Log lifecycle, the error boundary
+  (`OperationRunner::boundary`, `ipc_boundary!`), `run_reviewed` and the canonical active-target shape
+  `AppState::run_on_active_target`. Golden rows: `operation_runner/golden_tests.rs`.
 - `crates/skillport-core/src/services/installation/` owns Centralization and install/uninstall transport.
 - `crates/skillport-core/src/services/rules/` owns Local rule files, import backups, file symlinks, and recovery.
 - `crates/skillport-core/src/db/` owns SQLite schema and repositories; read the backend spec index before

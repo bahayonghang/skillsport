@@ -1,72 +1,21 @@
-//! Skill Usage 子系统的 Tauri IPC 入口。
-//!
-//! 对应前端 src/stores/usageStore.ts 的 invoke 调用。所有命令都按
-//! P1 阶段固定走 `Scope::Local`；P2 接 active target 后由
-//! `services::usage::Scope::Remote` 替换。
-//!
-//! 命令一览：
-//! - `usage_refresh(force)` —— 触发扫描；5 分钟缓存内 force=false 直接命中缓存；
-//!   本地 target 缓存过期时立即返回缓存页（`scanning=true`）并后台重扫，
-//!   完成后 emit `usage://scan-completed`（payload = target id）
-//! - `usage_get_overview(top_skills_limit)` —— KPI + Top skills + 16w 热力图
-//! - `usage_get_recent(limit)` —— 最近 N 条调用，给 RecentCallsFeed
-//! - `usage_get_providers()` —— Provider 健康表（含 stub）
-//! - `usage_get_skill_counts(skills, days)` —— 给 PlatformView/CentralSkillsView
-//!   注入「近 N 天 K 次」徽章用，批量 name → count
-//! - `usage_get_skill_usage_stats(skills, days)` —— 全历史（或近 N 天）
-//!   name → `{ count, lastUsedMs }`；`days = None` 为全部已记录历史
-//! - `usage_resolve_skill_id(name)` —— 名称匹配中央库 skill_id，给柱图点击跳详情
-//! - `usage_get_skill_detail(skill)` —— 单技能详情（按项目分布 + 16w 稀疏图）
-//! - `usage_get_unused_skills(source, threshold_days)` —— 从未使用/长期未用
-//!   报表（Central 库 + 平台安装双维度，只读派生）
-
-use crate::OperationRunner;
-use std::collections::HashMap;
-
-use chrono::{DateTime, Utc};
-use tauri::State;
+//! Thin Tauri adapters over `skillport_core::operations::usage`:
+//! argument translation and the call. Logging, error classification and
+//! the service call live in the core operation.
 
 use crate::event_bridge::TauriEventSink;
-use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
-use crate::observability::{
-    OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+use skillport_core::ipc_error::IpcResult;
+use skillport_core::operations;
+use skillport_core::services::usage::refresh_page::{
+    SkillUsageStat, UsageRefreshResult, UsageScopeInfo,
 };
-use crate::services::usage::refresh_page::{
-    self, active_usage_target, refresh_usage, scope_info_for_target,
-    usage_refresh_operation_result, SkillUsageStat, UsageRefreshResult, UsageScopeInfo,
-};
-use crate::services::usage::{
+use skillport_core::services::usage::{
     self,
     aggregate::{RecentSkillCall, SkillUsageDetail, UnusedSkillsReport, UsageOverview},
     ProviderHealth,
 };
-use crate::targets::ActiveTarget;
-use crate::AppState;
-
-fn usage_operation_target(target: &ActiveTarget) -> OperationTarget {
-    OperationTarget::for_active(target)
-}
-
-fn usage_refresh_failure(
-    definition: OperationDefinition,
-    error: impl Into<IpcError>,
-) -> ReviewedFailure {
-    let error = error.into();
-    let code = REVIEWED_IPC_ERROR_CODES
-        .iter()
-        .copied()
-        .find(|code| *code == error.safe_code())
-        .unwrap_or("internal.unexpected");
-    let message = public_message_for_code(code)
-        .unwrap_or("The operation failed. See runtime logs for details.");
-    ReviewedFailure::new(ReviewedDiagnostic::new(
-        code,
-        definition.category().as_str(),
-        definition.default_phase(),
-        message,
-        error.retryable,
-    ))
-}
+use skillport_core::AppState;
+use std::collections::HashMap;
+use tauri::State;
 
 /// `usage_refresh(force)` —— 触发扫描。
 ///
@@ -80,32 +29,8 @@ pub async fn usage_refresh(
     state: State<'_, AppState>,
     force: bool,
     source: Option<String>,
-) -> crate::ipc_error::IpcResult<UsageRefreshResult> {
-    crate::ipc_boundary!(
-        "usage_refresh",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            let definition = OperationRunner::definition("usage_refresh");
-            let context = OperationContext::new(usage_operation_target(&target.active));
-            state
-                .operations()
-                .run_operation(
-                    definition,
-                    context,
-                    move |result| usage_refresh_operation_result(result, force),
-                    || async {
-                        let events = TauriEventSink::shared(&app);
-                        refresh_usage(&state.db, &events, force, source.as_deref(), target)
-                            .await
-                            .map_err(|error| usage_refresh_failure(definition, error))
-                    },
-                )
-                .await
-        }
-        .await
-    )
+) -> IpcResult<UsageRefreshResult> {
+    operations::usage::usage_refresh(TauriEventSink::shared(&app), &state, force, source).await
 }
 
 #[tauri::command]
@@ -113,19 +38,8 @@ pub async fn usage_refresh(
 pub async fn usage_get_page(
     state: State<'_, AppState>,
     source: Option<String>,
-) -> crate::ipc_error::IpcResult<usage::UsagePageSnapshot> {
-    crate::ipc_boundary!(
-        "usage_get_page",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            usage::build_page(&state.db, &target.target_id, source.as_deref())
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<usage::UsagePageSnapshot> {
+    operations::usage::usage_get_page(&state, source).await
 }
 
 #[tauri::command]
@@ -133,20 +47,8 @@ pub async fn usage_get_overview(
     state: State<'_, AppState>,
     top_skills_limit: Option<usize>,
     source: Option<String>,
-) -> crate::ipc_error::IpcResult<UsageOverview> {
-    crate::ipc_boundary!(
-        "usage_get_overview",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            let limit = top_skills_limit.unwrap_or(0);
-            usage::build_overview(&state.db, &target.target_id, source.as_deref(), limit)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<UsageOverview> {
+    operations::usage::usage_get_overview(&state, top_skills_limit, source).await
 }
 
 #[tauri::command]
@@ -154,38 +56,13 @@ pub async fn usage_get_recent(
     state: State<'_, AppState>,
     limit: Option<i64>,
     source: Option<String>,
-) -> crate::ipc_error::IpcResult<Vec<RecentSkillCall>> {
-    crate::ipc_boundary!(
-        "usage_get_recent",
-        async move {
-            let n = limit.unwrap_or(20).max(1);
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            usage::list_recent_usage(&state.db, &target.target_id, source.as_deref(), n)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<Vec<RecentSkillCall>> {
+    operations::usage::usage_get_recent(&state, limit, source).await
 }
 
 #[tauri::command]
-pub async fn usage_get_providers(
-    state: State<'_, AppState>,
-) -> crate::ipc_error::IpcResult<Vec<ProviderHealth>> {
-    crate::ipc_boundary!(
-        "usage_get_providers",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            usage::list_provider_health(&state.db, &target.target_id)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+pub async fn usage_get_providers(state: State<'_, AppState>) -> IpcResult<Vec<ProviderHealth>> {
+    operations::usage::usage_get_providers(&state).await
 }
 
 #[tauri::command]
@@ -193,19 +70,8 @@ pub async fn usage_get_skill_detail(
     state: State<'_, AppState>,
     skill: String,
     source: Option<String>,
-) -> crate::ipc_error::IpcResult<SkillUsageDetail> {
-    crate::ipc_boundary!(
-        "usage_get_skill_detail",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            usage::build_skill_detail(&state.db, &target.target_id, &skill, source.as_deref())
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<SkillUsageDetail> {
+    operations::usage::usage_get_skill_detail(&state, skill, source).await
 }
 
 /// 给 PlatformView / CentralSkillsView 的 skill 卡片注入 "近 N 天 K 次" 徽章。
@@ -215,22 +81,8 @@ pub async fn usage_get_skill_counts(
     state: State<'_, AppState>,
     skills: Vec<String>,
     days: u32,
-) -> crate::ipc_error::IpcResult<HashMap<String, i64>> {
-    crate::ipc_boundary!(
-        "usage_get_skill_counts",
-        async move {
-            if skills.is_empty() {
-                return Ok::<_, String>(HashMap::new());
-            }
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            refresh_page::skill_counts(&state.db, &target.target_id, &skills, days)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<HashMap<String, i64>> {
+    operations::usage::usage_get_skill_counts(&state, skills, days).await
 }
 
 /// 给 PlatformView 排序 / 名次注入全历史（或近 N 天）次数与最近使用时间。
@@ -241,22 +93,8 @@ pub async fn usage_get_skill_usage_stats(
     state: State<'_, AppState>,
     skills: Vec<String>,
     days: Option<u32>,
-) -> crate::ipc_error::IpcResult<HashMap<String, SkillUsageStat>> {
-    crate::ipc_boundary!(
-        "usage_get_skill_usage_stats",
-        async move {
-            if skills.is_empty() {
-                return Ok::<_, String>(HashMap::new());
-            }
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            refresh_page::skill_usage_stats(&state.db, &target.target_id, &skills, days)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<HashMap<String, SkillUsageStat>> {
+    operations::usage::usage_get_skill_usage_stats(&state, skills, days).await
 }
 
 /// 名字匹配中央库 skill_id —— 给 SkillBarChart 点击跳 `/skill/:id`。
@@ -265,19 +103,8 @@ pub async fn usage_get_skill_usage_stats(
 pub async fn usage_resolve_skill_id(
     state: State<'_, AppState>,
     skill_name: String,
-) -> crate::ipc_error::IpcResult<Option<String>> {
-    crate::ipc_boundary!(
-        "usage_resolve_skill_id",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            usage::resolve_skill_id(&state.db, &target.target_id, &skill_name)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+) -> IpcResult<Option<String>> {
+    operations::usage::usage_resolve_skill_id(&state, skill_name).await
 }
 
 /// 从未使用 / 长期未用报表：Central 库（`skills.is_central=1`）+ 平台安装
@@ -291,58 +118,11 @@ pub async fn usage_get_unused_skills(
     state: State<'_, AppState>,
     source: Option<String>,
     threshold_days: Option<u32>,
-) -> crate::ipc_error::IpcResult<UnusedSkillsReport> {
-    crate::ipc_boundary!(
-        "usage_get_unused_skills",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            let skills_db = state
-                .targets
-                .db_for_target(&state.db, &target.active)
-                .await
-                .map_err(|e| e.to_string())?;
-            usage::build_unused_report(
-                &state.db,
-                &skills_db,
-                &target.target_id,
-                source.as_deref(),
-                threshold_days.unwrap_or(usage::DEFAULT_UNUSED_THRESHOLD_DAYS),
-            )
-            .await
-            .map_err(|e| e.to_string())
-        }
-        .await
-    )
-}
-
-/// 给 UI 显示「上次扫描时间」用的格式化辅助。time-ago 由前端 i18n 处理，
-/// 这里只把 ms 透传出去，避免后端引入 locale 状态。
-#[allow(dead_code)]
-fn ms_to_iso(ms: i64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms)
-        .unwrap_or_default()
-        .to_rfc3339()
+) -> IpcResult<UnusedSkillsReport> {
+    operations::usage::usage_get_unused_skills(&state, source, threshold_days).await
 }
 
 #[tauri::command]
-pub async fn usage_get_scope_info(
-    state: State<'_, AppState>,
-) -> crate::ipc_error::IpcResult<UsageScopeInfo> {
-    crate::ipc_boundary!(
-        "usage_get_scope_info",
-        async move {
-            let target = active_usage_target(&state.targets, &state.db)
-                .await
-                .map_err(|e| e.to_string())?;
-            // 只读 getter 不做 SSH/WSL 建连；显式 refresh 返回权威 reachability。
-            Ok::<_, String>(scope_info_for_target(&target, None))
-        }
-        .await
-    )
+pub async fn usage_get_scope_info(state: State<'_, AppState>) -> IpcResult<UsageScopeInfo> {
+    operations::usage::usage_get_scope_info(&state).await
 }
-
-#[cfg(test)]
-#[path = "usage_tests.rs"]
-mod tests;
