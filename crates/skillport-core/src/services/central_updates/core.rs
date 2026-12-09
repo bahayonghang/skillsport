@@ -35,31 +35,31 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use batch::{
+pub(crate) use batch::{
     recover_pending_update_operation, recover_pending_update_operations, update_skills_batch,
     update_skills_batch_with_observer, BatchUpdateProgressEvent, SkillUpdatePlan,
 };
-pub use bundle_upsert::{journaled_bundle_content_upsert, BundleContentUpsert};
-pub use content_upsert::{
+pub(crate) use bundle_upsert::{journaled_bundle_content_upsert, BundleContentUpsert};
+pub(crate) use content_upsert::{
     journaled_central_content_upsert, journaled_central_content_upsert_with_fs,
     journaled_central_content_upsert_with_fs_and_progress, JournaledCentralContentUpsert,
 };
 #[allow(unused_imports)]
 pub(crate) use state::repository_url;
-pub use state::{
+pub(crate) use state::{
     error_state_from_assignment, load_remote_skill_content, load_selected_central_skills,
     prepare_skill_updates, remote_missing_state_from_assignment, state_from_relocated_source,
     state_from_remote, unsupported_state_from_assignment,
 };
 
-pub async fn get_central_skill_update_states_impl(
+pub(crate) async fn get_central_skill_update_states_impl(
     pool: &DbPool,
 ) -> Result<Vec<SkillUpdateState>, CentralUpdatesError> {
     Ok(update_states_repo::get_skill_update_states(pool).await?)
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn check_central_skill_updates_impl(
+pub(crate) async fn check_central_skill_updates_impl(
     events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
@@ -144,7 +144,7 @@ pub async fn check_central_skill_updates_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn update_central_skills_impl(
+pub(crate) async fn update_central_skills_impl(
     events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
@@ -679,7 +679,7 @@ pub(crate) async fn update_central_skills_with_tracker(
     ))
 }
 
-pub async fn keep_remote_missing_central_skills_impl(
+pub(crate) async fn keep_remote_missing_central_skills_impl(
     pool: &DbPool,
     skill_ids: &[String],
 ) -> Result<Vec<String>, CentralUpdatesError> {

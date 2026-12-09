@@ -35,7 +35,7 @@ pub(crate) async fn import_github_repo_skills_from_preview(
     .await
 }
 
-pub async fn import_github_repo_skills_from_preview_with_branch(
+pub(crate) async fn import_github_repo_skills_from_preview_with_branch(
     pool: &DbPool,
     active_target: &ActiveTarget,
     preview_id: &str,

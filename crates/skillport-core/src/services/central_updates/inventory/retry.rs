@@ -20,7 +20,7 @@ use super::{
 };
 
 #[allow(clippy::too_many_arguments)]
-pub async fn retry_failed_repositories_impl(
+pub(crate) async fn retry_failed_repositories_impl(
     pool: &DbPool,
     fs: &CentralFs,
     auth_token: Option<&str>,

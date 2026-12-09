@@ -38,7 +38,7 @@ const PLACEMENT_STATES: [&str; 5] = [
     "unavailable",
 ];
 
-pub async fn export_inventory(
+pub(crate) async fn export_inventory(
     _tx: &SkillsCliTransport,
     path: PathBuf,
     json: String,

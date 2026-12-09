@@ -30,7 +30,7 @@ pub(crate) struct CollectedSkill {
     pub(crate) tag_keys: Vec<String>,
 }
 
-pub async fn export_summary(
+pub(crate) async fn export_summary(
     pool: &DbPool,
     target_kind: &str,
 ) -> Result<PortableBundleExportSummary, PortableBundleError> {

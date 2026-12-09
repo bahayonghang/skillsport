@@ -42,8 +42,8 @@ pub(crate) struct ResolvedAiSuggestions {
 pub struct SkillTagSuggestionResult {
     pub skill_id: String,
     pub skill_name: Option<String>,
-    pub suggestions: Vec<SkillTagSuggestion>,
-    pub proposals: Vec<SkillTagProposal>,
+    pub(crate) suggestions: Vec<SkillTagSuggestion>,
+    pub(crate) proposals: Vec<SkillTagProposal>,
     pub succeeded: bool,
     pub error: Option<String>,
     #[cfg_attr(feature = "ipc-codegen", specta(type = u32))]

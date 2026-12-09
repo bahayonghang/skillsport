@@ -26,14 +26,14 @@ pub use cache::CentralUpdateSnapshotCache;
 pub(crate) use cache::SnapshotCacheInsertOutcome;
 #[cfg(test)]
 use cache::SnapshotCacheLimits;
-pub use cache::{
+pub(crate) use cache::{
     repo_cache_key, snapshot_cache_ttl, CentralUpdateRepositorySnapshot, SharedGitHubSnapshots,
 };
 
 const SNAPSHOT_DOWNLOAD_CONCURRENCY: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotProgressStatus {
+pub(crate) enum SnapshotProgressStatus {
     Started,
     RepositoryStarted,
     RepositoryCompleted,
@@ -42,7 +42,7 @@ pub enum SnapshotProgressStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SnapshotProgressEvent {
+pub(crate) struct SnapshotProgressEvent {
     pub status: SnapshotProgressStatus,
     pub total: usize,
     pub completed: usize,
@@ -231,7 +231,7 @@ pub(crate) struct SnapshotAcquisition {
 /// Fail-fast wrapper kept for callers that treat any repository failure as a
 /// failure of the whole batch. Returns the first failure in acquisition order,
 /// matching the previous `join_all` + `?` behaviour exactly.
-pub async fn prepare_snapshots_for_repo_refs_with_policy_and_progress(
+pub(crate) async fn prepare_snapshots_for_repo_refs_with_policy_and_progress(
     client: &reqwest::Client,
     auth_token: Option<&str>,
     repos: &[GitHubRepoRef],

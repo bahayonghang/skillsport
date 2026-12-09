@@ -10,7 +10,7 @@ use crate::services::central_updates::CentralUpdatesError;
 use super::{DeletedPlatformCopyGroup, PlatformDuplicateGroup};
 
 /// 内核版本：接受 pool 直接传入，便于单元测试。
-pub async fn scan_platform_duplicate_skills_with_pool(
+pub(crate) async fn scan_platform_duplicate_skills_with_pool(
     pool: &DbPool,
     agent_ids: Option<Vec<String>>,
 ) -> Result<Vec<PlatformDuplicateGroup>, CentralUpdatesError> {
@@ -72,7 +72,7 @@ pub(crate) async fn scan_deleted_platform_copies_with_pool(
 /// Leftover scan for the frozen target: Local uses this machine's lock;
 /// Remote loads that target's lock through SkillsCliTransport and never
 /// [`load_local_cli_lock_ownership`].
-pub async fn scan_deleted_platform_copies_for_target(
+pub(crate) async fn scan_deleted_platform_copies_for_target(
     pool: &DbPool,
     agent_ids: Option<Vec<String>>,
     target: &crate::targets::ActiveTarget,

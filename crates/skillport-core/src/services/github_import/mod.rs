@@ -77,32 +77,32 @@ pub(crate) use import::{
     import_github_repo_skills_from_snapshot_partially,
     import_github_repo_skills_partially_with_auth, import_github_repo_skills_with_auth,
 };
-pub use pat::{
+pub(crate) use pat::{
     clear_github_pat_impl, get_github_pat_state_impl, github_client,
     github_direct_auth_from_secret_store, migrate_github_pat_on_startup, set_github_pat_impl,
     test_github_pat_impl,
 };
 #[cfg(test)]
 use pat::{GITHUB_PAT_MIGRATION_SETTING_KEY, LEGACY_GITHUB_PAT_SETTING_KEY};
-pub use preview::{
+pub(crate) use preview::{
     acquire_pinned_repo_snapshot, preview_github_repo_import_remote_staged,
     preview_github_repo_import_staged, preview_github_repo_import_with_auth, PreviewFailure,
     PreviewStage,
 };
 pub(crate) use raw_http::fetch_raw_text;
-pub use remote::discard_preview_snapshot_for_target;
+pub(crate) use remote::discard_preview_snapshot_for_target;
 pub(crate) use remote::{
     import_github_repo_skills_remote_from_pinned_snapshot,
     import_github_repo_skills_remote_with_auth,
 };
-pub use snapshot::{
+pub(crate) use snapshot::{
     candidate_content_digest_from_snapshot, fetch_github_skill_markdown_from_snapshot,
     pinned_repo_ref, repository_snapshot_digest_from_local, resolve_commit_sha,
     validate_commit_sha,
 };
 #[cfg(test)]
 use snapshot_import::import_github_repo_skills_from_preview;
-pub use snapshot_import::import_github_repo_skills_from_preview_with_branch;
+pub(crate) use snapshot_import::import_github_repo_skills_from_preview_with_branch;
 pub(crate) use source::{
     build_repo_skill_candidates_from_snapshot_at_path, fetch_repo_skill_candidates_from_source,
     inspect_repo_skill_candidates_from_snapshot_at_path, repo_file_relative_to_source,

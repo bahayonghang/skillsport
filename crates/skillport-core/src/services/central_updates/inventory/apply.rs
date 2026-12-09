@@ -143,7 +143,7 @@ fn apply_result_succeeded_count(result: &SkillUpdateApplyResult) -> usize {
 
 /// 内核版本（带节流进度追踪与步骤间取消）：把面板决策一次性应用。
 #[allow(clippy::too_many_arguments)]
-pub async fn apply_skill_update_decisions_with_progress(
+pub(crate) async fn apply_skill_update_decisions_with_progress(
     events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,

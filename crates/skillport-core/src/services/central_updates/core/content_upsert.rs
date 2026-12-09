@@ -17,7 +17,7 @@ use crate::services::central_updates::types::{
     ContentSource, GitHubUpdateSource, RemoteSkillContent,
 };
 
-pub struct JournaledCentralContentUpsert<'a> {
+pub(crate) struct JournaledCentralContentUpsert<'a> {
     pub(crate) skill: Skill,
     pub(crate) repo: GitHubRepoRef,
     pub(crate) candidate: RemoteSkillCandidate,
@@ -33,7 +33,7 @@ pub struct JournaledCentralContentUpsert<'a> {
 /// existing Central update batch then owns target locking, pending-operation
 /// recovery, the journaled stage/swap, the DB/provenance transaction, and
 /// rollback/finalization for Local, SSH, and WSL targets.
-pub async fn journaled_central_content_upsert(
+pub(crate) async fn journaled_central_content_upsert(
     pool: &DbPool,
     active_target: &ActiveTarget,
     input: JournaledCentralContentUpsert<'_>,
@@ -42,7 +42,7 @@ pub async fn journaled_central_content_upsert(
     journaled_central_content_upsert_with_fs(pool, &fs, input).await
 }
 
-pub async fn journaled_central_content_upsert_with_fs(
+pub(crate) async fn journaled_central_content_upsert_with_fs(
     pool: &DbPool,
     fs: &CentralFs,
     input: JournaledCentralContentUpsert<'_>,
@@ -50,7 +50,7 @@ pub async fn journaled_central_content_upsert_with_fs(
     journaled_central_content_upsert_with_fs_and_progress(pool, fs, input, None).await
 }
 
-pub async fn journaled_central_content_upsert_with_fs_and_progress(
+pub(crate) async fn journaled_central_content_upsert_with_fs_and_progress(
     pool: &DbPool,
     fs: &CentralFs,
     input: JournaledCentralContentUpsert<'_>,

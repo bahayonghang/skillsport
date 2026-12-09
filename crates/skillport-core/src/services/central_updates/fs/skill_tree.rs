@@ -49,7 +49,7 @@ impl CentralFs {
 
 /// One regular file read by [`CentralFs::read_skill_tree`].
 #[derive(Debug, Clone)]
-pub struct SkillTreeFile {
+pub(crate) struct SkillTreeFile {
     /// Forward-slash path relative to the skill directory.
     pub relative_path: String,
     pub bytes: Vec<u8>,
@@ -59,11 +59,11 @@ pub struct SkillTreeFile {
 ///
 /// Identical to the value [`CentralFs::hash_directories`] reports for a
 /// directory containing exactly these files.
-pub fn content_digest_of(entries: Vec<(String, String)>) -> String {
+pub(crate) fn content_digest_of(entries: Vec<(String, String)>) -> String {
     hash_entries(entries)
 }
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hex_digest(&Sha256::digest(bytes))
 }
 

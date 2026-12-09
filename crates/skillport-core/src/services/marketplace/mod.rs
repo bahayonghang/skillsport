@@ -404,7 +404,7 @@ async fn record_registry_sync_error_best_effort(
     }
 }
 
-pub async fn sync_registry_impl(
+pub(crate) async fn sync_registry_impl(
     pool: &crate::db::DbPool,
     auth_pool: &crate::db::DbPool,
     secrets: &dyn SecretStore,
@@ -522,7 +522,7 @@ pub async fn sync_registry_impl(
     search_marketplace_skills_impl(pool, Some(registry_id), None).await
 }
 
-pub async fn search_marketplace_skills_impl(
+pub(crate) async fn search_marketplace_skills_impl(
     pool: &crate::db::DbPool,
     registry_id: Option<String>,
     query: Option<String>,

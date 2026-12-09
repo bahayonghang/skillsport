@@ -35,13 +35,13 @@ mod import_tests;
 #[cfg(test)]
 mod tests;
 
-pub use apply::apply_import;
-pub use collect::export_summary;
+pub(crate) use apply::apply_import;
+pub(crate) use collect::export_summary;
 pub use error::PortableBundleError;
-pub use export::export_bundle;
-pub use preview::preview_import;
-pub use preview_cache::preview_cache;
-pub use progress::BundleJob;
+pub(crate) use export::export_bundle;
+pub(crate) use preview::preview_import;
+pub(crate) use preview_cache::preview_cache;
+pub(crate) use progress::BundleJob;
 pub use types::{
     BundleApp, BundleFile, BundleManifest, BundleOrigin, BundleProvenance, BundleRegistry,
     BundleSavedView, BundleSkill, BundleSkippedSkill, BundleTag, BundleTagGroup,

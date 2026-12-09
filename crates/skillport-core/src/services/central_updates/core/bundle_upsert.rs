@@ -19,7 +19,7 @@ use crate::services::central_updates::types::{
 };
 
 /// One portable-bundle skill directory to upsert into Central.
-pub struct BundleContentUpsert {
+pub(crate) struct BundleContentUpsert {
     pub(crate) skill: Skill,
     pub(crate) target_dir: PathBuf,
     pub(crate) files: Vec<SkillTreeFile>,
@@ -38,7 +38,7 @@ pub struct BundleContentUpsert {
 /// DB/provenance transaction, and rollback for Local, SSH, and WSL targets.
 /// Outcomes are returned in input order; items not started before `cancel`
 /// is raised fail with `BatchCancelled`.
-pub async fn journaled_bundle_content_upsert(
+pub(crate) async fn journaled_bundle_content_upsert(
     pool: &DbPool,
     fs: &CentralFs,
     inputs: Vec<BundleContentUpsert>,

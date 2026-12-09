@@ -21,7 +21,7 @@ use super::types::{
 };
 use super::writer::{validate_bundle_path, BundleWriter};
 
-pub async fn export_bundle(
+pub(crate) async fn export_bundle(
     pool: &DbPool,
     fs: &CentralFs,
     target_kind: &str,

@@ -20,7 +20,7 @@ use super::types::{
 
 /// Drop empty strings and collapse duplicates while preserving first-occurrence
 /// order. Used to normalize batch IPC inputs.
-pub fn dedupe_ordered(values: Vec<String>) -> Vec<String> {
+pub(crate) fn dedupe_ordered(values: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut deduped = Vec::new();
     for value in values {
@@ -36,7 +36,7 @@ pub fn dedupe_ordered(values: Vec<String>) -> Vec<String> {
 
 /// Summarize a batch outcome as one of "succeeded" / "failed" / "partial".
 /// Used by the IPC layer for operation-log records.
-pub fn batch_operation_status(
+pub(crate) fn batch_operation_status(
     success_count: usize,
     skipped_count: usize,
     failure_count: usize,

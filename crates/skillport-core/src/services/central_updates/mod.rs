@@ -27,7 +27,7 @@ pub use types::{
     CentralSkillUpdateSkip, CentralUpdateFailurePhase, SkillUpdateStatus,
 };
 
-pub use core::{
+pub(crate) use core::{
     check_central_skill_updates_impl, get_central_skill_update_states_impl,
     journaled_bundle_content_upsert, journaled_central_content_upsert,
     journaled_central_content_upsert_with_fs,
@@ -37,14 +37,14 @@ pub use core::{
     update_central_skills_impl, BundleContentUpsert, JournaledCentralContentUpsert,
     SkillUpdatePlan,
 };
-pub use fs::{content_digest_of, normalize_repo_path, sha256_hex, CentralFs, SkillTreeFile};
-pub use repository_sync::{
+pub(crate) use fs::{content_digest_of, normalize_repo_path, sha256_hex, CentralFs, SkillTreeFile};
+pub(crate) use repository_sync::{
     apply_central_repository_sync_impl, check_central_repository_sync_impl,
     collect_remote_added_skills,
 };
-pub use snapshots::{
+pub(crate) use snapshots::{
     prepare_snapshots_for_repo_refs_with_policy_and_progress, repo_cache_key,
     SnapshotProgressEvent, SnapshotProgressReporter, SnapshotProgressStatus,
 };
 pub(crate) use types::BundleGitHubSource;
-pub use types::{PreparedSkillUpdate, RemoteSkillLoadError, SnapshotCachePolicy};
+pub(crate) use types::{PreparedSkillUpdate, RemoteSkillLoadError, SnapshotCachePolicy};

@@ -63,11 +63,11 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use apply::*;
+pub(crate) use apply::*;
 #[cfg(test)]
 pub(crate) use apply_steps::*;
-pub use force::*;
-pub use force_mirror::*;
+pub(crate) use force::*;
+pub(crate) use force_mirror::*;
 #[cfg(test)]
 pub(crate) use leftover_cleanup::*;
 use persistence::*;
@@ -75,17 +75,16 @@ pub use progress::{
     UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobProgressPayload,
     UpdateCenterJobStatus, UpdateCenterProgressSink, UpdateCenterProgressTracker,
 };
-pub use progress_events::{
-    inventory_progress_reporter, update_center_progress_sink, SkillUpdateInventoryProgressPayload,
-};
+pub(crate) use progress_events::inventory_progress_reporter;
+pub use progress_events::{update_center_progress_sink, SkillUpdateInventoryProgressPayload};
 use relocation::*;
 pub(crate) use repositories::*;
-pub use retry::*;
-pub use scan::*;
+pub(crate) use retry::*;
+pub(crate) use scan::*;
 pub(crate) use scope::*;
 use short_circuit::build_update_center_repo_plans;
 pub use types::*;
-pub use view::*;
+pub(crate) use view::*;
 
 /// An update state paired with the repository assignment that produced it.
 ///
@@ -102,7 +101,7 @@ pub(super) struct RepositoryOwnedUpdateState {
 /// 内部 `prepare_snapshots_for_repo_refs` 跳过网络下载直接复用缓存命中，所以测试
 /// 可以完全离线运行。
 #[allow(clippy::too_many_arguments)]
-pub async fn refresh_skill_update_inventory_impl(
+pub(crate) async fn refresh_skill_update_inventory_impl(
     pool: &DbPool,
     fs: &CentralFs,
     auth_token: Option<&str>,

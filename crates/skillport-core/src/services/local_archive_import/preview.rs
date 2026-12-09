@@ -23,7 +23,7 @@ use crate::services::resource_budget::ResourceBudget;
 /// `archive_path` is an absolute user-directory path on the local machine.
 /// The function never returns the absolute path; the DTO exposes only the
 /// archive basename.
-pub async fn preview_local_skill_archive_impl(
+pub(crate) async fn preview_local_skill_archive_impl(
     pool: &DbPool,
     archive_path: &str,
 ) -> Result<LocalArchivePreview, LocalArchiveImportError> {

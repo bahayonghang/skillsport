@@ -34,10 +34,10 @@ use persist::central_skill_persistence_paths;
 use persist::persist_updated_skill_in_transaction;
 
 use recovery::recover_selected_pending_update_operations;
-pub use recovery::{recover_pending_update_operation, recover_pending_update_operations};
+pub(crate) use recovery::{recover_pending_update_operation, recover_pending_update_operations};
 
 #[derive(Debug, Clone)]
-pub struct SkillUpdatePlan {
+pub(crate) struct SkillUpdatePlan {
     pub(crate) skill: Skill,
     pub(crate) remote: RemoteSkillContent,
     pub(crate) refresh_copies: bool,
@@ -47,13 +47,13 @@ pub struct SkillUpdatePlan {
 }
 
 #[derive(Debug)]
-pub struct SkillUpdateBatchOutcome {
+pub(crate) struct SkillUpdateBatchOutcome {
     pub(crate) skill_id: String,
     pub(crate) result: Result<SkillUpdateState, CentralUpdateItemError>,
 }
 
 #[derive(Debug, Clone)]
-pub enum BatchUpdateProgressEvent {
+pub(crate) enum BatchUpdateProgressEvent {
     Preparing {
         skill_id: String,
         index: usize,
@@ -87,7 +87,7 @@ pub enum BatchUpdateProgressEvent {
 pub(crate) type BatchUpdateProgressObserver<'a> =
     &'a (dyn Fn(BatchUpdateProgressEvent) + Send + Sync);
 
-pub async fn update_skills_batch(
+pub(crate) async fn update_skills_batch(
     pool: &DbPool,
     fs: &CentralFs,
     plans: Vec<SkillUpdatePlan>,
@@ -106,7 +106,7 @@ pub(super) async fn update_skills_batch_with_progress(
     update_skills_batch_with_observer(pool, fs, plans, cancel, progress, None).await
 }
 
-pub async fn update_skills_batch_with_observer(
+pub(crate) async fn update_skills_batch_with_observer(
     pool: &DbPool,
     fs: &CentralFs,
     plans: Vec<SkillUpdatePlan>,

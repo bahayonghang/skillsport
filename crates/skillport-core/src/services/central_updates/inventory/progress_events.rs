@@ -28,7 +28,7 @@ pub struct SkillUpdateInventoryProgressPayload {
 
 /// Snapshot reporter that publishes `UpdateInventoryProgress` for one
 /// refresh/retry operation.
-pub fn inventory_progress_reporter(
+pub(crate) fn inventory_progress_reporter(
     events: Arc<dyn EventSink>,
     operation_id: String,
 ) -> SnapshotProgressReporter {

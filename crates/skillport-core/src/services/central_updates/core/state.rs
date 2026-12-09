@@ -22,7 +22,7 @@ use super::super::types::{
     UnsupportedSkillReasonCode,
 };
 
-pub async fn load_selected_central_skills(
+pub(crate) async fn load_selected_central_skills(
     pool: &DbPool,
     skill_ids: Option<&[String]>,
 ) -> Result<Vec<Skill>, CentralUpdatesError> {
@@ -32,7 +32,7 @@ pub async fn load_selected_central_skills(
     Ok(skills_repo::get_central_skills(pool).await?)
 }
 
-pub async fn prepare_skill_updates(
+pub(crate) async fn prepare_skill_updates(
     pool: &DbPool,
     fs: &CentralFs,
     skills: Vec<Skill>,
@@ -114,7 +114,7 @@ pub async fn prepare_skill_updates(
     Ok(prepared)
 }
 
-pub fn load_remote_skill_content(
+pub(crate) fn load_remote_skill_content(
     prepared: &PreparedSkillUpdate,
     snapshots: &SharedGitHubSnapshots,
 ) -> Result<Option<RemoteSkillContent>, RemoteSkillLoadError> {
@@ -246,7 +246,7 @@ pub(crate) fn repository_url(assignment: &SkillRepositoryAssignment) -> Option<S
     })
 }
 
-pub fn state_from_remote(
+pub(crate) fn state_from_remote(
     skill: &Skill,
     remote: &RemoteSkillContent,
     updated: bool,
@@ -301,7 +301,7 @@ pub fn state_from_remote(
     }
 }
 
-pub fn state_from_relocated_source(
+pub(crate) fn state_from_relocated_source(
     prepared: &PreparedSkillUpdate,
     repo: &GitHubRepoRef,
     source_path: &str,
@@ -318,7 +318,7 @@ pub fn state_from_relocated_source(
     Ok(state_from_remote(&relocated.skill, &remote, false))
 }
 
-pub fn unsupported_state_from_assignment(
+pub(crate) fn unsupported_state_from_assignment(
     skill: &Skill,
     assignment: &SkillRepositoryAssignment,
     reason: Option<&str>,
@@ -361,7 +361,7 @@ pub(super) fn is_fresh_update_available_state(state: &SkillUpdateState) -> bool 
             <= snapshot_cache_ttl()
 }
 
-pub fn remote_missing_state_from_assignment(
+pub(crate) fn remote_missing_state_from_assignment(
     skill: &Skill,
     assignment: &SkillRepositoryAssignment,
     reason: &str,
@@ -382,7 +382,7 @@ pub fn remote_missing_state_from_assignment(
     }
 }
 
-pub fn error_state_from_assignment(
+pub(crate) fn error_state_from_assignment(
     skill: &Skill,
     assignment: &SkillRepositoryAssignment,
     error: &str,

@@ -12,7 +12,7 @@ const GITHUB_COMMIT_SHA_ACCEPT_HEADER: &str = "application/vnd.github.sha";
 const COMMIT_SHA_RESPONSE_MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 /// Resolve a branch (or tag) tip to an immutable commit SHA.
-pub async fn resolve_commit_sha(
+pub(crate) async fn resolve_commit_sha(
     client: &reqwest::Client,
     repo: &GitHubRepoRef,
     auth_token: Option<&str>,
@@ -149,7 +149,7 @@ pub(super) fn branch_not_found_from_commit_status(error: GithubImportError) -> G
 
 /// Accept only a full 40-character lowercase-hex commit SHA. The value becomes
 /// an acquisition ref, so it must never carry path or query characters.
-pub fn validate_commit_sha(value: &str) -> Result<(), GithubImportError> {
+pub(crate) fn validate_commit_sha(value: &str) -> Result<(), GithubImportError> {
     if value.len() == 40 && value.chars().all(|ch| ch.is_ascii_hexdigit()) {
         return Ok(());
     }
@@ -203,7 +203,7 @@ pub(super) fn repository_snapshot_digest(files: &[PreviewSnapshotFile]) -> Strin
 /// Compute the immutable repository digest directly from a retained Local
 /// snapshot. Central Update uses the same framing as the GitHub preview
 /// registry so cache hits and pinned reacquisition have one identity format.
-pub fn repository_snapshot_digest_from_local(snapshot: &GitHubRepoSnapshot) -> String {
+pub(crate) fn repository_snapshot_digest_from_local(snapshot: &GitHubRepoSnapshot) -> String {
     repository_snapshot_digest(&snapshot_files_from_local(snapshot))
 }
 
@@ -226,7 +226,7 @@ pub(super) fn candidate_content_digest(
     Ok(aggregate_digest(SKILL_CONTENT_DIGEST_DOMAIN, &entries))
 }
 
-pub fn candidate_content_digest_from_snapshot(
+pub(crate) fn candidate_content_digest_from_snapshot(
     snapshot: &GitHubRepoSnapshot,
     source_path: &str,
 ) -> Result<String, GithubImportError> {
@@ -510,7 +510,7 @@ pub(super) fn validate_snapshot_binding_with_branch(
 ///
 /// Repeated reads never consume the token; they only succeed while the snapshot
 /// is registered, unexpired, and bound to the active target.
-pub async fn fetch_github_skill_markdown_from_snapshot(
+pub(crate) async fn fetch_github_skill_markdown_from_snapshot(
     active_target: &ActiveTarget,
     preview_id: &str,
     repo: &GitHubRepoRef,

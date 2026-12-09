@@ -68,7 +68,7 @@ pub(crate) async fn force_mirror_central_repositories_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn force_mirror_central_repositories_with_progress(
+pub(crate) async fn force_mirror_central_repositories_with_progress(
     events: Option<&dyn EventSink>,
     pool: &DbPool,
     active_target: &ActiveTarget,

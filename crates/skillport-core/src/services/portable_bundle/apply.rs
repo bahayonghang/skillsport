@@ -51,7 +51,7 @@ struct PlannedWrite<'a> {
     kind: WriteKind,
 }
 
-pub async fn apply_import(
+pub(crate) async fn apply_import(
     pool: &DbPool,
     fs: &CentralFs,
     target_id: &str,

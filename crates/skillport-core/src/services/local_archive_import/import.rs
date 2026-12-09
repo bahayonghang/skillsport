@@ -82,7 +82,7 @@ pub(crate) fn verify_fingerprint(
 }
 
 /// Run the full import pipeline for a local `.zip` archive.
-pub async fn import_local_skill_archive_impl(
+pub(crate) async fn import_local_skill_archive_impl(
     pool: &DbPool,
     archive_path: &str,
     expected_fingerprint: ArchiveFingerprint,
@@ -104,7 +104,7 @@ pub async fn import_local_skill_archive_impl(
 /// the target directory exists once the Central lock is held. Callers that
 /// checked for a conflict before the lock use this so a directory created in
 /// between is never overwritten.
-pub async fn import_local_skill_archive_new_only_impl(
+pub(crate) async fn import_local_skill_archive_new_only_impl(
     pool: &DbPool,
     archive_path: &str,
     expected_fingerprint: ArchiveFingerprint,

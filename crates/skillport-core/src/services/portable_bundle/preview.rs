@@ -22,7 +22,7 @@ use super::types::{
 };
 use super::writer::validate_bundle_path;
 
-pub async fn preview_import(
+pub(crate) async fn preview_import(
     pool: &DbPool,
     fs: &CentralFs,
     target_id: &str,

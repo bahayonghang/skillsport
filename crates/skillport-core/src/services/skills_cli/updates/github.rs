@@ -18,7 +18,7 @@ use crate::services::github_import::{
 use super::super::SkillsCliError;
 
 #[derive(Debug, Clone)]
-pub struct GithubObserveRequest {
+pub(crate) struct GithubObserveRequest {
     pub owner: String,
     pub repo: String,
     pub branch: String,
@@ -26,7 +26,7 @@ pub struct GithubObserveRequest {
 }
 
 #[derive(Debug, Clone)]
-pub struct GithubObserveResult {
+pub(crate) struct GithubObserveResult {
     pub revision_sha: String,
     pub snapshot: GitHubRepoSnapshot,
     pub etag: Option<String>,
@@ -35,7 +35,7 @@ pub struct GithubObserveResult {
 }
 
 #[async_trait]
-pub trait SkillsCliUpdateGithub: Send + Sync {
+pub(crate) trait SkillsCliUpdateGithub: Send + Sync {
     async fn observe_repository(
         &self,
         request: GithubObserveRequest,
@@ -49,7 +49,7 @@ pub trait SkillsCliUpdateGithub: Send + Sync {
     ) -> Result<GitHubRepoSnapshot, SkillsCliError>;
 }
 
-pub struct ProductionSkillsCliGithub {
+pub(crate) struct ProductionSkillsCliGithub {
     pub client: reqwest::Client,
     pub auth: Option<String>,
 }

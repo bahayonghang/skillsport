@@ -260,7 +260,7 @@ impl CentralUpdatesError {
     /// the persisted log. GitHub failures delegate to the domain's own code
     /// table, which keeps the Operation Log, the IPC envelope, and the Runtime
     /// Log on the same identifier.
-    pub fn reviewed_operation_failure(&self) -> Option<(&'static str, &'static str)> {
+    pub(crate) fn reviewed_operation_failure(&self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::GithubImport(error) => error
                 .ipc_error_code()
@@ -285,7 +285,7 @@ impl CentralUpdatesError {
     /// resolves to a fixed family name, so a failure without a reviewed IPC
     /// code is still identifiable in the Runtime Log without writing its
     /// Display text (which may carry paths, URLs, or command output).
-    pub fn diagnostic_category(&self) -> &'static str {
+    pub(crate) fn diagnostic_category(&self) -> &'static str {
         match self {
             Self::Io { .. } => "central_updates.io",
             Self::Db(_) => "central_updates.db",
@@ -328,7 +328,7 @@ impl CentralUpdatesError {
         "This update item could not be applied."
     }
 
-    pub fn to_ipc_error(&self) -> String {
+    pub(crate) fn to_ipc_error(&self) -> String {
         match self {
             Self::GithubImport(error) => error.to_ipc_error(),
             Self::InventoryInvariant => concat!(

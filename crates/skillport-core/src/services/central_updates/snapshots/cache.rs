@@ -7,17 +7,17 @@ use crate::services::github_import::{GitHubRepoRef, GitHubRepoSnapshot, GithubIm
 const DEFAULT_SNAPSHOT_CACHE_MAX_ENTRIES: usize = 8;
 const DEFAULT_SNAPSHOT_CACHE_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
-pub fn snapshot_cache_ttl() -> chrono::Duration {
+pub(crate) fn snapshot_cache_ttl() -> chrono::Duration {
     chrono::Duration::minutes(10)
 }
 
-pub type SharedGitHubSnapshots = HashMap<String, Arc<CentralUpdateRepositorySnapshot>>;
+pub(crate) type SharedGitHubSnapshots = HashMap<String, Arc<CentralUpdateRepositorySnapshot>>;
 
 /// Immutable repository identity plus the bounded bytes acquired for one
 /// Central Update refresh. The display branch remains in the cache key; this
 /// value proves which commit and repository digest produced the inventory.
 #[derive(Debug)]
-pub struct CentralUpdateRepositorySnapshot {
+pub(crate) struct CentralUpdateRepositorySnapshot {
     pub(crate) resolved_commit_sha: String,
     pub(crate) snapshot_digest: String,
     pub(crate) complete_repository: bool,

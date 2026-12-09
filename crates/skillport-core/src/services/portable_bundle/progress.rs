@@ -10,10 +10,10 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Correlation, progress, and cancellation handles for one bundle job.
 #[derive(Clone, Copy)]
-pub struct BundleJob<'a> {
+pub(crate) struct BundleJob<'a> {
     pub job_id: &'a str,
     pub events: Option<&'a dyn EventSink>,
-    pub cancel: Option<&'a AtomicBool>,
+    pub(crate) cancel: Option<&'a AtomicBool>,
 }
 
 impl<'a> BundleJob<'a> {
@@ -28,7 +28,7 @@ impl<'a> BundleJob<'a> {
         }
     }
 
-    pub fn emit(
+    pub(crate) fn emit(
         &self,
         phase: PortableBundlePhase,
         status: PortableBundleJobStatus,

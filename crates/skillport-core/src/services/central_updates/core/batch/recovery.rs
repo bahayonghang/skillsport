@@ -10,7 +10,7 @@ use crate::services::central_updates::types::{CentralUpdateFailurePhase, Central
 
 use super::{persist_update_manifest, record_update_error};
 
-pub async fn recover_pending_update_operations(
+pub(crate) async fn recover_pending_update_operations(
     pool: &DbPool,
     fs: &CentralFs,
 ) -> Result<(), CentralUpdatesError> {
@@ -67,7 +67,7 @@ pub(super) async fn recover_selected_pending_update_operations(
     Ok(failures)
 }
 
-pub async fn recover_pending_update_operation(
+pub(crate) async fn recover_pending_update_operation(
     pool: &DbPool,
     fs: &CentralFs,
     row: &db::FsDbOperationRow,

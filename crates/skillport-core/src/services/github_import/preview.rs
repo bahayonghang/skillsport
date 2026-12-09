@@ -331,7 +331,7 @@ async fn acquire_pinned_preview_snapshot(
     }
 }
 
-pub async fn acquire_pinned_repo_snapshot(
+pub(crate) async fn acquire_pinned_repo_snapshot(
     resolved: ResolvedGitHubRepoSource,
     auth: Option<&str>,
 ) -> Result<PinnedGitHubRepoSnapshot, GithubImportError> {
@@ -354,7 +354,7 @@ pub async fn acquire_pinned_repo_snapshot(
     })
 }
 
-pub async fn preview_github_repo_import_with_auth(
+pub(crate) async fn preview_github_repo_import_with_auth(
     pool: &DbPool,
     repo_url: &str,
     auth: Option<&str>,
@@ -404,7 +404,7 @@ impl<T> AtPreviewStage<T> for Result<T, GithubImportError> {
     }
 }
 
-pub async fn preview_github_repo_import_staged(
+pub(crate) async fn preview_github_repo_import_staged(
     pool: &DbPool,
     repo_url: &str,
     branch: Option<&str>,
@@ -459,7 +459,7 @@ pub async fn preview_github_repo_import_staged(
     Ok(preview)
 }
 
-pub async fn preview_github_repo_import_remote_staged(
+pub(crate) async fn preview_github_repo_import_remote_staged(
     pool: &DbPool,
     active_target: &ActiveTarget,
     repo_url: &str,

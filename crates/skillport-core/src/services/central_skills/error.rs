@@ -225,7 +225,7 @@ impl CentralSkillsError {
         Self::TaskJoin { label, message }
     }
 
-    pub fn stable_delete_error_code(&self) -> String {
+    pub(crate) fn stable_delete_error_code(&self) -> String {
         match self {
             Self::CentralOperation(error) => format!("central_operation.{}", error.code()),
             Self::UpdateRecovery { error_code, .. } => error_code.clone(),
@@ -238,7 +238,7 @@ impl CentralSkillsError {
         }
     }
 
-    pub const fn diagnostic_category(&self) -> &'static str {
+    pub(crate) const fn diagnostic_category(&self) -> &'static str {
         match self {
             Self::Io { .. } => "central_skills.io",
             Self::Db(_) => "central_skills.db",
@@ -251,7 +251,7 @@ impl CentralSkillsError {
         }
     }
 
-    pub const fn public_delete_message(&self) -> &'static str {
+    pub(crate) const fn public_delete_message(&self) -> &'static str {
         "This Central skill could not be deleted."
     }
 

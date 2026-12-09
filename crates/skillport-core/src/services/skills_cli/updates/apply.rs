@@ -117,7 +117,7 @@ pub struct ApplyContext<'a> {
     pub mutation_lock_path: Option<PathBuf>,
 }
 
-pub async fn apply_updates(
+pub(crate) async fn apply_updates(
     tx: &SkillsCliTransport,
     pool: &DbPool,
     github: &dyn SkillsCliUpdateGithub,
@@ -507,7 +507,7 @@ pub(crate) async fn apply_updates_at(
     })
 }
 
-pub async fn retry_update_recovery(
+pub(crate) async fn retry_update_recovery(
     tx: &SkillsCliTransport,
     pool: &DbPool,
     operation_id: &str,

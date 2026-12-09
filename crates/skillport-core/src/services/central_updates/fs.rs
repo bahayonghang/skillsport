@@ -29,7 +29,7 @@ mod skill_tree;
 pub(crate) use batch::{CentralSkillWrite, CopyRefreshRequest};
 pub(crate) use operation::{OperationUpdateStage, StageBatchProgressEvent};
 pub(crate) use progress::{StageWriteProgress, StageWriteProgressReporter};
-pub use skill_tree::{content_digest_of, sha256_hex, SkillTreeFile};
+pub(crate) use skill_tree::{content_digest_of, sha256_hex, SkillTreeFile};
 
 #[cfg(test)]
 mod tests;
@@ -62,7 +62,7 @@ pub(crate) struct RemoteSkillFile {
 /// remote and runs equivalent shell-side primitives. Both modes intentionally
 /// expose the same operations so the update orchestration never branches on
 /// target type.
-pub enum CentralFs {
+pub(crate) enum CentralFs {
     Local,
     Remote(Arc<ConnectedRemoteTarget>),
 }
@@ -664,7 +664,7 @@ fn relative_path_string(root: &Path, path: &Path) -> Result<String, CentralUpdat
     Ok(parts.join("/"))
 }
 
-pub fn normalize_repo_path(path: &str) -> Result<String, CentralUpdatesError> {
+pub(crate) fn normalize_repo_path(path: &str) -> Result<String, CentralUpdatesError> {
     let normalized = path.trim().trim_matches('/').replace('\\', "/");
     let normalized = if normalized.is_empty() {
         ".".to_string()

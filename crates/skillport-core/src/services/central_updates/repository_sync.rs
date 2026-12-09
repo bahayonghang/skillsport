@@ -121,7 +121,7 @@ pub struct CentralRepositoryAdditionUnskipRequest {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct CentralRemoteAddedCollection {
+pub(crate) struct CentralRemoteAddedCollection {
     pub remote_added: Vec<CentralRemoteAddedSkill>,
     pub skipped_remote_added: Vec<CentralRemoteAddedSkill>,
 }
@@ -153,7 +153,7 @@ pub struct CentralRepositorySyncApplyResult {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn check_central_repository_sync_impl(
+pub(crate) async fn check_central_repository_sync_impl(
     events: Option<&dyn EventSink>,
     job_id: &str,
     pool: &DbPool,
@@ -302,7 +302,7 @@ pub async fn check_central_repository_sync_impl(
     })
 }
 
-pub async fn apply_central_repository_sync_impl(
+pub(crate) async fn apply_central_repository_sync_impl(
     events: Option<&dyn EventSink>,
     pool: &DbPool,
     active_target: &ActiveTarget,
@@ -635,7 +635,7 @@ fn repository_import_url(repository: &SkillRepository) -> Option<String> {
     }
 }
 
-pub async fn collect_remote_added_skills(
+pub(crate) async fn collect_remote_added_skills(
     pool: &DbPool,
     repository_ids: &[String],
     repositories: &[(SkillRepository, GitHubRepoRef)],

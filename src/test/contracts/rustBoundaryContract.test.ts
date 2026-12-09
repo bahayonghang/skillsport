@@ -20,8 +20,12 @@ import {
 
 /** Production part of a command module: everything before its test module. */
 function commandProductionSource(source: string): string {
-  const testModule = source.search(/^#\[cfg\(test\)\]\s*\n(?:#\[path[^\n]*\n)?mod /m);
-  return stripRustCommentsAndStrings(testModule < 0 ? source : source.slice(0, testModule));
+  const testModule = source.search(
+    /^#\[cfg\(test\)\]\s*\n(?:#\[path[^\n]*\n)?mod /m,
+  );
+  return stripRustCommentsAndStrings(
+    testModule < 0 ? source : source.slice(0, testModule),
+  );
 }
 
 /**
@@ -36,7 +40,10 @@ describe("rust boundary contract", () => {
 
   it("records fixed scan roots, exclusions, and per-file hits", () => {
     expect(SCAN_ROOTS).toEqual({
-      servicesCommands: ["crates/skillport-core/src/services", "src-tauri/src/services"],
+      servicesCommands: [
+        "crates/skillport-core/src/services",
+        "src-tauri/src/services",
+      ],
       wideRepoFns: ["crates/skillport-core/src", "src-tauri/src"],
       repoFunctionOwners: "crates/skillport-core/src/db/repos/*_repo.rs",
     });
@@ -72,6 +79,27 @@ describe("rust boundary contract", () => {
       scan.historicalHits.length,
       `baseline ${HISTORICAL_WIDE_REPO_FN_BASELINE}; current ${scan.historicalHits.length}\n${formatHits(scan.historicalHits)}`,
     ).toBeLessThanOrEqual(HISTORICAL_WIDE_REPO_FN_BASELINE);
+  });
+
+  it("keeps the journaled Central upsert internals crate-private", () => {
+    // Shells reach Central content writes only through core operations and
+    // their Central mutation lock path, never the journaled upserts directly.
+    const source = readFileSync(
+      join(
+        REPO_ROOT,
+        "crates/skillport-core/src/services/central_updates/mod.rs",
+      ),
+      "utf8",
+    );
+    const publicUses = [...source.matchAll(/^pub use [^;]*;/gms)].map(
+      (match) => match[0],
+    );
+    expect(
+      publicUses.filter((statement) =>
+        /journaled_|BundleContentUpsert/.test(statement),
+      ),
+    ).toEqual([]);
+    expect(source).toMatch(/^pub\(crate\) use core::\{/m);
   });
 
   it("keeps Tauri command adapters off sqlx and repository functions", () => {

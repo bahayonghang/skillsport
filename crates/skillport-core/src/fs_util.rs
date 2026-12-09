@@ -16,7 +16,7 @@
 /// Typed-error domains (e.g. `InstallationError`, `ScannerError`) call this
 /// with their own join-error constructor so the task error type flows through
 /// unchanged.
-pub async fn run_blocking_fs_with<T, E, F>(
+pub(crate) async fn run_blocking_fs_with<T, E, F>(
     label: &'static str,
     task: F,
     join_error: fn(&'static str, String) -> E,

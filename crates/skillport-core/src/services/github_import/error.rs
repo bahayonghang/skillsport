@@ -501,7 +501,7 @@ impl GithubImportError {
         }
     }
 
-    pub fn snapshot_diagnostic_category(&self) -> &'static str {
+    pub(crate) fn snapshot_diagnostic_category(&self) -> &'static str {
         self.snapshot_failure_classification()
             .map(|classification| classification.diagnostic_category)
             .unwrap_or_else(|| self.diagnostic_category())

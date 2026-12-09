@@ -52,7 +52,7 @@ pub(crate) async fn force_update_central_skills_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn force_update_central_skills_with_progress(
+pub(crate) async fn force_update_central_skills_with_progress(
     pool: &DbPool,
     fs: &CentralFs,
     job_id: &str,

@@ -100,7 +100,7 @@ pub(super) struct RemoveManifestV1 {
     managed_links: Vec<ManagedLinkRecord>,
 }
 
-pub async fn preview_remove_global(
+pub(crate) async fn preview_remove_global(
     tx: &SkillsCliTransport,
     pool: &DbPool,
     skill_name: &str,
@@ -137,7 +137,7 @@ pub(crate) async fn preview_remove_global_at(
     build_remove_plan(skill_name, canonical_root, lock_path, &platforms)
 }
 
-pub async fn remove_global(
+pub(crate) async fn remove_global(
     tx: &SkillsCliTransport,
     pool: &DbPool,
     skill_name: &str,

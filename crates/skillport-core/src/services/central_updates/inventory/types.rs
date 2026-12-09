@@ -423,7 +423,7 @@ fn controlled_apply_step(step: String) -> (&'static str, &'static str) {
     }
 }
 
-pub fn safe_logical_identifier(identifier: String) -> String {
+pub(crate) fn safe_logical_identifier(identifier: String) -> String {
     let is_safe = !identifier.is_empty()
         && identifier.len() <= 160
         && identifier

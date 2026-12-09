@@ -9,7 +9,7 @@ use crate::db::repos::pending_additions_repo;
 use crate::db::repos::update_inventory_repo;
 use crate::services::central_updates::CentralUpdatesError;
 
-pub async fn get_skill_update_inventory_impl_scoped(
+pub(crate) async fn get_skill_update_inventory_impl_scoped(
     pool: &DbPool,
     scope: Option<SkillRefreshScope>,
     cli_lock_protect: bool,
@@ -92,7 +92,7 @@ pub async fn get_skill_update_inventory_impl_scoped(
 }
 
 /// 内核版本：不依赖 `State<AppState>`，便于单元测试。
-pub async fn clear_skill_update_inventory_impl(
+pub(crate) async fn clear_skill_update_inventory_impl(
     pool: &DbPool,
     scope: Option<SkillRefreshScope>,
 ) -> Result<(), CentralUpdatesError> {

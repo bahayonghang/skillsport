@@ -30,7 +30,7 @@ pub mod types;
 mod tests;
 
 pub use batch::{batch_install_central_skills_impl, batch_uninstall_skills_from_agent_impl};
-pub use batch::{batch_operation_status, dedupe_ordered};
+pub(crate) use batch::{batch_operation_status, dedupe_ordered};
 pub use error::InstallationError;
 pub(crate) use fs_util::copy_dir_all_blocking;
 pub use fs_util::{copy_dir_all, create_symlink, make_relative_path, symlink_target_path};

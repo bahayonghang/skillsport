@@ -113,7 +113,7 @@ impl UsageError {
     ///
     /// Classification uses the [`TargetsError`] variant, never the Display
     /// text, path, command, or captured streams.
-    pub fn from_remote(source: TargetsError) -> Self {
+    pub(crate) fn from_remote(source: TargetsError) -> Self {
         let (kind, retryable) = classify_remote(&source);
         Self::TargetFatalRemote {
             kind,

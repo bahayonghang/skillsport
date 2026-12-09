@@ -157,7 +157,7 @@ pub(crate) struct GitHubUpdateSource {
 }
 
 #[derive(Debug, Clone)]
-pub struct PreparedSkillUpdate {
+pub(crate) struct PreparedSkillUpdate {
     pub(crate) skill: Skill,
     pub(crate) source: Option<GitHubUpdateSource>,
     pub(crate) assignment: SkillRepositoryAssignment,
@@ -190,7 +190,7 @@ pub(crate) struct BundleGitHubSource {
 }
 
 #[derive(Debug, Clone)]
-pub struct RemoteSkillContent {
+pub(crate) struct RemoteSkillContent {
     pub(crate) source: ContentSource,
     pub(crate) skill_name: String,
     pub(crate) description: Option<String>,
@@ -250,7 +250,7 @@ pub(crate) fn normalized_github_source_path(
 /// else is a hard error. Payloads are plain strings because they are
 /// persisted as `SkillUpdateState.error` reasons.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RemoteSkillLoadError {
+pub(crate) enum RemoteSkillLoadError {
     RemoteMissing(String),
     Other(String),
 }

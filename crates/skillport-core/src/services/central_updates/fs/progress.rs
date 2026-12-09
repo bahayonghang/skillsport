@@ -14,7 +14,7 @@ pub(crate) struct StageWriteProgress {
 
 /// Retains one cumulative value. The blocking worker owns no event handle.
 #[derive(Debug, Clone)]
-pub struct StageWriteProgressReporter {
+pub(crate) struct StageWriteProgressReporter {
     sender: watch::Sender<StageWriteProgress>,
     #[cfg(test)]
     observations: Option<std::sync::Arc<std::sync::Mutex<Vec<StageWriteProgress>>>>,

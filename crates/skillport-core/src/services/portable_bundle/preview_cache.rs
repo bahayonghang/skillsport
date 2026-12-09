@@ -29,12 +29,12 @@ pub(crate) struct BundlePreviewEntry {
 }
 
 #[derive(Default)]
-pub struct PreviewCache {
+pub(crate) struct PreviewCache {
     entries: Mutex<HashMap<String, BundlePreviewEntry>>,
 }
 
 /// Process-wide cache used by the Tauri commands. Tests build their own.
-pub fn preview_cache() -> &'static PreviewCache {
+pub(crate) fn preview_cache() -> &'static PreviewCache {
     static CACHE: OnceLock<PreviewCache> = OnceLock::new();
     CACHE.get_or_init(PreviewCache::default)
 }
@@ -81,7 +81,7 @@ impl PreviewCache {
     }
 
     /// Remove an entry; returns whether one existed.
-    pub fn discard(&self, token: &str) -> bool {
+    pub(crate) fn discard(&self, token: &str) -> bool {
         self.lock().remove(token).is_some()
     }
 

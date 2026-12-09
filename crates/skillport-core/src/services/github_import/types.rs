@@ -41,15 +41,15 @@ pub struct GitHubSkillPreviewFile {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubSkillPreview {
-    pub source_path: String,
-    pub skill_id: String,
-    pub skill_name: String,
-    pub description: Option<String>,
+    pub(crate) source_path: String,
+    pub(crate) skill_id: String,
+    pub(crate) skill_name: String,
+    pub(crate) description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plugin_name: Option<String>,
-    pub root_directory: String,
-    pub skill_directory_name: String,
-    pub download_url: String,
+    pub(crate) plugin_name: Option<String>,
+    pub(crate) root_directory: String,
+    pub(crate) skill_directory_name: String,
+    pub(crate) download_url: String,
     pub conflict: Option<GitHubSkillConflict>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<GitHubSkillPreviewFile>>,
@@ -66,7 +66,7 @@ pub struct GitHubRepoPreview {
     pub repo: GitHubRepoRef,
     pub skills: Vec<GitHubSkillPreview>,
     pub preview_id: String,
-    pub resolved_commit_sha: String,
+    pub(crate) resolved_commit_sha: String,
     pub snapshot_digest: String,
     pub expires_at: String,
 }
@@ -75,7 +75,7 @@ pub struct GitHubRepoPreview {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubSkillImportSelection {
-    pub source_path: String,
+    pub(crate) source_path: String,
     pub resolution: DuplicateResolution,
     pub renamed_skill_id: Option<String>,
 }
@@ -84,10 +84,10 @@ pub struct GitHubSkillImportSelection {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedGitHubSkillSummary {
-    pub source_path: String,
+    pub(crate) source_path: String,
     pub original_skill_id: String,
     pub imported_skill_id: String,
-    pub skill_name: String,
+    pub(crate) skill_name: String,
     pub target_directory: String,
     pub resolution: DuplicateResolution,
 }
@@ -98,7 +98,7 @@ pub struct ImportedGitHubSkillSummary {
 pub struct GitHubRepoImportResult {
     pub repo: GitHubRepoRef,
     pub imported_skills: Vec<ImportedGitHubSkillSummary>,
-    pub skipped_skills: Vec<String>,
+    pub(crate) skipped_skills: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -168,7 +168,7 @@ pub(crate) struct PartialGitHubRepoImportResult {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct GitHubRepoSnapshot {
+pub(crate) struct GitHubRepoSnapshot {
     pub(crate) files: HashMap<String, Vec<u8>>,
 }
 
@@ -189,7 +189,7 @@ pub(super) fn checked_retained_bytes(
 }
 
 #[derive(Debug, Clone)]
-pub struct PinnedGitHubRepoSnapshot {
+pub(crate) struct PinnedGitHubRepoSnapshot {
     pub(crate) resolved: ResolvedGitHubRepoSource,
     pub(crate) resolved_commit_sha: String,
     pub(crate) snapshot: GitHubRepoSnapshot,
@@ -345,7 +345,7 @@ impl PreviewSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedGitHubRepoSource {
+pub(crate) struct ResolvedGitHubRepoSource {
     pub(crate) repo: GitHubRepoRef,
     pub(crate) source_path: Option<String>,
 }

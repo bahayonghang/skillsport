@@ -16,15 +16,15 @@ mod status;
 #[cfg(test)]
 mod tests;
 
-pub use apply::{apply_updates, retry_update_recovery};
+pub(crate) use apply::{apply_updates, retry_update_recovery};
 #[cfg(test)]
 pub(crate) use apply::{set_apply_fault, ApplyFault};
 pub use capability::{
     apply_argv_preview, update_capability_plan, CapabilitySupport, SkillsCliUpdateCapabilityPlan,
 };
-pub use detect::{check_updates, verify_update_baseline};
+pub(crate) use detect::{check_updates, verify_update_baseline};
 pub(crate) use digest::parse_remote_skill_hash_output;
-pub use github::ProductionSkillsCliGithub;
+pub(crate) use github::ProductionSkillsCliGithub;
 #[cfg(test)]
 pub(crate) use github::{FakeSkillsCliGithub, GithubObserveResult};
 
@@ -192,7 +192,7 @@ pub fn map_db_error(_error: sqlx::Error) -> SkillsCliError {
     SkillsCliError::UpdateMigration
 }
 
-pub async fn load_update_inventory_for_pool(
+pub(crate) async fn load_update_inventory_for_pool(
     pool: &DbPool,
 ) -> Result<SkillsCliUpdateInventory, SkillsCliError> {
     detect::load_update_inventory(pool).await

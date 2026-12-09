@@ -81,7 +81,7 @@ pub(crate) fn is_component_contained(root: &Path, candidate: &Path) -> bool {
     candidate_components.starts_with(&root_components)
 }
 
-pub async fn read_skill_md(
+pub(crate) async fn read_skill_md(
     tx: &super::SkillsCliTransport,
     skill_name: &str,
 ) -> Result<SkillsCliSkillDoc, SkillsCliError> {
@@ -194,7 +194,7 @@ fn read_skill_md_file(skill_name: &str, path: &Path) -> Result<SkillsCliSkillDoc
     })
 }
 
-pub fn reveal_skill_folder(
+pub(crate) fn reveal_skill_folder(
     tx: &super::SkillsCliTransport,
     skill_name: &str,
 ) -> Result<(), SkillsCliError> {

@@ -56,7 +56,7 @@ pub(crate) async fn load_update_inventory(
     Ok(assemble_inventory(repositories, skills, pending))
 }
 
-pub async fn check_updates(
+pub(crate) async fn check_updates(
     tx: &SkillsCliTransport,
     pool: &DbPool,
     github: &dyn SkillsCliUpdateGithub,
@@ -382,7 +382,7 @@ async fn check_updates_from_snapshot(
     load_update_inventory(pool).await
 }
 
-pub async fn verify_update_baseline(
+pub(crate) async fn verify_update_baseline(
     tx: &SkillsCliTransport,
     pool: &DbPool,
     skill_names: &[String],

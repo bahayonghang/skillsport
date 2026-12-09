@@ -66,7 +66,7 @@ async fn record_github_pat_migration_failure(
     .await;
 }
 
-pub fn github_client() -> Result<reqwest::Client, GithubImportError> {
+pub(crate) fn github_client() -> Result<reqwest::Client, GithubImportError> {
     match GITHUB_SHARED_CLIENT.get_or_init(|| {
         let builder = reqwest::Client::builder()
             .user_agent(crate::http_identity::APP_USER_AGENT)
@@ -218,7 +218,7 @@ pub async fn migrate_github_pat_on_startup(
     Ok(())
 }
 
-pub async fn github_direct_auth_from_secret_store(
+pub(crate) async fn github_direct_auth_from_secret_store(
     pool: &DbPool,
     secrets: &dyn SecretStore,
 ) -> Result<Option<String>, GithubImportError> {
@@ -258,7 +258,7 @@ pub async fn github_direct_auth_from_secret_store(
     Ok(None)
 }
 
-pub async fn get_github_pat_state_impl(
+pub(crate) async fn get_github_pat_state_impl(
     pool: &DbPool,
     secrets: &dyn SecretStore,
 ) -> Result<GitHubPatState, GithubImportError> {
@@ -297,7 +297,7 @@ pub async fn get_github_pat_state_impl(
     }
 }
 
-pub async fn set_github_pat_impl(
+pub(crate) async fn set_github_pat_impl(
     pool: &DbPool,
     secrets: &dyn SecretStore,
     value: String,
@@ -332,7 +332,7 @@ pub async fn set_github_pat_impl(
     })
 }
 
-pub async fn clear_github_pat_impl(
+pub(crate) async fn clear_github_pat_impl(
     pool: &DbPool,
     secrets: &dyn SecretStore,
 ) -> Result<GitHubPatState, GithubImportError> {
@@ -348,7 +348,7 @@ pub async fn clear_github_pat_impl(
     })
 }
 
-pub async fn test_github_pat_impl(
+pub(crate) async fn test_github_pat_impl(
     pool: &DbPool,
     secrets: &dyn SecretStore,
 ) -> Result<GitHubPatTestResult, GithubImportError> {

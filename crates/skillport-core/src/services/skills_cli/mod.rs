@@ -33,8 +33,8 @@ pub use argv::{
     SKILLS_CLI_MIN_NODE_DISPLAY, SKILLS_CLI_NPM_SPEC,
 };
 pub use error::SkillsCliError;
-pub use export::export_inventory;
-pub use files::{read_skill_md, reveal_skill_folder};
+pub(crate) use export::export_inventory;
+pub(crate) use files::{read_skill_md, reveal_skill_folder};
 pub use link::{link_platform, link_platforms_batch, unlink_platform, unlink_platforms_batch};
 pub use lock::{
     annotate_platform_install_origins, annotate_platform_install_origins_with,
@@ -42,7 +42,7 @@ pub use lock::{
     load_cli_lock_ownership, resolved_link_target, skills_cli_lock_path,
     skills_cli_lock_path_from_env, CliLockEntry, CliLockOwnership, LinkOrigin,
 };
-pub use remove::{preview_remove_global, remove_global};
+pub(crate) use remove::{preview_remove_global, remove_global};
 pub(crate) use runner::{bulk_transfer_policy, standard_policy, SkillsCliRunner};
 pub use transport::{SkillsCliCapability, SkillsCliTransport};
 pub use types::{
@@ -201,7 +201,7 @@ pub(crate) async fn load_lock_from_transport(
 /// are RT1 lock read + RT2 one `probe_paths`. Those two are the entire remote
 /// command budget; a per-skill remote call here is a regression against
 /// constant round-trips.
-pub async fn list_global(
+pub(crate) async fn list_global(
     tx: &SkillsCliTransport,
     pool: &DbPool,
 ) -> Result<SkillsCliGlobalSnapshot, SkillsCliError> {
@@ -475,7 +475,7 @@ pub fn parse_preview_skill_names(stdout: &str) -> Vec<String> {
 }
 
 /// Preview installable skills for a whitelisted source without installing.
-pub async fn preview_source(
+pub(crate) async fn preview_source(
     tx: &SkillsCliTransport,
     raw_source: &str,
 ) -> Result<SkillsCliSourcePreview, SkillsCliError> {
@@ -588,7 +588,7 @@ async fn add_global_locked(
 /// (cancellation/progress only); this function owns the target mutation
 /// guard across the whole child process lifetime. Source whitelist runs
 /// before any remote command.
-pub async fn add_global(
+pub(crate) async fn add_global(
     tx: &SkillsCliTransport,
     raw_source: &str,
     skill_names: Vec<String>,
