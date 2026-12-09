@@ -9,13 +9,13 @@ Source: `src-tauri/src/commands/agents/mod.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `add_custom_agent` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `config: CustomAgentConfig` | `crate::ipc_error::IpcResult<AgentWithStatus>` | — |
-| `detect_agents` | operation | Agent | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<Vec<AgentWithStatus>>` | — |
-| `get_agents` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<AgentWithStatus>>` | — |
-| `list_platform_paths` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<std::collections::HashMap<String, ResolvedPlatformPaths>>` | — |
-| `remove_custom_agent` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `set_agent_enabled` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String`<br>`is_enabled: bool` | `crate::ipc_error::IpcResult<AgentWithStatus>` | — |
-| `update_custom_agent` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String`<br>`config: UpdateCustomAgentConfig` | `crate::ipc_error::IpcResult<AgentWithStatus>` | — |
+| `add_custom_agent` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `config: CustomAgentConfig` | `IpcResult<AgentWithStatus>` | — |
+| `detect_agents` | operation | Agent | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<Vec<AgentWithStatus>>` | — |
+| `get_agents` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<AgentWithStatus>>` | — |
+| `list_platform_paths` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<std::collections::HashMap<String, ResolvedPlatformPaths>>` | — |
+| `remove_custom_agent` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String` | `IpcResult<()>` | — |
+| `set_agent_enabled` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String`<br>`is_enabled: bool` | `IpcResult<AgentWithStatus>` | — |
+| `update_custom_agent` | operation | Agent | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String`<br>`config: UpdateCustomAgentConfig` | `IpcResult<AgentWithStatus>` | — |
 
 ## `commands::app_runtime`
 
@@ -31,9 +31,9 @@ Source: `src-tauri/src/commands/bootstrap.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `get_bootstrap_snapshot` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<BootstrapSnapshot>` | — |
-| `get_dashboard_central_summary` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<DashboardCentralSummary>` | — |
-| `get_skill_counts_summary` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<SkillCountsSummary>` | — |
+| `get_bootstrap_snapshot` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<BootstrapSnapshot>` | — |
+| `get_dashboard_central_summary` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<DashboardCentralSummary>` | — |
+| `get_skill_counts_summary` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<SkillCountsSummary>` | — |
 
 ## `commands::central_clear`
 
@@ -41,9 +41,9 @@ Source: `src-tauri/src/commands/central_clear.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cancel_central_clear` | operation | Central | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `crate::ipc_error::IpcResult<bool>` | — |
-| `clear_central_skills` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`request: ClearCentralRequest` | `crate::ipc_error::IpcResult<ClearCentralResult>` | — |
-| `preview_clear_central_skills` | runtime-only | — | — | Preview | safe backend rejection only | — | `crate::ipc_error::IpcResult<ClearCentralPreview>` | — |
+| `cancel_central_clear` | operation | Central | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `IpcResult<bool>` | — |
+| `clear_central_skills` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`request: ClearCentralRequest` | `IpcResult<ClearCentralResult>` | — |
+| `preview_clear_central_skills` | runtime-only | — | — | Preview | safe backend rejection only | — | `IpcResult<ClearCentralPreview>` | — |
 
 ## `commands::central_metadata`
 
@@ -51,21 +51,21 @@ Source: `src-tauri/src/commands/central_metadata.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `accept_ai_tag_review` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`tag_ids: Vec<String>` | `crate::ipc_error::IpcResult<()>` | — |
-| `assign_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>`<br>`tag_ids: Vec<String>` | `crate::ipc_error::IpcResult<()>` | — |
-| `assign_skills_to_repository` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `repository_id: String`<br>`skill_ids: Vec<String>` | `crate::ipc_error::IpcResult<()>` | — |
-| `bulk_suggest_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>` | `crate::ipc_error::IpcResult<Vec<SkillTagSuggestionResult>>` | — |
-| `cancel_ai_tag_job` | operation | Catalog | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `create_or_update_skill_repository` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: Option<String>`<br>`name: String`<br>`source_type: Option<String>`<br>`owner: Option<String>`<br>`repo: Option<String>`<br>`branch: Option<String>`<br>`url: Option<String>`<br>`is_unknown: Option<bool>` | `crate::ipc_error::IpcResult<SkillRepository>` | — |
-| `create_skill_tag` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `name: String`<br>`description: Option<String>`<br>`color: Option<String>` | `crate::ipc_error::IpcResult<SkillTag>` | — |
-| `get_central_top_tags` | runtime-only | — | — | ReadOnly | safe backend rejection only | `limit: u32` | `crate::ipc_error::IpcResult<Vec<CentralTopTag>>` | 仪表盘中央库热门标签 Top-N：`limit` 由 repo 层 clamp 到 1..=50。 |
-| `get_pending_ai_tag_reviews` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<SkillAiTagReview>>` | — |
-| `get_skill_repositories` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<SkillRepositoryWithStats>>` | — |
-| `get_skill_tags` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<SkillTag>>` | — |
-| `set_skill_repository_pinned` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `repository_id: String`<br>`pinned: bool` | `crate::ipc_error::IpcResult<SkillRepository>` | — |
-| `skip_ai_tag_review` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `suggest_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String` | `crate::ipc_error::IpcResult<Vec<SkillTagSuggestion>>` | — |
-| `unassign_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`tag_ids: Vec<String>` | `crate::ipc_error::IpcResult<()>` | — |
+| `accept_ai_tag_review` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`tag_ids: Vec<String>` | `IpcResult<()>` | — |
+| `assign_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>`<br>`tag_ids: Vec<String>` | `IpcResult<()>` | — |
+| `assign_skills_to_repository` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `repository_id: String`<br>`skill_ids: Vec<String>` | `IpcResult<()>` | — |
+| `bulk_suggest_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>` | `IpcResult<Vec<SkillTagSuggestionResult>>` | — |
+| `cancel_ai_tag_job` | operation | Catalog | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `IpcResult<()>` | — |
+| `create_or_update_skill_repository` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: Option<String>`<br>`name: String`<br>`source_type: Option<String>`<br>`owner: Option<String>`<br>`repo: Option<String>`<br>`branch: Option<String>`<br>`url: Option<String>`<br>`is_unknown: Option<bool>` | `IpcResult<SkillRepository>` | — |
+| `create_skill_tag` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `name: String`<br>`description: Option<String>`<br>`color: Option<String>` | `IpcResult<SkillTag>` | — |
+| `get_central_top_tags` | runtime-only | — | — | ReadOnly | safe backend rejection only | `limit: u32` | `IpcResult<Vec<CentralTopTag>>` | 仪表盘中央库热门标签 Top-N：`limit` 由 repo 层 clamp 到 1..=50。 |
+| `get_pending_ai_tag_reviews` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<SkillAiTagReview>>` | — |
+| `get_skill_repositories` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<SkillRepositoryWithStats>>` | — |
+| `get_skill_tags` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<SkillTag>>` | — |
+| `set_skill_repository_pinned` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `repository_id: String`<br>`pinned: bool` | `IpcResult<SkillRepository>` | — |
+| `skip_ai_tag_review` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String` | `IpcResult<()>` | — |
+| `suggest_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String` | `IpcResult<Vec<SkillTagSuggestion>>` | — |
+| `unassign_skill_tags` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`tag_ids: Vec<String>` | `IpcResult<()>` | — |
 
 ## `commands::central_store_location`
 
@@ -73,8 +73,8 @@ Source: `src-tauri/src/commands/central_store_location.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apply_central_store_location_change` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: CentralStoreLocationApplyRequest` | `crate::ipc_error::IpcResult<CentralStoreLocationChangeResult>` | — |
-| `preview_central_store_location_change` | runtime-only | — | — | Preview | safe backend rejection only | `request: CentralStoreLocationPreviewRequest` | `crate::ipc_error::IpcResult<CentralStoreLocationPreview>` | — |
+| `apply_central_store_location_change` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: CentralStoreLocationApplyRequest` | `IpcResult<CentralStoreLocationChangeResult>` | — |
+| `preview_central_store_location_change` | runtime-only | — | — | Preview | safe backend rejection only | `request: CentralStoreLocationPreviewRequest` | `IpcResult<CentralStoreLocationPreview>` | — |
 
 ## `commands::central_updates`
 
@@ -82,13 +82,13 @@ Source: `src-tauri/src/commands/central_updates.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apply_central_repository_sync` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `decisions: CentralRepositorySyncDecisions` | `crate::ipc_error::IpcResult<CentralRepositorySyncApplyResult>` | — |
-| `cancel_central_skill_updates` | operation | Update | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `check_central_repository_sync` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`repository_ids: Vec<String>`<br>`skill_ids: Option<Vec<String>>` | `crate::ipc_error::IpcResult<CentralRepositorySyncPreview>` | — |
-| `check_central_skill_updates` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_ids: Option<Vec<String>>` | `crate::ipc_error::IpcResult<Vec<SkillUpdateState>>` | — |
-| `get_central_skill_update_states` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<SkillUpdateState>>` | — |
-| `keep_remote_missing_central_skills` | operation | Update | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>` | `crate::ipc_error::IpcResult<Vec<String>>` | — |
-| `update_central_skills` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_ids: Vec<String>` | `crate::ipc_error::IpcResult<CentralSkillUpdateResult>` | — |
+| `apply_central_repository_sync` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `decisions: CentralRepositorySyncDecisions` | `IpcResult<CentralRepositorySyncApplyResult>` | — |
+| `cancel_central_skill_updates` | operation | Update | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `IpcResult<()>` | — |
+| `check_central_repository_sync` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`repository_ids: Vec<String>`<br>`skill_ids: Option<Vec<String>>` | `IpcResult<CentralRepositorySyncPreview>` | — |
+| `check_central_skill_updates` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_ids: Option<Vec<String>>` | `IpcResult<Vec<SkillUpdateState>>` | — |
+| `get_central_skill_update_states` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<SkillUpdateState>>` | — |
+| `keep_remote_missing_central_skills` | operation | Update | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>` | `IpcResult<Vec<String>>` | — |
+| `update_central_skills` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_ids: Vec<String>` | `IpcResult<CentralSkillUpdateResult>` | — |
 
 ## `commands::collections`
 
@@ -96,16 +96,16 @@ Source: `src-tauri/src/commands/collections.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `add_skill_to_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`skill_id: String` | `crate::ipc_error::IpcResult<()>` | Tauri command: add a skill to a collection. |
-| `batch_install_collection` | operation | Catalog | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`agent_ids: Vec<String>` | `crate::ipc_error::IpcResult<BatchInstallResult>` | Tauri command: install all skills in a collection to the given agents. |
-| `create_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `name: String`<br>`description: Option<String>` | `crate::ipc_error::IpcResult<Collection>` | Tauri command: create a new collection. |
-| `delete_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String` | `crate::ipc_error::IpcResult<()>` | Tauri command: delete a collection. |
-| `export_collection` | operation | Catalog | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String` | `crate::ipc_error::IpcResult<String>` | Tauri command: export a collection to a JSON string. |
-| `get_collection_detail` | runtime-only | — | — | ReadOnly | safe backend rejection only | `collection_id: String` | `crate::ipc_error::IpcResult<CollectionDetail>` | Tauri command: return a collection with its member skills. |
-| `get_collections` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<Collection>>` | Tauri command: return all collections. |
-| `import_collection` | operation | Catalog | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `json: String` | `crate::ipc_error::IpcResult<Collection>` | Tauri command: import a collection from a JSON string. |
-| `remove_skill_from_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`skill_id: String` | `crate::ipc_error::IpcResult<()>` | Tauri command: remove a skill from a collection. |
-| `update_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`name: String`<br>`description: Option<String>` | `crate::ipc_error::IpcResult<Collection>` | Tauri command: update a collection's name and description. |
+| `add_skill_to_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`skill_id: String` | `IpcResult<()>` | Tauri command: add a skill to a collection. |
+| `batch_install_collection` | operation | Catalog | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`agent_ids: Vec<String>` | `IpcResult<BatchInstallResult>` | Tauri command: install all skills in a collection to the given agents. |
+| `create_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `name: String`<br>`description: Option<String>` | `IpcResult<Collection>` | Tauri command: create a new collection. |
+| `delete_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String` | `IpcResult<()>` | Tauri command: delete a collection. |
+| `export_collection` | operation | Catalog | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String` | `IpcResult<String>` | Tauri command: export a collection to a JSON string. |
+| `get_collection_detail` | runtime-only | — | — | ReadOnly | safe backend rejection only | `collection_id: String` | `IpcResult<CollectionDetail>` | Tauri command: return a collection with its member skills. |
+| `get_collections` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<Collection>>` | Tauri command: return all collections. |
+| `import_collection` | operation | Catalog | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `json: String` | `IpcResult<Collection>` | Tauri command: import a collection from a JSON string. |
+| `remove_skill_from_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`skill_id: String` | `IpcResult<()>` | Tauri command: remove a skill from a collection. |
+| `update_collection` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `collection_id: String`<br>`name: String`<br>`description: Option<String>` | `IpcResult<Collection>` | Tauri command: update a collection's name and description. |
 
 ## `commands::deep_link`
 
@@ -113,7 +113,7 @@ Source: `src-tauri/src/commands/deep_link.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `mark_import_intent_frontend_ready` | excluded | — | — | FrontendReadyBridge | none; recursion/readiness exclusion | — | `crate::ipc_error::IpcResult<()>` | — |
+| `mark_import_intent_frontend_ready` | excluded | — | — | FrontendReadyBridge | none; recursion/readiness exclusion | — | `IpcResult<()>` | — |
 
 ## `commands::fonts`
 
@@ -129,14 +129,14 @@ Source: `src-tauri/src/commands/github_import.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `clear_github_pat` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<GitHubPatState>` | — |
-| `discard_github_repo_preview_snapshot` | runtime-only | — | — | InternalRefresh | safe backend rejection only | `preview_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `fetch_github_skill_markdown` | runtime-only | — | — | ReadOnly | safe backend rejection only | `preview_id: String`<br>`repo: GitHubRepoRef`<br>`source_path: String` | `crate::ipc_error::IpcResult<String>` | — |
-| `get_github_pat` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<GitHubPatState>` | — |
-| `import_github_repo_skills` | operation | Import | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `preview_id: String`<br>`repo_url: String`<br>`branch: Option<String>`<br>`selections: Vec<GitHubSkillImportSelection>` | `crate::ipc_error::IpcResult<GitHubRepoImportResult>` | Import the skills confirmed in a registered preview snapshot.  `previewId` is required for every target. The command never falls back to re-resolving the repository URL, so a branch that moved after preview cannot change what is imported. |
-| `preview_github_repo_import` | operation | Import | Network | FailureOnly | failure only; typed target; reviewed code; safe fields | `repo_url: String`<br>`branch: Option<String>` | `crate::ipc_error::IpcResult<GitHubRepoPreview>` | Preview a repository import. Success is read-only and writes no Operation Log row; a failure writes one terminal row (`FailureOnly`) so the user can find why GitHub refused or could not be reached. |
-| `set_github_pat` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `value: String` | `crate::ipc_error::IpcResult<GitHubPatState>` | — |
-| `test_github_pat` | operation | Secret | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<GitHubPatTestResult>` | — |
+| `clear_github_pat` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<GitHubPatState>` | — |
+| `discard_github_repo_preview_snapshot` | runtime-only | — | — | InternalRefresh | safe backend rejection only | `preview_id: String` | `IpcResult<()>` | — |
+| `fetch_github_skill_markdown` | runtime-only | — | — | ReadOnly | safe backend rejection only | `preview_id: String`<br>`repo: GitHubRepoRef`<br>`source_path: String` | `IpcResult<String>` | — |
+| `get_github_pat` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<GitHubPatState>` | — |
+| `import_github_repo_skills` | operation | Import | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `preview_id: String`<br>`repo_url: String`<br>`branch: Option<String>`<br>`selections: Vec<GitHubSkillImportSelection>` | `IpcResult<GitHubRepoImportResult>` | Import the skills confirmed in a registered preview snapshot.  `previewId` is required for every target. The command never falls back to re-resolving the repository URL, so a branch that moved after preview cannot change what is imported. |
+| `preview_github_repo_import` | operation | Import | Network | FailureOnly | failure only; typed target; reviewed code; safe fields | `repo_url: String`<br>`branch: Option<String>` | `IpcResult<GitHubRepoPreview>` | Preview a repository import. Success is read-only and writes no Operation Log row; a failure writes one terminal row (`FailureOnly`) so the user can find why GitHub refused or could not be reached. |
+| `set_github_pat` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `value: String` | `IpcResult<GitHubPatState>` | — |
+| `test_github_pat` | operation | Secret | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<GitHubPatTestResult>` | — |
 
 ## `commands::linker`
 
@@ -144,11 +144,11 @@ Source: `src-tauri/src/commands/linker.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `batch_install_central_skills` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>`<br>`agent_ids: Vec<String>`<br>`method: Option<String>`<br>`project_path: Option<String>` | `crate::ipc_error::IpcResult<CentralBatchInstallResult>` | Tauri command: install multiple Central skills to multiple platform or project targets. |
-| `batch_install_to_agents` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`agent_ids: Vec<String>`<br>`method: Option<String>` | `crate::ipc_error::IpcResult<BatchInstallResult>` | Tauri command: install a skill to multiple agents in one call.  `method` must be either `"symlink"` (default, creates a relative symlink) or `"copy"` (copies the skill directory). Each agent install is attempted independently; failures are collected in the `failed` list rather than short-circuiting the entire batch. |
-| `batch_uninstall_skills_from_agent` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String`<br>`requests: Vec<BatchUninstallSkillRequest>` | `crate::ipc_error::IpcResult<BatchUninstallSkillResult>` | Tauri command: remove multiple skills from one agent. |
-| `install_skill_to_agent` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`agent_id: String`<br>`method: Option<String>` | `crate::ipc_error::IpcResult<InstallResult>` | Tauri command: install a skill to a single agent via relative symlink. |
-| `uninstall_skill_from_agent` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`agent_id: String`<br>`row_id: Option<String>` | `crate::ipc_error::IpcResult<()>` | Tauri command: remove a skill's symlink from an agent. |
+| `batch_install_central_skills` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>`<br>`agent_ids: Vec<String>`<br>`method: Option<String>`<br>`project_path: Option<String>` | `IpcResult<CentralBatchInstallResult>` | Tauri command: install multiple Central skills to multiple platform or project targets. |
+| `batch_install_to_agents` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`agent_ids: Vec<String>`<br>`method: Option<String>` | `IpcResult<BatchInstallResult>` | Tauri command: install a skill to multiple agents in one call.  `method` must be either `"symlink"` (default, creates a relative symlink) or `"copy"` (copies the skill directory). Each agent install is attempted independently; failures are collected in the `failed` list rather than short-circuiting the entire batch. |
+| `batch_uninstall_skills_from_agent` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_id: String`<br>`requests: Vec<BatchUninstallSkillRequest>` | `IpcResult<BatchUninstallSkillResult>` | Tauri command: remove multiple skills from one agent. |
+| `install_skill_to_agent` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`agent_id: String`<br>`method: Option<String>` | `IpcResult<InstallResult>` | Tauri command: install a skill to a single agent via relative symlink. |
+| `uninstall_skill_from_agent` | operation | Install | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`agent_id: String`<br>`row_id: Option<String>` | `IpcResult<()>` | Tauri command: remove a skill's symlink from an agent. |
 
 ## `commands::local_archive_import`
 
@@ -156,8 +156,8 @@ Source: `src-tauri/src/commands/local_archive_import.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `import_local_skill_archive` | operation | Import | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `archive_path: String`<br>`expected_fingerprint: ArchiveFingerprint`<br>`resolution: LocalArchiveImportResolution`<br>`renamed_skill_id: Option<String>` | `crate::ipc_error::IpcResult<LocalArchiveImportResult>` | Import a local `.zip` skill archive into Central.  The caller must pass the `expected_fingerprint` returned by preview so the backend can verify the archive on disk is byte-identical to the one the user confirmed. Mismatch returns `archive_changed_since_preview` before any staging/Central/DB write. |
-| `preview_local_skill_archive` | runtime-only | — | — | Preview | safe backend rejection only | `archive_path: String` | `crate::ipc_error::IpcResult<LocalArchivePreview>` | Preview a local `.zip` skill archive without writing anything.  Returns the archive fingerprint, resolved skill candidate, file tree, and any Central conflict. The frontend never receives absolute user paths; only the archive basename and relative paths are exposed. |
+| `import_local_skill_archive` | operation | Import | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `archive_path: String`<br>`expected_fingerprint: ArchiveFingerprint`<br>`resolution: LocalArchiveImportResolution`<br>`renamed_skill_id: Option<String>` | `IpcResult<LocalArchiveImportResult>` | Import a local `.zip` skill archive into Central.  The caller must pass the `expected_fingerprint` returned by preview so the backend can verify the archive on disk is byte-identical to the one the user confirmed. Mismatch returns `archive_changed_since_preview` before any staging/Central/DB write. |
+| `preview_local_skill_archive` | runtime-only | — | — | Preview | safe backend rejection only | `archive_path: String` | `IpcResult<LocalArchivePreview>` | Preview a local `.zip` skill archive without writing anything.  Returns the archive fingerprint, resolved skill candidate, file tree, and any Central conflict. The frontend never receives absolute user paths; only the archive basename and relative paths are exposed. |
 
 ## `commands::local_remote_sync`
 
@@ -165,8 +165,8 @@ Source: `src-tauri/src/commands/local_remote_sync.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apply_local_remote_sync` | operation | Sync | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: LocalRemoteSyncApplyRequest` | `crate::ipc_error::IpcResult<LocalRemoteSyncApplyResult>` | — |
-| `preview_local_remote_sync` | runtime-only | — | — | Preview | safe backend rejection only | `request: LocalRemoteSyncPreviewRequest` | `crate::ipc_error::IpcResult<LocalRemoteSyncPreview>` | — |
+| `apply_local_remote_sync` | operation | Sync | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: LocalRemoteSyncApplyRequest` | `IpcResult<LocalRemoteSyncApplyResult>` | — |
+| `preview_local_remote_sync` | runtime-only | — | — | Preview | safe backend rejection only | `request: LocalRemoteSyncPreviewRequest` | `IpcResult<LocalRemoteSyncPreview>` | — |
 
 ## `commands::logs`
 
@@ -174,21 +174,21 @@ Source: `src-tauri/src/commands/logs.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `clear_operation_logs` | operation | Logs | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `filter: OperationLogFilter` | `crate::ipc_error::IpcResult<u64>` | — |
-| `clear_runtime_logs` | operation | Logs | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: RuntimeLogClearRequest` | `crate::ipc_error::IpcResult<u64>` | — |
-| `export_operation_logs` | operation | Logs | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `filter: OperationLogFilter` | `crate::ipc_error::IpcResult<String>` | — |
-| `export_runtime_log_file` | operation | Logs | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `file_name: String` | `crate::ipc_error::IpcResult<String>` | — |
-| `get_daily_operation_counts` | runtime-only | — | — | ReadOnly | safe backend rejection only | `days: u32` | `crate::ipc_error::IpcResult<Vec<DailyOperationCount>>` | 仪表盘每日操作数聚合：窗口为本机今天起向前 `days - 1` 天，按本地日历日 分桶并零值填充。`days` 由 repo 层 clamp 到 1..=60。 |
-| `get_data_change_marker` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<DataChangeMarker>` | — |
-| `get_operation_log` | runtime-only | — | — | ReadOnly | safe backend rejection only | `log_id: String` | `crate::ipc_error::IpcResult<Option<OperationLogEntry>>` | — |
-| `list_operation_logs` | runtime-only | — | — | ReadOnly | safe backend rejection only | `filter: OperationLogFilter` | `crate::ipc_error::IpcResult<OperationLogPage>` | — |
-| `list_pending_fs_db_operations` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<PendingOperationSummary>>` | — |
-| `list_runtime_log_files` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<RuntimeLogFile>>` | — |
-| `preview_fs_db_operation_reconciliation` | runtime-only | — | — | Preview | safe backend rejection only | `operation_id: String` | `crate::ipc_error::IpcResult<PreparedDeleteReconciliationPreview>` | — |
-| `read_runtime_log_file` | runtime-only | — | — | ReadOnly | safe backend rejection only | `request: RuntimeLogReadRequest` | `crate::ipc_error::IpcResult<RuntimeLogReadResult>` | — |
-| `reconcile_fs_db_operation` | operation | Logs | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `operation_id: String` | `crate::ipc_error::IpcResult<Vec<PendingOperationSummary>>` | — |
+| `clear_operation_logs` | operation | Logs | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `filter: OperationLogFilter` | `IpcResult<u64>` | — |
+| `clear_runtime_logs` | operation | Logs | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: RuntimeLogClearRequest` | `IpcResult<u64>` | — |
+| `export_operation_logs` | operation | Logs | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `filter: OperationLogFilter` | `IpcResult<String>` | — |
+| `export_runtime_log_file` | operation | Logs | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `file_name: String` | `IpcResult<String>` | — |
+| `get_daily_operation_counts` | runtime-only | — | — | ReadOnly | safe backend rejection only | `days: u32` | `IpcResult<Vec<DailyOperationCount>>` | 仪表盘每日操作数聚合：窗口为本机今天起向前 `days - 1` 天，按本地日历日 分桶并零值填充。`days` 由 repo 层 clamp 到 1..=60。 |
+| `get_data_change_marker` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<DataChangeMarker>` | — |
+| `get_operation_log` | runtime-only | — | — | ReadOnly | safe backend rejection only | `log_id: String` | `IpcResult<Option<OperationLogEntry>>` | — |
+| `list_operation_logs` | runtime-only | — | — | ReadOnly | safe backend rejection only | `filter: OperationLogFilter` | `IpcResult<OperationLogPage>` | — |
+| `list_pending_fs_db_operations` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<PendingOperationSummary>>` | — |
+| `list_runtime_log_files` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<RuntimeLogFile>>` | — |
+| `preview_fs_db_operation_reconciliation` | runtime-only | — | — | Preview | safe backend rejection only | `operation_id: String` | `IpcResult<PreparedDeleteReconciliationPreview>` | — |
+| `read_runtime_log_file` | runtime-only | — | — | ReadOnly | safe backend rejection only | `request: RuntimeLogReadRequest` | `IpcResult<RuntimeLogReadResult>` | — |
+| `reconcile_fs_db_operation` | operation | Logs | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `operation_id: String` | `IpcResult<Vec<PendingOperationSummary>>` | — |
 | `record_frontend_runtime_log` | excluded | — | — | SelfLogging | none; recursion/readiness exclusion | `payload: FrontendRuntimeLogPayload` | `unit` | — |
-| `retry_fs_db_operation` | operation | Logs | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `operation_id: String` | `crate::ipc_error::IpcResult<Vec<PendingOperationSummary>>` | — |
+| `retry_fs_db_operation` | operation | Logs | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `operation_id: String` | `IpcResult<Vec<PendingOperationSummary>>` | — |
 
 ## `commands::marketplace`
 
@@ -196,24 +196,24 @@ Source: `src-tauri/src/commands/marketplace.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `add_registry` | operation | Marketplace | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `name: String`<br>`source_type: String`<br>`url: String` | `crate::ipc_error::IpcResult<SkillRegistry>` | — |
-| `browse_skills_sh_directory` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: String`<br>`skill_id: String` | `crate::ipc_error::IpcResult<Vec<SkillsShFileEntry>>` | — |
-| `explain_skill` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `content: String` | `crate::ipc_error::IpcResult<String>` | — |
-| `explain_skill_stream` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`content: String`<br>`lang: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `get_skill_explanation` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String`<br>`lang: String` | `crate::ipc_error::IpcResult<Option<ai_provider::SkillExplanation>>` | — |
-| `get_skill_explanation_summaries` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_ids: Vec<String>`<br>`lang: String` | `crate::ipc_error::IpcResult<HashMap<String, String>>` | — |
-| `install_from_skills_sh` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `source: String`<br>`skill_id: String` | `crate::ipc_error::IpcResult<String>` | — |
-| `install_marketplace_skill` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `list_registries` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<SkillRegistry>>` | — |
-| `read_skills_sh_file` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: String`<br>`file_path: String` | `crate::ipc_error::IpcResult<String>` | — |
-| `refresh_skill_explanation` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`content: String`<br>`lang: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `remove_registry` | operation | Marketplace | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `registry_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `resolve_skills_sh_url` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: String`<br>`skill_id: String` | `crate::ipc_error::IpcResult<String>` | — |
-| `search_marketplace_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `registry_id: Option<String>`<br>`query: Option<String>` | `crate::ipc_error::IpcResult<Vec<MarketplaceSkill>>` | — |
-| `search_skills_sh` | runtime-only | — | — | ReadOnly | safe backend rejection only | `query: String`<br>`limit: Option<u32>` | `crate::ipc_error::IpcResult<Vec<SkillsShSkill>>` | — |
-| `sync_registry` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `registry_id: String` | `crate::ipc_error::IpcResult<Vec<MarketplaceSkill>>` | — |
-| `sync_registry_with_options` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `registry_id: String`<br>`options: Option<SyncRegistryOptions>` | `crate::ipc_error::IpcResult<Vec<MarketplaceSkill>>` | — |
-| `test_ai_connection` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<AiConnectionTestResult>` | — |
+| `add_registry` | operation | Marketplace | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `name: String`<br>`source_type: String`<br>`url: String` | `IpcResult<SkillRegistry>` | — |
+| `browse_skills_sh_directory` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: String`<br>`skill_id: String` | `IpcResult<Vec<SkillsShFileEntry>>` | — |
+| `explain_skill` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `content: String` | `IpcResult<String>` | — |
+| `explain_skill_stream` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`content: String`<br>`lang: String` | `IpcResult<()>` | — |
+| `get_skill_explanation` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String`<br>`lang: String` | `IpcResult<Option<ai_provider::SkillExplanation>>` | — |
+| `get_skill_explanation_summaries` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_ids: Vec<String>`<br>`lang: String` | `IpcResult<HashMap<String, String>>` | — |
+| `install_from_skills_sh` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `source: String`<br>`skill_id: String` | `IpcResult<String>` | — |
+| `install_marketplace_skill` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String` | `IpcResult<()>` | — |
+| `list_registries` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<SkillRegistry>>` | — |
+| `read_skills_sh_file` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: String`<br>`file_path: String` | `IpcResult<String>` | — |
+| `refresh_skill_explanation` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`content: String`<br>`lang: String` | `IpcResult<()>` | — |
+| `remove_registry` | operation | Marketplace | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `registry_id: String` | `IpcResult<()>` | — |
+| `resolve_skills_sh_url` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: String`<br>`skill_id: String` | `IpcResult<String>` | — |
+| `search_marketplace_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `registry_id: Option<String>`<br>`query: Option<String>` | `IpcResult<Vec<MarketplaceSkill>>` | — |
+| `search_skills_sh` | runtime-only | — | — | ReadOnly | safe backend rejection only | `query: String`<br>`limit: Option<u32>` | `IpcResult<Vec<SkillsShSkill>>` | — |
+| `sync_registry` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `registry_id: String` | `IpcResult<Vec<MarketplaceSkill>>` | — |
+| `sync_registry_with_options` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `registry_id: String`<br>`options: Option<SyncRegistryOptions>` | `IpcResult<Vec<MarketplaceSkill>>` | — |
+| `test_ai_connection` | operation | Marketplace | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<AiConnectionTestResult>` | — |
 
 ## `commands::obsidian`
 
@@ -221,11 +221,11 @@ Source: `src-tauri/src/commands/obsidian.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `get_obsidian_vault_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `vault_id: String` | `crate::ipc_error::IpcResult<Vec<ObsidianSkill>>` | — |
-| `get_obsidian_vaults` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<ObsidianVault>>` | — |
-| `import_obsidian_skill_to_central` | operation | Obsidian | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `dir_path: String` | `crate::ipc_error::IpcResult<ObsidianImportResult>` | — |
-| `import_obsidian_skill_to_platform` | operation | Obsidian | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `dir_path: String`<br>`agent_id: String`<br>`method: Option<String>` | `crate::ipc_error::IpcResult<ObsidianImportResult>` | — |
-| `open_obsidian_path` | operation | Obsidian | Filesystem | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String` | `crate::ipc_error::IpcResult<()>` | — |
+| `get_obsidian_vault_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `vault_id: String` | `IpcResult<Vec<ObsidianSkill>>` | — |
+| `get_obsidian_vaults` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<ObsidianVault>>` | — |
+| `import_obsidian_skill_to_central` | operation | Obsidian | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `dir_path: String` | `IpcResult<ObsidianImportResult>` | — |
+| `import_obsidian_skill_to_platform` | operation | Obsidian | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `dir_path: String`<br>`agent_id: String`<br>`method: Option<String>` | `IpcResult<ObsidianImportResult>` | — |
+| `open_obsidian_path` | operation | Obsidian | Filesystem | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String` | `IpcResult<()>` | — |
 
 ## `commands::portable_bundle`
 
@@ -233,12 +233,12 @@ Source: `src-tauri/src/commands/portable_bundle.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apply_portable_bundle_import` | operation | PortableState | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`preview_token: String`<br>`decisions: Vec<PortableBundleDecision>` | `crate::ipc_error::IpcResult<PortableBundleImportResult>` | — |
-| `cancel_portable_bundle_job` | operation | PortableState | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `discard_portable_bundle_preview` | runtime-only | — | — | Preview | safe backend rejection only | `preview_token: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `export_portable_bundle` | operation | PortableState | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`path: String` | `crate::ipc_error::IpcResult<PortableBundleExportResult>` | — |
-| `get_portable_bundle_export_summary` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<PortableBundleExportSummary>` | — |
-| `preview_portable_bundle_import` | operation | PortableState | Filesystem | FailureOnly | failure only; typed target; reviewed code; safe fields | `job_id: String`<br>`path: String` | `crate::ipc_error::IpcResult<PortableBundleImportPreview>` | — |
+| `apply_portable_bundle_import` | operation | PortableState | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`preview_token: String`<br>`decisions: Vec<PortableBundleDecision>` | `IpcResult<PortableBundleImportResult>` | — |
+| `cancel_portable_bundle_job` | operation | PortableState | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `IpcResult<()>` | — |
+| `discard_portable_bundle_preview` | runtime-only | — | — | Preview | safe backend rejection only | `preview_token: String` | `IpcResult<()>` | — |
+| `export_portable_bundle` | operation | PortableState | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`path: String` | `IpcResult<PortableBundleExportResult>` | — |
+| `get_portable_bundle_export_summary` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<PortableBundleExportSummary>` | — |
+| `preview_portable_bundle_import` | operation | PortableState | Filesystem | FailureOnly | failure only; typed target; reviewed code; safe fields | `job_id: String`<br>`path: String` | `IpcResult<PortableBundleImportPreview>` | — |
 
 ## `commands::projects`
 
@@ -246,17 +246,17 @@ Source: `src-tauri/src/commands/projects.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `add_project` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String` | `crate::ipc_error::IpcResult<ProjectDto>` | add 项目：立即返回 ProjectDto（skill_count 初始为 0），扫描在后台异步执行， 完成后 emit `project:scanned`。 |
-| `get_project_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `id: String` | `crate::ipc_error::IpcResult<Vec<ProjectSkillDto>>` | — |
-| `install_skill_to_project` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `project_id: String`<br>`skill_id: String`<br>`agent_id: String`<br>`method: String` | `crate::ipc_error::IpcResult<crate::db::ProjectSkillInstallation>` | 装一个中央 skill 到项目下某个 agent 目录。 返回写入的 psi 行（含真实的 link_type / symlink_target）。 |
-| `list_projects` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<ProjectDto>>` | — |
-| `list_projects_using_skill` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String` | `crate::ipc_error::IpcResult<Vec<ProjectUsingSkillDto>>` | 反查中央 skill 装在哪些项目，供详情页 sidebar 展示。 |
-| `pick_project_folder` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<Option<String>>` | 弹原生文件夹选择对话框，返回用户挑选的项目根绝对路径。 用户取消返回 `Ok(None)`，前端据此决定是否继续 add 流程。 |
-| `remove_project` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`uninstall_skills: bool` | `crate::ipc_error::IpcResult<()>` | — |
-| `rename_project` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`name: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `rescan_project` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String` | `crate::ipc_error::IpcResult<u32>` | — |
-| `set_project_pinned` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`pinned: bool` | `crate::ipc_error::IpcResult<()>` | — |
-| `uninstall_skill_from_project` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `project_id: String`<br>`skill_id: String`<br>`agent_id: String` | `crate::ipc_error::IpcResult<()>` | 从项目下指定 agent 目录卸载 skill。 |
+| `add_project` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String` | `IpcResult<ProjectDto>` | add 项目：立即返回 ProjectDto（skill_count 初始为 0），扫描在后台异步执行， 完成后 emit `project:scanned`。 |
+| `get_project_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `id: String` | `IpcResult<Vec<ProjectSkillDto>>` | — |
+| `install_skill_to_project` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `project_id: String`<br>`skill_id: String`<br>`agent_id: String`<br>`method: String` | `IpcResult<skillport_core::db::ProjectSkillInstallation>` | 装一个中央 skill 到项目下某个 agent 目录。 返回写入的 psi 行（含真实的 link_type / symlink_target）。 |
+| `list_projects` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<ProjectDto>>` | — |
+| `list_projects_using_skill` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String` | `IpcResult<Vec<ProjectUsingSkillDto>>` | 反查中央 skill 装在哪些项目，供详情页 sidebar 展示。 |
+| `pick_project_folder` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<Option<String>>` | 弹原生文件夹选择对话框，返回用户挑选的项目根绝对路径。 用户取消返回 `Ok(None)`，前端据此决定是否继续 add 流程。 |
+| `remove_project` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`uninstall_skills: bool` | `IpcResult<()>` | — |
+| `rename_project` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`name: String` | `IpcResult<()>` | — |
+| `rescan_project` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String` | `IpcResult<u32>` | — |
+| `set_project_pinned` | operation | Project | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`pinned: bool` | `IpcResult<()>` | — |
+| `uninstall_skill_from_project` | operation | Project | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `project_id: String`<br>`skill_id: String`<br>`agent_id: String` | `IpcResult<()>` | 从项目下指定 agent 目录卸载 skill。 |
 
 ## `commands::rules`
 
@@ -280,11 +280,11 @@ Source: `src-tauri/src/commands/saved_views.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `create_saved_view` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `input: CreateSavedViewInput` | `crate::ipc_error::IpcResult<SavedView>` | — |
-| `delete_saved_view` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `list_saved_views` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<SavedView>>` | — |
-| `reorder_saved_views` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `ids: Vec<String>` | `crate::ipc_error::IpcResult<()>` | — |
-| `update_saved_view` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`input: UpdateSavedViewInput` | `crate::ipc_error::IpcResult<SavedView>` | — |
+| `create_saved_view` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `input: CreateSavedViewInput` | `IpcResult<SavedView>` | — |
+| `delete_saved_view` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String` | `IpcResult<()>` | — |
+| `list_saved_views` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<SavedView>>` | — |
+| `reorder_saved_views` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `ids: Vec<String>` | `IpcResult<()>` | — |
+| `update_saved_view` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`input: UpdateSavedViewInput` | `IpcResult<SavedView>` | — |
 
 ## `commands::scanner`
 
@@ -292,7 +292,7 @@ Source: `src-tauri/src/commands/scanner.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `scan_all_skills` | operation | Scan | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<ScanResult>` | Tauri command: scan all agent skill directories and persist the results to SQLite. Returns a `ScanResult` with per-agent skill counts. |
+| `scan_all_skills` | operation | Scan | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<ScanResult>` | Tauri command: scan all agent skill directories and persist the results to SQLite. Returns a `ScanResult` with per-agent skill counts. |
 
 ## `commands::settings`
 
@@ -300,17 +300,17 @@ Source: `src-tauri/src/commands/settings.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `add_scan_directory` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`label: Option<String>` | `crate::ipc_error::IpcResult<ScanDirectory>` | — |
-| `clear_ai_api_key` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `provider: Option<String>` | `crate::ipc_error::IpcResult<crate::services::ai_provider::AiApiKeyState>` | — |
-| `get_ai_api_key_state` | runtime-only | — | — | ReadOnly | safe backend rejection only | `provider: Option<String>` | `crate::ipc_error::IpcResult<crate::services::ai_provider::AiApiKeyState>` | — |
-| `get_scan_directories` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<ScanDirectory>>` | — |
-| `get_setting` | runtime-only | — | — | ReadOnly | safe backend rejection only | `key: String` | `crate::ipc_error::IpcResult<Option<String>>` | — |
-| `get_settings` | runtime-only | — | — | ReadOnly | safe backend rejection only | `keys: Vec<String>` | `crate::ipc_error::IpcResult<HashMap<String, Option<String>>>` | — |
-| `remove_scan_directory` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `set_ai_api_key` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `value: String`<br>`provider: Option<String>` | `crate::ipc_error::IpcResult<crate::services::ai_provider::AiApiKeyState>` | — |
-| `set_scan_directory_active` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`is_active: bool` | `crate::ipc_error::IpcResult<()>` | — |
-| `set_setting` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `key: String`<br>`value: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `set_settings` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `values: HashMap<String, String>` | `crate::ipc_error::IpcResult<()>` | — |
+| `add_scan_directory` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`label: Option<String>` | `IpcResult<ScanDirectory>` | — |
+| `clear_ai_api_key` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `provider: Option<String>` | `IpcResult<skillport_core::services::ai_provider::AiApiKeyState>` | — |
+| `get_ai_api_key_state` | runtime-only | — | — | ReadOnly | safe backend rejection only | `provider: Option<String>` | `IpcResult<skillport_core::services::ai_provider::AiApiKeyState>` | — |
+| `get_scan_directories` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<ScanDirectory>>` | — |
+| `get_setting` | runtime-only | — | — | ReadOnly | safe backend rejection only | `key: String` | `IpcResult<Option<String>>` | — |
+| `get_settings` | runtime-only | — | — | ReadOnly | safe backend rejection only | `keys: Vec<String>` | `IpcResult<HashMap<String, Option<String>>>` | — |
+| `remove_scan_directory` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String` | `IpcResult<()>` | — |
+| `set_ai_api_key` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `value: String`<br>`provider: Option<String>` | `IpcResult<skillport_core::services::ai_provider::AiApiKeyState>` | — |
+| `set_scan_directory_active` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`is_active: bool` | `IpcResult<()>` | — |
+| `set_setting` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `key: String`<br>`value: String` | `IpcResult<()>` | — |
+| `set_settings` | operation | Settings | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `values: HashMap<String, String>` | `IpcResult<()>` | — |
 
 ## `commands::skill_update_inventory`
 
@@ -318,15 +318,15 @@ Source: `src-tauri/src/commands/skill_update_inventory.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apply_skill_update_decisions` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`decisions: SkillUpdateDecisions` | `crate::ipc_error::IpcResult<SkillUpdateApplyResult>` | — |
-| `clear_skill_update_inventory` | operation | Update | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `scope: Option<SkillRefreshScope>` | `crate::ipc_error::IpcResult<()>` | — |
-| `force_mirror_central_repositories` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`request: ForceRepositoryMirrorRequest` | `crate::ipc_error::IpcResult<ForceRepositoryMirrorResult>` | — |
-| `force_update_central_skills` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`request: ForceSkillUpdateRequest` | `crate::ipc_error::IpcResult<ForceSkillUpdateResult>` | — |
-| `get_skill_update_inventory` | runtime-only | — | — | ReadOnly | safe backend rejection only | `scope: Option<SkillRefreshScope>` | `crate::ipc_error::IpcResult<SkillUpdateInventory>` | — |
-| `refresh_skill_update_inventory` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `scope: SkillRefreshScope`<br>`operation_id: String` | `crate::ipc_error::IpcResult<SkillUpdateInventory>` | — |
-| `retry_failed_update_repositories` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `scope: SkillRefreshScope`<br>`repository_ids: Vec<String>`<br>`mode_override: Option<SkillRefreshMode>`<br>`operation_id: String` | `crate::ipc_error::IpcResult<SkillUpdateInventory>` | Re-check only the given repositories and merge the result into the inventory stored for `scope`. `mode_override` lets a failed row that needs a keep-or-delete decision be re-checked in incremental mode without changing the panel's own mode. |
-| `scan_deleted_platform_copies` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_ids: Option<Vec<String>>` | `crate::ipc_error::IpcResult<Vec<DeletedPlatformCopyGroup>>` | — |
-| `scan_platform_duplicate_skills` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_ids: Option<Vec<String>>` | `crate::ipc_error::IpcResult<Vec<PlatformDuplicateGroup>>` | — |
+| `apply_skill_update_decisions` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`decisions: SkillUpdateDecisions` | `IpcResult<SkillUpdateApplyResult>` | — |
+| `clear_skill_update_inventory` | operation | Update | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `scope: Option<SkillRefreshScope>` | `IpcResult<()>` | — |
+| `force_mirror_central_repositories` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`request: ForceRepositoryMirrorRequest` | `IpcResult<ForceRepositoryMirrorResult>` | — |
+| `force_update_central_skills` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`request: ForceSkillUpdateRequest` | `IpcResult<ForceSkillUpdateResult>` | — |
+| `get_skill_update_inventory` | runtime-only | — | — | ReadOnly | safe backend rejection only | `scope: Option<SkillRefreshScope>` | `IpcResult<SkillUpdateInventory>` | — |
+| `refresh_skill_update_inventory` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `scope: SkillRefreshScope`<br>`operation_id: String` | `IpcResult<SkillUpdateInventory>` | — |
+| `retry_failed_update_repositories` | operation | Update | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `scope: SkillRefreshScope`<br>`repository_ids: Vec<String>`<br>`mode_override: Option<SkillRefreshMode>`<br>`operation_id: String` | `IpcResult<SkillUpdateInventory>` | Re-check only the given repositories and merge the result into the inventory stored for `scope`. `mode_override` lets a failed row that needs a keep-or-delete decision be re-checked in incremental mode without changing the panel's own mode. |
+| `scan_deleted_platform_copies` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_ids: Option<Vec<String>>` | `IpcResult<Vec<DeletedPlatformCopyGroup>>` | — |
+| `scan_platform_duplicate_skills` | operation | Update | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `agent_ids: Option<Vec<String>>` | `IpcResult<Vec<PlatformDuplicateGroup>>` | — |
 
 ## `commands::skills`
 
@@ -334,21 +334,21 @@ Source: `src-tauri/src/commands/skills.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `delete_central_skill` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`remove_agent_ids: Vec<String>`<br>`force: Option<bool>` | `crate::ipc_error::IpcResult<DeleteCentralSkillResult>` | — |
-| `delete_central_skills` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `requests: Vec<BatchDeleteCentralSkillRequest>` | `crate::ipc_error::IpcResult<BatchDeleteCentralSkillResult>` | — |
-| `delete_skill_repository` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `repository_id: String`<br>`requests: Vec<BatchDeleteCentralSkillRequest>` | `crate::ipc_error::IpcResult<DeleteSkillRepositoryResult>` | — |
-| `get_central_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<SkillWithLinks>>` | Tauri command: return all Central Skills with per-platform link status. |
-| `get_central_skills_page` | runtime-only | — | — | ReadOnly | safe backend rejection only | `request: CentralSkillsPageRequest` | `crate::ipc_error::IpcResult<CentralSkillsPage>` | — |
-| `get_skill_detail` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `crate::ipc_error::IpcResult<SkillDetail>` | Tauri command: return detailed information about a skill, including all installation records across agents. Each installation includes `installed_at` (the `created_at` timestamp from the DB, renamed for frontend clarity). |
-| `get_skills_by_agent` | runtime-only | — | — | ReadOnly | safe backend rejection only | `agent_id: String` | `crate::ipc_error::IpcResult<Vec<SkillForAgent>>` | Tauri command: return all skills installed for a given agent, including installation metadata needed by the platform-view skill cards. |
-| `list_directory_tree` | runtime-only | — | — | ReadOnly | safe backend rejection only | `path: String`<br>`skill_id: Option<String>`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `crate::ipc_error::IpcResult<Vec<DirectoryTreeEntry>>` | — |
-| `open_in_file_manager` | operation | Central | Filesystem | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`skill_id: Option<String>`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `crate::ipc_error::IpcResult<()>` | — |
-| `preview_delete_central_skills` | runtime-only | — | — | Preview | safe backend rejection only | `skill_ids: Vec<String>` | `crate::ipc_error::IpcResult<BatchDeleteCentralSkillPreviewResult>` | — |
-| `preview_delete_skill_repository` | runtime-only | — | — | Preview | safe backend rejection only | `repository_id: String` | `crate::ipc_error::IpcResult<DeleteSkillRepositoryPreview>` | — |
-| `preview_reset_unknown_source_skills` | runtime-only | — | — | Preview | safe backend rejection only | — | `crate::ipc_error::IpcResult<ResetUnknownSourceSkillsPreview>` | — |
-| `read_file_by_path` | runtime-only | — | — | ReadOnly | safe backend rejection only | `path: String`<br>`skill_id: Option<String>`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `crate::ipc_error::IpcResult<String>` | — |
-| `read_skill_content` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String` | `crate::ipc_error::IpcResult<String>` | Tauri command: read and return the raw content of a skill's `SKILL.md` file. |
-| `reset_unknown_source_skills` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>`<br>`remove_copy_agent_ids: Vec<String>` | `crate::ipc_error::IpcResult<BatchDeleteCentralSkillResult>` | — |
+| `delete_central_skill` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_id: String`<br>`remove_agent_ids: Vec<String>`<br>`force: Option<bool>` | `IpcResult<DeleteCentralSkillResult>` | — |
+| `delete_central_skills` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `requests: Vec<BatchDeleteCentralSkillRequest>` | `IpcResult<BatchDeleteCentralSkillResult>` | — |
+| `delete_skill_repository` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `repository_id: String`<br>`requests: Vec<BatchDeleteCentralSkillRequest>` | `IpcResult<DeleteSkillRepositoryResult>` | — |
+| `get_central_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<SkillWithLinks>>` | Tauri command: return all Central Skills with per-platform link status. |
+| `get_central_skills_page` | runtime-only | — | — | ReadOnly | safe backend rejection only | `request: CentralSkillsPageRequest` | `IpcResult<CentralSkillsPage>` | — |
+| `get_skill_detail` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `IpcResult<SkillDetail>` | Tauri command: return detailed information about a skill, including all installation records across agents. Each installation includes `installed_at` (the `created_at` timestamp from the DB, renamed for frontend clarity). |
+| `get_skills_by_agent` | runtime-only | — | — | ReadOnly | safe backend rejection only | `agent_id: String` | `IpcResult<Vec<SkillForAgent>>` | Tauri command: return all skills installed for a given agent, including installation metadata needed by the platform-view skill cards. |
+| `list_directory_tree` | runtime-only | — | — | ReadOnly | safe backend rejection only | `path: String`<br>`skill_id: Option<String>`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `IpcResult<Vec<DirectoryTreeEntry>>` | — |
+| `open_in_file_manager` | operation | Central | Filesystem | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`skill_id: Option<String>`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `IpcResult<()>` | — |
+| `preview_delete_central_skills` | runtime-only | — | — | Preview | safe backend rejection only | `skill_ids: Vec<String>` | `IpcResult<BatchDeleteCentralSkillPreviewResult>` | — |
+| `preview_delete_skill_repository` | runtime-only | — | — | Preview | safe backend rejection only | `repository_id: String` | `IpcResult<DeleteSkillRepositoryPreview>` | — |
+| `preview_reset_unknown_source_skills` | runtime-only | — | — | Preview | safe backend rejection only | — | `IpcResult<ResetUnknownSourceSkillsPreview>` | — |
+| `read_file_by_path` | runtime-only | — | — | ReadOnly | safe backend rejection only | `path: String`<br>`skill_id: Option<String>`<br>`agent_id: Option<String>`<br>`row_id: Option<String>` | `IpcResult<String>` | — |
+| `read_skill_content` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_id: String` | `IpcResult<String>` | Tauri command: read and return the raw content of a skill's `SKILL.md` file. |
+| `reset_unknown_source_skills` | operation | Central | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_ids: Vec<String>`<br>`remove_copy_agent_ids: Vec<String>` | `IpcResult<BatchDeleteCentralSkillResult>` | — |
 
 ## `commands::skills_cli`
 
@@ -356,26 +356,26 @@ Source: `src-tauri/src/commands/skills_cli.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cancel_skills_cli_job` | operation | SkillsCli | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `crate::ipc_error::IpcResult<bool>` | — |
-| `skills_cli_add_global` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`source: String`<br>`skill_names: Vec<String>`<br>`skillport_agent_ids: Vec<String>` | `crate::ipc_error::IpcResult<SkillsCliAddResult>` | — |
-| `skills_cli_apply_updates` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: SkillsCliApplyUpdateRequest` | `crate::ipc_error::IpcResult<SkillsCliApplyResult>` | — |
-| `skills_cli_check_updates` | operation | SkillsCli | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `crate::ipc_error::IpcResult<SkillsCliUpdateInventory>` | — |
-| `skills_cli_doctor` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<SkillsCliDoctorReport>` | — |
-| `skills_cli_export_inventory` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`json: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `skills_cli_install_targets` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<Vec<SkillsCliInstallTarget>>` | — |
-| `skills_cli_link_platform` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_name: String`<br>`skillport_agent_id: String` | `crate::ipc_error::IpcResult<SkillsCliPlacement>` | — |
-| `skills_cli_link_platform_batch` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`items: Vec<SkillsCliPlacementBatchItem>` | `crate::ipc_error::IpcResult<SkillsCliPlacementMutationOutcome>` | — |
-| `skills_cli_list_global` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<SkillsCliGlobalSnapshot>` | — |
-| `skills_cli_preview_remove_global` | runtime-only | — | — | Preview | safe backend rejection only | `skill_name: String` | `crate::ipc_error::IpcResult<SkillsCliRemovePlan>` | — |
-| `skills_cli_preview_source` | runtime-only | — | — | Preview | safe backend rejection only | `source: String` | `crate::ipc_error::IpcResult<SkillsCliSourcePreview>` | — |
-| `skills_cli_read_skill_md` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_name: String` | `crate::ipc_error::IpcResult<SkillsCliSkillDoc>` | — |
-| `skills_cli_remove_global` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_name: String`<br>`force: bool` | `crate::ipc_error::IpcResult<SkillsCliRemoveResult>` | — |
-| `skills_cli_retry_update_recovery` | operation | SkillsCli | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`operation_id: String` | `crate::ipc_error::IpcResult<SkillsCliApplyRecoveryResult>` | — |
-| `skills_cli_reveal_skill_folder` | operation | SkillsCli | Filesystem | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_name: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `skills_cli_unlink_platform` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_name: String`<br>`skillport_agent_id: String`<br>`force: bool` | `crate::ipc_error::IpcResult<SkillsCliPlacement>` | — |
-| `skills_cli_unlink_platform_batch` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`items: Vec<SkillsCliPlacementBatchItem>`<br>`force: bool` | `crate::ipc_error::IpcResult<SkillsCliPlacementMutationOutcome>` | — |
-| `skills_cli_update_inventory` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<SkillsCliUpdateInventory>` | — |
-| `skills_cli_verify_update_baseline` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_names: Vec<String>` | `crate::ipc_error::IpcResult<SkillsCliUpdateInventory>` | — |
+| `cancel_skills_cli_job` | operation | SkillsCli | Job | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `IpcResult<bool>` | — |
+| `skills_cli_add_global` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`source: String`<br>`skill_names: Vec<String>`<br>`skillport_agent_ids: Vec<String>` | `IpcResult<SkillsCliAddResult>` | — |
+| `skills_cli_apply_updates` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: SkillsCliApplyUpdateRequest` | `IpcResult<SkillsCliApplyResult>` | — |
+| `skills_cli_check_updates` | operation | SkillsCli | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String` | `IpcResult<SkillsCliUpdateInventory>` | — |
+| `skills_cli_doctor` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<SkillsCliDoctorReport>` | — |
+| `skills_cli_export_inventory` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `path: String`<br>`json: String` | `IpcResult<()>` | — |
+| `skills_cli_install_targets` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `IpcResult<Vec<SkillsCliInstallTarget>>` | — |
+| `skills_cli_link_platform` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_name: String`<br>`skillport_agent_id: String` | `IpcResult<SkillsCliPlacement>` | — |
+| `skills_cli_link_platform_batch` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`items: Vec<SkillsCliPlacementBatchItem>` | `IpcResult<SkillsCliPlacementMutationOutcome>` | — |
+| `skills_cli_list_global` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<SkillsCliGlobalSnapshot>` | — |
+| `skills_cli_preview_remove_global` | runtime-only | — | — | Preview | safe backend rejection only | `skill_name: String` | `IpcResult<SkillsCliRemovePlan>` | — |
+| `skills_cli_preview_source` | runtime-only | — | — | Preview | safe backend rejection only | `source: String` | `IpcResult<SkillsCliSourcePreview>` | — |
+| `skills_cli_read_skill_md` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_name: String` | `IpcResult<SkillsCliSkillDoc>` | — |
+| `skills_cli_remove_global` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_name: String`<br>`force: bool` | `IpcResult<SkillsCliRemoveResult>` | — |
+| `skills_cli_retry_update_recovery` | operation | SkillsCli | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`operation_id: String` | `IpcResult<SkillsCliApplyRecoveryResult>` | — |
+| `skills_cli_reveal_skill_folder` | operation | SkillsCli | Filesystem | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `skill_name: String` | `IpcResult<()>` | — |
+| `skills_cli_unlink_platform` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_name: String`<br>`skillport_agent_id: String`<br>`force: bool` | `IpcResult<SkillsCliPlacement>` | — |
+| `skills_cli_unlink_platform_batch` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`items: Vec<SkillsCliPlacementBatchItem>`<br>`force: bool` | `IpcResult<SkillsCliPlacementMutationOutcome>` | — |
+| `skills_cli_update_inventory` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<SkillsCliUpdateInventory>` | — |
+| `skills_cli_verify_update_baseline` | operation | SkillsCli | Filesystem | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `job_id: String`<br>`skill_names: Vec<String>` | `IpcResult<SkillsCliUpdateInventory>` | — |
 
 ## `commands::startup`
 
@@ -383,10 +383,10 @@ Source: `src-tauri/src/commands/startup.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `exit_startup` | operation | Startup | Startup | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<()>` | — |
+| `exit_startup` | operation | Startup | Startup | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `skillport_core::ipc_error::IpcResult<()>` | — |
 | `get_startup_status` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `StartupStatus` | — |
-| `rebuild_startup_database` | operation | Startup | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<StartupStatus>` | — |
-| `retry_startup` | operation | Startup | Startup | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `crate::ipc_error::IpcResult<StartupStatus>` | — |
+| `rebuild_startup_database` | operation | Startup | Recovery | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `skillport_core::ipc_error::IpcResult<StartupStatus>` | — |
+| `retry_startup` | operation | Startup | Startup | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | — | `skillport_core::ipc_error::IpcResult<StartupStatus>` | — |
 
 ## `commands::tag_groups`
 
@@ -394,12 +394,12 @@ Source: `src-tauri/src/commands/tag_groups.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `create_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `input: CreateTagGroupInput` | `crate::ipc_error::IpcResult<TagGroup>` | — |
-| `delete_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `list_tag_groups` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<TagGroup>>` | — |
-| `reorder_tag_groups` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `ids: Vec<String>` | `crate::ipc_error::IpcResult<()>` | — |
-| `set_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `tag_id: String`<br>`group_id: Option<String>` | `crate::ipc_error::IpcResult<()>` | — |
-| `update_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`input: UpdateTagGroupInput` | `crate::ipc_error::IpcResult<TagGroup>` | — |
+| `create_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `input: CreateTagGroupInput` | `IpcResult<TagGroup>` | — |
+| `delete_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String` | `IpcResult<()>` | — |
+| `list_tag_groups` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<TagGroup>>` | — |
+| `reorder_tag_groups` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `ids: Vec<String>` | `IpcResult<()>` | — |
+| `set_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `tag_id: String`<br>`group_id: Option<String>` | `IpcResult<()>` | — |
+| `update_tag_group` | operation | Catalog | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `id: String`<br>`input: UpdateTagGroupInput` | `IpcResult<TagGroup>` | — |
 
 ## `commands::targets`
 
@@ -407,19 +407,19 @@ Source: `src-tauri/src/commands/targets.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `create_ssh_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: CreateSshTargetRequest` | `crate::ipc_error::IpcResult<TargetSummary>` | — |
-| `create_wsl_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: CreateWslTargetRequest` | `crate::ipc_error::IpcResult<TargetSummary>` | — |
-| `delete_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `target_id: String` | `crate::ipc_error::IpcResult<()>` | — |
-| `get_active_target` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<TargetSummary>` | — |
-| `get_target_config_quarantine_status` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<TargetConfigQuarantineStatus>` | — |
-| `list_targets` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<TargetSummary>>` | — |
-| `list_wsl_distributions` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<WslDistributionSummary>>` | — |
-| `set_active_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `target_id: String` | `crate::ipc_error::IpcResult<TargetSummary>` | — |
-| `test_ssh_target` | operation | Target | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: TestSshTargetRequest` | `crate::ipc_error::IpcResult<SshTargetTestResult>` | — |
-| `test_wsl_target` | operation | Target | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: TestWslTargetRequest` | `crate::ipc_error::IpcResult<WslTargetTestResult>` | — |
-| `update_ssh_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: UpdateSshTargetRequest` | `crate::ipc_error::IpcResult<TargetSummary>` | — |
-| `update_ssh_target_password` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `target_id: String`<br>`password: String` | `crate::ipc_error::IpcResult<SshTargetTestResult>` | — |
-| `update_wsl_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: UpdateWslTargetRequest` | `crate::ipc_error::IpcResult<TargetSummary>` | — |
+| `create_ssh_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: CreateSshTargetRequest` | `IpcResult<TargetSummary>` | — |
+| `create_wsl_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: CreateWslTargetRequest` | `IpcResult<TargetSummary>` | — |
+| `delete_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `target_id: String` | `IpcResult<()>` | — |
+| `get_active_target` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<TargetSummary>` | — |
+| `get_target_config_quarantine_status` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<TargetConfigQuarantineStatus>` | — |
+| `list_targets` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<TargetSummary>>` | — |
+| `list_wsl_distributions` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<WslDistributionSummary>>` | — |
+| `set_active_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `target_id: String` | `IpcResult<TargetSummary>` | — |
+| `test_ssh_target` | operation | Target | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: TestSshTargetRequest` | `IpcResult<SshTargetTestResult>` | — |
+| `test_wsl_target` | operation | Target | Network | StartedThenTerminal | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: TestWslTargetRequest` | `IpcResult<WslTargetTestResult>` | — |
+| `update_ssh_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: UpdateSshTargetRequest` | `IpcResult<TargetSummary>` | — |
+| `update_ssh_target_password` | operation | Secret | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `target_id: String`<br>`password: String` | `IpcResult<SshTargetTestResult>` | — |
+| `update_wsl_target` | operation | Target | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `request: UpdateWslTargetRequest` | `IpcResult<TargetSummary>` | — |
 
 ## `commands::usage`
 
@@ -427,17 +427,17 @@ Source: `src-tauri/src/commands/usage.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `usage_get_overview` | runtime-only | — | — | ReadOnly | safe backend rejection only | `top_skills_limit: Option<usize>`<br>`source: Option<String>` | `crate::ipc_error::IpcResult<UsageOverview>` | — |
-| `usage_get_page` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: Option<String>` | `crate::ipc_error::IpcResult<usage::UsagePageSnapshot>` | — |
-| `usage_get_providers` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<Vec<ProviderHealth>>` | — |
-| `usage_get_recent` | runtime-only | — | — | ReadOnly | safe backend rejection only | `limit: Option<i64>`<br>`source: Option<String>` | `crate::ipc_error::IpcResult<Vec<RecentSkillCall>>` | — |
-| `usage_get_scope_info` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `crate::ipc_error::IpcResult<UsageScopeInfo>` | — |
-| `usage_get_skill_counts` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skills: Vec<String>`<br>`days: u32` | `crate::ipc_error::IpcResult<HashMap<String, i64>>` | 给 PlatformView / CentralSkillsView 的 skill 卡片注入 "近 N 天 K 次" 徽章。 返回 `{ skill_name → count }` 的 map。空请求返回空 map。 |
-| `usage_get_skill_detail` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill: String`<br>`source: Option<String>` | `crate::ipc_error::IpcResult<SkillUsageDetail>` | — |
-| `usage_get_skill_usage_stats` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skills: Vec<String>`<br>`days: Option<u32>` | `crate::ipc_error::IpcResult<HashMap<String, SkillUsageStat>>` | 给 PlatformView 排序 / 名次注入全历史（或近 N 天）次数与最近使用时间。 返回 `{ skill_name → { count, lastUsedMs } }`。空请求返回空 map。 `days = None` 表示全部已记录历史；禁止调用方把 `0` 当成全历史。 |
-| `usage_get_unused_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: Option<String>`<br>`threshold_days: Option<u32>` | `crate::ipc_error::IpcResult<UnusedSkillsReport>` | 从未使用 / 长期未用报表：Central 库（`skills.is_central=1`）+ 平台安装 （`agent_skill_observations`）两个维度。只读派生，不改 `skill_calls` 语义。  usage 事实沿用本模块既有口径——always-local 池按 `target_id` 隔离；技能库 侧用 `TargetRegistry::db_for_target` 从同一个已解析 target 派生缓存池 （local 时与 `state.db` 相同），不引入 AppState 迁移期 ambient helper。 |
-| `usage_refresh` | operation | Usage | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `force: bool`<br>`source: Option<String>` | `crate::ipc_error::IpcResult<UsageRefreshResult>` | `usage_refresh(force)` —— 触发扫描。  本地 target 的感知延迟优化：存在过期缓存时立即返回缓存页 （`scanning=true`）并 spawn 后台重扫，完成后 emit `usage://scan-completed`；首次扫描（无任何缓存）与 force 强刷维持阻塞。 Remote target 的乐观缓存路径不变。 |
-| `usage_resolve_skill_id` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_name: String` | `crate::ipc_error::IpcResult<Option<String>>` | 名字匹配中央库 skill_id —— 给 SkillBarChart 点击跳 `/skill/:id`。 大小写不敏感，agent 无关；优先返回 `is_central=1` 的记录。匹配不到返回 None。 |
+| `usage_get_overview` | runtime-only | — | — | ReadOnly | safe backend rejection only | `top_skills_limit: Option<usize>`<br>`source: Option<String>` | `IpcResult<UsageOverview>` | — |
+| `usage_get_page` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: Option<String>` | `IpcResult<usage::UsagePageSnapshot>` | — |
+| `usage_get_providers` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<Vec<ProviderHealth>>` | — |
+| `usage_get_recent` | runtime-only | — | — | ReadOnly | safe backend rejection only | `limit: Option<i64>`<br>`source: Option<String>` | `IpcResult<Vec<RecentSkillCall>>` | — |
+| `usage_get_scope_info` | runtime-only | — | — | ReadOnly | safe backend rejection only | — | `IpcResult<UsageScopeInfo>` | — |
+| `usage_get_skill_counts` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skills: Vec<String>`<br>`days: u32` | `IpcResult<HashMap<String, i64>>` | 给 PlatformView / CentralSkillsView 的 skill 卡片注入 "近 N 天 K 次" 徽章。 返回 `{ skill_name → count }` 的 map。空请求返回空 map。 |
+| `usage_get_skill_detail` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill: String`<br>`source: Option<String>` | `IpcResult<SkillUsageDetail>` | — |
+| `usage_get_skill_usage_stats` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skills: Vec<String>`<br>`days: Option<u32>` | `IpcResult<HashMap<String, SkillUsageStat>>` | 给 PlatformView 排序 / 名次注入全历史（或近 N 天）次数与最近使用时间。 返回 `{ skill_name → { count, lastUsedMs } }`。空请求返回空 map。 `days = None` 表示全部已记录历史；禁止调用方把 `0` 当成全历史。 |
+| `usage_get_unused_skills` | runtime-only | — | — | ReadOnly | safe backend rejection only | `source: Option<String>`<br>`threshold_days: Option<u32>` | `IpcResult<UnusedSkillsReport>` | 从未使用 / 长期未用报表：Central 库（`skills.is_central=1`）+ 平台安装 （`agent_skill_observations`）两个维度。只读派生，不改 `skill_calls` 语义。  usage 事实沿用本模块既有口径——always-local 池按 `target_id` 隔离；技能库 侧用 `TargetRegistry::db_for_target` 从同一个已解析 target 派生缓存池 （local 时与 `state.db` 相同），不引入 AppState 迁移期 ambient helper。 |
+| `usage_refresh` | operation | Usage | Database | TerminalOnly | success + failure; conditional partial/cancel; typed target; reviewed code; safe fields | `force: bool`<br>`source: Option<String>` | `IpcResult<UsageRefreshResult>` | `usage_refresh(force)` —— 触发扫描。  本地 target 的感知延迟优化：存在过期缓存时立即返回缓存页 （`scanning=true`）并 spawn 后台重扫，完成后 emit `usage://scan-completed`；首次扫描（无任何缓存）与 force 强刷维持阻塞。 Remote target 的乐观缓存路径不变。 |
+| `usage_resolve_skill_id` | runtime-only | — | — | ReadOnly | safe backend rejection only | `skill_name: String` | `IpcResult<Option<String>>` | 名字匹配中央库 skill_id —— 给 SkillBarChart 点击跳 `/skill/:id`。 大小写不敏感，agent 无关；优先返回 `is_central=1` 的记录。匹配不到返回 None。 |
 
 ## `commands::window_material`
 
@@ -445,4 +445,4 @@ Source: `src-tauri/src/commands/window_material.rs`
 
 | Command / action | Log policy | Category | Phase | Lifecycle / reason | Audit evidence | Inputs | Returns | Doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `set_window_material` | runtime-only | — | — | InternalRefresh | safe backend rejection only | `enabled: bool`<br>`dark: bool` | `crate::ipc_error::IpcResult<WindowMaterialState>` | Apply (or clear) the native window material and sync the window theme.  Runtime-only presentation side effect: no persisted data changes, so no Operation Log row. The preference itself is stored through `set_setting` (`window_material_v1`). |
+| `set_window_material` | runtime-only | — | — | InternalRefresh | safe backend rejection only | `enabled: bool`<br>`dark: bool` | `skillport_core::ipc_error::IpcResult<WindowMaterialState>` | Apply (or clear) the native window material and sync the window theme.  Runtime-only presentation side effect: no persisted data changes, so no Operation Log row. The preference itself is stored through `set_setting` (`window_material_v1`). |
