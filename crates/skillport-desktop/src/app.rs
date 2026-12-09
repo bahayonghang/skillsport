@@ -1,14 +1,13 @@
 //! Application start-up: GPUI, theme, material, the skeleton window.
 
-use gpui::{px, size, AppContext as _, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions};
-use gpui_component::Theme;
+use gpui::{size, AppContext as _, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions};
 
 use crate::bridge;
 use crate::i18n::{self, t};
 use crate::models::central::{core_source, CentralModel};
 use crate::platform::{self, material::resolve_backdrop};
 use crate::shell::skeleton::SkeletonView;
-use crate::theme::{self, typography, Appearance};
+use crate::theme::{self, tokens::size as metrics};
 
 /// Same identifier as 1.x (spec §6.1).
 pub const APP_ID: &str = "com.bahayonghang.skillport";
@@ -21,22 +20,8 @@ pub fn run() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            theme::register_root_plugin(cx);
+            theme::init(backdrop, theme::mode_for(cx.window_appearance()), cx);
             bridge::install_quit_hook(cx);
-
-            let system_appearance = cx.window_appearance();
-            cx.set_global(Appearance {
-                backdrop,
-                mode: theme::mode_for(system_appearance),
-            });
-            Theme::change(system_appearance, None, cx);
-            Theme::update(cx, |theme| {
-                theme.shadow = false;
-                theme.font_size = px(13.);
-                theme.font_family = typography::ui_family();
-                theme.radius = px(6.);
-                theme.radius_lg = px(8.);
-            });
 
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
@@ -45,10 +30,10 @@ pub fn run() {
             })
             .detach();
 
-            let window_size = size(px(1200.), px(800.));
+            let window_size = size(metrics::WINDOW_W, metrics::WINDOW_H);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, window_size, cx)),
-                window_min_size: Some(size(px(760.), px(480.))),
+                window_min_size: Some(size(metrics::WINDOW_MIN_W, metrics::WINDOW_MIN_H)),
                 titlebar: Some(TitlebarOptions {
                     title: Some(t("app.name")),
                     appears_transparent: true,

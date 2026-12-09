@@ -5,17 +5,15 @@
 //! answering `WM_NCHITTEST` with caption codes (no drag, no Snap Layouts).
 
 use gpui::{
-    px, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _,
-    Window, WindowControlArea,
+    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
+    WindowControlArea,
 };
 use gpui_component::{Icon, IconName};
 
 use crate::i18n::t;
-use crate::theme::{self, typography};
-
-pub const TITLE_BAR_HEIGHT: f32 = 40.;
-const CAPTION_WIDTH: f32 = 46.;
-const CAPTION_HEIGHT: f32 = 32.;
+use crate::theme;
+use crate::theme::tokens::{size, spacing};
+use crate::theme::typography::{TextRole, TypographyExt as _};
 
 #[derive(IntoElement)]
 pub struct TitleBar;
@@ -35,15 +33,15 @@ fn caption(
     };
     gpui::div()
         .id(id)
-        .w(px(CAPTION_WIDTH))
-        .h(px(CAPTION_HEIGHT))
+        .w(size::CAPTION_W)
+        .h(size::CAPTION_H)
         .flex()
         .items_center()
         .justify_center()
         .text_color(tokens.ink)
         .hover(move |style| style.bg(hover))
         .window_control_area(area)
-        .child(Icon::new(icon).size(px(14.)))
+        .child(Icon::new(icon).size(size::CAPTION_ICON))
 }
 
 impl RenderOnce for TitleBar {
@@ -58,7 +56,7 @@ impl RenderOnce for TitleBar {
             .flex()
             .flex_row()
             .flex_shrink_0()
-            .h(px(TITLE_BAR_HEIGHT))
+            .h(size::TITLE_BAR)
             .w_full()
             .child(
                 gpui::div()
@@ -67,10 +65,10 @@ impl RenderOnce for TitleBar {
                     .flex_1()
                     .h_full()
                     .items_center()
-                    .pl(px(16.))
+                    .pl(spacing::LG)
                     .window_control_area(WindowControlArea::Drag)
-                    .text_size(typography::BODY)
-                    .font_weight(typography::SEMIBOLD)
+                    .text_role(TextRole::Body)
+                    .semibold()
                     .child(t("app.name")),
             )
             .child(
