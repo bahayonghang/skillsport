@@ -36,6 +36,13 @@ windows-sys = { workspace = true, features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+# build.rs embeds the exe VERSIONINFO and icon and links the VC runtime
+# statically, as tauri-build did for the 1.x exe (W3-01). Both crates are
+# already in Cargo.lock through gpui-pre and tauri-build.
+[build-dependencies]
+embed-resource = "3.0.8"
+static_vcruntime = "3.0.0"
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
