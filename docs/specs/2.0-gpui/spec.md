@@ -222,6 +222,34 @@ desktop 的 `EventSink` 实现把事件投进一个 channel，前台任务按变
 
 做法：vendored 1.x 所用 tauri-bundler 版本（`@tauri-apps/cli` 2.13.0 内置）的 NSIS / WiX 模板，标明来源与许可证（MIT / Apache-2.0），在 W3-01 中逐项核对并记录上述键值。真机升级验收是独立的 `ready-for-human` 票（W3-06）。
 
+W3-01 核对结果（来源：`src-tauri/tauri.conf.json`、tauri-bundler 2.11.0 模板与 `nsis/mod.rs` / `msi/mod.rs`、本机已装 1.1.3 的注册表；2.0 取值在 `packaging/windows/skillport.json`，测试校验两者一致）：
+
+| 项 | 1.x 值（2.0 相同） |
+| --- | --- |
+| 产品名 / 发布者 / 标识 | `SkillPort` / `bahayonghang` / `com.bahayonghang.skillport` |
+| NSIS 安装模式与目录 | `currentUser`；`%LOCALAPPDATA%\SkillPort`（`$LOCALAPPDATA\${PRODUCTNAME}`），`/D=` 优先，其次 `HKCU\Software\bahayonghang\SkillPort` 默认值记住的目录 |
+| NSIS 卸载键 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SkillPort`（`DisplayName`、`DisplayVersion`、`Publisher`、`InstallLocation`、`UninstallString`、`MainBinaryName = skillport.exe`） |
+| 可执行文件 | `skillport.exe`；快捷方式 `SkillPort.lnk`（开始菜单、桌面），AUMID = 标识 |
+| `/P` | passive：跳过页面；检测到旧版时直接走 `PageLeaveReinstall` |
+| `/S` | silent：不显示页面（不进入重装页），原地覆盖；降级时中止 |
+| `/UPDATE` | 不运行旧卸载程序，直接覆盖；卸载时保留快捷方式与 Run 键 |
+| `/R` + `/ARGS` | 仅 passive / silent：安装成功后以 `/ARGS` 之后的参数 `RunAsUser` 启动 `skillport.exe` |
+| 降级 | `allowDowngrades = false`：silent / passive / update 下降级即中止 |
+| 深链 | NSIS 写 `HKCU\Software\Classes\skillport`（`URL Protocol`、默认值 `URL:com.bahayonghang.skillport protocol`、`DefaultIcon`、`shell\open\command = "<exe>" "%1"`）；卸载时仅当命令指向本安装才删除 |
+| MSI | `upgradeCode = 28d41c68-f4a4-5134-b959-34babea58f7f`；`InstallScope="perMachine"`，`ProgramFiles64Folder\SkillPort`；`MajorUpgrade`（`AllowSameVersionUpgrades`，禁止降级）；`Path` 组件 GUID `9942a466-d14e-5b86-b29d-5c43ab6bf2e0`（由标识派生）；深链写 `HKLM\Software\Classes\skillport`，默认值为 `URL: protocol`（模板在循环内取不到 `bundle_id`，1.x 即如此） |
+| NSIS 遇到 MSI 安装 | 按 `DisplayName` + `Publisher` 找到 WiX 安装后先卸载它 |
+| 附带可执行文件 | tauri 把 `src-tauri` 包的其他 bin 一并装进安装目录：`skillport-cli.exe`（有意随应用分发）与 `release-signature-verifier.exe`（发布工具，仅因同包而被带上）；ZIP 只含 `skillport.exe` |
+| 1.x WebView2 数据 | `%LOCALAPPDATA%\com.bahayonghang.skillport\EBWebView`；1.x 只在用户勾选「删除应用数据」卸载时删除 `$APPDATA` / `$LOCALAPPDATA` 下的标识目录 |
+
+2.0 与 1.x 的有意差异：
+
+- 不再安装 WebView2。
+- NSIS 的 `NSIS_HOOK_POSTINSTALL`（`packaging/windows/installer-hooks.nsh`）与 MSI 的 `util:RemoveFolderEx` 片段在安装 / 升级时删除上述 `EBWebView`（同级其他文件与 `~/.skillsmanage` 不动）。
+- 仍在 `skillport.exe` 旁安装 `skillport-cli.exe`（取自 `crates/skillport-cli`，其 `build.rs` 静态链接 VC 运行时，与 1.x 一致）；不再安装 `release-signature-verifier.exe`。`/UPDATE` 与 silent 升级不运行 1.x 卸载程序，所以 NSIS 钩子在安装后删除 1.x 留下的这份；MSI 由 `MajorUpgrade` 随旧产品一并移除。MSI 中 `skillport-cli` 组件的 GUID 由标识派生（tauri 每次构建随机生成）。
+- `skillport.exe` 由 desktop crate 的 `build.rs` 嵌入版本信息、图标并静态链接 VC 运行时（1.x 由 tauri-build 提供）。
+
+构建方式见 `packaging/windows/README.md`。
+
 ### 6.4 1.x 维护线
 
 - `release/1.x` 于 2026-12-08 从 `dev@f5f35c1a`（1.1.3）切出并推送。
