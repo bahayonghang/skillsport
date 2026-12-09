@@ -5,7 +5,7 @@ use gpui_component::Theme;
 
 use crate::bridge;
 use crate::data_dir;
-use crate::i18n::{self, t};
+use crate::i18n::{self, keys, t};
 use crate::models::central::{core_source, CentralModel};
 use crate::platform::{self, material::resolve_backdrop};
 use crate::shell::skeleton::SkeletonView;
@@ -15,13 +15,15 @@ use crate::theme::{self, typography, Appearance};
 pub const APP_ID: &str = "com.bahayonghang.skillport";
 
 pub fn run() {
-    i18n::init(i18n::system_language());
+    // W1-06 passes the stored `ui_language_v2` setting here.
+    let language = i18n::resolve_language(None, i18n::system_language());
     let data_dir = data_dir::resolve();
     let backdrop = resolve_backdrop(platform::material_inputs());
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
+            i18n::switch_language(language, cx);
             gpui_kit::init(cx);
             theme::register_root_plugin(cx);
             bridge::install_quit_hook(cx);
@@ -52,7 +54,7 @@ pub fn run() {
                 window_bounds: Some(WindowBounds::centered(None, window_size, cx)),
                 window_min_size: Some(size(px(760.), px(480.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some(t("app.name")),
+                    title: Some(t(keys::app::name)),
                     appears_transparent: true,
                     traffic_light_position: None,
                 }),
