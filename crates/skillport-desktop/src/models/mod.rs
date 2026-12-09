@@ -3,3 +3,4 @@
 pub mod appearance;
 pub mod central;
 pub mod import_intent;
+pub mod settings;

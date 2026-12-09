@@ -10,13 +10,14 @@ use gpui::{
 
 use crate::bridge;
 use crate::core_state::CoreState;
-use crate::i18n::{self, keys, t};
+use crate::i18n::{keys, t};
 use crate::launch::{
     self, Dispatched, ForwardOpenUrls as _, LaunchRouter, ShellMessage, ShellReceiver,
 };
 use crate::models::appearance::{AppearanceDeps, AppearanceModel};
 use crate::models::central::{core_source, CentralModel};
 use crate::models::import_intent::ImportIntentModel;
+use crate::models::settings::{SettingsDeps, SettingsModel};
 use crate::platform::protocol::{self, ProtocolRegistration};
 use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInstance};
 use crate::platform::{self, launch_args};
@@ -26,14 +27,12 @@ use crate::theme::tokens::size as metrics;
 /// Same identifier as 1.x (spec §6.1).
 pub const APP_ID: &str = "com.bahayonghang.skillport";
 
-/// How long the first window waits for the stored theme / material, so it
-/// does not open in the system theme and then flip. On timeout it opens with
-/// the defaults and switches when the settings arrive.
+/// How long the first window waits for the stored theme / material, language
+/// and fonts, so it does not open with the defaults and then flip. On timeout
+/// it opens with the defaults and switches when the settings arrive.
 const APPEARANCE_WAIT: Duration = Duration::from_millis(600);
 
 pub fn run() {
-    // W1-06 passes the stored `ui_language_v2` setting here.
-    let language = i18n::resolve_language(None, i18n::system_language());
     // `main` has already installed any `--data-dir` / `SKILLPORT_DATA_DIR`
     // override, so this is the directory the whole process uses.
     let data_dir = skillport_core::paths::app_data_dir();
@@ -55,10 +54,13 @@ pub fn run() {
         .with_assets(gpui_kit::assets::Assets)
         .forward_open_urls(router.sender())
         .run(move |cx| {
-            i18n::switch_language(language, cx);
             gpui_kit::init(cx);
             let core = CoreState::new(skillport_core::paths::app_database_path());
             let appearance = AppearanceModel::install(AppearanceDeps::production(core.clone()), cx);
+            // Applies the system language now and the stored `ui_language_v2`
+            // (spec §6.2) and font preference once read, before the first
+            // window when the read beats `APPEARANCE_WAIT`.
+            let settings = SettingsModel::install(SettingsDeps::production(core.clone()), cx);
             #[cfg(debug_assertions)]
             crate::models::appearance::debug::install(cx);
             bridge::install_quit_hook(cx);
@@ -73,7 +75,8 @@ pub fn run() {
             let import_intents = cx.new(|_| ImportIntentModel::default());
             start_shell_pump(receiver, router, import_intents.clone(), cx);
 
-            let ready = appearance.read(cx).ready();
+            let ready =
+                futures_util::future::join(appearance.read(cx).ready(), settings.read(cx).ready());
             cx.spawn(async move |cx| {
                 let timeout = cx.background_executor().timer(APPEARANCE_WAIT);
                 futures_util::future::select(pin!(ready), pin!(timeout)).await;
