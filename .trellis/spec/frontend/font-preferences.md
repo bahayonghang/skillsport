@@ -40,7 +40,7 @@ resolveUiFontFamily(profile: UiFontProfile): string;
 | 界面自定义字体族 | `ui_font_custom_v3` | 最长 256 字节、无控制字符（允许空串） | 空 |
 | 回退字体（可选） | `ui_font_fallback_v3` | `system \| sourceHanSerif \| custom` | `system` |
 | 回退自定义字体族 | `ui_font_fallback_custom_v3` | 最长 256 字节、无控制字符（允许空串） | 空 |
-| 字号缩放 | `font_scale_v1` | `0.875 \| 1 \| 1.125` | `1` |
+| 字号缩放 | `font_scale_v1` | 1.x 界面写 `0.875 \| 1 \| 1.125`；core policy 接受 0.8–1.5 的普通小数（2.0 缩放 80%–150%） | `1` |
 
 - 不再区分亮色 / 暗色主题字体，不再区分标题 Display / 正文 Body 角色；单一 `--font-ui` 同时驱动 `--font-display`（`--font-heading`）与 `--font-body`（`--font-sans`）；代码等宽 `--font-mono` 保持独立。
 - 四个 `v3` key 均注册在 `crates/skillport-core/src/services/settings/policy.rs` 的 `SettingCategory::Font` 白名单中；旧 `_v1` / `_light_v2` / `_dark_v2` key 保留只读迁移兼容，不删除数据库旧行。
@@ -55,6 +55,8 @@ resolveUiFontFamily(profile: UiFontProfile): string;
 - 自定义 family 的反斜线、引号和控制字符必须经 `quoteFontFamily()` 清洗序列化，不能把输入解释成任意 CSS stack。
 - specimen 与 DOM apply 必须复用 `resolveUiFontFamily()`；禁止为 fallback 新增 `@font-face`、字体二进制、下载/安装逻辑或 Tauri resource。
 - 外观页两个字体选择器使用 `FontFamilyPicker`（`presetNamespace`: `"uiFontOption" | "fallbackFontOption"`），本机列表只经 `src/lib/systemFonts.ts` 获取。
+
+- 2.0 桌面（`crates/skillport-desktop/src/models/settings.rs` 的 `SettingsModel`）只读 `v3` 与 `font_scale_v1`：`geist` / `inter` / `jetbrains` / `serif` 预设映射为系统字体，`sourceHanSerif` 回退保留为系统已安装的 Source Han Serif；写入沿用同一组 key（`custom` + `*_custom_v3`，`system`），不读旧 `_v1` / `_v2` 正文 key。
 
 ## 4. Validation & Error Matrix
 
