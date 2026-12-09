@@ -13,12 +13,13 @@
 //! | `--gallery-open` | `menu`, `select`, `dialog`, `sheet`, `toast` | none |
 //! | `--gallery-lang` | `en`, `zh` | the system language |
 //!
-//! The theme / material toggles in the header are a debug stopgap until the
-//! appearance settings land (#95): they flip the token chain and the window
-//! backdrop of this window only and never touch system settings.
+//! The theme / material toggles in the header flip the token chain
+//! ([`theme::set_appearance`]) and this window's backdrop and DWM dark mode
+//! ([`platform::apply_window_command`]) without `AppearanceModel`, which would
+//! read and write stored settings; they never touch system settings. The
+//! `SKILLPORT_DEBUG_*` overrides apply to the default material.
 
 mod controls;
-mod dwm;
 mod feedback;
 mod overlays;
 
@@ -30,7 +31,7 @@ use gpui::{
 
 use crate::i18n::{self, keys, t, Language};
 use crate::platform::material::{resolve_backdrop, Backdrop, BackdropPreference};
-use crate::platform::{self};
+use crate::platform::{self, SystemOverrides, WindowCommand};
 use crate::shell::title_bar::TitleBar;
 use crate::theme::tokens::{radius, size as metrics, spacing, Mode};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -98,7 +99,7 @@ pub fn run(options: GalleryOptions) {
         .language
         .unwrap_or_else(|| i18n::resolve_language(None, i18n::system_language()));
     let backdrop = options.backdrop.unwrap_or_else(|| {
-        let system = platform::system_settings();
+        let system = SystemOverrides::from_env().apply(platform::system_settings());
         resolve_backdrop(system.material_inputs(BackdropPreference::Mica))
     });
     gpui_kit::application()
@@ -180,8 +181,8 @@ impl Gallery {
             search: ui::input_state(t(keys::gallery::searchPlaceholder), window, cx),
             rows: FixedRows::new(metrics::LIST_ROW),
         };
-        let mode = cx.global::<Appearance>().mode;
-        dwm::match_mode(window, mode);
+        // GPUI writes the *system* mode to DWM; match the gallery's own.
+        sync_window(window, None, cx);
         Self {
             page: options.page,
             open: options.open,
@@ -191,18 +192,22 @@ impl Gallery {
     }
 
     fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        theme::set_mode(mode, cx);
-        dwm::match_mode(window, mode);
+        let current = *cx.global::<Appearance>();
+        theme::set_appearance(Appearance { mode, ..current }, cx);
+        sync_window(window, None, cx);
         cx.notify();
     }
 
     fn set_backdrop(&mut self, backdrop: Backdrop, window: &mut Window, cx: &mut Context<Self>) {
-        cx.global_mut::<Appearance>().backdrop = backdrop;
-        window.set_background_appearance(backdrop.window_background());
-        // Re-map the library theme onto the other token chain.
-        let mode = cx.global::<Appearance>().mode;
-        theme::set_mode(mode, cx);
-        dwm::match_mode(window, mode);
+        let current = *cx.global::<Appearance>();
+        theme::set_appearance(
+            Appearance {
+                backdrop,
+                ..current
+            },
+            cx,
+        );
+        sync_window(window, Some(backdrop), cx);
         cx.notify();
     }
 
@@ -407,6 +412,13 @@ pub(crate) fn row(label: SharedString, items: impl IntoIterator<Item = AnyElemen
                 .child(label),
         )
         .children(items)
+}
+
+/// Make this window show the current mode in DWM and, when given, the new
+/// material.
+fn sync_window(window: &Window, background: Option<Backdrop>, cx: &gpui::App) {
+    let dark = cx.global::<Appearance>().mode == Mode::Dark;
+    platform::apply_window_command(window, WindowCommand { dark, background });
 }
 
 fn labelled(label: SharedString, control: impl IntoElement) -> impl IntoElement {
