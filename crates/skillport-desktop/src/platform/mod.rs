@@ -1,10 +1,35 @@
 //! Host queries and the window material decision.
 
+#[cfg(windows)]
+pub mod foreground;
+pub mod launch_args;
 pub mod material;
+pub mod protocol;
+pub mod single_instance;
 #[cfg(windows)]
 mod windows;
 
 use material::{BackdropPreference, HostOs, MaterialInputs};
+
+/// Restore and raise `window` for a second launch or a platform URL: GPUI's
+/// own activation, then (Windows) the 1.x `force_windows_foreground` fallback.
+pub fn raise_window(window: &gpui::Window) {
+    window.activate_window();
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let raised = match HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
+            Ok(RawWindowHandle::Win32(handle)) => foreground::force_foreground(handle.hwnd.get()),
+            _ => false,
+        };
+        if !raised {
+            tracing::warn!(
+                code = "main_window_foreground_failed",
+                "Could not bring the main window to the foreground"
+            );
+        }
+    }
+}
 
 /// Debug-only override of the OS build so the opaque fallback can be exercised
 /// on a Mica-capable host. Release builds ignore it.

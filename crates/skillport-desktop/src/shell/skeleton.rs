@@ -14,6 +14,7 @@ use gpui_component::v_virtual_list;
 use super::title_bar::TitleBar;
 use crate::i18n::{keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
+use crate::models::import_intent::ImportIntentModel;
 use crate::theme;
 use crate::theme::tokens::{size as metrics, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -26,21 +27,29 @@ type RowSizes = (Arc<[String]>, Rc<Vec<Size<Pixels>>>);
 
 pub struct SkeletonView {
     central: Entity<CentralModel>,
+    import_intents: Entity<ImportIntentModel>,
     /// Row sizes for the virtual list, rebuilt only when the name list changes.
     rows: Option<RowSizes>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl SkeletonView {
-    pub fn new(central: Entity<CentralModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        central: Entity<CentralModel>,
+        import_intents: Entity<ImportIntentModel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subscriptions = vec![
             cx.observe(&central, |_, _, cx| cx.notify()),
+            cx.observe(&import_intents, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, |_, window, cx| {
                 theme::set_mode(theme::mode_for(window.appearance()), cx);
             }),
         ];
         Self {
             central,
+            import_intents,
             rows: None,
             _subscriptions: subscriptions,
         }
@@ -170,6 +179,7 @@ impl Render for SkeletonView {
                     .border_t_1()
                     .border_color(tokens.divider)
                     .child(self.render_header())
+                    .children(super::import_notice::render(&self.import_intents, cx))
                     .child(gpui::div().flex_1().min_h_0().child(self.render_body(cx))),
             )
     }

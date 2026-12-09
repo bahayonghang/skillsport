@@ -28,7 +28,7 @@
 - [ ] 侧边栏：分组导航、平台分区（计数、Universal 成组、隐藏空平台、扫描状态）、项目分区（排序、置顶、扫描中指示）、可调宽、收起态 — W1-04
 - [ ] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08
 - [ ] 启动：`StartupGate` / `StartupRecoveryView`、迁移进度（`system://migration-progress`）、首次引导 — W1-09
-- [ ] 深链导入意图（`ImportIntentController`、`SkillImportLauncher`） — W1-07
+- [x] 深链导入意图（`ImportIntentController`、`SkillImportLauncher`） — W1-07（单实例转发、冷 / 热深链、`ImportIntentModel` 与占位提示；GitHub 导入向导本体随 W2 页面）
 - [ ] Toast 与异步失败反馈（1.x `async-error-feedback` 契约） — W1-02
 - [ ] 外部变更监视（`externalChangeWatcher`）触发的刷新 — W1-09
 
