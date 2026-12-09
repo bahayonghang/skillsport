@@ -63,6 +63,9 @@ inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and ma
   `cargo test -p skillport-desktop --locked`. Never select the 1.x packages and
   `skillport-desktop` in one Cargo invocation: gpui-pre enables serde_json `preserve_order`
   and Cargo would unify it into the 1.x test build (see `.trellis/spec/quality/ci-quality-gate.md`).
+- 2.0 desktop style changes run `cargo test -p skillport-desktop --locked`, which includes the
+  `DESIGN.md` drift test, the four-chain contrast gate and `tests/style_guard.rs` (colour, text
+  size, font family, raw `px(` and library menu / tooltip bans; exceptions go in its `ALLOW` table).
 
 ## Desktop Build
 
