@@ -40,8 +40,10 @@ Reading the `justfile` plus the referenced Node scripts is the fastest way to le
                                  │
                                  └─ rust: pnpm entrypointcheck
                                           cargo fmt --all -- --check
-                                          cargo clippy --workspace --all-targets --locked -- -D warnings
-                                          cargo test --workspace --locked
+                                          cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings
+                                          cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings
+                                          cargo test --workspace --exclude skillport-desktop --locked
+                                          cargo test -p skillport-desktop --locked
 ```
 
 The two chains run concurrently; either chain failing stops the sibling chain and fails the gate. `just ci` is what the CI workflow runs to gate PRs. Run it before pushing.

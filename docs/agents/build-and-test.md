@@ -39,7 +39,8 @@ already run.
 
 ## Python lane
 
-The `rust-platform` lane is `clippy --all-targets --locked` → `cargo test --locked` →
+The `rust-platform` lane is `clippy` → `clippy-desktop` → `cargo test` → `test-desktop`
+(1.x packages and the GPUI desktop crate in separate Cargo invocations, all `--locked`) →
 `trellis-python`. Windows uses `python`; POSIX uses `python3`. The step runs
 `python -X utf8 -m unittest discover -s .trellis/scripts/tests -p test_*.py`. Missing required
 inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and macOS hosted
@@ -56,8 +57,12 @@ inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and ma
 - Rust changes normally require, from the repository root (one Cargo workspace:
   `crates/skillport-core`, `crates/skillport-cli`, `crates/skillport-desktop`, `src-tauri`),
   `cargo fmt --all -- --check`,
-  `cargo clippy --workspace --all-targets --locked -- -D warnings`, and
-  `cargo test --workspace --locked`.
+  `cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings`,
+  `cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings`,
+  `cargo test --workspace --exclude skillport-desktop --locked`, and
+  `cargo test -p skillport-desktop --locked`. Never select the 1.x packages and
+  `skillport-desktop` in one Cargo invocation: gpui-pre enables serde_json `preserve_order`
+  and Cargo would unify it into the 1.x test build (see `.trellis/spec/quality/ci-quality-gate.md`).
 
 ## Desktop Build
 

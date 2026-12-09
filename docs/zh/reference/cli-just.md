@@ -40,8 +40,10 @@ just help           →  just --list
                                  │
                                  └─ rust: pnpm entrypointcheck
                                           cargo fmt --all -- --check
-                                          cargo clippy --workspace --all-targets --locked -- -D warnings
-                                          cargo test --workspace --locked
+                                          cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings
+                                          cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings
+                                          cargo test --workspace --exclude skillport-desktop --locked
+                                          cargo test -p skillport-desktop --locked
 ```
 
 两条链并发执行；任一链失败会停止另一条链并让门禁失败。`just ci` 是 CI workflow 用来卡 PR 的同一组命令。push 前先跑一次。

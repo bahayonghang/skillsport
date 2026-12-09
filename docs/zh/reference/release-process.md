@@ -34,8 +34,8 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
    - `pnpm lint`
    - `pnpm test`
    - `pnpm sizecheck`
-   - `cargo test --workspace --locked`
-   - `cargo clippy --workspace --all-targets --locked -- -D warnings`
+   - `cargo test --workspace --exclude skillport-desktop --locked` and `cargo test -p skillport-desktop --locked`
+   - `cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings` and `cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings`
 6. 先使用手动 `rehearsal`。它验证冻结 SHA 并保留 14 天 Actions artifact，绝不创建或修改 GitHub Release。`publish` 仍只能绑定现有 `v<semver>` tag。
 7. Authenticode 与 Tauri updater `.sig` 是两项独立检查。Windows 文件先做 Authenticode，之后才对最终 NSIS 字节生成并验证 updater 签名；`.sig` 不证明 Windows Authenticode。
 8. 将发布提交合入 `main`。

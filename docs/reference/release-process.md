@@ -34,8 +34,8 @@ signing and `latest.json` stay in sync.
    - `pnpm lint`
    - `pnpm test`
    - `pnpm sizecheck`
-   - `cargo test --workspace --locked`
-   - `cargo clippy --workspace --all-targets --locked -- -D warnings`
+   - `cargo test --workspace --exclude skillport-desktop --locked` and `cargo test -p skillport-desktop --locked`
+   - `cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings` and `cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings`
 6. Use manual `rehearsal` first. It validates the frozen SHA and retains a 14-day Actions artifact, but does not create or modify a GitHub Release. `publish` remains bound to an existing `v<semver>` tag.
 7. Authenticode and the Tauri updater `.sig` are separate checks. Windows files are Authenticode-signed first, then the final NSIS bytes are signed and verified with the updater key. An updater `.sig` never proves Windows Authenticode.
 8. Merge the release commit to `main`.

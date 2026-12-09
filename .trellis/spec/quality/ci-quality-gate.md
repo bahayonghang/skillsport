@@ -78,10 +78,32 @@ The orchestrator owns explicit reusable lanes:
 quick: version:check -> docs:gen:check -> typecheck -> lint -> capabilitycheck
        -> sizecheck -> entrypointcheck -> fmt --check
 common: quick -> ipc:codegen:check -> test -> build -> docs:site:build
-rust-platform: clippy --all-targets --locked -> test --locked -> trellis-python
-               (Windows `python` / POSIX `python3`; unittest discover `.trellis/scripts/tests`)
+rust-platform: clippy (1.x packages) -> clippy-desktop -> test (1.x packages) -> test-desktop
+               1.x packages = `--workspace --exclude skillport-desktop`; desktop = `-p skillport-desktop`;
+               every step `--locked`, clippy steps `--all-targets -- -D warnings`
 all/default: common + rust-platform in parallel
 ```
+
+### Cargo feature-unification contract (GPUI vs 1.x)
+
+`gpui-pre` (pulled only by `crates/skillport-desktop`) enables serde_json `preserve_order`.
+Cargo unifies features across every package selected in one invocation, so a
+`cargo test --workspace` would build skillport-core, skillport-cli and src-tauri with
+insertion-ordered JSON maps while the shipped 1.x Tauri and CLI binaries (built per package)
+sort map keys. Rules:
+
+- No Rust gate may select the 1.x packages (core, cli, src-tauri) and `skillport-desktop` in
+  one Cargo invocation. 1.x gates use `--workspace --exclude skillport-desktop`; the desktop
+  crate runs in its own `-p skillport-desktop` invocation (its own feature set is the one it
+  ships with).
+- Proof: `cargo tree --workspace --exclude skillport-desktop -e features -i serde_json` shows
+  no `preserve_order`; `cargo tree -p skillport-desktop -e features -i serde_json` shows it.
+- Guards: `runCi.test.ts` ("never builds the 1.x packages and the GPUI desktop crate in one
+  Cargo invocation") checks every cargo step; the Rust tests
+  `serde_json_maps_keep_the_sorted_key_order_of_the_shipped_binar*` in skillport-core and
+  src-tauri fail when `preserve_order` leaks into a 1.x test build.
+- Desktop-side code (and core code reached from the desktop) must not rely on serde_json map
+  key order for hashes, signatures or byte contracts; sort explicitly.
 
 The first failing local lane aborts its running sibling and terminates the
 spawned command tree. Windows uses `taskkill /t /f`; Linux and macOS run each
@@ -308,6 +330,7 @@ For GitHub REST updates, `required_status_checks.checks` and legacy `contexts` a
 | A business script sits at `scripts/` root, or a caller uses `dirname` twice to find the repo root | `developerExperienceContract.test.ts` fails, or the script reads `scripts/` as the repo root |
 | Rust/Serde IPC metadata drifts from the checked artifact | `pnpm ipc:codegen:check` fails before Rust fmt/Clippy/test |
 | Test/bin target has a Clippy warning | all-target Clippy fails |
+| A cargo step selects the 1.x packages together with `skillport-desktop` | `runCi.test.ts` fails; the serde_json sorted-order Rust tests fail if run that way |
 | Cargo lockfile would change | `--locked` command fails |
 | Frontend unit tests pass but bundling is invalid | `pnpm build` fails |
 | GitHub protection payload sends `contexts` and `checks` | HTTP 422; retry with `checks` only after confirming no remote change |
@@ -515,7 +538,11 @@ cargo metadata bins     -> skillport, skillport-cli, release-signature-verifier
 - `pnpm exec vitest run src/test/contracts/ipcCommandCoverage.test.ts`.
 - Persisted enum compatibility test: raw-insert every historical SQLite text value, decode the typed
   row, and assert an unknown value returns an error.
-- `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`.
+- `cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings`,
+  `cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings`,
+  `cargo test --workspace --exclude skillport-desktop --locked`, and
+  `cargo test -p skillport-desktop --locked` (never one invocation for both; see the
+  Cargo feature-unification contract).
 - Final `just ci`; Windows packaging changes also require `pnpm tauri build` and bundle inventory check.
 
 ### 7. Wrong vs Correct
