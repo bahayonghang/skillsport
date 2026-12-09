@@ -16,12 +16,14 @@
 //! `_other` plural suffixes, and a missing Chinese string falls back to
 //! English.
 
+mod backend_error;
 mod interpolate;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui::{App, Global, SharedString};
 
+pub use backend_error::format_backend_error;
 pub use interpolate::interpolate;
 
 mod generated {
@@ -198,6 +200,13 @@ impl Catalog {
         all.extend_from_slice(args);
         all.push(("count", count.as_str()));
         interpolate(template, &all).into()
+    }
+
+    /// The key at a dotted path computed at run time (backend error codes);
+    /// prefer the typed `keys::` constants everywhere else.
+    pub fn find(&self, path: &str) -> Option<Key> {
+        let index = self.en_paths.binary_search(&path).ok()?;
+        u16::try_from(index).ok().map(Key)
     }
 
     /// Every dotted key in `en.json` (plural forms included), sorted.
