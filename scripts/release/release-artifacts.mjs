@@ -6,12 +6,27 @@ import { pathToFileURL } from "node:url";
 
 export const checksumFileName = "SHA256SUMS";
 
+/**
+ * Windows x64 release asset names. `prefix` is the packaging identity's
+ * `artifactPrefix` (packaging/windows/*.json); releases use "skillport".
+ */
+export function windowsReleaseAssetNames(version, prefix = "skillport") {
+  const nsis = `${prefix}_${version}_windows_x64_nsis.exe`;
+  return {
+    nsis,
+    nsisSignature: `${nsis}.sig`,
+    msi: `${prefix}_${version}_windows_x64.msi`,
+    zip: `${prefix}_${version}_windows_x64.zip`,
+  };
+}
+
 export function expectedReleaseAssets(version, includeArm64 = false) {
+  const windows = windowsReleaseAssetNames(version);
   const assets = [
-    `skillport_${version}_windows_x64_nsis.exe`,
-    `skillport_${version}_windows_x64_nsis.exe.sig`,
-    `skillport_${version}_windows_x64.msi`,
-    `skillport_${version}_windows_x64.zip`,
+    windows.nsis,
+    windows.nsisSignature,
+    windows.msi,
+    windows.zip,
     "latest.json",
     `skillport_${version}_macos_universal.dmg`,
     `skillport_${version}_macos_universal.zip`,

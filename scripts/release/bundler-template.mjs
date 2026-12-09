@@ -1,14 +1,17 @@
-// Renders the vendored tauri-bundler 2.11.0 NSIS template
-// (packaging/windows/nsis/installer.nsi) without the tauri CLI.
+// Renders the vendored tauri-bundler 2.11.0 templates without the tauri CLI:
+// packaging/windows/nsis/installer.nsi and packaging/windows/wix/main.wxs.
 //
-// tauri-bundler renders that file with the Rust `handlebars` 6 crate, three
-// helpers (`or`, `association-description`, `no-escape`) and an NSIS escape
-// function. This module implements exactly the Handlebars subset the template
-// uses and throws on anything else, so a template upgrade that needs more
-// fails loudly instead of rendering wrong:
+// tauri-bundler renders both with the Rust `handlebars` 6 crate: the NSIS
+// template with three helpers (`or`, `association-description`,
+// `no-escape`) and an NSIS escape function, the WiX template with
+// `handlebars::no_escape`. This module implements exactly the Handlebars
+// subset the two templates use and throws on anything else, so a template
+// upgrade that needs more fails loudly instead of rendering wrong:
 //   {{path}}  {{helper arg ...}}  {{#if path}}..{{else}}..{{/if}}
-//   {{#each path}}..{{/each}}  {{#each path as |name|}}  `~` whitespace control
-//   paths: name, a.b, this, this.[n], @key, block params; `\\{{x}}`
+//   {{#unless path}}..{{/unless}}  {{#each path}}..{{/each}}
+//   {{#each path as |name|}}  `~` whitespace control
+//   paths: name, a.b, this, this.[n], @key, ../ (parent each), block params;
+//   `\\{{x}}`
 // Standalone block lines are removed like Handlebars does, and maps iterate
 // in key order like serde_json. The output was checked byte for byte against
 // handlebars-rs 6.4.4 with tauri's helpers (see packaging/windows/README.md).
@@ -88,6 +91,11 @@ function normalizeWhitespace(tokens) {
 }
 
 function lookup(path, scope) {
+  if (path.startsWith("../")) {
+    // `../` leaves the innermost `#each` context, like handlebars-rs.
+    if (!scope.parent) throw new Error(`No parent context for {{${path}}}`);
+    return lookup(path.slice(3), scope.parent);
+  }
   if (path === "this") return scope.context;
   if (path === "@key") return scope.key;
   const segments = path.match(/\[[^\]]*\]|[^.[\]]+/g) ?? [];
@@ -133,7 +141,7 @@ function renderValue(parts, scope) {
   // tauri's helpers write with `out.write`, which handlebars does not escape.
   if (HELPERS[head]) return HELPERS[head](...args.map((arg) => lookup(arg, scope)));
   if (args.length > 0) throw new Error(`Unknown helper: ${head}`);
-  return escapeNsis(toText(lookup(head, scope)));
+  return scope.escape(toText(lookup(head, scope)));
 }
 
 function renderNodes(nodes, scope) {
@@ -141,8 +149,9 @@ function renderNodes(nodes, scope) {
   for (const node of nodes) {
     if (node.type === "text") output += node.value;
     else if (node.type === "value") output += renderValue(node.parts, scope);
-    else if (node.type === "if") {
-      const branch = truthy(lookup(node.expression, scope)) ? node.body : node.inverse;
+    else if (node.type === "if" || node.type === "unless") {
+      const matched = truthy(lookup(node.expression, scope)) === (node.type === "if");
+      const branch = matched ? node.body : node.inverse;
       output += renderNodes(branch ?? [], scope);
     } else if (node.type === "each") {
       const collection = lookup(node.expression, scope);
@@ -164,6 +173,8 @@ function renderNodes(nodes, scope) {
           context: value,
           key,
           params,
+          parent: scope,
+          escape: scope.escape,
         });
       }
     }
@@ -184,7 +195,7 @@ function buildTree(template) {
     const body = token.body;
     if (body.startsWith("#")) {
       const [, name, rest = ""] = body.match(/^#(\S+)\s*(.*)$/) ?? [];
-      if (name !== "if" && name !== "each") {
+      if (name !== "if" && name !== "unless" && name !== "each") {
         throw new Error(`Unsupported block helper: {{${body}}}`);
       }
       let expression = rest;
@@ -194,7 +205,7 @@ function buildTree(template) {
         if (name !== "each") throw new Error(`Block params only on #each: {{${body}}}`);
         [, expression, blockParam] = asMatch;
       }
-      if (!/^[\w@.[\]]+$/.test(expression)) {
+      if (!/^(\.\.\/)*[\w@.[\]]+$/.test(expression)) {
         throw new Error(`Unsupported block expression: {{${body}}}`);
       }
       const node = { type: name, expression, blockParam, body: [], inverse: null };
@@ -220,8 +231,18 @@ function buildTree(template) {
   return root;
 }
 
-/** Render `template` with `data` the way tauri-bundler 2.11.0 does. */
-export function renderNsisTemplate(template, data) {
+/** Render `template` with `data` and the given escape function. */
+export function renderTemplate(template, data, escape) {
   const root = buildTree(template);
-  return renderNodes(root.body, { context: data, key: undefined, params: new Map() });
+  return renderNodes(root.body, { context: data, key: undefined, params: new Map(), parent: null, escape });
+}
+
+/** installer.nsi, rendered the way tauri-bundler 2.11.0 does. */
+export function renderNsisTemplate(template, data) {
+  return renderTemplate(template, data, escapeNsis);
+}
+
+/** main.wxs, rendered the way tauri-bundler 2.11.0 does (`no_escape`). */
+export function renderWixTemplate(template, data) {
+  return renderTemplate(template, data, (value) => value);
 }

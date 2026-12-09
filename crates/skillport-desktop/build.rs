@@ -9,6 +9,9 @@
 //! The same generator turns `tests/fixtures/i18n/{en,zh}.json` into
 //! `$OUT_DIR/i18n_fixture.rs` for the unit tests.
 //!
+//! Windows resources (VERSIONINFO, icon, static VC runtime; ticket W3-01) live in
+//! `build-support/windows_resources.rs`, so each build concern stays its own module.
+//!
 //! Supported i18next subset (everything the locale files use): nested
 //! objects, `{{var}}` interpolation and the `_zero` / `_one` / `_other`
 //! plural suffixes. Syntax the runtime would render wrong fails the build:
@@ -24,11 +27,15 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+#[path = "build-support/windows_resources.rs"]
+mod windows_resources;
+
 const LOCALES_DIR: &str = "../../src/i18n/locales";
 const FIXTURE_DIR: &str = "tests/fixtures/i18n";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    windows_resources::embed();
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     // The fixture is deliberately out of parity, so only the real locales warn.
