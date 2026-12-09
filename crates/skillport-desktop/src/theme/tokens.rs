@@ -1,10 +1,132 @@
-//! The only module with colour literals (DESIGN.md "Do's and Don'ts").
+//! The single Rust mapping of the `DESIGN.md` colour, radius, spacing and
+//! geometry tokens (spec D3 / D12 / D15). This is the only file with colour
+//! literals and, with the rest of `theme/`, the only place with raw pixel
+//! values; `tests/style_guard.rs` enforces both.
 //!
-//! W0 carries the subset of DESIGN.md roles the walking skeleton paints. The
-//! full 17-role + extension token set, the `opaque()` chain and the four-chain
-//! contrast gate land with the W1 token ticket.
+//! - 17 canonical `style:native-glass` roles plus the SkillPort extension
+//!   tokens, named after their `DESIGN.md` keys (`content-bg` -> `content_bg`).
+//! - [`Tokens::light`] / [`Tokens::dark`] are the translucent Mica reference
+//!   values from the frontmatter; [`Tokens::opaque`] pre-composites every
+//!   surface onto its parent so each one has `alpha == 1.0`.
+//! - `tests/design_drift.rs` compares every value here with `DESIGN.md`.
+//!   OLED Pure Black (`-oled` keys) is deferred to 2.1 and not mapped.
 
-use gpui::{rgb, rgba, Hsla, Rgba};
+use std::fmt;
+
+use gpui::{Fill, Hsla, Rgba};
+
+/// A colour plus its alpha, kept together so a fill and its alpha cannot
+/// drift apart. Built from `DESIGN.md` hex / `rgba(...)` values.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tint {
+    rgb: u32,
+    alpha: f32,
+}
+
+impl Tint {
+    /// Fully transparent; the root fill under Mica so the material shows.
+    pub const TRANSPARENT: Tint = Tint {
+        rgb: 0x000000,
+        alpha: 0.0,
+    };
+
+    /// An opaque `#RRGGBB` colour.
+    pub const fn solid(rgb: u32) -> Self {
+        Self { rgb, alpha: 1.0 }
+    }
+
+    /// `rgba(r, g, b, alpha)` written as `0xRRGGBB` plus alpha.
+    pub const fn rgba(rgb: u32, alpha: f32) -> Self {
+        Self { rgb, alpha }
+    }
+
+    /// The colour as `0xRRGGBB`, without alpha.
+    pub fn rgb_hex(self) -> u32 {
+        self.rgb
+    }
+
+    pub fn alpha(self) -> f32 {
+        self.alpha
+    }
+
+    pub fn is_opaque(self) -> bool {
+        self.alpha >= 1.0
+    }
+
+    /// `[r, g, b]` as 8-bit channels.
+    pub fn channels(self) -> [u8; 3] {
+        let [_, r, g, b] = self.rgb.to_be_bytes();
+        [r, g, b]
+    }
+
+    /// Source-over compositing onto `ground`, rounded to 8 bits per channel
+    /// the way the design-atlas palette generator does (`floor(x + 0.5)`), so
+    /// pre-composited values match the `DESIGN.md` opaque tables exactly.
+    pub fn over(self, ground: Tint) -> Tint {
+        if self.is_opaque() {
+            return self;
+        }
+        // Alpha tokens carry at most four decimals; recover the decimal value
+        // so f32 storage does not move a channel across a .5 rounding edge.
+        let alpha = (f64::from(self.alpha) * 10_000.0).round() / 10_000.0;
+        let ground_alpha = f64::from(ground.alpha);
+        let out_alpha = alpha + ground_alpha * (1.0 - alpha);
+        if out_alpha <= 0.0 {
+            return Tint::TRANSPARENT;
+        }
+        let top = self.channels();
+        let base = ground.channels();
+        let mut rgb = 0u32;
+        for index in 0..3 {
+            let value = (f64::from(top[index]) * alpha
+                + f64::from(base[index]) * ground_alpha * (1.0 - alpha))
+                / out_alpha;
+            let channel = (value + 0.5).floor().clamp(0.0, 255.0) as u32;
+            rgb = (rgb << 8) | channel;
+        }
+        let alpha = if ground.is_opaque() {
+            1.0
+        } else {
+            out_alpha as f32
+        };
+        Tint { rgb, alpha }
+    }
+}
+
+impl From<Tint> for Rgba {
+    fn from(tint: Tint) -> Self {
+        let [r, g, b] = tint.channels();
+        Rgba {
+            r: f32::from(r) / 255.0,
+            g: f32::from(g) / 255.0,
+            b: f32::from(b) / 255.0,
+            a: tint.alpha,
+        }
+    }
+}
+
+impl From<Tint> for Hsla {
+    fn from(tint: Tint) -> Self {
+        Rgba::from(tint).into()
+    }
+}
+
+impl From<Tint> for Fill {
+    fn from(tint: Tint) -> Self {
+        Hsla::from(tint).into()
+    }
+}
+
+impl fmt::Display for Tint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_opaque() {
+            write!(f, "#{:06X}", self.rgb)
+        } else {
+            let [r, g, b] = self.channels();
+            write!(f, "rgba({r},{g},{b},{:.2})", self.alpha)
+        }
+    }
+}
 
 /// Light or dark token values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,33 +135,154 @@ pub enum Mode {
     Dark,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Tokens {
-    /// Opaque reference ground and the root fill when the window is opaque.
-    pub window_bg: Hsla,
-    pub content_bg: Hsla,
-    pub hover: Hsla,
-    pub pressed: Hsla,
-    pub border: Hsla,
-    pub divider: Hsla,
-    pub ink: Hsla,
-    pub muted: Hsla,
-    pub accent_text: Hsla,
-    pub danger: Hsla,
-    /// Opaque flyout surface for menus and tooltips: `card-bg` pre-composited
-    /// onto `window-bg`, so nothing behind a flyout shows through.
-    pub flyout: Hsla,
+/// Every colour token, by its `DESIGN.md` name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    WindowBg,
+    ContentBg,
+    TileBg,
+    CardBg,
+    BarBg,
+    Hover,
+    Pressed,
+    Selection,
+    Border,
+    Divider,
+    ControlEdge,
+    Ink,
+    Muted,
+    Accent,
+    AccentText,
+    OnAccent,
+    Danger,
+    Secondary,
+    SecondaryText,
+    SecondaryWash,
+    WarningText,
+    WarningWash,
+    InfoText,
+    InfoWash,
+    DangerWash,
+    AccentWash,
 }
 
-fn over(top: Rgba, ground: Rgba) -> Hsla {
-    let alpha = top.a;
-    Rgba {
-        r: top.r * alpha + ground.r * (1.0 - alpha),
-        g: top.g * alpha + ground.g * (1.0 - alpha),
-        b: top.b * alpha + ground.b * (1.0 - alpha),
-        a: 1.0,
+impl Role {
+    /// The 17 canonical `style:native-glass` roles.
+    pub const CANONICAL: [Role; 17] = [
+        Role::WindowBg,
+        Role::ContentBg,
+        Role::TileBg,
+        Role::CardBg,
+        Role::BarBg,
+        Role::Hover,
+        Role::Pressed,
+        Role::Selection,
+        Role::Border,
+        Role::Divider,
+        Role::ControlEdge,
+        Role::Ink,
+        Role::Muted,
+        Role::Accent,
+        Role::AccentText,
+        Role::OnAccent,
+        Role::Danger,
+    ];
+
+    /// The SkillPort extension tokens (`DESIGN.md` "SkillPort 扩展 token").
+    pub const EXTENSION: [Role; 9] = [
+        Role::Secondary,
+        Role::SecondaryText,
+        Role::SecondaryWash,
+        Role::WarningText,
+        Role::WarningWash,
+        Role::InfoText,
+        Role::InfoWash,
+        Role::DangerWash,
+        Role::AccentWash,
+    ];
+
+    pub fn all() -> impl Iterator<Item = Role> {
+        Self::CANONICAL.into_iter().chain(Self::EXTENSION)
     }
-    .into()
+
+    /// The `DESIGN.md` key (light group; the dark key adds `-dark`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::WindowBg => "window-bg",
+            Role::ContentBg => "content-bg",
+            Role::TileBg => "tile-bg",
+            Role::CardBg => "card-bg",
+            Role::BarBg => "bar-bg",
+            Role::Hover => "hover",
+            Role::Pressed => "pressed",
+            Role::Selection => "selection",
+            Role::Border => "border",
+            Role::Divider => "divider",
+            Role::ControlEdge => "control-edge",
+            Role::Ink => "ink",
+            Role::Muted => "muted",
+            Role::Accent => "accent",
+            Role::AccentText => "accent-text",
+            Role::OnAccent => "on-accent",
+            Role::Danger => "danger",
+            Role::Secondary => "secondary",
+            Role::SecondaryText => "secondary-text",
+            Role::SecondaryWash => "secondary-wash",
+            Role::WarningText => "warning-text",
+            Role::WarningWash => "warning-wash",
+            Role::InfoText => "info-text",
+            Role::InfoWash => "info-wash",
+            Role::DangerWash => "danger-wash",
+            Role::AccentWash => "accent-wash",
+        }
+    }
+}
+
+/// One complete colour set. Fields follow the `DESIGN.md` role names.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tokens {
+    // Surface stack.
+    /// Opaque reference ground; the root fill when the window is opaque.
+    pub window_bg: Tint,
+    /// Main scrollable canvas.
+    pub content_bg: Tint,
+    /// Tiles, navigation entries, recessed wells.
+    pub tile_bg: Tint,
+    /// 64 px setting cards, expanders, grid cards.
+    pub card_bg: Tint,
+    /// Title / command bar wash.
+    pub bar_bg: Tint,
+    // Interactive state and lines.
+    pub hover: Tint,
+    pub pressed: Tint,
+    /// Selected row wash (paired with the 3 px accent bar).
+    pub selection: Tint,
+    /// Decorative 1 px hairline (exempt from 3:1).
+    pub border: Tint,
+    /// Decorative 1 px separator (exempt from 3:1).
+    pub divider: Tint,
+    /// Enabled input / checkbox / radio / switch boundary (>= 3:1).
+    pub control_edge: Tint,
+    // Text and semantic roles.
+    pub ink: Tint,
+    pub muted: Tint,
+    /// Primary fill, focus ring, selection bar (>= 3:1).
+    pub accent: Tint,
+    /// Accent-coloured text (>= 4.5:1).
+    pub accent_text: Tint,
+    /// Text and icons on an `accent` fill.
+    pub on_accent: Tint,
+    pub danger: Tint,
+    // SkillPort extension tokens.
+    pub secondary: Tint,
+    pub secondary_text: Tint,
+    pub secondary_wash: Tint,
+    pub warning_text: Tint,
+    pub warning_wash: Tint,
+    pub info_text: Tint,
+    pub info_wash: Tint,
+    pub danger_wash: Tint,
+    pub accent_wash: Tint,
 }
 
 impl Tokens {
@@ -50,61 +293,237 @@ impl Tokens {
         }
     }
 
+    /// Light translucent-reference values (composited over `#F3F3F3`).
     pub fn light() -> Self {
-        let window_bg = rgb(0xF3F3F3);
         Self {
-            window_bg: window_bg.into(),
-            content_bg: rgba(0xFFFFFF80).into(),
-            hover: rgba(0x0000000A).into(),
-            pressed: rgba(0x00000014).into(),
-            border: rgba(0x00000014).into(),
-            divider: rgba(0x0000000F).into(),
-            ink: rgb(0x1A1A1A).into(),
-            muted: rgb(0x595959).into(),
-            accent_text: rgb(0x0B5C3C).into(),
-            danger: rgb(0xB91C1C).into(),
-            flyout: over(rgba(0xFFFFFFBF), window_bg),
+            window_bg: Tint::solid(0xF3F3F3),
+            content_bg: Tint::rgba(0xFFFFFF, 0.50),
+            tile_bg: Tint::rgba(0xFFFFFF, 0.65),
+            card_bg: Tint::rgba(0xFFFFFF, 0.75),
+            bar_bg: Tint::rgba(0xFFFFFF, 0.70),
+            hover: Tint::rgba(0x000000, 0.04),
+            pressed: Tint::rgba(0x000000, 0.08),
+            selection: Tint::rgba(0x0E6B47, 0.12),
+            border: Tint::rgba(0x000000, 0.08),
+            divider: Tint::rgba(0x000000, 0.06),
+            control_edge: Tint::rgba(0x000000, 0.52),
+            ink: Tint::solid(0x1A1A1A),
+            muted: Tint::solid(0x595959),
+            accent: Tint::solid(0x0E6B47),
+            accent_text: Tint::solid(0x0B5C3C),
+            on_accent: Tint::solid(0xFFFFFF),
+            danger: Tint::solid(0xB91C1C),
+            secondary: Tint::solid(0x6A58D6),
+            secondary_text: Tint::solid(0x5442BE),
+            secondary_wash: Tint::rgba(0x7C6CE0, 0.12),
+            warning_text: Tint::solid(0x7A4F0A),
+            warning_wash: Tint::rgba(0xB7862A, 0.14),
+            info_text: Tint::solid(0x1F5F82),
+            info_wash: Tint::rgba(0x3A8FB7, 0.12),
+            danger_wash: Tint::rgba(0xC2566F, 0.12),
+            accent_wash: Tint::rgba(0x0E6B47, 0.12),
         }
     }
 
+    /// Dark translucent-reference values (composited over `#202020`).
     pub fn dark() -> Self {
-        let window_bg = rgb(0x202020);
         Self {
-            window_bg: window_bg.into(),
-            content_bg: rgba(0xFFFFFF0A).into(),
-            hover: rgba(0xFFFFFF14).into(),
-            pressed: rgba(0xFFFFFF0D).into(),
-            border: rgba(0xFFFFFF17).into(),
-            divider: rgba(0xFFFFFF12).into(),
-            ink: rgb(0xF3F3F3).into(),
-            muted: rgb(0xB4B4B4).into(),
-            accent_text: rgb(0x78E1B4).into(),
-            danger: rgb(0xFF99A4).into(),
-            flyout: over(rgba(0xFFFFFF12), window_bg),
+            window_bg: Tint::solid(0x202020),
+            content_bg: Tint::rgba(0xFFFFFF, 0.04),
+            tile_bg: Tint::rgba(0xFFFFFF, 0.06),
+            card_bg: Tint::rgba(0xFFFFFF, 0.07),
+            bar_bg: Tint::rgba(0x262626, 0.70),
+            hover: Tint::rgba(0xFFFFFF, 0.08),
+            pressed: Tint::rgba(0xFFFFFF, 0.05),
+            selection: Tint::rgba(0x62D9A6, 0.18),
+            border: Tint::rgba(0xFFFFFF, 0.09),
+            divider: Tint::rgba(0xFFFFFF, 0.07),
+            control_edge: Tint::rgba(0xFFFFFF, 0.55),
+            ink: Tint::solid(0xF3F3F3),
+            muted: Tint::solid(0xB4B4B4),
+            accent: Tint::solid(0x62D9A6),
+            accent_text: Tint::solid(0x78E1B4),
+            on_accent: Tint::solid(0x101418),
+            danger: Tint::solid(0xFF99A4),
+            secondary: Tint::solid(0xA79BFF),
+            secondary_text: Tint::solid(0xB9AEFF),
+            secondary_wash: Tint::rgba(0xA79BFF, 0.14),
+            warning_text: Tint::solid(0xF0C06A),
+            warning_wash: Tint::rgba(0xF0C06A, 0.12),
+            info_text: Tint::solid(0x8CCBE8),
+            info_wash: Tint::rgba(0x7CC4E4, 0.12),
+            danger_wash: Tint::rgba(0xFF8FA3, 0.12),
+            accent_wash: Tint::rgba(0x62D9A6, 0.12),
+        }
+    }
+
+    /// The opaque fallback: every surface pre-composited onto its parent
+    /// (`alpha == 1.0`), as `DESIGN.md` "colourway-opaque" lists it.
+    ///
+    /// Surfaces, states and lines composite onto `window-bg`; `selection` and
+    /// the wash tokens composite onto the opaque `content-bg` they sit on, so
+    /// no translucent wash darkens a second time. A wash on another parent
+    /// uses `Tint::over` with that parent at the call site.
+    pub fn opaque(&self) -> Self {
+        let ground = self.window_bg;
+        debug_assert!(ground.is_opaque(), "window-bg must be opaque");
+        let content = self.content_bg.over(ground);
+        Self {
+            window_bg: ground,
+            content_bg: content,
+            tile_bg: self.tile_bg.over(ground),
+            card_bg: self.card_bg.over(ground),
+            bar_bg: self.bar_bg.over(ground),
+            hover: self.hover.over(ground),
+            pressed: self.pressed.over(ground),
+            selection: self.selection.over(content),
+            border: self.border.over(ground),
+            divider: self.divider.over(ground),
+            control_edge: self.control_edge.over(ground),
+            ink: self.ink.over(ground),
+            muted: self.muted.over(ground),
+            accent: self.accent.over(ground),
+            accent_text: self.accent_text.over(ground),
+            on_accent: self.on_accent.over(ground),
+            danger: self.danger.over(ground),
+            secondary: self.secondary.over(ground),
+            secondary_text: self.secondary_text.over(ground),
+            secondary_wash: self.secondary_wash.over(content),
+            warning_text: self.warning_text.over(ground),
+            warning_wash: self.warning_wash.over(content),
+            info_text: self.info_text.over(ground),
+            info_wash: self.info_wash.over(content),
+            danger_wash: self.danger_wash.over(content),
+            accent_wash: self.accent_wash.over(content),
+        }
+    }
+
+    /// Opaque flyout surface for menus, dropdowns, tooltips and toasts:
+    /// `card-bg` pre-composited onto `window-bg` (`alpha == 1.0`) in every
+    /// chain, so nothing behind a flyout shows through.
+    pub fn flyout(&self) -> Tint {
+        self.card_bg.over(self.window_bg)
+    }
+
+    /// Chart plot areas: opaque `card-bg` under Mica and opaque alike.
+    pub fn chart_canvas(&self) -> Tint {
+        self.flyout()
+    }
+
+    pub fn get(&self, role: Role) -> Tint {
+        match role {
+            Role::WindowBg => self.window_bg,
+            Role::ContentBg => self.content_bg,
+            Role::TileBg => self.tile_bg,
+            Role::CardBg => self.card_bg,
+            Role::BarBg => self.bar_bg,
+            Role::Hover => self.hover,
+            Role::Pressed => self.pressed,
+            Role::Selection => self.selection,
+            Role::Border => self.border,
+            Role::Divider => self.divider,
+            Role::ControlEdge => self.control_edge,
+            Role::Ink => self.ink,
+            Role::Muted => self.muted,
+            Role::Accent => self.accent,
+            Role::AccentText => self.accent_text,
+            Role::OnAccent => self.on_accent,
+            Role::Danger => self.danger,
+            Role::Secondary => self.secondary,
+            Role::SecondaryText => self.secondary_text,
+            Role::SecondaryWash => self.secondary_wash,
+            Role::WarningText => self.warning_text,
+            Role::WarningWash => self.warning_wash,
+            Role::InfoText => self.info_text,
+            Role::InfoWash => self.info_wash,
+            Role::DangerWash => self.danger_wash,
+            Role::AccentWash => self.accent_wash,
         }
     }
 }
 
+/// `DESIGN.md` `rounded` scale.
+pub mod radius {
+    use gpui::{px, Pixels};
+
+    pub const CHECK: Pixels = px(4.);
+    pub const TOOLTIP: Pixels = px(4.);
+    pub const CONTROL: Pixels = px(6.);
+    pub const WELL: Pixels = px(6.);
+    pub const CARD: Pixels = px(8.);
+    pub const MENU: Pixels = px(8.);
+    pub const DIALOG: Pixels = px(8.);
+    pub const PILL: Pixels = px(999.);
+}
+
+/// `DESIGN.md` `spacing` scale (multiples of 4) plus the one off-scale value
+/// the "Sidebar" section names.
+pub mod spacing {
+    use gpui::{px, Pixels};
+
+    pub const XS: Pixels = px(4.);
+    pub const SM: Pixels = px(8.);
+    pub const MD: Pixels = px(12.);
+    pub const LG: Pixels = px(16.);
+    pub const XL: Pixels = px(24.);
+    pub const XXL: Pixels = px(32.);
+    /// Page padding.
+    pub const PAGE: Pixels = px(24.);
+    /// Horizontal padding of 32 px navigation rows and menu items.
+    pub const ROW_X: Pixels = px(10.);
+}
+
+/// Fixed geometry named in `DESIGN.md` ("App Shell", "Sidebar", "Skill List &
+/// Cards") and spec D10.
+pub mod size {
+    use gpui::{px, Pixels};
+
+    pub const TITLE_BAR: Pixels = px(40.);
+    /// Native caption buttons (min / max / close).
+    pub const CAPTION_W: Pixels = px(46.);
+    pub const CAPTION_H: Pixels = px(32.);
+    /// Glyph size inside a caption button.
+    pub const CAPTION_ICON: Pixels = px(14.);
+    pub const PAGE_HEADER: Pixels = px(56.);
+    pub const COMMAND_BAR: Pixels = px(44.);
+    pub const LIST_ROW: Pixels = px(40.);
+    pub const NAV_ROW: Pixels = px(32.);
+    /// Smallest menu flyout width.
+    pub const MENU_MIN_W: Pixels = px(160.);
+    pub const WINDOW_W: Pixels = px(1200.);
+    pub const WINDOW_H: Pixels = px(800.);
+    /// Below this width the sidebar collapses (spec D10).
+    pub const WINDOW_MIN_W: Pixels = px(760.);
+    pub const WINDOW_MIN_H: Pixels = px(480.);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Mode, Tokens};
+    use super::{Tint, Tokens};
 
     #[test]
-    fn opaque_surfaces_are_fully_opaque_in_both_modes() {
-        for mode in [Mode::Light, Mode::Dark] {
-            let tokens = Tokens::for_mode(mode);
-            assert_eq!(tokens.window_bg.a, 1.0, "{mode:?} window-bg");
-            assert_eq!(tokens.flyout.a, 1.0, "{mode:?} flyout");
-        }
+    fn over_rounds_like_the_palette_generator() {
+        // card-bg rgba(255,255,255,0.75) over #F3F3F3 is exactly #FCFCFC.
+        assert_eq!(Tokens::light().flyout(), Tint::solid(0xFCFCFC));
+        // A .5 edge: 0.18 * 166 + 0.82 * 41 = 63.5 rounds up to 0x40.
+        let selection = Tint::rgba(0x62D9A6, 0.18).over(Tint::solid(0x292929));
+        assert_eq!(selection, Tint::solid(0x334940));
     }
 
     #[test]
-    fn flyout_is_card_bg_composited_onto_window_bg() {
-        // card-bg rgba(255,255,255,0.75) over #F3F3F3 is about #FCFCFC.
-        let light = gpui::Rgba::from(Tokens::light().flyout);
-        assert!((light.r - 0.988).abs() < 0.01, "light flyout {light:?}");
-        // card-bg-dark rgba(255,255,255,0.07) over #202020 is about #2F2F2F.
-        let dark = gpui::Rgba::from(Tokens::dark().flyout);
-        assert!((dark.r - 0.184).abs() < 0.01, "dark flyout {dark:?}");
+    fn over_a_translucent_ground_stays_translucent() {
+        let top = Tint::rgba(0xFFFFFF, 0.5);
+        let mixed = top.over(Tint::rgba(0x000000, 0.5));
+        assert!((mixed.alpha() - 0.75).abs() < 1e-6, "{mixed}");
+        assert_eq!(Tint::TRANSPARENT.over(Tint::TRANSPARENT), Tint::TRANSPARENT);
+    }
+
+    #[test]
+    fn display_matches_design_md_notation() {
+        assert_eq!(Tint::solid(0x0E6B47).to_string(), "#0E6B47");
+        assert_eq!(
+            Tint::rgba(0xFFFFFF, 0.5).to_string(),
+            "rgba(255,255,255,0.50)"
+        );
     }
 }

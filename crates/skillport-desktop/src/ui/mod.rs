@@ -6,25 +6,27 @@
 //! shadows an outer style cannot clear, so they are not used.
 
 use gpui::{
-    px, AnyView, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyView, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window,
 };
 use gpui_component::popover::Popover;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::Selectable;
 
-use crate::theme::{self, typography};
+use crate::theme;
+use crate::theme::tokens::{radius, size, spacing};
+use crate::theme::typography::{TextRole, TypographyExt as _};
 
 /// The one flat tooltip: opaque `flyout`, 1 px `border`, 4 px radius, no shadow.
 /// This is the only place allowed to call `Tooltip::new`.
 pub fn flat_tooltip(text: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
     let tokens = theme::tokens(cx);
     Tooltip::new(text)
-        .bg(tokens.flyout)
+        .bg(tokens.flyout())
         .text_color(tokens.ink)
         .border_1()
         .border_color(tokens.border)
-        .rounded(px(4.))
+        .rounded(radius::TOOLTIP)
         .shadow_none()
         .build(window, cx)
 }
@@ -56,25 +58,24 @@ where
                 .id("flat-menu")
                 .flex()
                 .flex_col()
-                .min_w(px(160.))
-                .p(px(4.))
-                .bg(tokens.flyout)
+                .min_w(size::MENU_MIN_W)
+                .p(spacing::XS)
+                .bg(tokens.flyout())
                 .border_1()
                 .border_color(tokens.border)
-                .rounded(px(8.))
+                .rounded(radius::MENU)
                 .shadow_none()
                 .children(items.iter().map(|item| {
                     let on_click = item.on_click.clone();
                     let popover = popover.clone();
                     gpui::div()
                         .id(item.id.clone())
-                        .h(px(32.))
-                        .px(px(10.))
+                        .h(size::NAV_ROW)
+                        .px(spacing::ROW_X)
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
-                        .text_size(typography::BODY)
-                        .font_weight(typography::REGULAR)
+                        .rounded(radius::CONTROL)
+                        .text_role(TextRole::Body)
                         .text_color(tokens.ink)
                         .hover(move |style| style.bg(tokens.hover))
                         .on_click(move |_, window, cx| {

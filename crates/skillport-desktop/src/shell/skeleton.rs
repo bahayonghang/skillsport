@@ -5,19 +5,21 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    px, size, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    size, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     Render, SharedString, Size, Styled as _, Subscription, Window,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{v_virtual_list, Theme};
+use gpui_component::v_virtual_list;
 
 use super::title_bar::TitleBar;
 use crate::i18n::{t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
-use crate::theme::{self, typography, Appearance};
+use crate::theme;
+use crate::theme::tokens::{size as metrics, spacing};
+use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::ui::{flat_menu, with_tooltip, MenuItem};
 
-const ROW_HEIGHT: Pixels = px(40.);
+const ROW_HEIGHT: Pixels = metrics::LIST_ROW;
 
 /// Virtual-list row sizes, keyed by the name list they were built for.
 type RowSizes = (Arc<[String]>, Rc<Vec<Size<Pixels>>>);
@@ -34,10 +36,7 @@ impl SkeletonView {
         let subscriptions = vec![
             cx.observe(&central, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, |_, window, cx| {
-                let mode = theme::mode_for(window.appearance());
-                cx.global_mut::<Appearance>().mode = mode;
-                Theme::change(window.appearance(), Some(window), cx);
-                window.refresh();
+                theme::set_mode(theme::mode_for(window.appearance()), cx);
             }),
         ];
         Self {
@@ -51,7 +50,7 @@ impl SkeletonView {
         match &self.rows {
             Some((cached, sizes)) if Arc::ptr_eq(cached, names) => sizes.clone(),
             _ => {
-                let sizes = Rc::new(vec![size(px(0.), ROW_HEIGHT); names.len()]);
+                let sizes = Rc::new(vec![size(Pixels::ZERO, ROW_HEIGHT); names.len()]);
                 self.rows = Some((names.clone(), sizes.clone()));
                 sizes
             }
@@ -85,14 +84,12 @@ impl SkeletonView {
             .flex_row()
             .items_center()
             .justify_between()
-            .h(px(56.))
-            .px(px(24.))
+            .h(metrics::PAGE_HEADER)
+            .px(spacing::PAGE)
             .flex_shrink_0()
             .child(
                 gpui::div()
-                    .font_family(typography::display_family())
-                    .text_size(typography::SECTION)
-                    .font_weight(typography::SEMIBOLD)
+                    .text_role(TextRole::Section)
                     .child(t("central.title")),
             )
             .child(with_tooltip(
@@ -106,8 +103,8 @@ impl SkeletonView {
         let tokens = theme::tokens(cx);
         let message = |text: SharedString| {
             gpui::div()
-                .p(px(24.))
-                .text_size(typography::BODY)
+                .p(spacing::PAGE)
+                .text_role(TextRole::Body)
                 .text_color(tokens.muted)
                 .child(text)
                 .into_any_element()
@@ -132,13 +129,12 @@ impl SkeletonView {
                                     .id(("central-row", index))
                                     .w_full()
                                     .h(ROW_HEIGHT)
-                                    .px(px(24.))
+                                    .px(spacing::PAGE)
                                     .flex()
                                     .items_center()
                                     .border_b_1()
                                     .border_color(tokens.divider)
-                                    .text_size(typography::BODY)
-                                    .font_weight(typography::REGULAR)
+                                    .text_role(TextRole::Body)
                                     .child(names[index].clone())
                             })
                             .collect()
