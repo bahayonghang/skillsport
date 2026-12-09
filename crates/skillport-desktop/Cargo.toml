@@ -39,6 +39,8 @@ thiserror.workspace = true
 raw-window-handle = "0.6"
 windows-sys = { workspace = true, features = [
   "Wdk_System_SystemServices",
+  # Debug `--gallery` DWM dark-mode write (src/gallery/dwm.rs).
+  "Win32_Graphics_Dwm",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",

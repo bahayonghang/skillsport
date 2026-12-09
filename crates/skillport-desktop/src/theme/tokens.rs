@@ -591,6 +591,10 @@ pub mod size {
     /// The modal dialog shadow (the only outer shadow in the app).
     pub const DIALOG_SHADOW_Y: Pixels = px(8.);
     pub const DIALOG_SHADOW_BLUR: Pixels = px(32.);
+    /// Debug `--gallery`: one state column / the row label column.
+    pub const GALLERY_CELL: Pixels = px(128.);
+    /// Debug `--gallery`: height of the virtual-list sample.
+    pub const GALLERY_LIST_H: Pixels = px(240.);
 }
 
 #[cfg(test)]

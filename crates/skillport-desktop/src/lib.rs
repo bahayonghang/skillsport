@@ -7,6 +7,8 @@
 pub mod app;
 pub mod bridge;
 pub mod data_dir;
+#[cfg(debug_assertions)]
+pub mod gallery;
 pub mod i18n;
 pub mod launch;
 pub mod models;

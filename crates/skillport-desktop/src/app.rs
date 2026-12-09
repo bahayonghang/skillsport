@@ -23,6 +23,14 @@ use crate::ui;
 pub const APP_ID: &str = "com.bahayonghang.skillport";
 
 pub fn run() {
+    // Debug builds: `--gallery` shows the component gallery instead, before
+    // any single-instance, registry or database work.
+    #[cfg(debug_assertions)]
+    if let Some(options) = crate::gallery::GalleryOptions::from_args(std::env::args()) {
+        crate::gallery::run(options);
+        return;
+    }
+
     // W1-06 passes the stored `ui_language_v2` setting here.
     let language = i18n::resolve_language(None, i18n::system_language());
     // `main` has already installed any `--data-dir` / `SKILLPORT_DATA_DIR`
