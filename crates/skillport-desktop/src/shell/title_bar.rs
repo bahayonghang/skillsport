@@ -4,11 +4,11 @@
 //! do not replay `window_control_hitboxes`, so a cached title bar stops
 //! answering `WM_NCHITTEST` with caption codes (no drag, no Snap Layouts).
 
+use crate::ui::{Icon, IconName};
 use gpui::{
     App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
     WindowControlArea,
 };
-use gpui_component::{Icon, IconName};
 
 use crate::i18n::{keys, t};
 use crate::theme;

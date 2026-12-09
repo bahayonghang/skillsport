@@ -17,6 +17,7 @@ use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInst
 use crate::platform::{self, launch_args, material::resolve_backdrop};
 use crate::shell::skeleton::SkeletonView;
 use crate::theme::{self, tokens::size as metrics};
+use crate::ui;
 
 /// Same identifier as 1.x (spec §6.1).
 pub const APP_ID: &str = "com.bahayonghang.skillport";
@@ -49,6 +50,7 @@ pub fn run() {
             i18n::switch_language(language, cx);
             gpui_kit::init(cx);
             theme::init(backdrop, theme::mode_for(cx.window_appearance()), cx);
+            ui::init(cx);
             bridge::install_quit_hook(cx);
 
             cx.on_window_closed(|cx, _| {

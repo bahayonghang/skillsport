@@ -2,14 +2,13 @@
 //! source an import intent opened and the pending FIFO, with the 1.x
 //! open-next / discard / close actions. It never previews or imports.
 
-use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
-use gpui_component::button::{Button, ButtonVariants as _};
-
 use crate::i18n::{keys, t, t_with};
 use crate::models::import_intent::ImportIntentModel;
 use crate::theme;
 use crate::theme::tokens::{radius, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
+use crate::ui::Button;
+use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
 
 /// Locale keys this notice uses (all from the 1.x import-intent UI). The typed
 /// `keys::` constants already fail the build when a key is missing in en; the
@@ -68,9 +67,8 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
                         .child(gpui::div().text_color(tokens.muted).child(source)),
                 )
                 .child(
-                    Button::new("import-notice-close")
+                    Button::new("import-notice-close", t(keys::common::close))
                         .ghost()
-                        .label(t(keys::common::close))
                         .on_click(move |_, _, cx| {
                             dismiss.update(cx, |model, cx| model.dismiss(cx))
                         }),
@@ -98,18 +96,19 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
         } else {
             let consume = model.clone();
             row = row.child(
-                Button::new("import-notice-open-next")
-                    .label(t(keys::importIntent::openPending))
-                    .on_click(move |_, _, cx| {
-                        consume.update(cx, |model, cx| model.consume_pending(cx))
-                    }),
+                Button::new(
+                    "import-notice-open-next",
+                    t(keys::importIntent::openPending),
+                )
+                .on_click(move |_, _, cx| {
+                    consume.update(cx, |model, cx| model.consume_pending(cx))
+                }),
             );
         }
         let discard = model.clone();
         row = row.child(
-            Button::new("import-notice-discard")
+            Button::new("import-notice-discard", t(keys::importIntent::discard))
                 .ghost()
-                .label(t(keys::importIntent::discard))
                 .on_click(move |_, _, cx| {
                     discard.update(cx, |model, cx| model.discard_pending(cx))
                 }),
