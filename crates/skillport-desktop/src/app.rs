@@ -23,6 +23,7 @@ use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInst
 use crate::platform::{self, launch_args};
 use crate::shell::skeleton::SkeletonView;
 use crate::theme::tokens::size as metrics;
+use crate::ui;
 
 /// Same identifier as 1.x (spec §6.1).
 pub const APP_ID: &str = "com.bahayonghang.skillport";
@@ -33,6 +34,14 @@ pub const APP_ID: &str = "com.bahayonghang.skillport";
 const APPEARANCE_WAIT: Duration = Duration::from_millis(600);
 
 pub fn run() {
+    // Debug builds: `--gallery` shows the component gallery instead, before
+    // any single-instance, registry or database work.
+    #[cfg(debug_assertions)]
+    if let Some(options) = crate::gallery::GalleryOptions::from_args(std::env::args()) {
+        crate::gallery::run(options);
+        return;
+    }
+
     // `main` has already installed any `--data-dir` / `SKILLPORT_DATA_DIR`
     // override, so this is the directory the whole process uses.
     let data_dir = skillport_core::paths::app_data_dir();
@@ -56,7 +65,9 @@ pub fn run() {
         .run(move |cx| {
             gpui_kit::init(cx);
             let core = CoreState::new(skillport_core::paths::app_database_path());
+            // Runs `theme::init`, so `ui::init` comes after it.
             let appearance = AppearanceModel::install(AppearanceDeps::production(core.clone()), cx);
+            ui::init(cx);
             // Applies the system language now and the stored `ui_language_v2`
             // (spec §6.2) and font preference once read, before the first
             // window when the read beats `APPEARANCE_WAIT`.

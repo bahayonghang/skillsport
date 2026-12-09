@@ -65,7 +65,11 @@ inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and ma
   and Cargo would unify it into the 1.x test build (see `.trellis/spec/quality/ci-quality-gate.md`).
 - 2.0 desktop style changes run `cargo test -p skillport-desktop --locked`, which includes the
   `DESIGN.md` drift test, the four-chain contrast gate and `tests/style_guard.rs` (colour, text
-  size, font family, raw `px(` and library menu / tooltip bans; exceptions go in its `ALLOW` table).
+  size, font family, raw `px(`, library menu / tooltip bans, and gpui-component / gpui-base
+  imports outside `src/ui/` and `src/theme/`; exceptions go in its `ALLOW` table), plus the
+  `tests/ui_*.rs` keyboard / focus / overlay interaction tests.
+- Debug builds of `skillport-desktop` accept `--gallery` (component gallery; flags in
+  `src/gallery/mod.rs`). It opens no database; still pass an isolated `--data-dir`.
 
 ## Desktop Build
 

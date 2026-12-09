@@ -9,9 +9,11 @@
 //! | `text-size` | `text_size(`, `text_xs()` … `text_3xl()` | `src/theme/typography.rs` |
 //! | `font-family` | `.font_family(`, string literals naming a font family | `src/theme/typography.rs` |
 //! | `font-weight-medium` | `FontWeight::MEDIUM`, `FontWeight(500` | nowhere |
+//! | `library-import` | `gpui_component`, `gpui_base`, `gpui_kit::component`, `gpui_kit::base` | `src/ui/`, `src/theme/` |
 //! | `library-menu` | `.dropdown_menu(`, `.context_menu(` (shadowed `PopupMenu`) | nowhere |
-//! | `tooltip-new` | `Tooltip::new(` | `src/ui/mod.rs` (the flat-tooltip helper) |
-//! | `library-tooltip` | `.tooltip(` (incl. `Button::tooltip("…")`) | `src/ui/` |
+//! | `tooltip-new` | `Tooltip::new(` | `src/ui/tooltip.rs` (the flat-tooltip helper) |
+//! | `library-tooltip` | `.tooltip(` | `src/ui/` |
+//! | `tooltip-string` | `.tooltip("…")` (`Button::tooltip` string form, shadowed) | nowhere |
 //! | `px-literal` | `px(<number>` / `rems(<number>` | `src/theme/` |
 //! | `scale-helper` | numeric Tailwind helpers (`p_2()`, `gap_4()`, `w_8()`, `rounded_md()` …; `_0` resets allowed) | `src/theme/` |
 //!
@@ -52,19 +54,29 @@ const RULES: &[Rule] = &[
         help: "Windows uses 400 / 600 only (`typography::REGULAR` / `SEMIBOLD`)",
     },
     Rule {
+        id: "library-import",
+        allowed: &["src/ui/", "src/theme/"],
+        help: "build from `crate::ui` (the component layer wraps gpui-component)",
+    },
+    Rule {
         id: "library-menu",
         allowed: &[],
-        help: "use `ui::flat_menu` (PopupMenu hard-codes a shadow)",
+        help: "use `ui::Menu` / `ui::Select` (PopupMenu hard-codes a shadow)",
     },
     Rule {
         id: "tooltip-new",
-        allowed: &["src/ui/mod.rs"],
+        allowed: &["src/ui/tooltip.rs"],
         help: "use `ui::flat_tooltip` / `ui::with_tooltip`",
     },
     Rule {
         id: "library-tooltip",
         allowed: &["src/ui/"],
         help: "use `ui::with_tooltip` (Button::tooltip keeps a shadow)",
+    },
+    Rule {
+        id: "tooltip-string",
+        allowed: &[],
+        help: "use `ui::IconButton` / `ui::with_tooltip` (the string tooltip keeps a shadow)",
     },
     Rule {
         id: "px-literal",
@@ -319,6 +331,18 @@ fn has_call(line: &str, needle: &str) -> bool {
         .any(|(at, _)| line[..at].chars().next_back().is_none_or(|c| !is_ident(c)))
 }
 
+/// `path` as a whole path segment run (identifier boundary on both sides).
+fn has_path(line: &str, path: &str) -> bool {
+    line.match_indices(path).any(|(at, _)| {
+        let before = line[..at].chars().next_back().is_none_or(|c| !is_ident(c));
+        let after = line[at + path.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !is_ident(c));
+        before && after
+    })
+}
+
 fn has_hex_color_int(line: &str) -> bool {
     let bytes = line.as_bytes();
     let mut i = 0;
@@ -422,6 +446,21 @@ fn code_rules(line: &str) -> Vec<&'static str> {
     }
     if method_names(line).any(|m| m == "tooltip") {
         hits.push("library-tooltip");
+    }
+    if line.match_indices(".tooltip(").any(|(at, needle)| {
+        let arg = line[at + needle.len()..].trim_start();
+        arg.starts_with('"') || arg.starts_with("r\"") || arg.starts_with("r#")
+    }) {
+        hits.push("tooltip-string");
+    }
+    let library = [
+        "gpui_component",
+        "gpui_base",
+        "gpui_kit::component",
+        "gpui_kit::base",
+    ];
+    if library.iter().any(|path| has_path(line, path)) {
+        hits.push("library-import");
     }
     if numeric_call(line, "px(") || numeric_call(line, "rems(") {
         hits.push("px-literal");
@@ -580,6 +619,19 @@ fn each_rule_fires_on_its_banned_form() {
         ("div().context_menu(|menu, _, _| menu)", "library-menu"),
         ("Tooltip::new(text).build(window, cx)", "tooltip-new"),
         ("Button::new(\"x\").tooltip(\"Retry\")", "library-tooltip"),
+        ("Button::new(\"x\").tooltip(\"Retry\")", "tooltip-string"),
+        ("button.tooltip( r#\"Retry\"#)", "tooltip-string"),
+        ("use gpui_component::button::Button;", "library-import"),
+        (
+            "gpui_component::v_virtual_list(view, id, sizes, f)",
+            "library-import",
+        ),
+        ("use gpui_base::Popover;", "library-import"),
+        ("use gpui_kit::component::Icon;", "library-import"),
+        (
+            "let menu = gpui_kit::base::Popover::new(id);",
+            "library-import",
+        ),
         ("div().rounded(px(8.))", "px-literal"),
         ("div().p(px(24.))", "px-literal"),
         ("div().mt(px(-4.))", "px-literal"),
@@ -614,6 +666,9 @@ fn allowed_forms_and_non_code_do_not_fire() {
         "let lifetime: &'static str = \"ok\"; let c = '\"';",
         "fn f<'a>(x: &'a str) -> &'a str { x }",
         "div().tooltip_id(id)",
+        "use crate::ui::{Button, Menu};",
+        "let gpui_component_count = 1; let my_gpui_base = 2;",
+        "gpui_kit::init(cx); gpui_kit::open_window(options, cx, build)",
         "let size = size(Pixels::ZERO, ROW_HEIGHT);",
     ];
     for source in clean {
@@ -651,12 +706,27 @@ fn allowances_are_scoped_to_their_module() {
         !in_typography.iter().all(allowed),
         "colours stay banned in typography.rs"
     );
-    let tooltip = scan("src/ui/mod.rs", "Tooltip::new(text)");
+    let tooltip = scan("src/ui/tooltip.rs", "Tooltip::new(text)");
     assert!(tooltip.iter().all(allowed));
     let elsewhere = scan("src/ui/button.rs", "Tooltip::new(text)");
     assert!(
         !elsewhere.iter().all(allowed),
         "Tooltip::new only in the flat-tooltip helper"
+    );
+    let wrapped = scan("src/ui/input.rs", "use gpui_component::input::Input;");
+    assert!(
+        wrapped.iter().all(allowed),
+        "the component layer wraps the library"
+    );
+    let page = scan(
+        "src/shell/skeleton.rs",
+        "use gpui_component::v_virtual_list;",
+    );
+    assert!(!page.iter().all(allowed), "the shell builds from crate::ui");
+    let string_tooltip = scan("src/ui/button.rs", ".tooltip(\"Retry\")");
+    assert!(
+        !string_tooltip.iter().all(allowed),
+        "the string tooltip is banned even inside ui/"
     );
     let medium = scan("src/theme/typography.rs", "FontWeight::MEDIUM");
     assert!(!medium.iter().all(allowed), "MEDIUM is banned everywhere");

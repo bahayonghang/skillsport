@@ -410,6 +410,61 @@ impl Tokens {
         self.flyout()
     }
 
+    /// Modal scrim under a dialog or sheet (`DESIGN.md` "Do": only a modal
+    /// dialog keeps a shadow, "并坐在不透明遮罩上"). A flat dim of `window-bg`,
+    /// pre-composited to `alpha == 1.0` so neither the page nor the Mica
+    /// wallpaper shows through behind modal content in any chain.
+    pub fn scrim(&self) -> Tint {
+        let dim = if self.is_dark() {
+            Tint::rgba(0x000000, 0.45)
+        } else {
+            Tint::rgba(0x000000, 0.32)
+        };
+        dim.over(self.window_bg)
+    }
+
+    /// Colour of the one outer shadow a modal dialog keeps (`DESIGN.md`
+    /// "Do"); geometry in [`size::DIALOG_SHADOW_Y`] / [`size::DIALOG_SHADOW_BLUR`].
+    pub fn dialog_shadow(&self) -> Tint {
+        if self.is_dark() {
+            Tint::rgba(0x000000, 0.50)
+        } else {
+            Tint::rgba(0x000000, 0.22)
+        }
+    }
+
+    /// Hover fill of an `accent` / `danger` button. The `hover` wash is a
+    /// neutral (pre-composited in the opaque chain), so a filled button
+    /// shades its own fill instead: darker in light, lighter in dark, which
+    /// keeps `on-accent` text at >= 4.5:1.
+    pub fn fill_hover(&self, fill: Tint) -> Tint {
+        self.fill_shade(fill, 0.10)
+    }
+
+    /// Pressed fill of an `accent` / `danger` button; see [`Self::fill_hover`].
+    pub fn fill_pressed(&self, fill: Tint) -> Tint {
+        self.fill_shade(fill, 0.20)
+    }
+
+    fn fill_shade(&self, fill: Tint, amount: f32) -> Tint {
+        let shade = if self.is_dark() {
+            Tint::rgba(0xFFFFFF, amount)
+        } else {
+            Tint::rgba(0x000000, amount)
+        };
+        shade.over(fill)
+    }
+
+    /// Whether this is a dark set: dark `window-bg` is below mid grey.
+    fn is_dark(&self) -> bool {
+        self.window_bg
+            .channels()
+            .iter()
+            .map(|c| u32::from(*c))
+            .sum::<u32>()
+            < 3 * 128
+    }
+
     pub fn get(&self, role: Role) -> Tint {
         match role {
             Role::WindowBg => self.window_bg,
@@ -495,6 +550,51 @@ pub mod size {
     /// Below this width the sidebar collapses (spec D10).
     pub const WINDOW_MIN_W: Pixels = px(760.);
     pub const WINDOW_MIN_H: Pixels = px(480.);
+
+    // `ui/` component geometry. `DESIGN.md` names the 16 px checkbox, the
+    // 20 px badge, the 2 px focus ring and the 3 px selection bar; the rest
+    // are the WinUI 3 control metrics (standard control 32 px, ToggleSwitch
+    // 40 x 20 with a 12 px knob, ProgressBar track, ContentDialog width).
+    /// Button, input, select and segmented height.
+    pub const CONTROL_H: Pixels = px(32.);
+    /// Inline icon in controls and rows (`DESIGN.md` sidebar icons are 18).
+    pub const ICON: Pixels = px(16.);
+    /// Sidebar / navigation glyphs.
+    pub const NAV_ICON: Pixels = px(18.);
+    /// Checkbox and radio box (`DESIGN.md` "List 行").
+    pub const CHECK: Pixels = px(16.);
+    /// Glyph inside a checked checkbox.
+    pub const CHECK_GLYPH: Pixels = px(12.);
+    /// Dot inside a selected radio.
+    pub const RADIO_DOT: Pixels = px(6.);
+    pub const SWITCH_W: Pixels = px(40.);
+    pub const SWITCH_H: Pixels = px(20.);
+    pub const SWITCH_KNOB: Pixels = px(12.);
+    /// Status badge height (`DESIGN.md` "状态与徽章").
+    pub const BADGE_H: Pixels = px(20.);
+    /// Keyboard focus ring width (`DESIGN.md` "Sidebar" 状态).
+    pub const FOCUS_RING: Pixels = px(2.);
+    /// Accent bar of the selected navigation row / tab.
+    pub const SELECTION_BAR: Pixels = px(3.);
+    pub const SPINNER: Pixels = px(16.);
+    pub const PROGRESS_H: Pixels = px(4.);
+    /// Dialog body width (WinUI ContentDialog sits between 320 and 548).
+    pub const DIALOG_W: Pixels = px(440.);
+    /// Side sheet / drawer width.
+    pub const SHEET_W: Pixels = px(400.);
+    pub const TOAST_W: Pixels = px(360.);
+    pub const TOOLTIP_MAX_W: Pixels = px(320.);
+    /// Reading width of an empty-state message.
+    pub const EMPTY_MAX_W: Pixels = px(420.);
+    /// Smallest select trigger width.
+    pub const SELECT_MIN_W: Pixels = px(160.);
+    /// The modal dialog shadow (the only outer shadow in the app).
+    pub const DIALOG_SHADOW_Y: Pixels = px(8.);
+    pub const DIALOG_SHADOW_BLUR: Pixels = px(32.);
+    /// Debug `--gallery`: one state column / the row label column.
+    pub const GALLERY_CELL: Pixels = px(128.);
+    /// Debug `--gallery`: height of the virtual-list sample.
+    pub const GALLERY_LIST_H: Pixels = px(240.);
 }
 
 #[cfg(test)]
@@ -516,6 +616,48 @@ mod tests {
         let mixed = top.over(Tint::rgba(0x000000, 0.5));
         assert!((mixed.alpha() - 0.75).abs() < 1e-6, "{mixed}");
         assert_eq!(Tint::TRANSPARENT.over(Tint::TRANSPARENT), Tint::TRANSPARENT);
+    }
+
+    #[test]
+    fn filled_button_states_stay_opaque_distinct_and_readable() {
+        use crate::theme::contrast::contrast_ratio;
+        for tokens in [
+            Tokens::light(),
+            Tokens::dark(),
+            Tokens::light().opaque(),
+            Tokens::dark().opaque(),
+        ] {
+            for fill in [tokens.accent, tokens.danger] {
+                let hover = tokens.fill_hover(fill);
+                let pressed = tokens.fill_pressed(fill);
+                for state in [hover, pressed] {
+                    assert!(state.is_opaque(), "{state}");
+                    assert!(
+                        contrast_ratio(tokens.on_accent, state) >= 4.5,
+                        "on-accent over {state}"
+                    );
+                }
+                assert_ne!(hover, fill);
+                assert_ne!(pressed, hover);
+            }
+        }
+    }
+
+    #[test]
+    fn scrim_is_opaque_and_darker_than_the_window_in_every_chain() {
+        for tokens in [
+            Tokens::light(),
+            Tokens::dark(),
+            Tokens::light().opaque(),
+            Tokens::dark().opaque(),
+        ] {
+            let scrim = tokens.scrim();
+            assert!(scrim.is_opaque(), "{scrim}");
+            let sum = |tint: Tint| tint.channels().iter().map(|c| u32::from(*c)).sum::<u32>();
+            assert!(sum(scrim) < sum(tokens.window_bg), "{scrim}");
+        }
+        assert_eq!(Tokens::light().scrim().to_string(), "#A5A5A5");
+        assert_eq!(Tokens::dark().scrim().to_string(), "#121212");
     }
 
     #[test]

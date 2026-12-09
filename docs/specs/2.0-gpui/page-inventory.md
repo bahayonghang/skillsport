@@ -20,7 +20,7 @@
 | `logs` | Operation Logs | W2-15 |
 | `usage` | Usage | W2-16 |
 | `settings/*` | Settings | W2-17 |
-| `__primitives`（DEV） | `--gallery` 窗口（debug 构建） | W1-02 |
+| `__primitives`（DEV） | `--gallery` 窗口（debug 构建） | W1-02（已交付：`src/gallery/`） |
 
 ## 全局（外壳）
 
@@ -29,7 +29,7 @@
 - [ ] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08
 - [ ] 启动：`StartupGate` / `StartupRecoveryView`、迁移进度（`system://migration-progress`）、首次引导 — W1-09
 - [x] 深链导入意图（`ImportIntentController`、`SkillImportLauncher`） — W1-07（单实例转发、冷 / 热深链、`ImportIntentModel` 与占位提示；GitHub 导入向导本体随 W2 页面）
-- [ ] Toast 与异步失败反馈（1.x `async-error-feedback` 契约） — W1-02
+- [x] Toast 与异步失败反馈（1.x `async-error-feedback` 契约） — W1-02（`ui::Toast`、`ui::ActionFeedback` + `ui::report_failure`、`i18n::format_backend_error`）
 - [ ] 外部变更监视（`externalChangeWatcher`）触发的刷新 — W1-09
 
 ## Dashboard（1.x 约 1,780 行）— W2-02
