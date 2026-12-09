@@ -58,6 +58,9 @@ inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and ma
   `cargo fmt --all -- --check`,
   `cargo clippy --workspace --all-targets --locked -- -D warnings`, and
   `cargo test --workspace --locked`.
+- 2.0 desktop style changes run `cargo test -p skillport-desktop --locked`, which includes the
+  `DESIGN.md` drift test, the four-chain contrast gate and `tests/style_guard.rs` (colour, text
+  size, font family, raw `px(` and library menu / tooltip bans; exceptions go in its `ALLOW` table).
 
 ## Desktop Build
 
