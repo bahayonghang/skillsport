@@ -73,3 +73,38 @@ fn set_mode_remaps_after_the_library_reload(cx: &mut TestAppContext) {
         assert_maps(&Tokens::dark(), cx);
     });
 }
+
+#[gpui::test]
+fn set_appearance_switches_the_material_at_runtime(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        theme::init(Backdrop::Mica, Mode::Light, cx);
+
+        // Mica -> opaque, same mode: the opaque set is mapped, no restart.
+        theme::set_appearance(
+            Appearance {
+                backdrop: Backdrop::Opaque,
+                mode: Mode::Light,
+            },
+            cx,
+        );
+        assert_eq!(theme::tokens(cx), Tokens::light().opaque());
+        assert_maps(&Tokens::light().opaque(), cx);
+
+        // Opaque -> Mica Alt and light -> dark together.
+        theme::set_appearance(
+            Appearance {
+                backdrop: Backdrop::MicaAlt,
+                mode: Mode::Dark,
+            },
+            cx,
+        );
+        assert!(Theme::global(cx).is_dark());
+        assert_eq!(
+            theme::tokens(cx),
+            Tokens::dark(),
+            "Mica Alt uses the Mica set"
+        );
+        assert_maps(&Tokens::dark(), cx);
+    });
+}

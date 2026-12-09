@@ -4,9 +4,15 @@
 //! - [`typography`]: the only sizes, weights and font families.
 //! - [`contrast`]: WCAG measure used by the four-chain contrast gate.
 //! - [`kit`]: `DESIGN.md` roles -> gpui-kit theme.
+//! - [`motion`]: durations, easing and the reduced-motion helper.
+//!
+//! Views never cache colours: they read [`tokens`] in `render`, so a runtime
+//! [`set_appearance`] (theme or material change) reaches them on the next
+//! frame. `models::appearance::AppearanceModel` is the only caller at runtime.
 
 pub mod contrast;
 pub mod kit;
+pub mod motion;
 pub mod tokens;
 pub mod typography;
 
@@ -68,9 +74,31 @@ pub fn init(backdrop: Backdrop, mode: Mode, cx: &mut App) {
 /// Change light/dark: update the global and re-map the gpui-kit theme
 /// (which refreshes every window).
 pub fn set_mode(mode: Mode, cx: &mut App) {
-    cx.global_mut::<Appearance>().mode = mode;
+    let backdrop = cx.global::<Appearance>().backdrop;
+    set_appearance(Appearance { backdrop, mode }, cx);
+}
+
+/// Switch mode and / or material at runtime, without a restart: the global
+/// changes (so [`MaterialRootPlugin`] paints the root solid or transparent and
+/// [`tokens`] returns `opaque()` or the Mica set), then the gpui-kit theme is
+/// re-mapped. A mode change reloads the library theme first
+/// ([`kit::change_mode`]); a material-only change just re-applies the
+/// mapping. Both refresh every window. No-op when nothing changed.
+///
+/// The window background itself (`set_background_appearance`) is per window
+/// and belongs to the caller (`AppearanceModel`).
+pub fn set_appearance(appearance: Appearance, cx: &mut App) {
+    let previous = *cx.global::<Appearance>();
+    if previous == appearance {
+        return;
+    }
+    cx.set_global(appearance);
     let tokens = tokens(cx);
-    kit::change_mode(mode, &tokens, cx);
+    if previous.mode != appearance.mode {
+        kit::change_mode(appearance.mode, &tokens, cx);
+    } else {
+        kit::apply(&tokens, cx);
+    }
 }
 
 /// Paints the root surface: transparent under Mica so the system material
