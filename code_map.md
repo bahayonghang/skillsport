@@ -13,6 +13,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 | `packaging/windows/` | Vendored tauri-bundler 2.11.0 NSIS template and the skeleton identity | `nsis/installer.nsi`, `skeleton.json`, `README.md` |
 | `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
 | `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs` |
+| `packaging/macos/`, `packaging/linux/` | cargo-packager configs, Info.plist URL scheme, desktop entry, AppStream metainfo (W3-02) | `cargo-packager.json`, `Info.plist`, `skillport.desktop`; built by `scripts/release/build-unix-artifacts.mjs` |
 | `.github/workflows/` | CI, docs, and desktop release workflows | `just-ci`, `release`, `docs` |
 | `docs/` | User, architecture, and agent-facing documentation | `docs/agents/`, `docs/architecture/` |
 | `.trellis/` | Workflow, specs, tasks, and journals | `.trellis/workflow.md`, `.trellis/spec/` |

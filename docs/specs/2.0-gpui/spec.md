@@ -63,7 +63,7 @@ SkillPort 1.x 是 Tauri v2 + React 19 应用：
 | D25 | tickets 规范 | 中文正文，标题 `[2.0][Wn] …`；标签 `gpui-2.0`、`wave-0`…`wave-3`、`ready-for-agent` / `ready-for-human`、`needs-triage`。 |
 | D26 | 1.x 维护 | 2026-12-08 从 `dev@f5f35c1a`（1.1.3）切出 `release/1.x`；1.1.4 桥接与严重 / 安全修复从该分支发布；2.0 正式版后 3 个月停止维护。 |
 | D27 | 引擎版本 | gpui-kit v0.13.0 + `gpui-pre =0.3.16`，全部 `gpui*` 精确锁定；Rust 1.98.0 → 1.100.0；只在阶段边界单独开票升级。 |
-| D28 | Windows 安装包 | vendored 1.x 所用 tauri-bundler 版本的 NSIS / WiX 模板，makensis / WiX 直接打包 GPUI exe，保证安装目录、卸载注册表键、`/P /UPDATE /R /ARGS` 处理与 MSI `upgradeCode` 不变；macOS / Linux 用 cargo-packager；继续发布 NSIS / MSI / ZIP。 |
+| D28 | Windows 安装包 | vendored 1.x 所用 tauri-bundler 版本的 NSIS / WiX 模板，makensis / WiX 直接打包 GPUI exe，保证安装目录、卸载注册表键、`/P /UPDATE /R /ARGS` 处理与 MSI `upgradeCode` 不变；macOS / Linux 用 cargo-packager（`.rpm` 用 cargo-generate-rpm，cargo-packager 0.11.8 没有 rpm 格式）；继续发布 NSIS / MSI / ZIP。 |
 | D29 | 更新器 | 自研 `updater` 模块：读同一份 Tauri 格式 `latest.json`，`minisign-verify` + 同一公钥验签，静默运行 NSIS；CI 只用 `tauri signer sign`（npx）；签名顺序 Authenticode → `.sig` → `latest.json` 不变。 |
 | D30 | tokio 桥接 | core 拥有独立的多线程 tokio runtime；desktop 提供把 tokio 任务包成 GPUI `Task` 的薄适配层（丢弃即中止）；tokio 依赖的 future 不得在 `cx.spawn` 中直接 await。 |
 | D31 | 单实例与深链 | `CreateMutexW` + 命名管道（`interprocess` 2.4）转发参数；`skillport://` 由安装包写 `HKCU\Software\Classes` 并在启动时自检；macOS `Info.plist` + `on_open_urls`；Linux `.desktop` MimeType；进入现有 import-intent 流程。 |
@@ -235,10 +235,17 @@ desktop 的 `EventSink` 实现把事件投进一个 channel，前台任务按变
 | 平台 | 产物 | 工具 |
 | --- | --- | --- |
 | Windows x64 | `*_windows_x64_nsis.exe` + `.sig`、`*_windows_x64.msi`、`*_windows_x64.zip` | vendored NSIS / WiX 模板 + makensis / WiX |
-| macOS universal | `.dmg`、`.zip` | cargo-packager |
-| Linux x86_64 / arm64 | `.deb`、`.rpm`、`.AppImage` | cargo-packager |
+| macOS universal | `.dmg`、`.zip`、`.tar.gz` | cargo-packager 0.11.8（`.app` / `.dmg`）；`.zip`（`ditto`）与 `.tar.gz`（`tar`）沿用 1.x 做法 |
+| Linux x86_64 / arm64 | `.deb`、`.rpm`、`.AppImage` | cargo-packager 0.11.8（`.deb` / `.AppImage`）；cargo-generate-rpm 0.21.1（`.rpm`） |
 
 产物命名与 `release-artifacts.mjs`、`windows-installer-smoke.ps1` 的现有约定保持一致。
+
+W3-02 的 macOS / Linux 打包（入口 `scripts/release/build-unix-artifacts.mjs`，配置在 `packaging/macos/`、`packaging/linux/`）：
+
+- 身份沿用 1.x：产品名 `SkillPort`、标识 `com.bahayonghang.skillport`；deb / rpm 包名 `skill-port`（tauri-bundler 2.11.0 取产品名的 kebab-case），所以 2.0 的 deb / rpm 升级而不是并装 1.x。包内仍带 `skillport-cli`，不再带 `release-signature-verifier`（同 W3-01）。
+- 可执行文件：desktop bin 过渡期名为 `skillport-desktop`，脚本先把它暂存为 `skillport`（macOS 由 `lipo` 合并 aarch64 / x86_64 两个切片），`.app` 的 `CFBundleExecutable` 与 Linux 的 `/usr/bin/skillport` 都是 `skillport`。
+- 深链：macOS 由 `packaging/macos/Info.plist` 合并进生成的 Info.plist，`CFBundleURLTypes` 与 1.x 相同（`CFBundleURLName = com.bahayonghang.skillport skillport`、`Editor`、scheme `skillport`）；Linux 的 `packaging/linux/skillport.desktop` 是静态文件（cargo-packager 把它当 Handlebars 模板渲染，原样输出），`Exec=skillport %u`（W1-07：深链只能是最后一个且唯一的参数）、`MimeType=x-scheme-handler/skillport;`、`StartupWMClass` 等于 GPUI 窗口的 `app_id`。
+- 与 1.x 的有意差异：桌面文件名由 `SkillPort.desktop` 改为 `skillport.desktop`（cargo-packager 按主程序名命名，正好与 metainfo 的 `launchable` 一致，1.x 两者不一致）；1.x 的桌面文件没有 `MimeType`；metainfo 去掉过时的 `0.10.0` release 条目；macOS 最低版本由 10.13 提到 10.15（按 Zed / GPUI 公布的最低系统要求推定，未在真机核对）；Linux 运行依赖从 WebKitGTK 换成 GPUI 链接或 `dlopen` 的库（deb 列出包名；rpm 用 `--auto-req builtin` 取链接库，另声明 `dlopen` 的 `libwayland-client.so.0`、`libvulkan.so.1`）。
 
 ### 7.2 签名顺序
 
