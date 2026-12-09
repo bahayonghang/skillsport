@@ -1,0 +1,196 @@
+//! Drift gate: every token in `theme/` equals its `DESIGN.md` value, and every
+//! `DESIGN.md` token (except the deferred OLED group) has a Rust mapping.
+
+mod support;
+
+use std::collections::BTreeSet;
+
+use gpui::FontWeight;
+use skillport_desktop::theme::tokens::{radius, spacing, Role, Tint, Tokens};
+use skillport_desktop::theme::typography::{TextRole, FONT_CHAINS};
+use support::design_md::{
+    design_md, first_family, frontmatter, palette_table, parse_color, parse_px,
+};
+
+fn tint_of(value: &str) -> Tint {
+    let (rgb, alpha) = parse_color(value);
+    if alpha >= 1.0 {
+        Tint::solid(rgb)
+    } else {
+        Tint::rgba(rgb, alpha)
+    }
+}
+
+#[test]
+fn colour_tokens_match_the_frontmatter_in_both_modes() {
+    let text = design_md();
+    let front = frontmatter(&text);
+    let colors = front.get("colors").map();
+    let mut mismatches = Vec::new();
+    for (suffix, tokens) in [("", Tokens::light()), ("-dark", Tokens::dark())] {
+        for role in Role::all() {
+            let key = format!("{}{suffix}", role.name());
+            let Some(value) = colors.get(&key) else {
+                mismatches.push(format!("{key}: missing from DESIGN.md"));
+                continue;
+            };
+            let expected = tint_of(value.scalar());
+            let actual = tokens.get(role);
+            if actual != expected {
+                mismatches.push(format!("{key}: Rust {actual}, DESIGN.md {expected}"));
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "token drift:\n{}",
+        mismatches.join("\n")
+    );
+}
+
+#[test]
+fn every_design_md_colour_has_a_rust_token() {
+    let text = design_md();
+    let front = frontmatter(&text);
+    let mapped: BTreeSet<String> = Role::all()
+        .flat_map(|role| [role.name().to_string(), format!("{}-dark", role.name())])
+        .collect();
+    let unmapped: Vec<&String> = front
+        .get("colors")
+        .map()
+        .keys()
+        // OLED Pure Black is generated but deferred to 2.1 (DESIGN.md Known Gaps).
+        .filter(|key| !key.ends_with("-oled") && !mapped.contains(*key))
+        .collect();
+    assert!(
+        unmapped.is_empty(),
+        "DESIGN.md colours without a token: {unmapped:?}"
+    );
+}
+
+#[test]
+fn opaque_tokens_match_the_colourway_opaque_table() {
+    let text = design_md();
+    let rows = palette_table(&text, "colourway-opaque");
+    assert_eq!(
+        rows.len(),
+        Role::CANONICAL.len(),
+        "one row per canonical role"
+    );
+    let light = Tokens::light().opaque();
+    let dark = Tokens::dark().opaque();
+    let mut mismatches = Vec::new();
+    for row in rows {
+        let role = Role::all()
+            .find(|role| role.name() == row[0])
+            .unwrap_or_else(|| panic!("unknown role {}", row[0]));
+        for (column, tokens) in [(1, &light), (2, &dark)] {
+            let expected = tint_of(&row[column]);
+            let actual = tokens.get(role);
+            if actual != expected {
+                mismatches.push(format!(
+                    "{} col {column}: Rust {actual}, DESIGN.md {expected}",
+                    row[0]
+                ));
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "opaque drift:\n{}",
+        mismatches.join("\n")
+    );
+}
+
+#[test]
+fn opaque_leaves_every_surface_fully_opaque() {
+    for (name, tokens) in [("light", Tokens::light()), ("dark", Tokens::dark())] {
+        let opaque = tokens.opaque();
+        for role in Role::all() {
+            assert_eq!(
+                opaque.get(role).alpha(),
+                1.0,
+                "{name} opaque {}",
+                role.name()
+            );
+        }
+        assert_eq!(opaque.flyout().alpha(), 1.0, "{name} opaque flyout");
+        assert_eq!(tokens.flyout().alpha(), 1.0, "{name} Mica flyout");
+        assert_eq!(
+            tokens.chart_canvas().alpha(),
+            1.0,
+            "{name} Mica chart canvas"
+        );
+        assert_eq!(opaque.opaque(), opaque, "{name} opaque() is idempotent");
+    }
+}
+
+#[test]
+fn radius_and_spacing_match_the_frontmatter() {
+    let text = design_md();
+    let front = frontmatter(&text);
+    let rounded = [
+        ("check", radius::CHECK),
+        ("tooltip", radius::TOOLTIP),
+        ("control", radius::CONTROL),
+        ("well", radius::WELL),
+        ("card", radius::CARD),
+        ("menu", radius::MENU),
+        ("dialog", radius::DIALOG),
+        ("pill", radius::PILL),
+    ];
+    let spaces = [
+        ("xs", spacing::XS),
+        ("sm", spacing::SM),
+        ("md", spacing::MD),
+        ("lg", spacing::LG),
+        ("xl", spacing::XL),
+        ("2xl", spacing::XXL),
+        ("page", spacing::PAGE),
+    ];
+    for (group, values) in [("rounded", &rounded[..]), ("spacing", &spaces[..])] {
+        let map = front.get(group).map();
+        assert_eq!(map.len(), values.len(), "{group}: every key is mapped");
+        for (key, value) in values {
+            let expected = parse_px(
+                map.get(*key)
+                    .unwrap_or_else(|| panic!("{group}.{key}"))
+                    .scalar(),
+            );
+            assert_eq!(f32::from(*value), expected, "{group}.{key}");
+        }
+    }
+}
+
+#[test]
+fn text_roles_match_the_frontmatter_typography() {
+    let text = design_md();
+    let front = frontmatter(&text);
+    let typography = front.get("typography").map();
+    assert_eq!(
+        typography.len(),
+        TextRole::ALL.len(),
+        "every type role is mapped"
+    );
+    for role in TextRole::ALL {
+        let spec = typography
+            .get(role.name())
+            .unwrap_or_else(|| panic!("typography.{}", role.name()));
+        let name = role.name();
+        assert_eq!(
+            f32::from(role.size()),
+            parse_px(spec.get("fontSize").scalar()),
+            "{name} size"
+        );
+        let line_height: f32 = spec.get("lineHeight").scalar().parse().expect("lineHeight");
+        assert_eq!(role.line_height(), line_height, "{name} line height");
+        let weight: f32 = spec.get("fontWeight").scalar().parse().expect("fontWeight");
+        assert_eq!(role.weight(), FontWeight(weight), "{name} weight");
+        let primary = FONT_CHAINS.for_role(role)[0];
+        assert_eq!(
+            primary,
+            first_family(spec.get("fontFamily").scalar()),
+            "{name} family"
+        );
+    }
+}

@@ -1,0 +1,276 @@
+//! Four-chain contrast gate (spec §9 layer 3, `DESIGN.md` "Accessibility"):
+//! {light, dark} x {Mica reference, opaque}. The Mica reference composites
+//! every translucent layer onto the opaque `window-bg` the way the palette
+//! generator does; the opaque chain uses `Tokens::opaque()` as is.
+
+mod support;
+
+use skillport_desktop::theme::contrast::{contrast_ratio, NON_TEXT_MIN, TEXT_MIN};
+use skillport_desktop::theme::tokens::{Role, Tint, Tokens};
+use support::design_md::{design_md, palette_tables, parse_color};
+
+fn chains() -> [(&'static str, Tokens); 4] {
+    [
+        ("light/mica", Tokens::light()),
+        ("dark/mica", Tokens::dark()),
+        ("light/opaque", Tokens::light().opaque()),
+        ("dark/opaque", Tokens::dark().opaque()),
+    ]
+}
+
+/// A surface as it appears on screen in the reference chain: `selection`
+/// over `content-bg`, everything else over `window-bg` (generator method).
+fn ground(tokens: &Tokens, role: Role) -> Tint {
+    let window = tokens.window_bg;
+    match role {
+        Role::Selection => tokens.selection.over(tokens.content_bg.over(window)),
+        Role::Accent => tokens.accent,
+        _ => tokens.get(role).over(window),
+    }
+}
+
+const PRIMARY: [Role; 5] = [
+    Role::WindowBg,
+    Role::ContentBg,
+    Role::TileBg,
+    Role::CardBg,
+    Role::BarBg,
+];
+const STATES: [Role; 3] = [Role::Hover, Role::Pressed, Role::Selection];
+
+/// Every surface text can sit on: the primary stack, the states as the
+/// generator composes them, and the states stacked on the window (sidebar on
+/// Mica), on the content canvas (list rows) and on the opaque flyout (menus).
+///
+/// `selection` is only allowed on `window-bg` and `content-bg`: over the dark
+/// flyout / `card-bg` it drops `muted` to 4.31:1 and `secondary-text` to
+/// 4.49:1, so menus and cards mark the current item with `hover` + an icon.
+fn interactive_grounds(tokens: &Tokens) -> Vec<(String, Tint)> {
+    let window = tokens.window_bg;
+    let content = tokens.content_bg.over(window);
+    let mut grounds: Vec<(String, Tint)> = PRIMARY
+        .iter()
+        .chain(STATES.iter())
+        .map(|role| (role.name().to_string(), ground(tokens, *role)))
+        .collect();
+    for (parent_name, parent) in [
+        ("window-bg", window),
+        ("content-bg", content),
+        ("flyout", tokens.flyout()),
+    ] {
+        for state in STATES {
+            if state == Role::Selection && parent_name == "flyout" {
+                continue;
+            }
+            let name = format!("{}/{parent_name}", state.name());
+            grounds.push((name, tokens.get(state).over(parent)));
+        }
+    }
+    grounds.push(("flyout".into(), tokens.flyout()));
+    grounds
+}
+
+struct Gate<'a> {
+    chain: &'a str,
+    failures: Vec<String>,
+    checked: usize,
+}
+
+impl Gate<'_> {
+    fn check(&mut self, fg_name: &str, fg: Tint, bg_name: &str, bg: Tint, min: f64) {
+        self.checked += 1;
+        let ratio = contrast_ratio(fg, bg);
+        if ratio < min {
+            self.failures.push(format!(
+                "{}: {fg_name} {} on {bg_name} {bg} = {ratio:.2} < {min}",
+                self.chain,
+                fg.over(bg)
+            ));
+        }
+    }
+}
+
+#[test]
+fn four_chains_pass_every_gate() {
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for (chain, tokens) in chains() {
+        let mut gate = Gate {
+            chain,
+            failures: Vec::new(),
+            checked: 0,
+        };
+        let interactive = interactive_grounds(&tokens);
+        let primary: Vec<(String, Tint)> = PRIMARY
+            .iter()
+            .map(|role| (role.name().to_string(), ground(&tokens, *role)))
+            .collect();
+
+        // Readable text on every interactive surface (>= 4.5).
+        for role in [
+            Role::Ink,
+            Role::Muted,
+            Role::AccentText,
+            Role::SecondaryText,
+            Role::WarningText,
+            Role::InfoText,
+        ] {
+            for (name, bg) in &interactive {
+                gate.check(role.name(), tokens.get(role), name, *bg, TEXT_MIN);
+            }
+        }
+        // Error text on the primary surfaces (>= 4.5).
+        for (name, bg) in &primary {
+            gate.check("danger", tokens.danger, name, *bg, TEXT_MIN);
+        }
+        // Text on fills: primary action and destructive action (>= 4.5).
+        gate.check(
+            "on-accent",
+            tokens.on_accent,
+            "accent",
+            tokens.accent,
+            TEXT_MIN,
+        );
+        gate.check(
+            "on-accent",
+            tokens.on_accent,
+            "danger",
+            tokens.danger,
+            TEXT_MIN,
+        );
+
+        // Non-text: control edges on surfaces and hover/pressed, focus ring /
+        // selection bar on the primary stack, secondary series everywhere.
+        let edge_grounds = primary.iter().chain(
+            interactive
+                .iter()
+                .filter(|(name, _)| name == "hover" || name == "pressed"),
+        );
+        for (name, bg) in edge_grounds {
+            gate.check("control-edge", tokens.control_edge, name, *bg, NON_TEXT_MIN);
+        }
+        for (name, bg) in &primary {
+            gate.check("accent", tokens.accent, name, *bg, NON_TEXT_MIN);
+        }
+        for (name, bg) in &interactive {
+            gate.check("secondary", tokens.secondary, name, *bg, NON_TEXT_MIN);
+        }
+
+        // Status chips: text on its wash, the wash on content / card / tile.
+        for (text, wash) in [
+            (Role::AccentText, Role::AccentWash),
+            (Role::SecondaryText, Role::SecondaryWash),
+            (Role::WarningText, Role::WarningWash),
+            (Role::InfoText, Role::InfoWash),
+            (Role::Danger, Role::DangerWash),
+        ] {
+            for parent in [Role::ContentBg, Role::CardBg, Role::TileBg] {
+                let bg = tokens.get(wash).over(ground(&tokens, parent));
+                let name = format!("{}/{}", wash.name(), parent.name());
+                gate.check(text.name(), tokens.get(text), &name, bg, TEXT_MIN);
+            }
+        }
+
+        checked += gate.checked;
+        failures.extend(gate.failures);
+    }
+    assert!(checked > 400, "the gate ran only {checked} checks");
+    assert!(
+        failures.is_empty(),
+        "contrast failures:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// `ink-content-bg` -> (Ink, ContentBg); `accent-focus-*` is the accent fill.
+fn parse_pair(id: &str) -> (Role, Role) {
+    let foregrounds = [
+        ("accent-focus", Role::Accent),
+        ("accent-text", Role::AccentText),
+        ("on-accent", Role::OnAccent),
+        ("control-edge", Role::ControlEdge),
+        ("ink", Role::Ink),
+        ("muted", Role::Muted),
+        ("danger", Role::Danger),
+        ("border", Role::Border),
+        ("divider", Role::Divider),
+    ];
+    for (prefix, fg) in foregrounds {
+        if let Some(rest) = id.strip_prefix(prefix).and_then(|r| r.strip_prefix('-')) {
+            if let Some(bg) = Role::CANONICAL.into_iter().find(|role| role.name() == rest) {
+                return (fg, bg);
+            }
+        }
+    }
+    panic!("unparsed contrast id {id}");
+}
+
+/// The measured `DESIGN.md` tables are an independent oracle: our chains
+/// must reproduce each pair's composited colours and ratio, and every gated
+/// row must clear its threshold.
+#[test]
+fn chains_reproduce_the_measured_design_md_tables() {
+    let text = design_md();
+    let light_opaque = Tokens::light().opaque();
+    let dark_opaque = Tokens::dark().opaque();
+    let opaque_tables = palette_tables(&text, "contrast-opaque");
+    assert_eq!(opaque_tables.len(), 3, "light, dark and OLED opaque tables");
+    let groups = [
+        (
+            "contrast",
+            Tokens::light(),
+            palette_tables(&text, "contrast").concat(),
+        ),
+        (
+            "contrast-dark",
+            Tokens::dark(),
+            palette_tables(&text, "contrast-dark").concat(),
+        ),
+        (
+            "contrast-opaque light",
+            light_opaque,
+            opaque_tables[0].clone(),
+        ),
+        (
+            "contrast-opaque dark",
+            dark_opaque,
+            opaque_tables[1].clone(),
+        ),
+    ];
+    let mut mismatches = Vec::new();
+    for (group, tokens, rows) in groups {
+        assert!(rows.len() >= 40, "{group}: only {} rows", rows.len());
+        for row in rows {
+            let (fg_role, bg_role) = parse_pair(&row[0]);
+            let bg = ground(&tokens, bg_role);
+            let fg = tokens.get(fg_role).over(bg);
+            let (want_fg, _) = parse_color(&row[1]);
+            let (want_bg, _) = parse_color(&row[2]);
+            if fg.rgb_hex() != want_fg || bg.rgb_hex() != want_bg {
+                mismatches.push(format!(
+                    "{group} {}: Rust {fg} on {bg}, DESIGN.md {} on {}",
+                    row[0], row[1], row[2]
+                ));
+                continue;
+            }
+            let ratio = contrast_ratio(fg, bg);
+            let measured: f64 = row[3].parse().expect("ratio");
+            if (ratio - measured).abs() > 0.006 {
+                mismatches.push(format!(
+                    "{group} {}: ratio {ratio:.3} vs {measured}",
+                    row[0]
+                ));
+            }
+            if let Ok(threshold) = row[4].parse::<f64>() {
+                if ratio < threshold {
+                    mismatches.push(format!("{group} {}: {ratio:.2} < {threshold}", row[0]));
+                }
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "contrast table drift:\n{}",
+        mismatches.join("\n")
+    );
+}
