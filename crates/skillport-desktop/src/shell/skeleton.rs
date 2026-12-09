@@ -9,12 +9,13 @@ use gpui::{
     Render, SharedString, Size, Styled as _, Subscription, Window,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::v_virtual_list;
+use gpui_component::{v_virtual_list, VirtualListScrollHandle};
 
 use super::title_bar::TitleBar;
 use crate::i18n::{keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
 use crate::models::import_intent::ImportIntentModel;
+use crate::perf;
 use crate::theme;
 use crate::theme::tokens::{size as metrics, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -30,6 +31,7 @@ pub struct SkeletonView {
     import_intents: Entity<ImportIntentModel>,
     /// Row sizes for the virtual list, rebuilt only when the name list changes.
     rows: Option<RowSizes>,
+    scroll: VirtualListScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -51,6 +53,7 @@ impl SkeletonView {
             central,
             import_intents,
             rows: None,
+            scroll: VirtualListScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -108,7 +111,7 @@ impl SkeletonView {
             ))
     }
 
-    fn render_body(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let tokens = theme::tokens(cx);
         let message = |text: SharedString| {
             gpui::div()
@@ -129,6 +132,8 @@ impl SkeletonView {
             }
             CentralListState::Loaded(names) => {
                 let sizes = self.row_sizes(&names);
+                perf::list_rendered(names.len(), window, cx);
+                perf::drive_autoscroll(&self.scroll, ROW_HEIGHT * 3.0, window);
                 v_virtual_list(
                     cx.entity(),
                     "central-names",
@@ -152,6 +157,7 @@ impl SkeletonView {
                             .collect()
                     },
                 )
+                .track_scroll(&self.scroll)
                 .size_full()
                 .into_any_element()
             }
@@ -160,8 +166,13 @@ impl SkeletonView {
 }
 
 impl Render for SkeletonView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        perf::frame_begin();
         let tokens = theme::tokens(cx);
+        let mut body = gpui::div().id("central-body").flex_1().min_h_0();
+        if let Some(listener) = perf::wheel_listener() {
+            body = body.on_scroll(listener);
+        }
         gpui::div()
             .id("skeleton")
             .flex()
@@ -180,7 +191,8 @@ impl Render for SkeletonView {
                     .border_color(tokens.divider)
                     .child(self.render_header())
                     .children(super::import_notice::render(&self.import_intents, cx))
-                    .child(gpui::div().flex_1().min_h_0().child(self.render_body(cx))),
+                    .child(body.child(self.render_body(window, cx))),
             )
+            .children(perf::frame_probe())
     }
 }

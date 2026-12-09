@@ -11,6 +11,7 @@ pub mod data_dir;
 pub mod i18n;
 pub mod launch;
 pub mod models;
+pub mod perf;
 pub mod platform;
 pub mod shell;
 pub mod theme;
