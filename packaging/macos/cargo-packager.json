@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/crabnebula-dev/cargo-packager/cargo-packager-v0.11.8/crates/packager/schema.json",
+  "name": "skillport",
+  "productName": "SkillPort",
+  "identifier": "com.bahayonghang.skillport",
+  "description": "AI Agent Skills Manager",
+  "longDescription": "Manage, discover, and install AI agent skills across local platforms from a SkillPort desktop app.",
+  "homepage": "https://github.com/bahayonghang/skillsport",
+  "authors": ["iamzhihuix"],
+  "publisher": "bahayonghang",
+  "category": "DeveloperTool",
+  "licenseFile": "../../LICENSE",
+  "icons": ["../../src-tauri/icons/icon.icns"],
+  "formats": ["app", "dmg"],
+  "binaries": [{ "path": "skillport", "main": true }, { "path": "skillport-cli" }],
+  "macos": {
+    "minimumSystemVersion": "10.15",
+    "infoPlistPath": "Info.plist"
+  }
+}
