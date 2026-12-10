@@ -17,33 +17,49 @@ pub use gpui_kit::assets::IconName as Glyph;
 gpui_kit::assets::icon_assets!(
     ShellGlyphs,
     [
+        AppWindow,
         Blocks,
+        Cable,
         ChartColumn,
         ChevronsLeftRight,
+        FolderSearch,
         Gem,
+        GitBranch,
         House,
+        Languages,
         Layers,
+        PanelsTopLeft,
         Pin,
         ScrollText,
         Server,
         Store,
+        SunMoon,
         Terminal,
+        Type,
     ]
 );
 
 /// Glyphs served by [`AppAssets`] on top of the component defaults.
 pub const SHELL_GLYPHS: &[Glyph] = &[
+    Glyph::AppWindow,
     Glyph::Blocks,
+    Glyph::Cable,
     Glyph::ChartColumn,
     Glyph::ChevronsLeftRight,
+    Glyph::FolderSearch,
     Glyph::Gem,
+    Glyph::GitBranch,
     Glyph::House,
+    Glyph::Languages,
     Glyph::Layers,
+    Glyph::PanelsTopLeft,
     Glyph::Pin,
     Glyph::ScrollText,
     Glyph::Server,
     Glyph::Store,
+    Glyph::SunMoon,
     Glyph::Terminal,
+    Glyph::Type,
 ];
 
 /// The application asset source: shell glyphs, then the component defaults.

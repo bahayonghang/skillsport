@@ -533,6 +533,9 @@ pub mod spacing {
 /// collide with it.
 pub mod skill_card;
 
+/// Settings page geometry (`DESIGN.md` "Layout"; W2-17).
+pub mod settings;
+
 /// Fixed geometry named in `DESIGN.md` ("App Shell", "Sidebar", "Skill List &
 /// Cards") and spec D10.
 pub mod size {
