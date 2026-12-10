@@ -434,3 +434,33 @@ fn sidebar_layout_keys_are_interface_settings_with_typed_values() {
         );
     }
 }
+
+#[test]
+fn skill_list_presentation_is_a_known_page_map() {
+    for value in [
+        "{}",
+        r#"{"central":"grid"}"#,
+        r#"{"central":"list","platform":"grid","project":"list","marketplace":"grid","skills_cli":"list","collection":"grid"}"#,
+    ] {
+        assert_eq!(
+            validate_setting("skill_list_presentation_v2", value).map_err(|e| e.to_string()),
+            Ok(SettingCategory::Interface),
+            "{value}"
+        );
+    }
+    for value in [
+        "",
+        "grid",
+        "[]",
+        r#"{"central":"table"}"#,
+        r#"{"central":true}"#,
+        r#"{"dashboard":"grid"}"#,
+        r#"{"Central":"grid"}"#,
+    ] {
+        assert_eq!(
+            validate_setting("skill_list_presentation_v2", value).map_err(|e| e.to_string()),
+            Err("setting_value_invalid: The setting value is invalid.".to_string()),
+            "{value}"
+        );
+    }
+}
