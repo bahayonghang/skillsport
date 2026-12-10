@@ -8,9 +8,10 @@ use gpui::{Entity, SharedString, TestAppContext};
 use skillport_core::services::settings::policy::validate_setting;
 
 use super::{
-    LogsDensity, SectionsCollapsed, SettingWrites, SettingsDeps, SettingsModel, SettingsStore,
-    StoredSettings,
+    clamp_sidebar_width, LogsDensity, SectionsCollapsed, SettingWrites, SettingsDeps,
+    SettingsModel, SettingsStore, SidebarPrefs, SidebarSection, StoredSettings,
 };
+use crate::views::project_order::ProjectSort;
 use crate::i18n::Language;
 use crate::models::appearance::{
     AppearanceDeps, AppearanceModel, AppearanceStore, StoreFuture, StoredAppearance,
@@ -505,5 +506,123 @@ fn theme_is_delegated_to_the_appearance_model(cx: &mut TestAppContext) {
             ThemePreference::Dark,
             "one owner"
         );
+    });
+}
+
+// ---- sidebar layout (W1-04) ------------------------------------------------
+
+#[test]
+fn sidebar_keys_present_missing_illegal() {
+    let sidebar = |pairs: &[(&str, &str)]| parse(pairs).sidebar;
+    assert_eq!(sidebar(&[]), SidebarPrefs::default());
+    assert_eq!(SidebarPrefs::default().width, 232);
+    assert!(SidebarPrefs::default().platforms_open && SidebarPrefs::default().projects_open);
+
+    let stored = sidebar(&[
+        ("sidebar_width_v2", "300"),
+        ("sidebar_collapsed_v2", "true"),
+        ("sidebar_platforms_open_v2", "false"),
+        ("sidebar_projects_open_v2", "false"),
+        ("sidebar_hide_empty_platforms_v2", "true"),
+        ("sidebar_project_sort_v2", "recent"),
+    ]);
+    assert_eq!(
+        stored,
+        SidebarPrefs {
+            width: 300,
+            collapsed: true,
+            platforms_open: false,
+            projects_open: false,
+            hide_empty_platforms: true,
+            project_sort: ProjectSort::Recent,
+        }
+    );
+    assert!(!stored.is_open(SidebarSection::Projects));
+
+    for illegal in ["", "199", "321", "250.5", "wide", " 240"] {
+        assert_eq!(sidebar(&[("sidebar_width_v2", illegal)]).width, 232, "{illegal:?}");
+    }
+    for illegal in ["", "TRUE", "1", "yes"] {
+        assert_eq!(
+            sidebar(&[
+                ("sidebar_collapsed_v2", illegal),
+                ("sidebar_platforms_open_v2", illegal)
+            ]),
+            SidebarPrefs::default(),
+            "{illegal:?}"
+        );
+    }
+    for illegal in ["", "Name", "skill_count", "date"] {
+        assert_eq!(
+            sidebar(&[("sidebar_project_sort_v2", illegal)]).project_sort,
+            ProjectSort::Name,
+            "{illegal:?}"
+        );
+    }
+    assert!(StoredSettings::READ_KEYS.contains(&"sidebar_project_sort_v2"));
+}
+
+#[test]
+fn sidebar_width_clamps_into_the_policy_range() {
+    assert_eq!(clamp_sidebar_width(120.0), 200);
+    assert_eq!(clamp_sidebar_width(250.4), 250);
+    assert_eq!(clamp_sidebar_width(999.0), 320);
+    assert_eq!(clamp_sidebar_width(f32::NAN), 232);
+}
+
+#[gpui::test]
+fn sidebar_changes_persist_through_the_policy(cx: &mut TestAppContext) {
+    let harness = install(cx, MemoryStore::default(), Language::En);
+    wait_loaded(&harness, cx);
+    harness.model.update(cx, |model, cx| {
+        model.set_sidebar_width(400, cx);
+        model.set_sidebar_width(320, cx);
+        model.set_sidebar_collapsed(true, cx);
+        model.set_sidebar_section_open(SidebarSection::Platforms, false, cx);
+        model.set_sidebar_section_open(SidebarSection::Projects, false, cx);
+        model.set_hide_empty_platforms(true, cx);
+        model.set_project_sort(ProjectSort::SkillCount, cx);
+    });
+    cx.run_until_parked();
+    let writes: Vec<(&str, String)> = harness
+        .store
+        .take_writes()
+        .into_iter()
+        .flatten()
+        .collect();
+    let expected = [
+        ("sidebar_width_v2", "320"),
+        ("sidebar_collapsed_v2", "true"),
+        ("sidebar_platforms_open_v2", "false"),
+        ("sidebar_projects_open_v2", "false"),
+        ("sidebar_hide_empty_platforms_v2", "true"),
+        ("sidebar_project_sort_v2", "skillCount"),
+    ];
+    assert_eq!(
+        writes,
+        expected.map(|(key, value)| (key, value.to_string())),
+        "the clamped width is written once; the repeat is skipped"
+    );
+    harness.model.read_with(cx, |model, _| {
+        assert_eq!(model.sidebar().width, 320);
+        assert!(model.sidebar().collapsed);
+        assert_eq!(model.sidebar().project_sort, ProjectSort::SkillCount);
+    });
+}
+
+#[gpui::test]
+fn a_sidebar_choice_made_before_the_load_wins(cx: &mut TestAppContext) {
+    let store = MemoryStore::with(&[
+        ("sidebar_width_v2", "300"),
+        ("sidebar_collapsed_v2", "true"),
+    ]);
+    let harness = install(cx, store, Language::En);
+    harness
+        .model
+        .update(cx, |model, cx| model.set_sidebar_collapsed(false, cx));
+    wait_loaded(&harness, cx);
+    harness.model.read_with(cx, |model, _| {
+        assert!(!model.sidebar().collapsed, "user wins");
+        assert_eq!(model.sidebar().width, 300, "untouched field loads");
     });
 }

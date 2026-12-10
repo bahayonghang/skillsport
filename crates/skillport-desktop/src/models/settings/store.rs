@@ -1,6 +1,7 @@
 //! Stored interface and font preferences: the four 2.0 interface keys the
-//! 1.1.4 bridge writes (spec §6.2) and the 1.x font keys read in place
-//! (`ui_font_v3` family, `font_scale_v1`). Read and written only through
+//! 1.1.4 bridge writes (spec §6.2), the 1.x font keys read in place
+//! (`ui_font_v3` family, `font_scale_v1`) and the 2.0-only sidebar layout
+//! keys (`sidebar.rs`). Read and written only through
 //! `skillport_core::operations::settings`. `theme_v2` belongs to
 //! `AppearanceModel` and is not read here.
 
@@ -12,6 +13,7 @@ use skillport_core::services::settings::policy::{
     is_settings_section_id, SECTIONS_COLLAPSED_MAX_ENTRIES, SECTIONS_COLLAPSED_MAX_SERIALIZED,
 };
 
+use super::sidebar::SidebarPrefs;
 use crate::core_state::CoreState;
 use crate::i18n::Language;
 use crate::models::appearance::StoreFuture;
@@ -155,11 +157,12 @@ pub struct StoredSettings {
     pub logs_density: LogsDensity,
     pub sections_collapsed: SectionsCollapsed,
     pub font: FontPreference,
+    pub sidebar: SidebarPrefs,
 }
 
 impl StoredSettings {
     /// Every key the model reads, in one `get_settings` call.
-    pub const READ_KEYS: [&'static str; 9] = [
+    pub const READ_KEYS: [&'static str; 15] = [
         UI_LANGUAGE_KEY,
         CENTRAL_SIDEBAR_PINNED_KEY,
         LOGS_DENSITY_KEY,
@@ -169,6 +172,12 @@ impl StoredSettings {
         UI_FONT_FALLBACK_KEY,
         UI_FONT_FALLBACK_CUSTOM_KEY,
         FontScale::SETTING_KEY,
+        SidebarPrefs::READ_KEYS[0],
+        SidebarPrefs::READ_KEYS[1],
+        SidebarPrefs::READ_KEYS[2],
+        SidebarPrefs::READ_KEYS[3],
+        SidebarPrefs::READ_KEYS[4],
+        SidebarPrefs::READ_KEYS[5],
     ];
 
     /// Parse stored values; a missing or illegal value gives the spec §6.2
@@ -193,6 +202,7 @@ impl StoredSettings {
                     .and_then(FontScale::from_setting)
                     .unwrap_or_default(),
             },
+            sidebar: SidebarPrefs::from_settings(&get),
         }
     }
 }

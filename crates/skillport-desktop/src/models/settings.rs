@@ -11,8 +11,14 @@
 //! `theme_v2` / `backdrop` belong to `AppearanceModel`;
 //! [`SettingsModel::theme`] / [`SettingsModel::set_theme`] only delegate.
 
+mod sidebar;
 mod store;
 
+pub use sidebar::{
+    clamp_sidebar_width, SidebarPrefs, SidebarSection, DEFAULT_SIDEBAR_WIDTH,
+    SIDEBAR_COLLAPSED_KEY, SIDEBAR_HIDE_EMPTY_KEY, SIDEBAR_PLATFORMS_OPEN_KEY,
+    SIDEBAR_PROJECTS_OPEN_KEY, SIDEBAR_PROJECT_SORT_KEY, SIDEBAR_WIDTH_KEY,
+};
 pub use store::{
     custom_family, CoreSettingsStore, LogsDensity, SectionsCollapsed, SettingWrites, SettingsStore,
     StoredSettings, CENTRAL_SIDEBAR_PINNED_KEY, LOGS_DENSITY_KEY, SECTIONS_COLLAPSED_KEY,
@@ -32,6 +38,7 @@ use crate::i18n::{self, Language};
 use crate::models::appearance::{AppearanceModel, ThemePreference};
 use crate::theme;
 use crate::theme::typography::{FontPreference, FontScale};
+use crate::views::project_order::ProjectSort;
 
 /// Applies a language to the running app. Tests record instead.
 pub type LanguageSink = Rc<dyn Fn(Language, &mut App)>;
@@ -68,6 +75,11 @@ enum Field {
     FontFamily,
     FontFallback,
     FontScale,
+    SidebarWidth,
+    SidebarCollapsed,
+    SidebarSection(SidebarSection),
+    HideEmptyPlatforms,
+    ProjectSort,
 }
 
 /// The app's one settings entity; reach it with [`SettingsModel::global`].
@@ -260,6 +272,69 @@ impl SettingsModel {
         cx.notify();
     }
 
+    /// The persisted sidebar layout (W1-04 shell).
+    pub fn sidebar(&self) -> &SidebarPrefs {
+        &self.stored.sidebar
+    }
+
+    /// Persists `sidebar_width_v2`, clamped to `200..=320`. The shell calls it
+    /// when a resize ends, not on every drag step.
+    pub fn set_sidebar_width(&mut self, width: u16, cx: &mut Context<Self>) {
+        let width = clamp_sidebar_width(f32::from(width));
+        if self.loaded_and_equal(Field::SidebarWidth, self.stored.sidebar.width == width) {
+            return;
+        }
+        self.touch(Field::SidebarWidth);
+        self.stored.sidebar.width = width;
+        self.save(vec![(SIDEBAR_WIDTH_KEY, width.to_string())], cx);
+        cx.notify();
+    }
+
+    pub fn set_sidebar_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        self.touch(Field::SidebarCollapsed);
+        self.stored.sidebar.collapsed = collapsed;
+        self.save(vec![(SIDEBAR_COLLAPSED_KEY, collapsed.to_string())], cx);
+        cx.notify();
+    }
+
+    pub fn set_sidebar_section_open(
+        &mut self,
+        section: SidebarSection,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.touch(Field::SidebarSection(section));
+        match section {
+            SidebarSection::Platforms => self.stored.sidebar.platforms_open = open,
+            SidebarSection::Projects => self.stored.sidebar.projects_open = open,
+        }
+        self.save(vec![(sidebar::section_key(section), open.to_string())], cx);
+        cx.notify();
+    }
+
+    pub fn set_hide_empty_platforms(&mut self, hide: bool, cx: &mut Context<Self>) {
+        self.touch(Field::HideEmptyPlatforms);
+        self.stored.sidebar.hide_empty_platforms = hide;
+        self.save(vec![(SIDEBAR_HIDE_EMPTY_KEY, hide.to_string())], cx);
+        cx.notify();
+    }
+
+    pub fn set_project_sort(&mut self, sort: ProjectSort, cx: &mut Context<Self>) {
+        self.touch(Field::ProjectSort);
+        self.stored.sidebar.project_sort = sort;
+        self.save(
+            vec![(SIDEBAR_PROJECT_SORT_KEY, sort.as_setting().to_string())],
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// A write that would store the value already stored is skipped once the
+    /// stored values are known (a click on the resize handle without a drag).
+    fn loaded_and_equal(&self, field: Field, equal: bool) -> bool {
+        equal && (self.loaded || self.touched.contains(&field))
+    }
+
     fn touch(&mut self, field: Field) {
         if !self.touched.contains(&field) {
             self.touched.push(field);
@@ -340,6 +415,25 @@ impl SettingsModel {
         }
         if untouched(Field::FontScale) {
             current.font.scale = loaded.font.scale;
+        }
+        let (sidebar, from) = (&mut current.sidebar, loaded.sidebar);
+        if untouched(Field::SidebarWidth) {
+            sidebar.width = from.width;
+        }
+        if untouched(Field::SidebarCollapsed) {
+            sidebar.collapsed = from.collapsed;
+        }
+        if untouched(Field::SidebarSection(SidebarSection::Platforms)) {
+            sidebar.platforms_open = from.platforms_open;
+        }
+        if untouched(Field::SidebarSection(SidebarSection::Projects)) {
+            sidebar.projects_open = from.projects_open;
+        }
+        if untouched(Field::HideEmptyPlatforms) {
+            sidebar.hide_empty_platforms = from.hide_empty_platforms;
+        }
+        if untouched(Field::ProjectSort) {
+            sidebar.project_sort = from.project_sort;
         }
     }
 
