@@ -24,10 +24,10 @@
 
 ## 全局（外壳）
 
-- [ ] 标题栏：侧栏收起（`Ctrl+B`）、标识、目标切换器（Local / SSH / WSL + 可达性状态，1.x `TargetQuickSwitcher`、`SshReachabilityStatus`）、全局搜索 / 命令面板（`Ctrl+K`，1.x `GlobalSearchDialog`、`CommandPalette`、`centralPaletteActions`）、明暗切换、原生标题按钮 — W1-04 / W1-08（W1-04 部分已交付：`shell/title_bar.rs`、`shell/target_switcher.rs`、Snap Layouts 命中测试；`Ctrl+K` 留给 W1-08）
+- [x] 标题栏：侧栏收起（`Ctrl+B`）、标识、目标切换器（Local / SSH / WSL + 可达性状态，1.x `TargetQuickSwitcher`、`SshReachabilityStatus`）、全局搜索 / 命令面板（`Ctrl+K`，1.x `GlobalSearchDialog`、`CommandPalette`、`centralPaletteActions`）、明暗切换、原生标题按钮 — W1-04 / W1-08（W1-04：`shell/title_bar.rs`、`shell/target_switcher.rs`、Snap Layouts 命中测试；W1-08：标题栏中部触发器与 `Ctrl+K` 命令面板 `shell/palette.rs`，后台搜索 `shell/search.rs`，`centralPaletteActions` 移植为 `shell/palette/central.rs`，各 Central 动作的处理随 W2-03 接入）
 - [x] 侧边栏：分组导航、平台分区（计数、Universal 成组、隐藏空平台、扫描状态）、项目分区（排序、置顶、扫描中指示）、可调宽、收起态 — W1-04（`shell/sidebar.rs`、`shell/layout.rs`；置顶以排序与图钉标记呈现，切换置顶的操作随 W2-09 项目页）
 - [x] 路由、导航历史（`Alt+←` / `Alt+→`）、页头（56 px）与命令栏（44 px）按宽度分级退化 — W1-04（`shell/route.rs`、`ui/page_header.rs`；各页面内容随 W2）
-- [ ] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08
+- [x] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08（`shell/shortcuts.rs` 注册表与组合键格式化，`shell/shortcuts_sheet.rs`（`?` / `Ctrl+/`），`tests/shortcuts_keymap.rs` 对真实 keymap 做存在、生效与冲突检查；Operation Logs 页内快捷键随 W2-15 加入注册表）
 - [x] 启动：`StartupGate` / `StartupRecoveryView`、迁移进度（`system://migration-progress`）、首次引导 — W1-09（`models/startup.rs` 后台启动与恢复状态、`shell/startup_view.rs` 恢复视图与迁移提示、`shell/onboarding.rs` 四步引导，设置页可再次打开；设置页本体随 W2-17）
 - [x] 深链导入意图（`ImportIntentController`、`SkillImportLauncher`） — W1-07（单实例转发、冷 / 热深链、`ImportIntentModel` 与占位提示；GitHub 导入向导本体随 W2 页面）
 - [x] Toast 与异步失败反馈（1.x `async-error-feedback` 契约） — W1-02（`ui::Toast`、`ui::ActionFeedback` + `ui::report_failure`、`i18n::format_backend_error`）
