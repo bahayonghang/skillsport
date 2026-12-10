@@ -3067,6 +3067,21 @@
     "actionDiscover": "打开发现扫描",
     "skillDetail": "技能详情"
   },
+  "shell": {
+    "groupInsights": "洞察",
+    "groupLibrary": "库",
+    "groupSources": "来源",
+    "hideEmptyPlatforms": "隐藏没有技能的平台",
+    "moreActions": "更多操作",
+    "placeholderDescription": "它会在后续的 SkillPort 2.0 预览版中提供。",
+    "placeholderTitle": "当前版本还没有这个页面",
+    "platformOptions": "平台选项",
+    "platforms": "平台",
+    "rescanPlatforms": "重新扫描平台",
+    "switchTargetFailed": "无法切换到 {{target}}",
+    "targetReachable": "已连接",
+    "targetStatus": "{{target}}，{{status}}"
+  },
   "shortcuts": {
     "title": "键盘快捷键",
     "description": "应用内可用的快捷键一览。",
