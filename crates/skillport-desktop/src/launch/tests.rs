@@ -1,7 +1,9 @@
 use gpui::{AppContext as _, Entity, TestAppContext};
 use skillport_core::events::CoreEvent;
 
-use super::{dispatch, shell_channel, Dispatched, LaunchRouter, ShellMessage, ShellReceiver};
+use super::{
+    dispatch, shell_channel, Dispatched, LaunchRouter, ShellConsumers, ShellMessage, ShellReceiver,
+};
 use crate::models::import_intent::ImportIntentModel;
 
 const EXE: &str = "skillport.exe";
@@ -22,9 +24,13 @@ fn pump(
     model: &Entity<ImportIntentModel>,
     cx: &mut TestAppContext,
 ) -> usize {
+    let consumers = ShellConsumers {
+        import_intents: model.clone(),
+        projects: None,
+    };
     let mut activations = 0;
     while let Ok(message) = receiver.try_recv() {
-        if cx.update(|cx| dispatch(message, router, model, cx)) == Dispatched::Activate {
+        if cx.update(|cx| dispatch(message, router, &consumers, cx)) == Dispatched::Activate {
             activations += 1;
         }
     }

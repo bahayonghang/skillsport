@@ -1,7 +1,8 @@
 //! Application start-up: single instance, deep links, GPUI, theme, material,
-//! the skeleton window.
+//! the shell window.
 
 use std::pin::pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
@@ -12,16 +13,21 @@ use crate::bridge;
 use crate::core_state::CoreState;
 use crate::i18n::{keys, t};
 use crate::launch::{
-    self, Dispatched, ForwardOpenUrls as _, LaunchRouter, ShellMessage, ShellReceiver,
+    self, Dispatched, ForwardOpenUrls as _, LaunchRouter, ShellConsumers, ShellMessage,
+    ShellReceiver,
 };
 use crate::models::appearance::{AppearanceDeps, AppearanceModel};
 use crate::models::central::{core_source, CentralModel};
 use crate::models::import_intent::ImportIntentModel;
+use crate::models::platforms::{CorePlatformSource, PlatformModel};
+use crate::models::projects::{CoreProjectsSource, ProjectsModel};
 use crate::models::settings::{SettingsDeps, SettingsModel};
+use crate::models::target::{CoreTargetSource, TargetModel};
 use crate::platform::protocol::{self, ProtocolRegistration};
 use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInstance};
 use crate::platform::{self, launch_args};
-use crate::shell::skeleton::SkeletonView;
+use crate::shell::route::Route;
+use crate::shell::{self, AppShell, ShellDeps};
 use crate::theme::tokens::size as metrics;
 use crate::ui;
 
@@ -60,7 +66,7 @@ pub fn run() {
     router.submit_args(&argv);
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(ui::AppAssets)
         .forward_open_urls(router.sender())
         .run(move |cx| {
             gpui_kit::init(cx);
@@ -68,6 +74,7 @@ pub fn run() {
             // Runs `theme::init`, so `ui::init` comes after it.
             let appearance = AppearanceModel::install(AppearanceDeps::production(core.clone()), cx);
             ui::init(cx);
+            shell::bind_keys(cx);
             // Applies the system language now and the stored `ui_language_v2`
             // (spec §6.2) and font preference once read, before the first
             // window when the read beats `APPEARANCE_WAIT`.
@@ -87,23 +94,55 @@ pub fn run() {
             .detach();
 
             let import_intents = cx.new(|_| ImportIntentModel::default());
-            start_shell_pump(receiver, router, import_intents.clone(), cx);
+            // The sidebar models start reading now, in parallel with the
+            // appearance wait; the Central list still loads with the window.
+            let models = ShellModels::create(&core, &router, cx);
+            let consumers = ShellConsumers {
+                import_intents: import_intents.clone(),
+                projects: Some(models.projects.clone()),
+            };
+            start_shell_pump(receiver, router, consumers, cx);
 
             let ready =
                 futures_util::future::join(appearance.read(cx).ready(), settings.read(cx).ready());
             cx.spawn(async move |cx| {
                 let timeout = cx.background_executor().timer(APPEARANCE_WAIT);
                 futures_util::future::select(pin!(ready), pin!(timeout)).await;
-                cx.update(|cx| open_main_window(appearance, core, import_intents, cx));
+                cx.update(|cx| open_main_window(appearance, core, import_intents, models, cx));
             })
             .detach();
         });
+}
+
+/// The per-target models behind the title bar and sidebar.
+struct ShellModels {
+    target: Entity<TargetModel>,
+    platforms: Entity<PlatformModel>,
+    projects: Entity<ProjectsModel>,
+}
+
+impl ShellModels {
+    fn create(core: &CoreState, router: &LaunchRouter, cx: &mut App) -> Self {
+        let events = router.event_sink();
+        Self {
+            target: TargetModel::create(
+                Arc::new(CoreTargetSource::new(core.clone(), events.clone())),
+                cx,
+            ),
+            platforms: PlatformModel::create(Arc::new(CorePlatformSource::new(core.clone())), cx),
+            projects: ProjectsModel::create(
+                Arc::new(CoreProjectsSource::new(core.clone(), events)),
+                cx,
+            ),
+        }
+    }
 }
 
 fn open_main_window(
     appearance: Entity<AppearanceModel>,
     core: CoreState,
     import_intents: Entity<ImportIntentModel>,
+    models: ShellModels,
     cx: &mut App,
 ) {
     let backdrop = appearance.read(cx).resolved().material.backdrop;
@@ -123,7 +162,17 @@ fn open_main_window(
     gpui_kit::open_window(options, cx, move |window, cx| {
         appearance.update(cx, |model, cx| model.attach_window(window, cx));
         let central = cx.new(|cx| CentralModel::new(core_source(core), cx));
-        cx.new(|cx| SkeletonView::new(central, import_intents, window, cx))
+        let deps = ShellDeps {
+            central,
+            import_intents,
+            target: models.target,
+            platforms: models.platforms,
+            projects: models.projects,
+            // Start on Central: the first frame and the Central list stay
+            // the path `--perf-report` measures (W0-07).
+            start: Route::Central,
+        };
+        cx.new(|cx| AppShell::new(deps, window, cx))
     })
     .detach_and_log_err(cx);
 }
@@ -191,14 +240,14 @@ fn check_protocol_registration() {
 fn start_shell_pump(
     receiver: ShellReceiver,
     router: LaunchRouter,
-    import_intents: Entity<ImportIntentModel>,
+    consumers: ShellConsumers,
     cx: &mut App,
 ) {
     router.mark_ready();
     cx.spawn(async move |cx| {
         while let Ok(message) = receiver.recv().await {
             cx.update(|cx| {
-                if launch::dispatch(message, &router, &import_intents, cx) == Dispatched::Activate {
+                if launch::dispatch(message, &router, &consumers, cx) == Dispatched::Activate {
                     raise_main_window(cx);
                 }
             });
