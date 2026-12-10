@@ -4,10 +4,42 @@ use std::time::Duration;
 
 use gpui::{AppContext as _, Entity, TestAppContext};
 
-use super::{CentralList, CentralListState, CentralModel, CentralSource};
+use super::{CentralList, CentralListState, CentralModel, CentralSkillSummary, CentralSource};
 
 fn names(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| item.to_string()).collect()
+}
+
+fn skills(items: &[&str]) -> Vec<CentralSkillSummary> {
+    items
+        .iter()
+        .map(|item| {
+            CentralSkillSummary::new(format!("id-{item}"), *item, Some(format!("{item} text")))
+        })
+        .collect()
+}
+
+#[test]
+fn a_load_keeps_the_skill_summaries_for_search() {
+    let mut list = CentralList::default();
+    assert!(list.skills().is_none());
+    let generation = list.begin_load();
+    list.finish_load(generation, Ok(skills(&["alpha"])));
+    let loaded = list.skills().expect("skills after a load").clone();
+    assert_eq!(
+        loaded.as_ref(),
+        [CentralSkillSummary::new(
+            "id-alpha",
+            "alpha",
+            Some("alpha text")
+        )]
+    );
+    // A failed refresh keeps the last skills (the shown rows stay too).
+    let generation = list.begin_load();
+    list.finish_load(generation, Err("boom".into()));
+    assert!(list
+        .skills()
+        .is_some_and(|kept| std::sync::Arc::ptr_eq(kept, &loaded)));
 }
 
 #[test]
@@ -15,7 +47,7 @@ fn starts_loading_and_applies_a_successful_load() {
     let mut list = CentralList::default();
     assert_eq!(list.state(), &CentralListState::Loading);
     let generation = list.begin_load();
-    assert!(list.finish_load(generation, Ok(names(&["alpha", "beta"]))));
+    assert!(list.finish_load(generation, Ok(skills(&["alpha", "beta"]))));
     assert_eq!(
         list.state(),
         &CentralListState::Loaded(names(&["alpha", "beta"]).into())
@@ -35,8 +67,8 @@ fn a_stale_result_never_overwrites_a_newer_load() {
     let mut list = CentralList::default();
     let first = list.begin_load();
     let second = list.begin_load();
-    assert!(list.finish_load(second, Ok(names(&["new"]))));
-    assert!(!list.finish_load(first, Ok(names(&["old"]))));
+    assert!(list.finish_load(second, Ok(skills(&["new"]))));
+    assert!(!list.finish_load(first, Ok(skills(&["old"]))));
     assert_eq!(
         list.state(),
         &CentralListState::Loaded(names(&["new"]).into())
@@ -47,7 +79,7 @@ fn a_stale_result_never_overwrites_a_newer_load() {
 fn a_refresh_keeps_rows_but_a_retry_after_failure_shows_loading() {
     let mut list = CentralList::default();
     let generation = list.begin_load();
-    list.finish_load(generation, Ok(names(&["kept"])));
+    list.finish_load(generation, Ok(skills(&["kept"])));
     list.begin_load();
     assert_eq!(
         list.state(),
@@ -67,7 +99,11 @@ fn counting_source(calls: Arc<AtomicUsize>) -> CentralSource {
         Box::pin(async move {
             // Needs the tokio reactor: proves the source runs on the core runtime.
             tokio::time::sleep(Duration::from_millis(5)).await;
-            Ok(vec![format!("skill-{call}")])
+            Ok(vec![CentralSkillSummary::new(
+                format!("id-{call}"),
+                format!("skill-{call}"),
+                None::<String>,
+            )])
         })
     })
 }
