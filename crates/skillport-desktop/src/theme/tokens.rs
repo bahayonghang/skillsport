@@ -595,6 +595,40 @@ pub mod size {
     pub const GALLERY_CELL: Pixels = px(128.);
     /// Debug `--gallery`: height of the virtual-list sample.
     pub const GALLERY_LIST_H: Pixels = px(240.);
+
+    // App shell (`DESIGN.md` "App Shell", "Sidebar"; spec D10).
+    /// Default sidebar width.
+    pub const SIDEBAR_W: Pixels = px(232.);
+    /// Drag / keyboard resize range (also `policy::SIDEBAR_WIDTH_*`).
+    pub const SIDEBAR_MIN_W: Pixels = px(200.);
+    pub const SIDEBAR_MAX_W: Pixels = px(320.);
+    /// Collapsed icon rail.
+    pub const SIDEBAR_RAIL_W: Pixels = px(52.);
+    /// The sidebar collapses to the rail below this window width.
+    pub const SIDEBAR_NARROW_WINDOW: Pixels = px(760.);
+    /// Resize hit strip on the sidebar's right edge.
+    pub const SIDEBAR_RESIZE_HIT: Pixels = px(8.);
+    /// Line shown in the hit strip on hover / focus.
+    pub const SIDEBAR_RESIZE_LINE: Pixels = px(2.);
+    /// One arrow-key resize step.
+    pub const SIDEBAR_RESIZE_STEP: Pixels = px(8.);
+    /// Selection bar inset from the row's top and bottom edges.
+    pub const SELECTION_BAR_INSET: Pixels = px(8.);
+    /// Monogram tile for platforms and projects (same box as `NAV_ICON`).
+    pub const MONOGRAM: Pixels = px(18.);
+    /// Connection status dot in the target switcher.
+    pub const STATUS_DOT: Pixels = px(6.);
+    /// Widest target switcher trigger; longer labels truncate.
+    pub const TARGET_SWITCHER_MAX_W: Pixels = px(220.);
+    /// Smallest drag area left between the title-bar controls.
+    pub const TITLE_DRAG_MIN_W: Pixels = px(48.);
+    /// Height of the drag strip under the caption buttons.
+    pub const CAPTION_STRIP: Pixels = px(8.);
+    /// Command bar: the overflow ("more") button and an icon-only command.
+    pub const COMMAND_ICON_W: Pixels = px(32.);
+    /// Command bar: width the leading element (search, filters) keeps before
+    /// the commands start to degrade.
+    pub const COMMAND_LEADING_MIN: Pixels = px(200.);
 }
 
 #[cfg(test)]

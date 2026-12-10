@@ -57,6 +57,8 @@ pub struct MenuItem {
     pub disabled: bool,
     /// Destructive item: `danger` text.
     pub danger: bool,
+    /// Right-aligned `meta` `muted` text (a state such as "Can't connect").
+    pub detail: Option<SharedString>,
     pub on_select: MenuAction,
 }
 
@@ -73,8 +75,14 @@ impl MenuItem {
             checked: false,
             disabled: false,
             danger: false,
+            detail: None,
             on_select: Rc::new(on_select),
         }
+    }
+
+    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
+        self.detail = Some(detail.into());
+        self
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -304,7 +312,17 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
                                     })
                                     .children(leading.map(|icon| Icon::new(icon).size(size::ICON))),
                             )
-                            .child(item.label.clone());
+                            .child(gpui::div().flex_1().min_w_0().child(item.label.clone()))
+                            .children(item.detail.clone().map(|detail| {
+                                gpui::div()
+                                    .flex_shrink_0()
+                                    .text_role(TextRole::Meta)
+                                    .text_color(tokens.muted)
+                                    .child(detail)
+                            }));
+                        if let Some(detail) = item.detail.clone() {
+                            row = row.aria_description(detail);
+                        }
                         if item.checked {
                             row = row.aria_selected(true);
                         }

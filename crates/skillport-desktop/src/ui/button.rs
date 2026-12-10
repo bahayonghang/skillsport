@@ -197,6 +197,7 @@ pub struct Button {
     frame: Frame,
     label: SharedString,
     icon: Option<IconName>,
+    leading: Option<gpui::AnyElement>,
     trailing: Option<IconName>,
     min_w: Option<gpui::Pixels>,
 }
@@ -210,9 +211,16 @@ impl Button {
             frame,
             label,
             icon: None,
+            leading: None,
             trailing: None,
             min_w: None,
         }
+    }
+
+    /// A custom leading element (e.g. a status dot) in place of the icon.
+    pub fn leading(mut self, element: impl IntoElement) -> Self {
+        self.leading = Some(element.into_any_element());
+        self
     }
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
@@ -319,6 +327,8 @@ impl RenderOnce for Button {
         }
         let leading = if loading {
             Some(Spinner::new().color(spinner).into_any_element())
+        } else if let Some(element) = self.leading {
+            Some(element)
         } else {
             self.icon
                 .map(|icon| Icon::new(icon).size(size::ICON).into_any_element())
