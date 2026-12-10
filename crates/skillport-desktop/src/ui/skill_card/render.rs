@@ -213,7 +213,13 @@ pub(super) fn grid_card<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> Any
                 .h(spacing::XL)
                 .children(checkbox(&parts, &tokens))
                 .child(name(&parts, TextRole::Title, &tokens))
-                .children(model.source.as_ref().map(|c| chip("source", c, &tokens)))
+                // The name keeps priority; the source chip truncates first.
+                .children(
+                    model
+                        .source
+                        .as_ref()
+                        .map(|c| chip("source", c, &tokens).min_w_0().flex_shrink(1.)),
+                )
                 .child(div().flex_1())
                 .child(grid_actions(&parts)),
         )
@@ -232,17 +238,26 @@ pub(super) fn grid_card<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> Any
                 .items_center()
                 .gap(spacing::SM)
                 .h(size::BADGE_H)
-                .overflow_hidden()
                 .children(platform_icons(&model, &tokens))
-                .children(
-                    model
-                        .chips
-                        .iter()
-                        .enumerate()
-                        .map(|(i, c)| chip(("chip", i), c, &tokens)),
+                // Meta chips and tags give way; the status stays whole.
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(spacing::SM)
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .children(
+                            model
+                                .chips
+                                .iter()
+                                .enumerate()
+                                .map(|(i, c)| chip(("chip", i), c, &tokens).into_any_element()),
+                        )
+                        .children(tag_chips(tags, more, &model.tags, &tokens)),
                 )
-                .children(tag_chips(tags, more, &model.tags, &tokens))
-                .child(div().flex_1())
                 .children(model.status.as_ref().map(|c| chip("status", c, &tokens))),
         )
         .into_any_element()
@@ -352,7 +367,7 @@ fn summary(summary: &Summary, tokens: &Tokens) -> Stateful<Div> {
 }
 
 /// A wash chip with an optional glyph; truncates, the tooltip has the rest.
-fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> AnyElement {
+fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> Stateful<Div> {
     let (wash, ink) = chip.tone.colors(tokens);
     let tip = chip.tooltip.clone().unwrap_or_else(|| chip.label.clone());
     div()
@@ -380,7 +395,6 @@ fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> AnyElement {
                 .map(|glyph| Icon::new(glyph.icon()).size(size::CHECK_GLYPH)),
         )
         .child(div().min_w_0().truncate().child(chip.label.clone()))
-        .into_any_element()
 }
 
 /// Up to two tags, then "+N" naming the rest in its tooltip.
@@ -521,11 +535,6 @@ fn action_button<A: Copy + 'static>(
         .disabled(!spec.enabled && !spec.busy)
         .loading(spec.busy)
         .tab_stop(parts.focus_within)
-        .preview(if index == 0 {
-            parts.preview
-        } else {
-            Preview::Live
-        })
         .on_click(parts.run(spec.action))
 }
 
