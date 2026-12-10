@@ -19,6 +19,8 @@ mod icon;
 mod input;
 mod layer;
 mod menu;
+mod nav;
+mod page_header;
 mod progress;
 mod segmented;
 mod select;
@@ -34,10 +36,14 @@ pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
 pub use dialog::{close_dialog, Dialog, DialogAction};
 pub use empty::EmptyState;
 pub use feedback::{report_failure, ActionFeedback};
-pub use icon::{Icon, IconName};
+pub use icon::{AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use layer::{OverlayLayer, MAX_TOASTS};
 pub use menu::{initial_highlight, step_highlight, Menu, MenuAction, MenuItem};
+pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
+pub use page_header::{
+    command_tier, CommandBar, CommandItem, CommandTier, CommandWidths, PageHeader,
+};
 pub use progress::{skeleton_rows, ProgressBar, Skeleton, Spinner};
 pub use segmented::{key_target, ChangeHandler, Segmented};
 pub use select::Select;

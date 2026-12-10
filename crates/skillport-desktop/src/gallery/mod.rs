@@ -103,7 +103,7 @@ pub fn run(options: GalleryOptions) {
         resolve_backdrop(system.material_inputs(BackdropPreference::Mica))
     });
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(crate::ui::AppAssets)
         .run(move |cx| {
             i18n::switch_language(language, cx);
             gpui_kit::init(cx);
@@ -341,7 +341,7 @@ impl Render for Gallery {
             .flex()
             .flex_col()
             .size_full()
-            .child(TitleBar)
+            .child(TitleBar::bare())
             .child(
                 gpui::div()
                     .flex()

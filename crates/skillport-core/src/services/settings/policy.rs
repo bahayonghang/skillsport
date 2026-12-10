@@ -21,6 +21,17 @@ const UI_LANGUAGE_V2_KEY: &str = "ui_language_v2";
 const CENTRAL_SIDEBAR_PINNED_V2_KEY: &str = "central_sidebar_pinned_v2";
 const LOGS_DENSITY_V2_KEY: &str = "logs_density_v2";
 const SETTINGS_SECTIONS_COLLAPSED_V2_KEY: &str = "settings_sections_collapsed_v2";
+/// 2.0 desktop sidebar layout (DESIGN.md "Sidebar", W1-04). New in 2.0: the
+/// 1.x sidebar state lived in localStorage and is not bridged (defaults apply).
+pub const SIDEBAR_WIDTH_V2_KEY: &str = "sidebar_width_v2";
+pub const SIDEBAR_COLLAPSED_V2_KEY: &str = "sidebar_collapsed_v2";
+pub const SIDEBAR_PLATFORMS_OPEN_V2_KEY: &str = "sidebar_platforms_open_v2";
+pub const SIDEBAR_PROJECTS_OPEN_V2_KEY: &str = "sidebar_projects_open_v2";
+pub const SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY: &str = "sidebar_hide_empty_platforms_v2";
+pub const SIDEBAR_PROJECT_SORT_V2_KEY: &str = "sidebar_project_sort_v2";
+/// `sidebar_width_v2` bounds in logical px (DESIGN.md: 200–320).
+pub const SIDEBAR_WIDTH_MIN: u16 = 200;
+pub const SIDEBAR_WIDTH_MAX: u16 = 320;
 pub const SECTIONS_COLLAPSED_MAX_ENTRIES: usize = 64;
 pub const SECTIONS_COLLAPSED_MAX_SERIALIZED: usize = 4 * 1024;
 const SECTION_ID_MAX_LEN: usize = 64;
@@ -84,7 +95,13 @@ pub fn category_for_key(key: &str) -> Option<SettingCategory> {
         UI_LANGUAGE_V2_KEY
         | CENTRAL_SIDEBAR_PINNED_V2_KEY
         | LOGS_DENSITY_V2_KEY
-        | SETTINGS_SECTIONS_COLLAPSED_V2_KEY => Some(SettingCategory::Interface),
+        | SETTINGS_SECTIONS_COLLAPSED_V2_KEY
+        | SIDEBAR_WIDTH_V2_KEY
+        | SIDEBAR_COLLAPSED_V2_KEY
+        | SIDEBAR_PLATFORMS_OPEN_V2_KEY
+        | SIDEBAR_PROJECTS_OPEN_V2_KEY
+        | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY
+        | SIDEBAR_PROJECT_SORT_V2_KEY => Some(SettingCategory::Interface),
         SKILLS_CLI_RECENT_SOURCES_KEY => Some(SettingCategory::SkillsCli),
         "ai_provider"
         | "ai_tag_concurrency"
@@ -110,6 +127,12 @@ pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, Setti
         CENTRAL_SIDEBAR_PINNED_V2_KEY => matches!(value, "true" | "false"),
         LOGS_DENSITY_V2_KEY => matches!(value, "comfortable" | "compact"),
         SETTINGS_SECTIONS_COLLAPSED_V2_KEY => validate_sections_collapsed(value),
+        SIDEBAR_WIDTH_V2_KEY => parse_sidebar_width(value).is_some(),
+        SIDEBAR_COLLAPSED_V2_KEY
+        | SIDEBAR_PLATFORMS_OPEN_V2_KEY
+        | SIDEBAR_PROJECTS_OPEN_V2_KEY
+        | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY => matches!(value, "true" | "false"),
+        SIDEBAR_PROJECT_SORT_V2_KEY => matches!(value, "name" | "skillCount" | "recent"),
         "ai_provider" => AI_PROVIDERS.contains(&value),
         "ai_tag_concurrency" => parse_integer_in_range(value, 1, 8),
         "ai_tag_interval_ms" => parse_integer_in_range(value, 0, 60_000),
@@ -239,6 +262,17 @@ pub fn parse_font_scale_permille(value: &str) -> Option<u16> {
     (FONT_SCALE_MIN_PERMILLE..=FONT_SCALE_MAX_PERMILLE)
         .contains(&permille)
         .then_some(permille)
+}
+
+/// Parse a `sidebar_width_v2` value: plain ASCII digits within 200..=320.
+pub fn parse_sidebar_width(value: &str) -> Option<u16> {
+    if value.is_empty() || value.len() > 3 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let width = value.parse::<u16>().ok()?;
+    (SIDEBAR_WIDTH_MIN..=SIDEBAR_WIDTH_MAX)
+        .contains(&width)
+        .then_some(width)
 }
 
 /// A JSON object of settings section id -> collapsed flag, bounded in size.

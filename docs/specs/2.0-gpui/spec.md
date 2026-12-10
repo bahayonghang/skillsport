@@ -203,6 +203,18 @@ desktop 的 `EventSink` 实现把事件投进一个 channel，前台任务按变
 
 另：以下偏好在 1.x 已存于 SQLite，2.0 直接读取：`font_scale_v1`（`lib/displayFont.ts` 经 `writeSetting` 写入）、`ui_font_v3` 系列；`window_material_v1` 由 2.0 读取并映射为 `backdrop`（`mica` → `mica`，`off` → `solid`）；`ui_font_v3` 的 `geist` / `inter` / `jetbrains` / `serif` 映射为 `system`。迁移只读旧键、写新键，不删除旧键，以便回滚到 1.x。
 
+2.0 新增、不从 1.x 迁移的侧栏偏好（W1-04；1.x 的 `sidebar.workspaceSections.v1` localStorage 不桥接，2.0 首次启动用缺省值），全部 `SettingCategory::Interface`：
+
+| 2.0 settings 键 | 取值 | 缺省 |
+| --- | --- | --- |
+| `sidebar_width_v2` | 200–320 的十进制整数（逻辑 px） | `232` |
+| `sidebar_collapsed_v2` | `true` / `false` | `false` |
+| `sidebar_platforms_open_v2` / `sidebar_projects_open_v2` | `true` / `false` | `true` |
+| `sidebar_hide_empty_platforms_v2` | `true` / `false` | `false` |
+| `sidebar_project_sort_v2` | `name` / `skillCount` / `recent`（置顶项目始终在前） | `name` |
+
+窗口窄于 760 px 时侧栏临时收为 52 px 轨道，`Ctrl+B` 临时展开，均不写 `sidebar_collapsed_v2`。
+
 1.1.4 至少早于 2.0.0 正式版两周发布；updater 总是升级到最新版，所以 2.0 必须接受偏好缺失。
 
 ### 6.3 1.x → 2.0 原地升级

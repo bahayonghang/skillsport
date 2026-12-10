@@ -24,8 +24,9 @@
 
 ## 全局（外壳）
 
-- [ ] 标题栏：侧栏收起（`Ctrl+B`）、标识、目标切换器（Local / SSH / WSL + 可达性状态，1.x `TargetQuickSwitcher`、`SshReachabilityStatus`）、全局搜索 / 命令面板（`Ctrl+K`，1.x `GlobalSearchDialog`、`CommandPalette`、`centralPaletteActions`）、明暗切换、原生标题按钮 — W1-04 / W1-08
-- [ ] 侧边栏：分组导航、平台分区（计数、Universal 成组、隐藏空平台、扫描状态）、项目分区（排序、置顶、扫描中指示）、可调宽、收起态 — W1-04
+- [ ] 标题栏：侧栏收起（`Ctrl+B`）、标识、目标切换器（Local / SSH / WSL + 可达性状态，1.x `TargetQuickSwitcher`、`SshReachabilityStatus`）、全局搜索 / 命令面板（`Ctrl+K`，1.x `GlobalSearchDialog`、`CommandPalette`、`centralPaletteActions`）、明暗切换、原生标题按钮 — W1-04 / W1-08（W1-04 部分已交付：`shell/title_bar.rs`、`shell/target_switcher.rs`、Snap Layouts 命中测试；`Ctrl+K` 留给 W1-08）
+- [x] 侧边栏：分组导航、平台分区（计数、Universal 成组、隐藏空平台、扫描状态）、项目分区（排序、置顶、扫描中指示）、可调宽、收起态 — W1-04（`shell/sidebar.rs`、`shell/layout.rs`；置顶以排序与图钉标记呈现，切换置顶的操作随 W2-09 项目页）
+- [x] 路由、导航历史（`Alt+←` / `Alt+→`）、页头（56 px）与命令栏（44 px）按宽度分级退化 — W1-04（`shell/route.rs`、`ui/page_header.rs`；各页面内容随 W2）
 - [ ] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08
 - [ ] 启动：`StartupGate` / `StartupRecoveryView`、迁移进度（`system://migration-progress`）、首次引导 — W1-09
 - [x] 深链导入意图（`ImportIntentController`、`SkillImportLauncher`） — W1-07（单实例转发、冷 / 热深链、`ImportIntentModel` 与占位提示；GitHub 导入向导本体随 W2 页面）

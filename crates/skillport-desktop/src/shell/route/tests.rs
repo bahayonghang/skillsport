@@ -1,0 +1,74 @@
+use super::*;
+
+#[test]
+fn navigate_back_and_forward() {
+    let mut history = NavHistory::new(Route::Dashboard);
+    assert!(!history.can_go_back());
+    assert!(history.navigate(Route::Central));
+    assert!(history.navigate(Route::Platform("codex".into())));
+    assert!(history.go_back());
+    assert_eq!(history.current(), &Route::Central);
+    assert!(history.can_go_forward());
+    assert!(history.go_forward());
+    assert_eq!(history.current(), &Route::Platform("codex".into()));
+    assert!(!history.go_forward());
+    assert!(history.go_back());
+    assert!(history.go_back());
+    assert_eq!(history.current(), &Route::Dashboard);
+    assert!(!history.go_back());
+}
+
+#[test]
+fn same_route_is_not_recorded_and_new_route_clears_forward() {
+    let mut history = NavHistory::new(Route::Dashboard);
+    assert!(!history.navigate(Route::Dashboard));
+    assert!(!history.can_go_back());
+    history.navigate(Route::Rules);
+    history.navigate(Route::Usage);
+    history.go_back();
+    assert!(history.navigate(Route::Settings));
+    assert!(!history.can_go_forward());
+    history.go_back();
+    assert_eq!(history.current(), &Route::Rules);
+}
+
+#[test]
+fn history_is_bounded() {
+    let mut history = NavHistory::new(Route::Dashboard);
+    for index in 0..(HISTORY_LIMIT + 10) {
+        history.navigate(Route::Project(format!("p{index}").into()));
+    }
+    let mut steps = 0;
+    while history.go_back() {
+        steps += 1;
+    }
+    assert_eq!(steps, HISTORY_LIMIT);
+}
+
+#[test]
+fn retain_drops_missing_routes_and_falls_back() {
+    let mut history = NavHistory::new(Route::Dashboard);
+    history.navigate(Route::Project("gone".into()));
+    history.navigate(Route::Central);
+    history.navigate(Route::Project("gone".into()));
+    history.retain(
+        |route| !matches!(route, Route::Project(id) if id == "gone"),
+        Route::Dashboard,
+    );
+    assert_eq!(history.current(), &Route::Dashboard);
+    assert!(history.go_back());
+    assert_eq!(history.current(), &Route::Central);
+    assert!(history.go_back());
+    assert_eq!(history.current(), &Route::Dashboard);
+    assert!(!history.go_back());
+}
+
+#[test]
+fn nav_groups_list_nine_unique_entries() {
+    let routes: Vec<&Route> = NavGroup::ALL.iter().flat_map(|g| g.routes()).collect();
+    assert_eq!(routes.len(), 9);
+    let mut slugs: Vec<&str> = routes.iter().map(|r| r.slug()).collect();
+    slugs.sort_unstable();
+    slugs.dedup();
+    assert_eq!(slugs.len(), 9);
+}

@@ -13,6 +13,8 @@
 //! `CoreEvent::ImportIntent`, which [`dispatch`] gives to
 //! [`ImportIntentModel`].
 
+use std::sync::Arc;
+
 use gpui::{App, Entity};
 use skillport_core::events::{CoreEvent, EventDeliveryError, EventSink};
 use skillport_core::services::deep_link::{
@@ -20,6 +22,7 @@ use skillport_core::services::deep_link::{
 };
 
 use crate::models::import_intent::ImportIntentModel;
+use crate::models::projects::ProjectsModel;
 use crate::platform::launch_args::{classify_args, classify_urls, LaunchRequest};
 
 /// One message for the UI thread.
@@ -93,6 +96,11 @@ impl LaunchRouter {
         self.sink.0.clone()
     }
 
+    /// The desktop [`EventSink`] for operations that emit core events.
+    pub fn event_sink(&self) -> Arc<dyn EventSink> {
+        Arc::new(self.sink.clone())
+    }
+
     /// Classify and submit an argv (cold start or forwarded). Returns `false`
     /// when a deep link was present but rejected or not delivered.
     pub fn submit_args(&self, argv: &[String]) -> bool {
@@ -135,6 +143,14 @@ impl LaunchRouter {
     }
 }
 
+/// The models core events are delivered to.
+pub struct ShellConsumers {
+    pub import_intents: Entity<ImportIntentModel>,
+    /// `CoreEvent::ProjectScanned` (spec §4.4); `None` before the shell
+    /// models exist.
+    pub projects: Option<Entity<ProjectsModel>>,
+}
+
 /// What the pump should do after [`dispatch`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dispatched {
@@ -150,7 +166,7 @@ pub enum Dispatched {
 pub fn dispatch(
     message: ShellMessage,
     router: &LaunchRouter,
-    import_intents: &Entity<ImportIntentModel>,
+    consumers: &ShellConsumers,
     cx: &mut App,
 ) -> Dispatched {
     match message {
@@ -163,7 +179,15 @@ pub fn dispatch(
             Dispatched::Activate
         }
         ShellMessage::Core(CoreEvent::ImportIntent(intent)) => {
-            import_intents.update(cx, |model, cx| model.deliver(&intent, cx));
+            consumers
+                .import_intents
+                .update(cx, |model, cx| model.deliver(&intent, cx));
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::ProjectScanned(payload)) => {
+            if let Some(projects) = &consumers.projects {
+                projects.update(cx, |model, cx| model.on_scanned(&payload, cx));
+            }
             Dispatched::Handled
         }
         // Other consumers (spec §4.4) attach here with their tickets.
