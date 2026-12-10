@@ -1,5 +1,6 @@
 mod error;
 mod ready;
+mod recover;
 
 use std::ffi::OsString;
 use std::io;
@@ -16,6 +17,7 @@ use crate::fs_util::run_blocking_fs_with;
 
 pub use error::StartupError;
 pub use ready::{run_startup_attempt, StartupHost};
+pub use recover::{rebuild_startup_attempt, retry_startup_attempt, RebuildUnavailable};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
