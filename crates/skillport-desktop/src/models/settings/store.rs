@@ -1,7 +1,7 @@
 //! Stored interface and font preferences: the four 2.0 interface keys the
 //! 1.1.4 bridge writes (spec §6.2), the 1.x font keys read in place
 //! (`ui_font_v3` family, `font_scale_v1`) and the 2.0-only sidebar layout
-//! keys (`sidebar.rs`). Read and written only through
+//! keys (`sidebar.rs`, `presentation.rs`). Read and written only through
 //! `skillport_core::operations::settings`. `theme_v2` belongs to
 //! `AppearanceModel` and is not read here.
 
@@ -13,6 +13,7 @@ use skillport_core::services::settings::policy::{
     is_settings_section_id, SECTIONS_COLLAPSED_MAX_ENTRIES, SECTIONS_COLLAPSED_MAX_SERIALIZED,
 };
 
+use super::presentation::{ListPresentations, SKILL_LIST_PRESENTATION_KEY};
 use super::sidebar::SidebarPrefs;
 use crate::core_state::CoreState;
 use crate::i18n::Language;
@@ -158,11 +159,12 @@ pub struct StoredSettings {
     pub sections_collapsed: SectionsCollapsed,
     pub font: FontPreference,
     pub sidebar: SidebarPrefs,
+    pub presentations: ListPresentations,
 }
 
 impl StoredSettings {
     /// Every key the model reads, in one `get_settings` call.
-    pub const READ_KEYS: [&'static str; 15] = [
+    pub const READ_KEYS: [&'static str; 16] = [
         UI_LANGUAGE_KEY,
         CENTRAL_SIDEBAR_PINNED_KEY,
         LOGS_DENSITY_KEY,
@@ -178,6 +180,7 @@ impl StoredSettings {
         SidebarPrefs::READ_KEYS[3],
         SidebarPrefs::READ_KEYS[4],
         SidebarPrefs::READ_KEYS[5],
+        SKILL_LIST_PRESENTATION_KEY,
     ];
 
     /// Parse stored values; a missing or illegal value gives the spec §6.2
@@ -203,6 +206,9 @@ impl StoredSettings {
                     .unwrap_or_default(),
             },
             sidebar: SidebarPrefs::from_settings(&get),
+            presentations: get(SKILL_LIST_PRESENTATION_KEY)
+                .map(ListPresentations::from_setting)
+                .unwrap_or_default(),
         }
     }
 }
