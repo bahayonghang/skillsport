@@ -62,6 +62,7 @@ skillport-desktop --data-dir <fixture>/home/.skillsmanage --perf-report <dir>/ru
 
 - 默认脚本化场景：列表首屏出现 → 自动滚动 10 s → 预热 5 s → 统计 60 s 空闲帧 → 写报表 → 退出。
 - 可选：`--perf-scroll-secs N`、`--perf-idle-secs N`（缩短调试运行）、`--perf-manual`（不自动滚动，手动滚轮，关窗时写报表，不统计空闲帧）。
+- 可选：`--perf-cards list|grid`（W2-01）：Central 路由把已加载的名称画成 `SkillCard` 列表行或网格卡片（标签、安装点、状态按行号合成），测量卡片渲染器的滚动帧时间；报表 `scenario.cards` 记录所选布局。正式 Central 页面接入卡片后此开关可删除。
 - 输出：`run1.json`（`schema = skillport.perf-report.v1`）与 `run1.md`（§8 七行表，含状态：通过 / 超预算 / 未测）。
 - 不带 `--perf-report` 时不安装任何计时器、探针或监听（D17）。
 - 时间起点：Windows 上为内核记录的进程创建时间（`GetProcessTimes`），因此包含 `main` 之前的加载时间。
