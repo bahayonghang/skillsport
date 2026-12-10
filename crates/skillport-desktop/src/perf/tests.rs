@@ -54,6 +54,34 @@ fn startup_and_list_interactive_come_from_the_first_frames() {
 }
 
 #[test]
+fn startup_marks_keep_the_first_time_of_each_name_in_order() {
+    let mut recorder = PerfRecorder::default();
+    recorder.mark("gpui-ready", ms(120));
+    recorder.mark("window-open", ms(180));
+    recorder.mark("gpui-ready", ms(400)); // a repeat does not move the mark
+    recorder.mark("startup-ready", ms(260));
+
+    let report = recorder.report(meta());
+    let marks: Vec<(&str, f64)> = report
+        .startup_marks
+        .iter()
+        .map(|mark| (mark.name, mark.ms))
+        .collect();
+    // Ordered by time, not by first call.
+    assert_eq!(
+        marks,
+        [
+            ("gpui-ready", 120.0),
+            ("window-open", 180.0),
+            ("startup-ready", 260.0)
+        ]
+    );
+    let json = serde_json::to_value(&report).unwrap();
+    assert_eq!(json["startup_marks"][1]["name"], "window-open");
+    assert_eq!(json["startup_marks"][1]["ms"], 180.0);
+}
+
+#[test]
 fn only_frames_after_scroll_input_are_scroll_samples() {
     let mut recorder = PerfRecorder::default();
     frame(&mut recorder, 0, 10); // not a scroll frame

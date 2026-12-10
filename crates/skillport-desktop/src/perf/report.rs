@@ -47,6 +47,13 @@ impl Stats {
     }
 }
 
+/// A named start-up milestone (`perf::mark`), in ms since process creation.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StartupMark {
+    pub name: &'static str,
+    pub ms: f64,
+}
+
 /// Nearest-rank percentile (`ceil(p / 100 * n)`-th smallest). `samples` must
 /// not be empty.
 pub fn percentile(samples: &[f64], p: f64) -> f64 {
@@ -79,6 +86,7 @@ pub struct Measured {
     pub search: Option<Stats>,
     pub idle: Option<IdleResult>,
     pub frames_total: u64,
+    pub startup_marks: Vec<StartupMark>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -131,6 +139,8 @@ pub struct PerfReport {
     pub search: Option<Stats>,
     pub idle: Option<IdleResult>,
     pub frames_total: u64,
+    /// Start-up milestones in time order (where the first-frame time goes).
+    pub startup_marks: Vec<StartupMark>,
     pub budgets: Vec<BudgetRow>,
 }
 
@@ -155,6 +165,7 @@ impl PerfReport {
             search: measured.search,
             idle: measured.idle,
             frames_total: measured.frames_total,
+            startup_marks: measured.startup_marks,
             budgets,
         }
     }

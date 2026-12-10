@@ -92,6 +92,12 @@ fn record<R>(f: impl FnOnce(&mut PerfRecorder, Duration) -> R) -> Option<R> {
     Some(f(&mut recorder, at))
 }
 
+/// A named start-up milestone (first time per name), reported as
+/// `startup_marks` so the first-frame time can be split into phases.
+pub fn mark(name: &'static str) {
+    record(|recorder, at| recorder.mark(name, at));
+}
+
 /// First thing in the root view's `render`.
 pub fn frame_begin() {
     record(|recorder, at| recorder.frame_begin(at));

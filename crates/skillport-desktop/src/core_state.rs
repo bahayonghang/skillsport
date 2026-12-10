@@ -35,9 +35,11 @@ impl CoreState {
     pub async fn get(&self) -> Result<Arc<AppState>, String> {
         self.state
             .get_or_try_init(|| async {
+                crate::perf::mark("db-open-start");
                 let pool = db::open_database(&self.db_path)
                     .await
                     .map_err(|error| error.to_string())?;
+                crate::perf::mark("db-open-done");
                 Ok(Arc::new(AppState::new(
                     pool,
                     Arc::new(SystemSecretStore::default()),

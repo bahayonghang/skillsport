@@ -302,6 +302,7 @@ impl Render for AppShell {
         // `--perf-report` frame timing (W0-07): begins with the root render,
         // ends when the probe (last child) paints. No-ops otherwise.
         perf::frame_begin();
+        perf::mark("shell-render");
         let tokens = theme::tokens(cx);
         let window_width = window.viewport_size().width;
         self.layout.sync_window(window_width);

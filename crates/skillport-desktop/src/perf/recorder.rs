@@ -58,12 +58,20 @@ pub struct PerfRecorder {
     idle_start: Option<Duration>,
     idle_end: Option<Duration>,
     idle_frames: u64,
+    marks: Vec<(&'static str, Duration)>,
 }
 
 impl PerfRecorder {
     /// `main` started (separates loader time from app start-up).
     pub fn main_entered(&mut self, at: Duration) {
         self.main_entry = Some(at);
+    }
+
+    /// A named start-up milestone; only the first time of each name counts.
+    pub fn mark(&mut self, name: &'static str, at: Duration) {
+        if !self.marks.iter().any(|(seen, _)| *seen == name) {
+            self.marks.push((name, at));
+        }
     }
 
     /// Root view render started (first thing in `render`).
@@ -145,6 +153,18 @@ impl PerfRecorder {
         }
     }
 
+    fn startup_marks(&self) -> Vec<report::StartupMark> {
+        let mut marks = self.marks.clone();
+        marks.sort_by_key(|(_, at)| *at);
+        marks
+            .into_iter()
+            .map(|(name, at)| report::StartupMark {
+                name,
+                ms: millis(at),
+            })
+            .collect()
+    }
+
     pub fn report(&self, meta: ReportMeta) -> PerfReport {
         let idle = match (self.idle_start, self.idle_end) {
             (Some(start), Some(end)) => Some(IdleResult {
@@ -171,6 +191,7 @@ impl PerfRecorder {
                 search: Stats::of(&self.search_ms),
                 idle,
                 frames_total: self.frames_total,
+                startup_marks: self.startup_marks(),
             },
         )
     }

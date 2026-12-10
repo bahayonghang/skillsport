@@ -64,15 +64,19 @@ pub fn run() {
     let router = LaunchRouter::new(sender);
     // Cold start: queued in core until the import model is ready.
     router.submit_args(&argv);
+    crate::perf::mark("pre-gpui");
 
     gpui_kit::application()
         .with_assets(ui::AppAssets)
         .forward_open_urls(router.sender())
         .run(move |cx| {
+            crate::perf::mark("gpui-run");
             gpui_kit::init(cx);
+            crate::perf::mark("kit-init");
             let core = CoreState::new(skillport_core::paths::app_database_path());
             // Runs `theme::init`, so `ui::init` comes after it.
             let appearance = AppearanceModel::install(AppearanceDeps::production(core.clone()), cx);
+            crate::perf::mark("theme-init");
             ui::init(cx);
             shell::bind_keys(cx);
             // Applies the system language now and the stored `ui_language_v2`
@@ -105,9 +109,11 @@ pub fn run() {
 
             let ready =
                 futures_util::future::join(appearance.read(cx).ready(), settings.read(cx).ready());
+            crate::perf::mark("models-created");
             cx.spawn(async move |cx| {
                 let timeout = cx.background_executor().timer(APPEARANCE_WAIT);
                 futures_util::future::select(pin!(ready), pin!(timeout)).await;
+                crate::perf::mark("appearance-wait-done");
                 cx.update(|cx| open_main_window(appearance, core, import_intents, models, cx));
             })
             .detach();
@@ -160,6 +166,7 @@ fn open_main_window(
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, move |window, cx| {
+        crate::perf::mark("window-created");
         appearance.update(cx, |model, cx| model.attach_window(window, cx));
         let central = cx.new(|cx| CentralModel::new(core_source(core), cx));
         let deps = ShellDeps {
