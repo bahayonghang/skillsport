@@ -17,7 +17,7 @@ use crate::ui::{IconName, Tone};
 /// The glyphs a card uses, by meaning. `IconName` is neither `Copy` nor
 /// comparable, so the model names glyphs here and the renderer maps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Glyph {
+pub enum CardGlyph {
     Plus,
     Minus,
     Delete,
@@ -39,24 +39,24 @@ pub enum Glyph {
     Links,
 }
 
-impl Glyph {
+impl CardGlyph {
     pub fn icon(self) -> IconName {
         match self {
-            Glyph::Plus => IconName::Plus,
-            Glyph::Minus => IconName::Minus,
-            Glyph::Delete => IconName::Delete,
-            Glyph::Close => IconName::Close,
-            Glyph::ArrowDown => IconName::ArrowDown,
-            Glyph::TriangleAlert => IconName::TriangleAlert,
-            Glyph::CircleX => IconName::CircleX,
-            Glyph::Info => IconName::Info,
-            Glyph::Folder => IconName::Folder,
-            Glyph::FolderOpen => IconName::FolderOpen,
-            Glyph::Central => IconName::Globe,
-            Glyph::SkillsCli => IconName::SquareTerminal,
-            Glyph::Plugin => IconName::Frame,
-            Glyph::ReadOnly => IconName::Eye,
-            Glyph::Links => IconName::Network,
+            CardGlyph::Plus => IconName::Plus,
+            CardGlyph::Minus => IconName::Minus,
+            CardGlyph::Delete => IconName::Delete,
+            CardGlyph::Close => IconName::Close,
+            CardGlyph::ArrowDown => IconName::ArrowDown,
+            CardGlyph::TriangleAlert => IconName::TriangleAlert,
+            CardGlyph::CircleX => IconName::CircleX,
+            CardGlyph::Info => IconName::Info,
+            CardGlyph::Folder => IconName::Folder,
+            CardGlyph::FolderOpen => IconName::FolderOpen,
+            CardGlyph::Central => IconName::Globe,
+            CardGlyph::SkillsCli => IconName::SquareTerminal,
+            CardGlyph::Plugin => IconName::Frame,
+            CardGlyph::ReadOnly => IconName::Eye,
+            CardGlyph::Links => IconName::Network,
         }
     }
 }
@@ -73,14 +73,14 @@ pub const MAX_PLATFORM_ICONS: usize = 6;
 pub struct Chip {
     pub tone: Tone,
     pub label: SharedString,
-    pub icon: Option<Glyph>,
+    pub icon: Option<CardGlyph>,
     pub tooltip: Option<SharedString>,
     /// Machine-readable value (repository, publisher): code type.
     pub mono: bool,
 }
 
 impl Chip {
-    fn new(tone: Tone, label: impl Into<SharedString>, icon: Option<Glyph>) -> Self {
+    fn new(tone: Tone, label: impl Into<SharedString>, icon: Option<CardGlyph>) -> Self {
         Self {
             tone,
             label: label.into(),
@@ -115,7 +115,7 @@ pub struct Summary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionSpec<A> {
     pub action: A,
-    pub icon: Glyph,
+    pub icon: CardGlyph,
     /// Accessible name and tooltip, naming the skill.
     pub label: SharedString,
     pub enabled: bool,
@@ -127,7 +127,7 @@ pub struct ActionSpec<A> {
 }
 
 impl<A> ActionSpec<A> {
-    fn new(action: A, icon: Glyph, label: SharedString) -> Self {
+    fn new(action: A, icon: CardGlyph, label: SharedString) -> Self {
         Self {
             action,
             icon,
@@ -255,32 +255,32 @@ pub fn update_chip(update: &UpdateState, language: Language) -> Option<Chip> {
         UpdateStatus::UpdateAvailable => (
             Tone::Warning,
             keys::central::updateStatus::update_available,
-            Glyph::ArrowDown,
+            CardGlyph::ArrowDown,
         ),
         UpdateStatus::RemoteMissing => (
             Tone::Warning,
             keys::central::updateStatus::remote_missing,
-            Glyph::TriangleAlert,
+            CardGlyph::TriangleAlert,
         ),
         UpdateStatus::Error => (
             Tone::Danger,
             keys::central::updateStatus::error,
-            Glyph::CircleX,
+            CardGlyph::CircleX,
         ),
         UpdateStatus::Checking => (
             Tone::Info,
             keys::central::updateStatus::checking,
-            Glyph::Info,
+            CardGlyph::Info,
         ),
         UpdateStatus::Unsupported => (
             Tone::Neutral,
             keys::central::updateStatus::unsupported,
-            Glyph::Info,
+            CardGlyph::Info,
         ),
         UpdateStatus::Cancelled => (
             Tone::Neutral,
             keys::central::updateStatus::cancelled,
-            Glyph::Info,
+            CardGlyph::Info,
         ),
     };
     let chip = Chip::new(tone, tr(key), Some(icon));
@@ -308,7 +308,7 @@ pub fn platform_source_chip(card: &PlatformCard, language: Language) -> Chip {
         return Chip::new(
             Tone::Info,
             tr(keys::platform::originPlugin),
-            Some(Glyph::Plugin),
+            Some(CardGlyph::Plugin),
         );
     }
     let link = match card.link_type {
@@ -316,16 +316,20 @@ pub fn platform_source_chip(card: &PlatformCard, language: Language) -> Chip {
         LinkType::Copy | LinkType::Native => keys::platform::sourceCopyLabel,
     };
     let (tone, key, icon) = match platform_origin(card.install_origin, card.link_type) {
-        InstallOrigin::Central => (Tone::Info, keys::platform::sourceCentral, Glyph::Central),
+        InstallOrigin::Central => (
+            Tone::Info,
+            keys::platform::sourceCentral,
+            CardGlyph::Central,
+        ),
         InstallOrigin::SkillsCli => (
             Tone::Secondary,
             keys::platform::sourceSkillsCli,
-            Glyph::SkillsCli,
+            CardGlyph::SkillsCli,
         ),
         InstallOrigin::Standalone => (
             Tone::Neutral,
             keys::platform::sourceStandalone,
-            Glyph::FolderOpen,
+            CardGlyph::FolderOpen,
         ),
     };
     let label = tr(key);
@@ -407,7 +411,7 @@ pub fn project_chips(projects: &[LinkedProject], language: Language) -> Vec<Chip
             let name = path_basename(&project.path)
                 .map(|name| SharedString::from(name.to_string()))
                 .unwrap_or_else(|| fallback.clone());
-            Chip::new(Tone::Neutral, name, Some(Glyph::Folder)).tooltip(project.path.clone())
+            Chip::new(Tone::Neutral, name, Some(CardGlyph::Folder)).tooltip(project.path.clone())
         })
         .collect()
 }
@@ -440,21 +444,23 @@ fn placement_chip(state: PlacementState, language: Language) -> Chip {
         PlacementState::DirectCopy => (
             Tone::Warning,
             keys::skillsCli::placement::copy,
-            Glyph::TriangleAlert,
+            CardGlyph::TriangleAlert,
         ),
         PlacementState::Conflict => (
             Tone::Danger,
             keys::skillsCli::placement::conflict,
-            Glyph::CircleX,
+            CardGlyph::CircleX,
         ),
         PlacementState::Unavailable => (
             Tone::Warning,
             keys::skillsCli::placement::unavailable,
-            Glyph::TriangleAlert,
+            CardGlyph::TriangleAlert,
         ),
-        PlacementState::Missing | PlacementState::ManagedLink => {
-            (Tone::Info, keys::skillsCli::placement::missing, Glyph::Info)
-        }
+        PlacementState::Missing | PlacementState::ManagedLink => (
+            Tone::Info,
+            keys::skillsCli::placement::missing,
+            CardGlyph::Info,
+        ),
     };
     Chip::new(tone, catalog().t(language, key), Some(icon))
 }
@@ -496,7 +502,7 @@ impl Scenario for CentralCard {
             .is_some_and(|u| u.status == UpdateStatus::UpdateAvailable && !u.updating);
         let mut update = ActionSpec::new(
             CentralAction::Update,
-            Glyph::ArrowDown,
+            CardGlyph::ArrowDown,
             named(language, keys::central::updateSkillLabel, name),
         );
         update.enabled = can_update;
@@ -512,18 +518,18 @@ impl Scenario for CentralCard {
         model.actions = vec![
             ActionSpec::new(
                 CentralAction::InstallTo,
-                Glyph::Plus,
+                CardGlyph::Plus,
                 named(language, keys::central::installLabel, name),
             ),
             update,
             ActionSpec::new(
                 CentralAction::UninstallFromPlatforms,
-                Glyph::Minus,
+                CardGlyph::Minus,
                 named(language, keys::central::uninstallFromPlatformsLabel, name),
             ),
             ActionSpec::new(
                 CentralAction::Delete,
-                Glyph::Delete,
+                CardGlyph::Delete,
                 named(language, keys::central::deleteSkillLabel, name),
             )
             .danger(),
@@ -550,7 +556,7 @@ impl Scenario for PlatformCard {
             model.chips.push(Chip::new(
                 Tone::Info,
                 c.t(language, keys::platform::readOnly),
-                Some(Glyph::ReadOnly),
+                Some(CardGlyph::ReadOnly),
             ));
         }
         model.chips.extend(usage_chip(self.usage_30d, language));
@@ -559,7 +565,7 @@ impl Scenario for PlatformCard {
             .extend(self.lifetime.map(|usage| rank_chip(usage, language)));
         model.actions.push(ActionSpec::new(
             PlatformAction::InstallTo,
-            Glyph::Plus,
+            CardGlyph::Plus,
             named(language, keys::central::installLabel, name),
         ));
         if !self.read_only {
@@ -570,7 +576,7 @@ impl Scenario for PlatformCard {
             );
             model
                 .actions
-                .push(ActionSpec::new(PlatformAction::Uninstall, Glyph::Close, label).danger());
+                .push(ActionSpec::new(PlatformAction::Uninstall, CardGlyph::Close, label).danger());
         }
         model
     }
@@ -590,12 +596,12 @@ impl Scenario for ProjectCard {
             ProjectOrigin::Central => Chip::new(
                 Tone::Info,
                 c.t(language, keys::platform::sourceCentral),
-                Some(Glyph::Central),
+                Some(CardGlyph::Central),
             ),
             ProjectOrigin::Project => Chip::new(
                 Tone::Neutral,
                 c.t(language, keys::central::linkedProjectFallback),
-                Some(Glyph::Folder),
+                Some(CardGlyph::Folder),
             ),
         });
         model.platforms = vec![self.platform.clone()];
@@ -608,7 +614,7 @@ impl Scenario for ProjectCard {
             ],
         );
         model.actions =
-            vec![ActionSpec::new(ProjectAction::Uninstall, Glyph::Close, label).danger()];
+            vec![ActionSpec::new(ProjectAction::Uninstall, CardGlyph::Close, label).danger()];
         model
     }
 }
@@ -631,7 +637,7 @@ impl Scenario for MarketplaceCard {
         if self.installable {
             model.actions.push(ActionSpec::new(
                 MarketplaceAction::Install,
-                Glyph::ArrowDown,
+                CardGlyph::ArrowDown,
                 named(language, keys::skillCard::installLabel, &self.core.name),
             ));
         }
@@ -675,7 +681,7 @@ impl Scenario for SkillsCliCard {
             model.status = Some(Chip::new(
                 Tone::Warning,
                 c.t(language, keys::skillsCli::updateAvailable),
-                Some(Glyph::ArrowDown),
+                Some(CardGlyph::ArrowDown),
             ));
             model.chips.extend(placement);
         } else {
@@ -683,7 +689,7 @@ impl Scenario for SkillsCliCard {
         }
         let mut uninstall = ActionSpec::new(
             SkillsCliAction::Uninstall,
-            Glyph::Delete,
+            CardGlyph::Delete,
             named(language, keys::skillsCli::uninstall, name),
         )
         .danger();
@@ -694,7 +700,7 @@ impl Scenario for SkillsCliCard {
         model.actions = vec![
             ActionSpec::new(
                 SkillsCliAction::ManageLinks,
-                Glyph::Links,
+                CardGlyph::Links,
                 named(language, keys::skillsCli::manageLinksLabel, name),
             ),
             uninstall,
@@ -717,12 +723,12 @@ impl Scenario for CollectionCard {
         model.actions = vec![
             ActionSpec::new(
                 CollectionAction::InstallTo,
-                Glyph::Plus,
+                CardGlyph::Plus,
                 named(language, keys::central::installLabel, name),
             ),
             ActionSpec::new(
                 CollectionAction::Remove,
-                Glyph::Close,
+                CardGlyph::Close,
                 named(language, keys::collection::removeSkillLabel, name),
             )
             .danger(),

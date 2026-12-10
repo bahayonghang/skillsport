@@ -23,7 +23,7 @@ pub use layout::{grid_columns, grid_rows, row_items, row_of, Presentation};
 pub use list::{presentation_toggle, CardList, CardListEvent, SKELETON_COUNT};
 pub use model::{
     install_dots, path_basename, placement_status, platform_origin, summary, unique_projects,
-    visible, ActionSpec, CardModel, Chip, Dots, Glyph, Summary, MAX_DOTS, MAX_PLATFORM_ICONS,
+    visible, ActionSpec, CardGlyph, CardModel, Chip, Dots, Summary, MAX_DOTS, MAX_PLATFORM_ICONS,
     MAX_TAGS,
 };
 pub use render::{ActionHandler, HoverHandler};
