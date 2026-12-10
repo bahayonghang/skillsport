@@ -28,10 +28,10 @@
 - [x] 侧边栏：分组导航、平台分区（计数、Universal 成组、隐藏空平台、扫描状态）、项目分区（排序、置顶、扫描中指示）、可调宽、收起态 — W1-04（`shell/sidebar.rs`、`shell/layout.rs`；置顶以排序与图钉标记呈现，切换置顶的操作随 W2-09 项目页）
 - [x] 路由、导航历史（`Alt+←` / `Alt+→`）、页头（56 px）与命令栏（44 px）按宽度分级退化 — W1-04（`shell/route.rs`、`ui/page_header.rs`；各页面内容随 W2）
 - [ ] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08
-- [ ] 启动：`StartupGate` / `StartupRecoveryView`、迁移进度（`system://migration-progress`）、首次引导 — W1-09
+- [x] 启动：`StartupGate` / `StartupRecoveryView`、迁移进度（`system://migration-progress`）、首次引导 — W1-09（`models/startup.rs` 后台启动与恢复状态、`shell/startup_view.rs` 恢复视图与迁移提示、`shell/onboarding.rs` 四步引导，设置页可再次打开；设置页本体随 W2-17）
 - [x] 深链导入意图（`ImportIntentController`、`SkillImportLauncher`） — W1-07（单实例转发、冷 / 热深链、`ImportIntentModel` 与占位提示；GitHub 导入向导本体随 W2 页面）
 - [x] Toast 与异步失败反馈（1.x `async-error-feedback` 契约） — W1-02（`ui::Toast`、`ui::ActionFeedback` + `ui::report_failure`、`i18n::format_backend_error`）
-- [ ] 外部变更监视（`externalChangeWatcher`）触发的刷新 — W1-09
+- [x] 外部变更监视（`externalChangeWatcher`）触发的刷新 — W1-09（`models/data_watch.rs`：窗口激活后防抖 300 ms 读数据变更标记，变化才刷新 Central 与项目；标签组随其 2.0 模型）
 
 ## Dashboard（1.x 约 1,780 行）— W2-02
 
