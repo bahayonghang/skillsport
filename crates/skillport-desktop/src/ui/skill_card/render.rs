@@ -26,6 +26,9 @@ use crate::theme;
 use crate::theme::tokens::{radius, size, skill_card as geo, spacing, Tint, Tokens};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 
+/// Grid header: how much faster the source chip shrinks than the name.
+const SOURCE_SHRINK: f32 = 8.;
+
 /// Runs one of the card's actions.
 pub type ActionHandler<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 /// Pointer entered (`true`) or left the card.
@@ -213,13 +216,13 @@ pub(super) fn grid_card<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> Any
                 .h(spacing::XL)
                 .children(checkbox(&parts, &tokens))
                 .child(name(&parts, TextRole::Title, &tokens))
-                // The name keeps priority; the source chip truncates first.
-                .children(
-                    model
-                        .source
-                        .as_ref()
-                        .map(|c| chip("source", c, &tokens).min_w_0().flex_shrink(1.)),
-                )
+                // The name keeps priority: the source chip gives way first
+                // (a much larger shrink weight than the name's 1).
+                .children(model.source.as_ref().map(|c| {
+                    chip("source", c, &tokens)
+                        .min_w_0()
+                        .flex_shrink(SOURCE_SHRINK)
+                }))
                 .child(div().flex_1())
                 .child(grid_actions(&parts)),
         )
