@@ -1,0 +1,379 @@
+//! The command palette and the shortcuts sheet in the real shell (W1-08):
+//! `Ctrl+K` / the title-bar trigger, background search over skills,
+//! platforms, projects, pages and commands, keyboard selection and running,
+//! the Central load status, and `?` / `Ctrl+/` for the sheet.
+
+mod support;
+
+use gpui::{Entity, SharedString, TestAppContext, VisualTestContext};
+use skillport_desktop::shell::palette::{CommandPalette, DIALOG_KEY};
+use skillport_desktop::shell::route::Route;
+use skillport_desktop::shell::search::SearchGroup;
+use skillport_desktop::shell::shortcuts_sheet::SHEET_KEY;
+use support::shell::{mount_shell, mount_shell_with, settle, Harness, Platforms, ShellOptions};
+use support::ui::{click, modal_ids, press, redraw};
+
+/// The shell with Central loaded and its skills indexed.
+fn ready(cx: &mut TestAppContext) -> (Harness, &mut VisualTestContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    let central = harness.central.clone();
+    settle(cx, |cx| central.read(cx).skills().is_some());
+    redraw(cx);
+    (harness, cx)
+}
+
+fn open(cx: &mut VisualTestContext, key: &str) -> bool {
+    redraw(cx);
+    modal_ids(cx).contains(&SharedString::from(key.to_string()))
+}
+
+fn palette(harness: &Harness, cx: &mut VisualTestContext) -> Entity<CommandPalette> {
+    redraw(cx);
+    let view = harness.view.clone();
+    cx.update(|window, cx| view.read(cx).palette(window, cx))
+        .expect("the palette is open")
+}
+
+fn route(harness: &Harness, cx: &mut VisualTestContext) -> Route {
+    let view = harness.view.clone();
+    cx.update(|_, cx| view.read(cx).route().clone())
+}
+
+/// `(group, key)` of every hit, in display order.
+fn hits(
+    palette: &Entity<CommandPalette>,
+    cx: &mut VisualTestContext,
+) -> Vec<(SearchGroup, String)> {
+    redraw(cx);
+    cx.update(|_, cx| {
+        palette
+            .read(cx)
+            .hits()
+            .map(|hit| (hit.group, hit.key.to_string()))
+            .collect()
+    })
+}
+
+fn highlighted(
+    palette: &Entity<CommandPalette>,
+    cx: &mut VisualTestContext,
+) -> (SearchGroup, String) {
+    redraw(cx);
+    cx.update(|_, cx| {
+        let hit = palette
+            .read(cx)
+            .highlighted()
+            .expect("a highlighted hit")
+            .clone();
+        (hit.group, hit.key.to_string())
+    })
+}
+
+/// Type into the focused field, then let the background search finish.
+fn type_text(cx: &mut VisualTestContext, text: &str) {
+    cx.simulate_input(text);
+    redraw(cx);
+}
+
+fn click_on(cx: &mut VisualTestContext, selector: &'static str) {
+    redraw(cx);
+    let center = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .center();
+    click(cx, center.x, center.y);
+}
+
+fn shown(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    redraw(cx);
+    cx.debug_bounds(selector).is_some()
+}
+
+// ── Opening and closing ───────────────────────────────────────────
+
+#[gpui::test]
+fn ctrl_k_opens_the_palette_with_the_search_field_focused(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    assert!(open(cx, DIALOG_KEY));
+    // Typing goes straight into the field.
+    type_text(cx, "gamma");
+    let palette = palette(&harness, cx);
+    assert_eq!(
+        cx.update(|_, cx| palette.read(cx).query().to_string()),
+        "gamma"
+    );
+    assert_eq!(
+        hits(&palette, cx),
+        [(SearchGroup::Projects, "gamma".to_string())]
+    );
+}
+
+#[gpui::test]
+fn ctrl_k_and_escape_close_it_and_shell_keys_work_again(cx: &mut TestAppContext) {
+    let (_, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    assert!(open(cx, DIALOG_KEY));
+    press(cx, "ctrl-k");
+    assert!(!open(cx, DIALOG_KEY), "Ctrl+K inside the palette closes it");
+
+    press(cx, "ctrl-k");
+    assert!(open(cx, DIALOG_KEY));
+    press(cx, "escape");
+    assert!(!open(cx, DIALOG_KEY), "Escape closes it");
+    // Focus went back into the shell: its keys reach it again.
+    press(cx, "ctrl-k");
+    assert!(open(cx, DIALOG_KEY));
+}
+
+#[gpui::test]
+fn the_title_bar_trigger_opens_the_palette(cx: &mut TestAppContext) {
+    let (_, cx) = ready(cx);
+    click_on(cx, "title-search");
+    assert!(open(cx, DIALOG_KEY));
+}
+
+// ── Search ───────────────────────────────────────────────────────
+
+#[gpui::test]
+fn nothing_typed_lists_commands_pages_skills_platforms_and_projects(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    let palette = palette(&harness, cx);
+    let all = hits(&palette, cx);
+    let groups: Vec<SearchGroup> =
+        all.iter()
+            .map(|(group, _)| *group)
+            .fold(Vec::new(), |mut groups, group| {
+                if groups.last() != Some(&group) {
+                    groups.push(group);
+                }
+                groups
+            });
+    assert_eq!(
+        groups,
+        [
+            SearchGroup::Actions,
+            SearchGroup::Pages,
+            SearchGroup::Skills,
+            SearchGroup::Platforms,
+            SearchGroup::Projects,
+        ]
+    );
+    assert!(all.contains(&(SearchGroup::Skills, "alpha-skill".to_string())));
+    assert!(all.contains(&(SearchGroup::Actions, "refresh-central".to_string())));
+    assert!(shown(cx, "palette-row-0"));
+}
+
+#[gpui::test]
+fn typing_filters_every_group_and_ranks_label_matches_first(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    type_text(cx, "alpha");
+    let palette = palette(&harness, cx);
+    assert!(!cx.update(|_, cx| palette.read(cx).is_searching()));
+    assert_eq!(
+        hits(&palette, cx),
+        [
+            (SearchGroup::Skills, "alpha-skill".to_string()),
+            (SearchGroup::Projects, "alpha".to_string()),
+        ]
+    );
+    // Descriptions are searched too.
+    cx.simulate_keystrokes("ctrl-a backspace");
+    type_text(cx, "pull requests");
+    assert_eq!(
+        hits(&palette, cx),
+        [(SearchGroup::Skills, "alpha-skill".to_string())]
+    );
+
+    cx.simulate_keystrokes("ctrl-a backspace");
+    type_text(cx, "zzz-nothing");
+    assert!(hits(&palette, cx).is_empty());
+    assert!(shown(cx, "palette-empty"));
+}
+
+// ── Keyboard selection and running ───────────────────────────────
+
+#[gpui::test]
+fn arrows_move_the_highlight_and_wrap(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    type_text(cx, "alpha");
+    let palette = palette(&harness, cx);
+    assert_eq!(highlighted(&palette, cx).1, "alpha-skill");
+    press(cx, "down");
+    assert_eq!(highlighted(&palette, cx).1, "alpha");
+    press(cx, "down");
+    assert_eq!(
+        highlighted(&palette, cx).1,
+        "alpha-skill",
+        "wraps to the top"
+    );
+    press(cx, "up");
+    assert_eq!(highlighted(&palette, cx).1, "alpha", "wraps to the bottom");
+    assert_eq!(
+        cx.update(|_, cx| palette.read(cx).query().to_string()),
+        "alpha"
+    );
+}
+
+#[gpui::test]
+fn enter_on_a_project_platform_or_page_navigates_and_closes(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    type_text(cx, "gamma");
+    press(cx, "enter");
+    assert!(!open(cx, DIALOG_KEY));
+    assert_eq!(route(&harness, cx), Route::Project("gamma".into()));
+
+    press(cx, "ctrl-k");
+    type_text(cx, "kiro");
+    let palette = palette(&harness, cx);
+    assert_eq!(
+        highlighted(&palette, cx),
+        (SearchGroup::Platforms, "kiro".to_string())
+    );
+    press(cx, "enter");
+    assert_eq!(route(&harness, cx), Route::Platform("kiro".into()));
+
+    press(cx, "ctrl-k");
+    type_text(cx, "settings");
+    let palette = self::palette(&harness, cx);
+    assert_eq!(highlighted(&palette, cx).0, SearchGroup::Pages);
+    press(cx, "enter");
+    assert_eq!(route(&harness, cx), Route::Settings);
+}
+
+#[gpui::test]
+fn enter_on_a_skill_shows_the_library(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    harness
+        .view
+        .update(cx, |shell, cx| shell.navigate(Route::Settings, cx));
+    press(cx, "ctrl-k");
+    type_text(cx, "alpha-skill");
+    press(cx, "enter");
+    assert_eq!(route(&harness, cx), Route::Central);
+}
+
+#[gpui::test]
+fn enter_on_a_command_runs_it_after_the_palette_closes(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    harness.store.take();
+    press(cx, "ctrl-k");
+    type_text(cx, "collapse sidebar");
+    let palette = palette(&harness, cx);
+    assert_eq!(
+        highlighted(&palette, cx),
+        (SearchGroup::Actions, "toggle-sidebar".to_string())
+    );
+    press(cx, "enter");
+    assert!(!open(cx, DIALOG_KEY));
+    assert_eq!(
+        harness.store.take(),
+        [("sidebar_collapsed_v2".to_string(), "true".to_string())]
+    );
+}
+
+#[gpui::test]
+fn clicking_a_row_runs_it(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    type_text(cx, "beta");
+    click_on(cx, "palette-row-0");
+    assert!(!open(cx, DIALOG_KEY));
+    assert_eq!(route(&harness, cx), Route::Project("beta".into()));
+}
+
+#[gpui::test]
+fn the_central_refresh_command_reloads_central(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    let before = harness
+        .central_loads
+        .load(std::sync::atomic::Ordering::SeqCst);
+    press(cx, "ctrl-k");
+    type_text(cx, "refresh central");
+    press(cx, "enter");
+    redraw(cx);
+    assert_eq!(
+        harness
+            .central_loads
+            .load(std::sync::atomic::Ordering::SeqCst),
+        before + 1
+    );
+}
+
+// ── Central status ───────────────────────────────────────────────
+
+#[gpui::test]
+fn a_failed_central_load_shows_an_error_with_retry(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_error: Some("database is locked".into()),
+            ..ShellOptions::default()
+        },
+    );
+    let central = harness.central.clone();
+    settle(cx, |cx| {
+        matches!(
+            central.read(cx).state(),
+            skillport_desktop::models::central::CentralListState::Failed(_)
+        )
+    });
+    press(cx, "ctrl-k");
+    assert!(shown(cx, "palette-skills-error"));
+    // Pages and commands still search while skills are unavailable.
+    type_text(cx, "settings");
+    let palette = palette(&harness, cx);
+    assert_eq!(highlighted(&palette, cx).0, SearchGroup::Pages);
+
+    *harness.central_error.lock().unwrap() = None;
+    click_on(cx, "palette-retry");
+    settle(cx, |cx| central.read(cx).skills().is_some());
+    assert!(!shown(cx, "palette-skills-error"));
+    assert_eq!(cx.update(|_, cx| palette.read(cx).skill_count()), 1);
+}
+
+// ── Shortcuts sheet ──────────────────────────────────────────────
+
+#[gpui::test]
+fn question_mark_and_ctrl_slash_toggle_the_shortcuts_sheet(cx: &mut TestAppContext) {
+    let (_, cx) = ready(cx);
+    press(cx, "?");
+    assert!(open(cx, SHEET_KEY));
+    assert!(shown(cx, "shortcut-command-palette"));
+    press(cx, "?");
+    assert!(!open(cx, SHEET_KEY));
+
+    press(cx, "ctrl-/");
+    assert!(open(cx, SHEET_KEY));
+    press(cx, "ctrl-/");
+    assert!(!open(cx, SHEET_KEY));
+
+    press(cx, "ctrl-/");
+    press(cx, "escape");
+    assert!(!open(cx, SHEET_KEY));
+}
+
+#[gpui::test]
+fn question_mark_types_in_the_palette_field(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    cx.simulate_keystrokes("?");
+    redraw(cx);
+    assert!(!open(cx, SHEET_KEY));
+    let palette = palette(&harness, cx);
+    assert_eq!(cx.update(|_, cx| palette.read(cx).query().to_string()), "?");
+}
+
+#[gpui::test]
+fn the_palette_lists_the_shortcuts_command(cx: &mut TestAppContext) {
+    let (_, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    type_text(cx, "keyboard shortcuts");
+    press(cx, "enter");
+    assert!(!open(cx, DIALOG_KEY));
+    assert!(open(cx, SHEET_KEY));
+}
