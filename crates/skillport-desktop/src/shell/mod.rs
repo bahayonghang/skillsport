@@ -10,6 +10,7 @@ pub mod onboarding;
 pub mod pages;
 pub mod route;
 pub mod search;
+pub mod shortcuts;
 mod sidebar;
 pub mod startup_view;
 pub mod target_switcher;
