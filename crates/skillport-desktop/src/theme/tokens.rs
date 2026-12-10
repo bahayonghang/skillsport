@@ -533,6 +533,9 @@ pub mod spacing {
 /// collide with it.
 pub mod skill_card;
 
+/// Command palette, search trigger and key caps (W1-08).
+pub mod palette;
+
 /// Fixed geometry named in `DESIGN.md` ("App Shell", "Sidebar", "Skill List &
 /// Cards") and spec D10.
 pub mod size {
