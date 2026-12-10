@@ -17,7 +17,8 @@
 //! and writes `<path>` (JSON) plus `<path>` with `.md` (spec §8 table). The
 //! default scenario is scripted: once the list shows, auto-scroll for 10 s,
 //! wait 5 s, count idle frames for 60 s, write the report and quit.
-//! `--perf-manual` records until the window closes instead.
+//! `--perf-manual` records until the window closes instead. `--perf-cards
+//! list|grid` draws the Central rows as `SkillCard`s (W2-01) for the run.
 //!
 //! How a page adds markers: see `skillport-gpui-notes/w0-07.md` and
 //! `docs/specs/2.0-gpui/perf-baseline.md`.
@@ -35,7 +36,7 @@ use std::time::{Duration, Instant};
 
 pub use args::{PerfArgs, PerfArgsError};
 pub use probe::{drive_autoscroll, frame_probe, install, list_rendered, wheel_listener};
-pub use recorder::{Scenario, ScenarioMode};
+pub use recorder::{CardsLayout, Scenario, ScenarioMode};
 
 use recorder::PerfRecorder;
 use report::{PerfReport, ReportMeta};
@@ -79,6 +80,12 @@ pub fn install_from_process() -> Result<bool, PerfArgsError> {
 
 pub fn enabled() -> bool {
     STATE.get().is_some()
+}
+
+/// `--perf-cards`: the SkillCard layout the Central route measures, or
+/// `None` (the W0 names list, and always without `--perf-report`).
+pub fn cards() -> Option<CardsLayout> {
+    state()?.args.scenario.cards
 }
 
 fn state() -> Option<&'static PerfState> {

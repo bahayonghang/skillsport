@@ -9,7 +9,7 @@
 //! | --- | --- | --- |
 //! | `--gallery-theme` | `light`, `dark` | the system mode |
 //! | `--gallery-material` | `mica`, `opaque` | the resolved backdrop |
-//! | `--gallery-page` | `0` buttons, `1` inputs, `2` feedback and lists, `3` overlays | `0` |
+//! | `--gallery-page` | `0` buttons, `1` inputs, `2` feedback and lists, `3` overlays, `4` skill cards (list), `5` skill cards (grid) | `0` |
 //! | `--gallery-open` | `menu`, `select`, `dialog`, `sheet`, `toast` | none |
 //! | `--gallery-lang` | `en`, `zh` | the system language |
 //!
@@ -22,6 +22,7 @@
 mod controls;
 mod feedback;
 mod overlays;
+mod skill_cards;
 
 use gpui::{
     size, AnyElement, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
@@ -36,10 +37,11 @@ use crate::shell::title_bar::TitleBar;
 use crate::theme::tokens::{radius, size as metrics, spacing, Mode};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::theme::{self, Appearance};
+use crate::ui::skill_card::Presentation;
 use crate::ui::{self, Dialog, DialogAction, FixedRows, InputState, Segmented, Toast};
 
 pub const FLAG: &str = "--gallery";
-const LAST_PAGE: usize = 3;
+const LAST_PAGE: usize = 5;
 
 /// An overlay to open on start, for screenshots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +161,7 @@ pub struct Gallery {
     open: Option<OpenOnStart>,
     opened: bool,
     pub(crate) samples: Samples,
+    pub(crate) cards: skill_cards::CardSamples,
 }
 
 impl Gallery {
@@ -188,6 +191,7 @@ impl Gallery {
             open: options.open,
             opened: false,
             samples,
+            cards: skill_cards::CardSamples::new(cx),
         }
     }
 
@@ -314,6 +318,8 @@ impl Gallery {
                         t(keys::gallery::pageInputs),
                         t(keys::gallery::pageFeedback),
                         t(keys::gallery::overlays),
+                        cards_tab(t(keys::skillCard::list)),
+                        cards_tab(t(keys::skillCard::grid)),
                     ])
                     .selected(self.page)
                     .on_change(move |index, _, cx| {
@@ -334,6 +340,8 @@ impl Render for Gallery {
             1 => controls::render_inputs(self, window, cx),
             2 => feedback::render(self, window, cx),
             3 => overlays::render(self, window, cx),
+            4 => skill_cards::render(self, Presentation::List, window, cx),
+            5 => skill_cards::render(self, Presentation::Grid, window, cx),
             _ => controls::render_buttons(self, window, cx),
         };
         gpui::div()
@@ -363,6 +371,11 @@ impl Render for Gallery {
                     ),
             )
     }
+}
+
+/// "Skill cards · List" / "Skill cards · Grid".
+fn cards_tab(presentation: SharedString) -> SharedString {
+    format!("{} · {presentation}", t(keys::gallery::pageSkillCards)).into()
 }
 
 /// The sample destructive confirmation.
@@ -469,6 +482,6 @@ mod tests {
             GalleryOptions::from_args(["--gallery", "--gallery-theme=blue", "--gallery-page=9"])
                 .expect("enabled");
         assert_eq!(options.mode, None);
-        assert_eq!(options.page, 3, "clamped to the last page");
+        assert_eq!(options.page, 5, "clamped to the last page");
     }
 }

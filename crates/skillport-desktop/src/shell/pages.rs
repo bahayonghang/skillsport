@@ -12,16 +12,20 @@ use gpui::{
     ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, Window,
 };
 
+use std::sync::Arc;
+
+use super::card_bench;
 use super::import_notice;
 use super::nav_entries::route_title;
 use super::route::Route;
 use crate::i18n::{keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
 use crate::models::import_intent::ImportIntentModel;
-use crate::perf;
+use crate::perf::{self, CardsLayout};
 use crate::theme;
 use crate::theme::tokens::{size as metrics, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
+use crate::ui::skill_card::{CardList, CentralCard, Presentation};
 use crate::ui::{
     skeleton_rows, virtual_list, Button, CommandBar, CommandItem, EmptyState, FixedRows, IconName,
     PageHeader, VirtualListScrollHandle,
@@ -75,13 +79,17 @@ fn placeholder(route: &Route, title: Option<SharedString>) -> impl IntoElement {
         )
 }
 
+/// `--perf-cards` only: the card list built for one loaded names list.
+type BenchCards = (Arc<[String]>, Entity<CardList<CentralCard>>);
+
 /// The Central route: the W0 Central names list, now under the shared page
-/// header and command bar. W2-01 replaces it with the full Central page.
+/// header and command bar. The W2 Central page replaces it with SkillCards.
 pub struct CentralPage {
     central: Entity<CentralModel>,
     import_intents: Entity<ImportIntentModel>,
     rows: FixedRows,
     scroll: VirtualListScrollHandle,
+    bench: Option<BenchCards>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -100,8 +108,37 @@ impl CentralPage {
             import_intents,
             rows: FixedRows::new(ROW_HEIGHT),
             scroll: VirtualListScrollHandle::new(),
+            bench: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// `--perf-cards`: the names as a `CardList` (with its perf markers), built
+    /// once per loaded list.
+    fn bench_cards(
+        &mut self,
+        names: &Arc<[String]>,
+        cx: &mut Context<Self>,
+    ) -> Entity<CardList<CentralCard>> {
+        if let Some((loaded, list)) = &self.bench {
+            if Arc::ptr_eq(loaded, names) {
+                return list.clone();
+            }
+        }
+        let presentation = match perf::cards() {
+            Some(CardsLayout::Grid) => Presentation::Grid,
+            _ => Presentation::List,
+        };
+        let cards = card_bench::cards(names);
+        let list = cx.new(|cx| {
+            let mut list = CardList::new("central-cards", presentation, cx)
+                .perf_hooks(true)
+                .selectable();
+            list.set_cards(cards, cx);
+            list
+        });
+        self.bench = Some((names.clone(), list.clone()));
+        list
     }
 
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -124,6 +161,9 @@ impl CentralPage {
             }
             CentralListState::Loaded(names) if names.is_empty() => {
                 EmptyState::new("central-empty", t(keys::empty::welcomeTitle)).into_any_element()
+            }
+            CentralListState::Loaded(names) if perf::cards().is_some() => {
+                self.bench_cards(&names, cx).into_any_element()
             }
             CentralListState::Loaded(names) => {
                 let sizes = self.rows.sizes(names.len());

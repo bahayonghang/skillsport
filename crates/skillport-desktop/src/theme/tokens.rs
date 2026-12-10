@@ -528,6 +528,11 @@ pub mod spacing {
     pub const ROW_X: Pixels = px(10.);
 }
 
+/// `SkillCard` list row / grid card geometry (`DESIGN.md` "Skill List &
+/// Cards"; W2-01). Kept in its own file so page tickets editing `size` do not
+/// collide with it.
+pub mod skill_card;
+
 /// Fixed geometry named in `DESIGN.md` ("App Shell", "Sidebar", "Skill List &
 /// Cards") and spec D10.
 pub mod size {

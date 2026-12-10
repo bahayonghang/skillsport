@@ -8,7 +8,7 @@ use gpui::{Entity, SharedString, TestAppContext};
 use skillport_core::services::settings::policy::validate_setting;
 
 use super::{
-    clamp_sidebar_width, LogsDensity, SectionsCollapsed, SettingWrites, SettingsDeps,
+    clamp_sidebar_width, ListPage, LogsDensity, SectionsCollapsed, SettingWrites, SettingsDeps,
     SettingsModel, SettingsStore, SidebarPrefs, SidebarSection, StoredSettings,
 };
 use crate::i18n::Language;
@@ -18,6 +18,7 @@ use crate::models::appearance::{
 };
 use crate::platform::{SystemOverrides, SystemSettings};
 use crate::theme::typography::{FontPreference, FontScale, SOURCE_HAN_SERIF};
+use crate::ui::skill_card::Presentation;
 use crate::views::project_order::ProjectSort;
 
 // ---- pure: present / missing / illegal for every key ----------------------
@@ -624,4 +625,56 @@ fn a_sidebar_choice_made_before_the_load_wins(cx: &mut TestAppContext) {
         assert!(!model.sidebar().collapsed, "user wins");
         assert_eq!(model.sidebar().width, 300, "untouched field loads");
     });
+}
+
+// ---- list / grid per page (W2-01) ------------------------------------------
+
+#[gpui::test]
+fn each_page_remembers_its_presentation(cx: &mut TestAppContext) {
+    let store = MemoryStore::with(&[(
+        "skill_list_presentation_v2",
+        r#"{"central":"grid","platform":"grid"}"#,
+    )]);
+    let harness = install(cx, store, Language::En);
+    harness.model.update(cx, |model, cx| {
+        model.set_presentation(ListPage::Platform, Presentation::List, cx);
+    });
+    wait_loaded(&harness, cx);
+    harness.model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.presentation(ListPage::Central),
+            Presentation::Grid,
+            "loaded"
+        );
+        assert_eq!(
+            model.presentation(ListPage::Platform),
+            Presentation::List,
+            "user wins"
+        );
+        assert_eq!(
+            model.presentation(ListPage::Marketplace),
+            Presentation::Grid,
+            "default"
+        );
+        assert_eq!(
+            model.presentation(ListPage::SkillsCli),
+            Presentation::List,
+            "default"
+        );
+    });
+    harness.store.take_writes();
+    harness.model.update(cx, |model, cx| {
+        model.set_presentation(ListPage::SkillsCli, Presentation::Grid, cx);
+        model.set_presentation(ListPage::SkillsCli, Presentation::Grid, cx);
+    });
+    cx.run_until_parked();
+    let writes: Vec<(&str, String)> = harness.store.take_writes().into_iter().flatten().collect();
+    assert_eq!(
+        writes,
+        [(
+            "skill_list_presentation_v2",
+            r#"{"central":"grid","platform":"list","skills_cli":"grid"}"#.to_string()
+        )],
+        "one write, the whole map, the repeat skipped"
+    );
 }

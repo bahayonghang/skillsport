@@ -11,9 +11,11 @@
 //! `theme_v2` / `backdrop` belong to `AppearanceModel`;
 //! [`SettingsModel::theme`] / [`SettingsModel::set_theme`] only delegate.
 
+mod presentation;
 mod sidebar;
 mod store;
 
+pub use presentation::{ListPage, ListPresentations, SKILL_LIST_PRESENTATION_KEY};
 pub use sidebar::{
     clamp_sidebar_width, SidebarPrefs, SidebarSection, DEFAULT_SIDEBAR_WIDTH,
     SIDEBAR_COLLAPSED_KEY, SIDEBAR_HIDE_EMPTY_KEY, SIDEBAR_PLATFORMS_OPEN_KEY,
@@ -38,6 +40,7 @@ use crate::i18n::{self, Language};
 use crate::models::appearance::{AppearanceModel, ThemePreference};
 use crate::theme;
 use crate::theme::typography::{FontPreference, FontScale};
+use crate::ui::skill_card::Presentation;
 use crate::views::project_order::ProjectSort;
 
 /// Applies a language to the running app. Tests record instead.
@@ -80,6 +83,7 @@ enum Field {
     SidebarSection(SidebarSection),
     HideEmptyPlatforms,
     ProjectSort,
+    Presentation(ListPage),
 }
 
 /// The app's one settings entity; reach it with [`SettingsModel::global`].
@@ -329,6 +333,29 @@ impl SettingsModel {
         cx.notify();
     }
 
+    /// The list / grid choice of `page` (W2-01); the page default until set.
+    pub fn presentation(&self, page: ListPage) -> Presentation {
+        self.stored.presentations.get(page)
+    }
+
+    /// Persists `skill_list_presentation_v2` with `page`'s new choice.
+    pub fn set_presentation(
+        &mut self,
+        page: ListPage,
+        presentation: Presentation,
+        cx: &mut Context<Self>,
+    ) {
+        let field = Field::Presentation(page);
+        if self.loaded_and_equal(field, self.presentation(page) == presentation) {
+            return;
+        }
+        self.touch(field);
+        self.stored.presentations.set(page, presentation);
+        let value = self.stored.presentations.to_setting();
+        self.save(vec![(SKILL_LIST_PRESENTATION_KEY, value)], cx);
+        cx.notify();
+    }
+
     /// A write that would store the value already stored is skipped once the
     /// stored values are known (a click on the resize handle without a drag).
     fn loaded_and_equal(&self, field: Field, equal: bool) -> bool {
@@ -434,6 +461,11 @@ impl SettingsModel {
         }
         if untouched(Field::ProjectSort) {
             sidebar.project_sort = from.project_sort;
+        }
+        for page in ListPage::ALL {
+            if untouched(Field::Presentation(page)) {
+                current.presentations.take(page, &loaded.presentations);
+            }
         }
     }
 

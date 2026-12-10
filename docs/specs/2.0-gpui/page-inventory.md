@@ -44,7 +44,7 @@
 
 ### W2-03 列表、筛选与视图
 
-- [ ] 虚拟列表 / 网格（`CentralSkillListContent`、`CentralGroupedSkillList`、`centralSkillGrid`），分组：无 / 仓库 / 作者 / 标签 / 状态
+- [ ] 虚拟列表 / 网格（`CentralSkillListContent`、`CentralGroupedSkillList`、`centralSkillGrid`），分组：无 / 仓库 / 作者 / 标签 / 状态（W2-01 已交付共享部分：`ui::skill_card` 的 `SkillCard` 六场景、`CardList` 虚拟列表 / 网格、多选与连接选中条、按页记忆 `skill_list_presentation_v2`、骨架行；Central 数据接入与分组随本票）
 - [ ] 结构化查询（`tag:`、`repo:`、`owner:`、`has:source` 等，`CentralSearchBar`）、顶部筛选与已安装快速筛选
 - [ ] Facet 侧栏（`CentralSidebar`、`FacetSection`、`FacetItem`，pin 偏好 `central_sidebar_pinned_v2`）
 - [ ] 保存视图（`CentralSavedViewsSection`，含重排）、标签组（`CentralTagGroupsSection`，含重排）

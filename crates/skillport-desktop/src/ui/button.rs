@@ -97,6 +97,9 @@ struct Frame {
     on_click: Option<ClickHandler>,
     accessible_name: SharedString,
     expanded: Option<bool>,
+    /// In the Tab order (default). A list keeps the buttons of inactive rows
+    /// out of it so Tab leaves the list instead of walking every row.
+    tab_stop: bool,
 }
 
 impl Frame {
@@ -112,6 +115,7 @@ impl Frame {
             on_click: None,
             accessible_name: SharedString::default(),
             expanded: None,
+            tab_stop: true,
         }
     }
 
@@ -172,7 +176,7 @@ impl Frame {
             // A loading button keeps focus (and its ring) but ignores clicks.
             // A caller-owned handle keeps its own tab flags; set them on the
             // handle, not the element (GPUI ignores `.tab_stop` on tracked ones).
-            root = root.track_focus(&focus.clone().tab_stop(true));
+            root = root.track_focus(&focus.clone().tab_stop(self.tab_stop));
         }
         if interactive {
             let hover = palette.hover;
@@ -390,6 +394,13 @@ impl IconButton {
 
     pub fn expanded(mut self, expanded: bool) -> Self {
         self.frame.expanded = Some(expanded);
+        self
+    }
+
+    /// Keep the button out of the Tab order (still clickable and focusable
+    /// by pointer).
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.frame.tab_stop = tab_stop;
         self
     }
 
