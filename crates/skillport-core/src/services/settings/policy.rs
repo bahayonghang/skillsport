@@ -29,6 +29,9 @@ pub const SIDEBAR_PLATFORMS_OPEN_V2_KEY: &str = "sidebar_platforms_open_v2";
 pub const SIDEBAR_PROJECTS_OPEN_V2_KEY: &str = "sidebar_projects_open_v2";
 pub const SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY: &str = "sidebar_hide_empty_platforms_v2";
 pub const SIDEBAR_PROJECT_SORT_V2_KEY: &str = "sidebar_project_sort_v2";
+/// 2.0 first-run onboarding finished or skipped (W1-09). New in 2.0; 1.x does
+/// not read it.
+pub const ONBOARDING_COMPLETED_V2_KEY: &str = "onboarding_completed_v2";
 /// `sidebar_width_v2` bounds in logical px (DESIGN.md: 200–320).
 pub const SIDEBAR_WIDTH_MIN: u16 = 200;
 pub const SIDEBAR_WIDTH_MAX: u16 = 320;
@@ -101,7 +104,8 @@ pub fn category_for_key(key: &str) -> Option<SettingCategory> {
         | SIDEBAR_PLATFORMS_OPEN_V2_KEY
         | SIDEBAR_PROJECTS_OPEN_V2_KEY
         | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY
-        | SIDEBAR_PROJECT_SORT_V2_KEY => Some(SettingCategory::Interface),
+        | SIDEBAR_PROJECT_SORT_V2_KEY
+        | ONBOARDING_COMPLETED_V2_KEY => Some(SettingCategory::Interface),
         SKILLS_CLI_RECENT_SOURCES_KEY => Some(SettingCategory::SkillsCli),
         "ai_provider"
         | "ai_tag_concurrency"
@@ -131,7 +135,8 @@ pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, Setti
         SIDEBAR_COLLAPSED_V2_KEY
         | SIDEBAR_PLATFORMS_OPEN_V2_KEY
         | SIDEBAR_PROJECTS_OPEN_V2_KEY
-        | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY => matches!(value, "true" | "false"),
+        | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY
+        | ONBOARDING_COMPLETED_V2_KEY => matches!(value, "true" | "false"),
         SIDEBAR_PROJECT_SORT_V2_KEY => matches!(value, "name" | "skillCount" | "recent"),
         "ai_provider" => AI_PROVIDERS.contains(&value),
         "ai_tag_concurrency" => parse_integer_in_range(value, 1, 8),

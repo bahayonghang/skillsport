@@ -434,3 +434,23 @@ fn sidebar_layout_keys_are_interface_settings_with_typed_values() {
         );
     }
 }
+
+// ── 2.0 first-run onboarding (W1-09) ────────────────────────────────
+
+#[test]
+fn onboarding_completed_is_an_interface_flag() {
+    for value in ["true", "false"] {
+        assert_eq!(
+            validate_setting("onboarding_completed_v2", value).map_err(|error| error.to_string()),
+            Ok(SettingCategory::Interface),
+            "{value}"
+        );
+    }
+    for value in ["1", "TRUE", "", "yes"] {
+        assert_eq!(
+            validate_setting("onboarding_completed_v2", value).map_err(|error| error.to_string()),
+            Err("setting_value_invalid: The setting value is invalid.".to_string()),
+            "{value}"
+        );
+    }
+}
