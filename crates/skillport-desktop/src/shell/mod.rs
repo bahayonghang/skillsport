@@ -5,9 +5,11 @@ pub mod app_shell;
 pub mod import_notice;
 pub mod layout;
 pub mod nav_entries;
+pub mod onboarding;
 pub mod pages;
 pub mod route;
 mod sidebar;
+pub mod startup_view;
 pub mod target_switcher;
 pub mod title_bar;
 

@@ -113,6 +113,35 @@
       "healthy": "The database file is readable, but schema initialization did not pass.",
       "corrupt": "The integrity check reports that the database file is damaged.",
       "unavailable": "The database integrity check could not finish. Diagnostic details were written to the local runtime log."
+    },
+    "migrationRunning": "Moving skills from the legacy Central folder..."
+  },
+  "onboarding": {
+    "title": "Welcome to SkillPort",
+    "progress": "Step {{current}} of {{total}}",
+    "skip": "Skip",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Get started",
+    "reopen": "Show the introduction again",
+    "reopenDescription": "Walk through the four basics of SkillPort again.",
+    "steps": {
+      "central": {
+        "title": "One Central library",
+        "body": "Each skill is kept once in Central. SkillPort links it into your coding agents instead of copying it."
+      },
+      "platforms": {
+        "title": "Your coding agents",
+        "body": "The sidebar lists the agents found on this computer and how many skills each one can see."
+      },
+      "projects": {
+        "title": "Project skills",
+        "body": "Add a project folder to manage the skills that belong to that repository only."
+      },
+      "targets": {
+        "title": "Local, WSL and SSH",
+        "body": "Switch the target in the title bar to manage skills in a WSL distribution or on an SSH host the same way."
+      }
     }
   },
   "common": {

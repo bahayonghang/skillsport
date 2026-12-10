@@ -10,17 +10,20 @@ use std::time::Duration;
 use gpui::{size, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use skillport_core::services::agents::AgentWithStatus;
 use skillport_core::services::projects::ProjectDto;
+use skillport_core::services::startup::StartupStatus;
 use skillport_core::targets::{TargetKind, TargetSummary};
 use skillport_desktop::i18n::Language;
 use skillport_desktop::models::appearance::StoreFuture;
 use skillport_desktop::models::central::CentralModel;
 use skillport_desktop::models::core_future::CoreFuture;
+use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
 use skillport_desktop::models::import_intent::ImportIntentModel;
 use skillport_desktop::models::platforms::{PlatformModel, PlatformSnapshot, PlatformSource};
 use skillport_desktop::models::projects::{ProjectsModel, ProjectsSource};
 use skillport_desktop::models::settings::{
     SettingWrites, SettingsDeps, SettingsModel, SettingsStore,
 };
+use skillport_desktop::models::startup::{StartupFuture, StartupModel, StartupSource};
 use skillport_desktop::models::target::{local_target, TargetModel, TargetSource};
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::shell::{self, AppShell, ShellDeps};
@@ -33,6 +36,8 @@ pub const WIDE: (f32, f32) = (1200., 800.);
 #[derive(Default)]
 pub struct MemoryStore {
     pub writes: Mutex<Vec<(String, String)>>,
+    /// What `load` returns.
+    pub stored: HashMap<String, String>,
 }
 
 impl MemoryStore {
@@ -43,7 +48,8 @@ impl MemoryStore {
 
 impl SettingsStore for MemoryStore {
     fn load(&self) -> StoreFuture<HashMap<String, String>> {
-        Box::pin(async { Ok(HashMap::new()) })
+        let stored = self.stored.clone();
+        Box::pin(async move { Ok(stored) })
     }
 
     fn save(&self, writes: SettingWrites) -> StoreFuture<()> {
@@ -196,14 +202,92 @@ impl ProjectsSource for Projects {
     }
 }
 
+/// Start-up with a scripted initial status; retry / rebuild return the
+/// scripted results and are counted.
+pub struct ScriptedStartup {
+    initial: Mutex<Option<StartupStatus>>,
+    pub retry: Mutex<StartupStatus>,
+    pub rebuild: Mutex<Option<StartupStatus>>,
+    pub calls: Mutex<Vec<&'static str>>,
+}
+
+impl ScriptedStartup {
+    pub fn new(initial: StartupStatus) -> Self {
+        Self {
+            initial: Mutex::new(Some(initial)),
+            retry: Mutex::new(StartupStatus::Ready),
+            rebuild: Mutex::new(Some(StartupStatus::Ready)),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl StartupSource for ScriptedStartup {
+    fn initial(&self) -> StartupFuture<Option<StartupStatus>> {
+        let status = self.initial.lock().unwrap().take();
+        Box::pin(async move { status })
+    }
+
+    fn retry(&self) -> StartupFuture<StartupStatus> {
+        self.calls.lock().unwrap().push("retry");
+        let status = self.retry.lock().unwrap().clone();
+        Box::pin(async move { status })
+    }
+
+    fn rebuild(&self) -> StartupFuture<Option<StartupStatus>> {
+        self.calls.lock().unwrap().push("rebuild");
+        let status = self.rebuild.lock().unwrap().clone();
+        Box::pin(async move { status })
+    }
+}
+
+/// A data change marker the test moves.
+#[derive(Default)]
+pub struct Marker {
+    pub value: Mutex<i64>,
+}
+
+impl MarkerSource for Marker {
+    fn marker(&self) -> CoreFuture<i64> {
+        let value = *self.value.lock().unwrap();
+        Box::pin(async move { Ok(value) })
+    }
+}
+
 pub struct Harness {
     pub view: Entity<AppShell>,
     pub settings: Entity<SettingsModel>,
     pub target: Entity<TargetModel>,
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
+    pub central: Entity<CentralModel>,
+    pub startup: Entity<StartupModel>,
+    pub data_watch: Entity<DataWatchModel>,
     pub store: Arc<MemoryStore>,
     pub platform_source: Arc<Platforms>,
+    pub startup_source: Arc<ScriptedStartup>,
+    pub marker: Arc<Marker>,
+    /// How many times the Central list was read.
+    pub central_loads: Arc<AtomicUsize>,
+}
+
+/// What [`mount_shell_with`] varies.
+pub struct ShellOptions {
+    pub platforms: Platforms,
+    pub startup: StartupStatus,
+    /// The stored `onboarding_completed_v2`; `true` keeps the first-run
+    /// onboarding out of tests that are not about it.
+    pub onboarding_completed: bool,
+}
+
+impl Default for ShellOptions {
+    fn default() -> Self {
+        Self {
+            platforms: Platforms::default(),
+            startup: StartupStatus::Ready,
+            onboarding_completed: true,
+        }
+    }
 }
 
 /// Mount the shell at 1200 x 800 and wait until every model has loaded
@@ -212,39 +296,82 @@ pub fn mount_shell(
     cx: &mut TestAppContext,
     platforms: Platforms,
 ) -> (Harness, &mut VisualTestContext) {
+    mount_shell_with(
+        cx,
+        ShellOptions {
+            platforms,
+            ..ShellOptions::default()
+        },
+    )
+}
+
+/// [`mount_shell`] with a start-up status and the onboarding flag. On the
+/// recovery surface the shell models never load (as in the app), so only the
+/// start-up and settings models are waited for.
+pub fn mount_shell_with(
+    cx: &mut TestAppContext,
+    options: ShellOptions,
+) -> (Harness, &mut VisualTestContext) {
     cx.executor().allow_parking();
-    let store = Arc::new(MemoryStore::default());
-    let platform_source = Arc::new(platforms);
-    let wait_for_platforms = *platform_source.open.lock().unwrap();
-    let (settings, target, platform_model, projects, central, intents) = cx.update(|cx| {
-        let settings = SettingsModel::install(
-            SettingsDeps {
-                store: store.clone(),
-                system_language: Language::En,
-                apply_language: Rc::new(|_, _| {}),
-                apply_fonts: Rc::new(|_, _| {}),
-            },
-            cx,
-        );
-        shell::bind_keys(cx);
-        let target = TargetModel::create(Arc::new(Targets::default()), cx);
-        let platform_model = PlatformModel::create(platform_source.clone(), cx);
-        let projects = ProjectsModel::create(Arc::new(Projects), cx);
-        let central = cx.new(|cx| {
-            CentralModel::new(
-                Arc::new(|| Box::pin(async { Ok(vec!["alpha-skill".to_string()]) })),
+    let mut store = MemoryStore::default();
+    store.stored.insert(
+        "onboarding_completed_v2".into(),
+        options.onboarding_completed.to_string(),
+    );
+    let store = Arc::new(store);
+    let platform_source = Arc::new(options.platforms);
+    let startup_source = Arc::new(ScriptedStartup::new(options.startup.clone()));
+    let marker = Arc::new(Marker::default());
+    let central_loads = Arc::new(AtomicUsize::new(0));
+    let recovering = options.startup != StartupStatus::Ready;
+    let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
+    let (settings, target, platform_model, projects, central, intents, startup, data_watch) = cx
+        .update(|cx| {
+            let settings = SettingsModel::install(
+                SettingsDeps {
+                    store: store.clone(),
+                    system_language: Language::En,
+                    apply_language: Rc::new(|_, _| {}),
+                    apply_fonts: Rc::new(|_, _| {}),
+                },
                 cx,
+            );
+            shell::bind_keys(cx);
+            let target = TargetModel::create(Arc::new(Targets::default()), cx);
+            let platform_model = PlatformModel::create(platform_source.clone(), cx);
+            let projects = ProjectsModel::create(Arc::new(Projects), cx);
+            let loads = central_loads.clone();
+            let central = cx.new(|cx| {
+                CentralModel::new(
+                    Arc::new(move || {
+                        loads.fetch_add(1, Ordering::SeqCst);
+                        Box::pin(async { Ok(vec!["alpha-skill".to_string()]) })
+                    }),
+                    cx,
+                )
+            });
+            let intents = cx.new(|_| ImportIntentModel::default());
+            let startup = StartupModel::create(startup_source.clone(), cx);
+            let data_watch = DataWatchModel::create(marker.clone(), cx);
+            (
+                settings,
+                target,
+                platform_model,
+                projects,
+                central,
+                intents,
+                startup,
+                data_watch,
             )
         });
-        let intents = cx.new(|_| ImportIntentModel::default());
-        (settings, target, platform_model, projects, central, intents)
-    });
     let deps = ShellDeps {
-        central,
+        central: central.clone(),
         import_intents: intents,
         target: target.clone(),
         platforms: platform_model.clone(),
         projects: projects.clone(),
+        startup: startup.clone(),
+        data_watch: data_watch.clone(),
         start: Route::Central,
     };
     let (view, vcx) = mount(cx, move |window, cx| AppShell::new(deps, window, cx));
@@ -255,15 +382,26 @@ pub fn mount_shell(
         target,
         platforms: platform_model,
         projects,
+        central,
+        startup,
+        data_watch,
         store,
         platform_source,
+        startup_source,
+        marker,
+        central_loads,
     };
     settle(vcx, |cx| {
         let settings = harness.settings.read(cx).is_loaded();
+        let startup = harness.startup.read(cx).state();
+        if recovering {
+            return settings && startup.needs_recovery();
+        }
         let target = harness.target.read(cx).state().is_resolved();
         let projects = !harness.projects.read(cx).projects().is_empty();
         let platforms = !wait_for_platforms || harness.platforms.read(cx).central_count().is_some();
-        settings && target && projects && platforms
+        let baseline = harness.data_watch.read(cx).baseline().last().is_some();
+        settings && startup.is_ready() && target && projects && platforms && baseline
     });
     harness.store.take();
     (harness, vcx)

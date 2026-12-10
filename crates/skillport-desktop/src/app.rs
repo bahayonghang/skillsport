@@ -18,10 +18,12 @@ use crate::launch::{
 };
 use crate::models::appearance::{AppearanceDeps, AppearanceModel};
 use crate::models::central::{core_source, CentralModel};
+use crate::models::data_watch::{CoreMarkerSource, DataWatchModel};
 use crate::models::import_intent::ImportIntentModel;
 use crate::models::platforms::{CorePlatformSource, PlatformModel};
 use crate::models::projects::{CoreProjectsSource, ProjectsModel};
 use crate::models::settings::{SettingsDeps, SettingsModel};
+use crate::models::startup::{CoreStartup, StartupModel};
 use crate::models::target::{CoreTargetSource, TargetModel};
 use crate::platform::protocol::{self, ProtocolRegistration};
 use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInstance};
@@ -64,6 +66,16 @@ pub fn run() {
     let router = LaunchRouter::new(sender);
     // Cold start: queued in core until the import model is ready.
     router.submit_args(&argv);
+
+    // The database opens, migrates and recovers on the core runtime while
+    // GPUI creates the GPU device and the window (W1-09); every model waits
+    // on `core` until the attempt installs the ready state.
+    let core = CoreState::pending();
+    let startup_source = CoreStartup::begin(
+        core.clone(),
+        skillport_core::paths::app_database_path(),
+        router.event_sink(),
+    );
     crate::perf::mark("pre-gpui");
 
     gpui_kit::application()
@@ -76,7 +88,7 @@ pub fn run() {
             crate::theme::preinstall(cx);
             gpui_kit::init(cx);
             crate::perf::mark("kit-init");
-            let core = CoreState::new(skillport_core::paths::app_database_path());
+            let startup = StartupModel::create(startup_source, cx);
             // Runs `theme::init`, so `ui::init` comes after it.
             let appearance = AppearanceModel::install(AppearanceDeps::production(core.clone()), cx);
             crate::perf::mark("theme-init");
@@ -103,19 +115,24 @@ pub fn run() {
             let import_intents = cx.new(|_| ImportIntentModel::default());
             // The sidebar models start reading now, in parallel with the
             // appearance wait; the Central list still loads with the window.
-            let models = ShellModels::create(&core, &router, cx);
+            let models = ShellModels::create(&core, &router, startup, cx);
             let consumers = ShellConsumers {
                 import_intents: import_intents.clone(),
                 projects: Some(models.projects.clone()),
+                startup: Some(models.startup.clone()),
             };
             start_shell_pump(receiver, router, consumers, cx);
 
             let ready =
                 futures_util::future::join(appearance.read(cx).ready(), settings.read(cx).ready());
+            // A failed start-up cannot load settings: show recovery at once.
+            let recovery = models.startup.read(cx).recovery_needed();
             crate::perf::mark("models-created");
             cx.spawn(async move |cx| {
                 let timeout = cx.background_executor().timer(APPEARANCE_WAIT);
-                futures_util::future::select(pin!(ready), pin!(timeout)).await;
+                let (ready, recovery) = (pin!(ready), pin!(recovery));
+                let settled = futures_util::future::select(ready, recovery);
+                futures_util::future::select(settled, pin!(timeout)).await;
                 crate::perf::mark("appearance-wait-done");
                 cx.update(|cx| open_main_window(appearance, core, import_intents, models, cx));
             })
@@ -123,17 +140,27 @@ pub fn run() {
         });
 }
 
-/// The per-target models behind the title bar and sidebar.
+/// The per-target models behind the title bar and sidebar, start-up and the
+/// external-change watcher.
 struct ShellModels {
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
     projects: Entity<ProjectsModel>,
+    startup: Entity<StartupModel>,
+    data_watch: Entity<DataWatchModel>,
 }
 
 impl ShellModels {
-    fn create(core: &CoreState, router: &LaunchRouter, cx: &mut App) -> Self {
+    fn create(
+        core: &CoreState,
+        router: &LaunchRouter,
+        startup: Entity<StartupModel>,
+        cx: &mut App,
+    ) -> Self {
         let events = router.event_sink();
         Self {
+            startup,
+            data_watch: DataWatchModel::create(Arc::new(CoreMarkerSource::new(core.clone())), cx),
             target: TargetModel::create(
                 Arc::new(CoreTargetSource::new(core.clone(), events.clone())),
                 cx,
@@ -178,6 +205,8 @@ fn open_main_window(
             target: models.target,
             platforms: models.platforms,
             projects: models.projects,
+            startup: models.startup,
+            data_watch: models.data_watch,
             // Start on Central: the first frame and the Central list stay
             // the path `--perf-report` measures (W0-07).
             start: Route::Central,

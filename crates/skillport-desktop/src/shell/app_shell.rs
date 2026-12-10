@@ -12,16 +12,20 @@ use gpui::{
 };
 
 use super::layout::{stepped_width, SidebarLayout, SidebarMode, ToggleOutcome};
+use super::onboarding::{self, ShowOnboarding};
 use super::pages::Pages;
 use super::route::{NavHistory, Route};
+use super::startup_view;
 use super::target_switcher::target_label;
 use super::title_bar::TitleBar;
 use crate::i18n::{format_backend_error, keys, t, t_with};
 use crate::models::central::CentralModel;
+use crate::models::data_watch::{DataChanged, DataWatchModel};
 use crate::models::import_intent::ImportIntentModel;
 use crate::models::platforms::PlatformModel;
 use crate::models::projects::ProjectsModel;
 use crate::models::settings::SettingsModel;
+use crate::models::startup::{StartupEvent, StartupModel};
 use crate::models::target::{SwitchError, TargetModel, TargetSwitched};
 use crate::perf;
 use crate::theme;
@@ -50,6 +54,10 @@ pub struct ShellDeps {
     pub target: Entity<TargetModel>,
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
+    /// Start-up status (recovery view, migration notice, onboarding gate).
+    pub startup: Entity<StartupModel>,
+    /// Reloads Central and the projects after an external change.
+    pub data_watch: Entity<DataWatchModel>,
     /// The first route. The app starts on Central so the W0 first-frame and
     /// Central-list measurements keep measuring the same path.
     pub start: Route,
@@ -75,6 +83,10 @@ pub struct AppShell {
     pub(super) platforms: Entity<PlatformModel>,
     pub(super) projects: Entity<ProjectsModel>,
     central: Entity<CentralModel>,
+    startup: Entity<StartupModel>,
+    data_watch: Entity<DataWatchModel>,
+    /// The automatic first-run onboarding was opened in this window.
+    onboarding_offered: bool,
     pages: Pages,
     focus: FocusHandle,
     resize_focus: FocusHandle,
@@ -85,7 +97,26 @@ impl AppShell {
     pub fn new(deps: ShellDeps, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
         let subscriptions = vec![
-            cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.observe_in(&settings, window, |this, _, window, cx| {
+                this.offer_onboarding(window, cx);
+                cx.notify();
+            }),
+            cx.observe_in(&deps.startup, window, |this, _, window, cx| {
+                this.offer_onboarding(window, cx);
+                cx.notify();
+            }),
+            cx.subscribe_in(&deps.startup, window, |_, _, event, window, cx| {
+                migration_toast(event, window, cx)
+            }),
+            cx.subscribe(&deps.data_watch, |this, _, _: &DataChanged, cx| {
+                this.central.update(cx, |model, cx| model.reload(cx));
+                this.projects.update(cx, |model, cx| model.reload(cx));
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.data_watch.update(cx, |model, cx| model.schedule(cx));
+                }
+            }),
             cx.observe(&deps.platforms, |_, _, cx| cx.notify()),
             cx.observe(&deps.projects, |_, _, cx| cx.notify()),
             cx.observe_in(&deps.target, window, |this, target, window, cx| {
@@ -103,6 +134,8 @@ impl AppShell {
         // Shell keys dispatch along the focus path, so the root holds focus
         // until a control takes it.
         window.focus(&focus, cx);
+        // The window's overlay layer exists only once this view is mounted.
+        cx.defer_in(window, |this, window, cx| this.offer_onboarding(window, cx));
         Self {
             history: NavHistory::new(deps.start),
             layout: SidebarLayout::default(),
@@ -112,9 +145,32 @@ impl AppShell {
             projects: deps.projects,
             pages: Pages::new(deps.central.clone(), deps.import_intents, cx),
             central: deps.central,
+            startup: deps.startup,
+            data_watch: deps.data_watch,
+            onboarding_offered: false,
             focus,
             resize_focus: cx.focus_handle().tab_stop(true),
             _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn startup(&self) -> &Entity<StartupModel> {
+        &self.startup
+    }
+
+    /// Open the onboarding (Settings, [`ShowOnboarding`]).
+    pub fn show_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.onboarding_offered = true;
+        onboarding::open(window, cx);
+    }
+
+    /// First run: open the onboarding once start-up is ready and the stored
+    /// settings say it never finished. Once per window.
+    fn offer_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx);
+        let due = settings.is_loaded() && !settings.onboarding_completed();
+        if !self.onboarding_offered && due && self.startup.read(cx).state().is_ready() {
+            self.show_onboarding(window, cx);
         }
     }
 
@@ -284,6 +340,29 @@ impl AppShell {
     }
 }
 
+/// The 1.x migration toasts (`components/layout/AppShell.tsx`).
+fn migration_toast(event: &StartupEvent, window: &mut Window, cx: &mut App) {
+    let toast = match event {
+        StartupEvent::MigrationCompleted {
+            copied,
+            skipped,
+            failed,
+        } => Toast::success(t_with(
+            keys::central::migrationCompleted,
+            &[
+                ("copied", &copied.to_string()),
+                ("skipped", &skipped.to_string()),
+                ("failed", &failed.to_string()),
+            ],
+        )),
+        StartupEvent::MigrationFailed(error) => Toast::error(t_with(
+            keys::central::migrationFailed,
+            &[("error", error.as_str())],
+        )),
+    };
+    toast.push(window, cx);
+}
+
 /// `bg` only when `on`.
 trait WhenBg: gpui::Styled + Sized {
     fn when_bg(self, on: bool, color: theme::tokens::Tint) -> Self {
@@ -313,34 +392,43 @@ impl Render for AppShell {
         let title = self.route_name(&route, cx);
         let shell = cx.entity();
 
-        let mut body = gpui::div()
-            .id("shell-body")
-            .relative()
-            .flex()
-            .flex_row()
-            .flex_1()
-            .min_h_0()
-            .child(self.render_sidebar(mode, width, cx))
-            .child(
-                gpui::div()
-                    .id("content")
-                    .debug_selector(|| "content".into())
-                    .accessibility_id("content")
-                    .role(Role::Main)
+        // Start-up needs recovery: the recovery view replaces sidebar and
+        // content; the title bar stays.
+        let body = match startup_view::recovery(&self.startup, cx) {
+            Some(recovery) => recovery,
+            None => {
+                let mut body = gpui::div()
+                    .id("shell-body")
+                    .relative()
                     .flex()
-                    .flex_col()
+                    .flex_row()
                     .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .bg(tokens.content_bg)
-                    .border_l_1()
-                    .border_t_1()
-                    .border_color(tokens.divider)
-                    .child(self.pages.render(&route, title)),
-            );
-        if mode == SidebarMode::Expanded {
-            body = body.child(self.render_resize_handle(width, cx));
-        }
+                    .min_h_0()
+                    .child(self.render_sidebar(mode, width, cx))
+                    .child(
+                        gpui::div()
+                            .id("content")
+                            .debug_selector(|| "content".into())
+                            .accessibility_id("content")
+                            .role(Role::Main)
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .bg(tokens.content_bg)
+                            .border_l_1()
+                            .border_t_1()
+                            .border_color(tokens.divider)
+                            .children(startup_view::migration_notice(&self.startup, cx))
+                            .child(self.pages.render(&route, title)),
+                    );
+                if mode == SidebarMode::Expanded {
+                    body = body.child(self.render_resize_handle(width, cx));
+                }
+                body.into_any_element()
+            }
+        };
 
         gpui::div()
             .id("app-shell")
@@ -351,6 +439,11 @@ impl Render for AppShell {
             )
             .on_action(cx.listener(|this, _: &NavigateBack, _, cx| this.go_back(cx)))
             .on_action(cx.listener(|this, _: &NavigateForward, _, cx| this.go_forward(cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowOnboarding, window, cx| {
+                    this.show_onboarding(window, cx)
+                }),
+            )
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<SidebarDrag>, _, cx| {
                     this.layout.drag_to(event.event.position.x);

@@ -23,6 +23,7 @@ use skillport_core::services::deep_link::{
 
 use crate::models::import_intent::ImportIntentModel;
 use crate::models::projects::ProjectsModel;
+use crate::models::startup::StartupModel;
 use crate::platform::launch_args::{classify_args, classify_urls, LaunchRequest};
 
 /// One message for the UI thread.
@@ -149,6 +150,8 @@ pub struct ShellConsumers {
     /// `CoreEvent::ProjectScanned` (spec §4.4); `None` before the shell
     /// models exist.
     pub projects: Option<Entity<ProjectsModel>>,
+    /// `CoreEvent::MigrationProgress` from the legacy Central migration.
+    pub startup: Option<Entity<StartupModel>>,
 }
 
 /// What the pump should do after [`dispatch`].
@@ -187,6 +190,12 @@ pub fn dispatch(
         ShellMessage::Core(CoreEvent::ProjectScanned(payload)) => {
             if let Some(projects) = &consumers.projects {
                 projects.update(cx, |model, cx| model.on_scanned(&payload, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::MigrationProgress(progress)) => {
+            if let Some(startup) = &consumers.startup {
+                startup.update(cx, |model, cx| model.on_migration(&progress, cx));
             }
             Dispatched::Handled
         }

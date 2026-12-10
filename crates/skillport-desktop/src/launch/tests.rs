@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
 use gpui::{AppContext as _, Entity, TestAppContext};
-use skillport_core::events::CoreEvent;
+use skillport_core::events::{CoreEvent, MigrationProgress};
+use skillport_core::services::startup::StartupStatus;
 
 use super::{
     dispatch, shell_channel, Dispatched, LaunchRouter, ShellConsumers, ShellMessage, ShellReceiver,
 };
 use crate::models::import_intent::ImportIntentModel;
+use crate::models::startup::{MigrationState, StartupFuture, StartupModel, StartupSource};
 
 const EXE: &str = "skillport.exe";
 
@@ -27,6 +31,7 @@ fn pump(
     let consumers = ShellConsumers {
         import_intents: model.clone(),
         projects: None,
+        startup: None,
     };
     let mut activations = 0;
     while let Ok(message) = receiver.try_recv() {
@@ -156,6 +161,48 @@ fn other_core_events_are_ignored_for_now(cx: &mut TestAppContext) {
         .expect("send");
     assert_eq!(pump(&receiver, &router, &model, cx), 0);
     assert_eq!(state(&model, cx), (false, String::new(), vec![]));
+}
+
+/// Ready at once; no recovery action is ever asked for.
+struct ReadyStartup;
+
+impl StartupSource for ReadyStartup {
+    fn initial(&self) -> StartupFuture<Option<StartupStatus>> {
+        Box::pin(async { Some(StartupStatus::Ready) })
+    }
+    fn retry(&self) -> StartupFuture<StartupStatus> {
+        Box::pin(async { StartupStatus::Ready })
+    }
+    fn rebuild(&self) -> StartupFuture<Option<StartupStatus>> {
+        Box::pin(async { None })
+    }
+}
+
+#[gpui::test]
+fn migration_progress_reaches_the_startup_model(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (sender, receiver) = shell_channel();
+    let router = LaunchRouter::new(sender.clone());
+    let intents = cx.new(|_| ImportIntentModel::default());
+    let startup = cx.update(|cx| StartupModel::create(Arc::new(ReadyStartup), cx));
+    let consumers = ShellConsumers {
+        import_intents: intents,
+        projects: None,
+        startup: Some(startup.clone()),
+    };
+    router
+        .event_sink()
+        .emit(CoreEvent::MigrationProgress(MigrationProgress::Started));
+    while let Ok(message) = receiver.try_recv() {
+        assert_eq!(
+            cx.update(|cx| dispatch(message, &router, &consumers, cx)),
+            Dispatched::Handled
+        );
+    }
+    assert_eq!(
+        startup.read_with(cx, |model, _| model.migration()),
+        MigrationState::Running
+    );
 }
 
 #[test]

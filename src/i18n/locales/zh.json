@@ -113,6 +113,35 @@
       "healthy": "数据库文件可读取，但结构初始化未通过。",
       "corrupt": "完整性检查表明数据库文件已损坏。",
       "unavailable": "无法完成数据库完整性检查。详细诊断已写入本地运行日志。"
+    },
+    "migrationRunning": "正在迁移旧 Central 仓库中的技能..."
+  },
+  "onboarding": {
+    "title": "欢迎使用 SkillPort",
+    "progress": "第 {{current}} 步，共 {{total}} 步",
+    "skip": "跳过",
+    "back": "上一步",
+    "next": "下一步",
+    "finish": "开始使用",
+    "reopen": "重新查看入门引导",
+    "reopenDescription": "再看一遍 SkillPort 的四个基本概念。",
+    "steps": {
+      "central": {
+        "title": "统一的 Central 仓库",
+        "body": "每个技能只在 Central 保存一份。SkillPort 把它链接到各个编程助手，而不是复制。"
+      },
+      "platforms": {
+        "title": "你的编程助手",
+        "body": "侧栏列出本机检测到的编程助手，以及每个助手能看到的技能数量。"
+      },
+      "projects": {
+        "title": "项目技能",
+        "body": "添加项目文件夹，管理只属于该仓库的技能。"
+      },
+      "targets": {
+        "title": "本地、WSL 与 SSH",
+        "body": "在标题栏切换目标，就能用同样的方式管理 WSL 发行版或 SSH 主机上的技能。"
+      }
     }
   },
   "common": {

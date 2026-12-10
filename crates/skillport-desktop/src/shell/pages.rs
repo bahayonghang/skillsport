@@ -14,6 +14,7 @@ use gpui::{
 
 use super::import_notice;
 use super::nav_entries::route_title;
+use super::onboarding::ShowOnboarding;
 use super::route::Route;
 use crate::i18n::{keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
@@ -59,6 +60,24 @@ impl Pages {
 
 fn placeholder(route: &Route, title: Option<SharedString>) -> impl IntoElement {
     let id = SharedString::from(format!("page-{}", route.slug()));
+    let mut empty = EmptyState::new(id.clone(), t(keys::shell::placeholderTitle))
+        .description(t(keys::shell::placeholderDescription));
+    // Until the Settings page (W2) lands, its placeholder keeps the one
+    // Settings entry W1-09 adds: re-open the onboarding.
+    if *route == Route::Settings {
+        empty = EmptyState::new(id.clone(), t(keys::onboarding::reopen))
+            .description(t(keys::onboarding::reopenDescription))
+            .action(
+                gpui::div()
+                    .debug_selector(|| "settings-show-onboarding".into())
+                    .child(
+                        Button::new("settings-show-onboarding", t(keys::onboarding::reopen))
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(ShowOnboarding), cx)
+                            }),
+                    ),
+            );
+    }
     gpui::div()
         .flex()
         .flex_col()
@@ -67,12 +86,7 @@ fn placeholder(route: &Route, title: Option<SharedString>) -> impl IntoElement {
             SharedString::from(format!("{id}-header")),
             title.unwrap_or_else(|| route_title(route)),
         ))
-        .child(
-            gpui::div().flex_1().min_h_0().child(
-                EmptyState::new(id, t(keys::shell::placeholderTitle))
-                    .description(t(keys::shell::placeholderDescription)),
-            ),
-        )
+        .child(gpui::div().flex_1().min_h_0().child(empty))
 }
 
 /// The Central route: the W0 Central names list, now under the shared page
