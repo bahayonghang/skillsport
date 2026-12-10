@@ -18,8 +18,9 @@ use super::card_bench;
 use super::import_notice;
 use super::nav_entries::route_title;
 use super::onboarding::ShowOnboarding;
+use super::palette::{central_palette_actions, CentralPaletteInput, PaletteAction};
 use super::route::Route;
-use crate::i18n::{keys, t, t_with};
+use crate::i18n::{self, keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
 use crate::models::import_intent::ImportIntentModel;
 use crate::perf::{self, CardsLayout};
@@ -49,6 +50,15 @@ impl Pages {
     ) -> Self {
         Self {
             central: cx.new(|cx| CentralPage::new(central, import_intents, cx)),
+        }
+    }
+
+    /// The palette commands of the page shown for `route` (W1-08). A W2 page
+    /// adds an arm returning its own [`PaletteAction`]s.
+    pub fn palette_actions(&self, route: &Route, cx: &App) -> Vec<PaletteAction> {
+        match route {
+            Route::Central => self.central.read(cx).palette_actions(),
+            _ => Vec::new(),
         }
     }
 
@@ -125,6 +135,23 @@ impl CentralPage {
             bench: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Central commands for the palette: refresh, plus the 1.x Central
+    /// actions this page supports. The W1 names list has no saved views, tag
+    /// groups, grouping or clear-all yet (W2-03), so it passes them all off.
+    pub fn palette_actions(&self) -> Vec<PaletteAction> {
+        let central = self.central.clone();
+        // W2-03 sets the features it supports here and maps each returned
+        // `CentralCommand` to its handler.
+        let supported = CentralPaletteInput::default();
+        debug_assert!(central_palette_actions(&supported, i18n::language()).is_empty());
+        vec![PaletteAction::new(
+            "refresh-central",
+            t(keys::palette::refreshCentral),
+            IconName::RefreshCw,
+            move |_, cx| central.update(cx, |model, cx| model.reload(cx)),
+        )]
     }
 
     /// `--perf-cards`: the names as a `CardList` (with its perf markers), built
