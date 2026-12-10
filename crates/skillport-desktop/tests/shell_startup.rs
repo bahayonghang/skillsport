@@ -228,6 +228,7 @@ fn a_completed_onboarding_stays_closed_and_reopens_from_settings(cx: &mut TestAp
     harness
         .view
         .update(cx, |shell, cx| shell.navigate(Route::Settings, cx));
+    click_on(cx, "settings-nav-about");
     click_on(cx, "settings-show-onboarding");
     assert!(onboarding_open(cx));
     assert!(!shown(cx, "onboarding-back"), "re-opened at the first step");

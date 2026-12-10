@@ -29,6 +29,7 @@ use crate::platform::protocol::{self, ProtocolRegistration};
 use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInstance};
 use crate::platform::{self, launch_args};
 use crate::shell::route::Route;
+use crate::shell::settings::SettingsPageDeps;
 use crate::shell::{self, AppShell, ShellDeps};
 use crate::theme::tokens::size as metrics;
 use crate::ui;
@@ -210,6 +211,7 @@ fn open_main_window(
             // Start on Central: the first frame and the Central list stay
             // the path `--perf-report` measures (W0-07).
             start: Route::Central,
+            settings: SettingsPageDeps::production(),
         };
         cx.new(|cx| AppShell::new(deps, window, cx))
     })

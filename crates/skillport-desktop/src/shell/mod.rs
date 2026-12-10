@@ -9,6 +9,7 @@ pub mod nav_entries;
 pub mod onboarding;
 pub mod pages;
 pub mod route;
+pub mod settings;
 mod sidebar;
 pub mod startup_view;
 pub mod target_switcher;

@@ -13,7 +13,9 @@ use skillport_core::services::projects::ProjectDto;
 use skillport_core::services::startup::StartupStatus;
 use skillport_core::targets::{TargetKind, TargetSummary};
 use skillport_desktop::i18n::Language;
-use skillport_desktop::models::appearance::StoreFuture;
+use skillport_desktop::models::appearance::{
+    AppearanceDeps, AppearanceModel, AppearanceStore, StoreFuture, StoredAppearance,
+};
 use skillport_desktop::models::central::CentralModel;
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
@@ -25,8 +27,11 @@ use skillport_desktop::models::settings::{
 };
 use skillport_desktop::models::startup::{StartupFuture, StartupModel, StartupSource};
 use skillport_desktop::models::target::{local_target, TargetModel, TargetSource};
+use skillport_desktop::platform::{SystemOverrides, SystemSettings};
 use skillport_desktop::shell::route::Route;
+use skillport_desktop::shell::settings::{FontCatalog, SettingsPageDeps};
 use skillport_desktop::shell::{self, AppShell, ShellDeps};
+use skillport_desktop::theme::typography::FontPreference;
 
 use super::ui::{mount, redraw};
 
@@ -59,6 +64,34 @@ impl SettingsStore for MemoryStore {
         }
         Box::pin(async { Ok(()) })
     }
+}
+
+/// Theme / material kept in memory; every write is recorded.
+#[derive(Default)]
+pub struct AppearanceMemory {
+    pub writes: Mutex<Vec<(&'static str, &'static str)>>,
+}
+
+impl AppearanceMemory {
+    pub fn take(&self) -> Vec<(&'static str, &'static str)> {
+        std::mem::take(&mut *self.writes.lock().unwrap())
+    }
+}
+
+impl AppearanceStore for AppearanceMemory {
+    fn load(&self) -> StoreFuture<StoredAppearance> {
+        Box::pin(async { Ok(StoredAppearance::from_settings(None, None, None)) })
+    }
+
+    fn save(&self, key: &'static str, value: &'static str) -> StoreFuture<()> {
+        self.writes.lock().unwrap().push((key, value));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// The installed families the Settings font fields check against.
+pub fn font_catalog() -> FontCatalog {
+    Arc::new(|| Some(vec!["Segoe UI".to_string(), "Cascadia Code".to_string()]))
 }
 
 fn wsl_target(active: bool) -> TargetSummary {
@@ -257,6 +290,11 @@ impl MarkerSource for Marker {
 pub struct Harness {
     pub view: Entity<AppShell>,
     pub settings: Entity<SettingsModel>,
+    pub appearance: Entity<AppearanceModel>,
+    pub appearance_store: Arc<AppearanceMemory>,
+    /// Languages and font preferences `SettingsModel` applied, in order.
+    pub applied_languages: Rc<std::cell::RefCell<Vec<Language>>>,
+    pub applied_fonts: Rc<std::cell::RefCell<Vec<FontPreference>>>,
     pub target: Entity<TargetModel>,
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
@@ -278,6 +316,8 @@ pub struct ShellOptions {
     /// The stored `onboarding_completed_v2`; `true` keeps the first-run
     /// onboarding out of tests that are not about it.
     pub onboarding_completed: bool,
+    /// What the host reports (material capability).
+    pub system: SystemSettings,
 }
 
 impl Default for ShellOptions {
@@ -286,6 +326,7 @@ impl Default for ShellOptions {
             platforms: Platforms::default(),
             startup: StartupStatus::Ready,
             onboarding_completed: true,
+            system: SystemSettings::WINDOWS_11_DEFAULTS,
         }
     }
 }
@@ -325,14 +366,19 @@ pub fn mount_shell_with(
     let central_loads = Arc::new(AtomicUsize::new(0));
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
+    let applied_languages: Rc<std::cell::RefCell<Vec<Language>>> = Rc::default();
+    let applied_fonts: Rc<std::cell::RefCell<Vec<FontPreference>>> = Rc::default();
+    let (languages, fonts) = (applied_languages.clone(), applied_fonts.clone());
     let (settings, target, platform_model, projects, central, intents, startup, data_watch) = cx
         .update(|cx| {
             let settings = SettingsModel::install(
                 SettingsDeps {
                     store: store.clone(),
                     system_language: Language::En,
-                    apply_language: Rc::new(|_, _| {}),
-                    apply_fonts: Rc::new(|_, _| {}),
+                    apply_language: Rc::new(move |language, _| {
+                        languages.borrow_mut().push(language)
+                    }),
+                    apply_fonts: Rc::new(move |font, _| fonts.borrow_mut().push(font)),
                 },
                 cx,
             );
@@ -373,12 +419,41 @@ pub fn mount_shell_with(
         startup: startup.clone(),
         data_watch: data_watch.clone(),
         start: Route::Central,
+        settings: SettingsPageDeps {
+            data_dir: std::env::temp_dir().join("skillport-shell-test"),
+            fonts: font_catalog(),
+        },
     };
-    let (view, vcx) = mount(cx, move |window, cx| AppShell::new(deps, window, cx));
+    let appearance_store = Arc::new(AppearanceMemory::default());
+    let appearance_deps = AppearanceDeps {
+        store: appearance_store.clone(),
+        probe: {
+            let system = options.system;
+            Rc::new(move || system)
+        },
+        sink: Rc::new(|_, _, _| {}),
+        overrides: SystemOverrides::default(),
+    };
+    let appearance_slot = Rc::new(std::cell::RefCell::new(None));
+    let slot = appearance_slot.clone();
+    // After `mount`'s `theme::init`, as the app installs it after
+    // `gpui_kit::init`; `AppShell` reads the global.
+    let (view, vcx) = mount(cx, move |window, cx| {
+        *slot.borrow_mut() = Some(AppearanceModel::install(appearance_deps, cx));
+        AppShell::new(deps, window, cx)
+    });
+    let appearance = appearance_slot
+        .borrow_mut()
+        .take()
+        .expect("appearance installed");
     vcx.simulate_resize(size(gpui::px(WIDE.0), gpui::px(WIDE.1)));
     let harness = Harness {
         view,
         settings,
+        appearance,
+        appearance_store,
+        applied_languages,
+        applied_fonts,
         target,
         platforms: platform_model,
         projects,
@@ -392,7 +467,8 @@ pub fn mount_shell_with(
         central_loads,
     };
     settle(vcx, |cx| {
-        let settings = harness.settings.read(cx).is_loaded();
+        let settings =
+            harness.settings.read(cx).is_loaded() && harness.appearance.read(cx).is_loaded();
         let startup = harness.startup.read(cx).state();
         if recovering {
             return settings && startup.needs_recovery();
@@ -404,6 +480,9 @@ pub fn mount_shell_with(
         settings && startup.is_ready() && target && projects && platforms && baseline
     });
     harness.store.take();
+    harness.appearance_store.take();
+    harness.applied_languages.borrow_mut().clear();
+    harness.applied_fonts.borrow_mut().clear();
     (harness, vcx)
 }
 

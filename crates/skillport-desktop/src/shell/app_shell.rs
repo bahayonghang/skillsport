@@ -15,6 +15,7 @@ use super::layout::{stepped_width, SidebarLayout, SidebarMode, ToggleOutcome};
 use super::onboarding::{self, ShowOnboarding};
 use super::pages::Pages;
 use super::route::{NavHistory, Route};
+use super::settings::{SettingsPage, SettingsPageDeps};
 use super::startup_view;
 use super::target_switcher::target_label;
 use super::title_bar::TitleBar;
@@ -61,6 +62,8 @@ pub struct ShellDeps {
     /// The first route. The app starts on Central so the W0 first-frame and
     /// Central-list measurements keep measuring the same path.
     pub start: Route,
+    /// What the Settings page reads besides the global models.
+    pub settings: SettingsPageDeps,
 }
 
 /// The payload of a sidebar resize drag.
@@ -143,7 +146,7 @@ impl AppShell {
             target: deps.target,
             platforms: deps.platforms,
             projects: deps.projects,
-            pages: Pages::new(deps.central.clone(), deps.import_intents, cx),
+            pages: Pages::new(deps.central.clone(), deps.import_intents, deps.settings, cx),
             central: deps.central,
             startup: deps.startup,
             data_watch: deps.data_watch,
@@ -180,6 +183,25 @@ impl AppShell {
 
     pub fn layout(&self) -> SidebarLayout {
         self.layout
+    }
+
+    /// The Settings page view (kept across navigation).
+    pub fn settings_page(&self) -> &Entity<SettingsPage> {
+        &self.pages.settings
+    }
+
+    /// Open Settings at entry `id` (a `views::settings` entry id): its
+    /// category, its expander opened, centred and highlighted. Commands such
+    /// as the palette's "keyboard shortcuts" or "theme" link here. Returns
+    /// `false` (and stays put) for an unknown id.
+    pub fn open_settings(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if crate::views::settings::entry(id).is_none() {
+            return false;
+        }
+        self.navigate(Route::Settings, cx);
+        self.pages
+            .settings
+            .update(cx, |page, cx| page.reveal(id, window, cx))
     }
 
     pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
