@@ -1,7 +1,7 @@
 //! Stored interface and font preferences: the four 2.0 interface keys the
 //! 1.1.4 bridge writes (spec §6.2), the 1.x font keys read in place
 //! (`ui_font_v3` family, `font_scale_v1`) and the 2.0-only sidebar layout
-//! keys (`sidebar.rs`). Read and written only through
+//! keys (`sidebar.rs`) and `onboarding_completed_v2`. Read and written only through
 //! `skillport_core::operations::settings`. `theme_v2` belongs to
 //! `AppearanceModel` and is not read here.
 
@@ -27,6 +27,8 @@ pub const UI_FONT_KEY: &str = "ui_font_v3";
 pub const UI_FONT_CUSTOM_KEY: &str = "ui_font_custom_v3";
 pub const UI_FONT_FALLBACK_KEY: &str = "ui_font_fallback_v3";
 pub const UI_FONT_FALLBACK_CUSTOM_KEY: &str = "ui_font_fallback_custom_v3";
+/// The first-run onboarding was finished or skipped (W1-09, 2.0 only).
+pub const ONBOARDING_COMPLETED_KEY: &str = "onboarding_completed_v2";
 /// Same bound as the core policy for the `*_custom_v3` keys.
 const CUSTOM_FAMILY_MAX_BYTES: usize = 256;
 
@@ -158,11 +160,12 @@ pub struct StoredSettings {
     pub sections_collapsed: SectionsCollapsed,
     pub font: FontPreference,
     pub sidebar: SidebarPrefs,
+    pub onboarding_completed: bool,
 }
 
 impl StoredSettings {
     /// Every key the model reads, in one `get_settings` call.
-    pub const READ_KEYS: [&'static str; 15] = [
+    pub const READ_KEYS: [&'static str; 16] = [
         UI_LANGUAGE_KEY,
         CENTRAL_SIDEBAR_PINNED_KEY,
         LOGS_DENSITY_KEY,
@@ -178,6 +181,7 @@ impl StoredSettings {
         SidebarPrefs::READ_KEYS[3],
         SidebarPrefs::READ_KEYS[4],
         SidebarPrefs::READ_KEYS[5],
+        ONBOARDING_COMPLETED_KEY,
     ];
 
     /// Parse stored values; a missing or illegal value gives the spec §6.2
@@ -203,6 +207,7 @@ impl StoredSettings {
                     .unwrap_or_default(),
             },
             sidebar: SidebarPrefs::from_settings(&get),
+            onboarding_completed: get(ONBOARDING_COMPLETED_KEY) == Some("true"),
         }
     }
 }

@@ -21,9 +21,9 @@ pub use sidebar::{
 };
 pub use store::{
     custom_family, CoreSettingsStore, LogsDensity, SectionsCollapsed, SettingWrites, SettingsStore,
-    StoredSettings, CENTRAL_SIDEBAR_PINNED_KEY, LOGS_DENSITY_KEY, SECTIONS_COLLAPSED_KEY,
-    UI_FONT_CUSTOM_KEY, UI_FONT_FALLBACK_CUSTOM_KEY, UI_FONT_FALLBACK_KEY, UI_FONT_KEY,
-    UI_LANGUAGE_KEY,
+    StoredSettings, CENTRAL_SIDEBAR_PINNED_KEY, LOGS_DENSITY_KEY, ONBOARDING_COMPLETED_KEY,
+    SECTIONS_COLLAPSED_KEY, UI_FONT_CUSTOM_KEY, UI_FONT_FALLBACK_CUSTOM_KEY, UI_FONT_FALLBACK_KEY,
+    UI_FONT_KEY, UI_LANGUAGE_KEY,
 };
 
 use std::collections::HashMap;
@@ -80,6 +80,7 @@ enum Field {
     SidebarSection(SidebarSection),
     HideEmptyPlatforms,
     ProjectSort,
+    OnboardingCompleted,
 }
 
 /// The app's one settings entity; reach it with [`SettingsModel::global`].
@@ -193,6 +194,23 @@ impl SettingsModel {
         self.stored.language = Some(language);
         self.save(vec![(UI_LANGUAGE_KEY, language.code().to_string())], cx);
         self.apply_effects(cx);
+        cx.notify();
+    }
+
+    /// `onboarding_completed_v2`: the first-run onboarding was finished or
+    /// skipped.
+    pub fn onboarding_completed(&self) -> bool {
+        self.stored.onboarding_completed
+    }
+
+    /// Store that the onboarding was finished or skipped (once).
+    pub fn set_onboarding_completed(&mut self, cx: &mut Context<Self>) {
+        if self.stored.onboarding_completed {
+            return;
+        }
+        self.touch(Field::OnboardingCompleted);
+        self.stored.onboarding_completed = true;
+        self.save(vec![(ONBOARDING_COMPLETED_KEY, "true".to_string())], cx);
         cx.notify();
     }
 
@@ -434,6 +452,9 @@ impl SettingsModel {
         }
         if untouched(Field::ProjectSort) {
             sidebar.project_sort = from.project_sort;
+        }
+        if untouched(Field::OnboardingCompleted) {
+            current.onboarding_completed = loaded.onboarding_completed;
         }
     }
 

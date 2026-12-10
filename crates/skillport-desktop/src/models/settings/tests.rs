@@ -625,3 +625,32 @@ fn a_sidebar_choice_made_before_the_load_wins(cx: &mut TestAppContext) {
         assert_eq!(model.sidebar().width, 300, "untouched field loads");
     });
 }
+
+#[test]
+fn onboarding_completed_v2_present_missing_illegal() {
+    let completed = |pairs: &[(&str, &str)]| parse(pairs).onboarding_completed;
+    assert!(completed(&[("onboarding_completed_v2", "true")]));
+    assert!(!completed(&[("onboarding_completed_v2", "false")]));
+    assert!(!completed(&[]));
+    assert!(!completed(&[("onboarding_completed_v2", "TRUE")]));
+    assert!(StoredSettings::READ_KEYS.contains(&"onboarding_completed_v2"));
+}
+
+#[gpui::test]
+fn finishing_onboarding_is_stored_once(cx: &mut TestAppContext) {
+    let harness = install(cx, MemoryStore::default(), Language::En);
+    wait_loaded(&harness, cx);
+    assert!(!harness
+        .model
+        .read_with(cx, |model, _| model.onboarding_completed()));
+    harness.model.update(cx, |model, cx| {
+        model.set_onboarding_completed(cx);
+        model.set_onboarding_completed(cx);
+    });
+    cx.run_until_parked();
+    let writes: Vec<(&str, String)> = harness.store.take_writes().into_iter().flatten().collect();
+    assert_eq!(writes, [("onboarding_completed_v2", "true".to_string())]);
+    assert!(harness
+        .model
+        .read_with(cx, |model, _| model.onboarding_completed()));
+}
