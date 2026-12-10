@@ -60,7 +60,8 @@ pub fn list_rendered<V: 'static>(rows: usize, window: &mut Window, cx: &mut Cont
     });
     let Some((true, at)) = first else { return };
     let scenario = state.args.scenario;
-    if scenario.mode != ScenarioMode::Script {
+    // `--perf-search` drives its own script (the shell's palette run).
+    if scenario.mode != ScenarioMode::Script || scenario.search {
         return;
     }
     let mut until = state
