@@ -22,6 +22,7 @@ mod menu;
 mod progress;
 mod segmented;
 mod select;
+pub mod skill_card;
 mod state;
 mod status;
 mod toast;

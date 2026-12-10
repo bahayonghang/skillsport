@@ -2643,6 +2643,19 @@
     "addCount": "添加 ({{count}})",
     "selectCollections": "选择技能集"
   },
+  "skillCard": {
+    "installLabel": "安装 {{name}}",
+    "installedOn": "已安装到：{{platforms}}",
+    "notInstalled": "尚未安装到任何平台",
+    "platformCount": "{{count}} 个平台",
+    "moreTags": "+{{count}}",
+    "moreTagsLabel": "更多标签：{{tags}}",
+    "presentation": "显示方式",
+    "list": "列表",
+    "grid": "网格",
+    "selectLabel": "选择 {{name}}",
+    "moreActionsLabel": "{{name}} 的更多操作"
+  },
   "skillPicker": {
     "title": "添加技能",
     "desc": "从中央技能库中选择要添加到此技能集的技能。",
@@ -3411,6 +3424,10 @@
     "pageControls": "按钮与状态",
     "pageInputs": "输入与选择",
     "pageFeedback": "反馈与列表",
+    "pageSkillCards": "技能卡片",
+    "skillCardsList": "列表行（全部场景）",
+    "skillCardsGrid": "网格卡片（全部场景）",
+    "skillCardsLoading": "加载中的行",
     "theme": "主题",
     "light": "浅色",
     "dark": "深色",
