@@ -1,8 +1,8 @@
 //! Stored interface and font preferences: the four 2.0 interface keys the
 //! 1.1.4 bridge writes (spec §6.2), the 1.x font keys read in place
 //! (`ui_font_v3` family, `font_scale_v1`) and the 2.0-only sidebar layout
-//! keys (`sidebar.rs`) and `onboarding_completed_v2`. Read and written only through
-//! `skillport_core::operations::settings`. `theme_v2` belongs to
+//! keys (`sidebar.rs`, `presentation.rs`, `onboarding_completed_v2`). Read
+//! and written only through `skillport_core::operations::settings`. `theme_v2` belongs to
 //! `AppearanceModel` and is not read here.
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,6 +13,7 @@ use skillport_core::services::settings::policy::{
     is_settings_section_id, SECTIONS_COLLAPSED_MAX_ENTRIES, SECTIONS_COLLAPSED_MAX_SERIALIZED,
 };
 
+use super::presentation::{ListPresentations, SKILL_LIST_PRESENTATION_KEY};
 use super::sidebar::SidebarPrefs;
 use crate::core_state::CoreState;
 use crate::i18n::Language;
@@ -160,12 +161,13 @@ pub struct StoredSettings {
     pub sections_collapsed: SectionsCollapsed,
     pub font: FontPreference,
     pub sidebar: SidebarPrefs,
+    pub presentations: ListPresentations,
     pub onboarding_completed: bool,
 }
 
 impl StoredSettings {
     /// Every key the model reads, in one `get_settings` call.
-    pub const READ_KEYS: [&'static str; 16] = [
+    pub const READ_KEYS: [&'static str; 17] = [
         UI_LANGUAGE_KEY,
         CENTRAL_SIDEBAR_PINNED_KEY,
         LOGS_DENSITY_KEY,
@@ -181,6 +183,7 @@ impl StoredSettings {
         SidebarPrefs::READ_KEYS[3],
         SidebarPrefs::READ_KEYS[4],
         SidebarPrefs::READ_KEYS[5],
+        SKILL_LIST_PRESENTATION_KEY,
         ONBOARDING_COMPLETED_KEY,
     ];
 
@@ -207,6 +210,9 @@ impl StoredSettings {
                     .unwrap_or_default(),
             },
             sidebar: SidebarPrefs::from_settings(&get),
+            presentations: get(SKILL_LIST_PRESENTATION_KEY)
+                .map(ListPresentations::from_setting)
+                .unwrap_or_default(),
             onboarding_completed: get(ONBOARDING_COMPLETED_KEY) == Some("true"),
         }
     }

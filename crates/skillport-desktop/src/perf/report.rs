@@ -304,11 +304,16 @@ pub fn summary_markdown(report: &PerfReport) -> String {
     );
     let _ = writeln!(
         out,
-        "- scenario: {:?}，scroll {} s，idle warm-up {} s + window {} s\n",
+        "- scenario: {:?}，scroll {} s，idle warm-up {} s + window {} s{}\n",
         report.scenario.mode,
         report.scenario.scroll.as_secs(),
         report.scenario.idle_warmup.as_secs(),
-        report.scenario.idle_window.as_secs()
+        report.scenario.idle_window.as_secs(),
+        report
+            .scenario
+            .cards
+            .map(|cards| format!("，SkillCard {cards:?}"))
+            .unwrap_or_default()
     );
     let _ = writeln!(out, "| 指标 | 预算 | 2.0 结果 | 状态 | 来源 |");
     let _ = writeln!(out, "| --- | --- | --- | --- | --- |");

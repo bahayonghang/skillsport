@@ -2672,6 +2672,19 @@
     "addCount": "Add ({{count}})",
     "selectCollections": "Select collections"
   },
+  "skillCard": {
+    "installLabel": "Install {{name}}",
+    "installedOn": "Installed on: {{platforms}}",
+    "notInstalled": "Not installed on any platform",
+    "platformCount": "{{count}} platforms",
+    "moreTags": "+{{count}}",
+    "moreTagsLabel": "More tags: {{tags}}",
+    "presentation": "Presentation",
+    "list": "List",
+    "grid": "Grid",
+    "selectLabel": "Select {{name}}",
+    "moreActionsLabel": "More actions for {{name}}"
+  },
   "skillPicker": {
     "title": "Add Skill",
     "desc": "Select skills from Central Skills to add to this Collection.",
@@ -3455,6 +3468,10 @@
     "pageControls": "Buttons and status",
     "pageInputs": "Inputs and selection",
     "pageFeedback": "Feedback and lists",
+    "pageSkillCards": "Skill cards",
+    "skillCardsList": "List rows, every scenario",
+    "skillCardsGrid": "Grid cards, every scenario",
+    "skillCardsLoading": "Loading rows",
     "theme": "Theme",
     "light": "Light",
     "dark": "Dark",

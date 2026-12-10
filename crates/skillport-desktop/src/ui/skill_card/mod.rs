@@ -1,0 +1,37 @@
+//! The shared skill card (`DESIGN.md` "Skill List & Cards"; W2-01): one
+//! [`SkillCard`] for the six scenarios, drawn as a 40 px list row or a 112 px
+//! grid card, and [`CardList`], the virtualized list / grid that adds
+//! selection, keyboard navigation, hover reveal and skeletons.
+//!
+//! - `scenario`: the six scenario types and their action enums (illegal
+//!   combinations do not compile).
+//! - `model`: the single scenario -> render mapping and its pure rules.
+//! - `selection`, `layout`: selection, the joined bar, keyboard targets and
+//!   grid packing (pure).
+//! - `card`, `render`: the element; `list`: the list view.
+
+mod card;
+mod layout;
+mod list;
+mod model;
+mod render;
+mod scenario;
+mod selection;
+
+pub use card::SkillCard;
+pub use layout::{grid_columns, grid_rows, row_items, row_of, Presentation};
+pub use list::{presentation_toggle, CardList, CardListEvent, SKELETON_COUNT};
+pub use model::{
+    install_dots, path_basename, placement_status, platform_origin, summary, unique_projects,
+    visible, ActionSpec, CardGlyph, CardModel, Chip, Dots, Summary, MAX_DOTS, MAX_PLATFORM_ICONS,
+    MAX_TAGS,
+};
+pub use render::{ActionHandler, HoverHandler};
+pub use scenario::{
+    CardCore, CentralAction, CentralCard, CollectionAction, CollectionCard, InstallOrigin,
+    LifetimeUsage, LinkType, LinkedProject, MarketplaceAction, MarketplaceCard, Placement,
+    PlacementState, PlatformAction, PlatformCard, PlatformRef, ProjectAction, ProjectCard,
+    ProjectOrigin, Scenario, SelectableScenario, SkillsCliAction, SkillsCliCard, SourceKind,
+    UpdateState, UpdateStatus,
+};
+pub use selection::{bar_join, nav_target, BarJoin, Nav, Selection};

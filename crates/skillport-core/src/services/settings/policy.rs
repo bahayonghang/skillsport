@@ -35,6 +35,18 @@ pub const ONBOARDING_COMPLETED_V2_KEY: &str = "onboarding_completed_v2";
 /// `sidebar_width_v2` bounds in logical px (DESIGN.md: 200–320).
 pub const SIDEBAR_WIDTH_MIN: u16 = 200;
 pub const SIDEBAR_WIDTH_MAX: u16 = 320;
+/// 2.0 per-page list / grid choice of the skill lists (W2-01): a JSON object
+/// of page id -> `"list"` | `"grid"`. New in 2.0 (no 1.x bridge).
+pub const SKILL_LIST_PRESENTATION_V2_KEY: &str = "skill_list_presentation_v2";
+/// The pages that remember a presentation, as stored ids.
+pub const SKILL_LIST_PAGES: [&str; 6] = [
+    "central",
+    "platform",
+    "project",
+    "marketplace",
+    "skills_cli",
+    "collection",
+];
 pub const SECTIONS_COLLAPSED_MAX_ENTRIES: usize = 64;
 pub const SECTIONS_COLLAPSED_MAX_SERIALIZED: usize = 4 * 1024;
 const SECTION_ID_MAX_LEN: usize = 64;
@@ -105,6 +117,7 @@ pub fn category_for_key(key: &str) -> Option<SettingCategory> {
         | SIDEBAR_PROJECTS_OPEN_V2_KEY
         | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY
         | SIDEBAR_PROJECT_SORT_V2_KEY
+        | SKILL_LIST_PRESENTATION_V2_KEY
         | ONBOARDING_COMPLETED_V2_KEY => Some(SettingCategory::Interface),
         SKILLS_CLI_RECENT_SOURCES_KEY => Some(SettingCategory::SkillsCli),
         "ai_provider"
@@ -138,6 +151,7 @@ pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, Setti
         | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY
         | ONBOARDING_COMPLETED_V2_KEY => matches!(value, "true" | "false"),
         SIDEBAR_PROJECT_SORT_V2_KEY => matches!(value, "name" | "skillCount" | "recent"),
+        SKILL_LIST_PRESENTATION_V2_KEY => validate_skill_list_presentation(value),
         "ai_provider" => AI_PROVIDERS.contains(&value),
         "ai_tag_concurrency" => parse_integer_in_range(value, 1, 8),
         "ai_tag_interval_ms" => parse_integer_in_range(value, 0, 60_000),
@@ -303,6 +317,16 @@ pub fn is_settings_section_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+/// Known page ids only, each `"list"` or `"grid"` (so the value stays tiny).
+fn validate_skill_list_presentation(value: &str) -> bool {
+    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(value).is_ok_and(|pages| {
+        pages.iter().all(|(page, choice)| {
+            SKILL_LIST_PAGES.contains(&page.as_str())
+                && matches!(choice.as_str(), Some("list" | "grid"))
+        })
+    })
 }
 
 fn validate_platform_visibility(value: &str) -> bool {

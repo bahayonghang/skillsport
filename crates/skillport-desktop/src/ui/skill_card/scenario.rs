@@ -1,0 +1,396 @@
+//! The six card scenarios (`DESIGN.md` "Skill List & Cards"; port of the 1.x
+//! `UnifiedSkillCard` discriminated union, `.trellis/spec/frontend/
+//! skill-card-scenarios.md`). Each scenario is its own struct with only the
+//! fields that scenario may show and its own action enum, so a field or an
+//! action of another scenario does not compile. Selection exists only on the
+//! scenarios that implement [`SelectableScenario`].
+//!
+//! The mapping to what is drawn lives in one place per scenario
+//! ([`Scenario::model`], in `model.rs`); the renderer never looks at the
+//! scenario.
+//!
+//! Illegal combinations are compile errors (the doc tests below are the
+//! living negative cases, like 1.x `unifiedSkillCardVariants.test.tsx`):
+//!
+//! A marketplace card has no install dots:
+//!
+//! ```compile_fail,E0560
+//! use skillport_desktop::ui::skill_card::{CardCore, MarketplaceCard};
+//! let _ = MarketplaceCard { core: CardCore::new("k", "n"), installed: Vec::new(), ..Default::default() };
+//! ```
+//!
+//! A collection card has no "delete from Central" action:
+//!
+//! ```compile_fail,E0599
+//! use skillport_desktop::ui::skill_card::CollectionAction;
+//! let _ = CollectionAction::Delete;
+//! ```
+//!
+//! A marketplace card cannot be selected:
+//!
+//! ```compile_fail,E0599
+//! use skillport_desktop::ui::skill_card::{CardCore, MarketplaceCard, SkillCard};
+//! let _ = SkillCard::new(MarketplaceCard::new(CardCore::new("k", "n")))
+//!     .selection(true, |_, _, _| {});
+//! ```
+//!
+//! A project card's actions are project actions, not Central ones:
+//!
+//! ```compile_fail,E0631
+//! use skillport_desktop::ui::skill_card::{
+//!     CardCore, CentralAction, PlatformRef, ProjectCard, ProjectOrigin, SkillCard,
+//! };
+//! let card = ProjectCard::new(CardCore::new("k", "n"), PlatformRef::new("a", "A"), ProjectOrigin::Central);
+//! let _ = SkillCard::new(card).on_action(|_: CentralAction, _, _| {});
+//! ```
+//!
+//! A platform card has no Central-only linked projects:
+//!
+//! ```compile_fail,E0560
+//! use skillport_desktop::ui::skill_card::{CardCore, PlatformCard};
+//! let _ = PlatformCard { core: CardCore::new("k", "n"), linked_projects: Vec::new(), ..Default::default() };
+//! ```
+
+use std::fmt::Debug;
+
+use gpui::SharedString;
+
+use super::model::CardModel;
+use crate::i18n::Language;
+
+/// What every scenario shows: a stable key (the selection and element id),
+/// the name, and the description or its cached AI summary.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CardCore {
+    pub key: SharedString,
+    pub name: SharedString,
+    pub description: Option<SharedString>,
+    /// Shown instead of the description when not blank (1.x behaviour).
+    pub ai_summary: Option<SharedString>,
+}
+
+impl CardCore {
+    pub fn new(key: impl Into<SharedString>, name: impl Into<SharedString>) -> Self {
+        Self {
+            key: key.into(),
+            name: name.into(),
+            description: None,
+            ai_summary: None,
+        }
+    }
+
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    pub fn ai_summary(mut self, summary: impl Into<SharedString>) -> Self {
+        self.ai_summary = Some(summary.into());
+        self
+    }
+}
+
+/// An agent platform as the card names it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlatformRef {
+    pub id: SharedString,
+    pub name: SharedString,
+}
+
+impl PlatformRef {
+    pub fn new(id: impl Into<SharedString>, name: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+}
+
+/// Central update check state (core `CentralSkillUpdateStatus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateStatus {
+    NotChecked,
+    Checking,
+    UpToDate,
+    UpdateAvailable,
+    Unsupported,
+    RemoteMissing,
+    Error,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateState {
+    pub status: UpdateStatus,
+    /// An update of this skill is running.
+    pub updating: bool,
+    /// The localized failure, shown as the update button's tooltip.
+    pub error: Option<SharedString>,
+}
+
+impl UpdateState {
+    pub fn new(status: UpdateStatus) -> Self {
+        Self {
+            status,
+            updating: false,
+            error: None,
+        }
+    }
+}
+
+/// A project the Central skill is installed into (core `LinkedProject`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinkedProject {
+    pub project_id: SharedString,
+    pub path: SharedString,
+}
+
+/// Rank in the current platform list over all recorded history.
+/// `rank: None` (or 0) = no record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LifetimeUsage {
+    pub rank: Option<u32>,
+    pub count: u64,
+}
+
+/// How a platform copy got there, as the backend classifies it
+/// (`platform-origin-classification.md`). `None` on old rows: fall back to the
+/// link type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallOrigin {
+    Central,
+    Standalone,
+    SkillsCli,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinkType {
+    Symlink,
+    #[default]
+    Copy,
+    Native,
+}
+
+/// Claude Code source axis (orthogonal to the install origin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SourceKind {
+    #[default]
+    User,
+    Plugin,
+}
+
+/// Central Skills: the full management surface.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CentralCard {
+    pub core: CardCore,
+    pub tags: Vec<SharedString>,
+    /// Platforms the skill is installed on (one dot each).
+    pub installed: Vec<PlatformRef>,
+    pub update: Option<UpdateState>,
+    /// Source repository name (the grid header chip).
+    pub repository: Option<SharedString>,
+    pub linked_projects: Vec<LinkedProject>,
+    /// Calls in the last 30 days; shown when above 0.
+    pub usage_30d: Option<u32>,
+}
+
+impl CentralCard {
+    pub fn new(core: CardCore) -> Self {
+        Self {
+            core,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CentralAction {
+    Detail,
+    InstallTo,
+    Update,
+    UninstallFromPlatforms,
+    Delete,
+}
+
+/// A skill installed on one platform.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlatformCard {
+    pub core: CardCore,
+    /// The platform whose page shows the card (used in the uninstall label).
+    pub platform: PlatformRef,
+    pub link_type: LinkType,
+    pub install_origin: Option<InstallOrigin>,
+    pub source_kind: SourceKind,
+    /// Native / plugin rows: no uninstall, no selection.
+    pub read_only: bool,
+    pub usage_30d: Option<u32>,
+    /// `None` = not loaded yet (nothing drawn).
+    pub lifetime: Option<LifetimeUsage>,
+}
+
+impl PlatformCard {
+    pub fn new(core: CardCore, platform: PlatformRef) -> Self {
+        Self {
+            core,
+            platform,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatformAction {
+    Detail,
+    InstallTo,
+    Uninstall,
+}
+
+/// Where a project skill comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProjectOrigin {
+    /// Linked from Central Skills.
+    #[default]
+    Central,
+    /// A folder inside the project.
+    Project,
+}
+
+/// A skill inside a project directory, for one enabled agent.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectCard {
+    pub core: CardCore,
+    pub platform: PlatformRef,
+    pub origin: ProjectOrigin,
+}
+
+impl ProjectCard {
+    pub fn new(core: CardCore, platform: PlatformRef, origin: ProjectOrigin) -> Self {
+        Self {
+            core,
+            platform,
+            origin,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectAction {
+    Uninstall,
+}
+
+/// A remote skill to browse and install.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MarketplaceCard {
+    pub core: CardCore,
+    pub publisher: Option<SharedString>,
+    pub tags: Vec<SharedString>,
+    /// `false` on the recommended tab (no install action, like 1.x).
+    pub installable: bool,
+}
+
+impl MarketplaceCard {
+    pub fn new(core: CardCore) -> Self {
+        Self {
+            core,
+            installable: true,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarketplaceAction {
+    Detail,
+    Install,
+}
+
+/// A Skills CLI placement on one platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlacementState {
+    ManagedLink,
+    DirectCopy,
+    Missing,
+    Conflict,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placement {
+    pub platform: PlatformRef,
+    pub state: PlacementState,
+}
+
+/// A Skills CLI global skill.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SkillsCliCard {
+    pub core: CardCore,
+    /// Canonical folder; shown in code type instead of the description.
+    pub path: Option<SharedString>,
+    pub placements: Vec<Placement>,
+    pub update_available: bool,
+    /// Why uninstall is locked (disables it, shown as its tooltip).
+    pub uninstall_lock: Option<SharedString>,
+}
+
+impl SkillsCliCard {
+    pub fn new(core: CardCore) -> Self {
+        Self {
+            core,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillsCliAction {
+    Detail,
+    ManageLinks,
+    Uninstall,
+}
+
+/// A member of a collection.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CollectionCard {
+    pub core: CardCore,
+}
+
+impl CollectionCard {
+    pub fn new(core: CardCore) -> Self {
+        Self { core }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectionAction {
+    Detail,
+    InstallTo,
+    Remove,
+}
+
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::CentralCard {}
+    impl Sealed for super::PlatformCard {}
+    impl Sealed for super::ProjectCard {}
+    impl Sealed for super::MarketplaceCard {}
+    impl Sealed for super::SkillsCliCard {}
+    impl Sealed for super::CollectionCard {}
+}
+
+/// One of the six scenarios. Sealed: the set is closed.
+pub trait Scenario: sealed::Sealed + 'static {
+    /// The actions this scenario offers.
+    type Action: Copy + PartialEq + Debug + 'static;
+
+    fn core(&self) -> &CardCore;
+
+    /// The scenario -> render mapping (1.x `toModel`), in `language`.
+    fn model(&self, language: Language) -> CardModel<Self::Action>;
+}
+
+/// Scenarios whose cards can be multi-selected (1.x: those with a checkbox).
+pub trait SelectableScenario: Scenario {}
+
+impl SelectableScenario for CentralCard {}
+impl SelectableScenario for PlatformCard {}
+impl SelectableScenario for SkillsCliCard {}

@@ -137,7 +137,12 @@ fn edge(disabled: bool, tokens: &Tokens) -> Tint {
     }
 }
 
-fn checkbox_box(checked: bool, disabled: bool, hovered: bool, tokens: &Tokens) -> gpui::Div {
+pub(super) fn checkbox_box(
+    checked: bool,
+    disabled: bool,
+    hovered: bool,
+    tokens: &Tokens,
+) -> gpui::Div {
     let base = gpui::div()
         .flex()
         .flex_shrink_0()

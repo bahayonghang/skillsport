@@ -2,6 +2,7 @@
 //! and the route content.
 
 pub mod app_shell;
+mod card_bench;
 pub mod import_notice;
 pub mod layout;
 pub mod nav_entries;

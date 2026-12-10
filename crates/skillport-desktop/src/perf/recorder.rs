@@ -16,6 +16,25 @@ pub enum ScenarioMode {
     Manual,
 }
 
+/// `--perf-cards`: the Central route draws its rows as `SkillCard` list rows
+/// or grid cards (W2-01) instead of the W0 names list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardsLayout {
+    List,
+    Grid,
+}
+
+impl CardsLayout {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "list" => Some(Self::List),
+            "grid" => Some(Self::Grid),
+            _ => None,
+        }
+    }
+}
+
 /// The measurement run (spec §8: scroll 10 s, idle 5 s warm-up + 60 s).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Scenario {
@@ -26,6 +45,8 @@ pub struct Scenario {
     pub idle_warmup: Duration,
     #[serde(serialize_with = "report::as_secs")]
     pub idle_window: Duration,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cards: Option<CardsLayout>,
 }
 
 impl Default for Scenario {
@@ -35,6 +56,7 @@ impl Default for Scenario {
             scroll: Duration::from_secs(10),
             idle_warmup: Duration::from_secs(5),
             idle_window: Duration::from_secs(60),
+            cards: None,
         }
     }
 }
