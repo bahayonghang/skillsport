@@ -88,6 +88,7 @@ describe("developer and PR experience contract", () => {
       "check",
       "docs",
       "lib",
+      "perf",
       "release",
     ]);
   });

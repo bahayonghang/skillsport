@@ -13,6 +13,7 @@ pub mod gallery;
 pub mod i18n;
 pub mod launch;
 pub mod models;
+pub mod perf;
 pub mod platform;
 pub mod shell;
 pub mod theme;

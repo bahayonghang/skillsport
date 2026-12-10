@@ -74,6 +74,9 @@ pub fn run() {
             let settings = SettingsModel::install(SettingsDeps::production(core.clone()), cx);
             #[cfg(debug_assertions)]
             crate::models::appearance::debug::install(cx);
+            // Registered before the core shutdown hook; a no-op without
+            // `--perf-report`.
+            crate::perf::install(cx);
             bridge::install_quit_hook(cx);
 
             cx.on_window_closed(|cx, _| {
