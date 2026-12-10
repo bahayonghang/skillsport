@@ -24,7 +24,7 @@
 //! families.
 
 use gpui::App;
-use gpui_component::{Theme, ThemeMode};
+use gpui_component::{Theme, ThemeMode, ThemeRegistry};
 
 use super::tokens::{radius, Mode, Tint, Tokens};
 use super::typography::{self, TextRole};
@@ -85,10 +85,38 @@ pub fn apply(tokens: &Tokens, cx: &mut App) {
     });
 }
 
+/// Before `gpui_kit::init`: install the library theme with the code family
+/// already named, so gpui-component's start-up monospace probe skips. That
+/// probe resolves a family nothing installs, and gpui-pre's DirectWrite text
+/// system answers a missing family by rescanning the system font collection
+/// (~0.4 s on the W1-09 host, the largest app-side share of cold start). The
+/// name only has to differ from the library default until [`apply`] writes
+/// the resolved code family; no text is laid out before that.
+pub fn preinstall(cx: &mut App) {
+    let mut theme = Theme::default();
+    theme.mono_font_family = typography::FONT_CHAINS.code[0].into();
+    cx.set_global(theme);
+}
+
+/// After `gpui_kit::init`: a [`preinstall`]ed theme kept its empty light /
+/// dark configs (`Theme::change` only reads the registry when it creates the
+/// global), so point them at the registry defaults, as the plain path does.
+fn adopt_registry_defaults(cx: &mut App) {
+    let registry = ThemeRegistry::global(cx);
+    let light = registry.default_light_theme().clone();
+    let dark = registry.default_dark_theme().clone();
+    let theme = Theme::global_mut(cx);
+    theme.light_theme = light;
+    theme.dark_theme = dark;
+}
+
 /// Switch the gpui-kit mode, then put the token mapping back on top:
 /// `Theme::change` reloads the registered theme for the mode, which replaces
 /// colours, so the mapping always runs after it.
 pub fn change_mode(mode: Mode, tokens: &Tokens, cx: &mut App) {
+    if Theme::global(cx).light_theme.name.is_empty() {
+        adopt_registry_defaults(cx);
+    }
     Theme::change(theme_mode(mode), None, cx);
     apply(tokens, cx);
 }

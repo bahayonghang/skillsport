@@ -58,6 +58,12 @@ pub fn tokens(cx: &App) -> Tokens {
     cx.global::<Appearance>().tokens()
 }
 
+/// Call once before `gpui_kit::init` (cold-start fast path, see
+/// [`kit::preinstall`]); [`init`] completes it.
+pub fn preinstall(cx: &mut App) {
+    kit::preinstall(cx);
+}
+
 /// Install the theme once, right after `gpui_kit::init`: lock the layout
 /// direction to LTR (gpui-base derives it from the OS locale), probe the font
 /// chains, set the [`Appearance`] global, register [`MaterialRootPlugin`] and

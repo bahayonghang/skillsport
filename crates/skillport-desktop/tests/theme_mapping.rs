@@ -60,6 +60,50 @@ fn init_projects_the_opaque_tokens_and_locks_ltr(cx: &mut TestAppContext) {
     });
 }
 
+/// `theme::preinstall` (before `gpui_kit::init`, W1-09) names the code family
+/// up front so gpui-component skips its monospace probe, which resolves a
+/// family that is not installed and makes DirectWrite rescan the system fonts
+/// (~0.4 s of cold start). The result after `theme::init` must equal the
+/// normal path: the registry's default configs and the same mapping.
+#[gpui::test]
+fn preinstall_keeps_the_library_defaults_and_the_mapping(cx: &mut TestAppContext) {
+    let (plain_light, plain_dark, plain_colors) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        theme::init(Backdrop::Mica, Mode::Dark, cx);
+        let kit = Theme::global(cx);
+        (
+            kit.light_theme.name.clone(),
+            kit.dark_theme.name.clone(),
+            kit.colors,
+        )
+    });
+    let fresh = TestAppContext::single();
+    fresh.update(|cx| {
+        theme::preinstall(cx);
+        assert_ne!(
+            Theme::global(cx).mono_font_family,
+            "Consolas",
+            "the library default would be probed"
+        );
+        gpui_kit::init(cx);
+        theme::init(Backdrop::Mica, Mode::Dark, cx);
+        let kit = Theme::global(cx);
+        let registry = gpui_component::ThemeRegistry::global(cx);
+        assert!(std::rc::Rc::ptr_eq(
+            &kit.light_theme,
+            registry.default_light_theme()
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &kit.dark_theme,
+            registry.default_dark_theme()
+        ));
+        assert_eq!(kit.light_theme.name, plain_light);
+        assert_eq!(kit.dark_theme.name, plain_dark);
+        assert_eq!(kit.colors, plain_colors, "same colours as the plain path");
+        assert_maps(&Tokens::dark(), cx);
+    });
+}
+
 #[gpui::test]
 fn set_mode_remaps_after_the_library_reload(cx: &mut TestAppContext) {
     cx.update(|cx| {

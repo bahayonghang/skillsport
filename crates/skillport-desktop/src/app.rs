@@ -71,6 +71,9 @@ pub fn run() {
         .forward_open_urls(router.sender())
         .run(move |cx| {
             crate::perf::mark("gpui-run");
+            // Names the code family first so gpui-component skips its
+            // ~0.4 s monospace probe (theme/kit.rs).
+            crate::theme::preinstall(cx);
             gpui_kit::init(cx);
             crate::perf::mark("kit-init");
             let core = CoreState::new(skillport_core::paths::app_database_path());
