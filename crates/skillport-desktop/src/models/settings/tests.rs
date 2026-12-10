@@ -11,7 +11,6 @@ use super::{
     clamp_sidebar_width, LogsDensity, SectionsCollapsed, SettingWrites, SettingsDeps,
     SettingsModel, SettingsStore, SidebarPrefs, SidebarSection, StoredSettings,
 };
-use crate::views::project_order::ProjectSort;
 use crate::i18n::Language;
 use crate::models::appearance::{
     AppearanceDeps, AppearanceModel, AppearanceStore, StoreFuture, StoredAppearance,
@@ -19,6 +18,7 @@ use crate::models::appearance::{
 };
 use crate::platform::{SystemOverrides, SystemSettings};
 use crate::theme::typography::{FontPreference, FontScale, SOURCE_HAN_SERIF};
+use crate::views::project_order::ProjectSort;
 
 // ---- pure: present / missing / illegal for every key ----------------------
 
@@ -540,7 +540,11 @@ fn sidebar_keys_present_missing_illegal() {
     assert!(!stored.is_open(SidebarSection::Projects));
 
     for illegal in ["", "199", "321", "250.5", "wide", " 240"] {
-        assert_eq!(sidebar(&[("sidebar_width_v2", illegal)]).width, 232, "{illegal:?}");
+        assert_eq!(
+            sidebar(&[("sidebar_width_v2", illegal)]).width,
+            232,
+            "{illegal:?}"
+        );
     }
     for illegal in ["", "TRUE", "1", "yes"] {
         assert_eq!(
@@ -584,12 +588,7 @@ fn sidebar_changes_persist_through_the_policy(cx: &mut TestAppContext) {
         model.set_project_sort(ProjectSort::SkillCount, cx);
     });
     cx.run_until_parked();
-    let writes: Vec<(&str, String)> = harness
-        .store
-        .take_writes()
-        .into_iter()
-        .flatten()
-        .collect();
+    let writes: Vec<(&str, String)> = harness.store.take_writes().into_iter().flatten().collect();
     let expected = [
         ("sidebar_width_v2", "320"),
         ("sidebar_collapsed_v2", "true"),
