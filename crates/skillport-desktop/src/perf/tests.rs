@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::args::{parse, PerfArgs, PerfArgsError};
-use super::recorder::{PerfRecorder, Scenario, ScenarioMode};
+use super::recorder::{CardsLayout, PerfRecorder, Scenario, ScenarioMode};
 use super::report::{percentile, summary_markdown, ReportMeta, Status};
 
 fn ms(value: u64) -> Duration {
@@ -220,6 +220,30 @@ fn scenario_overrides_and_manual_mode() {
         .unwrap()
         .unwrap();
     assert_eq!(manual.scenario.mode, ScenarioMode::Manual);
+}
+
+#[test]
+fn cards_flag_picks_the_skill_card_layout() {
+    let plain = args(&["--perf-report", "r.json"]).unwrap().unwrap();
+    assert_eq!(plain.scenario.cards, None);
+    let list = args(&["--perf-report", "r.json", "--perf-cards", "list"])
+        .unwrap()
+        .unwrap();
+    assert_eq!(list.scenario.cards, Some(CardsLayout::List));
+    let grid = args(&["--perf-report=r.json", "--perf-cards=grid"])
+        .unwrap()
+        .unwrap();
+    assert_eq!(grid.scenario.cards, Some(CardsLayout::Grid));
+    assert_eq!(
+        args(&["--perf-report", "r.json", "--perf-cards", "table"]),
+        Err(PerfArgsError::InvalidCards)
+    );
+    assert_eq!(
+        args(&["--perf-cards", "list"]),
+        Err(PerfArgsError::MissingReport)
+    );
+    // Without the recorder the bench is off.
+    assert_eq!(super::cards(), None);
 }
 
 #[test]

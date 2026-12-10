@@ -4,12 +4,14 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::recorder::{Scenario, ScenarioMode};
+use super::recorder::{CardsLayout, Scenario, ScenarioMode};
 
 pub const REPORT_FLAG: &str = "--perf-report";
 pub const MANUAL_FLAG: &str = "--perf-manual";
 pub const SCROLL_SECS_FLAG: &str = "--perf-scroll-secs";
 pub const IDLE_SECS_FLAG: &str = "--perf-idle-secs";
+/// `list` or `grid`: measure the Central rows as SkillCards (W2-01).
+pub const CARDS_FLAG: &str = "--perf-cards";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerfArgs {
@@ -24,6 +26,8 @@ pub enum PerfArgsError {
     MissingValue(&'static str),
     #[error("{0} needs a whole number of seconds")]
     InvalidSeconds(&'static str),
+    #[error("--perf-cards needs list or grid")]
+    InvalidCards,
     #[error("--perf-* scenario flags need --perf-report <path>")]
     MissingReport,
 }
@@ -56,6 +60,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<PerfArgs
             }
             IDLE_SECS_FLAG => {
                 scenario.idle_window = seconds(IDLE_SECS_FLAG, value(IDLE_SECS_FLAG)?)?
+            }
+            CARDS_FLAG => {
+                scenario.cards = Some(
+                    CardsLayout::parse(&value(CARDS_FLAG)?).ok_or(PerfArgsError::InvalidCards)?,
+                )
             }
             _ => continue,
         }
