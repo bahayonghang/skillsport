@@ -356,20 +356,13 @@ impl Command {
                 Ok(review)
             }
             Self::Apply(decisions) => {
-                if scope.kind == SkillRefreshScopeKind::Platform
-                    && (scope.agent_ids.as_ref().is_none_or(Vec::is_empty)
-                        || decisions.allowed_agent_ids != scope.agent_ids)
-                {
-                    return Err(task_error());
-                }
-                if !decisions.remove_platform_duplicates.is_empty()
-                    && state
-                        .resolve_target_context()
-                        .await
-                        .map_err(skillport_core::ipc_error::IpcError::from)?
-                        .target()
-                        .is_remote_like()
-                {
+                let remote = state
+                    .resolve_target_context()
+                    .await
+                    .map_err(skillport_core::ipc_error::IpcError::from)?
+                    .target()
+                    .is_remote_like();
+                if !permits_apply(&scope, &decisions, remote) {
                     return Err(task_error());
                 }
                 report = Some(
@@ -424,5 +417,70 @@ impl Command {
             report,
             review,
         })
+    }
+}
+
+// Duplicate removal still dispatches a Local transport in core. Check the
+// actual bound target here even when the dialog has already filtered paths.
+fn permits_apply(scope: &SkillRefreshScope, plan: &SkillUpdateDecisions, remote: bool) -> bool {
+    if remote && !plan.remove_platform_duplicates.is_empty() {
+        return false;
+    }
+    if scope.kind != SkillRefreshScopeKind::Platform {
+        return true;
+    }
+    let Some(ids) = &scope.agent_ids else {
+        return false;
+    };
+    !ids.is_empty()
+        && ids.iter().all(|id| !id.trim().is_empty())
+        && plan.allowed_agent_ids.as_ref() == Some(ids)
+        && plan
+            .remove_platform_duplicates
+            .iter()
+            .all(|g| ids.contains(&g.agent_id))
+        && plan
+            .remove_deleted_platform_copies
+            .iter()
+            .all(|g| ids.contains(&g.agent_id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn submit_rechecks_platform_scope_and_transport_before_uninstall() {
+        let mut scope = crate::views::central::updates::Opener {
+            agents: vec!["one".into()],
+            ..Default::default()
+        }
+        .request(SkillRefreshScopeKind::Platform, SkillRefreshMode::Sync);
+        let mut plan = SkillUpdateDecisions {
+            allowed_agent_ids: scope.agent_ids.clone(),
+            remove_platform_duplicates: vec![PlatformDuplicateRemoval {
+                agent_id: "one".into(),
+                skill_id: "test".into(),
+                paths: vec!["shared".into()],
+            }],
+            ..Default::default()
+        };
+        assert!(permits_apply(&scope, &plan, false));
+        assert!(!permits_apply(&scope, &plan, true));
+        plan.remove_platform_duplicates[0].agent_id = "two".into();
+        assert!(!permits_apply(&scope, &plan, false));
+        plan.remove_platform_duplicates.clear();
+        plan.remove_deleted_platform_copies
+            .push(DeletedPlatformCopyRemoval {
+                agent_id: "one".into(),
+                skill_id: "test".into(),
+                paths: vec!["shared".into()],
+            });
+        assert!(permits_apply(&scope, &plan, true));
+        plan.allowed_agent_ids = None;
+        assert!(!permits_apply(&scope, &plan, false));
+        scope.agent_ids = Some(vec![]);
+        plan.allowed_agent_ids = scope.agent_ids.clone();
+        assert!(!permits_apply(&scope, &plan, false));
     }
 }
