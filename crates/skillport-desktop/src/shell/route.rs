@@ -15,6 +15,8 @@ pub enum Route {
     Marketplace,
     SkillsCli,
     Obsidian,
+    /// `obsidian/:vaultId`, scoped to the local target.
+    Vault(SharedString),
     Rules,
     Usage,
     OperationLogs,
@@ -70,7 +72,7 @@ impl Route {
             Self::Collections => "collections",
             Self::Marketplace => "marketplace",
             Self::SkillsCli => "skills-cli",
-            Self::Obsidian => "obsidian",
+            Self::Obsidian | Self::Vault(_) => "obsidian",
             Self::Rules => "rules",
             Self::Usage => "usage",
             Self::OperationLogs => "logs",

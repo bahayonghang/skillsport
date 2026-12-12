@@ -3495,6 +3495,11 @@
     "repoPreviewEmpty": "未找到 Skills"
   },
   "obsidian": {
+    "localOnly": "切换到本机目标后可浏览 Obsidian 仓库。",
+    "missingVault": "此仓库已不可用。",
+    "vaults": "仓库",
+    "partial": "已安装 {{count}} 个平台。失败的平台：{{failed}}",
+    "fromSource": "直接从此仓库安装 {{name}}。",
     "title": "Obsidian 仓库技能",
     "desc": "浏览本地 Obsidian vault 中仅作为来源的技能，并导入到中央库或平台。",
     "searchPlaceholder": "搜索 vault 技能...",

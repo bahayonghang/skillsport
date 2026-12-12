@@ -9,6 +9,7 @@ pub mod import_notice;
 pub mod layout;
 mod marketplace;
 pub mod nav_entries;
+mod obsidian;
 pub mod onboarding;
 pub mod pages;
 pub mod palette;

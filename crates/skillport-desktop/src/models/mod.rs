@@ -10,6 +10,7 @@ pub mod data_watch;
 pub mod detail;
 pub mod import_intent;
 pub mod marketplace;
+pub mod obsidian;
 pub mod platforms;
 pub mod projects;
 pub mod rules;

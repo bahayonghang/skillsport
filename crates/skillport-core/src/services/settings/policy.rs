@@ -39,13 +39,14 @@ pub const SIDEBAR_WIDTH_MAX: u16 = 320;
 /// of page id -> `"list"` | `"grid"`. New in 2.0 (no 1.x bridge).
 pub const SKILL_LIST_PRESENTATION_V2_KEY: &str = "skill_list_presentation_v2";
 /// The pages that remember a presentation, as stored ids.
-pub const SKILL_LIST_PAGES: [&str; 6] = [
+pub const SKILL_LIST_PAGES: [&str; 7] = [
     "central",
     "platform",
     "project",
     "marketplace",
     "skills_cli",
     "collection",
+    "obsidian",
 ];
 pub const SECTIONS_COLLAPSED_MAX_ENTRIES: usize = 64;
 pub const SECTIONS_COLLAPSED_MAX_SERIALIZED: usize = 4 * 1024;

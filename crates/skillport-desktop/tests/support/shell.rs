@@ -379,6 +379,7 @@ impl UpdateSource for Updates {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub obsidian: Option<Arc<dyn skillport_desktop::models::obsidian::Source>>,
     pub rules: Option<Arc<dyn skillport_desktop::models::rules::Source>>,
     pub marketplace: Option<Arc<dyn skillport_desktop::models::marketplace::Source>>,
     pub skills_cli: Option<Arc<dyn skillport_desktop::models::skills_cli::Source>>,
@@ -420,6 +421,7 @@ impl Default for ShellOptions {
             system: SystemSettings::WINDOWS_11_DEFAULTS,
             central_error: None,
             dashboard: None,
+            obsidian: None,
             rules: None,
             marketplace: None,
             skills_cli: None,
@@ -556,6 +558,14 @@ pub fn mount_shell_with(
         )
     });
     let deps = ShellDeps {
+        obsidian: cx.new(|_| {
+            use skillport_desktop::models::obsidian::{CoreSource, ObsidianModel};
+            ObsidianModel::new(
+                options
+                    .obsidian
+                    .unwrap_or_else(|| Arc::new(CoreSource(settings_core.clone()))),
+            )
+        }),
         rules,
         marketplace: cx.new(|_| {
             use skillport_desktop::models::marketplace::{CoreSource, MarketplaceModel};
