@@ -12,8 +12,7 @@ use crate::models::settings::SettingsModel;
 use crate::perf;
 use crate::shell::layout::SidebarMode;
 use crate::shell::palette::{
-    self, perf_drive, platform_docs, project_docs, skill_docs, CommandPalette, PaletteAction,
-    PaletteInput,
+    self, perf_drive, skill_docs, CommandPalette, PaletteAction, PaletteInput,
 };
 use crate::shell::shortcuts_sheet::{self, SHEET_KEY};
 use crate::theme;
@@ -44,13 +43,6 @@ impl AppShell {
         if modal_open(palette::DIALOG_KEY, window, cx) {
             return None;
         }
-        let platforms = self.platforms.read(cx);
-        let platform_docs = platform_docs(
-            platforms.agents(),
-            platforms.visibility(),
-            platforms.counts(),
-        );
-        let project_docs = project_docs(self.projects.read(cx).projects());
         let mut actions = self.shell_actions(window, cx);
         actions.extend(self.pages.palette_actions(self.history.current(), cx));
         let shell = cx.entity().downgrade();
@@ -58,8 +50,8 @@ impl AppShell {
             central: self.central.clone(),
             skill_index: self.skill_index.clone(),
             actions,
-            platforms: platform_docs,
-            projects: project_docs,
+            platforms: self.platforms.clone(),
+            projects: self.projects.clone(),
             navigate: Rc::new(move |route, _, cx| {
                 shell.update(cx, |shell, cx| shell.navigate(route, cx)).ok();
             }),

@@ -171,6 +171,48 @@ fn nothing_typed_lists_commands_pages_skills_platforms_and_projects(cx: &mut Tes
 }
 
 #[gpui::test]
+fn a_palette_opened_before_platforms_and_projects_load_tracks_both(cx: &mut TestAppContext) {
+    let platforms = Platforms::default();
+    let gate = platforms.open.clone();
+    *gate.lock().unwrap() = false;
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            platforms,
+            projects_open: Some(gate.clone()),
+            ..ShellOptions::default()
+        },
+    );
+    press(cx, "ctrl-k");
+    let palette = palette(&harness, cx);
+    let has_group =
+        |cx: &mut VisualTestContext, group| hits(&palette, cx).iter().any(|(g, _)| *g == group);
+    assert!(!has_group(cx, SearchGroup::Platforms));
+    assert!(!has_group(cx, SearchGroup::Projects));
+    *gate.lock().unwrap() = true;
+    settle(cx, |cx| {
+        harness.platforms.read(cx).central_count().is_some()
+            && !harness.projects.read(cx).projects().is_empty()
+    });
+    assert!(has_group(cx, SearchGroup::Platforms));
+    assert!(has_group(cx, SearchGroup::Projects));
+    *gate.lock().unwrap() = false;
+    harness
+        .target
+        .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        harness.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    assert!(!has_group(cx, SearchGroup::Platforms));
+    assert!(!has_group(cx, SearchGroup::Projects));
+    type_text(cx, "gamma");
+    *gate.lock().unwrap() = true;
+    settle(cx, |cx| !harness.projects.read(cx).projects().is_empty());
+    press(cx, "enter");
+    assert_eq!(route(&harness, cx), Route::Project("gamma".into()));
+}
+
+#[gpui::test]
 fn typing_filters_every_group_and_ranks_label_matches_first(cx: &mut TestAppContext) {
     let (harness, cx) = ready(cx);
     press(cx, "ctrl-k");
@@ -385,8 +427,8 @@ fn enter_dispatches_each_supported_central_command_to_the_page(cx: &mut TestAppC
             central: harness.central.clone(),
             skill_index: Default::default(),
             actions,
-            platforms: vec![],
-            projects: vec![],
+            platforms: harness.platforms.clone(),
+            projects: harness.projects.clone(),
             navigate: Rc::new(|_, _, _| panic!("expected a Central command")),
         };
         cx.update(|window, cx| palette::open(input, window, cx));

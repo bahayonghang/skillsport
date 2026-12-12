@@ -180,11 +180,15 @@ fn project(id: &str, pinned: bool, count: u32) -> ProjectDto {
 
 /// alpha (2), beta (7, pinned), gamma (9).
 #[derive(Default)]
-pub struct Projects;
+pub struct Projects(Option<Arc<Mutex<bool>>>);
 
 impl ProjectsSource for Projects {
     fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
-        Box::pin(async {
+        let open = self.0.clone();
+        Box::pin(async move {
+            while open.as_ref().is_some_and(|gate| !*gate.lock().unwrap()) {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
             Ok(vec![
                 project("alpha", false, 2),
                 project("beta", true, 7),
@@ -276,6 +280,7 @@ pub struct Harness {
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
     pub platforms: Platforms,
+    pub projects_open: Option<Arc<Mutex<bool>>>,
     pub startup: StartupStatus,
     /// The stored `onboarding_completed_v2`; `true` keeps the first-run
     /// onboarding out of tests that are not about it.
@@ -288,6 +293,7 @@ impl Default for ShellOptions {
     fn default() -> Self {
         Self {
             platforms: Platforms::default(),
+            projects_open: None,
             startup: StartupStatus::Ready,
             onboarding_completed: true,
             central_error: None,
@@ -331,6 +337,7 @@ pub fn mount_shell_with(
     let central_error = Arc::new(Mutex::new(options.central_error.clone()));
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
+    let wait_for_projects = options.projects_open.is_none();
     let (settings, target, platform_model, projects, central, intents, startup, data_watch) = cx
         .update(|cx| {
             let settings = SettingsModel::install(
@@ -344,7 +351,7 @@ pub fn mount_shell_with(
             );
             let target = TargetModel::create(Arc::new(Targets::default()), cx);
             let platform_model = PlatformModel::create(platform_source.clone(), cx);
-            let projects = ProjectsModel::create(Arc::new(Projects), cx);
+            let projects = ProjectsModel::create(Arc::new(Projects(options.projects_open)), cx);
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
@@ -418,7 +425,7 @@ pub fn mount_shell_with(
             return settings && startup.needs_recovery();
         }
         let target = harness.target.read(cx).state().is_resolved();
-        let projects = !harness.projects.read(cx).projects().is_empty();
+        let projects = !wait_for_projects || !harness.projects.read(cx).projects().is_empty();
         let platforms = !wait_for_platforms || harness.platforms.read(cx).central_count().is_some();
         let baseline = harness.data_watch.read(cx).baseline().last().is_some();
         settings && startup.is_ready() && target && projects && platforms && baseline

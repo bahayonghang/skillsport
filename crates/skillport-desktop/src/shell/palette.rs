@@ -34,6 +34,8 @@ use super::route::Route;
 use super::search::{search, Corpus, GroupResult, SearchDoc, SearchGroup, SearchHit};
 use crate::i18n::{keys, t};
 use crate::models::central::{CentralListState, CentralModel};
+use crate::models::platforms::PlatformModel;
+use crate::models::projects::ProjectsModel;
 use crate::perf;
 use crate::theme::tokens::palette as geo;
 use crate::ui::{close_dialog, input_state, Dialog, IconName, InputEvent, InputState};
@@ -95,8 +97,8 @@ pub struct PaletteInput {
     pub skill_index: SkillIndex,
     /// Shell commands first, then the current page's.
     pub actions: Vec<PaletteAction>,
-    pub platforms: Vec<SearchDoc>,
-    pub projects: Vec<SearchDoc>,
+    pub platforms: Entity<PlatformModel>,
+    pub projects: Entity<ProjectsModel>,
     pub navigate: Navigate,
 }
 
@@ -112,8 +114,10 @@ pub struct CommandPalette {
     input: Entity<InputState>,
     central: Entity<CentralModel>,
     skill_index: SkillIndex,
-    /// Actions, pages, platforms and projects.
+    /// Actions and pages are fixed for this opening.
     entries: Arc<[SearchDoc]>,
+    platforms: Arc<[SearchDoc]>,
+    projects: Arc<[SearchDoc]>,
     skills: Arc<[SearchDoc]>,
     actions: HashMap<SharedString, PaletteAction>,
     pages: HashMap<SharedString, Route>,
@@ -148,8 +152,6 @@ impl CommandPalette {
         let entries: Arc<[SearchDoc]> = action_docs(&input.actions)
             .into_iter()
             .chain(page_docs)
-            .chain(input.platforms)
-            .chain(input.projects)
             .collect();
         let skills = input
             .central
@@ -164,12 +166,28 @@ impl CommandPalette {
                 }
             }),
             cx.observe(&input.central, |this, _, cx| this.on_central_changed(cx)),
+            cx.observe(&input.platforms, |this, source, cx| {
+                let docs = platform_entries(source.read(cx));
+                if this.platforms.as_ref() != docs {
+                    this.platforms = docs.into();
+                    this.source_changed(cx);
+                }
+            }),
+            cx.observe(&input.projects, |this, source, cx| {
+                let docs = project_docs(source.read(cx).projects());
+                if this.projects.as_ref() != docs {
+                    this.projects = docs.into();
+                    this.source_changed(cx);
+                }
+            }),
         ];
         let mut palette = Self {
             input: field,
             central: input.central,
             skill_index: input.skill_index,
             entries,
+            platforms: platform_entries(input.platforms.read(cx)).into(),
+            projects: project_docs(input.projects.read(cx).projects()).into(),
             skills,
             actions: input
                 .actions
@@ -194,7 +212,12 @@ impl CommandPalette {
     }
 
     fn corpus(&self) -> Corpus {
-        Corpus::new(vec![self.entries.clone(), self.skills.clone()])
+        Corpus::new(vec![
+            self.entries.clone(),
+            self.skills.clone(),
+            self.platforms.clone(),
+            self.projects.clone(),
+        ])
     }
 
     pub fn input(&self) -> &Entity<InputState> {
@@ -275,10 +298,14 @@ impl CommandPalette {
             .unwrap_or_default();
         if !Arc::ptr_eq(&docs, &self.skills) {
             self.skills = docs;
-            self.results.clear();
-            self.schedule_search(cx);
+            self.source_changed(cx);
         }
         cx.notify();
+    }
+
+    fn source_changed(&mut self, cx: &mut Context<Self>) {
+        self.results.clear();
+        self.schedule_search(cx);
     }
 
     fn start_search(&mut self, cx: &mut Context<Self>) {
@@ -370,6 +397,14 @@ impl CommandPalette {
     fn retry_central(&mut self, cx: &mut Context<Self>) {
         self.central.update(cx, |model, cx| model.reload(cx));
     }
+}
+
+fn platform_entries(platforms: &PlatformModel) -> Vec<SearchDoc> {
+    platform_docs(
+        platforms.agents(),
+        platforms.visibility(),
+        platforms.counts(),
+    )
 }
 
 enum Target {
