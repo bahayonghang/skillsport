@@ -33,9 +33,11 @@ const generators: Array<{
   generate: GenerateDocs;
   name: string;
   outputName: string;
+  regenerate: string;
 }> = [
   {
     name: "IPC dictionary",
+    regenerate: "pnpm docs:ipc",
     outputName: "ipc-commands.md",
     generate: ipcModule.generateIpcDocs as GenerateDocs,
     createSource(sourceDir) {
@@ -58,6 +60,7 @@ const generators: Array<{
   },
   {
     name: "schema table",
+    regenerate: "pnpm docs:gen",
     outputName: "data-model.md",
     generate: schemaModule.generateSchemaDocs as GenerateDocs,
     createSource(sourceDir) {
@@ -80,7 +83,7 @@ const generators: Array<{
 
 describe.each(generators)(
   "$name documentation generator",
-  ({ createSource, generate, outputName }) => {
+  ({ createSource, generate, outputName, regenerate }) => {
     it("produces stable bytes and checks without rewriting", () => {
       const rootDir = mkdtempSync(join(tmpdir(), "skillport-docs-gen-"));
       const sourceDir = join(rootDir, "source");
@@ -91,6 +94,7 @@ describe.each(generators)(
         createSource(sourceDir);
         generate({ sourceDir, outputFile, rootDir, log: silent });
         const first = readFileSync(outputFile);
+        expect(first.toString("utf8")).toContain(`regenerate via: ${regenerate}`);
         expect(first.toString("utf8")).not.toContain("Last generated:");
         expect(first.toString("utf8")).not.toContain("| `CHECK` |");
         expect(first.toString("utf8")).not.toContain(") ->");
@@ -131,7 +135,7 @@ describe.each(generators)(
             check: true,
             log: silent,
           }),
-        ).toThrow(new RegExp(`${outputName}.*pnpm docs:gen`, "s"));
+        ).toThrow(new RegExp(`${outputName}.*${regenerate}`, "s"));
         expect(readFileSync(outputFile, "utf8")).toBe("stale\n");
         expect(statSync(outputFile).mtimeMs).toBe(staleMtime);
       } finally {

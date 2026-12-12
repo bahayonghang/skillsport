@@ -6,7 +6,7 @@ Marketplace 视图聚合远端 skill 目录，让你不离开桌面就能发现�
 
 | Tab | 内容 | 数据源 |
 |-----|------|--------|
-| 推荐 | 精选 skills，按 tag 分组。 | 内置在应用里（`src/data/officialSources.ts`）。 |
+| 推荐 | 按标签分组的精选技能。 | 内置 `src/data/marketplace.json`。 |
 | 官方源 | 知名发布者及其仓库目录。 | 内置列表，随应用更新刷新。 |
 | 我的源 | 你自己加入的远端来源（GitHub 仓库）。 | 本地保存在 SQLite settings 表。 |
 

@@ -1,6 +1,6 @@
 # Introduction
 
-`SkillPort` is a Tauri desktop app that manages AI coding agent skills across multiple platforms from one place.
+SkillPort 2.0 is a native GPUI desktop application for managing AI coding agent skills. This guide describes the development version. Check [Installation](./installation.md) for published builds.
 
 ## Overview
 
@@ -9,7 +9,7 @@
 The app combines four roles in a single window:
 
 - **Manager** for the local Central library and per-platform installs.
-- **Browser** for Marketplace publishers and GitHub repository imports.
+- **Marketplace** for browsing publishers and importing GitHub repositories.
 - **Discoverer** for project-level skill libraries on local disks.
 - **Remote agent** for managing skills on a Linux or macOS host over SSH.
 
@@ -21,16 +21,16 @@ The app combines four roles in a single window:
 - Collections for organizing skills and batch-installing them to platforms.
 - Discover scan for project-level skill libraries on local disks.
 - Marketplace browsing and GitHub repository import with authenticated requests and retry fallback.
-- Fast search for large skill libraries with deferred queries, lazy indexing, and virtualization.
-- Light Glass interface (Glass Light / Glass Dark themes, native system UI font with optional fallback, Windows 11 Mica window material), bilingual UI, onboarding, and responsive navigation.
+- Search from the title bar or browse virtual lists and grids.
+- Switch between English and Chinese, follow the system theme or choose light or dark. Windows 11 supports Mica with an opaque fallback.
 
 ## Privacy
 
 - **Local-first storage** — metadata, collections, scan results, settings, and cached AI explanations stay in `~/.skillsmanage/db.sqlite` or the local skill directories you manage.
-- **No telemetry** — the app does not include analytics, crash reporting, or usage tracking.
-- **Network access is feature-driven** — outbound requests only happen when you explicitly use marketplace sync/download, GitHub import, or AI explanation generation.
+- Usage statistics stay local to your target and cache. No usage telemetry is sent.
+- Online features include marketplace sync, GitHub import, SSH and AI. When enabled, the app checks for updates at startup. Downloads require a user action.
 - **SSH is target-scoped** — SSH connections are made only for the active remote target, and remote file changes stay under that remote user's configured skills directories.
-- **Credentials are stored locally** — GitHub PAT and AI API keys are kept in the local SQLite settings table.
+- `SecretStore` protects credentials outside SQLite. Without protected storage the session retains them in memory only.
 
 ## Disclaimer
 

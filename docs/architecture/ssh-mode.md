@@ -26,21 +26,13 @@ targets/
 ├── exec.rs         exec_local / exec_ssh; uniform stdin / stdout / stderr
 ├── cred.rs         encrypt + persist passwords
 ├── askpass.rs      SSH_ASKPASS helper used to feed passwords
-├── commands.rs     IPC commands re-exported as commands::targets::*
+├── commands.rs     Target management functions
 └── tests.rs        round-trip tests across local + mocked SSH
 ```
 
 ## Active Target Resolution
 
-```text
-[any command] ──► AppState::active_target()
-                          │
-                          ├─ Local → returns local DbPool + local exec
-                          └─ SSH   → opens / reuses sqlite pool over SSH
-                                       remote ~/.skillsmanage/db.sqlite
-```
-
-The registry caches connections so back-to-back commands do not pay the SSH handshake cost. Cache invalidation happens when the user switches the active target via `set_active_target`.
+Resolve one `AppState::resolve_target_context()` before doing work. Local operations use the local database and filesystem. SSH operations use the remote filesystem and a **local** cache under `~/.skillsmanage/targets/<target_id>/db.sqlite`. Switching targets only affects later requests.
 
 ## Exec Contract
 

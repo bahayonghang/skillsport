@@ -1,68 +1,25 @@
-# 架构总览
+# 架构概览
 
-SkillPort 是一个三层桌面应用：React UI 通过 Tauri IPC 与 Rust 后端通信，后端写入本地 SQLite 文件，少量 HTTP 客户端访问 GitHub 与 AI 提供方。
+SkillPort 2.0 是原生 Rust 桌面应用。GPUI 应用和本机 CLI 共享不依赖界面的 Rust 核心。只有 1.x 兼容壳使用 React 和 Tauri。
 
-## 分层图
+## 从操作到存储
 
-```text
-┌──────────────────────────────────────────────────────────────────┐
-│ React 19 + TypeScript (src/)                                     │
-│   路由（react-router v7）                                         │
-│   页面（src/pages/*）                                             │
-│   Stores（src/stores/* — Zustand）                                │
-│   组件（src/components/*）                                        │
-└──────────────┬───────────────────────────────────────────────────┘
-               │  invoke() / 事件 listen()
-┌──────────────▼───────────────────────────────────────────────────┐
-│ Rust + Tauri v2（src-tauri/src/）                                 │
-│   commands/*  薄 IPC 处理函数                                     │
-│   services/*  业务逻辑（scanner / installation / projects）       │
-│   targets/*   本地 + SSH 执行适配                                  │
-│   db/*        sqlx 池 + schema + repos                            │
-└──────────────┬─────────────────────────┬─────────────────────────┘
-               │                         │
-       ┌───────▼──────┐         ┌────────▼────────┐
-       │ SQLite (WAL) │         │ HTTP（reqwest） │
-       │ ~/.skillsmanage/db.sqlite │ GitHub + AI │
-       └──────────────┘         └─────────────────┘
-```
+1. 页面把动作交给领域模型。模型记录目标，通过桌面任务桥启动工作。
+2. 核心为本次操作解析目标与数据库，`OperationRunner` 应用日志和错误策略。
+3. 服务协调仓储、文件与本机、SSH 或 WSL 传输。中央库写入与 CLI 共用跨进程锁。
+4. `EventSink` 将进度送回外壳。模型确认结果仍属于当前请求后才更新界面。
 
-## 模块边界
+## 源码布局
 
-| 层 | 职责 | 可访问 |
-| --- | --- | --- |
-| `src/pages/` | 路由级视图 | 仅 stores |
-| `src/stores/` | UI 状态 + IPC 调用 | `invoke()` 和 Tauri 事件 |
-| `src/components/` | 复用 UI | 通过 hook 访问 stores |
-| `src-tauri/src/commands/` | `#[tauri::command]` 处理函数 | `services/*`、`db/*`、`targets/*` |
-| `crates/skillport-core/src/services/` | 纯业务逻辑 | `db/repos`、OS、HTTP |
-| `crates/skillport-core/src/targets/` | 本地 + SSH 执行 | OS、`ssh` 二进制 |
-| `crates/skillport-core/src/db/` | Schema + sqlx repos | SQLite 池 |
+| 包 | 职责 |
+| --- | --- |
+| `crates/skillport-desktop` | [GPUI 桌面](./frontend.md)、原生集成与更新 |
+| `crates/skillport-core` | [操作与服务](./backend.md)、持久化和目标身份 |
+| `crates/skillport-cli` | [本机 CLI](../reference/skillport-cli.md) |
+| `src/` 与 `src-tauri/` | 共享输入与 [1.x 兼容 IPC](./ipc-commands.md) |
 
-组件不直接调用 `invoke()`。Stores 独占 IPC 入口，测试 mock 只挂一层即可。
+## 数据路径
 
-## 数据主路径
+私有中央库默认为 `~/.skillsmanage/skills/`。Universal Agents 共享 `~/.agents/skills/`，安装后才能从该目录访问所选技能。详见[安装引擎](./installation-engine.md)与[数据模型](./data-model.md)。
 
-```text
-[用户操作] ──► page ──► store action ──► invoke('xxx')
-                                       │
-                                       ▼
-                               commands::xxx
-                                       │
-                                       ▼
-                               services::xxx
-                                       │
-                                ┌──────┴──────┐
-                                ▼             ▼
-                          db::repos      OS / HTTP
-```
-
-两个分隔点保证后端可测：`commands::xxx` 保持薄壳，`services::xxx` 不依赖 Tauri 运行时；service 层借用 `&DbPool`，单测使用临时 SQLite 文件。
-
-## 横切关注点
-
-- **状态同步。** 启动时后端 emit `system://migration-progress`，UI 显示横幅，无需轮询。
-- **可观测性。** 用户操作写入 Operation layer 的结构化 `operation_logs` 行，前后端诊断写入 Runtime layer 的有界 `skillport-YYYY-MM-DD.log` 文件。`/logs` 控制台通过 `commands::logs` 回读两层；见[运行时可观测性](./runtime-observability.md)。
-- **活动目标。** 所有命令优先解析 `AppState::active_db()`，SSH 模式落到远端 SQLite 缓存。
-
-Last reviewed: 2026-06-03
+SkillPort 通过 `SecretStore` 管理凭据，不将这些凭据写入 SQLite。[便携技能包](../reference/state-import-export.md)不包含凭据库条目，但会原样复制技能文件。分享前请检查文件中是否含有敏感信息。

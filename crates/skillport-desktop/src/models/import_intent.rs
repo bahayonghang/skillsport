@@ -1,5 +1,5 @@
 //! `ImportIntentModel`: the 2.0 owner of the 1.x `importIntentStore`
-//! (`.trellis/spec/frontend/import-intent-controller.md`).
+//! (`.trellis/spec/desktop/import-intent-controller.md`).
 //!
 //! Every way into the GitHub import wizard (the Central launcher, the
 //! Marketplace CTA, cold and warm `skillport://` links) opens it through

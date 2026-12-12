@@ -12,20 +12,9 @@ Multiple AI coding tools want to read the same SKILL.md files. Without a single 
 
 This means you can rebuild the entire fleet of platform installs from the central library at any time.
 
-## Central Library V2 layout
+## Browse the library
 
-Central Library V2 is the default Central Skills experience. It keeps the existing card, install, detail, AI explanation, and delete flows, then adds a denser information architecture for larger local libraries.
-
-- **Three-part sidebar**: Smart Views, Repositories, and Tags are always visible as first-class filters.
-- **Multi-facet filters**: combine repository, owner, source, tag, platform, and status filters instead of replacing one filter with another.
-- **Structured search**: type filters such as `tag:writing repo:anthropics/* owner:anthropics has:update` directly into the search box.
-- **URL-as-state**: query text, selected facets, sorting, grouping, and saved-view identity are encoded in the URL query string.
-- **Saved Views**: persist useful combinations like "updates to review" or "anthropics writing skills" and reopen them from the sidebar or command palette.
-- **Tag Groups**: keep large tag sets readable by grouping tags into first-level categories.
-- **Group-by views**: switch between no grouping, repository, owner, tag, and update-status groupings.
-- **Command palette**: press `Ctrl+K` to save the current view, create a tag group, switch grouping mode, or return to the classic layout.
-
-If you need the older layout during the rollout, use the **Switch to classic layout** link near the V2 badge. Developers can also set `featureFlag.central.newLayout=off` in DevTools localStorage and dispatch `feature-flag-change`.
+Open **Central Skills** from Dashboard or the sidebar. Switch between a list and a grid, filter by repository or tag, and group the results. Save a view to reuse its filters. Press `Ctrl+K` for the command palette.
 
 ## Search syntax
 
@@ -49,8 +38,7 @@ Saved Views and Tag Groups are stored locally in the SkillPort database. They ar
 
 - Deleting a saved view deletes only the saved query, not the skills that matched it.
 - Deleting a tag group leaves the member tags intact and moves them back to **Ungrouped**.
-- Tags can be assigned or unassigned from groups directly from the V2 sidebar.
-- Reorder IPC and store actions exist for future drag-and-drop UI, but the current UI relies on creation order and pinning.
+- Assign tags to a group or move them back to **Ungrouped**.
 
 ## What you can do here
 

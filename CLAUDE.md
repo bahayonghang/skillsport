@@ -13,10 +13,10 @@ counts belong in `code_map.md` and generated architecture docs, not here.
 - [`docs/agents/git-and-release.md`](docs/agents/git-and-release.md) — branches, PRs, release
 - [`docs/agents/harness-guide.md`](docs/agents/harness-guide.md) — five-tool matrix, evidence layers, task handoff
 - [`docs/agents/security-and-shared-state.md`](docs/agents/security-and-shared-state.md) — Central, credentials, updater
-- [`.trellis/workflow.md`](.trellis/workflow.md) — Trellis phases, tasks, and skill routing
+- [`.trellis/spec/desktop/index.md`](.trellis/spec/desktop/index.md) — GPUI and 1.x compatibility
 - [`.trellis/spec/`](.trellis/spec/) — package- and layer-scoped coding guidelines
 
-Read the relevant `.trellis/spec/<layer>/index.md` before editing backend, frontend, or quality
+Read the relevant `.trellis/spec/<layer>/index.md` before editing backend, desktop, or quality
 code.
 
 ## Agent skills

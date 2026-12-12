@@ -178,10 +178,20 @@ describe("developer and PR experience contract", () => {
     expect(buildAndTest).toMatch(/direct CLI/i);
   });
 
+  it("warns about shared Windows credentials before the desktop fixture command", () => {
+    const guide = readFileSync("docs/agents/build-and-test.md", "utf8");
+    const [beforeLaunch, command] = guide.split("Start-Process target/debug/skillport-desktop.exe");
+    expect(command).toContain("--data-dir");
+    expect(beforeLaunch).toMatch(/Windows Credential Manager\s+(?:is|remains) shared/i);
+    expect(beforeLaunch).toMatch(/mock\s+`SecretStore`/i);
+    expect(beforeLaunch).toMatch(/separate Windows account/i);
+  });
+
   it("retains the Windows x64 acceptance boundary", () => {
     const agents = readFileSync("AGENTS.md", "utf8");
     const harness = readFileSync("docs/agents/harness-guide.md", "utf8");
-    expect(agents).toContain("Windows x64 Tauri bundle as a first-class acceptance surface");
+    expect(agents).toContain("Windows x64 GPUI");
+    expect(agents).toContain("1.x Tauri bundle");
     expect(agents).toMatch(
       /A frontend-only build\s+does not establish a packaging or release result/,
     );

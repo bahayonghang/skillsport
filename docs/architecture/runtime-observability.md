@@ -9,27 +9,13 @@ Runtime observability is the diagnostic layer behind the `/logs` console. It kee
 **Decision:** SkillPort uses a two-layer log model:
 
 - **Operation Log** stays in SQLite (`operation_logs`). It records user-visible actions such as installs, uninstalls, scans, settings changes, target switches, imports, and exports.
-- **Runtime Log** uses bounded daily files named `skillport-YYYY-MM-DD.log`. It records backend tracing and frontend diagnostic events such as `error`, `unhandledrejection`, explicit `frontend.runtime` events, and IPC failures.
+- **Runtime Log** records diagnostics in bounded daily `skillport-YYYY-MM-DD.log` files. Legacy renderer diagnostics apply only to 1.x.
 
 These layers meet in the Observability Console UI, but they do not share storage or lifecycle rules.
 
 ## Command policy and correlation
 
-`crates/skillport-core/src/ipc_registry.rs` is the source of truth for every runtime command and its one log policy: `operation`,
-`runtime-only`, or `excluded`. The generated [IPC command dictionary](./ipc-commands.md) is the current command audit
-matrix; it is generated from the registry and intentionally does not rely on a hand-maintained command count.
-
-```text
-frontend IPC call
-  └─ valid correlation UUID
-      ├─ Operation Log row (for user-visible side effects)
-      ├─ backend Runtime rejection (safe reviewed diagnostic)
-      └─ frontend Runtime rejection (renderer perspective)
-```
-
-Operation commands use their Operation row UUID as the correlation ID. Runtime-only failures receive the same UUID
-format without creating business audit history. Backend and frontend Runtime events are separate viewpoints and expose
-their event source explicitly.
+`crates/skillport-core/src/ipc_registry.rs` assigns each registered operation its policy. `OperationRunner` applies the policy for the GPUI task bridge and 1.x adapters. The [1.x command dictionary](./ipc-commands.md) documents the compatibility mapping. Match the operation and runtime evidence by correlation ID.
 
 ## Why SQLite for Operation Log
 
@@ -42,11 +28,11 @@ Keeping Operation Log in SQLite avoids treating diagnostic noise as audit histor
 Runtime Log entries are short-lived diagnostic traces. File logging is a better fit because:
 
 - the Rust backend can write tracing output before the database or UI is ready;
-- frontend diagnostics can be appended without schema migrations;
+- diagnostics can be appended without schema migrations,
 - daily files are easy to inspect, copy, redact, export, and delete;
 - retention can be bounded by deleting matching files older than 14 days.
 
-Only files matching `skillport-YYYY-MM-DD.log` are listed, read, exported, or deleted. The backend rejects arbitrary file names so the IPC surface cannot traverse outside the log directory.
+Only approved daily log names can be listed, read, exported or deleted. Arbitrary paths are rejected.
 
 ## Observability Console contract
 
@@ -55,7 +41,7 @@ Only files matching `skillport-YYYY-MM-DD.log` are listed, read, exported, or de
 | Mode      | Source                                 | Main use                            | Clear semantics                                                |
 | --------- | -------------------------------------- | ----------------------------------- | -------------------------------------------------------------- |
 | Operation | SQLite `operation_logs`                | User action history and audit trail | Existing manual Operation Log clear flow                       |
-| Runtime   | Daily `skillport-YYYY-MM-DD.log` files | Frontend/backend diagnostics        | Delete selected matching runtime file or bounded runtime files |
+| Runtime   | Daily `skillport-YYYY-MM-DD.log` files | Runtime diagnostics        | Delete selected matching runtime file or bounded runtime files |
 
 The Runtime mode supports file selection, query / level / source / operation-ID / event-source filters, tail reads, safe
 line details, copy, export, and clear confirmation. Runtime lines pass through the same fail-closed redaction policy before
@@ -84,7 +70,7 @@ Runtime Log has stricter lifecycle limits:
 ## Troubleshooting workflow
 
 1. Start from the failed Operation row and copy its correlation UUID.
-2. Open matching Runtime evidence and compare the backend and frontend source views.
+2. Open the matching runtime evidence and check its source.
 3. Use the reviewed code, phase and retryable flag to decide the next action; do not infer from raw JSON.
 4. If no Operation row is expected for a read/preview, filter Runtime directly by the returned correlation UUID.
 5. A `started` row after abnormal termination becomes `interrupted` during the next one-time startup audit sweep.

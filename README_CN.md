@@ -1,6 +1,8 @@
 # SkillPort
 
-`SkillPort` 是一个基于 Tauri 的桌面应用，用来在一个界面里统一管理多平台 AI coding agent skills。
+SkillPort 2.0 使用 Rust 和 GPUI 构建原生桌面应用，集中管理多个 AI 编程平台的技能。
+
+**开发版本。** 2.0 尚未发布。已发布的安装包和升级说明见[下载](#下载)。
 
 [English](README.md)
 
@@ -20,15 +22,16 @@
 
 - 中央技能库与按平台安装、卸载工作流。
 - 在本机 Local 目标上管理 Skills CLI 全局技能（`npx skills -g`）。SkillPort 并不把 `~/.agents/skills/` 整棵树视为 Skills CLI 所有；所有权以 Skills CLI lock 文件为准。
+- Claude Code 平台页同时显示原生技能和只读的市场插件技能。
 - 完整技能详情视图，支持 Markdown 预览、原始源码查看和 AI 解释生成。
 - 通过技能集合整理和批量安装 skills。
 - 支持扫描本地项目级 skill 库的 Discover 能力。
 - 支持 marketplace 浏览，以及带鉴权请求和重试回退的 GitHub 仓库导入。
-- 通过延迟查询、懒加载索引和虚拟列表提升大规模 skill 库搜索体验。
-- 轻盈毛玻璃界面：薄荷到薰衣草的低饱和 canvas 上叠半透明面板，提供「浅色玻璃 / 深色玻璃」两套主题，正文默认无衬线字体 Geist，Windows 11 支持 Mica 窗口材质（Windows 10 使用不透明背景）。
+- 首页展示待处理队列、活动记录和平台状态。按 `Ctrl+K` 搜索，或用虚拟列表和网格浏览。
+- 支持跟随系统、浅色和深色主题。Windows 11 build 22621 及以上支持 Mica 和 Mica Alt。所有平台都能选择不透明背景，无法启用透明效果时自动切换为不透明。
 - `.skillport` 便携包：把整个中央库（技能文件、标签、标签分组、保存的视图与来源注册表）导出为一个文件，在另一台机器或另一个目标上导入。导入前逐个预览，内容相同的技能自动跳过，内容不同的技能需确认后才覆盖（覆盖前备份）。便携包从不包含凭据。不再接受旧版 JSON 状态导出文件。
 - 提供中英文界面、首次引导和响应式导航。
-- **中央技能库**：支持结构化查询语法（`tag:`、`repo:`、`owner:`、`has:source` 等）、URL-as-state、保存视图、命令面板（`Ctrl+K`）、标签分组、列表分组视图（不分组 / 按仓库 / 按 owner / 按标签 / 按状态）。
+- **中央技能库**：支持结构化查询语法（`tag:`、`repo:`、`owner:`、`has:source` 等）、保存视图、命令面板（`Ctrl+K`）、标签分组、列表分组视图（不分组 / 按仓库 / 按 owner / 按标签 / 按状态）。
 
 ## Rules 管理
 
@@ -51,31 +54,18 @@ SkillPort 可以通过 SSH 管理远程 Linux 或 macOS 用户目录里的全局
 
 远程模式只管理当前远程用户目录。切回 Local 之前，不会修改本机 skills。
 
-## 项目截图
+## 桌面预览
 
-### 中央技能库与平台安装
+以下是 Windows 11 开发版使用样本库的实机截图。侧栏按库、来源、洞察、平台和项目分组。点击「浏览中央技能」进入中央库。
 
-![中央技能库视图](images/01.png)
+![深色不透明首页，展示待处理队列和已启用平台](images/gpui-dashboard-dark-solid.png)
 
-### 查看特定平台的已安装技能
+<details>
+<summary>浅色主题</summary>
 
-![平台技能视图](images/06.png)
+![使用 Mica 的浅色首页](images/gpui-dashboard-light-mica.png)
 
-### 管理项目本地技能
-
-![项目技能视图](images/03.png)
-
-### 浏览 marketplace 发布者与技能
-
-![技能市场视图](images/04.png)
-
-### 从 GitHub 仓库导入技能
-
-![GitHub 仓库导入向导](images/02.png)
-
-### 管理可复用技能集合
-
-![技能集合视图](images/05.png)
+</details>
 
 ## 本机 CLI
 
@@ -83,11 +73,11 @@ SkillPort 可以通过 SSH 管理远程 Linux 或 macOS 用户目录里的全局
 
 ```powershell
 npm run cli -- skills list
-npm run cli -- skills show <uid、slug 或唯一名称>
+npm run cli -- skills show <uid-or-slug-or-unique-name>
 npm run cli -- skills search "react" --limit 10
 npm run cli -- skills install vercel-labs/agent-skills@react-best-practices --sync
 npm run cli -- skills import --from-dir ./my-skill --dry-run
-npm run cli -- skills sync <uid 或 slug> --agent codex --method copy --dry-run
+npm run cli -- skills sync <uid-or-slug> --agent codex --method copy --dry-run
 npm run cli -- projects install . <uid> --agent claude-code --dry-run
 npm run cli -- tags add <uid> --tag docs --dry-run
 ```
@@ -107,10 +97,13 @@ cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 
 ## 下载
 
-- 最新发布：<https://github.com/bahayonghang/skillsport/releases/latest>
-- 当前桌面发布目标：Windows x64（`.exe`、`.msi`、`.zip`）、macOS Universal（`.dmg`、`.zip`、`.tar.gz`），以及 Linux x86_64 / arm64（`.deb`、`.rpm`、`.AppImage`）
-- Windows 自动更新使用 Tauri 对最终 NSIS 产物生成的签名和 `latest.json`；updater `.sig` 与 Windows Authenticode 是两项独立合同。macOS 仍未签名 / notarize，Linux arm64 产物是否可用取决于 GitHub Actions runner 矩阵。
-- 维护者应先手动对精确的 `origin/main` commit SHA 做 rehearsal。rehearsal 只保留已验证产物，不创建 GitHub Release；只有 `v<semver>` tag 能进入受保护 publish 路径，且必须完成 Azure Authenticode、updater 签名、checksum、provenance attestation 和 fresh-download 验证。
+在 [GitHub Releases](https://github.com/bahayonghang/skillsport/releases/latest) 选择已发布版本。下列内容介绍 2.0 的打包计划，安装前请核对发布页的版本和实际文件。
+
+- **Windows x64** — 常规安装运行 NSIS `.exe`，集中部署可选 MSI `.msi`。两者都包含配套 CLI。便携 ZIP 仅含 `skillport.exe`，解压后启动。GPUI 应用无需 WebView2。
+- **macOS Universal** — 打开 `.dmg`，把 SkillPort 拖入「应用程序」，也可使用 `.zip` 或 `.tar.gz`。macOS 构建未签名、未经公证。
+- **Linux x86_64** — 用包管理器安装 `.deb` 或 `.rpm`，或为 `.AppImage` 添加执行权限后启动。arm64 以发布页实际文件为准。
+- **从 1.x 升级** — 先备份 `~/.skillsmanage/` 和另行指定的中央库。1.1.4 桥接版本用于迁移偏好，从更早版本升级可能会有部分界面设置恢复默认。原地升级仍待实机验证。
+- **更新** — Windows 校验 `latest.json` 指向的最终 NSIS 安装包及更新签名 `.sig`。发布流程单独验证 Windows Authenticode。macOS 和 Linux 通过发布页下载更新。详见[发布流程](docs/zh/reference/release-process.md)。
 
 ### macOS 未签名构建说明
 
@@ -180,81 +173,34 @@ xattr -dr com.apple.quarantine "/Applications/SkillPort.app"
 ## 隐私与安全
 
 - **本地优先** — 元数据、集合、扫描结果、设置和 AI explanation 缓存都保存在 `~/.skillsmanage/db.sqlite` 或你自己管理的本地 skill 目录中。`.skillsmanage` 路径会继续保留，用来兼容已有安装。
-- **无遥测** — 应用不包含分析、崩溃上报或使用追踪。
-- **网络访问由功能触发** — 只有在你显式使用 marketplace 同步/下载、GitHub 导入或 AI explanation 时才会发起外部请求。
+- **本地使用统计** 保留在所选目标或其缓存中。应用不会发送使用遥测。
+- **网络访问** 包括启用后的启动更新检查、市场同步、GitHub 导入、远程连接和 AI 功能。应用更新由用户主动下载。
 - **SSH 只作用于当前目标** - 只有当前远程目标会建立 SSH 连接；远程文件改动只发生在该远程用户的 skills 目录内。
 - **凭据只保存在本机** — GitHub PAT、AI API key 和 SSH 密码会优先写入操作系统凭据库。Windows 上如果系统凭据库不可用，SkillPort 会退回到 `~/.skillsmanage/protected-secrets/` 下由 DPAPI 保护的应用本地 secret 文件。
 - **旧版密钥迁移** — 如果 SQLite settings 中仍有旧版 GitHub PAT 或 AI API key，应用会把它们迁移到 secret store，并从 settings 中移除。若无法使用持久化受保护存储，该值只会保留在当前应用会话中。
 - 不要在 issue、PR、截图或日志里公开真实密钥。
 
-## 技术栈
-
-| 层 | 技术 |
-|----|------|
-| 桌面框架 | Tauri v2 |
-| 前端 | React 19、TypeScript、Tailwind CSS 4 |
-| UI 组件 | shadcn/ui、Lucide icons |
-| 状态管理 | Zustand |
-| Markdown | react-markdown |
-| 国际化 | react-i18next、i18next-browser-languagedetector |
-| 主题 | 轻盈毛玻璃设计 token（浅色玻璃 / 深色玻璃） |
-| 后端 | Rust（serde、sqlx、chrono、uuid） |
-| 数据库 | SQLite via sqlx（WAL 模式） |
-| 路由 | react-router-dom v7 |
-
 ## 开发
 
-### 前置依赖
+原生桌面使用 GPUI、gpui-kit、领域模型和类型化的中英文语言键。共享 Rust 核心通过 SQLx 将元数据保存在 SQLite 中。切换前保留 1.x React 和 Tauri 兼容壳。
 
-- [Node.js](https://nodejs.org/) 26（见 `.node-version`）
-- [pnpm](https://pnpm.io/) 最新稳定版
-- [Rust toolchain](https://rustup.rs/) 1.100.0（见 `rust-toolchain.toml`）
-- Tauri v2 系统依赖：<https://v2.tauri.app/start/prerequisites/>
-
-仓库固定 Node 26 和 Rust 1.100.0。pnpm 优先使用最新稳定版，仓库不声明固定版本。
-
-### 安装依赖
+使用 Node 26、pnpm 最新稳定版、Rust 1.100.0 和 just。Windows 还需安装 MSVC、Windows SDK 和 CMake。完整 CI 也需要 [1.x Tauri 前置依赖](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
-pnpm install
-```
-
-### 常用 just 命令
-
-```bash
+pnpm install --frozen-lockfile
 just doctor
+cargo build -p skillport-desktop --locked
+cargo test -p skillport-desktop --locked
 just check
 just ci
 just audit
-just version-check
-just dev
-just build
-just install
-just help
 ```
 
-- `just doctor` 是只读的工具链与 Tauri 前置依赖诊断；它只报告缺失或版本漂移，不会安装依赖、修改 PATH 或切换 toolchain。
-- `just check` 在开发过程中运行快速静态/生成物检查；它不能替代提交或合并 PR 前必须运行的完整 `just ci` 与 `just audit` 门禁。
-- `just ci` 会并行运行平台无关的 `common` lane（只读版本/生成物检查、前端验证与构建、文档、Rust entrypoint/格式/IPC 合同）和当前平台的全 targets Clippy、锁文件 Rust 测试。
-- `just version-check` 会只读检查 Tauri/Cargo 元数据是否与 `package.json` 一致；需要显式更新时使用 `just sync-version`。
-- `just dev` 会直接启动 Tauri 开发应用。
-- `just build` 会按当前平台构建桌面应用，并把最新打包产物复制到 `outputs/`（Windows 为 `.exe`，macOS 为 `.app` + `.dmg`，Linux 为 `.AppImage`/`.deb`）。
-- `just install` 会构建 Windows NSIS 安装包、复制到 `outputs/`，并以 passive 模式运行安装器；在 macOS 上会显示提醒并改为运行 `just build`。
-- `just help` 列出全部公开配方。不带参数的 `just` 仍会运行第一条配方 `sync-version`。
+试用开发版请按[隔离启动说明](docs/agents/build-and-test.md#desktop-build)配置临时主目录和样本数据。构建 2.0 安装包见 [Windows 打包说明](packaging/windows/README.md)。
 
-### 启动开发环境
-
-```bash
-pnpm tauri dev
-```
-
-Vite 开发服务器默认使用 `24200` 端口。
-
-### 验证命令
-
-```bash
-just ci
-```
+- `just doctor` 只诊断工具，不安装软件。`just version-check` 只读检查版本元数据。
+- `just check` 用于快速检查。`just ci` 运行通用检查、1.x 构建、文档、Clippy 和锁定依赖的 Rust 测试。两个命令都会在本地同步版本元数据。`just audit` 检查依赖。
+- `just dev`、`just build` 和 `just install` 仍面向 **1.x 兼容壳**。最后一条命令会在 Windows 上运行安装程序。
 
 GitHub 会为指向 `dev` 或 `main` 的 PR 并行运行 `common`、Windows Rust、Linux Rust、macOS Rust 和供应链 lane；稳定的 `just-ci` 检查只有在全部 required lane 成功时才通过。直接手动触发还会运行跨平台 smoke package；桌面发布 workflow 则在冻结 SHA 上复用同一质量门禁，并独立负责正式发布打包。
 
@@ -264,29 +210,11 @@ GitHub 会为指向 `dev` 或 `main` 的 PR 并行运行 `common`、Windows Rust
 
 ## 项目结构
 
-```text
-skillport/
-├── src/                        # React 前端
-│   ├── components/             # UI 组件
-│   ├── i18n/                   # 语言文件和 i18n 配置
-│   ├── lib/                    # 前端工具函数
-│   ├── pages/                  # 路由页面
-│   ├── stores/                 # Zustand stores
-│   ├── test/                   # Vitest + RTL 测试
-│   └── types/                  # 共享 TypeScript 类型
-├── src-tauri/                  # Rust 后端
-│   └── src/
-│       ├── commands/           # Tauri IPC 处理器
-│       ├── db.rs               # SQLite schema、迁移、查询
-│       ├── lib.rs              # Tauri 应用初始化
-│       └── main.rs             # 桌面入口
-├── docs/                       # VitePress 文档、产品说明和设计资源
-├── public/                     # 静态资源
-├── scripts/                    # 构建和维护脚本
-├── CHANGELOG.md                # 英文更新日志
-├── CHANGELOG.zh.md             # 中文更新日志
-└── release-notes/              # GitHub release notes
-```
+- `crates/skillport-desktop/` — GPUI 外壳、领域模型、控件、主题和更新器。
+- `crates/skillport-core/` — 操作、服务、数据库和目标管理。
+- `crates/skillport-cli/` — 配套 CLI。
+- `packaging/` 和 `scripts/release/` — 各平台打包和发布验证。
+- `src/` 和 `src-tauri/` — 1.x 兼容代码，以及语言文件、市场目录和图标等共享输入。详见[代码地图](code_map.md)。
 
 ## 数据库
 
@@ -314,14 +242,12 @@ SQLite 数据库位于 `~/.skillsmanage/db.sqlite`，首次启动时会自动初
 `docs/` 下提供基于 VitePress 的中英双语文档站点。本地预览：
 
 ```bash
-pnpm docs:gen
-pnpm docs:gen:check
 pnpm docs:dev
 pnpm docs:build
 pnpm docs:preview
 ```
 
-修改 Tauri command 或数据库 schema 源码后，运行 `pnpm docs:gen`，并共同提交 `docs/architecture/_generated/` 下刷新的两个文件。`pnpm docs:gen:check` 和 `pnpm docs:build` 都是只读入口：生成物漂移时直接失败，不会改写工作树。
+`pnpm docs:gen` 只更新数据库 schema 表，`pnpm docs:ipc` 单独更新 1.x 命令字典。提交 `docs/architecture/_generated/` 下的生成物变更。`pnpm docs:dev` 会先刷新两份文件再启动服务。`pnpm docs:build` 运行 `pnpm docs:gen:check` 和 `pnpm docs:ipc:check`，不会改写已跟踪文件。
 
 英文入口为 `/`，中文镜像为 `/zh/`。构建产物输出到仓库根的 `dist-docs/`。公开 release 会把该产物部署到 GitHub Pages；维护者也可以从 canonical `main` 手动触发 Docs workflow 进行迁移或恢复。workflow 只部署这一份构建产物，随后验证公开页面确实属于 SkillPort。
 

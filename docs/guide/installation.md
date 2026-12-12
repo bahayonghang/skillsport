@@ -1,90 +1,29 @@
 # Installation
 
-There are two paths: install a prebuilt release, or build from source.
+SkillPort 2.0 is in development. [GitHub Releases](https://github.com/bahayonghang/skillsport/releases/latest) lists the published version. Check the version and available assets before downloading.
 
-## Prebuilt downloads
+## Packages planned for 2.0
 
-- Latest release: <https://github.com/bahayonghang/skillsport/releases/latest>
-- Targets: Windows x64 (`.exe`, `.msi`, `.zip`), macOS Universal (`.dmg`, `.zip`, `.tar.gz`), Linux x86_64 / arm64 (`.deb`, `.rpm`, `.AppImage`).
-- Builds are unsigned. Linux arm64 availability depends on the GitHub Actions runner matrix.
+- **Windows x64** — run the NSIS `.exe` for normal setup or the MSI for managed deployment. Both install `skillport.exe` and `skillport-cli.exe`. To run without installation, extract the ZIP and open `skillport.exe`. The ZIP contains the desktop app only. GPUI does not require WebView2.
+- **macOS Universal** — open the DMG and drag SkillPort to Applications, or extract the ZIP or tar.gz archive. The build is unsigned and not notarized.
+- **Linux x86_64** — install the DEB or RPM with your package manager, or mark the AppImage executable and open it. Check Releases for arm64 availability.
 
-### macOS unsigned build
+## Upgrades
 
-The current public macOS build is not notarized. If macOS shows:
+Back up `~/.skillsmanage/` and any custom Central directory. The 1.1.4 bridge is intended to preserve interface preferences. Earlier versions may leave some settings at their defaults. Real in-place upgrades from 1.x still require validation.
 
-- `"SkillPort" is damaged and can't be opened`
-- `"SkillPort" cannot be opened because Apple could not verify it`
-
-it is being blocked by Gatekeeper quarantine, not actually corrupted. Move the app to `/Applications`, then run:
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/SkillPort.app"
-```
-
-Then launch from Finder. If your app is stored elsewhere, replace the path with the actual `.app` path.
+When update checks are enabled, open **Settings → About → Updates** to review an available version. Windows verifies the final NSIS download against its updater signature. On macOS and Linux, download a new build from Releases.
 
 ## Build from source
 
-### Prerequisites
+Use Rust 1.100.0, Node 26, latest stable pnpm and just. On Windows install the MSVC C++ toolchain, Windows SDK and CMake. Full CI still checks the 1.x shell, which needs [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
-- [Node.js](https://nodejs.org/) (LTS)
-- [pnpm](https://pnpm.io/)
-- [Rust toolchain](https://rustup.rs/) (stable)
-- Tauri v2 system dependencies: <https://v2.tauri.app/start/prerequisites/>
-
-### Install dependencies
-
-```bash
-pnpm install
-```
-
-### Run in development
-
-```bash
-pnpm tauri dev
-```
-
-The Vite dev server runs on port `24200`.
-
-### Validation
-
-```bash
-pnpm test
-pnpm sizecheck
-pnpm typecheck
-pnpm lint
-cd src-tauri && cargo test
-cd src-tauri && cargo clippy -- -D warnings
-```
-
-### Just shortcuts
-
-```bash
+```sh
+pnpm install --frozen-lockfile
+just doctor
+cargo build -p skillport-desktop --locked
+cargo test -p skillport-desktop --locked
 just ci
-just dev
-just build
-just install
-just help
 ```
 
-- `just ci` runs frontend `typecheck` + `lint` + `test` + `sizecheck`, plus Rust `cargo test` and `cargo clippy`.
-- `just dev` starts the Tauri dev app.
-- `just build` builds the desktop app for the current platform and copies the latest bundle to `outputs/`.
-- `just install` builds the Windows NSIS installer and runs it in passive mode on Windows. On macOS, it prints a reminder and runs `just build` instead.
-- `just help` lists the public recipes.
-
-## Documentation site
-
-To preview this documentation site locally:
-
-```bash
-pnpm docs:dev
-pnpm docs:build
-pnpm docs:preview
-```
-
-The site source lives under `docs/`. The build output is written to `dist-docs/` at the repository root, so it never collides with the desktop app build at `dist/`.
-
----
-
-Last reviewed: 2026-05-04
+Use [an isolated home and data directory](../agents/build-and-test.md#desktop-build) for development. The [just reference](../reference/cli-just.md) distinguishes native builds from compatibility commands.

@@ -21,8 +21,8 @@ Symlinks require either Developer Mode or running as admin on Windows. SkillPort
 **Why is the macOS app "damaged"?**
 Builds are unsigned and Gatekeeper quarantines them. Run `xattr -dr com.apple.quarantine "/Applications/SkillPort.app"` after copying the app to `/Applications`, then launch from Finder.
 
-**Do I need to install Tauri runtime separately?**
-No. The bundle is self-contained. Tauri prerequisites are only needed for development builds.
+**Does 2.0 require a WebView?**
+No. The GPUI desktop renders natively. Tauri dependencies apply only to the 1.x compatibility build.
 
 ## Skills
 
@@ -54,9 +54,9 @@ No. Password-based SSH credentials go to the OS credential store. Private key fi
 ## Data Hygiene
 
 **Where is my GitHub PAT stored?**
-In `settings` table, key `github.pat`. It is not encrypted at rest by SkillPort. Keep your `~/.skillsmanage` directory protected with the OS user's permissions.
+`SecretStore` uses protected storage outside SQLite or session memory if protected persistence is unavailable.
 
 **Can I move SkillPort between machines?**
-Use Settings → Data → Export, copy the resulting JSON to the target machine, and run Import. Secrets are stripped on export — re-enter them on the new machine.
+Use [a portable bundle](./state-import-export.md) in Central Skills. Credentials must be configured separately.
 
 Last reviewed: 2026-05-04

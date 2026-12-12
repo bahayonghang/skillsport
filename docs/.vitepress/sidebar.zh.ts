@@ -43,14 +43,14 @@ export const sidebarZh: DefaultTheme.SidebarMulti = {
       text: '基础',
       items: [
         { text: '总览', link: '/zh/architecture/overview' },
-        { text: '前端', link: '/zh/architecture/frontend' },
-        { text: '后端', link: '/zh/architecture/backend' },
+        { text: 'GPUI 桌面', link: '/zh/architecture/frontend' },
+        { text: '共享核心', link: '/zh/architecture/backend' },
       ],
     },
     {
       text: '参考',
       items: [
-        { text: 'IPC 命令字典', link: '/zh/architecture/ipc-commands' },
+        { text: '1.x IPC 命令字典', link: '/zh/architecture/ipc-commands' },
         { text: '数据模型', link: '/zh/architecture/data-model' },
       ],
     },

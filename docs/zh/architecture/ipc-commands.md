@@ -1,6 +1,6 @@
-# IPC 命令字典
+# 1.x IPC 命令字典
 
-每个标注 `#[tauri::command]` 的 Rust 函数都可由前端通过 `invoke('name', args)` 调用。下方表格由脚本自动生成，禁止手工编辑。
+只有 1.x 兼容渲染器调用注册的 Tauri 命令。[2.0 桌面](./frontend.md)通过任务桥直接调用 Rust 操作。
 
 ## 字典如何构建
 
@@ -17,7 +17,7 @@
        写入 docs/architecture/_generated/ipc-commands.md
 ```
 
-执行 `pnpm docs:gen` 刷新，并与对应 Rust 源码共同提交。CI 通过 `pnpm docs:build` 运行只读的 `pnpm docs:gen:check`；表格过期时直接失败，不会改写工作树。
+运行 `pnpm docs:ipc` 刷新字典。`pnpm docs:build` 在构建站点前运行只读的 `pnpm docs:ipc:check`。`pnpm docs:gen` 只处理数据库 schema。
 
 ## 调用约定
 

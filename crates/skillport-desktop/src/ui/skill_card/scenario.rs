@@ -1,5 +1,5 @@
 //! The card scenarios (`DESIGN.md` "Skill List & Cards"; port of the 1.x
-//! `UnifiedSkillCard` discriminated union, `.trellis/spec/frontend/
+//! `UnifiedSkillCard` discriminated union, `.trellis/spec/desktop/
 //! skill-card-scenarios.md`). Each scenario is its own struct with only the
 //! fields that scenario may show and its own action enum, so a field or an
 //! action of another scenario does not compile. Selection exists only on the

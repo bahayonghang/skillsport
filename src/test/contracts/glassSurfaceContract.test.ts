@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Light Glass surface contract (DESIGN.md "Elevation & Depth" / "Shapes",
- * C4 design D-P1 / D-P6 / D-P7, spec `.trellis/spec/frontend/glass-surfaces.md`).
+ * C4 design D-P1 / D-P6 / D-P7, spec `docs/design/DESIGN-1.x-light-glass.md`).
  *
  * - Real blur only lives in `src/index.css` inside `.glass-overlay` and
  *   `.glass-sticky`; production TS/TSX never writes `backdrop-*` utilities.

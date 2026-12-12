@@ -26,7 +26,7 @@ closed `issue` and `diagnostic` enums plus `canRebuild` and `backupCreated`.
 
 ## 3. Contracts
 
-- Tauri manages `StartupCoordinator` before opening the database. Startup
+- The 1.x Tauri shell manages `StartupCoordinator` before opening the database. Startup
   commands depend on that coordinator and `AppHandle`, never `AppState`.
 - Directory creation failure becomes fatal. Pool-open failure becomes
   `database_open_failed`; preflight, migration, FK, and seed failures become

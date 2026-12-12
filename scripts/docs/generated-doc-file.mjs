@@ -1,7 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-export function writeOrCheckGeneratedFile({ check, content, displayPath, outputFile }) {
+export function writeOrCheckGeneratedFile({
+  check,
+  content,
+  displayPath,
+  outputFile,
+  regenerate = 'pnpm docs:gen',
+}) {
   if (check) {
     let actual
     try {
@@ -14,7 +20,7 @@ export function writeOrCheckGeneratedFile({ check, content, displayPath, outputF
     if (actual !== content) {
       throw new Error(
         `Generated documentation drift detected in ${displayPath}.\n` +
-          'Run `pnpm docs:gen` and commit the updated generated documentation.'
+          'Run `' + regenerate + '` and commit the updated generated documentation.'
       )
     }
     return

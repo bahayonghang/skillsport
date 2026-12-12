@@ -2,6 +2,8 @@
 
 > 配套 [`spec.md`](spec.md)。每一页在 2.0 中必须覆盖「1.x 能力」列的全部条目，界面按 [`DESIGN.md`](../../../DESIGN.md) 重新组织。行数为 2026-12-08 的 1.x 代码量（页面文件 + `src/pages/` 同前缀伴随文件 + `src/components/<area>/`），用于估算工作量。勾选在对应页面票验收时完成。
 
+- [x] W3-07 文档对齐。见 [GPUI 桌面契约](../../../.trellis/spec/desktop/index.md) 与 [构建说明](../../agents/build-and-test.md)。页面勾选不代表已通过真机升级或发布验收。
+
 ## 路由
 
 | 1.x 路由 | 2.0 页面 | 工单 |

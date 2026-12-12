@@ -51,7 +51,7 @@ Other fields are preserved when SkillPort writes a skill back to disk; only the 
 
 ## Body
 
-The markdown body is rendered in the Skill Detail page through `react-markdown` with GFM extensions. Code blocks honor language fences for syntax highlighting.
+Skill Detail offers a Markdown preview and a separate source view.
 
 ## Validation
 

@@ -1,97 +1,25 @@
-# Architecture Overview
+# Architecture overview
 
-SkillPort is a three-layer desktop application: a React UI talks to a Rust backend over Tauri IPC, the backend persists to a local SQLite file, and a small set of HTTP clients reach out to GitHub and AI providers.
+SkillPort 2.0 is a native Rust desktop application. The GPUI app and local CLI share a UI-independent Rust core. Only the 1.x compatibility shell uses React and Tauri.
 
-## Layer Diagram
+## From an action to storage
 
-```text
-┌──────────────────────────────────────────────────────────────────┐
-│ React 19 + TypeScript (src/)                                     │
-│   Routes (react-router v7)                                       │
-│   Pages (src/pages/*)                                            │
-│   Stores (src/stores/* — Zustand)                                │
-│   Components (src/components/*)                                  │
-└──────────────┬───────────────────────────────────────────────────┘
-               │  invoke() / event listen()
-┌──────────────▼───────────────────────────────────────────────────┐
-│ Rust + Tauri v2 (src-tauri/src/)                                 │
-│   commands/*  thin IPC adapters over skillport-core operations   │
-│   services/*  business logic (scanner / installation / projects) │
-│   targets/*   local + SSH + WSL execution adapters               │
-│   db/*        sqlx pool + schema + repos                         │
-└──────────────┬─────────────────────────┬─────────────────────────┘
-               │                         │
-       ┌───────▼──────┐         ┌────────▼────────┐
-       │ SQLite (WAL) │         │ HTTP (reqwest)  │
-       │ ~/.skillsmanage/db.sqlite │ GitHub + AI │
-       └──────────────┘         └─────────────────┘
-```
+1. A page sends the action to its domain model. The model captures the target and starts work through the desktop task bridge.
+2. A core operation resolves a request-scoped target and database. `OperationRunner` applies the logging and error policy.
+3. Services coordinate repositories, files and local, SSH or WSL transport. Central writes share a cross-process lock with the CLI.
+4. `EventSink` carries progress back to the shell. The model checks that the result still belongs to this request before updating the view.
 
-## Module Boundaries
+## Source layout
 
-| Layer | Responsibility | Reaches |
-| --- | --- | --- |
-| `src/pages/` | Route-level views | Stores only |
-| `src/stores/` | UI state + IPC calls | `invoke()` and Tauri events |
-| `src/components/` | Reusable UI | Stores via hooks |
-| `src-tauri/src/commands/` | Thin `#[tauri::command]` adapters | `skillport_core::operations` |
-| `crates/skillport-core/src/operations/` | Registered operations (log context, boundary, service call) | `services/*`, `targets/*`, `OperationRunner` |
-| `crates/skillport-core/src/services/` | Pure business logic | `db/repos`, OS, HTTP |
-| `crates/skillport-core/src/targets/` | Local + SSH + WSL execution and request target snapshots | OS, `ssh` / `wsl` binaries |
-| `crates/skillport-core/src/db/` | Schema + sqlx repos | SQLite pool |
+| Package | Responsibility |
+| --- | --- |
+| `crates/skillport-desktop` | [GPUI desktop](./frontend.md), native integration and updates |
+| `crates/skillport-core` | [Operations and services](./backend.md), persistence and target identity |
+| `crates/skillport-cli` | [Local CLI](../reference/skillport-cli.md) |
+| `src/` and `src-tauri/` | Shared inputs and [1.x compatibility IPC](./ipc-commands.md) |
 
-Components never call `invoke()` directly. Stores own the IPC surface so test mocks can hook a single layer.
+## Canonical data path
 
-## Canonical Data Path
+The default private library is `~/.skillsmanage/skills/`. Universal Agents share `~/.agents/skills/`. Installation makes selected skills available there. See the [installation engine](./installation-engine.md) and [data model](./data-model.md).
 
-```text
-[user action] ──► page ──► store action ──► invoke('xxx')
-                                         │
-                                         ▼
-                                 commands::xxx
-                                         │
-                                         ▼
-                                 services::xxx
-                                         │
-                                  ┌──────┴──────┐
-                                  ▼             ▼
-                            db::repos      OS / HTTP
-```
-
-The two split points keep the backend testable: `commands::xxx` stays thin so `services::xxx` can be exercised without spinning up a Tauri runtime; `services::xxx` borrows `&DbPool` so unit tests use a temporary SQLite file.
-
-## Source Layout
-
-```text
-src/
-├── pages/             route-level views
-├── stores/            Zustand stores, the only IPC entry point
-├── components/        reusable UI
-├── data/              static catalogs (officialSources / aiProviders)
-├── i18n/              en + zh JSON resources
-├── lib/               cross-cutting helpers (platformTargetGroups, …)
-└── test/              vitest setup and fixtures
-
-src-tauri/src/
-├── commands/          IPC handlers grouped by domain
-├── services/          business logic split by domain
-│   ├── scanner/       SKILL.md discovery on disk
-│   ├── installation/  centralize / native / project / remote / batch
-│   ├── projects/      project-level skill management (add / scan / install / uninstall)
-│   ├── obsidian/      Obsidian vault scan + source-only import
-│   ├── github_import/ archive download, preview workspace, raw HTTP
-│   ├── marketplace/   registry sync + cache
-│   ├── central_skills/ canonical store services
-│   └── ai_provider/   Claude / OpenAI-compatible streaming
-├── targets/           local + SSH + WSL adapters and TargetContext
-├── db/                schema, migrations, repos, seed
-└── lib.rs             Tauri builder with the full invoke_handler list
-```
-
-## Cross-cutting Concerns
-
-- **State sync.** The backend emits `system://migration-progress` during startup so the UI can show a banner without polling.
-- **Observability.** User actions write structured `operation_logs` rows for the Operation layer, while frontend/backend diagnostics write bounded `skillport-YYYY-MM-DD.log` files for the Runtime layer. The `/logs` console reads both through `commands::logs`; see [Runtime Observability](./runtime-observability.md).
-- **Active target.** Commands that need target-scoped state resolve one owned `TargetContext`, which binds the active target identity to its matching SQLite pool. Active-target switches affect only later commands; in-flight operations keep their frozen target, DB, remote-resource, event, and operation-log identity.
-
-Last reviewed: 2026-07-26
+SkillPort keeps the credentials it manages in `SecretStore`, outside SQLite. [Portable bundles](../reference/state-import-export.md) exclude those entries but copy skill files unchanged. Check the files for secrets before sharing a bundle.

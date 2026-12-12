@@ -12,20 +12,9 @@
 
 这意味着任何时候都可以从中央库重建整套平台安装。
 
-## 中央技能库 V2 布局
+## 浏览中央库
 
-中央技能库 V2 是默认的 Central Skills 体验。它保留原有卡片、安装、详情、AI 解释和删除流程，同时为更大的本地技能库补上更清晰的信息架构。
-
-- **三段式侧边栏**：Smart Views、Repositories、Tags 始终作为一等筛选入口展示。
-- **多维 facet 筛选**：仓库、owner、来源、标签、平台、状态可以组合，而不是互斥替换。
-- **结构化搜索**：可以直接在搜索框输入 `tag:writing repo:anthropics/* owner:anthropics has:update` 这类查询。
-- **URL-as-state**：搜索词、已选 facet、排序、分组和 saved view 身份都会编码到 URL query。
-- **保存视图**：把“待升级”“anthropics 写作技能”等常用组合保存下来，可从侧边栏或命令面板再次打开。
-- **标签分组**：把大量 tag 收拢到一级分组里，避免标签列表失控。
-- **分组视图**：支持不分组、按仓库、按 owner、按标签、按更新状态分组。
-- **命令面板**：按 `Ctrl+K` 可保存当前视图、创建标签分组、切换分组模式，或退回经典布局。
-
-如果 rollout 期间需要旧版界面，可点击 V2 徽章附近的 **切回经典布局**。开发者也可以在 DevTools localStorage 中设置 `featureFlag.central.newLayout=off`，再派发 `feature-flag-change`。
+从 Dashboard 或侧栏进入「中央技能库」。可切换列表与网格，按仓库或标签筛选，再对结果分组。保存视图即可复用筛选条件。按 `Ctrl+K` 打开命令面板。
 
 ## 搜索语法
 
@@ -49,8 +38,7 @@ Saved Views 和 Tag Groups 都存储在本地 SkillPort 数据库中。它们只
 
 - 删除 saved view 只会删除保存的查询，不会删除匹配到的 skills。
 - 删除 tag group 会保留组内 tags，并把它们移回 **未分组**。
-- 可以直接在 V2 侧边栏把 tag 分配到分组或移出分组。
-- 后端 IPC 与 store 已提供 reorder 能力，后续可接拖拽 UI；当前界面依赖创建顺序和 pinning。
+- 可将标签加入分组或移回「未分组」。
 
 ## 可以做什么
 

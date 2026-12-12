@@ -1,5 +1,11 @@
 # Backend Specs
 
+The shared domain lives in `crates/skillport-core`. For 2.0 start with the
+[GPUI desktop contracts](../desktop/index.md) and [core bridge](core-runtime-bridge.md).
+References below to Tauri commands, WebViews, renderer stores and `invoke` apply to
+1.x adapters only. Keep the shared service, target, persistence and privacy contracts
+in force for GPUI and the CLI.
+
 ## Guidelines
 
 - [Backend Layer Boundaries](./layer-boundaries.md)
