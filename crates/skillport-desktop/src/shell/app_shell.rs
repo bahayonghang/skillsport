@@ -161,9 +161,6 @@ impl AppShell {
             cx.subscribe(&deps.target, |this, _, _: &TargetSwitched, cx| {
                 this.on_target_switched(cx)
             }),
-            cx.observe_window_appearance(window, |_, window, cx| {
-                theme::set_mode(theme::mode_for(window.appearance()), cx);
-            }),
             cx.observe(&deps.central, |this, _, cx| this.index_skills(cx)),
         ];
         let focus = cx.focus_handle();

@@ -9,6 +9,7 @@
 //! | `text-size` | `text_size(`, `text_xs()` … `text_3xl()` | `src/theme/typography.rs` |
 //! | `font-family` | `.font_family(`, string literals naming a font family | `src/theme/typography.rs` |
 //! | `font-weight-medium` | `FontWeight::MEDIUM`, `FontWeight(500` | nowhere |
+//! | `window-appearance` | direct OS appearance subscriptions | `src/models/appearance` |
 //! | `library-import` | `gpui_component`, `gpui_base`, `gpui_kit::component`, `gpui_kit::base` | `src/ui/`, `src/theme/` |
 //! | `library-menu` | `.dropdown_menu(`, `.context_menu(` (shadowed `PopupMenu`) | nowhere |
 //! | `tooltip-new` | `Tooltip::new(` | `src/ui/tooltip.rs` (the flat-tooltip helper) |
@@ -52,6 +53,11 @@ const RULES: &[Rule] = &[
         id: "font-weight-medium",
         allowed: &[],
         help: "Windows uses 400 / 600 only (`typography::REGULAR` / `SEMIBOLD`)",
+    },
+    Rule {
+        id: "window-appearance",
+        allowed: &["src/models/appearance.rs", "src/models/appearance/"],
+        help: "let AppearanceModel resolve OS changes against the saved theme before rendering",
     },
     Rule {
         id: "library-import",
@@ -438,6 +444,9 @@ fn code_rules(line: &str) -> Vec<&'static str> {
     if line.contains("FontWeight::MEDIUM") || line.contains("FontWeight(500") {
         hits.push("font-weight-medium");
     }
+    if method_names(line).any(|m| m == "observe_window_appearance") {
+        hits.push("window-appearance");
+    }
     if method_names(line).any(|m| m == "dropdown_menu" || m == "context_menu") {
         hits.push("library-menu");
     }
@@ -609,6 +618,10 @@ fn each_rule_fires_on_its_banned_form() {
         ("div().text_size(px(13.))", "text-size"),
         ("div().text_sm()", "text-size"),
         ("div().font_family(name)", "font-family"),
+        (
+            "cx.observe_window_appearance(window, callback)",
+            "window-appearance",
+        ),
         ("let f = \"Segoe UI\";", "font-family"),
         ("let f = r#\"Cascadia Mono\"#;", "font-family"),
         (
