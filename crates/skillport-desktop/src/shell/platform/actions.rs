@@ -3,8 +3,9 @@ use crate::shell::central::manage::PlatformSource;
 use crate::theme::typography::{TextRole, TypographyExt as _};
 
 impl PlatformPage {
-    fn busy(&self, cx: &App) -> bool {
+    pub(super) fn busy(&self, cx: &App) -> bool {
         self.projecting.is_some()
+            || self.catalog.read(cx).busy()
             || self.deps.central.read(cx).mutating()
             || self.deps.target.read(cx).state().switching().is_some()
             || self.deps.platforms.read(cx).is_refreshing()

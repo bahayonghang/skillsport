@@ -51,7 +51,7 @@ impl PlatformPage {
             .action(
                 div().debug_selector(|| "platform-refresh".into()).child(
                     IconButton::new("refresh", IconName::RefreshCw, t(keys::common::refresh))
-                        .disabled(self.deps.platforms.read(cx).is_refreshing())
+                        .disabled(self.busy(cx))
                         .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
                 ),
             )
@@ -252,7 +252,17 @@ impl PlatformPage {
                     })
                     .ok();
                 });
-            bar = bar.child(div().flex().child(tabs));
+            bar = bar.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .child(tabs)
+                    .child(self.cleanup(cx)),
+            );
+        } else {
+            bar = bar.child(self.cleanup(cx));
         }
         bar.child(
             div()

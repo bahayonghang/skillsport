@@ -474,6 +474,7 @@ impl Manage {
                 }
                 self.report = Some(report.clone());
                 self.error = Some(message);
+                self.cancel.focus(w, cx);
             }
         }
         cx.notify();

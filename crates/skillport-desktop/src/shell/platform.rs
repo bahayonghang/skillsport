@@ -39,6 +39,8 @@ use gpui::{
 };
 use std::sync::Arc;
 mod actions;
+mod cleanup;
+use crate::models::platforms::catalog::{ScanKind, Scanned};
 mod toolbar;
 
 #[derive(Clone)]
@@ -137,6 +139,7 @@ struct PlatformPage {
     input: Entity<InputState>,
     origins: ui::FixedRows,
     open: Option<bool>,
+    empty_scan: Option<ScanKind>,
 }
 
 impl PlatformPage {
@@ -149,6 +152,16 @@ impl PlatformPage {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = SettingsModel::global(cx);
+        cx.subscribe_in(&catalog, window, |page, _, result: &Scanned, window, cx| {
+            page.scanned(result, window, cx)
+        })
+        .detach();
+        cx.observe_in(&deps.target, window, |page, target, w, cx| {
+            if page.catalog.read(cx).target != target.read(cx).state().active().id {
+                ui::close_dialog(cleanup::KEY, w, cx);
+            }
+        })
+        .detach();
         let input = ui::input_state(t(p::searchPlaceholder), window, cx);
         cx.subscribe(&input, |this, field, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -174,6 +187,7 @@ impl PlatformPage {
             list
         });
         cx.observe(&catalog, |page, catalog, cx| {
+            cx.notify();
             let Some(rows) = catalog.read(cx).rows.as_ref() else {
                 page.rows = None;
                 page.projecting = None;
@@ -254,6 +268,7 @@ impl PlatformPage {
             input,
             origins: ui::FixedRows::new(size::NAV_ROW),
             open: None,
+            empty_scan: None,
         }
     }
 
