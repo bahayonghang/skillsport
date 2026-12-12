@@ -86,8 +86,10 @@ fn batch_and_export() {
 #[test]
 fn install_preview_selection() {
     let t = targets();
-    let mut session = Install::default();
-    session.source = "owner/repo".into();
+    let mut session = Install {
+        source: "owner/repo".into(),
+        ..Default::default()
+    };
     let skills = [skill("existing", "other/repo", &[])];
     assert!(!session.publish("different/repo", vec!["other".into()], &skills, &t));
     assert!(session.publish(
