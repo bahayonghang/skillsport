@@ -78,6 +78,23 @@ afterEach(() => {
 });
 
 describe("version metadata synchronization", () => {
+  it("checks the desktop lock entry after the Tauri shell leaves the workspace", () => {
+    const rootDir = createFixture("2.0.0");
+    rmSync(join(rootDir, "src-tauri"), { recursive: true });
+    const desktop = "crates/skillport-desktop";
+    mkdirSync(join(rootDir, desktop));
+    writeFileSync(join(rootDir, desktop, "Cargo.toml"),
+      '[package]\nname = "skillport-desktop"\nversion.workspace = true\n');
+    writeFileSync(join(rootDir, "Cargo.toml"), workspaceManifest("2.0.0").replace("src-tauri", desktop));
+    writeFileSync(join(rootDir, "Cargo.lock"),
+      lockFixture({ "skillport-cli": "2.0.0", "skillport-core": "2.0.0" }).replace('"skillport"', '"skillport-desktop"'));
+
+    const check = () => syncVersion({ rootDir, check: true, log: () => undefined });
+    expect(check).toThrow(/not synced to 2\.0\.0: Cargo\.lock/);
+    expect(syncVersion({ rootDir, log: () => undefined }).changedFiles).toEqual(["Cargo.lock"]);
+    expect(check().changedFiles).toEqual([]);
+  });
+
   it("auto-syncs version before local ci/check while keeping CI read-only", () => {
     const justfile = readFileSync("justfile", "utf8");
     const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {

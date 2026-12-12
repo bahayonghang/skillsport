@@ -6,7 +6,7 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
 ## 唯一发布入口
 
 - 触发方式：推送已存在的 `v<semver>` tag 执行 publish，或手动以 `rehearsal` 和精确 40 位、位于 `origin/main` 的 `rehearsal_ref` 演练。
-- 质量门禁：对 tag peel 后的固定 commit SHA 调用可复用 `just-ci`。
+- 可复用的 `just-ci` 和所有构建都使用冻结 SHA。手动演练时选择 `main` 上的工作流和已合入 `origin/main` 的提交。
 - Release body 来源：`scripts/release/prepare-release-body.mjs`。
 - Updater metadata 来源：`scripts/release/generate-latest-json.mjs`。
 - Windows updater 必需 secrets：
@@ -36,9 +36,9 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
    - `pnpm sizecheck`
    - `cargo test --workspace --exclude skillport-desktop --locked` and `cargo test -p skillport-desktop --locked`
    - `cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings` and `cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings`
-6. 先使用手动 `rehearsal`。它验证冻结 SHA 并保留 14 天 Actions artifact，绝不创建或修改 GitHub Release。`publish` 仍只能绑定现有 `v<semver>` tag。
+6. 通过审核后的晋级 PR 将候选提交合入 `main`，再对该 SHA 手动运行 `rehearsal`。演练保留验证过的产物和证据 14 天，不创建或修改 GitHub Release。
 7. Authenticode 与 Tauri updater `.sig` 是两项独立检查。Windows 文件先做 Authenticode，之后才对最终 NSIS 字节生成并验证 updater 签名；`.sig` 不证明 Windows Authenticode。
-8. 将发布提交合入 `main`。
+8. Tauri 壳仍存在时禁止发布 2.x。版本解析器要求锁定的 Cargo 工作区包含 GPUI 桌面端和 CLI，并检查所有成员同版。切换和真实升级由维护者验收，以下步骤仅在完成切换并获授权后执行。
 9. 在该 `main` commit 创建并推送 `v<version>`。重试时可手动触发
    `Release Desktop` 并填写同一个已存在 tag。
 10. 等待 frozen context、可复用 CI 和所有必需平台构建完成。workflow 在创建
@@ -49,7 +49,9 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
    - `skillport_<version>_windows_x64_nsis.exe`
    - `skillport_<version>_windows_x64_nsis.exe.sig`
    - Windows MSI / ZIP 产物
-   - macOS 与 Linux 安装产物（对应 job 成功时）
+   - macOS universal 的 DMG、ZIP 和 tar.gz，Linux x64 的 DEB、RPM 和 AppImage
+   - 可选的 Linux arm64 产物，DEB、RPM 和 AppImage 必须齐全
+   - `SHA256SUMS`
 12. 请求
    `https://github.com/bahayonghang/skillsport/releases/latest/download/latest.json`，
    确认 version、Windows URL 和 signature 符合预期。
@@ -61,17 +63,15 @@ fail closed，不覆盖公开版本。
 
 ## Updater 不变量
 
-- `src-tauri/tauri.conf.json` 中默认关闭 `bundle.createUpdaterArtifacts`，
-  并保留 updater public key placeholder，供本地构建使用。
-- 正式 release workflow 会注入真实 updater public key，但保持自动 updater
-  artifacts 关闭；它先对 EXE/NSIS/MSI 做 Authenticode，再对最终 NSIS 字节签名并做 updater preflight。
+- Windows 将 Base64 包装的公钥编入 `skillport-desktop`，单独编译 CLI。工作流先验证桌面程序的 Authenticode，再打包并验证 NSIS 和 MSI 的 Authenticode，随后执行 `npx @tauri-apps/cli signer sign`，最后生成 `latest.json`。只有签名步骤接收私钥。
+- 预检核对 Windows 五件产物的 SHA-256、两个 Windows 平台键和 NSIS 的 25 MB 上限，用 `skillport-release-verifier` 独立验签。ZIP 只含验证过的桌面程序。托管安装测试分别比对安装后的桌面程序及 CLI 与打包输入的哈希。
 - rehearsal 可报告 `authenticode=not-configured`；publish 必须取得 Azure Artifact Signing 为 EXE、NSIS 和 MSI 生成的含 timestamp 的有效 Authenticode，否则 fail closed。只有 publish 创建 provenance attestation，并在 fresh download 后验证。
 - 真实的旧版到候选版 updater smoke 等待 staging feed 获批；执行时遵循 [staging 手册](updater-staging-runbook.md)。
-- 所有 build 与可复用 CI 必须使用同一个 tag peel SHA。只有全部必需前置成功
+- 发布时冻结 SHA 来自 tag 指向的提交。只有全部必需前置成功
   后才能创建 draft，唯一公开动作是最后的 `draft=false` API 更新。
 - 在 release metadata 包含 macOS / Linux 平台项之前，应用内更新仅支持
   Windows x64。
 - `/releases/latest/download/latest.json` endpoint 假设 GitHub 最新 release
   始终是包含 `latest.json` 的桌面发布。
 
-Last reviewed: 2026-07-27
+Last reviewed: 2026-12-12

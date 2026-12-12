@@ -176,7 +176,9 @@ universal, Linux x64, and optional Linux arm64 release matrix.
 - Publish validates the explicit `v<semver>` tag and peels it to a commit on
   `origin/main`; manual rehearsal instead requires an exact 40-character
   `rehearsal_ref` SHA on `origin/main`. Checkout the frozen commit, then require
-  `package.json`, `tauri.conf.json`, Cargo metadata, and `Cargo.lock` to agree.
+  `package.json`, any compatibility `tauri.conf.json`, Cargo metadata, and
+  `Cargo.lock` to agree. GPUI 2.x requires desktop and CLI workspace members.
+  The Tauri shell blocks 2.x publication but allows GPUI rehearsal.
 - Every reusable CI/build checkout uses the frozen SHA. Manual dispatch must use
   the `main` workflow definition; a selected branch is never a release context.
 - Required platform builds finish before a draft is created. Optional Linux
@@ -198,12 +200,17 @@ universal, Linux x64, and optional Linux arm64 release matrix.
   NSIS, and MSI before generating the Tauri updater `.sig` over the final NSIS
   bytes. Rehearsal may report `authenticode=not-configured`; publish requires
   valid timestamped Authenticode and separately valid updater verification.
-- Do not edit `.github/workflows/release-desktop.yml` to insert
-  Authenticode-before-bundle unless a pinned `@tauri-apps/cli` rehearsal proves
+- The GPUI workflow packages the verified desktop directly, checks its digest
+  in the portable ZIP and both installed binaries against packaging inputs.
+  Check the final five Windows artifact hashes and the 25,000,000-byte NSIS
+  ceiling before smoke and aggregation. Optional rehearsal staging rechecks
+  the same run's full manifest and independently verifies the NSIS signature.
+- For the legacy Tauri bundler, do not insert Authenticode-before-bundle
+  unless a pinned `@tauri-apps/cli` rehearsal proves
   the bundler copies the signed predecessor **digest**. CLI 2.11.4 `tauri bundle`
   runs in-process `patch_binary` before NSIS `File`. Path identity is not digest
-  identity. Fail closed: leave the workflow unchanged rather than invent flags,
-  replace inner exe bytes, or claim REL-001/REL-002 fixed. The 2026-09-02
+  identity. Keep that Tauri path unchanged and retain the documented
+  REL-001/REL-002 scope decision. The 2026-09-02
   rehearsal and 2026-09-03 fail-closed scope decision are in the
   `windows-release-signing` Trellis research notes.
 - The Windows install/launch/uninstall smoke is an aggregate prerequisite. It
@@ -212,7 +219,7 @@ universal, Linux x64, and optional Linux arm64 release matrix.
   `timeout-minutes` on `release-context` (15) and `windows-install-smoke` (20),
   and per-process deadlines plus process-tree kill. Installed-exe Authenticode
   follows `windows-signing.json` (`valid` vs `not-configured`/`NotSigned`) and
-  does not prove inner-exe-before-bundle signing. `release-context` must pin
+  alone does not prove inner-exe-before-bundle signing. `release-context` must pin
   Node 26 and Rust 1.100.0 from `package.json#engines.node` and
   `rust-toolchain.toml` before resolver use. A real previous-to-candidate
   updater smoke remains guarded and deferred until a separately approved
@@ -229,6 +236,10 @@ Manual package jobs must work on fresh hosted runners. Linux installs
 the macOS universal job builds and `lipo`-merges both `skillport-cli` and
 `release-signature-verifier` before Tauri bundles the app. A successful main
 binary build does not prove that required sidecars or package utilities exist.
+These manual CI jobs cover the compatibility shell. For GPUI release builds,
+use `build-unix-artifacts.mjs` with cargo-packager 0.11.8 and Linux
+cargo-generate-rpm 0.21.1. Smoke launch the macOS ZIP and extracted Linux
+DEB/AppImage in isolated homes and check both RPM binaries before upload.
 
 ### Supply-chain contract
 

@@ -1,3 +1,4 @@
+//! Standalone release preflight, also built under the legacy Tauri sidecar name.
 use std::{fs, path::PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};

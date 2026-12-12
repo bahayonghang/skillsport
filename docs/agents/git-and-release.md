@@ -34,7 +34,9 @@ python ./.trellis/scripts/task.py create "<title>" --base-branch dev
   updater endpoint (`releases/latest/download/latest.json`) keeps pointing at 2.x.
 - Maintenance ends three months after the 2.0.0 release; then the branch stays read-only.
 - On `dev`, `release-context.mjs` refuses to publish a 2.x tag while the Tauri shell
-  (`src-tauri/tauri.conf.json`) still exists; the GPUI cutover removes that gate.
+  (`src-tauri/tauri.conf.json` or its Cargo manifest) still exists. GPUI rehearsal is
+  allowed on an exact main SHA. Both paths validate desktop and CLI versions against
+  the locked workspace, package metadata and any compatibility config.
 
 ## Documentation And Release
 
@@ -46,6 +48,12 @@ python ./.trellis/scripts/task.py create "<title>" --base-branch dev
 - For release reviews, protect the Windows x64 artifact set: signed NSIS, matching updater `.sig`,
   `latest.json`, MSI, and ZIP. Authenticode validation happens before updater signing; signing
   metadata must be generated from the final NSIS.
+- The GPUI release job signs the desktop before packaging. It verifies the portable ZIP
+  against that executable, signs the installers and gives only the final NSIS signer
+  the updater private key. As in 1.x, the CLI ships inside installers without a separate
+  Authenticode step. The release-identity smoke compares both installed binaries to
+  the original SHA-256 hashes. Staging can independently replay preflight and checksum
+  verification on the validated artifacts. See [the runbook](../reference/updater-staging-runbook.md).
 
 ## Windows installer smoke and release-context toolchains
 
@@ -82,8 +90,8 @@ Authenticode on the installed exe follows `windows-signing.json` via the same po
 `validateSigningState`: `authenticode=valid` requires Valid + signer + timestamp;
 `authenticode=not-configured` must remain NotSigned and must not be reported as signed.
 Publish still requires valid Authenticode through existing preflight. Installed-exe
-Authenticode does not prove the inner exe was signed before bundle; that inner-exe-before-bundle
-path and real user-machine compatibility remain **UNVERIFIED**. REL-001 and REL-002 are
+Authenticode alone cannot prove the inner executable was signed before bundling.
+The historic Tauri path and real user-machine compatibility remain **UNVERIFIED**. REL-001 and REL-002 are
 **contract-wontfix** by the recorded 2026-09-03 scope decision; residual risk remains. They stay
 closed and are not product-fixed. Reopening requires new authorization. See
 `.trellis/tasks/archive/2026-09/09-02-engineering-audit-remediation/research/rel-001-002-wontfix-contract-2026-09-03.md`.
