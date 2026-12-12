@@ -199,9 +199,7 @@ fn write_atomic(path: &Path, json: &str) -> Result<(), SkillsCliError> {
     temp.as_file()
         .sync_all()
         .map_err(|_| SkillsCliError::ExportFailed)?;
-    temp.persist(path)
-        .map_err(|_| SkillsCliError::ExportFailed)?;
-    Ok(())
+    super::persist::persist(temp, path, None).map_err(|_| SkillsCliError::ExportFailed)
 }
 
 #[cfg(test)]
@@ -278,6 +276,24 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), valid_json());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn replaces_inventory_after_transient_sharing_denial() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("export.json");
+        std::fs::write(&path, "old").unwrap();
+        super::super::persist::test::deny_delete(
+            &path,
+            |path, _| {
+                assert_eq!(std::fs::read(path).unwrap(), b"old");
+            },
+            || {
+                export_inventory_sync(&path, &valid_json()).unwrap();
+            },
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), valid_json());
+    }
+
     #[test]
     fn persist_failure_keeps_old_target_and_cleans_temp() {
         let dir = TempDir::new().unwrap();
@@ -291,5 +307,39 @@ mod tests {
             .count();
         assert_eq!(leftovers, 0);
         assert!(destination.is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_export_retains_old_or_externally_changed_destination_without_temp_files() {
+        use super::super::persist::test::deny_delete;
+        use std::cell::Cell;
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::rc::Rc;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("export.json");
+        std::fs::write(&path, "old").unwrap();
+        let write = || {
+            assert!(matches!(
+                export_inventory_sync(&path, &valid_json()),
+                Err(SkillsCliError::ExportFailed)
+            ))
+        };
+        let held = std::fs::File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(&path)
+            .unwrap();
+        let retries = Rc::new(Cell::new(0));
+        let count = retries.clone();
+        deny_delete(&path, move |_, attempt| count.set(attempt), write);
+        assert_eq!(retries.get(), 39);
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        drop(held);
+        deny_delete(&path, |p, _| std::fs::write(p, b"new").unwrap(), write);
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        deny_delete(&path, |p, _| std::fs::remove_file(p).unwrap(), write);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

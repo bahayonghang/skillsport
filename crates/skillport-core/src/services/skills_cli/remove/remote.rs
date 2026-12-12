@@ -19,10 +19,10 @@ use super::super::{
     SkillsCliRemoveResult, SkillsCliTransport,
 };
 use super::{
-    conflict_reason_is_symlink_slot, hex_digest, hit_fault, injected_fault, persist_manifest,
-    plan_from_classified, recover_pending_via_transport, ManagedLinkRecord, RemoveFault,
-    RemoveManifestV1, LOCK_READ_LIMIT, MANIFEST_VERSION, PHASE_METADATA_COMMITTED, PHASE_PREPARED,
-    PHASE_STAGED, REMOVE_LOCK_OPERATION,
+    conflict_reason_is_symlink_slot, hex_digest, hit_fault, injected_fault, plan_from_classified,
+    recover_pending_via_transport, ManagedLinkRecord, RemoveFault, RemoveManifestV1,
+    LOCK_READ_LIMIT, MANIFEST_VERSION, PHASE_METADATA_COMMITTED, PHASE_PREPARED, PHASE_STAGED,
+    REMOVE_LOCK_OPERATION,
 };
 
 use std::fs;
@@ -110,6 +110,20 @@ pub(super) async fn remove_global_remote(
     execute_remove_via_transport(tx, pool, skill_name, force).await
 }
 
+async fn persist_manifest(
+    root: &Path,
+    manifest: &RemoveManifestV1,
+) -> Result<std::path::PathBuf, SkillsCliError> {
+    let root = root.to_owned();
+    let manifest = manifest.clone();
+    crate::fs_util::run_blocking_fs_with(
+        "Skills CLI remove manifest",
+        move || super::persist_manifest(&root, &manifest),
+        SkillsCliError::task_join,
+    )
+    .await
+}
+
 async fn execute_remove_via_transport(
     tx: &SkillsCliTransport,
     pool: &DbPool,
@@ -157,7 +171,7 @@ async fn execute_remove_via_transport(
         canonical_backup_path: backup.clone(),
         managed_links: managed_links.clone(),
     };
-    let manifest_file = persist_manifest(&recovery_root, &manifest)?;
+    let manifest_file = persist_manifest(&recovery_root, &manifest).await?;
     hit_fault(RemoveFault::AfterPrepared)?;
 
     if plan.owned_canonical {
@@ -188,7 +202,7 @@ async fn execute_remove_via_transport(
     }
     let mut staged = manifest.clone();
     staged.phase = PHASE_STAGED.to_string();
-    persist_manifest(&recovery_root, &staged)?;
+    persist_manifest(&recovery_root, &staged).await?;
     if let Err(error) = hit_fault(RemoveFault::AfterLinkRemove) {
         let _ = recover_pending_via_transport(tx, skill_name).await;
         return Err(error);
@@ -216,7 +230,7 @@ async fn execute_remove_via_transport(
     }
     let mut committed = staged.clone();
     committed.phase = PHASE_METADATA_COMMITTED.to_string();
-    persist_manifest(&recovery_root, &committed)?;
+    persist_manifest(&recovery_root, &committed).await?;
     hit_fault(RemoveFault::AfterLockReplace)?;
 
     if tx.fs().exists(&backup).await.unwrap_or(false) {
