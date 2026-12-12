@@ -9,3 +9,4 @@ pub mod project_order;
 pub mod settings;
 pub mod skill_document;
 pub mod skill_installations;
+pub mod skills_cli;
