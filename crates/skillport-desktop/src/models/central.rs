@@ -3,6 +3,8 @@
 //! W0 keeps only names. The state machine ([`CentralList`]) is pure so it can
 //! be tested without GPUI; the entity wires it to the bridge.
 
+pub mod library;
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
