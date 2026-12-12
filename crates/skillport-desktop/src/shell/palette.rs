@@ -32,8 +32,10 @@ pub use corpus::{action_docs, page_docs, platform_docs, project_docs, skill_docs
 
 use super::route::Route;
 use super::search::{search, Corpus, GroupResult, SearchDoc, SearchGroup, SearchHit};
-use crate::i18n::{keys, t};
+use crate::i18n::{format_backend_error, keys, t};
 use crate::models::central::{CentralListState, CentralModel};
+use crate::models::platforms::PlatformModel;
+use crate::models::projects::ProjectsModel;
 use crate::perf;
 use crate::theme::tokens::palette as geo;
 use crate::ui::{close_dialog, input_state, Dialog, IconName, InputEvent, InputState};
@@ -95,8 +97,8 @@ pub struct PaletteInput {
     pub skill_index: SkillIndex,
     /// Shell commands first, then the current page's.
     pub actions: Vec<PaletteAction>,
-    pub platforms: Vec<SearchDoc>,
-    pub projects: Vec<SearchDoc>,
+    pub platforms: Entity<PlatformModel>,
+    pub projects: Entity<ProjectsModel>,
     pub navigate: Navigate,
 }
 
@@ -112,8 +114,10 @@ pub struct CommandPalette {
     input: Entity<InputState>,
     central: Entity<CentralModel>,
     skill_index: SkillIndex,
-    /// Actions, pages, platforms and projects.
+    /// Actions and pages are fixed for this opening.
     entries: Arc<[SearchDoc]>,
+    platforms: Arc<[SearchDoc]>,
+    projects: Arc<[SearchDoc]>,
     skills: Arc<[SearchDoc]>,
     actions: HashMap<SharedString, PaletteAction>,
     pages: HashMap<SharedString, Route>,
@@ -148,8 +152,6 @@ impl CommandPalette {
         let entries: Arc<[SearchDoc]> = action_docs(&input.actions)
             .into_iter()
             .chain(page_docs)
-            .chain(input.platforms)
-            .chain(input.projects)
             .collect();
         let skills = input
             .central
@@ -164,12 +166,28 @@ impl CommandPalette {
                 }
             }),
             cx.observe(&input.central, |this, _, cx| this.on_central_changed(cx)),
+            cx.observe(&input.platforms, |this, source, cx| {
+                let docs = platform_entries(source.read(cx));
+                if this.platforms.as_ref() != docs {
+                    this.platforms = docs.into();
+                    this.source_changed(cx);
+                }
+            }),
+            cx.observe(&input.projects, |this, source, cx| {
+                let docs = project_docs(source.read(cx).projects());
+                if this.projects.as_ref() != docs {
+                    this.projects = docs.into();
+                    this.source_changed(cx);
+                }
+            }),
         ];
         let mut palette = Self {
             input: field,
             central: input.central,
             skill_index: input.skill_index,
             entries,
+            platforms: platform_entries(input.platforms.read(cx)).into(),
+            projects: project_docs(input.projects.read(cx).projects()).into(),
             skills,
             actions: input
                 .actions
@@ -194,7 +212,12 @@ impl CommandPalette {
     }
 
     fn corpus(&self) -> Corpus {
-        Corpus::new(vec![self.entries.clone(), self.skills.clone()])
+        Corpus::new(vec![
+            self.entries.clone(),
+            self.skills.clone(),
+            self.platforms.clone(),
+            self.projects.clone(),
+        ])
     }
 
     pub fn input(&self) -> &Entity<InputState> {
@@ -222,8 +245,8 @@ impl CommandPalette {
     pub fn skills_status(&self, cx: &App) -> SkillsStatus {
         match self.central.read(cx).state() {
             CentralListState::Loading if self.skills.is_empty() => SkillsStatus::Loading,
-            CentralListState::Failed(message) if self.skills.is_empty() => {
-                SkillsStatus::Failed(message.clone())
+            CentralListState::Failed(error) if self.skills.is_empty() => {
+                SkillsStatus::Failed(format_backend_error(error).to_string())
             }
             _ => SkillsStatus::Ready,
         }
@@ -234,6 +257,9 @@ impl CommandPalette {
     }
 
     pub fn highlighted(&self) -> Option<&SearchHit> {
+        if self.is_searching() {
+            return None;
+        }
         self.hits().nth(self.highlight)
     }
 
@@ -247,9 +273,15 @@ impl CommandPalette {
             return;
         }
         self.query = text;
-        self.generation += 1;
         // `--perf-report` (W0-07): input -> first frame showing its results.
         self.perf_generation = perf::search_input();
+        self.schedule_search(cx);
+    }
+
+    // A change in the source invalidates an in-flight result just like a keystroke.
+    fn schedule_search(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        cx.notify();
         if self.in_flight.is_some() {
             self.queued = true;
         } else {
@@ -258,20 +290,22 @@ impl CommandPalette {
     }
 
     fn on_central_changed(&mut self, cx: &mut Context<Self>) {
-        let Some(skills) = self.central.read(cx).skills().cloned() else {
-            cx.notify();
-            return;
-        };
-        let docs = self.skill_index.docs(&skills);
+        let docs = self
+            .central
+            .read(cx)
+            .skills()
+            .map(|skills| self.skill_index.docs(skills))
+            .unwrap_or_default();
         if !Arc::ptr_eq(&docs, &self.skills) {
             self.skills = docs;
-            if self.in_flight.is_some() {
-                self.queued = true;
-            } else {
-                self.start_search(cx);
-            }
+            self.source_changed(cx);
         }
         cx.notify();
+    }
+
+    fn source_changed(&mut self, cx: &mut Context<Self>) {
+        self.results.clear();
+        self.schedule_search(cx);
     }
 
     fn start_search(&mut self, cx: &mut Context<Self>) {
@@ -331,6 +365,9 @@ impl CommandPalette {
 
     /// Run the entry at `index` (flat over the groups): close, then act.
     pub fn run_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_searching() || self.input.read(cx).value() != self.query {
+            return;
+        }
         let Some(hit) = self.hits().nth(index).cloned() else {
             return;
         };
@@ -360,6 +397,14 @@ impl CommandPalette {
     fn retry_central(&mut self, cx: &mut Context<Self>) {
         self.central.update(cx, |model, cx| model.reload(cx));
     }
+}
+
+fn platform_entries(platforms: &PlatformModel) -> Vec<SearchDoc> {
+    platform_docs(
+        platforms.agents(),
+        platforms.visibility(),
+        platforms.counts(),
+    )
 }
 
 enum Target {

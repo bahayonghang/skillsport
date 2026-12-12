@@ -8,6 +8,7 @@ import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 type Identity = Record<string, unknown> & {
+  identitySha256: string;
   kind: "release" | "test";
   productName: string;
   identifier: string;
@@ -67,6 +68,29 @@ const rawRelease = JSON.parse(fs.readFileSync(RELEASE_IDENTITY_PATH, "utf8")) as
 const tauriConfigPath = path.join(REPO_ROOT, "src-tauri", "tauri.conf.json");
 
 describe("Windows packaging identity", () => {
+  it.skipIf(process.platform !== "win32")("checks installer metadata before any install or cleanup", { timeout: 30_000 }, () => {
+    const result = spawnSync("powershell.exe", [
+      "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+      path.join(REPO_ROOT, "src/test/fixtures/windowsInstallerPreflight.ps1"),
+    ], { encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Installer preflight fixtures passed.");
+  });
+
+  it("binds each installer to its identity, independent of the JSON file name", () => {
+    const data = fs.readFileSync(SMOKE_IDENTITY_PATH, "utf8");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillport-identity-"));
+    try {
+      const copy = path.join(dir, "renamed.json");
+      fs.writeFileSync(copy, JSON.stringify(JSON.parse(data)));
+      expect(smoke.identitySha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(loadIdentity(copy).identitySha256).toEqual(smoke.identitySha256);
+      expect(smoke.identitySha256).not.toEqual(release.identitySha256);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("classifies the release and the smoke identity", () => {
     expect(release.kind).toBe("release");
     expect(smoke.kind).toBe("test");

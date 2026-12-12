@@ -44,6 +44,10 @@ pub struct SkillIndex(Rc<RefCell<Option<SkillSegment>>>);
 type SkillSegment = (Arc<[CentralSkillSummary]>, Arc<[SearchDoc]>);
 
 impl SkillIndex {
+    pub(crate) fn clear(&self) {
+        self.0.borrow_mut().take();
+    }
+
     /// The cached segment for `skills`, if it was built.
     pub fn cached(&self, skills: &Arc<[CentralSkillSummary]>) -> Option<Arc<[SearchDoc]>> {
         self.0

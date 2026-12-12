@@ -117,6 +117,17 @@ impl ProjectsModel {
         self.last_error.as_ref()
     }
 
+    /// Target-specific project ids and outstanding updates are no longer valid.
+    pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
+        self.projects.clear();
+        self.scanning.clear();
+        self.tasks.clear();
+        self.last_error = None;
+        self.phase = ProjectsPhase::Loading;
+        self.reload(cx);
+        cx.notify();
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;

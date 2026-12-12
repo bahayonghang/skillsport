@@ -263,10 +263,19 @@ fn become_primary_or_exit(
 
 /// Start-up self-check of `HKCU\Software\Classes\skillport` (Windows).
 fn check_protocol_registration() {
-    let outcome = ProtocolRegistration::for_current_exe(launch_args::SCHEME, APP_ID)
-        .and_then(|registration| protocol::ensure_registered(&registration));
+    let outcome = ProtocolRegistration::for_startup(
+        launch_args::SCHEME,
+        APP_ID,
+        skillport_core::paths::app_data_dir_override(),
+    )
+    .and_then(|registration| {
+        registration
+            .as_ref()
+            .map(protocol::ensure_registered)
+            .transpose()
+    });
     match outcome {
-        Ok(protocol::RepairOutcome::Repaired(status)) => tracing::info!(
+        Ok(Some(protocol::RepairOutcome::Repaired(status))) => tracing::info!(
             code = "protocol_registration_repaired",
             previous = ?status,
             "Repaired the skillport:// registration"

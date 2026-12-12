@@ -201,6 +201,7 @@ describe("legacy WebView2 data cleanup fragment", () => {
   it("follows the test identity", () => {
     const smoke = loadIdentity(SMOKE_IDENTITY_PATH);
     const fragment = renderCleanupFragment(smoke);
+    expect(fragment).toMatch(/<Property Id="SkillPortIdentityHash" Value="[0-9a-f]{64}"/);
     expect(fragment).toContain(`[LocalAppDataFolder]${smoke.identifier}\\EBWebView`);
     expect(fragment).not.toContain("com.bahayonghang.skillport\\");
   });

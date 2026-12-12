@@ -31,7 +31,9 @@ pub enum Reachability {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SwitchError {
     /// The SSH probe ran and the host did not answer.
-    Unreachable,
+    Unreachable {
+        label: String,
+    },
     Backend(IpcError),
 }
 
@@ -75,7 +77,7 @@ pub enum SwitchPlan {
     /// Local / WSL: set it active.
     Activate(String),
     /// SSH: probe first, activate only when reachable.
-    ProbeThenActivate(String),
+    ProbeThenActivate { id: String, label: String },
 }
 
 #[derive(Debug, Clone)]
@@ -188,7 +190,10 @@ impl TargetState {
             return SwitchPlan::Nothing;
         };
         let plan = if candidate.kind == TargetKind::Ssh {
-            SwitchPlan::ProbeThenActivate(target.to_string())
+            SwitchPlan::ProbeThenActivate {
+                id: target.to_string(),
+                label: candidate.label.clone(),
+            }
         } else {
             SwitchPlan::Activate(target.to_string())
         };
@@ -376,33 +381,40 @@ impl TargetModel {
 
     pub fn switch(&mut self, target: &str, cx: &mut Context<Self>) {
         let plan = self.state.begin_switch(target);
-        let (target, probe_first) = match plan {
+        let (target, ssh_label) = match plan {
             SwitchPlan::Nothing => return,
-            SwitchPlan::Activate(target) => (target, false),
-            SwitchPlan::ProbeThenActivate(target) => (target, true),
+            SwitchPlan::Activate(target) => (target, None),
+            SwitchPlan::ProbeThenActivate { id, label } => (id, Some(label)),
         };
         cx.notify();
         let source = self.source.clone();
         self.switch_task = Some(cx.spawn(async move |this, cx| {
             let work = cx.update(|cx| {
                 spawn_core(cx, async move {
-                    if probe_first && !source.probe_ssh(target.clone()).await? {
-                        return Ok(None);
+                    if let Some(label) = ssh_label {
+                        if !source
+                            .probe_ssh(target.clone())
+                            .await
+                            .map_err(SwitchError::Backend)?
+                        {
+                            return Err(SwitchError::Unreachable { label });
+                        }
                     }
-                    source.activate(target).await.map(Some)
+                    source.activate(target).await.map_err(SwitchError::Backend)
                 })
             });
-            let result = work.await.unwrap_or_else(|_| Err(task_error()));
+            let result = work
+                .await
+                .unwrap_or_else(|_| Err(SwitchError::Backend(task_error())));
             let _ = this.update(cx, |model, cx| {
                 match result {
-                    Ok(Some(active)) => {
+                    Ok(active) => {
                         let id = active.id.clone();
                         model.state.finish_switch(active);
                         cx.emit(TargetSwitched(id));
                         model.reload(cx);
                     }
-                    Ok(None) => model.state.fail_switch(SwitchError::Unreachable),
-                    Err(error) => model.state.fail_switch(SwitchError::Backend(error)),
+                    Err(error) => model.state.fail_switch(error),
                 }
                 cx.notify();
             });
