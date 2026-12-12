@@ -229,7 +229,11 @@ impl PlatformPage {
                     CardListEvent::Action {
                         key,
                         action: PlatformAction::InstallTo,
-                    } => page.manage(Some(key), w, cx),
+                    } => page.manage(Some(key), false, w, cx),
+                    CardListEvent::Action {
+                        key,
+                        action: PlatformAction::Uninstall,
+                    } => page.manage(Some(key), true, w, cx),
                     _ => {}
                 }
                 cx.notify();

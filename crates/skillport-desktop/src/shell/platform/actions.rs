@@ -13,6 +13,7 @@ impl PlatformPage {
     pub(super) fn manage(
         &self,
         key: Option<&SharedString>,
+        remove: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -34,6 +35,7 @@ impl PlatformPage {
             return;
         };
         PlatformSource {
+            remove,
             batch,
             label: self.title(),
             selection: key.is_none().then(|| self.list.clone()),
@@ -141,10 +143,19 @@ impl PlatformPage {
                         Button::new("transfer", t(p::transferInstall))
                             .primary()
                             .disabled(busy)
-                            .on_click(cx.listener(|page, _, w, cx| page.manage(None, w, cx))),
+                            .on_click(
+                                cx.listener(|page, _, w, cx| page.manage(None, false, w, cx)),
+                            ),
                     ),
                 );
             }
+            rail = rail.child(
+                div().debug_selector(|| "platform-delete".into()).child(
+                    Button::new("remove", t(p::batchDelete))
+                        .disabled(busy)
+                        .on_click(cx.listener(|page, _, w, cx| page.manage(None, true, w, cx))),
+                ),
+            );
         }
         Some(rail)
     }

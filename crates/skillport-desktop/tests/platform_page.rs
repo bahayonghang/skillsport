@@ -43,18 +43,26 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
                 };
                 test_support::set_agent_dir(db, &agent.id, &root).await;
             }
-            for kind in ["user", "plugin"] {
+            // One deliberately invalid user key exercises partial failure
+            // without making the sibling with the same skill id ambiguous.
+            for (kind, folder_name) in
+                [("user", "shared"), ("plugin", "shared"), ("user", "second")]
+            {
                 let root = paths::app_data_dir().join(if kind == "user" {
                     "claude-code"
                 } else {
                     "plugins/cache/org/demo"
                 });
-                let folder = root.join("shared");
+                let folder = root.join(folder_name);
                 let file = test_support::write_skill_md(&folder, "shared", Some(kind));
                 db::upsert_agent_skill_observation(
                     db,
                     &db::AgentSkillObservation {
-                        row_id: kind.into(),
+                        row_id: if folder_name == "second" {
+                            format!("claude-code::{}", folder.display())
+                        } else {
+                            kind.into()
+                        },
                         agent_id: "claude-code".into(),
                         skill_id: "shared".into(),
                         name: "shared".into(),
@@ -172,4 +180,32 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     tap(cx, "skill-card-action-user-0");
     wait(cx, "central-confirm");
     press(cx, "escape");
+    tap(cx, "platform-delete");
+    wait(cx, "central-confirm");
+    press(cx, "escape");
+    let second = dir.path().join("claude-code/second");
+    assert!(second.is_dir());
+    tap(cx, "platform-delete");
+    tap(cx, "central-confirm");
+    support::shell::settle(cx, |cx| !second.exists() && !h.central.read(cx).mutating());
+    press(cx, "escape");
+    wait(cx, "skill-card-bar-user");
+    let removed =
+        Box::leak(format!("skill-card-claude-code::{}", second.display()).into_boxed_str());
+    for _ in 0..200 {
+        redraw(cx);
+        if cx.debug_bounds(removed).is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(cx.debug_bounds(removed).is_none());
+    assert!(dir.path().join("claude-code/shared/SKILL.md").is_file());
+    assert!(dir
+        .path()
+        .join("plugins/cache/org/demo/shared/SKILL.md")
+        .is_file());
+    assert!(paths::central_skills_dir()
+        .join("shared/SKILL.md")
+        .is_file());
 }

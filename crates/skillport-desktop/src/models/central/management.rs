@@ -12,6 +12,7 @@ use skillport_core::services::central_skills::{
 use skillport_core::AppState;
 
 pub enum Change {
+    RemovePlatform,
     Install(Vec<String>, InstallRequest),
     Uninstall(Uninstall),
     Delete(Vec<BatchDeleteCentralSkillRequest>),
@@ -97,7 +98,7 @@ impl CentralModel {
         let work = spawn_core(cx, async move {
             let state = core.get().await.map_err(state_error)?;
             AppState::for_target(&target, async {
-                if let Some(source) = source {
+                if let Some(source) = &source {
                     let current =
                         skills::get_skills_by_agent(&state, source.agent().to_owned()).await?;
                     if !source.valid(&current) {
@@ -106,7 +107,7 @@ impl CentralModel {
                         ));
                     }
                 }
-                change.run(&state).await
+                change.run(&state, source).await
             })
             .await
         });
@@ -136,8 +137,45 @@ impl CentralModel {
 }
 
 impl Change {
-    async fn run(self, state: &AppState) -> IpcResult<Report> {
+    async fn run(self, state: &AppState, source: Option<Batch>) -> IpcResult<Report> {
         match self {
+            Self::RemovePlatform => {
+                let source = source.ok_or_else(task_error)?;
+                let agent = source.agent().to_owned();
+                let mut requests = source.requests();
+                if requests.len() == 1 {
+                    let request = requests.remove(0);
+                    linker::uninstall_skill_from_agent(
+                        state,
+                        request.skill_id,
+                        agent,
+                        request.row_id,
+                    )
+                    .await?;
+                    return Ok(Report {
+                        succeeded: 1,
+                        ..Default::default()
+                    });
+                }
+                let result =
+                    linker::batch_uninstall_skills_from_agent(state, agent.clone(), requests)
+                        .await?;
+                Ok(Report {
+                    succeeded: result.succeeded.len(),
+                    failed: result
+                        .failed
+                        .into_iter()
+                        .map(|f| {
+                            (
+                                source.failure_key(&f.skill_id, f.row_id.as_deref()),
+                                agent.clone(),
+                                IpcError::from(f.error),
+                            )
+                        })
+                        .collect(),
+                    ..Default::default()
+                })
+            }
             Self::Delete(mut requests) => {
                 if requests.len() == 1 {
                     let item = requests.remove(0);

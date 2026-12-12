@@ -135,6 +135,7 @@ impl CentralPage {
 }
 
 pub(in crate::shell) struct PlatformSource {
+    pub remove: bool,
     pub batch: Batch,
     pub selection: Option<Entity<CardList<PlatformCard>>>,
     pub label: SharedString,
@@ -178,7 +179,15 @@ impl PlatformSource {
             .enumerate()
             .filter_map(|(i, r)| (ids.len() == 1 && r.skill.id == ids[0]).then_some(i))
             .collect();
-        let (title, form) = if self.selection.is_some() {
+        let (title, form) = if self.remove {
+            (
+                count(
+                    keys::platform::batchDeleteDialogTitle,
+                    self.batch.rows().len(),
+                ),
+                Form::RemovePlatform,
+            )
+        } else if self.selection.is_some() {
             (
                 t(keys::platform::transferDialogTitle),
                 Form::Install(Install::new(active)),
@@ -292,6 +301,7 @@ impl Open {
 }
 
 enum Form {
+    RemovePlatform,
     Install(Install),
     Uninstall(Uninstall),
     Delete(Delete, Option<BatchDeleteCentralSkillPreviewResult>),
@@ -384,7 +394,9 @@ impl Manage {
                             .batch
                             .rows()
                             .iter()
-                            .filter(|row| failed.contains(&row.id))
+                            .filter(|row| {
+                                failed.contains(if source.remove { &row.row_id } else { &row.id })
+                            })
                             .map(|row| SharedString::from(row.row_id.clone()))
                             .collect();
                         list.update(cx, |list, cx| list.retain_selection(&keep, cx));
@@ -407,6 +419,16 @@ impl Manage {
                     list.update(cx, |l, cx| l.retain_selection(&failed, cx));
                 }
                 let message = match &self.form {
+                    Form::RemovePlatform if report.failed.is_empty() => {
+                        count(keys::platform::batchDeleteSuccess, report.succeeded)
+                    }
+                    Form::RemovePlatform => t_with(
+                        keys::platform::batchDeletePartial,
+                        &[
+                            ("succeeded", &report.succeeded.to_string()),
+                            ("failed", &report.failed.len().to_string()),
+                        ],
+                    ),
                     Form::Delete(_, _) => {
                         if report.failed.is_empty() {
                             count(c::batchDeleteSuccess, report.succeeded)
@@ -464,6 +486,16 @@ impl Manage {
             .disabled(busy)
             .on_click(|_, w, cx| ui::close_dialog(WINDOW, w, cx));
         let confirm = match &self.form {
+            Form::RemovePlatform => Button::new(
+                "remove-platform",
+                count(
+                    keys::platform::batchDeleteConfirm,
+                    self.source.as_ref().map_or(0, |s| s.batch.rows().len()),
+                ),
+            )
+            .destructive()
+            .disabled(self.report.is_some())
+            .on_click(cx.listener(|this, _, _, cx| this.submit(Change::RemovePlatform, cx))),
             Form::Delete(_, preview) => Button::new("delete", t(c::confirmBatchDelete))
                 .destructive()
                 .disabled(
@@ -513,6 +545,24 @@ impl Manage {
 impl Render for Manage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut content = match &self.form {
+            Form::RemovePlatform => {
+                let source = self.source.as_ref().expect("platform operation");
+                let rows = source.batch.rows();
+                stack()
+                    .child(t_with(
+                        keys::platform::batchDeleteDialogDesc,
+                        &[
+                            ("count", &rows.len().to_string()),
+                            ("platform", &source.label),
+                        ],
+                    ))
+                    .child(note(t(keys::platform::batchDeleteDialogWarning), cx))
+                    .children(
+                        rows.iter()
+                            .take(12)
+                            .map(|row| note(format!("{}  {}", row.name, row.dir_path), cx)),
+                    )
+            }
             Form::Install(form) => self.render_install(form, cx),
             Form::Delete(form, preview) => self.render_delete(form, preview.as_ref(), cx),
             Form::Uninstall(plan) => self.render_uninstall(plan, cx),
@@ -522,6 +572,12 @@ impl Render for Manage {
         }
         if let Some(report) = &self.report {
             for (skill, agent, e) in report.failed.iter().take(10) {
+                let skill = self
+                    .source
+                    .as_ref()
+                    .filter(|s| s.remove)
+                    .and_then(|s| s.batch.rows().iter().find(|r| r.row_id == *skill))
+                    .map_or(skill, |r| &r.id);
                 content = content.child(note(
                     format!("{skill}  {agent}  {}", i18n::format_backend_error(e)),
                     cx,
