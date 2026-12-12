@@ -2,6 +2,12 @@
 
 > 建立于 2026-07-05（任务 07-04-frontend-platform-module）。背景：「Universal Agents 是一个虚拟分组」的领域知识曾散布为 3 份有序 ID 列表 + 4 份对话框重复多选实现 + ~18 处组件三元分支，新增平台最多要改 4 处、漏一处即静默渲染为独立平台。
 
+## GPUI 平台页
+
+`crates/skillport-desktop/src/views/platform_targets.rs` 持有 GPUI 的登记表，测试与 1.x 逐项比对。`shell/platform.rs` 在 Universal 路由使用实际安装代表，直达可见成员时保留成员 ID。安装对话框沿用 Central 的目标选择，批量中转默认排除整个来源组。
+
+平台列表按 `row_id` 多选，插件和只读行不能进入选集。中转时按技能 ID 去重。卸载保留行身份，部分失败只保留失败行。回归见 `tests/platform_page.rs` 和 `tests/ui_skill_card.rs`。
+
 ## 约定 1：平台分组唯一登记点 `src/lib/platformRegistry.ts`
 
 **What**：Universal 分组成员、成员顺序、install 代表偏好序、默认启用平台，全部只登记在 `platformRegistry.ts` 一个文件里。

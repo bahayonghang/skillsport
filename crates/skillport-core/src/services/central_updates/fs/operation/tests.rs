@@ -254,6 +254,38 @@ async fn local_update_restore_and_finalize_are_idempotent() {
     assert_eq!(std::fs::read(target.join("SKILL.md")).unwrap(), b"new-two");
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn transient_windows_sharing_conflict_does_not_lose_a_staged_skill() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let temp = tempfile::TempDir::new().unwrap();
+    let target = temp.path().join("skill-a");
+    let fs = CentralFs::Local;
+    let write = write("skill-a", target.clone(), b"new");
+    let manifest = fs
+        .build_operation_update_manifest("share-op", &write, vec![])
+        .await
+        .unwrap();
+    fs.stage_operation_update(&manifest, write).await.unwrap();
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(&manifest.staging)
+        .unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        drop(held);
+    });
+    let result = fs.swap_operation_update(&manifest).await;
+    release.join().unwrap();
+    result.unwrap();
+    assert_eq!(std::fs::read(target.join("SKILL.md")).unwrap(), b"new");
+}
+
 #[tokio::test]
 async fn tampered_staging_fails_closed_and_keeps_row_artifacts() {
     let temp = tempfile::TempDir::new().unwrap();

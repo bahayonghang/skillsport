@@ -19,6 +19,42 @@ use tempfile::TempDir;
 
 use crate::db::{self, DbPool, Skill};
 
+#[cfg(test)]
+pub(crate) fn capture_dispatch(
+    subscriber: impl tracing::Subscriber + Send + Sync,
+) -> tracing::Dispatch {
+    // With only one live dispatch, tracing-core registers new callsites using
+    // the calling thread's default. An unrelated test can then cache "never"
+    // for our event. Keep a second dispatch registered, without installing it.
+    static SILENT: std::sync::LazyLock<tracing::Dispatch> = std::sync::LazyLock::new(|| {
+        tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default())
+    });
+    std::sync::LazyLock::force(&SILENT);
+    tracing::Dispatch::new(subscriber)
+}
+
+#[cfg(test)]
+pub(crate) fn capture_logs(
+    subscriber: impl tracing::Subscriber + Send + Sync,
+) -> tracing::subscriber::DefaultGuard {
+    tracing::dispatcher::set_default(&capture_dispatch(subscriber))
+}
+
+#[test]
+fn capture_survives_first_callsite_use_on_another_thread() {
+    fn span_disabled() -> bool {
+        tracing::info_span!("parallel_capture_probe").is_disabled()
+    }
+
+    let dispatch = capture_dispatch(
+        tracing_subscriber::fmt()
+            .with_writer(std::io::sink)
+            .finish(),
+    );
+    assert!(std::thread::spawn(span_disabled).join().unwrap());
+    assert!(!tracing::dispatcher::with_default(&dispatch, span_disabled));
+}
+
 // ─── 池 fixture ──────────────────────────────────────────────────────────────
 
 /// In-memory pool with the full schema initialised and built-in seeds

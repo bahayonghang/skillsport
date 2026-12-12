@@ -13,6 +13,12 @@ function Assert-Rejected([scriptblock]$Run) {
   throw "Unsafe installer metadata was accepted."
 }
 Assert-Rejected { Read-PackagingIdentity $releasePath }
+$appDigest = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+$cliDigest = (Get-FileHash -LiteralPath $releasePath -Algorithm SHA256).Hash
+$state = @{ files = @{ "skillport.exe" = @{ sha256 = $appDigest } }; cliSha256 = $cliDigest }
+Assert-InstalledDigests $PSCommandPath $releasePath $state
+Assert-Rejected { Assert-InstalledDigests $PSCommandPath $PSCommandPath $state }
+Assert-Rejected { Assert-InstalledDigests $releasePath $releasePath $state }
 foreach ($kind in @("nsis", "msi")) {
   $metadata = [pscustomobject]@{
     ProductName = $smoke.productName

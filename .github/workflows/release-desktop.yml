@@ -23,14 +23,10 @@ on:
         required: false
         type: string
       run_updater_staging_smoke:
-        description: Requires separately approved staging feed and rollback inputs; disabled by default.
+        description: Recheck the validated rehearsal artifacts and updater signature without a staging feed.
         required: false
         default: false
         type: boolean
-      updater_staging_feed:
-        description: Approved HTTPS staging latest.json URL for a real previous-to-candidate update smoke.
-        required: false
-        type: string
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
@@ -163,32 +159,24 @@ jobs:
         shell: pwsh
         run: node scripts/check/sync-version.mjs --check
 
-      - name: Validate updater signing secrets
+      - name: Prepare verified NSIS and WiX toolsets
         shell: pwsh
-        env:
-          TAURI_UPDATER_PUBLIC_KEY: ${{ secrets.TAURI_UPDATER_PUBLIC_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:TAURI_UPDATER_PUBLIC_KEY)) {
-            throw "Missing TAURI_UPDATER_PUBLIC_KEY secret for Windows updater builds."
-          }
-          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
-            throw "Missing TAURI_SIGNING_PRIVATE_KEY secret for Windows updater builds."
-          }
+        run: ./scripts/release/prepare-windows-toolchain.ps1
 
-      - name: Build Windows bundles
+      - name: Build GPUI with its updater verification key
         shell: pwsh
         env:
           TAURI_UPDATER_PUBLIC_KEY: ${{ secrets.TAURI_UPDATER_PUBLIC_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          $releaseConfig = @{
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_UPDATER_PUBLIC_KEY)) { throw "Missing updater public key." }
+          @{
             bundle = @{ createUpdaterArtifacts = $false }
             plugins = @{ updater = @{ pubkey = $env:TAURI_UPDATER_PUBLIC_KEY } }
-          } | ConvertTo-Json -Depth 10 -Compress
-          Set-Content -LiteralPath release-updater-config.json -Value $releaseConfig -NoNewline -Encoding utf8
-          pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis,msi --config release-updater-config.json --ci
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath release-updater-config.json -Encoding utf8
+          cargo build -p skillport-desktop --release --locked
+
+      - name: Build companion CLI
+        run: cargo build -p skillport-cli --release --locked
 
       - name: Detect Azure Artifact Signing configuration
         id: azure-config
@@ -221,18 +209,12 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Prepare Artifact Signing file catalog
-        if: ${{ steps.azure-config.outputs.configured == 'true' }}
+      - name: Prepare desktop signing catalog
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          $files = @("target/x86_64-pc-windows-msvc/release/skillport.exe") + $nsis.FullName + $msi.FullName
-          if ($files.Count -ne 3) { throw "Artifact Signing requires exactly skillport.exe, one NSIS installer, and one MSI installer." }
-          $files | ForEach-Object { Resolve-Path -LiteralPath $_ -Relative } | Set-Content -LiteralPath artifact-signing-files.txt -Encoding utf8
+          (Resolve-Path -LiteralPath target/release/skillport-desktop.exe -Relative) | Set-Content artifact-signing-files.txt
 
-      - name: Sign Windows files with Azure Artifact Signing
+      - name: Sign the GPUI executable with Azure Artifact Signing
         if: ${{ steps.azure-config.outputs.configured == 'true' }}
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
@@ -243,54 +225,66 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com/
           timestamp-digest: SHA256
-
-      - name: Sign final NSIS updater bytes and record Windows signature state
+      - name: Verify desktop before packaging
         shell: pwsh
-        env:
-          RELEASE_MODE: ${{ needs.release-context.outputs.mode }}
-          AUTHENTICODE_STATE: ${{ steps.azure-config.outputs.authenticode }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          $exePath = "target/x86_64-pc-windows-msvc/release/skillport.exe"
-          if ($nsis.Count -ne 1 -or $msi.Count -ne 1 -or -not (Test-Path $exePath)) { throw "Expected one NSIS, one MSI, and skillport.exe before signing." }
-          pnpm tauri signer sign $nsis[0].FullName
-          $files = @{ "skillport.exe" = $exePath; "nsis" = $nsis[0].FullName; "msi" = $msi[0].FullName }
-          $results = @{}
-          foreach ($name in $files.Keys) {
-            $signature = Get-AuthenticodeSignature -LiteralPath $files[$name]
-            $results[$name] = @{ status = $signature.Status.ToString(); signer = $signature.SignerCertificate.Subject; timestamp = $null -ne $signature.TimeStamperCertificate }
-            if ($env:AUTHENTICODE_STATE -eq "valid" -and ($signature.Status.ToString() -ne "Valid" -or [string]::IsNullOrWhiteSpace($signature.SignerCertificate.Subject) -or $null -eq $signature.TimeStamperCertificate)) { throw "Authenticode verification failed for $name." }
-            if ($env:AUTHENTICODE_STATE -eq "not-configured" -and $signature.Status.ToString() -ne "NotSigned") { throw "Unsigned rehearsal expected NotSigned for $name, got $($signature.Status)." }
-          }
-          @{ authenticode = $env:AUTHENTICODE_STATE; updaterSignature = "valid"; files = $results } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath windows-signing.json -Encoding utf8
+        run: ./scripts/release/windows-signing-evidence.ps1 -Phase Desktop -Authenticode ${{ steps.azure-config.outputs.authenticode }}
 
-      - name: Prepare Windows assets
+      - name: Package Windows installers and portable executable
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
-          RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
+        run: node scripts/release/build-windows-artifacts.mjs --binary target/release/skillport-desktop.exe --cli-binary target/release/skillport-cli.exe --version $env:RELEASE_VERSION --out release-assets
+
+      - name: Prepare installer signing catalog
+        shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          if ($nsis.Count -ne 1) { throw "Expected exactly one Windows NSIS bundle, found $($nsis.Count)." }
-          $nsisAsset = "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64_nsis.exe"
-          Copy-Item $nsis[0].FullName $nsisAsset
-          if (-not (Test-Path "$($nsis[0].FullName).sig")) { throw "Windows NSIS updater signature not found after signing the final Authenticode bytes." }
-          Copy-Item "$($nsis[0].FullName).sig" "$nsisAsset.sig"
+          $files = @(Get-ChildItem -Path release-assets/* -Include *.exe,*.msi -File)
+          if ($files.Count -ne 2) { throw "Expected NSIS and MSI." }
+          $files | ForEach-Object { Resolve-Path -LiteralPath $_.FullName -Relative } | Set-Content artifact-signing-files.txt
 
-          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          if ($msi.Count -ne 1) { throw "Expected exactly one Windows MSI bundle, found $($msi.Count)." }
-          Copy-Item $msi[0].FullName "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64.msi"
+      - name: Sign NSIS and MSI with Azure Artifact Signing
+        if: ${{ steps.azure-config.outputs.configured == 'true' }}
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_ARTIFACT_SIGNING_PROFILE }}
+          files-catalog: ${{ github.workspace }}\artifact-signing-files.txt
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com/
+          timestamp-digest: SHA256
+      - name: Verify final installer signatures and portable executable
+        shell: pwsh
+        run: ./scripts/release/windows-signing-evidence.ps1 -Phase Installers
 
-          $exePath = "target/x86_64-pc-windows-msvc/release/skillport.exe"
-          if (-not (Test-Path $exePath)) { throw "Windows executable not found at $exePath." }
-          Compress-Archive -Path $exePath -DestinationPath "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64.zip" -Force
-          node scripts/release/generate-latest-json.mjs --version $env:RELEASE_VERSION --tag $env:RELEASE_TAG --asset-dir release-assets
+      - name: Sign final NSIS updater bytes
+        shell: pwsh
+        env:
+          npm_config_offline: "true"
+          npm_config_script_shell: pwsh.exe
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) { throw "Missing updater signing key." }
+          $nsis = Get-Item -LiteralPath "release-assets/skillport_${{ needs.release-context.outputs.version }}_windows_x64_nsis.exe"
+          npx @tauri-apps/cli signer sign $nsis.FullName
+
+      - name: Generate Windows update metadata
+        env:
+          RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+          RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
+        run: node scripts/release/generate-latest-json.mjs --asset-dir release-assets
+
+      - name: Record five Windows artifact hashes
+        shell: pwsh
+        run: ./scripts/release/windows-signing-evidence.ps1 -Phase Finalize
+
+      - name: Independently verify final NSIS and evidence
+        env:
+          RELEASE_MODE: ${{ needs.release-context.outputs.mode }}
+          RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+          RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
+        run: node scripts/release/release-preflight.mjs
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -359,29 +353,22 @@ jobs:
             throw "Unknown installer kind."
           }
           $installRoot = Join-Path $env:RUNNER_TEMP "skillport-install-smoke-$env:RELEASE_VERSION-$kind"
-          pwsh -NoProfile -File scripts/release/windows-installer-smoke.ps1 -InstallerKind $kind -ArtifactPath $assets[0].FullName -ExpectedVersion $env:RELEASE_VERSION -InstallRoot $installRoot -SigningStatePath (Join-Path (Get-Location) "smoke-evidence/windows-signing.json")
+          pwsh -NoProfile -File scripts/release/windows-installer-smoke.ps1 -IdentityPath packaging/windows/skillport.json -AllowReleaseIdentity -InstallerKind $kind -ArtifactPath $assets[0].FullName -ExpectedVersion $env:RELEASE_VERSION -InstallRoot $installRoot -SigningStatePath (Join-Path (Get-Location) "smoke-evidence/windows-signing.json")
           if ($LASTEXITCODE -ne 0) { throw "windows-installer-smoke failed ($LASTEXITCODE)." }
 
   build-macos:
     name: Build macOS universal
     needs: [release-context, quality-gate]
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout frozen release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-context.outputs.sha }}
-      - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          version: latest
-          run_install: false
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
@@ -392,42 +379,19 @@ jobs:
         with:
           workspaces: |
             . -> target
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Sync version metadata
-        run: node scripts/check/sync-version.mjs --check
-      - name: Build universal CLI
+      - name: Build macOS GPUI slices and CLI
         run: |
-          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
-          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
-          mkdir -p target/universal-apple-darwin/release
-          lipo -create \
-            target/aarch64-apple-darwin/release/skillport-cli \
-            target/x86_64-apple-darwin/release/skillport-cli \
-            -output target/universal-apple-darwin/release/skillport-cli
-          lipo -create \
-            target/aarch64-apple-darwin/release/release-signature-verifier \
-            target/x86_64-apple-darwin/release/release-signature-verifier \
-            -output target/universal-apple-darwin/release/release-signature-verifier
-      - name: Build macOS bundles
-        run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg --no-sign --ci
-      - name: Prepare macOS assets
-        shell: bash
+          cargo install --locked cargo-packager --version 0.11.8
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build -p skillport-desktop --release --locked --target "$target"
+            cargo build -p skillport-cli --release --locked --target "$target"
+          done
+      - name: Package universal macOS artifacts
         env:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
-        run: |
-          set -euo pipefail
-          BUNDLE_ROOT="target/universal-apple-darwin/release/bundle"
-          mkdir -p release-assets
-          shopt -s nullglob
-          APPS=("$BUNDLE_ROOT/macos"/*.app)
-          DMGS=("$BUNDLE_ROOT/dmg"/*.dmg)
-          shopt -u nullglob
-          [ "${#APPS[@]}" -eq 1 ] || { echo "Expected exactly one macOS app bundle" >&2; exit 1; }
-          [ "${#DMGS[@]}" -eq 1 ] || { echo "Expected exactly one macOS DMG bundle" >&2; exit 1; }
-          ditto -c -k --keepParent "${APPS[0]}" "release-assets/skillport_${RELEASE_VERSION}_macos_universal.zip"
-          cp "${DMGS[0]}" "release-assets/skillport_${RELEASE_VERSION}_macos_universal.dmg"
-          tar -C "$(dirname "${APPS[0]}")" -czf "release-assets/skillport_${RELEASE_VERSION}_macos_universal.tar.gz" "$(basename "${APPS[0]}")"
+        run: node scripts/release/build-unix-artifacts.mjs --platform macos --version "$RELEASE_VERSION" --out release-assets
+      - name: Smoke macOS archive
+        run: python3 scripts/release/smoke-unix-artifacts.py macos
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -455,17 +419,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-context.outputs.sha }}
-      - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          version: latest
-          run_install: false
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
@@ -478,31 +435,20 @@ jobs:
       - name: Install Linux system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential curl file libfuse2 libssl-dev libgtk-3-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev pkg-config rpm wget xdg-utils
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          sudo apt-get install -y --no-install-recommends libsoup-3.0-dev || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Sync version metadata
-        run: node scripts/check/sync-version.mjs --check
-      - name: Build Linux bundles
-        run: pnpm tauri build --bundles deb,rpm,appimage --no-sign --ci
-      - name: Prepare Linux assets
-        shell: bash
+          sudo apt-get install -y --no-install-recommends build-essential curl file libfuse2 libssl-dev pkg-config rpm wget xdg-utils libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig1-dev libfreetype6-dev xvfb xauth mesa-vulkan-drivers desktop-file-utils
+      - name: Build Linux GPUI and CLI
+        run: |
+          cargo install --locked cargo-packager --version 0.11.8
+          cargo install --locked cargo-generate-rpm --version 0.21.1
+          cargo build -p skillport-desktop --release --locked
+          cargo build -p skillport-cli --release --locked
+      - name: Package Linux artifacts
         env:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
           ASSET_ARCH: ${{ matrix.asset-arch }}
-        run: |
-          set -euo pipefail
-          BUNDLE_ROOT="target/release/bundle"
-          mkdir -p release-assets
-          mapfile -d '' DEBS < <(find "$BUNDLE_ROOT/deb" -maxdepth 1 -type f -name "*.deb" -print0)
-          mapfile -d '' RPMS < <(find "$BUNDLE_ROOT/rpm" -maxdepth 1 -type f -name "*.rpm" -print0)
-          mapfile -d '' APPIMAGES < <(find "$BUNDLE_ROOT/appimage" -maxdepth 1 -type f -name "*.AppImage" -print0)
-          [ "${#DEBS[@]}" -eq 1 ] && [ "${#RPMS[@]}" -eq 1 ] && [ "${#APPIMAGES[@]}" -eq 1 ] || { echo "Expected exactly one DEB, RPM and AppImage" >&2; exit 1; }
-          cp "${DEBS[0]}" "release-assets/skillport_${RELEASE_VERSION}_linux_${ASSET_ARCH}.deb"
-          cp "${RPMS[0]}" "release-assets/skillport_${RELEASE_VERSION}_linux_${ASSET_ARCH}.rpm"
-          cp "${APPIMAGES[0]}" "release-assets/skillport_${RELEASE_VERSION}_linux_${ASSET_ARCH}.AppImage"
+        run: node scripts/release/build-unix-artifacts.mjs --platform linux --arch "$ASSET_ARCH" --version "$RELEASE_VERSION" --out release-assets
+      - name: Smoke Linux packages
+        run: xvfb-run -a python3 scripts/release/smoke-unix-artifacts.py linux
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -519,29 +465,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-context.outputs.sha }}
-      - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          version: latest
-          run_install: false
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
           toolchain: "1.100.0"
-      - name: Install verifier system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential libssl-dev libgtk-3-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev pkg-config
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          sudo apt-get install -y --no-install-recommends libsoup-3.0-dev || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
       - name: Download platform artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -676,17 +607,39 @@ jobs:
         run: node scripts/release/release-draft-state.mjs --release-json published.json --tag "$RELEASE_TAG" --version "$RELEASE_VERSION" --public
 
   updater-staging-smoke:
-    name: Deferred updater staging smoke
+    name: Verify staged GPUI update offline
     needs: [release-context, aggregate]
-    if: ${{ github.event_name == 'workflow_dispatch' && needs.release-context.outputs.mode == 'rehearsal' && inputs.run_updater_staging_smoke && inputs.updater_staging_feed != '' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.release-context.outputs.mode == 'rehearsal' && inputs.run_updater_staging_smoke }}
     runs-on: windows-2022
+    timeout-minutes: 15
     environment: updater-staging
+    env:
+      RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+      RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
     steps:
-      - name: Require an approved HTTPS staging feed
-        shell: pwsh
-        env:
-          STAGING_FEED: ${{ inputs.updater_staging_feed }}
-        run: |
-          $uri = [Uri]$env:STAGING_FEED
-          if ($uri.Scheme -ne "https" -or $uri.Host -eq "github.com") { throw "Updater staging smoke requires an approved non-public HTTPS staging feed." }
-          throw "Follow docs/reference/updater-staging-runbook.md to supply the separately approved previous installer, candidate feed, rollback target, and environment credentials."
+      - name: Checkout frozen release verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-context.outputs.sha }}
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+        with:
+          toolchain: "1.100.0"
+      - name: Download the validated release set
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: validated-desktop-release
+          path: release-assets
+      - name: Download Windows signing evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-signing-evidence
+          path: signing-evidence
+      - name: Recompute full inventory and checksums
+        run: node scripts/release/release-artifacts.mjs --verify
+      - name: Reverify staged update metadata and NSIS bytes
+        run: node scripts/release/release-preflight.mjs --mode rehearsal --config signing-evidence/release-updater-config.json --signing-state signing-evidence/windows-signing.json

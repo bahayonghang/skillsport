@@ -23,18 +23,26 @@ skillport-core.workspace = true
 gpui.workspace = true
 gpui-kit.workspace = true
 gpui-base.workspace = true
-gpui-component.workspace = true
+gpui-component = { workspace = true, features = ["tree-sitter-markdown", "tree-sitter-yaml"] }
 gpui-kit-assets.workspace = true
 serde_json.workspace = true
+serde_norway.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 serde.workspace = true
+chrono.workspace = true
+form_urlencoded = "1"
 async-channel = "2.5"
 futures-util.workspace = true
 # Single-instance forwarding (spec D31): Windows named pipe / Unix local socket.
 # License: 0BSD OR Apache-2.0 (deps recvmsg, doctest-file: 0BSD; widestring: MIT OR Apache-2.0).
 interprocess = "2.4"
 thiserror.workspace = true
+semver = "1"
+base64.workspace = true
+minisign-verify.workspace = true
+reqwest.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
@@ -44,6 +52,7 @@ windows = { version = "0.62", features = ["UI_ViewManagement"] }
 windows-sys = { workspace = true, features = [
   "Wdk_System_SystemServices",
   "Win32_Graphics_Dwm",
+  "Win32_Storage_FileSystem",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
@@ -63,6 +72,7 @@ serde_json.workspace = true
 static_vcruntime = "3.0.0"
 
 [dev-dependencies]
+zip.workspace = true
+skillport-core = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
-tempfile.workspace = true

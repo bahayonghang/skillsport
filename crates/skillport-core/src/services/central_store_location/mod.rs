@@ -38,6 +38,14 @@ pub struct CentralStoreLocationPreview {
     pub skills_to_overwrite: usize,
     #[cfg_attr(feature = "ipc-codegen", specta(type = specta_typescript::Number))]
     pub target_only_skills: usize,
+    // A native confirmation is for these exact paths. Never serialize an
+    // overwrite capability or change the existing 1.x IPC payload.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ipc-codegen", specta(skip))]
+    source_ids: HashSet<String>,
+    #[serde(skip)]
+    #[cfg_attr(feature = "ipc-codegen", specta(skip))]
+    target_ids: HashSet<String>,
 }
 
 #[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
@@ -90,10 +98,15 @@ pub async fn preview_central_store_location_change_impl(
     let (source_ids, target_ids) = run_blocking_fs_with(
         "central store preview scan",
         move || {
-            Ok((
-                skill_dir_ids(&source_root_for_scan)?,
-                skill_dir_ids(&target_root_for_scan)?,
-            ))
+            let source = skill_dir_ids(&source_root_for_scan)?;
+            let target = skill_dir_ids(&target_root_for_scan)?;
+            for id in source.difference(&target) {
+                match std::fs::symlink_metadata(target_root_for_scan.join(id)) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    _ => return Err(CentralStoreLocationError::RequiresOverwrite),
+                }
+            }
+            Ok((source, target))
         },
         CentralStoreLocationError::task_join,
     )
@@ -109,6 +122,8 @@ pub async fn preview_central_store_location_change_impl(
         skills_to_copy,
         skills_to_overwrite,
         target_only_skills,
+        source_ids,
+        target_ids,
     })
 }
 
@@ -121,13 +136,24 @@ pub async fn apply_central_store_location_change_impl(
         return Err(CentralStoreLocationError::RequiresOverwrite);
     }
 
-    preview_central_store_location_change_impl(pool, target_path).await?;
+    let preview = preview_central_store_location_change_impl(pool, target_path).await?;
+    apply_preview(pool, target_path, &preview).await
+}
+
+pub(crate) async fn apply_preview(
+    pool: &DbPool,
+    target_path: &str,
+    expected: &CentralStoreLocationPreview,
+) -> Result<CentralStoreLocationChangeResult, CentralStoreLocationError> {
     let _mutation_guard = crate::services::central_mutation::acquire_central_mutation_guard(
         "central store relocation",
         crate::services::central_mutation::DEFAULT_CENTRAL_MUTATION_TIMEOUT,
     )
     .await?;
     let preview = preview_central_store_location_change_impl(pool, target_path).await?;
+    if &preview != expected {
+        return Err(CentralStoreLocationError::RequiresOverwrite);
+    }
     let source_root = PathBuf::from(&preview.source_path);
     let target_root = PathBuf::from(&preview.target_path);
 
@@ -163,15 +189,29 @@ pub async fn apply_central_store_location_change_impl(
                         CentralStoreLocationError::io("Failed to read central skill entry", e)
                     })?;
                     let source_skill_dir = entry.path();
-                    if !source_skill_dir.join("SKILL.md").exists() {
+                    if !source_skill_dir.join("SKILL.md").is_file() {
                         continue;
+                    }
+                    let id = entry.file_name().to_string_lossy().into_owned();
+                    if !preview.source_ids.contains(&id) {
+                        return Err(CentralStoreLocationError::RequiresOverwrite);
                     }
                     let target_skill_dir = target_root_for_copy.join(entry.file_name());
                     let existed = target_skill_dir.exists()
                         || std::fs::symlink_metadata(&target_skill_dir).is_ok();
                     if existed {
+                        if !preview.target_ids.contains(&id)
+                            || !target_skill_dir.join("SKILL.md").is_file()
+                        {
+                            return Err(CentralStoreLocationError::RequiresOverwrite);
+                        }
                         remove_existing_path(&target_skill_dir)?;
                     }
+                    // Reserve a fresh directory exclusively. Never merge into
+                    // an unreviewed path created between the check and copy.
+                    std::fs::create_dir(&target_skill_dir).map_err(|e| {
+                        CentralStoreLocationError::io("Cannot reserve skill destination", e)
+                    })?;
                     copy_dir_all(&source_skill_dir, &target_skill_dir)?;
                     if existed {
                         overwritten += 1;
@@ -278,8 +318,13 @@ fn skill_dir_ids(root: &Path) -> Result<HashSet<String>, CentralStoreLocationErr
         let entry = entry
             .map_err(|e| CentralStoreLocationError::io("Failed to read central skill entry", e))?;
         let path = entry.path();
-        if path.join("SKILL.md").exists() {
-            ids.insert(entry.file_name().to_string_lossy().to_lowercase());
+        if path.join("SKILL.md").is_file() {
+            ids.insert(
+                entry
+                    .file_name()
+                    .into_string()
+                    .map_err(|_| CentralStoreLocationError::RequiresOverwrite)?,
+            );
         }
     }
     Ok(ids)

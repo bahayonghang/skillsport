@@ -10,6 +10,7 @@ use super::scenario::{
     LifetimeUsage, LinkType, LinkedProject, MarketplaceAction, MarketplaceCard, Placement,
     PlacementState, PlatformAction, PlatformCard, PlatformRef, ProjectAction, ProjectCard,
     ProjectOrigin, Scenario, SkillsCliAction, SkillsCliCard, SourceKind, UpdateState, UpdateStatus,
+    VaultAction, VaultCard,
 };
 use crate::i18n::{catalog, keys, Key, Language};
 use crate::ui::{IconName, Tone};
@@ -18,6 +19,7 @@ use crate::ui::{IconName, Tone};
 /// comparable, so the model names glyphs here and the renderer maps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardGlyph {
+    Tags,
     Plus,
     Minus,
     Delete,
@@ -43,6 +45,7 @@ impl CardGlyph {
     pub fn icon(self) -> IconName {
         match self {
             CardGlyph::Plus => IconName::Plus,
+            CardGlyph::Tags => IconName::Settings,
             CardGlyph::Minus => IconName::Minus,
             CardGlyph::Delete => IconName::Delete,
             CardGlyph::Close => IconName::Close,
@@ -528,6 +531,11 @@ impl Scenario for CentralCard {
                 named(language, keys::central::uninstallFromPlatformsLabel, name),
             ),
             ActionSpec::new(
+                CentralAction::Tags,
+                CardGlyph::Tags,
+                catalog().t(language, keys::central::cardTagAdd),
+            ),
+            ActionSpec::new(
                 CentralAction::Delete,
                 CardGlyph::Delete,
                 named(language, keys::central::deleteSkillLabel, name),
@@ -541,6 +549,10 @@ impl Scenario for CentralCard {
 impl Scenario for PlatformCard {
     type Action = PlatformAction;
 
+    fn selection_disabled(&self) -> bool {
+        self.read_only || self.source_kind == SourceKind::Plugin
+    }
+
     fn core(&self) -> &CardCore {
         &self.core
     }
@@ -549,7 +561,7 @@ impl Scenario for PlatformCard {
         let c = catalog();
         let name = self.core.name.as_ref();
         let mut model = CardModel::new(&self.core);
-        model.selectable = !self.read_only;
+        model.selectable = !self.selection_disabled();
         model.detail = Some(PlatformAction::Detail);
         model.source = Some(platform_source_chip(self, language));
         if self.read_only && self.source_kind != SourceKind::Plugin {
@@ -563,12 +575,12 @@ impl Scenario for PlatformCard {
         model
             .chips
             .extend(self.lifetime.map(|usage| rank_chip(usage, language)));
-        model.actions.push(ActionSpec::new(
-            PlatformAction::InstallTo,
-            CardGlyph::Plus,
-            named(language, keys::central::installLabel, name),
-        ));
-        if !self.read_only {
+        if model.selectable {
+            model.actions.push(ActionSpec::new(
+                PlatformAction::InstallTo,
+                CardGlyph::Plus,
+                named(language, keys::central::installLabel, name),
+            ));
             let label = c.t_with(
                 language,
                 keys::platform::uninstallFromLabel,
@@ -619,6 +631,43 @@ impl Scenario for ProjectCard {
     }
 }
 
+impl Scenario for VaultCard {
+    type Action = VaultAction;
+    fn core(&self) -> &CardCore {
+        &self.core
+    }
+
+    fn model(&self, language: Language) -> CardModel<VaultAction> {
+        let c = catalog();
+        let mut model = CardModel::new(&self.core);
+        model.detail = Some(VaultAction::Detail);
+        model.source = Some(Chip::new(
+            Tone::Neutral,
+            self.vault.clone(),
+            Some(CardGlyph::Folder),
+        ));
+        if self.central {
+            model.status = Some(Chip::new(
+                Tone::Success,
+                c.t(language, keys::common::alreadyCentral),
+                Some(CardGlyph::Central),
+            ));
+        } else {
+            model.actions.push(ActionSpec::new(
+                VaultAction::Central,
+                CardGlyph::Central,
+                c.t(language, keys::common::installToCentral),
+            ));
+        }
+        model.actions.push(ActionSpec::new(
+            VaultAction::Platform,
+            CardGlyph::ArrowDown,
+            c.t(language, keys::common::installToPlatform),
+        ));
+        model
+    }
+}
+
 impl Scenario for MarketplaceCard {
     type Action = MarketplaceAction;
 
@@ -665,11 +714,15 @@ impl Scenario for SkillsCliCard {
             .filter(|path| !path.is_empty())
             .map(|path| SharedString::from(path.to_string()))
             .unwrap_or_else(|| c.t(language, keys::skillsCli::pathUnknown));
-        model.summary = Some(Summary {
-            text: path,
-            ai: false,
-            mono: true,
-        });
+        // The lock's relative path often repeats the name. Keep the
+        // repository description in that case. Details retain both values.
+        if path.as_ref() != name || model.summary.is_none() {
+            model.summary = Some(Summary {
+                text: path,
+                ai: false,
+                mono: true,
+            });
+        }
         model.platforms = self
             .placements
             .iter()

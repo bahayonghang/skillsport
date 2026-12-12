@@ -66,6 +66,8 @@ pub struct LocalSkillConflict {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalArchivePreview {
+    #[serde(skip)]
+    pub(crate) destination: Option<Destination>,
     /// Display name of the archive file (basename only, no absolute path).
     pub archive_display_name: String,
     pub fingerprint: ArchiveFingerprint,
@@ -74,6 +76,26 @@ pub struct LocalArchivePreview {
     pub total_expanded_bytes: u64,
     pub total_compressed_bytes: u64,
     pub archive_byte_len: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Destination {
+    pub root: std::path::PathBuf,
+    // Keep the reviewed directory open so its file ID cannot be reused.
+    pub overwrite: Option<std::sync::Arc<same_file::Handle>>,
+}
+
+impl Destination {
+    pub fn conflict_identity(path: &std::path::Path) -> Option<std::sync::Arc<same_file::Handle>> {
+        if !path.symlink_metadata().ok()?.is_dir()
+            || !path.join("SKILL.md").symlink_metadata().ok()?.is_file()
+        {
+            return None;
+        }
+        same_file::Handle::from_path(path)
+            .ok()
+            .map(std::sync::Arc::new)
+    }
 }
 
 /// Result of a successful import.

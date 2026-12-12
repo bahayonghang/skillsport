@@ -1,5 +1,18 @@
-//! Pure view computations ported from the 1.x `src/lib` / `*ViewModel.ts`
-//! files (spec §4.3). No GPUI; unit-tested on their own.
+//! Desktop views and independently testable view computations (spec §4.3).
 
+pub mod central;
+pub mod collections;
+pub mod dashboard;
+pub mod detail;
+pub mod logs;
+pub mod marketplace;
+pub mod obsidian;
+pub mod platform;
 pub mod platform_targets;
 pub mod project_order;
+pub mod projects;
+pub mod settings;
+pub mod skill_document;
+pub mod skill_installations;
+pub mod skills_cli;
+pub mod usage;

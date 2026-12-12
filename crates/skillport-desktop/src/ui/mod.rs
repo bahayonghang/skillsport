@@ -12,7 +12,9 @@
 //! it binds the menu / modal keys and registers the overlay layer.
 
 mod button;
+mod chart;
 mod dialog;
+mod document;
 mod empty;
 mod feedback;
 mod icon;
@@ -25,6 +27,7 @@ mod page_header;
 mod progress;
 mod segmented;
 mod select;
+mod setting_card;
 pub mod skill_card;
 mod state;
 mod status;
@@ -34,7 +37,11 @@ mod tooltip;
 mod virtual_list;
 
 pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
+pub use chart::activity_chart;
 pub use dialog::{close_dialog, Dialog, DialogAction};
+pub use document::{
+    body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
+};
 pub use empty::EmptyState;
 pub use feedback::{report_failure, ActionFeedback};
 pub use icon::{AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
@@ -49,6 +56,8 @@ pub use page_header::{
 pub use progress::{skeleton_rows, ProgressBar, Skeleton, Spinner};
 pub use segmented::{key_target, ChangeHandler, Segmented};
 pub use select::Select;
+pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow};
+pub use state::keyed_focus;
 pub use state::{focus_visible, ring, Preview};
 pub use status::{Badge, StatusChip, Tone};
 pub use toast::{Toast, ToastKind};

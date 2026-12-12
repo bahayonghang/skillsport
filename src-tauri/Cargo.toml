@@ -29,6 +29,11 @@ name = "skillport-cli"
 path = "src/bin/skillport-cli.rs"
 required-features = ["bundle-cli"]
 
+# Keep the original sidecar and command line in 1.x bundles until W3-08.
+[[bin]]
+name = "release-signature-verifier"
+path = "../crates/skillport-release-verifier/src/main.rs"
+
 [build-dependencies]
 tauri-build.workspace = true
 

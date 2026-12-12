@@ -333,6 +333,54 @@ fn reviewed_error_envelope(key: &str, value: &Value) -> Option<Value> {
     Some(serde_json::json!({ "code": code, "retryable": retryable }))
 }
 
+/// Validate untrusted Skills CLI lock metadata before displaying or exporting it.
+pub fn public_skill_source(source: &str) -> bool {
+    let Ok(decoded) = urlencoding::decode(source) else {
+        return false;
+    };
+    !decoded.contains(['?', '#'])
+        && !decoded.split_once("://").is_some_and(|(_, rest)| {
+            rest.split('/')
+                .next()
+                .is_some_and(|host| host.contains('@'))
+        })
+        && !contains_credentials(source)
+        && (decoded == source || !contains_credentials(&decoded))
+}
+
+/// Credential-bearing metadata must not be made portable. Check the
+/// original URL before runtime redaction would replace it as a whole.
+pub(crate) fn contains_credentials(value: &str) -> bool {
+    let sensitive = |key: &str| {
+        let key = normalize_key(key);
+        SENSITIVE_KEY_NEEDLES
+            .iter()
+            .any(|needle| key.contains(needle))
+            || contains_bounded_token(&key, "pat")
+            || matches!(
+                key.as_str(),
+                "signature" | "auth" | "authorization" | "key" | "sig"
+            )
+    };
+    let patterns = runtime_redaction_patterns();
+    patterns.credential_value.is_match(value)
+        || patterns.url.find_iter(value).any(|m| {
+            reqwest::Url::parse(m.as_str()).is_ok_and(|url| {
+                !url.username().is_empty()
+                    || url.password().is_some()
+                    || url.query_pairs().any(|(key, _)| sensitive(&key))
+            })
+        })
+        || [
+            &patterns.unquoted_field,
+            &patterns.quoted_field,
+            &patterns.json_field,
+            &patterns.single_json_field,
+        ]
+        .iter()
+        .any(|p| p.captures_iter(value).any(|field| sensitive(&field["key"])))
+}
+
 fn is_sensitive_key(key: &str) -> bool {
     let normalized = normalize_key(key);
     if REVIEWED_DIAGNOSTIC_KEYS.contains(&normalized.as_str()) {

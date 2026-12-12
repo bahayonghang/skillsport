@@ -2,6 +2,10 @@
 
 > 建立于 2026-07-07（任务 07-07-ui-platform-origin-nav）。背景：平台视图需要区分「SkillPort 安装」与「独立安装（用户自行放置）」并按来源仓库细分；调研发现最直觉的两个信号（`installed_at`、`repository` 存在与否）都是陷阱，正确信号只有一个且必须单点收敛，否则后续任何触碰安装来源的功能都会重蹈覆辙。
 
+## GPUI 平台页
+
+`crates/skillport-desktop/src/ui/skill_card/model.rs::platform_origin` 优先读取后端的 `install_origin`，缺失时才按链接类型回退。`views/platform.rs` 先过滤用户与插件，再汇总来源导航。只有 Central 安装进入仓库统计，未知或缺失仓库归入未指派。搜索、排序和分组不改变导航计数。回归见 `views/platform/tests.rs`。
+
 ## 约定 1：安装来源判定与聚合唯一入口 `src/lib/platformSkillViewModel.ts`
 
 **What**：平台技能行（`ScannedSkill`）的安装来源分类、repo 桶 key、导航聚合，只允许调用视图模型层的这组导出；组件层禁止再写 `link_type` / `repository` 判定分支。

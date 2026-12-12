@@ -109,7 +109,7 @@ pub(crate) async fn collect_metadata(
         })
         .collect();
 
-    let saved_views = db::list_saved_views(pool)
+    let saved_views: Vec<_> = db::list_saved_views(pool)
         .await?
         .into_iter()
         .map(|view| BundleSavedView {
@@ -121,7 +121,7 @@ pub(crate) async fn collect_metadata(
         })
         .collect();
 
-    let registries = sqlx::query(
+    let registries: Vec<_> = sqlx::query(
         "SELECT name, source_type, url, is_enabled
          FROM skill_registries
          WHERE is_builtin = 0
@@ -137,6 +137,16 @@ pub(crate) async fn collect_metadata(
         is_enabled: row.get("is_enabled"),
     })
     .collect();
+
+    if registries
+        .iter()
+        .any(|r| crate::redaction::contains_credentials(&r.url))
+        || saved_views
+            .iter()
+            .any(|v| crate::redaction::contains_credentials(&v.query))
+    {
+        return Err(PortableBundleError::UnsafeEntry("private metadata".into()));
+    }
 
     Ok(CollectedMetadata {
         registries,
@@ -232,7 +242,7 @@ pub(crate) fn normalize_source_path(source_path: &str) -> String {
 
 /// A Central skill id that can safely become one path component of
 /// `skills/<id>` on every supported platform.
-pub(crate) fn is_portable_skill_id(id: &str) -> bool {
+pub fn is_portable_skill_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 200
         && id != "."

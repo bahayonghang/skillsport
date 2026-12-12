@@ -410,6 +410,15 @@ impl Tokens {
         self.flyout()
     }
 
+    /// Calendar: a neutral zero and five accent intensities on the chart surface.
+    pub fn usage_levels(&self) -> [Tint; 6] {
+        let mut levels = [self.hover.over(self.chart_canvas()); 6];
+        for (level, tint) in levels.iter_mut().enumerate().skip(1) {
+            *tint = Tint::rgba(self.accent.rgb_hex(), level as f32 / 5.).over(self.chart_canvas());
+        }
+        levels
+    }
+
     /// Modal scrim under a dialog or sheet (`DESIGN.md` "Do": only a modal
     /// dialog keeps a shadow, "并坐在不透明遮罩上"). A flat dim of `window-bg`,
     /// pre-composited to `alpha == 1.0` so neither the page nor the Mica
@@ -535,6 +544,8 @@ pub mod skill_card;
 
 /// Command palette, search trigger and key caps (W1-08).
 pub mod palette;
+/// Settings page geometry (`DESIGN.md` "Layout"; W2-17).
+pub mod settings;
 
 /// Fixed geometry named in `DESIGN.md` ("App Shell", "Sidebar", "Skill List &
 /// Cards") and spec D10.
@@ -590,7 +601,14 @@ pub mod size {
     pub const DIALOG_W: Pixels = px(440.);
     /// Side sheet / drawer width.
     pub const SHEET_W: Pixels = px(400.);
+    pub const DETAIL_W: Pixels = px(980.);
+    pub const DETAIL_ASIDE: Pixels = px(304.);
+    pub const DETAIL_SPLIT: Pixels = px(800.);
+    pub const DASHBOARD_SPLIT: Pixels = px(824.);
+    pub const ACTIVITY_PLOT_H: Pixels = px(128.);
     pub const TOAST_W: Pixels = px(360.);
+    pub const RULE_LIST_MIN_W: Pixels = px(160.);
+    pub const RULE_DETAIL_W: Pixels = px(360.);
     pub const TOOLTIP_MAX_W: Pixels = px(320.);
     /// Reading width of an empty-state message.
     pub const EMPTY_MAX_W: Pixels = px(420.);
@@ -607,6 +625,8 @@ pub mod size {
     // App shell (`DESIGN.md` "App Shell", "Sidebar"; spec D10).
     /// Default sidebar width.
     pub const SIDEBAR_W: Pixels = px(232.);
+    /// 1.x Central's unpinned facets collapse below this viewport.
+    pub const CENTRAL_FACETS_BREAKPOINT: Pixels = px(1400.);
     /// Drag / keyboard resize range (also `policy::SIDEBAR_WIDTH_*`).
     pub const SIDEBAR_MIN_W: Pixels = px(200.);
     pub const SIDEBAR_MAX_W: Pixels = px(320.);

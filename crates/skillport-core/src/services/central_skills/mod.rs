@@ -11,6 +11,9 @@ mod error;
 mod files;
 mod query;
 mod remote_path;
+mod reviewed;
+pub use reviewed::ReviewedDelete;
+pub(crate) use reviewed::{delete_reviewed, review_deletes, ReviewedDeletes};
 mod types;
 
 #[cfg(test)]

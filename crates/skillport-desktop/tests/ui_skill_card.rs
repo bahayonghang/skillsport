@@ -112,6 +112,100 @@ fn click_with(cx: &mut VisualTestContext, at: Bounds<Pixels>, modifiers: Modifie
 }
 
 #[gpui::test]
+fn platform_selection_skips_plugins_and_read_only_rows(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::skill_card::{PlatformCard, SourceKind};
+    let rows = || {
+        let make = |id| {
+            PlatformCard::new(
+                CardCore::new(id, "same"),
+                PlatformRef::new("claude", "Claude"),
+            )
+        };
+        let mut plugin = make("plugin");
+        plugin.source_kind = SourceKind::Plugin;
+        let mut locked = make("locked");
+        locked.read_only = true;
+        vec![make("user"), plugin, locked, make("last")]
+    };
+    let (list, cx) = mount(cx, |_, cx| {
+        let mut list = CardList::new("platform-list", Presentation::List, cx).selectable();
+        list.set_cards(rows(), cx);
+        list
+    });
+    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| list.read(cx).selected_keys());
+    let handle = cx.update(|_, cx| list.focus_handle(cx));
+    focus(cx, &handle);
+    press(cx, "home down space down space");
+    assert!(selected(cx).is_empty());
+    let plugin = get(cx, "skill-card-plugin".into());
+    click_with(
+        cx,
+        plugin,
+        Modifiers {
+            control: true,
+            ..Default::default()
+        },
+    );
+    assert!(selected(cx).is_empty());
+    press(cx, "home space shift-end");
+    assert_eq!(selected(cx), ["user", "last"]);
+    press(cx, "escape ctrl-a");
+    assert_eq!(selected(cx), ["user", "last"]);
+    list.update(cx, |list, cx| {
+        let mut changed = rows();
+        changed[0].read_only = true;
+        list.set_cards(changed, cx);
+    });
+    assert_eq!(selected(cx), ["last"]);
+    list.update(cx, |list, cx| list.select_all(cx));
+    assert_eq!(selected(cx), ["last"]);
+}
+
+#[gpui::test]
+fn grouped_cards_share_selection_across_tags_and_repack_after_collapse(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::skill_card::CardGroup;
+    let (view, cx) = harness(cx, Presentation::Grid);
+    let list = list(&view, cx);
+    let mut other = cards(3);
+    other.remove(1);
+    list.update(cx, |list, cx| {
+        list.set_groups(
+            vec![
+                CardGroup::new("one", "One", cards(2)),
+                CardGroup::new("two", "Two", other),
+            ],
+            cx,
+        )
+    });
+    let first = get(cx, "skill-card-k1".into());
+    let second = get(cx, "skill-card-k2".into());
+    assert!(second.top() > first.bottom());
+    let handle = list_focus(&view, cx);
+    focus(cx, &handle);
+    press(cx, "right right down enter");
+    assert_eq!(events(&view, cx).last().unwrap(), "k2:Detail");
+    press(cx, "ctrl-a");
+    assert_eq!(selected(&view, cx), ["k0", "k1", "k2"]);
+    let header = get(cx, "skill-group-one".into());
+    click_with(cx, header, Modifiers::default());
+    assert!(find(cx, "skill-card-k1".into()).is_none());
+    assert!(get(cx, "skill-card-k2".into()).top() < second.top());
+    assert_eq!(selected(&view, cx), ["k0", "k2"]);
+    list.update(cx, |list, cx| list.set_presentation(Presentation::List, cx));
+    let header = get(cx, "skill-group-one".into());
+    click_with(cx, header, Modifiers::default());
+    assert!(find(cx, "skill-card-k1".into()).is_some());
+    click_with(cx, header, Modifiers::default());
+    list.update(cx, |list, cx| list.select_all(cx));
+    assert_eq!(
+        selected(&view, cx),
+        ["k0", "k1", "k2"],
+        "Select results includes collapsed matches"
+    );
+    assert!(find(cx, "skill-card-k1".into()).is_some());
+}
+
+#[gpui::test]
 fn hover_reveals_the_actions_without_moving_the_row(cx: &mut TestAppContext) {
     let (_view, cx) = harness(cx, Presentation::List);
     assert!(!revealed(cx, "k1"), "only the primary action at rest");

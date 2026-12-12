@@ -35,6 +35,7 @@ pub struct TitleBar {
     sidebar_expanded: bool,
     on_toggle_sidebar: Option<Handler>,
     on_search: Option<Handler>,
+    update: Option<(gpui::SharedString, Handler)>,
     target: Option<Entity<TargetModel>>,
 }
 
@@ -48,6 +49,7 @@ impl TitleBar {
             sidebar_expanded,
             on_toggle_sidebar: Some(Rc::new(on_toggle_sidebar)),
             on_search: None,
+            update: None,
             target: Some(target),
         }
     }
@@ -58,6 +60,7 @@ impl TitleBar {
             sidebar_expanded: false,
             on_toggle_sidebar: None,
             on_search: None,
+            update: None,
             target: None,
         }
     }
@@ -69,6 +72,17 @@ impl TitleBar {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_search = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn on_update(
+        mut self,
+        label: Option<gpui::SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let Some(label) = label {
+            self.update = Some((label, Rc::new(handler)));
+        }
         self
     }
 }
@@ -233,6 +247,24 @@ impl RenderOnce for TitleBar {
                     .into_iter()
                     .flatten(),
             )
+            .children(self.update.map(|(label, on_click)| {
+                let hint = if window.viewport_size().width >= size::WINDOW_W {
+                    Button::new("title-update", t(keys::settingsPage::about::updates))
+                        .icon(IconName::ArrowUp)
+                        .accessible_name(label)
+                        .on_click(move |event, window, cx| on_click(event, window, cx))
+                        .into_any_element()
+                } else {
+                    IconButton::new("title-update", IconName::Bell, label)
+                        .on_click(move |event, window, cx| on_click(event, window, cx))
+                        .into_any_element()
+                };
+                gpui::div()
+                    .debug_selector(|| "title-update".into())
+                    .flex_shrink_0()
+                    .pr(spacing::XS)
+                    .child(hint)
+            }))
             .child(
                 gpui::div().flex_shrink_0().pr(spacing::XS).child(
                     IconButton::new("title-theme-toggle", theme_icon, theme_label)

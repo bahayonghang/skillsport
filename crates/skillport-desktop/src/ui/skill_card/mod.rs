@@ -1,9 +1,9 @@
 //! The shared skill card (`DESIGN.md` "Skill List & Cards"; W2-01): one
-//! [`SkillCard`] for the six scenarios, drawn as a 40 px list row or a 112 px
+//! [`SkillCard`] for all scenarios, drawn as a 40 px list row or a 112 px
 //! grid card, and [`CardList`], the virtualized list / grid that adds
 //! selection, keyboard navigation, hover reveal and skeletons.
 //!
-//! - `scenario`: the six scenario types and their action enums (illegal
+//! - `scenario`: the scenario types and their action enums (illegal
 //!   combinations do not compile).
 //! - `model`: the single scenario -> render mapping and its pure rules.
 //! - `selection`, `layout`: selection, the joined bar, keyboard targets and
@@ -11,6 +11,7 @@
 //! - `card`, `render`: the element; `list`: the list view.
 
 mod card;
+mod groups;
 mod layout;
 mod list;
 mod model;
@@ -19,6 +20,7 @@ mod scenario;
 mod selection;
 
 pub use card::SkillCard;
+pub use groups::CardGroup;
 pub use layout::{grid_columns, grid_rows, row_items, row_of, Presentation};
 pub use list::{presentation_toggle, CardList, CardListEvent, SKELETON_COUNT};
 pub use model::{
@@ -32,6 +34,6 @@ pub use scenario::{
     LifetimeUsage, LinkType, LinkedProject, MarketplaceAction, MarketplaceCard, Placement,
     PlacementState, PlatformAction, PlatformCard, PlatformRef, ProjectAction, ProjectCard,
     ProjectOrigin, Scenario, SelectableScenario, SkillsCliAction, SkillsCliCard, SourceKind,
-    UpdateState, UpdateStatus,
+    UpdateState, UpdateStatus, VaultAction, VaultCard,
 };
 pub use selection::{bar_join, nav_target, BarJoin, Nav, Selection};

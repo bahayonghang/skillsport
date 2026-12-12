@@ -26,7 +26,7 @@ use crate::theme;
 use crate::theme::tokens::{radius, size, skill_card as geo, spacing, Tint, Tokens};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 
-/// Grid header: how much faster the source chip shrinks than the name.
+/// How much faster the source chip shrinks than the name.
 const SOURCE_SHRINK: f32 = 8.;
 
 /// Runs one of the card's actions.
@@ -38,6 +38,8 @@ pub type HoverHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 pub(super) struct Parts<A: 'static> {
     pub id: ElementId,
     pub model: Rc<CardModel<A>>,
+    /// Available width in grid columns. List rows share the list's measurement.
+    pub columns: usize,
     /// `Some(checked)` when the card shows its checkbox.
     pub checked: Option<bool>,
     pub on_toggle: Option<ClickHandler>,
@@ -117,6 +119,9 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
         Tint::TRANSPARENT
     };
     let (tags, more) = visible(&model.tags, MAX_TAGS);
+    // Prioritize identity, selection and actions. At one grid column even
+    // empty metadata slots otherwise consume all the space for the name.
+    let compact = parts.columns == 1;
     parts
         .root(&tokens)
         .flex()
@@ -139,8 +144,21 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 .gap(spacing::SM)
                 .flex_1()
                 .min_w_0()
+                .overflow_hidden()
                 .child(name(&parts, TextRole::Body, &tokens).max_w(geo::NAME_MAX_W))
-                .children(model.source.as_ref().map(|c| chip("source", c, &tokens)))
+                .children(
+                    model
+                        .source
+                        .as_ref()
+                        .filter(|_| !compact || !model.selectable)
+                        .map(|c| {
+                            let key = model.key.clone();
+                            chip("source", c, &tokens)
+                                .debug_selector(move || format!("skill-card-source-{key}"))
+                                .min_w_0()
+                                .flex_shrink(SOURCE_SHRINK)
+                        }),
+                )
                 .children(
                     model
                         .summary
@@ -148,7 +166,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                         .map(|s| summary(s, &tokens).flex_1().truncate().into_any_element()),
                 ),
         )
-        .child(
+        .children((parts.columns >= 3).then(|| {
             div()
                 .flex()
                 .flex_row()
@@ -157,21 +175,21 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 .w(geo::TAGS_W)
                 .flex_shrink_0()
                 .overflow_hidden()
-                .children(tag_chips(tags, more, &model.tags, &tokens)),
-        )
-        .child(
+                .children(tag_chips(tags, more, &model.tags, &tokens))
+        }))
+        .children((!compact || model.status.is_none()).then(|| {
             div()
                 .w(geo::DOTS_W)
                 .flex_shrink_0()
-                .children(dots(&model, &tokens)),
-        )
-        .child(
+                .children(dots(&model, &tokens))
+        }))
+        .children((!compact || model.status.is_some()).then(|| {
             div()
                 .w(geo::STATUS_W)
                 .flex_shrink_0()
                 .overflow_hidden()
-                .children(model.status.as_ref().map(|c| chip("status", c, &tokens))),
-        )
+                .children(model.status.as_ref().map(|c| chip("status", c, &tokens)))
+        }))
         .child(list_actions(&parts))
         .into_any_element()
 }
@@ -326,8 +344,10 @@ fn checkbox<A: Copy + 'static>(parts: &Parts<A>, tokens: &Tokens) -> Option<AnyE
 /// The name; a link to the detail view when the scenario has one.
 fn name<A: Copy + 'static>(parts: &Parts<A>, role: TextRole, tokens: &Tokens) -> Stateful<Div> {
     let model = &parts.model;
+    let key = model.key.clone();
     let mut name = div()
         .id("name")
+        .debug_selector(move || format!("skill-card-name-{key}"))
         .min_w_0()
         .truncate()
         .text_role(role)

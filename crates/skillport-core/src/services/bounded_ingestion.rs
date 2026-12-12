@@ -59,6 +59,15 @@ pub async fn read_response_bytes_bounded(
     response: reqwest::Response,
     limit: ReadLimit,
 ) -> Result<Vec<u8>, BoundedReadError> {
+    read_response_bytes_with_progress(response, limit, |_| {}).await
+}
+
+/// Report cumulative bytes only after accepting each chunk under the budget.
+pub async fn read_response_bytes_with_progress(
+    response: reqwest::Response,
+    limit: ReadLimit,
+    mut progress: impl FnMut(u64),
+) -> Result<Vec<u8>, BoundedReadError> {
     if let Some(content_length) = response.content_length() {
         reject_size(limit, content_length)?;
     }
@@ -87,6 +96,7 @@ pub async fn read_response_bytes_bounded(
             .ok_or_else(|| limit_overflow(limit))?;
         reject_size(limit, total)?;
         output.extend_from_slice(&chunk);
+        progress(total);
     }
 
     Ok(output)

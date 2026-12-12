@@ -31,6 +31,7 @@ impl TargetRegistry {
 }
 
 impl AppState {
+    pub async fn for_target<T>(expected: &str, operation: impl Future<Output = T>) -> T;
     pub async fn resolve_target_context(&self) -> Result<TargetContext, String>;
 }
 ```
@@ -38,6 +39,8 @@ impl AppState {
 ## 3. Contracts
 
 - `resolve_active_context()` 只读取一次 active target ID；之后用该显式 ID 解析拥有型 `ActiveTarget`，再由同一 target 选择 DB pool。
+- GPUI Central 在预览和提交时把界面选中的目标 ID 传给 `AppState::for_target`。详情页用加载记录时的目标 ID。集合列表、双向选择器、批量安装和导入导出也按打开时的目标 ID 执行，异步返回时按目标和请求序号丢弃过期结果。平台页的读取、手动刷新、清理扫描和中转操作绑定打开该页时的目标，提交前复核来源行与可写性。该 future 内每次 `resolve_target_context()` 都在选库前校验 ID，切换后拒绝继续，包括后续平台的卸载。独立任务和新 spawn 的任务不继承该作用域，需要先冻结 context。1.x 未绑定的调用保留原行为。
+- GPUI 更新中心沿用上述目标绑定。平台扫描结果只能提交原 agent 范围内的可写路径。重复项卸载仍在 `services/central_updates/inventory/apply_steps.rs` 使用 `InstallTransport::Local`，因此界面和提交层都拒绝在远程目标上卸载重复项。已删技能的残留副本使用 `leftover_cleanup.rs` 中的目标分支。
 - `TargetContext` 拥有 target config 和可克隆的 pool。active target 切换或同 ID 配置更新只影响后续 resolver，不改变已返回 context。
 - Command 在任何 `.await`、远端连接、FS 构造、operation log 或 event payload 之前冻结 context；service/helper 接受显式 `&ActiveTarget`、`&DbPool` 或领域参数，不重新读取 `AppState`。
 - 业务 target 数据使用 `context.db()`；target registry、secrets、全局 settings 和 operation log sink 仍使用 always-local `state.db`。

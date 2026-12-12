@@ -208,10 +208,12 @@ fn plugin_merges_into_one_chip_and_skips_read_only() {
     );
     assert!(!labels(&model.chips).contains(&"Read-only"));
     assert!(!model.selectable);
-    assert_eq!(actions(&model), [PlatformAction::InstallTo], "no uninstall");
+    assert!(actions(&model).is_empty());
+    assert_eq!(model.detail, Some(PlatformAction::Detail));
 
     card.source_kind = SourceKind::User;
     let model = card.model(EN);
+    assert!(actions(&model).is_empty());
     assert_eq!(model.source.unwrap().label.as_ref(), "Standalone");
     assert!(labels(&model.chips).contains(&"Read-only"));
 }
@@ -250,6 +252,7 @@ fn central_card_maps_every_field() {
             CentralAction::InstallTo,
             CentralAction::Update,
             CentralAction::UninstallFromPlatforms,
+            CentralAction::Tags,
             CentralAction::Delete,
         ],
         "primary first"
@@ -258,7 +261,7 @@ fn central_card_maps_every_field() {
         model.actions[0].label.as_ref(),
         "Install pdf-tools to platforms"
     );
-    assert!(model.actions[3].danger);
+    assert!(model.actions[4].danger);
 }
 
 #[test]
@@ -372,4 +375,15 @@ fn chinese_labels_come_from_the_catalog() {
         "Remove pdf-tools from collection"
     );
     assert!(model.actions[1].label.contains("pdf-tools"));
+}
+
+#[test]
+fn cli_source_identifies_the_repository_when_the_relative_path_repeats_the_name() {
+    let mut card = SkillsCliCard::new(
+        CardCore::new("docs-lint", "docs-lint").description("studio/docs-tools"),
+    );
+    card.path = Some("docs-lint".into());
+    let summary = card.model(EN).summary.unwrap();
+    assert_eq!(summary.text.as_ref(), "studio/docs-tools");
+    assert!(!summary.mono);
 }

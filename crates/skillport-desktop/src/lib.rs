@@ -18,4 +18,5 @@ pub mod platform;
 pub mod shell;
 pub mod theme;
 pub mod ui;
+pub mod updater;
 pub mod views;

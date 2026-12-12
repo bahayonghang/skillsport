@@ -49,10 +49,19 @@ fn onboarding_open(cx: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 fn a_warm_deep_link_opens_import_on_the_current_page(cx: &mut TestAppContext) {
-    let (harness, cx) = mount_shell_with(cx, ShellOptions::default());
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Dashboard,
+            ..Default::default()
+        },
+    );
+    assert!(shown(cx, "dashboard-central"));
     harness
         .view
         .update(cx, |view, cx| view.navigate(Route::Settings, cx));
+    click_on(cx, "settings-nav-about");
+    assert!(shown(cx, "settings-show-onboarding"));
     assert!(!shown(cx, "import-notice"));
     let intent = skillport_core::services::deep_link::parse_import_deep_link(
         "skillport://import?source=https%3A%2F%2Fgithub.com%2Fowner%2Frepo",
@@ -65,6 +74,37 @@ fn a_warm_deep_link_opens_import_on_the_current_page(cx: &mut TestAppContext) {
     harness.intents.update(cx, |model, cx| model.dismiss(cx));
     assert!(!shown(cx, "import-notice"));
     assert!(shown(cx, "settings-show-onboarding"));
+    harness
+        .view
+        .update(cx, |view, cx| view.navigate(Route::Dashboard, cx));
+    harness
+        .intents
+        .update(cx, |model, cx| model.deliver(&intent, cx));
+    assert!(shown(cx, "import-notice") && shown(cx, "dashboard-central"));
+}
+
+#[gpui::test]
+fn dashboard_startup_preserves_a_pending_import_through_onboarding(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Dashboard,
+            pending_import: Some(
+                skillport_core::services::deep_link::parse_import_deep_link(
+                    "skillport://import?source=https%3A%2F%2Fgithub.com%2Fowner%2Frepo",
+                )
+                .unwrap(),
+            ),
+            onboarding_completed: false,
+            ..ShellOptions::default()
+        },
+    );
+    assert!(onboarding_open(cx));
+    click_on(cx, "onboarding-skip");
+    assert!(shown(cx, "import-notice"));
+    harness.intents.update(cx, |model, cx| model.dismiss(cx));
+    assert!(!shown(cx, "import-notice"));
+    assert!(shown(cx, "dashboard-central"));
 }
 
 // ── Recovery ────────────────────────────────────────────────────────
@@ -74,11 +114,13 @@ fn a_corrupt_database_replaces_the_body_with_the_recovery_view(cx: &mut TestAppC
     let (_, cx) = mount_shell_with(
         cx,
         ShellOptions {
+            start: Route::Dashboard,
             startup: corrupt(),
             ..ShellOptions::default()
         },
     );
     assert!(shown(cx, "startup-recovery"));
+    assert!(!shown(cx, "dashboard-central"));
     assert!(!shown(cx, "sidebar") && !shown(cx, "content"));
     assert!(shown(cx, "title-sidebar-toggle"), "the title bar stays");
     for action in ["startup-retry", "startup-rebuild", "startup-exit"] {
@@ -129,6 +171,7 @@ fn rebuild_reaches_the_shell_and_then_offers_the_onboarding(cx: &mut TestAppCont
     let (harness, cx) = mount_shell_with(
         cx,
         ShellOptions {
+            start: Route::Dashboard,
             startup: corrupt(),
             onboarding_completed: false,
             ..ShellOptions::default()
@@ -139,6 +182,7 @@ fn rebuild_reaches_the_shell_and_then_offers_the_onboarding(cx: &mut TestAppCont
     assert_eq!(*harness.startup_source.calls.lock().unwrap(), ["rebuild"]);
     assert!(!shown(cx, "startup-recovery"));
     assert!(shown(cx, "sidebar") && shown(cx, "content"));
+    assert!(shown(cx, "dashboard-central"));
     assert!(onboarding_open(cx), "first run once start-up is ready");
 }
 
@@ -270,6 +314,7 @@ fn a_completed_onboarding_stays_closed_and_reopens_from_settings(cx: &mut TestAp
     harness
         .view
         .update(cx, |shell, cx| shell.navigate(Route::Settings, cx));
+    click_on(cx, "settings-nav-about");
     click_on(cx, "settings-show-onboarding");
     assert!(onboarding_open(cx));
     assert!(!shown(cx, "onboarding-back"), "re-opened at the first step");

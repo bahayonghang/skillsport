@@ -284,6 +284,8 @@
 
 ### W3-04 Release workflow 改造为 GPUI 产物
 
+- **W3-03 交接**：编译 Windows x64 的 `skillport-desktop` 前注入 `TAURI_UPDATER_PUBLIC_KEY`，沿用 Tauri 的 Base64 包装公钥。运行时不读环境变量换钥。保留最终 NSIS 的独立验签，隔离演练见 [Windows 打包说明](../../../packaging/windows/README.md#app-updates)。
+
 - **范围**：`.github/workflows/release-desktop.yml` 改为构建 desktop crate 并调用 W3-01 / W3-02 的打包；保持签名顺序 Authenticode → `.sig`（`npx @tauri-apps/cli signer sign`）→ `generate-latest-json.mjs`；`release-context.mjs` 的版本来源与 Tauri 壳闸门随之调整；release / signing / artifacts 相关脚本与测试更新；`updater-staging-smoke` 改造。
 - **W3-01 交接**：分别执行 `cargo build -p skillport-desktop --release --locked` 和 `cargo build -p skillport-cli --release --locked`，将两个 exe 通过 `--binary` 和 `--cli-binary` 传给 `scripts/release/build-windows-artifacts.mjs`。Authenticode 是否覆盖 `skillport-cli.exe` 需按 1.x 的签名范围核对（W3-01 未核对）。
 - **验收**：rehearsal 模式完整跑通并产出全部产物；NSIS、`.sig`、`latest.json`、MSI、ZIP 版本与哈希一致。
@@ -308,6 +310,7 @@
 ### W3-08 切换：删除 React / Tauri，收敛 CI，发布 2.0.0（ready-for-human）
 
 - **范围**：删除 `src/`、`src-tauri/` 壳、`index.html`、vite / vitest / eslint / tsc / React 相关依赖与配置；locales 迁入 desktop crate；`just ci` 收敛为 spec §10 的 Rust 为主流程；删除 IPC 字典与 `ipc:codegen`；desktop bin 由 `skillport-desktop` 改名为 `skillport` 并移除 entrypoint 检查中的过渡规则；移除 release-context 的 Tauri 壳闸门；契约测试按 spec §9 处置完毕；正式发布 2.0.0（维护者执行）。
+- **W2-11 交接**：删除 `src/` 前，将两套壳共享的 `src/data/marketplace.json` 与 locales 一起迁入 desktop crate，同步更新 `crates/skillport-desktop/src/views/marketplace.rs` 的 `include_str!` 路径。重跑 `cargo test -p skillport-desktop --test marketplace_page`，确认推荐与官方源目录仍可离线浏览。
 - **W3-01 交接**：`src-tauri/icons/icon.ico` 仍被 `packaging/windows/{skillport,smoke-identity}.json` 与 `crates/skillport-desktop/build-support/windows_resources.rs` 引用，删除 `src-tauri/` 前先迁走；`windowsPackaging.test.ts` 中与 `tauri.conf.json` 的一致性用例随之删除（键值已记录在 spec §6.3）。
 - **验收**：`just ci` 通过；rehearsal 与 W3-05、W3-06 报告齐全；2.0.0 发布后 `latest.json` 指向 2.0 NSIS；`release/1.x` 后续发布按 `docs/agents/git-and-release.md` 关闭 latest。
 - **W3-02 交接**：`packaging/macos/cargo-packager.json` 与 `packaging/linux/cargo-packager.json` 引用 `src-tauri/icons/`（`icon.icns` 与 4 个 PNG），删除 `src-tauri/` 前先迁走；bin 改名为 `skillport` 后 `build-unix-artifacts.mjs` 的 `BINARIES` 暂存改名随之去掉；`unixPackaging.test.ts` 中与 `tauri.conf.json` 的一致性断言改为字面值。

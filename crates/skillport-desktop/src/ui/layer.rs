@@ -95,11 +95,24 @@ impl OverlayLayer {
         let Some(index) = self.modals.iter().position(|m| m.dialog.key == key) else {
             return;
         };
+        if self.modals[index]
+            .dialog
+            .locked
+            .as_ref()
+            .is_some_and(|v| v.get())
+        {
+            return;
+        }
         let modal = self.modals.remove(index);
         if let Some(restore) = modal.restore {
             restore.focus(window, cx);
-        } else if let Some(top) = self.modals.last() {
-            top.focus.focus(window, cx);
+        }
+        // A nested sheet can replace its opener while it is mounted. Keep
+        // keyboard navigation inside the remaining modal in that case.
+        if let Some(top) = self.modals.last() {
+            if !top.focus.contains_focused(window, cx) {
+                top.focus.focus(window, cx);
+            }
         }
         if let Some(on_close) = modal.dialog.on_close.clone() {
             on_close(window, cx);

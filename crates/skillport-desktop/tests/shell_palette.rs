@@ -207,6 +207,18 @@ fn a_palette_opened_before_platforms_and_projects_load_tracks_both(cx: &mut Test
     assert!(!has_group(cx, SearchGroup::Projects));
     type_text(cx, "gamma");
     *gate.lock().unwrap() = true;
+    settle(cx, |cx| {
+        harness.platforms.read(cx).central_count().is_some()
+    });
+    // Discover indexes the local disk only. A remote refresh must not
+    // reintroduce a local path, even with a matching query already open.
+    assert!(harness
+        .projects
+        .read_with(cx, |model, _| model.projects().is_empty()));
+    assert!(!has_group(cx, SearchGroup::Projects));
+    harness
+        .target
+        .update(cx, |model, cx| model.switch("local", cx));
     settle(cx, |cx| !harness.projects.read(cx).projects().is_empty());
     press(cx, "enter");
     assert_eq!(route(&harness, cx), Route::Project("gamma".into()));
@@ -322,7 +334,7 @@ fn enter_on_a_project_platform_or_page_navigates_and_closes(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn enter_on_a_skill_shows_the_library(cx: &mut TestAppContext) {
+fn enter_on_a_skill_visits_its_detail_then_returns(cx: &mut TestAppContext) {
     let (harness, cx) = ready(cx);
     harness
         .view
@@ -330,7 +342,14 @@ fn enter_on_a_skill_shows_the_library(cx: &mut TestAppContext) {
     press(cx, "ctrl-k");
     type_text(cx, "alpha-skill");
     press(cx, "enter");
-    assert_eq!(route(&harness, cx), Route::Central);
+    assert_eq!(
+        route(&harness, cx),
+        Route::Skill(skillport_desktop::models::detail::SkillKey::central(
+            "alpha-skill"
+        ))
+    );
+    press(cx, "alt-left");
+    assert_eq!(route(&harness, cx), Route::Settings);
 }
 
 #[gpui::test]

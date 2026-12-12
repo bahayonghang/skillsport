@@ -113,6 +113,7 @@ pub(crate) struct AiTagRunControl {
 
 #[derive(Debug, Clone)]
 pub(crate) struct AiTaggingContext {
+    pub(crate) local: bool,
     pub(crate) pool: DbPool,
     pub(crate) api_key: String,
     pub(crate) api_url: String,

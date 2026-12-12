@@ -168,7 +168,7 @@ fn rank(id: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-fn is_global_member(id: &str) -> bool {
+pub(crate) fn is_global_member(id: &str) -> bool {
     UNIVERSAL_REGISTRY
         .iter()
         .any(|m| m.id == id && m.global_group)
@@ -183,6 +183,29 @@ pub fn sidebar_targets(
     visibility: CategoryVisibility,
     counts: &HashMap<String, usize>,
     hide_empty: bool,
+) -> Vec<PlatformTarget> {
+    let mut targets = groups(agents, visibility, counts, false);
+    if hide_empty {
+        targets.retain(|t| t.count.unwrap_or(0) > 0);
+    }
+    targets
+}
+
+/// Dashboard includes all enabled categories, even when the sidebar is
+/// configured to hide empty platforms.
+pub fn platform_groups(
+    agents: &[AgentWithStatus],
+    visibility: CategoryVisibility,
+    counts: &HashMap<String, usize>,
+) -> Vec<PlatformTarget> {
+    groups(agents, visibility, counts, true)
+}
+
+fn groups(
+    agents: &[AgentWithStatus],
+    visibility: CategoryVisibility,
+    counts: &HashMap<String, usize>,
+    include_lobster: bool,
 ) -> Vec<PlatformTarget> {
     let visible = visible_agents(agents, visibility);
     let mut all_members: Vec<&AgentWithStatus> =
@@ -217,7 +240,9 @@ pub fn sidebar_targets(
     targets.extend(
         visible
             .iter()
-            .filter(|a| !visible_members.contains(&a.id.as_str()) && !is_lobster(a))
+            .filter(|a| {
+                (include_lobster || !is_lobster(a)) && !visible_members.contains(&a.id.as_str())
+            })
             .map(|a| PlatformTarget {
                 id: a.id.clone(),
                 name: Some(a.display_name.clone()),
@@ -225,15 +250,43 @@ pub fn sidebar_targets(
                 count: counts.get(&a.id).copied(),
             }),
     );
-    if hide_empty {
-        targets.retain(|t| t.count.unwrap_or(0) > 0);
-    }
     targets
+}
+
+/// Available destinations in the detail inspector. The Universal group
+/// occupies one slot (localized by the caller). Any installed or locked
+/// member blocks a second install into its shared directory.
+pub fn install_destinations<'a>(
+    agents: &'a [AgentWithStatus],
+    visibility: CategoryVisibility,
+    blocked: &[&str],
+) -> Vec<(&'a str, Option<&'a str>)> {
+    let visible = visible_agents(agents, visibility);
+    let members = agents
+        .iter()
+        .filter(|agent| is_global_member(&agent.id))
+        .collect::<Vec<_>>();
+    let shown = visible
+        .iter()
+        .filter(|agent| is_global_member(&agent.id))
+        .map(|agent| agent.id.as_str())
+        .collect::<Vec<_>>();
+    let mut destinations = Vec::new();
+    if !shown.is_empty() && !blocked.iter().any(|id| is_global_member(id)) {
+        destinations.push((install_agent(&members, &shown), None));
+    }
+    destinations.extend(
+        visible
+            .into_iter()
+            .filter(|agent| !is_global_member(&agent.id) && !blocked.contains(&agent.id.as_str()))
+            .map(|agent| (agent.id.as_str(), Some(agent.display_name.as_str()))),
+    );
+    destinations
 }
 
 /// 1.x `selectUniversalInstallAgent`: the best-ranked visible member, else
 /// the best-ranked member, else the first visible.
-fn install_agent<'a>(all: &[&'a AgentWithStatus], visible: &[&'a str]) -> &'a str {
+pub(crate) fn install_agent<'a>(all: &[&'a AgentWithStatus], visible: &[&'a str]) -> &'a str {
     let mut preferred: Vec<&UniversalMember> = UNIVERSAL_REGISTRY
         .iter()
         .filter(|m| m.install_preference.is_some())

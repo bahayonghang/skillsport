@@ -7,6 +7,18 @@ use skillport_core::ipc_error::IpcError;
 
 use super::{CentralList, CentralListState, CentralModel, CentralSkillSummary, CentralSource};
 
+#[test]
+fn central_job_ids_are_distinct_and_preserve_operation_prefixes() {
+    let mut issued = std::collections::HashSet::new();
+    for prefix in ["clear", "tag", "desktop-update", "bundle"] {
+        for _ in 0..2 {
+            let id = super::next_job_id(prefix);
+            assert!(id.starts_with(&format!("{prefix}-")));
+            assert!(issued.insert(id));
+        }
+    }
+}
+
 fn failure() -> IpcError {
     IpcError::new("internal.unexpected", "The operation failed.", true)
 }
@@ -104,11 +116,15 @@ fn counting_source(calls: Arc<AtomicUsize>) -> CentralSource {
         Box::pin(async move {
             // Needs the tokio reactor: proves the source runs on the core runtime.
             tokio::time::sleep(Duration::from_millis(5)).await;
-            Ok(vec![CentralSkillSummary::new(
-                format!("id-{call}"),
-                format!("skill-{call}"),
-                None::<String>,
-            )])
+            let skill=serde_json::from_value(serde_json::json!({
+                "id":format!("id-{call}"),"uid":"test","name":format!("skill-{call}"),
+                "file_path":"/skill","is_central":true,"scanned_at":"","created_at":"","updated_at":"",
+                "linked_agents":[],"shared_root_agents":[],"tags":[],"is_source_unknown":false
+            })).unwrap();
+            Ok(super::Library {
+                rows: vec![crate::views::central::Row::new(skill, None, false)],
+                ..Default::default()
+            })
         })
     })
 }

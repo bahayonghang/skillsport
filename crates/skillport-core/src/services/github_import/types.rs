@@ -41,9 +41,9 @@ pub struct GitHubSkillPreviewFile {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubSkillPreview {
-    pub(crate) source_path: String,
-    pub(crate) skill_id: String,
-    pub(crate) skill_name: String,
+    pub source_path: String,
+    pub skill_id: String,
+    pub skill_name: String,
     pub(crate) description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) plugin_name: Option<String>,
@@ -75,7 +75,7 @@ pub struct GitHubRepoPreview {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubSkillImportSelection {
-    pub(crate) source_path: String,
+    pub source_path: String,
     pub resolution: DuplicateResolution,
     pub renamed_skill_id: Option<String>,
 }
@@ -527,3 +527,26 @@ pub(super) const GITHUB_MIRROR_ENDPOINTS: &[GitHubMirrorEndpoint] = &[
         raw_base: "https://mirror.ghproxy.com/https://raw.githubusercontent.com",
     },
 ];
+
+impl GitHubSkillPreview {
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+    pub fn plugin_name(&self) -> Option<&str> {
+        self.plugin_name.as_deref()
+    }
+}
+
+impl GitHubRepoPreview {
+    pub fn commit_label(&self) -> &str {
+        self.resolved_commit_sha
+            .get(..7)
+            .unwrap_or(&self.resolved_commit_sha)
+    }
+}
+
+impl GitHubRepoImportResult {
+    pub fn skipped(&self) -> &[String] {
+        &self.skipped_skills
+    }
+}

@@ -146,6 +146,9 @@ impl LaunchRouter {
 
 /// The models core events are delivered to.
 pub struct ShellConsumers {
+    pub usage: Option<Entity<crate::models::usage::UsageModel>>,
+    pub skills_cli: Option<Entity<crate::models::skills_cli::SkillsCliModel>>,
+    pub central: Option<Entity<crate::models::central::CentralModel>>,
     pub import_intents: Entity<ImportIntentModel>,
     /// `CoreEvent::ProjectScanned` (spec §4.4); `None` before the shell
     /// models exist.
@@ -196,6 +199,37 @@ pub fn dispatch(
         ShellMessage::Core(CoreEvent::MigrationProgress(progress)) => {
             if let Some(startup) = &consumers.startup {
                 startup.update(cx, |model, cx| model.on_migration(&progress, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(
+            event @ (CoreEvent::AiTagProgress(_)
+            | CoreEvent::CentralClearProgress(_)
+            | CoreEvent::SkillUpdateProgress(_)
+            | CoreEvent::UpdateCenterJobProgress(_)
+            | CoreEvent::UpdateInventoryProgress(_)
+            | CoreEvent::PortableBundleProgress(_)),
+        ) => {
+            if let Some(central) = &consumers.central {
+                central.update(cx, |model, cx| model.on_progress(&event, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::SkillsCliUpdateProgress(progress)) => {
+            if let Some(model) = &consumers.skills_cli {
+                model.update(cx, |m, cx| m.on_progress(&progress, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::UsageTargetChanged { target_id }) => {
+            if let Some(model) = &consumers.usage {
+                model.update(cx, |m, cx| m.target_changed(&target_id, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::UsageScanCompleted { target_id }) => {
+            if let Some(model) = &consumers.usage {
+                model.update(cx, |m, cx| m.scan_completed(&target_id, cx));
             }
             Dispatched::Handled
         }

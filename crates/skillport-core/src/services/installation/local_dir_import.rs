@@ -283,7 +283,7 @@ fn overlaps(source: &Path, central: &Path) -> bool {
     equivalent(source, central) || equivalent(central, source)
 }
 
-fn reject_nested_symlinks(root: &Path) -> Result<(), InstallationError> {
+pub(crate) fn reject_nested_symlinks(root: &Path) -> Result<(), InstallationError> {
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
         let entries = std::fs::read_dir(&dir)

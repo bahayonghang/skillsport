@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { sha256, windowsReleaseAssetNames } from "./release-artifacts.mjs";
 import { readAndValidateSigningState } from "./release-signing-state.mjs";
 
 const PLACEHOLDER_PUBKEY = "TAURI_UPDATER_PUBLIC_KEY_PLACEHOLDER_REPLACE_IN_RELEASE_CONFIG";
@@ -113,6 +114,26 @@ export function validateReleasePreflight(args) {
   ensureNonPlaceholderPubkey(config?.plugins?.updater?.pubkey);
 
   const assetName = findNsisAsset(args.assetDir);
+  const names = windowsReleaseAssetNames(args.version);
+  if (assetName !== names.nsis) {
+    throw new Error(`Expected the canonical Windows NSIS asset for ${args.version}.`);
+  }
+  const signingState = readAndValidateSigningState(args.signingState, { mode: args.mode });
+  if (Number.parseInt(args.version, 10) >= 2) {
+    for (const digest of [signingState.files["skillport.exe"].sha256, signingState.cliSha256]) {
+      if (typeof digest !== "string" || !/^[a-f0-9]{64}$/i.test(digest)) {
+        throw new Error("Expected SHA-256 for the GPUI and CLI packaging inputs.");
+      }
+    }
+    if (fs.statSync(path.join(args.assetDir, assetName)).size > 25_000_000) {
+      throw new Error("Windows x64 NSIS exceeds the 25 MB release budget.");
+    }
+    for (const name of [...Object.values(names), "latest.json"]) {
+      if (sha256(path.join(args.assetDir, name)) !== signingState.digests?.[name]) {
+        throw new Error(`Windows SHA-256 mismatch for ${name}.`);
+      }
+    }
+  }
   const signature = readSignature(args.assetDir, assetName);
   const latestJsonPath = path.join(args.assetDir, "latest.json");
   const latest = readJson(latestJsonPath, "latest.json");
@@ -147,8 +168,6 @@ export function validateReleasePreflight(args) {
       throw new Error(`latest.json ${platformKey} signature does not match ${assetName}.sig.`);
     }
   }
-  const signingState = readAndValidateSigningState(args.signingState, { mode: args.mode });
-
   return {
     assetName,
     latestJsonPath,
@@ -162,12 +181,10 @@ export function verifyUpdaterSignature(args, assetName) {
     "cargo",
     [
       "run",
-      "--manifest-path",
-      "src-tauri/Cargo.toml",
+      "-p",
+      "skillport-release-verifier",
       "--locked",
       "--quiet",
-      "--bin",
-      "release-signature-verifier",
       "--",
       "--installer",
       path.join(args.assetDir, assetName),

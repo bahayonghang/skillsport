@@ -232,6 +232,18 @@ fn build_prompt_includes_all_classifiable_tags_and_excludes_uncategorized() {
 }
 
 #[test]
+fn a_remote_skill_without_cached_content_never_reads_a_same_named_local_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let mut skill = crate::test_support::central_skill_row("remote", tmp.path());
+    let path = tmp.path().join("SKILL.md");
+    std::fs::write(&path, "local marker").unwrap();
+    skill.file_path = path.to_string_lossy().into_owned();
+    skill.content = None;
+    assert!(load_skill_content(&skill, false).is_empty());
+    assert_eq!(load_skill_content(&skill, true), "local marker");
+}
+
+#[test]
 fn skill_content_loader_prefers_inline_content_and_bounds_file_fallback() {
     let tmp = tempfile::TempDir::new().unwrap();
     let path = tmp.path().join("SKILL.md");
@@ -242,10 +254,11 @@ fn skill_content_loader_prefers_inline_content_and_bounds_file_fallback() {
     .unwrap();
     let mut skill = crate::test_support::central_skill_row("demo", tmp.path());
     skill.file_path = path.to_string_lossy().into_owned();
-    assert!(load_skill_content(&skill).is_empty());
+    assert!(load_skill_content(&skill, true).is_empty());
 
     skill.content = Some("inline".to_string());
-    assert_eq!(load_skill_content(&skill), "inline");
+    assert_eq!(load_skill_content(&skill, true), "inline");
+    assert_eq!(load_skill_content(&skill, false), "inline");
 }
 
 #[test]

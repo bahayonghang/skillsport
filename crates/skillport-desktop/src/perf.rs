@@ -18,7 +18,7 @@
 //! default scenario is scripted: once the list shows, auto-scroll for 10 s,
 //! wait 5 s, count idle frames for 60 s, write the report and quit.
 //! `--perf-manual` records until the window closes instead. `--perf-cards
-//! list|grid` draws the Central rows as `SkillCard`s (W2-01) for the run.
+//! list|grid` overrides the presentation of the real Central list for the run.
 //! `--perf-search` replaces the scroll/idle timeline with a typed query
 //! script in the command palette (W1-08), then writes the report and quits.
 //!
@@ -84,8 +84,12 @@ pub fn enabled() -> bool {
     STATE.get().is_some()
 }
 
+pub(crate) fn scenario() -> Option<Scenario> {
+    state().map(|state| state.args.scenario)
+}
+
 /// `--perf-cards`: the SkillCard layout the Central route measures, or
-/// `None` (the W0 names list, and always without `--perf-report`).
+/// `None` to respect the stored page preference (the default).
 pub fn cards() -> Option<CardsLayout> {
     state()?.args.scenario.cards
 }

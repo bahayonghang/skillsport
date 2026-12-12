@@ -1,4 +1,4 @@
-//! The six card scenarios (`DESIGN.md` "Skill List & Cards"; port of the 1.x
+//! The card scenarios (`DESIGN.md` "Skill List & Cards"; port of the 1.x
 //! `UnifiedSkillCard` discriminated union, `.trellis/spec/frontend/
 //! skill-card-scenarios.md`). Each scenario is its own struct with only the
 //! fields that scenario may show and its own action enum, so a field or an
@@ -209,6 +209,7 @@ pub enum CentralAction {
     InstallTo,
     Update,
     UninstallFromPlatforms,
+    Tags,
     Delete,
 }
 
@@ -367,7 +368,23 @@ pub enum CollectionAction {
     Remove,
 }
 
+/// A local Obsidian source. Platform imports always originate in the vault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultCard {
+    pub core: CardCore,
+    pub vault: SharedString,
+    pub central: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultAction {
+    Detail,
+    Central,
+    Platform,
+}
+
 mod sealed {
+    impl Sealed for super::VaultCard {}
     pub trait Sealed {}
     impl Sealed for super::CentralCard {}
     impl Sealed for super::PlatformCard {}
@@ -377,12 +394,17 @@ mod sealed {
     impl Sealed for super::CollectionCard {}
 }
 
-/// One of the six scenarios. Sealed: the set is closed.
+/// One of the skill scenarios. Sealed: the set is closed.
 pub trait Scenario: sealed::Sealed + 'static {
     /// The actions this scenario offers.
     type Action: Copy + PartialEq + Debug + 'static;
 
     fn core(&self) -> &CardCore;
+
+    /// Row-level opt-out, checked without materializing off-screen cards.
+    fn selection_disabled(&self) -> bool {
+        false
+    }
 
     /// The scenario -> render mapping (1.x `toModel`), in `language`.
     fn model(&self, language: Language) -> CardModel<Self::Action>;

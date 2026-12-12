@@ -1,7 +1,9 @@
 /// <reference types="node" />
 
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 type ExecOptions = {
   timeoutMs?: number;
@@ -16,6 +18,8 @@ type CargoMetadata = {
 };
 
 type ReleaseContextHelpers = {
+  resolveRehearsalContext: (args: { sha: string; cwd: string; exec: ExecFn }) => { version: string };
+  resolveReleaseContext: (args: { tag: string; cwd: string; exec: ExecFn }) => { version: string };
   parseReleaseTag: (tag: string) => { tag: string; version: string };
   resolveReleaseTag: (args: {
     tag: string;
@@ -47,6 +51,8 @@ const {
   parseReleaseTag,
   resolveReleaseTag,
   resolveRehearsalRef,
+  resolveRehearsalContext,
+  resolveReleaseContext,
   validateVersionSet,
   assertReleasableShell,
   cargoWorkspaceVersion,
@@ -57,6 +63,38 @@ const {
 } = releaseContextModule as ReleaseContextHelpers;
 
 describe("release context", () => {
+  it("rehearses the GPUI workspace during migration and blocks publication until cutover", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "skillport-context-"));
+    const sha = "a".repeat(40);
+    const members = ["skillport-desktop", "skillport-cli", "skillport-core"];
+    const exec: ExecFn = (command) => command === "git" ? sha : JSON.stringify({
+      packages: members.map((name) => ({ name, id: name, version: "2.0.0" })),
+      workspace_members: members,
+    });
+    const config = join(cwd, "src-tauri", "tauri.conf.json");
+    const publish = () => resolveReleaseContext({ tag: "v2.0.0", cwd, exec });
+    const rehearse = () => resolveRehearsalContext({ sha, cwd, exec });
+    try {
+      writeFileSync(join(cwd, "package.json"), '{"version":"2.0.0"}');
+      expect(publish().version).toBe("2.0.0");
+      expect(rehearse().version).toBe("2.0.0");
+      mkdirSync(join(cwd, "src-tauri"));
+      members.push("skillport");
+      writeFileSync(config, '{"version":"2.0.0"}');
+      expect(rehearse().version).toBe("2.0.0");
+      expect(publish).toThrow(/Tauri shell/);
+      writeFileSync(config, '{"version":"1.1.4"}');
+      expect(rehearse).toThrow(/tauri\.conf\.json version mismatch/);
+      writeFileSync(config, '{"version":"2.0.0"}');
+      members.shift();
+      expect(rehearse).toThrow(/skillport-desktop/);
+      members[0] = "skillport-desktop";
+      expect(rehearse).toThrow(/skillport-cli/);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   it("accepts explicit semver tags and derives the version", () => {
     expect(parseReleaseTag("v1.2.3")).toEqual({ tag: "v1.2.3", version: "1.2.3" });
     expect(parseReleaseTag("v1.2.3-rc.1")).toEqual({
@@ -129,12 +167,6 @@ describe("release context", () => {
     expect(() => assertReleasableShell({ version: "1.1.4", hasTauriShell: true })).not.toThrow();
     expect(() => assertReleasableShell({ version: "2.0.0", hasTauriShell: false })).not.toThrow();
 
-    const source = readFileSync("scripts/release/release-context.mjs", "utf8");
-    const publishPath = source.slice(
-      source.indexOf("export function resolveReleaseContext"),
-      source.indexOf("export function resolveRehearsalContext"),
-    );
-    expect(publishPath).toContain("assertReleasableShell(");
   });
 
   it("uses a peeled tag commit, origin/main ancestry, and locked Cargo metadata", () => {
