@@ -298,6 +298,30 @@ pub async fn bulk_suggest_skill_tags(
     state: &AppState,
     skill_ids: Vec<String>,
 ) -> crate::ipc_error::IpcResult<Vec<SkillTagSuggestionResult>> {
+    bulk_suggest_in_job(events, state, skill_ids, Uuid::new_v4().to_string())
+        .await
+        .map(|(rows, _)| rows)
+}
+
+pub async fn ai_tag_rate_profile(
+    state: &AppState,
+) -> crate::ipc_error::IpcResult<(usize, u64, bool)> {
+    let settings = ai_tagging::get_ai_tag_rate_settings(&state.active_db().await?).await;
+    Ok((
+        settings.concurrency_limit,
+        settings.interval_ms,
+        settings.stop_on_rate_limit,
+    ))
+}
+
+/// Native callers reserve a job ID before delivery so a late Started event
+/// cannot take over the UI after a target change.
+pub async fn bulk_suggest_in_job(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    skill_ids: Vec<String>,
+    job_id: String,
+) -> crate::ipc_error::IpcResult<(Vec<SkillTagSuggestionResult>, bool)> {
     crate::ipc_boundary_async!("bulk_suggest_skill_tags", {
         let request_context = state.resolve_target_context().await?;
         let audit_target = OperationTarget::for_active(request_context.target());
@@ -305,10 +329,14 @@ pub async fn bulk_suggest_skill_tags(
         let pool = request_context.db().clone();
         let requested_count = skill_ids.len() as u64;
         let events = Arc::clone(&events);
-        let job_id = Uuid::new_v4().to_string();
+        let local = matches!(
+            request_context.target(),
+            crate::targets::ActiveTarget::Local
+        );
         let operation_job_id = job_id.clone();
         let cancel_flag = state.ai_tag_jobs.register(&job_id);
         let audit_cancel_flag = Arc::clone(&cancel_flag);
+        let final_cancel_flag = Arc::clone(&cancel_flag);
         let secrets = Arc::clone(&state.secrets);
         let definition = OperationRunner::definition("bulk_suggest_skill_tags");
         let result = state
@@ -332,13 +360,14 @@ pub async fn bulk_suggest_skill_tags(
                         .count(SafeDetailKey::FailedCount, failed)
                 },
                 || async move {
-                    ai_tagging::bulk_suggest_skill_tags_impl(
+                    ai_tagging::bulk_for_target(
                         &pool,
                         secrets.as_ref(),
                         skill_ids,
                         operation_job_id,
                         cancel_flag,
                         move |payload| events.emit(CoreEvent::AiTagProgress(payload)),
+                        local,
                     )
                     .await
                     .map_err(|_| ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition)))
@@ -346,7 +375,7 @@ pub async fn bulk_suggest_skill_tags(
             )
             .await;
         state.ai_tag_jobs.finish(&job_id);
-        result
+        result.map(|rows| (rows, final_cancel_flag.load(Ordering::SeqCst)))
     })
 }
 
