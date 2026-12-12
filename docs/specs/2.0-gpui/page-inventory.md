@@ -57,11 +57,13 @@
 
 ### W2-04 安装、卸载、删除与清理
 
-- [ ] 安装对话框 / 批量安装（`InstallDialog`、`BatchInstallCentralSkillsDialog`）
-- [ ] 批量卸载 / 删除（`BatchUninstall…`、`BatchDelete…`、`DeleteCentralSkillDialog`）、批量操作条（`BulkActionBar`）
-- [ ] 平台管理抽屉（`CentralPlatformManageDrawer`）
-- [ ] 清空 Central（`ClearCentralSkillsDialog`、`ClearPreviewSummary`、`ClearProgressPanel`、`ClearResultPanel`、`ClearAgentTable`、`ClearPathDetails`；`central://clear-progress`）
-- [ ] 任务中心（`TaskCenterDrawer`）
+- [x] 安装对话框 / 批量安装（`InstallDialog`、`BatchInstallCentralSkillsDialog`）。`shell/central/manage/install.rs` 与 `views/central/actions.rs` 处理全局和项目路径、复制和软链接、共享目录及远程限制。
+- [x] 批量卸载 / 删除（`BatchUninstall…`、`BatchDelete…`、`DeleteCentralSkillDialog`）、批量操作条（`BulkActionBar`）。`shell/central/manage.rs` 与 `models/central/management.rs` 按真实安装分组卸载、预览删除和保留失败项。
+- [x] 平台管理抽屉（`CentralPlatformManageDrawer`）。安装框复用 `shell/settings/platforms.rs` 的分类显隐、搜索、自定义平台增改删。
+- [x] 清空 Central（`ClearCentralSkillsDialog`、`ClearPreviewSummary`、`ClearProgressPanel`、`ClearResultPanel`、`ClearAgentTable`、`ClearPathDetails`）。`shell/central/manage/clear.rs` 处理按目标预览、确认词、取消和重新预览。GPUI 直接接收 `CoreEvent::CentralClearProgress`，1.x 沿用 `central://clear-progress`。
+- [x] 任务中心（`TaskCenterDrawer`）。`shell/central/manage/tasks.rs` 展示进度并按任务 ID 取消。更新、AI、便携包的发起入口分别归 W2-05 和 W2-06，清空前的备份提示暂不直接打开导出。
+
+回归见 `tests/central_management.rs`、Central 视图及进度单元测试和 core 的目标绑定测试。文件变更仅在合成目录中验证，未连接真实远程主机。
 
 ### W2-05 更新中心与仓库同步
 
