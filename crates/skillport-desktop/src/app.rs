@@ -198,7 +198,14 @@ fn open_main_window(
     gpui_kit::open_window(options, cx, move |window, cx| {
         crate::perf::mark("window-created");
         appearance.update(cx, |model, cx| model.attach_window(window, cx));
-        let central = cx.new(|cx| CentralModel::new(core_source(core), cx));
+        let central = cx.new(|cx| CentralModel::new(core_source(core.clone()), cx));
+        crate::models::detail::DetailServices::install(
+            core,
+            models.platforms.clone(),
+            central.clone(),
+            models.target.clone(),
+            cx,
+        );
         let deps = ShellDeps {
             central,
             import_intents,

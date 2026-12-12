@@ -1,0 +1,90 @@
+//! Real core reads against an isolated library, exercised through the desktop shell.
+mod support;
+
+use gpui::{TestAppContext, VisualTestContext};
+use skillport_core::{db, paths, runtime};
+use skillport_desktop::{
+    core_state::CoreState,
+    models::detail::{DetailServices, SkillKey},
+    shell::route::Route,
+    views::detail::open_drawer,
+};
+use support::shell::{mount_shell, Platforms};
+use support::ui::{click, modal_ids, press, redraw};
+
+fn shown(cx: &mut VisualTestContext, selector: &'static str) {
+    for _ in 0..300 {
+        redraw(cx);
+        if cx.debug_bounds(selector).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("{selector} not shown");
+}
+
+#[gpui::test]
+fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    paths::set_app_data_dir_override(dir.path()).unwrap();
+    let core = CoreState::new(paths::app_database_path());
+    let path = dir.path().join("viewer").join("SKILL.md");
+    std::fs::create_dir_all(path.parent().unwrap().join("docs")).unwrap();
+    std::fs::write(&path, "---\nname: Viewer\nversion: 2\n---\n# View docs").unwrap();
+    let state = core.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = state.get().await.unwrap();
+            db::upsert_skill(
+                &state.db,
+                &db::Skill {
+                    id: "viewer".into(),
+                    uid: "uid-123".into(),
+                    name: "Viewer".into(),
+                    file_path: path.to_string_lossy().into_owned(),
+                    description: None,
+                    canonical_path: None,
+                    is_central: true,
+                    source: None,
+                    content: None,
+                    scanned_at: "2026-01-01T00:00:00Z".into(),
+                    fs_created_at: None,
+                    fs_updated_at: None,
+                },
+            )
+            .await
+            .unwrap();
+        }))
+        .unwrap();
+    let (shell, cx) = mount_shell(cx, Platforms::default());
+    let key = SkillKey::central("viewer");
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core,
+            shell.platforms.clone(),
+            shell.central.clone(),
+            shell.target.clone(),
+            cx,
+        )
+    });
+    shell
+        .view
+        .update(cx, |view, cx| view.navigate(Route::Skill(key.clone()), cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "skill-frontmatter");
+    let tabs = cx.debug_bounds("skill-tabs").unwrap();
+    click(cx, tabs.left() + gpui::px(32.), tabs.center().y);
+    press(cx, "right");
+    shown(cx, "skill-source");
+    press(cx, "alt-left");
+    assert_eq!(
+        cx.update(|_, cx| shell.view.read(cx).route().clone()),
+        Route::Central
+    );
+    cx.update(|window, cx| open_drawer(key, window, cx));
+    shown(cx, "skill-markdown");
+    assert_eq!(modal_ids(cx).len(), 1);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}

@@ -1,5 +1,72 @@
 //! Skill Markdown and source presentation.
 
+use gpui::{App, AppContext as _, Entity, IntoElement, Styled as _, Window};
+use gpui_component::{
+    input::{Editor, EditorState},
+    text::{TextView, TextViewState},
+};
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
+
+/// Untrusted skill files cannot trigger file, data URL or network requests
+/// when rendered. Only a click on an ordinary web link can leave the app.
+fn safe_markdown(view: TextView) -> TextView {
+    view.selectable(true)
+        .stream_fade(false)
+        .image_source(|_| gpui::ImageSource::Custom(Arc::new(|_, _| None)))
+        .link(|link, _| {
+            (link.url.starts_with("https://") || link.url.starts_with("http://"))
+                .then(|| link.clone())
+        })
+}
+
+/// One parsed document per reader. Keep TextView::markdown's backing state
+/// alive even when another tab replaces the element in the layout.
+#[derive(Default)]
+pub struct DocumentReader {
+    preview: Option<(u64, Entity<TextViewState>)>,
+    source: Option<Entity<EditorState>>,
+}
+
+impl DocumentReader {
+    pub fn preview(&mut self, text: &str, cx: &mut App) -> impl IntoElement {
+        let mut hash = DefaultHasher::new();
+        text.hash(&mut hash);
+        let key = hash.finish();
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|(previous, _)| *previous != key)
+        {
+            self.preview = None;
+        }
+        let (_, state) = self
+            .preview
+            .get_or_insert_with(|| (key, cx.new(|cx| TextViewState::markdown(text, cx))));
+        safe_markdown(TextView::new(state))
+            .scrollable(true)
+            .size_full()
+    }
+
+    pub fn source(&mut self, text: &str, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // The Markdown grammar injects YAML for --- metadata blocks.
+        let editor = self.source.get_or_insert_with(|| {
+            cx.new(|cx| {
+                EditorState::new(window, cx)
+                    .language("markdown")
+                    .line_number(true)
+                    .default_value(text.to_owned())
+            })
+        });
+        Editor::new(editor)
+            .readonly(true)
+            .appearance(false)
+            .h(gpui::relative(1.))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gpui_component::{

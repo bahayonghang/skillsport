@@ -6,14 +6,103 @@ use skillport_core::{
     services::central_skills::{DirectoryTreeEntry, SkillDetail},
 };
 
-use super::core_future::state_error;
+use super::{
+    central::CentralModel,
+    core_future::{state_error, task_error},
+    platforms::PlatformModel,
+    target::TargetModel,
+};
+use crate::bridge::spawn_core;
 use crate::{core_state::CoreState, views::skill_document::SkillDocument};
+use gpui::{App, AppContext as _, Context, Entity, Global, Task};
+use skillport_core::ipc_error::IpcError;
+use std::sync::Arc;
 
 pub struct Detail {
     pub key: SkillKey,
     pub skill: SkillDetail,
     pub document: SkillDocument,
     pub files: IpcResult<Vec<DirectoryTreeEntry>>,
+}
+
+/// Shared operation dependencies. Each page or sheet owns its own cancellable model.
+#[derive(Clone)]
+pub struct DetailServices {
+    core: CoreState,
+    pub platforms: Entity<PlatformModel>,
+    pub central: Entity<CentralModel>,
+    pub target: Entity<TargetModel>,
+}
+
+impl Global for DetailServices {}
+
+impl DetailServices {
+    pub fn install(
+        core: CoreState,
+        platforms: Entity<PlatformModel>,
+        central: Entity<CentralModel>,
+        target: Entity<TargetModel>,
+        cx: &mut App,
+    ) {
+        cx.set_global(Self {
+            core,
+            platforms,
+            central,
+            target,
+        });
+    }
+}
+
+pub enum DetailState {
+    Loading,
+    Ready(Arc<Detail>),
+    Failed(IpcError),
+}
+
+pub struct SkillDetailModel {
+    key: SkillKey,
+    state: DetailState,
+    load: Option<Task<()>>,
+}
+
+impl SkillDetailModel {
+    pub fn create(key: SkillKey, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| {
+            let mut model = Self {
+                key,
+                state: DetailState::Loading,
+                load: None,
+            };
+            model.reload(cx);
+            model
+        })
+    }
+
+    pub fn state(&self) -> &DetailState {
+        &self.state
+    }
+
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.state = DetailState::Loading;
+        cx.notify();
+        let Some(services) = cx.try_global::<DetailServices>() else {
+            self.state = DetailState::Failed(task_error());
+            return;
+        };
+        let core = services.core.clone();
+        let key = self.key.clone();
+        let load = spawn_core(cx, async move { load_detail(&core, &key).await });
+        self.load = Some(cx.spawn(async move |this, cx| {
+            let result = load.await.unwrap_or_else(|_| Err(task_error()));
+            let _ = this.update(cx, |model, cx| {
+                model.state = match result {
+                    Ok(detail) => DetailState::Ready(Arc::new(detail)),
+                    Err(error) => DetailState::Failed(error),
+                };
+                cx.notify();
+            });
+        }));
+    }
 }
 
 /// All reads pass the same skill / agent / row to the bounded core path

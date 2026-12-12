@@ -38,12 +38,17 @@ const SKELETON_ROWS: usize = 6;
 /// The page views the shell keeps alive.
 pub struct Pages {
     pub central: Entity<CentralPage>,
+    detail: Option<(
+        crate::models::detail::SkillKey,
+        Entity<crate::views::detail::SkillDetailView>,
+    )>,
 }
 
 impl Pages {
     pub fn new(central: Entity<CentralModel>, cx: &mut App) -> Self {
         Self {
             central: cx.new(|cx| CentralPage::new(central, cx)),
+            detail: None,
         }
     }
 
@@ -58,8 +63,29 @@ impl Pages {
 
     /// The content for `route`. `title` overrides the route title (a platform
     /// or project name).
-    pub fn render(&self, route: &Route, title: Option<SharedString>) -> AnyElement {
+    pub fn render(
+        &mut self,
+        route: &Route,
+        title: Option<SharedString>,
+        cx: &mut App,
+    ) -> AnyElement {
+        // A detail model is scoped to its observation, unlike the long-lived list.
+        if !matches!(route, Route::Skill(key) if self.detail.as_ref().is_some_and(|(active, _)| active == key))
+        {
+            self.detail = None;
+        }
         match route {
+            Route::Skill(key) => self
+                .detail
+                .get_or_insert_with(|| {
+                    (
+                        key.clone(),
+                        crate::views::detail::SkillDetailView::create(key.clone(), false, cx),
+                    )
+                })
+                .1
+                .clone()
+                .into_any_element(),
             Route::Central => self.central.clone().into_any_element(),
             other => placeholder(other, title).into_any_element(),
         }
