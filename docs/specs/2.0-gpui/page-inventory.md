@@ -143,7 +143,9 @@
 - [x] 远程目标：SSH / WSL、同步（`RemoteTargetsSettingsSection`、`LocalRemoteSyncDialog`、`RemoteTargetSyncButton`）
 - [x] AI provider、GitHub PAT（`SecretValueInput`，凭据只经 `SecretStore`）
 - [x] Central 更新检查模式、关于与更新（版本、数据目录、仓库与发布页入口、再次打开引导）
+- [x] 应用更新（W3-03，#121）启动检查、标题栏提示、手动检查、进度与失败反馈、Windows x64 验签安装、其他平台打开发布页
 
 W2-17 的设置目录、搜索与表单规则在 `views/settings/`，页面在 `shell/settings/`，核心服务接入在
-`models/settings_data/`。交互回归见 `tests/shell_settings.rs`。关于页的更新入口打开发布页。
-自动检查、下载进度、签名验证与安装由 W3-03（#121，spec §7.3）接入。
+`models/settings_data/`。标题栏提示跳转到关于页的 `about-updates`，共用 `models/app_update.rs`
+的状态。交互回归见 `tests/shell_settings.rs`。更新器与隔离签名升级测试见 `updater/` 和
+[Windows 打包说明](../../../packaging/windows/README.md#app-updates)。

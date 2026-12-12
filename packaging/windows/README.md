@@ -70,6 +70,37 @@ NSIS upgrade does not run the 1.x uninstaller, so `installer-hooks.nsh` deletes 
 MSI `MajorUpgrade` removes it with the old product. The MSI component GUID for `skillport-cli` is
 derived from the identifier instead of tauri's random one.
 
+## App updates
+
+The GPUI shell checks the [release feed](https://github.com/bahayonghang/skillsport/releases/latest/download/latest.json)
+once after startup. A newer SemVer version adds a title bar action that opens Settings → About → Updates.
+Only user action starts a download. On macOS and Linux the action opens the releases page.
+Performance runs skip the startup check.
+
+For Windows x64, supply the same Base64-wrapped minisign **public** key as 1.x in
+`TAURI_UPDATER_PUBLIC_KEY` when **compiling** `skillport-desktop` (release workflow handoff to #122).
+An absent or invalid build key skips automatic requests and disables installation.
+Manual checks and the releases page remain available. The feed cannot change the key.
+
+The updater prefers `windows-x86_64-nsis` and accepts the `windows-x86_64` alias.
+The unsigned metadata must name the repository's versioned NSIS asset. The client caps
+metadata at 512 KiB and the installer at 128 MiB, independently of the packaging size budget.
+It verifies the signature over the complete download, checks the staged bytes under a read
+lock and starts NSIS with `/P /UPDATE /R`. Only successful process creation exits the app.
+NSIS restarts it. The installer remains in the OS temporary directory for that handoff.
+
+With Node, Rust and cached NSIS 3.13 (or `NSIS_PATH` pointing to its directory), run from the root:
+
+```sh
+cargo test --locked -p skillport-desktop --lib updater::tests::nsis -- --ignored --nocapture
+```
+
+This opt-in test builds a disposable application and a user-level NSIS fixture, signs it
+with an in-memory test key and serves `latest.json` over loopback. It verifies the arguments,
+replacement executable and restarted version in a temporary folder. The fixture has no registry
+or shortcut actions. Authenticating release artifacts and upgrading an installed 1.x copy
+remain separate checks (#124, #126).
+
 ## Identity
 
 `scripts/release/windows-identity.mjs` loads an identity and classifies it. The release identity
