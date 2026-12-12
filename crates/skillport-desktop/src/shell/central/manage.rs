@@ -132,6 +132,7 @@ impl CentralPage {
             cx.observe_in(&self.target, window, |m, target, window, cx| {
                 if target.read(cx).state().active().id != m.library.target {
                     m.locked.set(false);
+                    crate::shell::settings::close_platform_drawer(window, cx);
                     ui::close_dialog(WINDOW, window, cx);
                 }
             })

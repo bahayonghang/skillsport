@@ -32,6 +32,17 @@ pub struct Finished {
 impl EventEmitter<Finished> for CentralModel {}
 
 impl CentralModel {
+    pub(crate) fn platform_settings(
+        &self,
+        target: &str,
+    ) -> Option<std::sync::Arc<dyn crate::models::settings_data::SettingsDataSource>> {
+        let source = crate::models::settings_data::CoreSettingsDataSource::for_target(
+            self.core.clone()?,
+            target.into(),
+        );
+        Some(std::sync::Arc::new(source))
+    }
+
     pub fn preview_delete(
         &self,
         expected: &str,

@@ -109,7 +109,33 @@ impl Manage {
                 body = body.child(note(t(c::batchInstallRemoteProjectPathHint), cx));
             }
         }
-        body = body.child(t(c::batchInstallPlatformsLabel));
+        body = body.child(
+            line()
+                .justify_between()
+                .flex_wrap()
+                .child(t(c::batchInstallPlatformsLabel))
+                .child(
+                    div()
+                        .debug_selector(|| "central-manage-platforms".into())
+                        .child(
+                            Button::new("manage-platforms", t(c::batchInstallManagePlatforms))
+                                .disabled(busy)
+                                .on_click(cx.listener(|m, _, w, cx| {
+                                    if let Some(source) =
+                                        m.central.read(cx).platform_settings(&m.library.target)
+                                    {
+                                        m.cancel.focus(w, cx);
+                                        crate::shell::settings::open_platform_drawer(
+                                            source,
+                                            m.platforms.clone(),
+                                            w,
+                                            cx,
+                                        );
+                                    }
+                                })),
+                        ),
+                ),
+        );
         if form.destinations.is_empty() {
             body = body.child(note(t(c::batchInstallNoPlatforms), cx));
         }

@@ -21,6 +21,7 @@ mod connections;
 mod fonts;
 mod integrations;
 mod platforms;
+pub(crate) use platforms::{close_platform_drawer, open_platform_drawer};
 mod shared;
 mod sources;
 mod sync;

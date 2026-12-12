@@ -67,6 +67,22 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
         },
     );
     tap(cx, "skill-card-action-alpha-0");
+    tap(cx, "central-manage-platforms");
+    assert_eq!(modal_ids(cx), ["central-manage", "central-platforms"]);
+    tap(cx, "custom-platform-add");
+    assert_eq!(
+        modal_ids(cx),
+        ["central-manage", "central-platforms", "edit-platform"]
+    );
+    press(cx, "escape");
+    tap(cx, "settings-platform-search");
+    cx.simulate_input("codex");
+    redraw(cx);
+    assert!(cx.debug_bounds("visibility-codex").is_some());
+    assert!(cx.debug_bounds("visibility-kiro").is_none());
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["central-manage"]);
+    redraw(cx);
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
     tap(cx, "skill-card-action-alpha-0");
