@@ -162,6 +162,28 @@ fn a_refused_rebuild_shows_the_action_error_and_stays(cx: &mut TestAppContext) {
 // ── Migration ───────────────────────────────────────────────────────
 
 #[gpui::test]
+fn migration_failure_before_mount_is_shown_once_without_details(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            early_migration: Some(MigrationProgress::Failed {
+                error: "private path".into(),
+            }),
+            ..ShellOptions::default()
+        },
+    );
+    assert_eq!(
+        toast_messages(cx),
+        ["Legacy Central migration failed. Check the runtime logs."]
+    );
+    harness.startup.update(cx, |model, cx| {
+        model.on_migration(&MigrationProgress::Started, cx)
+    });
+    redraw(cx);
+    assert_eq!(toast_messages(cx).len(), 1);
+}
+
+#[gpui::test]
 fn a_long_migration_shows_the_notice_then_the_1x_toast(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell_with(cx, ShellOptions::default());
     harness.startup.update(cx, |model, cx| {

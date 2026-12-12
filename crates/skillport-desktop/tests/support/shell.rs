@@ -280,6 +280,7 @@ pub struct Harness {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
     pub projects_open: Option<Arc<Mutex<bool>>>,
     pub startup: StartupStatus,
@@ -294,6 +295,7 @@ impl Default for ShellOptions {
     fn default() -> Self {
         Self {
             platforms: Platforms::default(),
+            early_migration: None,
             projects_open: None,
             startup: StartupStatus::Ready,
             onboarding_completed: true,
@@ -388,6 +390,9 @@ pub fn mount_shell_with(
                 data_watch,
             )
         });
+    if let Some(progress) = options.early_migration {
+        startup.update(cx, |model, cx| model.on_migration(&progress, cx));
+    }
     let deps = ShellDeps {
         central: central.clone(),
         import_intents: intents.clone(),

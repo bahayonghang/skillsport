@@ -141,9 +141,11 @@ impl AppShell {
                 this.offer_onboarding(window, cx);
                 cx.notify();
             }),
-            cx.subscribe_in(&deps.startup, window, |_, _, event, window, cx| {
-                migration_toast(event, window, cx)
-            }),
+            cx.subscribe_in(
+                &deps.startup,
+                window,
+                |_, startup, _: &StartupEvent, window, cx| migration_toast(&startup, window, cx),
+            ),
             cx.subscribe(&deps.data_watch, |this, _, _: &DataChanged, cx| {
                 this.central.update(cx, |model, cx| model.reload(cx));
                 this.projects.update(cx, |model, cx| model.reload(cx));
@@ -170,7 +172,10 @@ impl AppShell {
         // until a control takes it.
         window.focus(&focus, cx);
         // The window's overlay layer exists only once this view is mounted.
-        cx.defer_in(window, |this, window, cx| this.offer_onboarding(window, cx));
+        cx.defer_in(window, |this, window, cx| {
+            migration_toast(&this.startup, window, cx);
+            this.offer_onboarding(window, cx);
+        });
         Self {
             history: NavHistory::new(deps.start),
             layout: SidebarLayout::default(),
@@ -385,7 +390,10 @@ impl AppShell {
 }
 
 /// The 1.x migration toasts (`components/layout/AppShell.tsx`).
-fn migration_toast(event: &StartupEvent, window: &mut Window, cx: &mut App) {
+fn migration_toast(startup: &Entity<StartupModel>, window: &mut Window, cx: &mut App) {
+    let Some(event) = startup.update(cx, |model, _| model.take_migration_notice()) else {
+        return;
+    };
     let toast = match event {
         StartupEvent::MigrationCompleted {
             copied,
@@ -399,10 +407,7 @@ fn migration_toast(event: &StartupEvent, window: &mut Window, cx: &mut App) {
                 ("failed", &failed.to_string()),
             ],
         )),
-        StartupEvent::MigrationFailed(error) => Toast::error(t_with(
-            keys::central::migrationFailed,
-            &[("error", error.as_str())],
-        )),
+        StartupEvent::MigrationFailed => Toast::error(t(keys::shell::migrationFailed)),
     };
     toast.push(window, cx);
 }
