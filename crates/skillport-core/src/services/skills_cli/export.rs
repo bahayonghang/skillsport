@@ -118,6 +118,14 @@ fn validate_skill(value: &serde_json::Value) -> Result<(), SkillsCliError> {
     require_nullable_string(object, "source")?;
     require_nullable_string(object, "sourceType")?;
     require_nullable_string(object, "sourceUrl")?;
+    for field in ["source", "sourceUrl"] {
+        if object[field]
+            .as_str()
+            .is_some_and(|value| !crate::redaction::public_skill_source(value))
+        {
+            return Err(SkillsCliError::ExportInvalid);
+        }
+    }
     require_nullable_string(object, "canonicalPath")?;
     require_nullable_string(object, "folderHash")?;
     require_nullable_string(object, "installedAt")?;
@@ -265,6 +273,34 @@ mod tests {
             validate_export_document(&json.to_string()),
             Err(SkillsCliError::ExportInvalid)
         ));
+    }
+
+    #[test]
+    fn rejects_credentials_in_lock_sources_before_replacing_exports() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("export.json");
+        std::fs::write(&path, "old").unwrap();
+        for (field, value) in [
+            ("source", "ghp_invalid_fixture"),
+            (
+                "sourceUrl",
+                "https://example.invalid/a/github_pat_invalid_fixture",
+            ),
+            (
+                "sourceUrl",
+                "https://example.invalid/a/ghp%5Finvalid_fixture",
+            ),
+            ("sourceUrl", "https://user:invalid@example.invalid/a"),
+            ("source", "owner/repo?token=invalid"),
+        ] {
+            let mut json: serde_json::Value = serde_json::from_str(&valid_json()).unwrap();
+            json["skills"][0][field] = serde_json::json!(value);
+            assert!(matches!(
+                export_inventory_sync(&path, &json.to_string()),
+                Err(SkillsCliError::ExportInvalid)
+            ));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+        }
     }
 
     #[test]
