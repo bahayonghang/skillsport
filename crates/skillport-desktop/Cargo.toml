@@ -38,6 +38,11 @@ futures-util.workspace = true
 # License: 0BSD OR Apache-2.0 (deps recvmsg, doctest-file: 0BSD; widestring: MIT OR Apache-2.0).
 interprocess = "2.4"
 thiserror.workspace = true
+semver = "1"
+base64.workspace = true
+minisign-verify.workspace = true
+reqwest.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
@@ -47,6 +52,7 @@ windows = { version = "0.62", features = ["UI_ViewManagement"] }
 windows-sys = { workspace = true, features = [
   "Wdk_System_SystemServices",
   "Win32_Graphics_Dwm",
+  "Win32_Storage_FileSystem",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
@@ -69,4 +75,3 @@ static_vcruntime = "3.0.0"
 skillport-core = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
-tempfile.workspace = true

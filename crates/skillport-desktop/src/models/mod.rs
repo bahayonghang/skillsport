@@ -1,5 +1,6 @@
 //! Domain entities (spec §4.3).
 
+pub mod app_update;
 pub mod appearance;
 pub mod central;
 pub mod core_future;

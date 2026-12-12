@@ -284,6 +284,8 @@
 
 ### W3-04 Release workflow 改造为 GPUI 产物
 
+- **W3-03 交接**：编译 Windows x64 的 `skillport-desktop` 前注入 `TAURI_UPDATER_PUBLIC_KEY`，沿用 Tauri 的 Base64 包装公钥。运行时不读环境变量换钥。保留最终 NSIS 的独立验签，隔离演练见 [Windows 打包说明](../../../packaging/windows/README.md#app-updates)。
+
 - **范围**：`.github/workflows/release-desktop.yml` 改为构建 desktop crate 并调用 W3-01 / W3-02 的打包；保持签名顺序 Authenticode → `.sig`（`npx @tauri-apps/cli signer sign`）→ `generate-latest-json.mjs`；`release-context.mjs` 的版本来源与 Tauri 壳闸门随之调整；release / signing / artifacts 相关脚本与测试更新；`updater-staging-smoke` 改造。
 - **W3-01 交接**：分别执行 `cargo build -p skillport-desktop --release --locked` 和 `cargo build -p skillport-cli --release --locked`，将两个 exe 通过 `--binary` 和 `--cli-binary` 传给 `scripts/release/build-windows-artifacts.mjs`。Authenticode 是否覆盖 `skillport-cli.exe` 需按 1.x 的签名范围核对（W3-01 未核对）。
 - **验收**：rehearsal 模式完整跑通并产出全部产物；NSIS、`.sig`、`latest.json`、MSI、ZIP 版本与哈希一致。

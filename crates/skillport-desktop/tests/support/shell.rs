@@ -13,6 +13,7 @@ use skillport_core::services::projects::ProjectDto;
 use skillport_core::services::startup::StartupStatus;
 use skillport_core::targets::{TargetKind, TargetSummary};
 use skillport_desktop::i18n::Language;
+use skillport_desktop::models::app_update::{AppUpdateModel, UpdateFuture, UpdateSource};
 use skillport_desktop::models::appearance::{
     AppearanceDeps, AppearanceModel, AppearanceStore, StoreFuture, StoredAppearance,
 };
@@ -32,6 +33,7 @@ use skillport_desktop::shell::route::Route;
 use skillport_desktop::shell::settings::{FontCatalog, SettingsPageDeps};
 use skillport_desktop::shell::{self, AppShell, ShellDeps};
 use skillport_desktop::theme::typography::FontPreference;
+use skillport_desktop::updater::{Progress, Release, UpdateError};
 
 use super::ui::{mount, redraw};
 
@@ -324,10 +326,24 @@ pub struct Harness {
     pub central_error: Arc<Mutex<Option<&'static str>>>,
 }
 
+struct Updates(Mutex<Vec<Result<Option<Release>, UpdateError>>>);
+
+impl UpdateSource for Updates {
+    fn check(&self) -> UpdateFuture<Option<Release>> {
+        let response = self.0.lock().unwrap().remove(0);
+        Box::pin(async move { response })
+    }
+
+    fn install(&self, _: Release, _: async_channel::Sender<Progress>) -> UpdateFuture<()> {
+        Box::pin(async { Err(UpdateError::Signature) })
+    }
+}
+
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
     /// Use the already seeded pool. Reopening would reset built-in installation roots.
     pub central_core: Option<skillport_desktop::core_state::CoreState>,
+    pub updates: Vec<Result<Option<Release>, UpdateError>>,
     pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
@@ -345,6 +361,7 @@ pub struct ShellOptions {
 impl Default for ShellOptions {
     fn default() -> Self {
         Self {
+            updates: Vec::new(),
             platforms: Platforms::default(),
             central_db: None,
             central_core: None,
@@ -467,6 +484,8 @@ pub fn mount_shell_with(
         startup.update(cx, |model, cx| model.on_migration(&progress, cx));
     }
     let settings_core = skillport_desktop::core_state::CoreState::pending();
+    let auto_check = !options.updates.is_empty();
+    let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
     let deps = ShellDeps {
         central: central.clone(),
         import_intents: intents.clone(),
@@ -477,6 +496,8 @@ pub fn mount_shell_with(
         data_watch: data_watch.clone(),
         start: Route::Central,
         settings: SettingsPageDeps {
+            updates,
+            auto_check,
             data_dir: std::env::temp_dir().join("skillport-shell-test"),
             fonts: font_catalog(),
             core: settings_core.clone(),

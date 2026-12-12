@@ -52,6 +52,9 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   Both use `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`,
   `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.
   The mounted reader and isolated library are exercised in `tests/skill_detail.rs`.
+- The GPUI app updater lives under `crates/skillport-desktop/src/updater/`. The title bar
+  and `shell/settings/updates.rs` share `models/app_update.rs`. See `tests/shell_settings.rs`
+  and [the isolated NSIS rehearsal](packaging/windows/README.md#app-updates).
 - `src/i18n/` contains English and Chinese user-visible strings; `src/i18n/locales/{en,zh}.json`
   is also the source for the 2.0 desktop typed keys (`crates/skillport-desktop/build.rs`).
 - `src/test/` contains Vitest setup, fixtures, and renderer tests.

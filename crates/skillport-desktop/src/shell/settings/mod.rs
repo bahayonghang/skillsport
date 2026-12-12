@@ -26,6 +26,7 @@ mod shared;
 mod sources;
 mod sync;
 mod target_form;
+mod updates;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -33,13 +34,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    point, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window,
+    point, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
 };
 
 use crate::core_state::CoreState;
 use crate::i18n::{keys, t, t_with};
+use crate::models::app_update::{AppUpdateModel, ReleaseSource};
 use crate::models::appearance::AppearanceModel;
 use crate::models::platforms::PlatformModel;
 use crate::models::settings::SettingsModel;
@@ -59,6 +61,8 @@ pub const HIGHLIGHT: Duration = Duration::from_millis(1800);
 
 /// What the page reads besides the global models.
 pub struct SettingsPageDeps {
+    pub updates: Entity<AppUpdateModel>,
+    pub auto_check: bool,
     /// The app data folder (About).
     pub data_dir: PathBuf,
     /// Installed font families (font names are checked against it).
@@ -73,8 +77,11 @@ impl SettingsPageDeps {
         core: CoreState,
         platforms: Entity<PlatformModel>,
         target: Entity<TargetModel>,
+        cx: &mut App,
     ) -> Self {
         Self {
+            updates: cx.new(|_| AppUpdateModel::new(std::sync::Arc::new(ReleaseSource))),
+            auto_check: !crate::perf::enabled() && crate::updater::automatic_check_enabled(),
             data_dir: skillport_core::paths::app_data_dir(),
             fonts: fonts::system_catalog(),
             core,
@@ -133,6 +140,7 @@ impl SettingsPage {
         let connections = RemoteTargetsModel::create(source.clone(), deps.target.clone(), cx);
         let sources = sources::create(deps.core.clone(), cx);
         let subscriptions = vec![
+            cx.observe(&deps.updates, |_, _, cx| cx.notify()),
             cx.subscribe(
                 &deps.target,
                 |page, _, _: &crate::models::target::TargetSwitched, cx| {
