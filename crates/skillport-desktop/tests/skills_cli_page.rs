@@ -27,14 +27,14 @@ fn tap(cx: &mut VisualTestContext, tag: &'static str) {
 }
 
 #[derive(Default)]
-struct Fixture(Mutex<Vec<String>>);
+struct Fixture(Mutex<Vec<String>>, Option<SkillsCliUpdateInventory>);
 impl Source for Fixture {
     fn call(&self, _job: String, request: Request) -> CoreFuture<Reply> {
         let mut calls = self.0.lock().unwrap();
         let reply = match request {
             Request::Load => {
                 calls.push("list".into());
-                let snapshot=serde_json::from_value(serde_json::json!({"canonicalRoot":"root","lockPath":"lock","skills":[{
+                let mut snapshot:SkillsCliGlobalSnapshot=serde_json::from_value(serde_json::json!({"canonicalRoot":"root","lockPath":"lock","skills":[{
                     "name":"alpha","installKind":"canonical","agents":[],"source":"org/repo","sourceTypeBucket":"github","canonicalPath":"/root/alpha",
                     "placements":[{"agentId":"cursor","displayName":"Cursor","state":"missing","targetPath":"test"}]
                 },{
@@ -44,6 +44,13 @@ impl Source for Fixture {
                     "name":"offline","installKind":"canonical","agents":[],"source":"org/repo","sourceTypeBucket":"github",
                     "placements":[{"agentId":"cursor","displayName":"Cursor","state":"unavailable","targetPath":"test","reasonCode":"platform_disabled"}]
                 }]})).unwrap();
+                if let Some(cache) = &self.1 {
+                    for row in cache.skills.iter().skip(1) {
+                        let mut skill = snapshot.skills[0].clone();
+                        skill.name = row.skill_name.clone();
+                        snapshot.skills.push(skill);
+                    }
+                }
                 let targets = vec![SkillsCliInstallTarget {
                     id: "cursor".into(),
                     display_name: "Cursor".into(),
@@ -62,7 +69,9 @@ impl Source for Fixture {
                         }),
                         recent: Some(vec!["org/repo".into()]),
                     }),
-                    Err(IpcError::new("internal.unexpected", "Unavailable", true)),
+                    self.1
+                        .clone()
+                        .ok_or_else(|| IpcError::new("internal.unexpected", "Unavailable", true)),
                 )
             }
             Request::Preview(source) => {
@@ -144,6 +153,27 @@ impl Source for Fixture {
                 );
                 calls.push(format!("export:{}", export["scope"].as_str().unwrap()));
                 Reply::Exported(selected.is_some())
+            }
+            Request::Check => {
+                calls.push("check".into());
+                Reply::Updated(updates("update_available"))
+            }
+            Request::Apply(repo, selections) => {
+                assert_eq!(selections.len(), 1);
+                let pin = &selections[0];
+                calls.push(format!(
+                    "apply:{repo}:{}:{}:{}",
+                    pin.skill_name, pin.expected_pending_revision, pin.expected_pending_digest
+                ));
+                Reply::Changed(vec![pin.skill_name.clone()])
+            }
+            Request::Verify(names) => {
+                calls.push(format!("verify:{}", names.join(",")));
+                Reply::Updated(updates("baseline_required"))
+            }
+            Request::Recover(operation) => {
+                calls.push(format!("recover:{operation}"));
+                Reply::Changed(vec![])
             }
             _ => panic!("unexpected request"),
         };
@@ -243,4 +273,195 @@ fn inventory_is_local_and_selectable(cx: &mut TestAppContext) {
             "{expected} {calls:?}"
         );
     }
+}
+
+fn updates(status: &str) -> SkillsCliUpdateInventory {
+    SkillsCliUpdateInventory {
+        skills:vec![serde_json::from_value(serde_json::json!({
+            "skillName":"alpha","repositoryKey":"org/repo","skillPath":"alpha",
+            "status":status,"pendingRevisionSha":"rev2","pendingUpstreamDigest":"digest",
+            "installedRevisionSha":"rev1","observedRevisionSha":"rev2",
+            "isStale":false,"blockers":[],"changeSummary":["SKILL.md"],"argvPreview":["refresh","alpha"]
+        })).unwrap()],
+        repositories:vec![],
+        pending_recovery:None,
+        last_success_at:None,
+        capability:updates::update_capability_plan(),
+    }
+}
+
+#[gpui::test]
+fn review_pins_after_a_failed_cache_read(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let fixture = Arc::new(Fixture::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "cli-updates");
+    wait(cx, "cli-update-error");
+    tap(cx, "cli-update-check");
+    wait(cx, "cli-update-preview");
+    assert_eq!(*fixture.0.lock().unwrap(), ["list", "check"]);
+    tap(cx, "cli-update-apply");
+    wait(cx, "skills-cli-ready");
+    assert_eq!(
+        *fixture.0.lock().unwrap(),
+        ["list", "check", "apply:org/repo:alpha:rev2:digest", "list"]
+    );
+}
+
+#[gpui::test]
+fn baseline_needs_explicit_overwrite_even_after_verify(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let fixture = Arc::new(Fixture(
+        Mutex::default(),
+        Some(updates("baseline_required")),
+    ));
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "skill-card-select-alpha");
+    tap(cx, "cli-batch-update");
+    tap(cx, "cli-update-apply");
+    tap(cx, "cli-verify");
+    wait(cx, "cli-overwrite-warning");
+    wait(cx, "skills-cli-ready");
+    assert_eq!(*fixture.0.lock().unwrap(), ["list", "verify:alpha"]);
+    tap(cx, "cli-reinstall");
+    wait(cx, "skills-cli-ready");
+    assert_eq!(
+        *fixture.0.lock().unwrap(),
+        [
+            "list",
+            "verify:alpha",
+            "apply:org/repo:alpha:rev2:digest",
+            "list"
+        ]
+    );
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[derive(Default)]
+struct SlowCheck {
+    inner: Fixture,
+    job: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>>,
+}
+
+impl Source for SlowCheck {
+    fn call(&self, job: String, request: Request) -> CoreFuture<Reply> {
+        match request {
+            Request::Check => {
+                let (send, recv) = tokio::sync::oneshot::channel();
+                *self.job.lock().unwrap() = Some((job, send));
+                Box::pin(async move {
+                    recv.await.unwrap();
+                    Err(IpcError::new("skills_cli.cancelled", "Cancelled", false))
+                })
+            }
+            Request::Cancel => {
+                let (id, send) = self.job.lock().unwrap().take().unwrap();
+                assert_eq!(job, id);
+                send.send(()).unwrap();
+                Box::pin(async { Ok(Reply::Cancelled) })
+            }
+            other => self.inner.call(job, other),
+        }
+    }
+}
+
+#[gpui::test]
+fn checking_locks_the_drawer_until_cancellation(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let fixture = Arc::new(SlowCheck::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "cli-updates");
+    tap(cx, "cli-update-check");
+    press(cx, "escape");
+    tap(cx, "cli-update-cancel");
+    wait(cx, "skills-cli-ready");
+    assert_eq!(*fixture.inner.0.lock().unwrap(), ["list", "list"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn pending_recovery_blocks_apply_from_detail(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let mut inventory = updates("update_available");
+    inventory.pending_recovery = Some(updates::SkillsCliPendingRecovery {
+        operation_id: "pending-id".into(),
+        phase: "failed".into(),
+        last_error_code: None,
+    });
+    let fixture = Arc::new(Fixture(Mutex::default(), Some(inventory)));
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "skill-card-alpha");
+    press(cx, "enter");
+    wait(cx, "cli-document");
+    tap(cx, "cli-detail-update");
+    tap(cx, "cli-update-apply");
+    tap(cx, "cli-recover");
+    wait(cx, "skills-cli-ready");
+    assert_eq!(
+        *fixture.0.lock().unwrap(),
+        ["list", "doc:alpha", "recover:pending-id", "list"]
+    );
+}
+
+#[gpui::test]
+fn long_review_keeps_the_confirm_action_reachable(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let mut inventory = updates("update_available");
+    for n in 0..150 {
+        let mut row = inventory.skills[0].clone();
+        row.skill_name = format!("current-{n}");
+        row.status = SkillsCliUpdateStatus::Current;
+        row.pending_revision_sha = None;
+        inventory.skills.push(row);
+    }
+    let fixture = Arc::new(Fixture(Mutex::default(), Some(inventory)));
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "cli-updates");
+    tap(cx, "cli-update-apply");
+    wait(cx, "skills-cli-ready");
+    assert_eq!(
+        *fixture.0.lock().unwrap(),
+        ["list", "apply:org/repo:alpha:rev2:digest", "list"]
+    );
 }

@@ -122,6 +122,18 @@ impl Panel {
                     .disabled(busy)
                     .on_click(cx.listener(move |p, _, _, cx| p.plan(selection.clone(), cx))),
             ));
+        let update_name = name.clone();
+        let actions = actions.child(tagged(
+            "cli-detail-update",
+            Button::new("update", t(k::detail::update))
+                .disabled(busy)
+                .on_click(cx.listener(move |p, _, w, cx| {
+                    p.focus.focus(w, cx);
+                    p.mode = Mode::Updates(HashSet::from([update_name.clone()]));
+                    p.error = None;
+                    cx.notify();
+                })),
+        ));
         let placements = view::ordered(skill, &self.data.targets);
         let associated = placements
             .iter()

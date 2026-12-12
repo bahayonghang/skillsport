@@ -221,6 +221,35 @@ impl Page {
                     .disabled(self.list.read(cx).is_empty())
                     .on_click(move |_, _, cx| list.update(cx, |l, cx| l.select_all(cx))),
             );
+        let count = self
+            .updates
+            .iter()
+            .flat_map(|u| &u.skills)
+            .filter(|r| r.pending_revision_sha.is_some())
+            .count();
+        let caption = if count > 0 {
+            t_with(k::updateBadge, &[("count", &count.to_string())])
+        } else {
+            t(k::updates::checkUpdates)
+        };
+        let summary = summary.child(
+            div().debug_selector(|| "cli-updates".into()).child(
+                Button::new("cli-update-review", caption)
+                    .ghost()
+                    .disabled(self.busy(cx))
+                    .on_click(cx.listener(|p, _, w, cx| {
+                        if let Some(data) = &p.inventory {
+                            let all = data
+                                .snapshot
+                                .skills
+                                .iter()
+                                .map(|s| s.name.clone())
+                                .collect();
+                            p.open(Mode::Updates(all), w, cx)
+                        }
+                    })),
+            ),
+        );
         let summary = summary.child(
             div().debug_selector(|| "cli-cleanup".into()).child(
                 Button::new("cleanup", t(k::cleanupUnavailable))
@@ -265,6 +294,15 @@ impl Page {
                         .on_click(move |_, _, cx| list.update(cx, |l, cx| l.clear_selection(cx))),
                 );
             let batch = batch
+                .child(
+                    div().debug_selector(|| "cli-batch-update".into()).child(
+                        Button::new("batch-update", t(k::batch::update))
+                            .disabled(self.busy(cx))
+                            .on_click(cx.listener(|p, _, w, cx| {
+                                p.open(Mode::Updates(p.selected(cx)), w, cx)
+                            })),
+                    ),
+                )
                 .child(
                     div().debug_selector(|| "cli-batch-open".into()).child(
                         Button::new("cli-links", t(k::manageLinks))

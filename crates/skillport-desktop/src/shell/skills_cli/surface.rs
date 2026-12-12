@@ -9,12 +9,14 @@ mod cleanup;
 mod detail;
 mod install;
 mod remove;
+mod updates;
 use skillport_core::services::skills_cli::{SkillsCliRemovePlan, SkillsCliSkillDoc};
 use view::Mutation;
 
 pub(super) const KEY: &str = "skills-cli-surface";
 
 pub(super) enum Mode {
+    Updates(HashSet<String>),
     Cleanup,
     Install,
     Detail(String, bool),
@@ -23,6 +25,7 @@ pub(super) enum Mode {
 }
 
 struct Panel {
+    focus: gpui::FocusHandle,
     model: Entity<SkillsCliModel>,
     data: Arc<Inventory>,
     mode: Mode,
@@ -50,6 +53,7 @@ impl Page {
             return;
         }
         let title = match &mode {
+            Mode::Updates(_) => t(k::updates::checkUpdates),
             Mode::Cleanup => t(k::cleanup::title),
             Mode::Install if data.doctor.is_err() => return,
             Mode::Install => t(k::install::title),
@@ -71,6 +75,9 @@ impl Page {
                     p.locked.set(false);
                     ui::close_dialog(KEY, w, cx);
                     return;
+                }
+                if m.job().is_none() {
+                    p.locked.set(false);
                 }
                 if let Some(data) = m.data.clone() {
                     p.data = data;
@@ -97,6 +104,7 @@ impl Page {
                 candidates.sort_by_key(|(_, stale)| !*stale);
             }
             Panel {
+                focus: cx.focus_handle(),
                 candidates,
                 chosen,
                 model: model.clone(),
@@ -155,7 +163,11 @@ impl Panel {
     fn submit(&mut self, request: Request, cx: &mut Context<Self>) {
         let lock = matches!(
             request,
-            Request::Install(_) | Request::Placement(..) | Request::Recover(_) | Request::Verify(_)
+            Request::Check
+                | Request::Install(_)
+                | Request::Placement(..)
+                | Request::Recover(_)
+                | Request::Verify(_)
         );
         if self.model.update(cx, |m, cx| m.run(request, cx)) {
             self.locked.set(lock);
@@ -164,7 +176,12 @@ impl Panel {
         }
     }
     fn receive(&mut self, outcome: &Outcome, w: &mut Window, cx: &mut Context<Self>) {
-        self.locked.set(false);
+        if !matches!(
+            self.model.read(cx).job(),
+            Some(Job::Check | Job::Apply | Job::Install | Job::Verify)
+        ) {
+            self.locked.set(false);
+        }
         match outcome {
             Outcome::Done(Reply::Document(doc)) if matches!(&self.mode,Mode::Detail(name,_) if name==&doc.skill_name) =>
             {
@@ -228,6 +245,32 @@ impl Panel {
                     self.force = false;
                 }
             }
+            Outcome::Batch {
+                kind: Job::Apply,
+                succeeded,
+                failed,
+            } => {
+                if failed.is_empty() {
+                    ui::close_dialog(KEY, w, cx);
+                    Toast::success(t_with(
+                        k::updates::applySuccess,
+                        &[("count", &succeeded.to_string())],
+                    ))
+                    .push(w, cx);
+                } else {
+                    if let Mode::Updates(names) = &mut self.mode {
+                        names.retain(|name| failed.iter().any(|(failed, _)| name == failed));
+                    }
+                    self.error = Some(
+                        format!(
+                            "{}  {}",
+                            failed[0].0,
+                            i18n::format_backend_error(&failed[0].1)
+                        )
+                        .into(),
+                    );
+                }
+            }
             Outcome::Failed(_, err) => self.error = Some(i18n::format_backend_error(err)),
             Outcome::Done(Reply::Preview(preview)) => {
                 self.install.publish(
@@ -286,6 +329,7 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match &self.mode {
+            Mode::Updates(names) => self.update_view(names, cx),
             Mode::Cleanup => self.cleanup_view(cx),
             Mode::Install => self.install_view(cx),
             Mode::Detail(name, links) => self.detail(name.clone(), *links, cx),
@@ -293,6 +337,7 @@ impl Render for Panel {
             Mode::Batch(names) => self.batch(names, cx),
         };
         column()
+            .track_focus(&self.focus)
             .children(
                 self.error
                     .clone()

@@ -185,6 +185,10 @@ impl SkillsCliModel {
     pub fn on_progress(&mut self, event: &SkillsCliUpdateProgress, cx: &mut Context<Self>) {
         if self.local
             && self.job_id() == Some(&event.job_id)
+            && self
+                .progress
+                .as_ref()
+                .is_none_or(|p| p.terminal_status.is_none())
             && matches!(self.job(), Some(Job::Check | Job::Apply))
         {
             self.progress = Some(event.clone());
@@ -315,6 +319,10 @@ impl SkillsCliModel {
         }
     }
 
+    pub fn cancelling(&self) -> bool {
+        self.cancelling.is_some()
+    }
+
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.cancelling.is_some()
             || !matches!(
@@ -337,10 +345,12 @@ impl SkillsCliModel {
                 }
                 if let Err(error) = result {
                     m.cancelling = None;
+                    cx.notify();
                     cx.emit(Outcome::Failed(Job::Read, error));
                 }
             })
             .ok();
         }));
+        cx.notify();
     }
 }

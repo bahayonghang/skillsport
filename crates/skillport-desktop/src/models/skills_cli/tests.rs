@@ -29,6 +29,11 @@ fn local_selection_and_progress_do_not_survive_switches(cx: &mut TestAppContext)
         };
         m.on_progress(&progress, cx);
         assert!(m.progress.is_some());
+        let mut terminal = progress.clone();
+        terminal.terminal_status = Some("succeeded".into());
+        m.on_progress(&terminal, cx);
+        m.on_progress(&progress, cx);
+        assert_eq!(m.progress.as_ref(), Some(&terminal));
         m.set_local(false, cx);
         assert!(!m.run(Request::Check, cx));
         assert!(m.progress.is_none());
