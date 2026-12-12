@@ -1,0 +1,406 @@
+//! Custom platform editor and category / tool visibility.
+use super::{shared::*, SettingsPage};
+use crate::i18n::{
+    keys::{common, platformDialog as dialog, platformTargets, settings as k, sidebar},
+    t, t_with,
+};
+use crate::models::{
+    platforms::{PlatformModel, PlatformPhase},
+    settings_data::{PlatformSettingsModel, SettingsDataSource},
+};
+use crate::theme::tokens::settings as geo;
+use crate::ui::{
+    input_state, search_input, ActionFeedback, Button, Dialog, DialogAction, InputEvent,
+    InputState, Select, SettingRow, Switch,
+};
+use crate::views::settings::{
+    catalog::expander::{CUSTOM_PLATFORMS, PLATFORM_VISIBILITY},
+    platforms::{group, suggested_path},
+};
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window,
+};
+use skillport_core::services::agents::{
+    AgentWithStatus, CustomAgentConfig, UpdateCustomAgentConfig,
+};
+use std::sync::Arc;
+
+type Model = Entity<PlatformSettingsModel>;
+
+pub(super) struct State {
+    pub model: Model,
+    filter: Option<Entity<InputState>>,
+    collapsed: [bool; 2],
+}
+
+impl State {
+    pub fn new(
+        source: Arc<dyn SettingsDataSource>,
+        platforms: Entity<PlatformModel>,
+        cx: &mut App,
+    ) -> Self {
+        Self {
+            model: PlatformSettingsModel::create(source, platforms, cx),
+            filter: None,
+            collapsed: [false; 2],
+        }
+    }
+}
+
+pub(super) fn render(
+    page: &mut SettingsPage,
+    window: &mut Window,
+    cx: &mut Context<SettingsPage>,
+) -> Vec<AnyElement> {
+    let filter = page
+        .platforms
+        .filter
+        .get_or_insert_with(|| {
+            let input = input_state(t(k::platformSearchPlaceholder), window, cx);
+            cx.subscribe(&input, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+            .detach();
+            input
+        })
+        .clone();
+    let state = &page.platforms;
+    let model = state.model.read(cx);
+    let platforms = model.platforms().read(cx);
+    let mut body = Vec::new();
+    if let Some(error) = model.last_error() {
+        body.push(issue(error, cx));
+    }
+    match platforms.phase() {
+        PlatformPhase::Failed(error) => {
+            let platforms = model.platforms().clone();
+            return vec![retry(
+                error,
+                move |cx| platforms.update(cx, |p, cx| p.reload(cx)),
+                cx,
+            )];
+        }
+        PlatformPhase::Loading => {
+            return vec![note(t(common::loading), false, cx).into_any_element()]
+        }
+        PlatformPhase::Ready => {}
+    }
+    let source = state.model.clone();
+    let add = Button::new("custom-platform-add", t(common::add))
+        .on_click(move |_, w, cx| open(source.clone(), None, w, cx));
+    let mut custom = page.section(CUSTOM_PLATFORMS, cx).row(
+        page.item(
+            "platform-add",
+            SettingRow::new("platform-add", t(k::addPlatform)).control(
+                gpui::div()
+                    .debug_selector(|| "custom-platform-add".into())
+                    .child(add),
+                geo::CONTROL_BUTTON_W,
+            ),
+        ),
+    );
+    for agent in platforms
+        .agents()
+        .iter()
+        .filter(|a| !a.is_builtin && a.id != "central")
+    {
+        let source = state.model.clone();
+        let target = agent.clone();
+        let edit = Button::new(
+            SharedString::from(format!("edit-{}", agent.id)),
+            t(common::edit),
+        )
+        .accessible_name(t_with(
+            k::editPlatformLabel,
+            &[("name", &agent.display_name)],
+        ))
+        .on_click(move |_, w, cx| open(source.clone(), Some(&target), w, cx));
+        let source = state.model.clone();
+        let label = t_with(k::removePlatformLabel, &[("name", &agent.display_name)]);
+        let id = agent.id.clone();
+        let remove = Button::new(
+            SharedString::from(format!("remove-{id}")),
+            t(common::delete),
+        )
+        .ghost()
+        .disabled(model.is_busy(&id))
+        .accessible_name(label.clone())
+        .on_click(move |_, w, cx| {
+            let id = id.clone();
+            let source = source.clone();
+            confirm(
+                label.clone(),
+                common::delete,
+                move |cx| source.update(cx, |m, cx| m.remove(&id, cx)),
+                w,
+                cx,
+            )
+        });
+        custom = custom.row(
+            SettingRow::new(format!("custom-{}", agent.id), agent.display_name.clone())
+                .description(agent.global_skills_dir.clone())
+                .control(actions().child(edit).child(remove), geo::CONTROL_SELECT_W),
+        );
+    }
+    body.push(page.anchor(CUSTOM_PLATFORMS, custom));
+    let query = filter.read(cx).value();
+    let searching = !query.trim().is_empty();
+    let mut section = page.section(PLATFORM_VISIBILITY, cx).row(
+        page.item(
+            "platform-filter",
+            SettingRow::new("platform-filter", t(k::platformSearchLabel)).control(
+                gpui::div()
+                    .w(geo::CONTROL_SELECT_W)
+                    .debug_selector(|| "settings-platform-search".into())
+                    .child(
+                        search_input("visibility-search", &filter).label(t(k::platformSearchLabel)),
+                    ),
+                geo::CONTROL_SELECT_W,
+            ),
+        ),
+    );
+    let visibility = platforms.visibility();
+    let mut matched = false;
+    for (index, (title, visible, other)) in [
+        (
+            sidebar::categoryCoding,
+            visibility.coding,
+            visibility.lobster,
+        ),
+        (
+            sidebar::categoryLobster,
+            visibility.lobster,
+            visibility.coding,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lobster = index == 1;
+        let group = group(platforms.agents(), lobster, &query);
+        if searching && group.universal.is_empty() && group.others.is_empty() {
+            continue;
+        }
+        matched = true;
+        let source = state.model.clone();
+        let toggle = Switch::new(("show-category", index), visible)
+            .accessible_name(t_with(
+                k::toggleCategoryVisibilityLabel,
+                &[("name", &t(title))],
+            ))
+            .disabled(visible && !other)
+            .on_change(move |value, _, cx| {
+                source.update(cx, |m, cx| m.set_category_visible(lobster, value, cx))
+            });
+        let settings = cx.entity();
+        let collapsed = !searching && state.collapsed[index];
+        let expand = Button::new(
+            ("expand-category", index),
+            t(if collapsed {
+                common::expand
+            } else {
+                common::collapse
+            }),
+        )
+        .ghost()
+        .expanded(!collapsed)
+        .disabled(searching)
+        .on_click(move |_, _, cx| {
+            settings.update(cx, |p, cx| {
+                p.platforms.collapsed[index] = !collapsed;
+                cx.notify();
+            })
+        });
+        section = section.row(
+            SettingRow::new(format!("category-{index}"), t(title))
+                .description(t(if lobster {
+                    k::platformGroupLobsterDesc
+                } else {
+                    k::platformGroupCodingDesc
+                }))
+                .control(actions().child(expand).child(toggle), geo::CONTROL_SELECT_W),
+        );
+        if collapsed {
+            continue;
+        }
+        let switches = |list: Vec<&AgentWithStatus>| {
+            actions().children(list.into_iter().map(|agent| {
+                let source = state.model.clone();
+                let id = agent.id.clone();
+                let label = t_with(
+                    k::togglePlatformVisibilityLabel,
+                    &[("name", &agent.display_name)],
+                );
+                let selector = format!("visibility-{id}");
+                gpui::div().debug_selector(move || selector).child(
+                    Switch::new(SharedString::from(id.clone()), agent.is_enabled)
+                        .label(agent.display_name.clone())
+                        .accessible_name(label)
+                        .disabled(model.is_busy(&id))
+                        .on_change(move |enabled, _, cx| {
+                            source.update(cx, |m, cx| m.set_enabled(&id, enabled, cx))
+                        }),
+                )
+            }))
+        };
+        if !group.universal.is_empty() {
+            section = section.row(
+                SettingRow::new("visibility-universal", t(platformTargets::universalLabel))
+                    .body(switches(group.universal)),
+            );
+        }
+        if !group.others.is_empty() {
+            section = section.row(
+                SettingRow::new(format!("visibility-{index}"), t(k::platformItemVisible))
+                    .body(switches(group.others)),
+            );
+        }
+    }
+    if !matched {
+        section = section.row(SettingRow::new(
+            "visibility-none",
+            t(k::platformSearchEmpty),
+        ));
+    }
+    body.push(page.anchor(PLATFORM_VISIBILITY, section));
+    body
+}
+
+const EDIT: &str = "edit-platform";
+struct Editor {
+    source: Model,
+    id: Option<String>,
+    name: Entity<InputState>,
+    path: Entity<InputState>,
+    lobster: bool,
+    suggested: String,
+    feedback: ActionFeedback,
+}
+
+fn open(source: Model, agent: Option<&AgentWithStatus>, window: &mut Window, cx: &mut App) {
+    let editor = cx.new(|cx: &mut Context<Editor>| {
+        let name = input_state(t(dialog::namePlaceholder), window, cx);
+        let path = input_state(t(dialog::dirPlaceholder), window, cx);
+        if let Some(agent) = agent {
+            name.update(cx, |s, cx| {
+                s.set_value(agent.display_name.clone(), window, cx)
+            });
+            path.update(cx, |s, cx| {
+                s.set_value(agent.global_skills_dir.clone(), window, cx)
+            });
+        } else {
+            cx.subscribe_in(&name, window, |editor, name, event, window, cx| {
+                if matches!(event, InputEvent::Change)
+                    && editor.path.read(cx).value().as_ref() == editor.suggested
+                {
+                    editor.suggested = suggested_path(&name.read(cx).value());
+                    editor.path.update(cx, |s, cx| {
+                        s.set_value(editor.suggested.clone(), window, cx)
+                    });
+                }
+            })
+            .detach();
+        }
+        Editor {
+            source,
+            id: agent.map(|a| a.id.clone()),
+            name,
+            path,
+            lobster: agent.is_some_and(|a| a.category == "lobster"),
+            suggested: String::new(),
+            feedback: ActionFeedback::default(),
+        }
+    });
+    Dialog::new(
+        EDIT,
+        t(if agent.is_some() {
+            dialog::editTitle
+        } else {
+            dialog::addTitle
+        }),
+    )
+    .body(editor.clone())
+    .action(DialogAction::cancel())
+    .action(
+        DialogAction::new("save", t(common::save), move |w, cx| {
+            editor.update(cx, |v, cx| v.save(w, cx))
+        })
+        .primary()
+        .keep_open(),
+    )
+    .open(window, cx);
+}
+
+impl Editor {
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.feedback.begin() {
+            return;
+        }
+        let display_name = self.name.read(cx).value().trim().to_string();
+        let global_skills_dir = self.path.read(cx).value().trim().to_string();
+        if display_name.is_empty() || global_skills_dir.is_empty() {
+            self.feedback.fail(t(if display_name.is_empty() {
+                dialog::nameRequired
+            } else {
+                dialog::dirRequired
+            }));
+            cx.notify();
+            return;
+        }
+        let category = Some(if self.lobster { "lobster" } else { "coding" }.to_string());
+        let done = completion(EDIT, window, cx, |s| &mut s.feedback);
+        self.source.update(cx, |m, cx| match self.id.clone() {
+            Some(id) => m.update(
+                id,
+                UpdateCustomAgentConfig {
+                    display_name,
+                    global_skills_dir,
+                    category,
+                },
+                done,
+                cx,
+            ),
+            None => m.add(
+                CustomAgentConfig {
+                    id: None,
+                    display_name,
+                    global_skills_dir,
+                    category,
+                },
+                done,
+                cx,
+            ),
+        });
+        cx.notify();
+    }
+}
+impl Render for Editor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let editor = cx.entity();
+        stack()
+            .debug_selector(|| "custom-platform-form".into())
+            .child(field("platform-name", dialog::nameLabel, &self.name))
+            .child(field("platform-path", dialog::dirLabel, &self.path))
+            .child(t(dialog::categoryLabel))
+            .child(
+                Select::new("platform-category", t(dialog::categoryLabel))
+                    .options([sidebar::categoryCoding, sidebar::categoryLobster].map(t))
+                    .selected(Some(self.lobster as usize))
+                    .on_change(move |i, _, cx| {
+                        editor.update(cx, |v, cx| {
+                            v.lobster = i == 1;
+                            cx.notify();
+                        })
+                    }),
+            )
+            .children(self.feedback.error().cloned().map(|e| note(e, true, cx)))
+            .children(
+                self.feedback
+                    .is_submitting()
+                    .then(|| note(t(common::loading), false, cx)),
+            )
+    }
+}

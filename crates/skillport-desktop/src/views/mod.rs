@@ -4,3 +4,4 @@
 pub mod central;
 pub mod platform_targets;
 pub mod project_order;
+pub mod settings;

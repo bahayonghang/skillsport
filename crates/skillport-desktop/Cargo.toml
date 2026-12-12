@@ -65,6 +65,7 @@ serde_json.workspace = true
 static_vcruntime = "3.0.0"
 
 [dev-dependencies]
+skillport-core = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

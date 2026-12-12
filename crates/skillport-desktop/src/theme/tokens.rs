@@ -535,6 +535,8 @@ pub mod skill_card;
 
 /// Command palette, search trigger and key caps (W1-08).
 pub mod palette;
+/// Settings page geometry (`DESIGN.md` "Layout"; W2-17).
+pub mod settings;
 
 /// Fixed geometry named in `DESIGN.md` ("App Shell", "Sidebar", "Skill List &
 /// Cards") and spec D10.
