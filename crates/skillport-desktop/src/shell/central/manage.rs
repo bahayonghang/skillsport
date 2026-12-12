@@ -69,6 +69,24 @@ impl CentralPage {
             )
     }
 
+    pub(in crate::shell) fn install_member(
+        &self,
+        key: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.target.read(cx).state().active();
+        if self.library.as_ref().is_some_and(|lib| {
+            lib.target == active.id && lib.rows.iter().any(|row| row.skill.id == key.as_ref())
+        }) && self.projecting.is_none()
+            && !self.central.read(cx).mutating()
+        {
+            self.open_manage(CentralAction::InstallTo, Some(key), window, cx);
+        } else {
+            Toast::error(t(keys::shell::operationFailed)).push(window, cx);
+        }
+    }
+
     pub(super) fn open_manage(
         &self,
         action: CentralAction,

@@ -2613,6 +2613,11 @@
     "openTreePath": "Open {{name}}"
   },
   "collection": {
+    "exported": "Collection exported.",
+    "imported": "Collection imported. Only skills in this library were linked.",
+    "fileReadError": "Could not import the collection. Choose a valid collection JSON file up to 16 MiB.",
+    "fileWriteError": "Could not save the collection. Choose a writable location.",
+    "remoteInstall": "Copy {{count}} skills to the selected remote platforms.",
     "edit": "Edit",
     "editLabel": "Edit collection",
     "export": "Export",
