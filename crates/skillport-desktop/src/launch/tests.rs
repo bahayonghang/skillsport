@@ -30,6 +30,7 @@ fn pump(
 ) -> usize {
     let consumers = ShellConsumers {
         skills_cli: None,
+        usage: None,
         central: None,
         import_intents: model.clone(),
         projects: None,
@@ -189,6 +190,7 @@ fn migration_progress_reaches_the_startup_model(cx: &mut TestAppContext) {
     let startup = cx.update(|cx| StartupModel::create(Arc::new(ReadyStartup), cx));
     let consumers = ShellConsumers {
         skills_cli: None,
+        usage: None,
         central: None,
         import_intents: intents,
         projects: None,
