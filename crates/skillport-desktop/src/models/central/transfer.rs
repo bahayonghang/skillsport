@@ -1,5 +1,9 @@
 //! Scope picker responses and previews to a single visit to a target.
 use super::*;
+use skillport_core::operations::central_store_location as location;
+use skillport_core::services::central_store_location::{
+    CentralStoreLocationChangeResult, CentralStoreLocationPreview,
+};
 use skillport_core::{ipc_error::IpcResult, operations::local_archive_import as zip, AppState};
 use std::future::Future;
 
@@ -10,6 +14,30 @@ pub(crate) struct Visit {
 }
 
 impl CentralModel {
+    pub(crate) fn preview_location(
+        &mut self,
+        v: &Visit,
+        target_path: String,
+        cx: &mut Context<Self>,
+    ) -> Task<IpcResult<CentralStoreLocationPreview>> {
+        self.run(v, false, cx, move |s| async move {
+            location::preview_central_store_location_change(
+                &s,
+                location::CentralStoreLocationPreviewRequest { target_path },
+            )
+            .await
+        })
+    }
+    pub(crate) fn relocate(
+        &mut self,
+        v: &Visit,
+        preview: CentralStoreLocationPreview,
+        cx: &mut Context<Self>,
+    ) -> Task<IpcResult<CentralStoreLocationChangeResult>> {
+        self.run(v, true, cx, move |s| async move {
+            location::apply_confirmed_location(&s, preview).await
+        })
+    }
     pub(crate) fn visit(&self, target: &str) -> Visit {
         Visit {
             target: target.into(),

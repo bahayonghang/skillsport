@@ -98,4 +98,26 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
     assert!(paths::central_skills_dir().join("demo/SKILL.md").exists());
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+    let next = dir.path().join("moved");
+    std::fs::create_dir(&next).unwrap();
+    tap(cx, "central-more");
+    for _ in 0..3 {
+        press(cx, "down");
+    }
+    press(cx, "enter");
+    tap(cx, "location-pick");
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files);
+        Some(vec![next.clone()])
+    });
+    tap(cx, "location-preview");
+    tap(cx, "location-apply");
+    assert!(!next.join("demo").exists());
+    tap(cx, "location-confirm");
+    tap(cx, "location-apply");
+    settle(cx, |cx| {
+        !h.central.read(cx).mutating() && next.join("demo/SKILL.md").is_file()
+    });
+    assert!(paths::central_skills_dir().join("demo/SKILL.md").is_file());
+    press(cx, "escape");
 }

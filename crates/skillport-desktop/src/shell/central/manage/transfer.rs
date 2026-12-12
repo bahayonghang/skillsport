@@ -1,17 +1,21 @@
 //! File-backed Central workflows. Native pickers return asynchronously.
 use super::*;
 use crate::models::central::transfer::Visit;
+use c::storeLocation as loc;
+use skillport_core::services::central_store_location::CentralStoreLocationPreview;
 use skillport_core::{ipc_error::IpcResult, operations::local_archive_import as zip};
 use zip::LocalArchiveImportResolution as Choice;
 
 const ID: &str = "central-transfer";
 
 pub(in crate::shell::central) enum Flow {
+    Location(Option<(CentralStoreLocationPreview, bool)>),
     Zip(Option<(String, zip::LocalArchivePreview)>),
     Done(SharedString),
 }
 
 struct Panel {
+    platforms: Entity<PlatformModel>,
     close: FocusHandle,
     central: Entity<CentralModel>,
     target: Entity<TargetModel>,
@@ -46,16 +50,28 @@ impl CentralPage {
             return;
         }
         let locked = Rc::new(Cell::new(false));
-        let input = ui::input_state(t(c::localArchiveWizard::renamePlaceholder), w, cx);
+        let hint = if matches!(flow, Flow::Location(_)) {
+            loc::newPathPlaceholder
+        } else {
+            c::localArchiveWizard::renamePlaceholder
+        };
+        let input = ui::input_state(t(hint), w, cx);
         let close = cx.focus_handle().tab_stop(true);
         let entity = cx.new(|cx: &mut Context<Panel>| {
             cx.observe_in(&self.target, w, |p, _, w, cx| p.check(w, cx))
                 .detach();
             cx.observe_in(&self.central, w, |p, _, w, cx| p.check(w, cx))
                 .detach();
-            cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify())
-                .detach();
+            cx.subscribe(&input, |p, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) && matches!(p.flow, Flow::Location(_)) {
+                    p.flow = Flow::Location(None);
+                    p.error = None;
+                }
+                cx.notify()
+            })
+            .detach();
             Panel {
+                platforms: self.platforms.clone(),
                 central: self.central.clone(),
                 target: self.target.clone(),
                 visit,
@@ -139,11 +155,16 @@ impl Panel {
         if self.locked.get() || !self.current(cx) {
             return;
         }
+        let directory = matches!(self.flow, Flow::Location(_));
         let pick = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
+            files: !directory,
+            directories: directory,
             multiple: false,
-            prompt: Some(t(c::localArchiveWizard::chooseFile)),
+            prompt: Some(t(if directory {
+                loc::browseAria
+            } else {
+                c::localArchiveWizard::chooseFile
+            })),
         });
         self.locked.set(true);
         cx.notify();
@@ -175,6 +196,11 @@ impl Panel {
     }
 
     fn chosen(&mut self, path: String, w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.flow, Flow::Location(_)) {
+            self.flow = Flow::Location(None);
+            self.input.update(cx, |i, cx| i.set_value(path, w, cx));
+            return;
+        }
         self.scroll = ui::VirtualListScrollHandle::new();
         self.flow = Flow::Zip(None);
         self.input.update(cx, |i, cx| i.set_value("", w, cx));
@@ -330,6 +356,7 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match &self.flow {
+            Flow::Location(data) => self.location(data.as_ref(), cx),
             Flow::Zip(data) => self.zip(data.as_ref().map(|(_, p)| p), cx),
             Flow::Done(label) => stack().child(label.clone()),
         };
@@ -352,5 +379,112 @@ impl Render for Panel {
                     .disabled(self.locked.get())
                     .on_click(|_, w, cx| ui::close_dialog(ID, w, cx)),
             )
+    }
+}
+
+impl Panel {
+    fn location(
+        &self,
+        data: Option<&(CentralStoreLocationPreview, bool)>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let busy = self.locked.get();
+        let mut body = stack().child(note(t(loc::description), cx)).child(
+            line()
+                .child(
+                    div().flex_1().min_w_0().child(
+                        TextInput::new("new-path", &self.input)
+                            .label(t(loc::newPath))
+                            .disabled(busy),
+                    ),
+                )
+                .child(tagged(
+                    "location-pick",
+                    Button::new("browse", t(loc::browse))
+                        .disabled(busy)
+                        .on_click(cx.listener(|p, _, w, cx| p.pick(w, cx))),
+                ))
+                .child(tagged(
+                    "location-preview",
+                    Button::new("preview", t(loc::preview))
+                        .disabled(busy || self.input.read(cx).value().trim().is_empty())
+                        .on_click(cx.listener(|p, _, w, cx| {
+                            if !p.current(cx) {
+                                return;
+                            }
+                            p.flow = Flow::Location(None);
+                            let path = p.input.read(cx).value().trim().to_string();
+                            let work = p
+                                .central
+                                .update(cx, |m, cx| m.preview_location(&p.visit, path, cx));
+                            p.wait(work, w, cx, |p, preview, _, _| {
+                                p.flow = Flow::Location(Some((preview, false)))
+                            });
+                        })),
+                )),
+        );
+        if let Some((preview, checked)) = data {
+            let panel = cx.weak_entity();
+            body = body
+                .child(format!("{}  {}", t(loc::currentPath), preview.source_path))
+                .child(format!("{}  {}", t(loc::newPath), preview.target_path))
+                .child(
+                    line().flex_wrap().children(
+                        [
+                            (loc::skillsToCopy, preview.skills_to_copy),
+                            (loc::skillsToOverwrite, preview.skills_to_overwrite),
+                            (loc::targetOnlySkills, preview.target_only_skills),
+                        ]
+                        .map(|(k, n)| format!("{}  {n}", t(k))),
+                    ),
+                )
+                .child(tagged(
+                    "location-confirm",
+                    Checkbox::new("confirm-overwrite", *checked)
+                        .label(t(loc::overwriteWarning))
+                        .disabled(busy)
+                        .on_change(move |yes, _, cx| {
+                            panel
+                                .update(cx, |p, cx| {
+                                    if let Flow::Location(Some((_, confirmed))) = &mut p.flow {
+                                        *confirmed = yes;
+                                        cx.notify();
+                                    }
+                                })
+                                .ok();
+                        }),
+                ))
+                .child(tagged(
+                    "location-apply",
+                    Button::new("move", t(loc::apply))
+                        .primary()
+                        .disabled(!checked || busy)
+                        .on_click(cx.listener(|p, _, w, cx| {
+                            let Flow::Location(Some((preview, true))) = &p.flow else {
+                                return;
+                            };
+                            if !p.current(cx) {
+                                return;
+                            }
+                            let work = p
+                                .central
+                                .update(cx, |m, cx| m.relocate(&p.visit, preview.clone(), cx));
+                            p.flow = Flow::Location(None);
+                            p.wait(work, w, cx, |p, r, _, cx| {
+                                p.platforms.update(cx, |m, cx| m.reload(cx));
+                                p.flow = Flow::Done(t_with(
+                                    loc::success,
+                                    &[
+                                        ("copied", &r.copied.to_string()),
+                                        ("overwritten", &r.overwritten.to_string()),
+                                        ("imported", &r.target_only_imported.to_string()),
+                                        ("failed", &r.symlink_rebuild_failed.to_string()),
+                                    ],
+                                ));
+                            });
+                        })),
+                ));
+        }
+        body
     }
 }

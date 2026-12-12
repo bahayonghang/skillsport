@@ -96,6 +96,26 @@ impl CentralPage {
         });
         let updates = self.update_items(cx);
         let page = cx.weak_entity();
+        let location = MenuItem::new(
+            "location",
+            t(c::storeLocation::changeButton),
+            move |w, cx| {
+                page.update(cx, |p, cx| {
+                    p.transfer(
+                        manage::transfer::Flow::Location(None),
+                        c::storeLocation::title,
+                        w,
+                        cx,
+                    )
+                })
+                .ok();
+            },
+        )
+        .disabled(
+            self.target.read(cx).state().active().kind != TargetKind::Local
+                || self.central.read(cx).mutating(),
+        );
+        let page = cx.weak_entity();
         let clear = MenuItem::new("clear-library", t(c::clearAll::menuItem), move |w, cx| {
             page.update(cx, |this, cx| this.preview_clear(w, cx)).ok();
         })
@@ -118,7 +138,7 @@ impl CentralPage {
             label,
             std::iter::once(tasks)
                 .chain(updates)
-                .chain([clear])
+                .chain([location, clear])
                 .collect(),
         ))
     }
