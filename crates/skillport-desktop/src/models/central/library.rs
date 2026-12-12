@@ -23,7 +23,7 @@ pub struct Library {
     pub groups: Vec<TagGroup>,
 }
 
-async fn check_target(state: &AppState, expected: &str) -> IpcResult<()> {
+pub(crate) async fn check_target(state: &AppState, expected: &str) -> IpcResult<()> {
     if targets::get_active_target(state).await?.id != expected {
         return Err(IpcError::new("internal.unexpected", "Target changed", true));
     }

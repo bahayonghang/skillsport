@@ -334,6 +334,18 @@ impl CentralPage {
         self.project(false, cx);
     }
 
+    pub(super) fn open_queue(
+        &mut self,
+        queue: crate::views::dashboard::Queue,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut view = View::parse(queue.filter());
+        view.presentation = self.view.presentation;
+        self.list.update(cx, |list, cx| list.clear_selection(cx));
+        self.apply(view, window, cx);
+    }
+
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut view = self.view.clone();
         view.q.clear();

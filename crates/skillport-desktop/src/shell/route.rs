@@ -49,6 +49,18 @@ impl NavGroup {
 }
 
 impl Route {
+    /// The scripted timeline needs Central's list-rendered signal. A manual
+    /// report with no explicit card layout measures ordinary startup.
+    pub(crate) fn startup(scenario: Option<crate::perf::Scenario>) -> Self {
+        if scenario
+            .is_some_and(|s| s.mode == crate::perf::ScenarioMode::Script || s.cards.is_some())
+        {
+            Self::Central
+        } else {
+            Self::Dashboard
+        }
+    }
+
     /// Stable kebab-case id for element ids, accessibility ids and logs.
     pub fn slug(&self) -> &'static str {
         match self {

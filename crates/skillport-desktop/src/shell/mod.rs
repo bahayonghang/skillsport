@@ -3,6 +3,7 @@
 
 pub mod app_shell;
 pub mod central;
+mod dashboard;
 pub mod import_notice;
 pub mod layout;
 pub mod nav_entries;

@@ -209,9 +209,13 @@ fn open_main_window(
             models.target.clone(),
             cx,
         );
+        let dashboard = cx.new(|_| {
+            crate::models::dashboard::DashboardModel::new(std::sync::Arc::new(core.clone()))
+        });
         let settings =
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
+            dashboard,
             central: models.central,
             import_intents,
             target: models.target,
@@ -219,9 +223,7 @@ fn open_main_window(
             projects: models.projects,
             startup: models.startup,
             data_watch: models.data_watch,
-            // Start on Central: the first frame and the Central list stay
-            // the path `--perf-report` measures (W0-07).
-            start: Route::Central,
+            start: Route::startup(crate::perf::scenario()),
             settings,
         };
         cx.new(|cx| AppShell::new(deps, window, cx))

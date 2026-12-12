@@ -84,6 +84,10 @@ pub fn enabled() -> bool {
     STATE.get().is_some()
 }
 
+pub(crate) fn scenario() -> Option<Scenario> {
+    state().map(|state| state.args.scenario)
+}
+
 /// `--perf-cards`: the SkillCard layout the Central route measures, or
 /// `None` to respect the stored page preference (the default).
 pub fn cards() -> Option<CardsLayout> {

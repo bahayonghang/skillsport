@@ -126,6 +126,10 @@ pub fn core_source(core: CoreState) -> CentralSource {
 pub struct Edited(pub Result<(), skillport_core::ipc_error::IpcError>);
 impl gpui::EventEmitter<Edited> for CentralModel {}
 
+/// An update check or an AI tagging job has finished writing its results.
+pub struct SummaryChanged;
+impl gpui::EventEmitter<SummaryChanged> for CentralModel {}
+
 /// The Central list entity.
 pub struct CentralModel {
     core: Option<CoreState>,
@@ -215,6 +219,10 @@ impl CentralModel {
         self.progress.line()
     }
 
+    pub fn active_job(&self) -> Option<(usize, usize)> {
+        self.progress.active_job()
+    }
+
     /// Multiple events in one frame update the same line. Only schedule a
     /// notification while a changed line is waiting to be drawn.
     pub fn on_progress(
@@ -222,9 +230,20 @@ impl CentralModel {
         event: &skillport_core::events::CoreEvent,
         cx: &mut Context<Self>,
     ) {
+        use skillport_core::events::CoreEvent;
+        use skillport_core::services::ai_tagging::AiTagProgressStatus;
+
         let previous = self.progress.clone();
         self.progress.receive(event);
-        if self.progress_pending || self.progress == previous {
+        if self.progress == previous {
+            return;
+        }
+        if matches!(event, CoreEvent::SkillUpdateProgress(p) if p.status=="completed")
+            || matches!(event, CoreEvent::AiTagProgress(p) if p.status==AiTagProgressStatus::Completed)
+        {
+            cx.emit(SummaryChanged);
+        }
+        if self.progress_pending {
             return;
         }
         let Some(window) = cx.windows().into_iter().next() else {

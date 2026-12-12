@@ -25,6 +25,38 @@ fn tap(cx: &mut VisualTestContext, tag: &'static str) {
 }
 
 #[gpui::test]
+fn narrow_central_rows_keep_the_name_checkbox_and_actions_reachable(cx: &mut TestAppContext) {
+    use support::ui::bounds;
+    let (_h, cx) = mount_shell(cx, Platforms::default());
+    cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
+    wait_for(cx, "skill-card-name-alpha-skill");
+    let row = bounds(cx, "skill-card-alpha-skill");
+    let name = bounds(cx, "skill-card-name-alpha-skill");
+    let checkbox = bounds(cx, "skill-card-select-alpha-skill");
+    assert!(
+        name.size.width >= gpui::px(60.),
+        "alpha-skill needs a visible name, got {name:?}"
+    );
+    assert!(name.left() >= checkbox.right());
+    cx.simulate_mouse_move(name.center(), None, gpui::Modifiers::default());
+    wait_for(cx, "skill-card-action-alpha-skill-2");
+    for id in [
+        "skill-card-action-alpha-skill-0",
+        "skill-card-action-alpha-skill-1",
+        "skill-card-action-alpha-skill-2",
+    ] {
+        let action = bounds(cx, id);
+        assert!(
+            action.left() >= name.right() && action.right() <= row.right(),
+            "{id}"
+        );
+    }
+    assert_eq!(name, bounds(cx, "skill-card-name-alpha-skill"));
+    tap(cx, "skill-card-select-alpha-skill");
+    wait_for(cx, "skill-card-action-alpha-skill-2");
+}
+
+#[gpui::test]
 fn search_and_palette_control_the_retained_central_page(cx: &mut TestAppContext) {
     let (h, cx) = mount_shell(cx, Platforms::default());
     wait_for(cx, "skill-card-alpha-skill");
