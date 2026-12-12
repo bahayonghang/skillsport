@@ -205,6 +205,9 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     press(cx, "escape");
     tap(cx, "platform-delete");
     wait(cx, "central-confirm");
+    wait(cx, "platform-removal-0");
+    wait(cx, "platform-removal-1");
+    assert!(cx.debug_bounds("platform-removal-2").is_none());
     press(cx, "escape");
     let second = dir.path().join("claude-code/second");
     assert!(second.is_dir());

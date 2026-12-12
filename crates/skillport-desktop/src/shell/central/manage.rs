@@ -269,6 +269,7 @@ impl Open {
             .detach();
             let mut dialog = Manage {
                 library,
+                removal_sizes: ui::FixedRows::new(size::LIST_ROW),
                 rows,
                 form,
                 selection,
@@ -309,6 +310,7 @@ enum Form {
 
 struct Manage {
     source: Option<PlatformSource>,
+    removal_sizes: ui::FixedRows,
     library: Arc<Library>,
     rows: Vec<usize>,
     selection: Option<Entity<CardList<CentralCard>>>,
@@ -543,6 +545,24 @@ impl Manage {
     }
 }
 
+impl Manage {
+    fn removal_row(&self, i: usize, cx: &App) -> Div {
+        let source = self.source.as_ref().expect("platform operation");
+        let row = &source.batch.rows()[i];
+        div()
+            .debug_selector(move || format!("platform-removal-{i}"))
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(div().truncate().child(row.name.clone()))
+            .child(ui::with_tooltip(
+                ("platform-path", i),
+                row.dir_path.clone().into(),
+                note(row.dir_path.clone(), cx).truncate(),
+            ))
+    }
+}
+
 impl Render for Manage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut content = match &self.form {
@@ -558,10 +578,18 @@ impl Render for Manage {
                         ],
                     ))
                     .child(note(t(keys::platform::batchDeleteDialogWarning), cx))
-                    .children(
-                        rows.iter()
-                            .take(12)
-                            .map(|row| note(format!("{}  {}", row.name, row.dir_path), cx)),
+                    .child(
+                        div().h(size::LIST_ROW * rows.len().min(5) as f32).child(
+                            ui::virtual_list(
+                                cx.entity(),
+                                "platform-removals",
+                                self.removal_sizes.sizes(rows.len()),
+                                |dialog, range, _, cx| {
+                                    range.map(|i| dialog.removal_row(i, cx)).collect()
+                                },
+                            )
+                            .size_full(),
+                        ),
                     )
             }
             Form::Install(form) => self.render_install(form, cx),
