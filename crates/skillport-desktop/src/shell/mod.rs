@@ -17,6 +17,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod shortcuts_sheet;
 mod sidebar;
+mod skills_cli;
 pub mod startup_view;
 pub mod target_switcher;
 pub mod title_bar;

@@ -342,6 +342,7 @@ impl UpdateSource for Updates {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub skills_cli: Option<Arc<dyn skillport_desktop::models::skills_cli::Source>>,
     pub dashboard: Option<Arc<dyn skillport_desktop::models::dashboard::DashboardSource>>,
     pub start: Route,
     pub pending_import: Option<skillport_core::services::deep_link::ImportIntent>,
@@ -378,6 +379,7 @@ impl Default for ShellOptions {
             system: SystemSettings::WINDOWS_11_DEFAULTS,
             central_error: None,
             dashboard: None,
+            skills_cli: None,
             start: Route::Central,
             pending_import: None,
         }
@@ -503,6 +505,15 @@ pub fn mount_shell_with(
     let auto_check = !options.updates.is_empty();
     let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
     let deps = ShellDeps {
+        skills_cli: cx.new(|_| {
+            use skillport_desktop::models::skills_cli::{CoreSource, SkillsCliModel};
+            SkillsCliModel::new(options.skills_cli.unwrap_or_else(|| {
+                Arc::new(CoreSource(
+                    settings_core.clone(),
+                    Arc::new(skillport_core::events::NoopEventSink),
+                ))
+            }))
+        }),
         dashboard: cx.new(|_| {
             skillport_desktop::models::dashboard::DashboardModel::new(
                 options.dashboard.unwrap_or_else(|| {

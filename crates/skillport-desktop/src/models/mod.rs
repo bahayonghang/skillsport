@@ -13,5 +13,6 @@ pub mod projects;
 mod save;
 pub mod settings;
 pub mod settings_data;
+pub mod skills_cli;
 pub mod startup;
 pub mod target;

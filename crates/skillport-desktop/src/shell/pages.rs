@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    skills_cli: super::skills_cli::Slot,
     platform: super::platform::Slot,
     pub central: Entity<CentralPage>,
     pub(super) dashboard: Entity<DashboardPage>,
@@ -27,7 +28,9 @@ pub struct Pages {
 }
 
 impl Pages {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
+        skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
@@ -37,6 +40,7 @@ impl Pages {
         cx: &mut App,
     ) -> Self {
         Self {
+            skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
                 settings.core.clone(),
                 platforms.clone(),
@@ -57,6 +61,7 @@ impl Pages {
     pub fn palette_actions(&self, route: &Route, cx: &App) -> Vec<PaletteAction> {
         match route {
             Route::Central => CentralPage::palette_actions(&self.central, cx),
+            Route::SkillsCli => self.skills_cli.actions(cx),
             _ => Vec::new(),
         }
     }
@@ -84,6 +89,7 @@ impl Pages {
         }
         match route {
             Route::Platform(id) => self.platform.render(id, window, cx),
+            Route::SkillsCli => self.skills_cli.render(window, cx),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self
                 .detail
