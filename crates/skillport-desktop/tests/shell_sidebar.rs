@@ -246,6 +246,19 @@ fn the_platform_menu_hides_platforms_without_skills(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_projects_title_navigates_independently_of_the_chevron(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    click_on(cx, "projects-toggle");
+    click_on(cx, "nav-projects");
+    assert_eq!(route(&harness, cx), Route::Projects);
+    assert!(!shown(cx, "project-beta"));
+    click_on(cx, "projects-toggle");
+    assert!(shown(cx, "project-beta"));
+    press(cx, "alt-left");
+    assert_eq!(route(&harness, cx), Route::Central);
+}
+
+#[gpui::test]
 fn the_project_menu_changes_the_sort_and_pinned_stay_first(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     click_on(cx, "projects-sort");
