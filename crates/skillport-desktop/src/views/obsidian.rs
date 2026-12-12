@@ -1,5 +1,7 @@
 //! Obsidian source rows use vault-qualified keys. Central uses the folder basename.
+use crate::ui::skill_card::{path_basename, CardCore, VaultCard};
 use skillport_core::services::obsidian::{ObsidianSkill, ObsidianVault};
+use std::collections::HashMap;
 
 pub fn selected<'a>(
     vaults: &'a [ObsidianVault],
@@ -11,20 +13,32 @@ pub fn selected<'a>(
     }
 }
 
-pub fn matches_query(row: &ObsidianSkill, query: &str) -> bool {
-    let query = query.trim();
-    query.is_empty()
-        || format!(
-            "{} {}",
-            row.name,
-            row.description.as_deref().unwrap_or_default()
-        )
-        .to_lowercase()
-        .contains(&query.to_lowercase())
-}
+/// Prepared on the background executor for the current vault snapshot only.
+/// Keep the original description searchable when a cached summary is displayed.
+pub struct SearchIndex(Vec<(String, VaultCard)>);
 
-use crate::ui::skill_card::{path_basename, CardCore, VaultCard};
-use std::collections::HashMap;
+impl SearchIndex {
+    pub fn new(rows: &[ObsidianSkill], summaries: &HashMap<String, String>) -> Self {
+        Self(
+            rows.iter()
+                .map(|row| {
+                    let description = row.description.as_deref().unwrap_or_default();
+                    let text = format!("{} {description}", row.name).to_lowercase();
+                    (text, card(row, summaries))
+                })
+                .collect(),
+        )
+    }
+
+    pub fn search(&self, query: &str) -> Vec<VaultCard> {
+        let query = query.trim().to_lowercase();
+        self.0
+            .iter()
+            .filter(|(text, _)| query.is_empty() || text.contains(&query))
+            .map(|(_, card)| card.clone())
+            .collect()
+    }
+}
 
 pub fn central_id(row: &ObsidianSkill) -> Option<&str> {
     row.is_already_central
@@ -115,11 +129,15 @@ mod tests {
             project_name: "Journal".into(),
             is_already_central: false,
         };
-        assert!(matches_query(&row, "  review  "));
-        assert!(matches_query(&row, "links"));
-        assert!(!matches_query(&row, "journal"));
+        let index = SearchIndex::new(std::slice::from_ref(&row), &HashMap::new());
+        assert_eq!(index.search("  review  ").len(), 1);
+        assert_eq!(index.search("links").len(), 1);
+        assert_eq!(index.search("REVIEWER CHECK").len(), 1);
+        assert!(index.search("journal").is_empty());
         row.description = None;
-        assert!(!matches_query(&row, "lint"));
-        assert!(matches_query(&row, "  "));
+        let updated = SearchIndex::new(&[row], &HashMap::new());
+        assert!(updated.search("links").is_empty());
+        assert!(updated.search("lint").is_empty());
+        assert_eq!(updated.search("  ").len(), 1);
     }
 }

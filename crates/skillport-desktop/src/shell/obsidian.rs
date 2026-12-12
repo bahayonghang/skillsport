@@ -85,6 +85,7 @@ struct Page {
     input: Entity<InputState>,
     list: Entity<CardList<VaultCard>>,
     data: Option<Arc<Skills>>,
+    index: Arc<std::sync::OnceLock<view::SearchIndex>>,
     work: Option<Task<()>>,
     sizes: ui::FixedRows,
     scroll: ui::VirtualListScrollHandle,
@@ -126,6 +127,7 @@ impl Page {
             let data = m.read(cx).skills().cloned();
             if !matches!((&p.data,&data),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
                 p.data = data;
+                p.index = Default::default();
                 p.project(false, cx);
             }
             cx.notify();
@@ -172,6 +174,7 @@ impl Page {
             input,
             list,
             data: None,
+            index: Default::default(),
             work: None,
             sizes: ui::FixedRows::new(size::NAV_ROW),
             scroll: ui::VirtualListScrollHandle::new(),
@@ -209,21 +212,20 @@ impl Page {
         let Some(data) = self.data.clone() else {
             return;
         };
+        let index = self.index.clone();
         let query = self.input.read(cx).value().to_string();
         let generation = debounce.then(crate::perf::search_input);
         let delay = debounce.then(|| {
             cx.background_executor()
-                .timer(std::time::Duration::from_millis(18))
+                .timer(std::time::Duration::from_millis(5))
         });
         let task = cx.background_spawn(async move {
             if let Some(delay) = delay {
                 delay.await;
             }
-            data.rows
-                .iter()
-                .filter(|s| view::matches_query(s, &query))
-                .map(|s| view::card(s, &data.summaries))
-                .collect()
+            index
+                .get_or_init(|| view::SearchIndex::new(&data.rows, &data.summaries))
+                .search(&query)
         });
         self.work = Some(cx.spawn(async move |this, cx| {
             let cards = task.await;
