@@ -1,10 +1,23 @@
 # Windows updater staging runbook
 
-This runbook is intentionally separate from a public release. It validates an update from the previous stable Windows NSIS installer to a candidate built by `Release Desktop`; it never uses the public `latest` channel for an unpublished candidate.
+## Offline artifact check
+
+Select the `main` workflow, manual `rehearsal`, the exact 40-character
+`rehearsal_ref` on `origin/main` and `run_updater_staging_smoke` (off by
+default). After aggregation a fresh Windows runner downloads
+`validated-desktop-release` and `windows-signing-evidence` from the same run.
+The frozen verifier recomputes `SHA256SUMS`, checks both Windows entries in
+`latest.json` and verifies the final NSIS signature without contacting a feed.
+This job accepts no feed URL and performs no upgrade. Retain the workflow SHA,
+validation summary, signing evidence and checksums.
 
 ## Approval gate
 
-Before enabling `run_updater_staging_smoke`, obtain explicit approval for the staging feed URL, isolated Windows runner/environment, credentials, candidate SHA, previous stable version, and rollback target. The workflow defaults to disabled and rejects `github.com` feeds. Do not create a tag, GitHub Release, Azure resource, secret, or environment as part of this runbook.
+The real previous-to-candidate upgrade is a separate maintainer check (#124).
+Obtain explicit approval for a private HTTPS staging feed, isolated Windows
+runner, credentials, candidate SHA, previous version and rollback target.
+Never use the public latest channel for an unpublished candidate. Do not create
+a tag, GitHub Release, Azure resource, secret or environment as part of this runbook.
 
 ## Inputs and evidence
 

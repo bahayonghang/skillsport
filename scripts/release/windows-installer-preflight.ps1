@@ -1,6 +1,15 @@
 # Read-only installer metadata and identity checks. No installation, cleanup
 # or machine-state writes are allowed until all of these checks have passed.
 
+function Assert-InstalledDigests([string]$Desktop, [string]$Cli, $SigningState) {
+  if ((Get-FileHash -LiteralPath $Desktop -Algorithm SHA256).Hash -ne $SigningState.files."skillport.exe".sha256) {
+    throw "Installed desktop differs from the verified packaging input."
+  }
+  if ((Get-FileHash -LiteralPath $Cli -Algorithm SHA256).Hash -ne $SigningState.cliSha256) {
+    throw "Installed CLI differs from the verified packaging input."
+  }
+}
+
 function Read-PackagingIdentity {
   param([Parameter(Mandatory)][string]$Path, [switch]$AllowReleaseIdentity)
   $json = & node (Join-Path $PSScriptRoot "windows-identity.mjs") $Path

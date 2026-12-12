@@ -100,8 +100,8 @@
 
 ## Projects（1.x 约 1,580 行）— W2-09
 
-- [ ] 项目列表与详情（`ProjectsShell`）、添加 / 重命名 / 移除 / 置顶
-- [ ] 项目级安装（`ProjectInstallDialog`）、Discover 扫描（`project:scanned`）
+- [x] 项目列表与详情（`ProjectsShell`）、添加 / 重命名 / 移除 / 置顶。`shell/projects.rs` 和 `shell/projects/manage.rs` 处理本机项目、名称及路径搜索、分平台列表和网格。
+- [x] 项目级安装（`ProjectInstallDialog`）、Discover 扫描（`project:scanned`）。`shell/projects/install.rs` 按目标安装，`models/projects.rs` 按项目接收后台扫描结果并读回技能。交互回归见 `tests/projects_page.rs`。
 
 ## Collections（1.x 约 1,530 行）— W2-10
 
@@ -155,3 +155,6 @@ W2-17 的设置目录、搜索与表单规则在 `views/settings/`，页面在 `
 `models/settings_data/`。标题栏提示跳转到关于页的 `about-updates`，共用 `models/app_update.rs`
 的状态。交互回归见 `tests/shell_settings.rs`。更新器与隔离签名升级测试见 `updater/` 和
 [Windows 打包说明](../../../packaging/windows/README.md#app-updates)。
+
+- [x] 应用更新的发布侧校验（W3-04，#122）核对 Windows 产物摘要、双平台键和最终 NSIS 签名。
+  [离线复验](../../zh/reference/updater-staging-runbook.md)不增加页面，真实旧版升级仍由 #124 验收。

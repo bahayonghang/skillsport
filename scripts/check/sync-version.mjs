@@ -41,7 +41,7 @@ function lockPackagePattern(name) {
 }
 
 function versionTargets(members) {
-  return [
+  const shellTargets = members.some(({ manifestPath }) => manifestPath === "src-tauri/Cargo.toml") ? [
     {
       relativePath: "src-tauri/tauri.conf.json",
       edits: [
@@ -51,6 +51,9 @@ function versionTargets(members) {
         },
       ],
     },
+  ] : [];
+  return [
+    ...shellTargets,
     {
       relativePath: "Cargo.toml",
       edits: [

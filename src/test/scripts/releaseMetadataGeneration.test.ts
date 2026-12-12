@@ -64,6 +64,16 @@ describe("generate-latest-json fail-closed", () => {
     expect(fs.existsSync(path.join(assetDir, "latest.json"))).toBe(false);
   });
 
+  it("will not publish metadata for a different installer version or tag", () => {
+    const assetDir = ownedDir("skillport-latest-version-");
+    const nsis = path.join(assetDir, "skillport_2.0.0_windows_x64_nsis.exe");
+    fs.writeFileSync(nsis, "installer");
+    fs.writeFileSync(`${nsis}.sig`, "sig");
+    expect(() => writeLatestJson(argsFor(assetDir))).toThrow(/NSIS asset/);
+    expect(() => writeLatestJson({ ...argsFor(assetDir), version: "2.0.0" })).toThrow(/tag/);
+    expect(fs.existsSync(path.join(assetDir, "latest.json"))).toBe(false);
+  });
+
   it("rejects more than one NSIS match and does not write latest.json", () => {
     const assetDir = ownedDir("skillport-latest-dup-");
     fs.writeFileSync(path.join(assetDir, "skillport_1.2.3_windows_x64_nsis.exe"), "a");
