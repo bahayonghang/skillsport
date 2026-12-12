@@ -20,4 +20,6 @@ SkillPort 2.0 is a native Rust desktop application. The GPUI app and local CLI s
 
 ## Canonical data path
 
-The default private library is `~/.skillsmanage/skills/`. Universal Agents share `~/.agents/skills/`. Installation makes selected skills available there. See the [installation engine](./installation-engine.md) and [data model](./data-model.md). Credentials stay behind `SecretStore` and never enter SQLite or exported bundles.
+The default private library is `~/.skillsmanage/skills/`. Universal Agents share `~/.agents/skills/`. Installation makes selected skills available there. See the [installation engine](./installation-engine.md) and [data model](./data-model.md).
+
+SkillPort keeps the credentials it manages in `SecretStore`, outside SQLite. [Portable bundles](../reference/state-import-export.md) exclude those entries but copy skill files unchanged. Check the files for secrets before sharing a bundle.

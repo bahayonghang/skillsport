@@ -20,4 +20,6 @@ SkillPort 2.0 是原生 Rust 桌面应用。GPUI 应用和本机 CLI 共享不�
 
 ## 数据路径
 
-私有中央库默认为 `~/.skillsmanage/skills/`。Universal Agents 共享 `~/.agents/skills/`，安装后才能从该目录访问所选技能。详见[安装引擎](./installation-engine.md)与[数据模型](./data-model.md)。凭据由 `SecretStore` 管理，不进入 SQLite 或导出包。
+私有中央库默认为 `~/.skillsmanage/skills/`。Universal Agents 共享 `~/.agents/skills/`，安装后才能从该目录访问所选技能。详见[安装引擎](./installation-engine.md)与[数据模型](./data-model.md)。
+
+SkillPort 通过 `SecretStore` 管理凭据，不将这些凭据写入 SQLite。[便携技能包](../reference/state-import-export.md)不包含凭据库条目，但会原样复制技能文件。分享前请检查文件中是否含有敏感信息。
