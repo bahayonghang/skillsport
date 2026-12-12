@@ -23,7 +23,7 @@ skillport-core.workspace = true
 gpui.workspace = true
 gpui-kit.workspace = true
 gpui-base.workspace = true
-gpui-component.workspace = true
+gpui-component = { workspace = true, features = ["tree-sitter-markdown", "tree-sitter-yaml"] }
 gpui-kit-assets.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

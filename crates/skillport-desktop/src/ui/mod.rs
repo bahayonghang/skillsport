@@ -13,6 +13,7 @@
 
 mod button;
 mod dialog;
+mod document;
 mod empty;
 mod feedback;
 mod icon;
