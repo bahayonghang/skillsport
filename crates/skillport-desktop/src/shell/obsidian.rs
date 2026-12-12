@@ -190,7 +190,15 @@ impl Page {
         }
         self.input.update(cx, |s, cx| s.set_value("", w, cx));
         self.scroll = ui::VirtualListScrollHandle::new();
-        self.deps.model.update(cx, |m, cx| m.set_local(local, cx));
+        // Finished events from the previous target are deliberately dropped.
+        self.deps.model.update(cx, |m, cx| {
+            self.list.update(cx, |list, cx| {
+                for key in m.importing() {
+                    list.set_busy(key.clone().into(), false, cx);
+                }
+            });
+            m.set_local(local, cx);
+        });
         cx.notify();
     }
     fn project(&mut self, debounce: bool, cx: &mut Context<Self>) {

@@ -123,6 +123,14 @@ impl Source for Fixture {
         let reveal = self.0.clone();
         Box::pin(async move {
             match request {
+                Request::Import(_, Destination::Platform { agent, .. }) if agent == "conflict" => {
+                    Err(IpcError::new(
+                        "internal.unexpected",
+                        "Already installed.",
+                        false,
+                    ))
+                }
+                Request::Import(_, Destination::Platform { .. }) => Ok(Reply::Imported),
                 Request::Read(_) | Request::Import(_, _) => unreachable!(),
                 Request::Vaults => Ok(Reply::Vaults(
                     ["alpha", "beta", "failed", "slow"]
@@ -160,6 +168,63 @@ impl Source for Fixture {
             }
         })
     }
+}
+
+#[gpui::test]
+fn duplicate_submissions_are_blocked_and_batch_reports_failed_platforms(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (tx, _rx) = async_channel::unbounded();
+    let model = cx.new(|_| ObsidianModel::new(Arc::new(Fixture(tx))));
+    let (tx, rx) = async_channel::unbounded();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&model, move |_, event: &Finished, _| {
+            tx.try_send((
+                event.succeeded,
+                event
+                    .failures
+                    .iter()
+                    .map(|(id, _)| id.clone())
+                    .collect::<Vec<_>>(),
+            ))
+            .unwrap();
+        })
+    });
+    model.update(cx, |m, cx| m.set_local(true, cx));
+    settle(cx, &model, |m| m.skills().is_some());
+    model.update(cx, |m, cx| {
+        let targets = ["conflict", "kiro"].map(|id| Destination::Platform {
+            agent: id.into(),
+            symlink: true,
+        });
+        assert!(!m.import(
+            "obsidian__alpha__demo",
+            vec![targets[0].clone(), targets[0].clone()],
+            cx
+        ));
+        assert!(!m.import(
+            "obsidian__alpha__demo",
+            vec![Destination::Central, targets[0].clone()],
+            cx
+        ));
+        assert!(m.import("obsidian__alpha__demo", targets.to_vec(), cx));
+        assert!(m.busy("obsidian__alpha__demo"));
+        assert!(!m.import("obsidian__alpha__demo", targets.to_vec(), cx));
+    });
+    settle(cx, &model, |m| !m.busy("obsidian__alpha__demo"));
+    assert_eq!(rx.try_recv().unwrap(), (1, vec!["conflict".to_owned()]));
+    model.update(cx, |m, cx| {
+        let platform = Destination::Platform {
+            agent: "kiro".into(),
+            symlink: true,
+        };
+        assert!(m.import("obsidian__alpha__demo", vec![platform], cx));
+        assert_eq!(m.importing().count(), 1);
+        m.set_local(false, cx);
+        assert_eq!(m.importing().count(), 0);
+        m.set_local(true, cx);
+    });
+    settle(cx, &model, |m| m.skills().is_some());
+    assert!(rx.is_empty());
 }
 
 fn settle(

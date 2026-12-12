@@ -172,6 +172,10 @@ impl ObsidianModel {
             .ok();
         }));
     }
+    pub(crate) fn importing(&self) -> impl Iterator<Item = &String> {
+        self.busy.iter()
+    }
+
     pub fn busy(&self, id: &str) -> bool {
         self.busy.contains(id)
     }
@@ -205,6 +209,15 @@ impl ObsidianModel {
             return false;
         };
         let central = matches!(destinations.as_slice(), [Destination::Central]);
+        let mut seen = std::collections::HashSet::new();
+        if !central
+            && destinations.iter().any(|dest| match dest {
+                Destination::Central => true,
+                Destination::Platform { agent, .. } => agent.is_empty() || !seen.insert(agent),
+            })
+        {
+            return false;
+        }
         if destinations.is_empty() || (central && row.is_already_central) || self.busy(id) {
             return false;
         }
