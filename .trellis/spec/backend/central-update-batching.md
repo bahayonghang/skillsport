@@ -20,6 +20,8 @@ CentralFs::refresh_copy_installs_cancellable(
 
 `write_skill_dirs_atomic_cancellable` is retained only under `#[cfg(test)]` for the legacy batching contract. Production update writes use operation-scoped `build/stage/swap/rollback/finalize` hooks from `update_skills_batch` and persist one journal row per skill.
 
+A GPUI force mirror uses a separate, complete preview. Regular inventory counts cannot authorize removals. Before any write, compare the refreshed repository identities and all planned changes with the process-local `MirrorPlan`. Under the target mutation lock, recheck every deletion, its Central path, auto-removed agents and copy paths. If the plan changes, require a fresh preview. Keep the 1.x command payload unchanged.
+
 Normal update, force update, and force mirror must route through `update_skills_batch`; do not add a second per-skill production loop.
 
 ## Scenario: Local stage write progress and owned file contents
