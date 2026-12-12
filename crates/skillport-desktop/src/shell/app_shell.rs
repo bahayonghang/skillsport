@@ -179,6 +179,13 @@ impl AppShell {
                     }
                 }
             }),
+            cx.subscribe_in(
+                &pages.central,
+                window,
+                |this, _, link: &super::central::updates::SettingsLink, w, cx| {
+                    this.open_settings(link.0, w, cx);
+                },
+            ),
             cx.subscribe(&pages.central, |this, _, route: &Route, cx| {
                 this.navigate(route.clone(), cx)
             }),

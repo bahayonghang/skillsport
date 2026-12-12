@@ -157,12 +157,6 @@ impl PlatformPage {
             page.scanned(result, window, cx)
         })
         .detach();
-        cx.observe_in(&deps.target, window, |page, target, w, cx| {
-            if page.catalog.read(cx).target != target.read(cx).state().active().id {
-                ui::close_dialog(cleanup::KEY, w, cx);
-            }
-        })
-        .detach();
         let input = ui::input_state(t(p::searchPlaceholder), window, cx);
         cx.subscribe(&input, |this, field, event, cx| {
             if matches!(event, InputEvent::Change) {

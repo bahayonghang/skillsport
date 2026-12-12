@@ -41,9 +41,9 @@ pub struct GitHubSkillPreviewFile {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubSkillPreview {
-    pub(crate) source_path: String,
-    pub(crate) skill_id: String,
-    pub(crate) skill_name: String,
+    pub source_path: String,
+    pub skill_id: String,
+    pub skill_name: String,
     pub(crate) description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) plugin_name: Option<String>,
@@ -75,7 +75,7 @@ pub struct GitHubRepoPreview {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubSkillImportSelection {
-    pub(crate) source_path: String,
+    pub source_path: String,
     pub resolution: DuplicateResolution,
     pub renamed_skill_id: Option<String>,
 }

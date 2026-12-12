@@ -24,6 +24,7 @@ mod platforms;
 pub(crate) use platforms::{close_platform_drawer, open_platform_drawer};
 mod shared;
 mod sources;
+pub(crate) use sources::update_mode_select;
 mod sync;
 mod target_form;
 mod updates;
@@ -107,7 +108,7 @@ pub struct SettingsPage {
     settings: Entity<SettingsModel>,
     appearance: Entity<AppearanceModel>,
     deps: SettingsPageDeps,
-    sources: Entity<SkillSourcesModel>,
+    pub(super) sources: Entity<SkillSourcesModel>,
     integrations: Entity<IntegrationsModel>,
     show_builtin: bool,
     platforms: platforms::State,

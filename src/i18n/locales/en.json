@@ -2006,6 +2006,9 @@
       "metadata": "Restoring tags and views"
     },
     "updateCenter": {
+      "defer": "Decide later",
+      "returnToList": "Back to list",
+      "keepAndDetach": "Keeping a missing skill removes its link to the remote source.",
       "title": "Update Center",
       "openButton": "Update Center",
       "refreshButton": "Refresh",
@@ -2065,6 +2068,8 @@
       "renameLabel": "New skill id",
       "duplicateGroup": "{{skill}} on {{agent}}",
       "pluginCopiesReadOnly": "Plugin copies (read-only): {{paths}}",
+      "duplicatesLocalOnly": "Duplicate copies can only be removed on the Local target. You can review the remote paths here.",
+      "reloadRequired": "The operation finished, but the inventory could not be reloaded. Retry to refresh the list before making more changes.",
       "orphansComingSoon": "Orphan detection not yet implemented",
       "applyingChanges": "Applying…",
       "forcingChanges": "Forcing…",

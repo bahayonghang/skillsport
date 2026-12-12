@@ -39,6 +39,7 @@ mod edits;
 mod facets;
 pub(super) mod manage;
 mod toolbar;
+pub(super) mod updates;
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub(super) enum Gate {
@@ -68,6 +69,7 @@ pub struct CentralPage {
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
     settings: Entity<SettingsModel>,
+    preferences: Entity<super::settings::SettingsPage>,
     language: i18n::Language,
     list: Entity<CardList<CentralCard>>,
     input: Entity<InputState>,
@@ -126,6 +128,7 @@ impl CentralPage {
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
         platforms: Entity<PlatformModel>,
+        preferences: Entity<super::settings::SettingsPage>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -135,13 +138,29 @@ impl CentralPage {
         let list = cx.new(|cx| {
             CardList::new("central-cards", view.presentation, cx)
                 .selectable()
-                .actions(|action| action != CentralAction::Update)
+                .actions(|action, enabled| action != CentralAction::Update || enabled)
                 .perf_hooks(true)
         });
         let input = ui::input_state(t(v::searchPlaceholder), window, cx);
         let repo_input = ui::input_state(t(v::repositorySearchPlaceholder), window, cx);
         let subscriptions = vec![
             cx.observe(&central, |this, _, cx| this.sync(cx)),
+            cx.subscribe_in(
+                &central,
+                window,
+                |this, _, event: &crate::models::central::updates::Scanned, w, cx| {
+                    this.open_scan(event, w, cx);
+                },
+            ),
+            cx.subscribe_in(
+                &central,
+                window,
+                |this, _, request: &crate::models::central::updates::Confirm, w, cx| {
+                    if this.current_target == request.target {
+                        this.confirm_updates(vec![request.id.clone()], w, cx);
+                    }
+                },
+            ),
             cx.subscribe_in(
                 &central,
                 window,
@@ -235,6 +254,7 @@ impl CentralPage {
         ];
         let current_target = target.read(cx).state().active().id.clone();
         let mut page = Self {
+            preferences,
             central,
             target,
             platforms,

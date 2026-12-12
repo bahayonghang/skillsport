@@ -39,10 +39,12 @@ impl Pages {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
+        let core = settings.core.clone();
+        let settings = cx.new(|cx| SettingsPage::new(settings, cx));
         Self {
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
-                settings.core.clone(),
+                core,
                 platforms.clone(),
                 target.clone(),
                 central.clone(),
@@ -50,8 +52,10 @@ impl Pages {
             dashboard: cx.new(|cx| {
                 DashboardPage::new(dashboard, &central, target.clone(), platforms.clone(), cx)
             }),
-            central: cx.new(|cx| CentralPage::new(central, target, platforms, window, cx)),
-            settings: cx.new(|cx| SettingsPage::new(settings, cx)),
+            central: cx.new(|cx| {
+                CentralPage::new(central, target, platforms, settings.clone(), window, cx)
+            }),
+            settings,
             detail: None,
         }
     }
