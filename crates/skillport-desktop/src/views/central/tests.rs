@@ -66,6 +66,12 @@ fn grouping_preserves_order_and_repeats_tagged_rows_without_mutating_the_data() 
     rows[0].skill.repository.as_mut().unwrap().source_type = "local".into();
     assert_eq!(group(&rows, &ids, Owner)[1].title, Title::Local);
     assert_eq!(group(&[], &[], None).len(), 1);
+    let unknown = rows[0].skill.repository.as_mut().unwrap();
+    unknown.is_unknown = true;
+    assert!(
+        !matches!(group(&rows, &[0], Repository)[0].title, Title::Name(_)),
+        "the built-in repository must use a translated label, never its database seed"
+    );
 }
 
 #[test]

@@ -12,6 +12,7 @@ pub(super) fn title(name: &Title) -> SharedString {
         Title::NoOwner => v::groupByUnknownOwner,
         Title::Local => v::groupByLocalRepos,
         Title::Unassigned => v::groupByUncategorized,
+        Title::NoSource => c::unassignedSource,
         Title::Updates => v::groupByStatusNeedsUpdate,
         Title::Current => v::groupByStatusUpToDate,
         Title::Unknown => v::groupByStatusUnknown,
@@ -42,7 +43,13 @@ fn card(row: &Row, names: &HashMap<String, String>) -> CentralCard {
             path: p.path.clone().into(),
         })
         .collect();
-    card.repository = skill.repository.as_ref().map(|r| r.name.clone().into());
+    card.repository = skill.repository.as_ref().map(|repo| {
+        if repo.is_unknown {
+            t(c::unassignedSource)
+        } else {
+            repo.name.clone().into()
+        }
+    });
     card.update = row.status.map(|state| {
         UpdateState::new(match state {
             SkillUpdateStatus::UpToDate => UpdateStatus::UpToDate,

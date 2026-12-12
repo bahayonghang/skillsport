@@ -67,6 +67,7 @@ pub struct CentralPage {
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
     settings: Entity<SettingsModel>,
+    language: i18n::Language,
     list: Entity<CardList<CentralCard>>,
     input: Entity<InputState>,
     repo_input: Entity<InputState>,
@@ -147,6 +148,10 @@ impl CentralPage {
             }),
             cx.observe(&platforms, |this, _, cx| this.project(false, cx)),
             cx.observe_in(&settings, window, |this, settings, window, cx| {
+                if this.language != i18n::language() {
+                    this.language = i18n::language();
+                    this.project(false, cx);
+                }
                 this.input.update(cx, |field, cx| {
                     field.set_placeholder(t(v::searchPlaceholder), window, cx)
                 });
@@ -200,6 +205,7 @@ impl CentralPage {
             target,
             platforms,
             settings,
+            language: i18n::language(),
             list,
             input,
             repo_input,

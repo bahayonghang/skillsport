@@ -238,7 +238,17 @@ impl CentralPage {
                 .into_any_element(),
         );
         let query = self.repo_input.read(cx).value();
-        let tree = central::repositories(&lib.repositories, &query);
+        let mut tree = central::repositories(&lib.repositories, &query);
+        if query.trim().is_empty() {
+            // The unassigned filter above the tree covers the built-in
+            // repository. Avoid an empty Local heading when it is the only one.
+            tree.retain(|group| {
+                group
+                    .indices
+                    .iter()
+                    .any(|&i| !lib.repositories[i].repository.is_unknown)
+            });
+        }
         if tree.is_empty() && !query.trim().is_empty() {
             items.push(hint(t(v::repositorySearchEmpty), cx));
         }
@@ -295,7 +305,12 @@ impl CentralPage {
                         .get(&repo.id)
                         .copied()
                         .unwrap_or_default();
-                    let mut entry = self.repo_row(&repo.id, repo.name.clone().into(), count, cx);
+                    let label = if repo.is_unknown {
+                        t(c::unassignedSource)
+                    } else {
+                        repo.name.clone().into()
+                    };
+                    let mut entry = self.repo_row(&repo.id, label.clone(), count, cx);
                     if repo.pinned {
                         entry = entry.marker(ui::Glyph::Pin, t(v::sidebarPinRepo));
                     }
@@ -309,7 +324,7 @@ impl CentralPage {
                         Edit::PinRepository(repo.id.clone(), !repo.pinned),
                         cx,
                     )];
-                    items.push(pair(entry, edits::more(&repo.id, &repo.name, options)));
+                    items.push(pair(entry, edits::more(&repo.id, &label, options)));
                 }
             }
         }

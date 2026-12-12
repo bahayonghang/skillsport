@@ -14,6 +14,7 @@ pub enum Title {
     NoOwner,
     Local,
     Unassigned,
+    NoSource,
     Updates,
     Current,
     Unknown,
@@ -108,7 +109,12 @@ pub fn group(rows: &[Row], indices: &[usize], mode: GroupByMode) -> Vec<Group> {
             }
             GroupByMode::Repository if repo.is_some() => {
                 let repo = repo.unwrap();
-                (format!("repo:{}", repo.id), Title::Name(repo.name.clone()))
+                let title = if repo.is_unknown {
+                    Title::NoSource
+                } else {
+                    Title::Name(repo.name.clone())
+                };
+                (format!("repo:{}", repo.id), title)
             }
             _ => ("unassigned".into(), Title::Unassigned),
         };
