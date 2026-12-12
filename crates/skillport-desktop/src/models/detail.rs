@@ -64,6 +64,7 @@ pub struct SkillDetailModel {
     key: SkillKey,
     state: DetailState,
     load: Option<Task<()>>,
+    file_action: Option<Task<()>>,
     explanation: explanation::Explanation,
     explanation_task: Option<Task<()>>,
     _language: gpui::Subscription,
@@ -76,6 +77,7 @@ impl SkillDetailModel {
                 key,
                 state: DetailState::Loading,
                 load: None,
+                file_action: None,
                 explanation: Default::default(),
                 explanation_task: None,
                 _language: cx.observe_global::<crate::i18n::CurrentLanguage>(
@@ -89,6 +91,34 @@ impl SkillDetailModel {
 
     pub fn state(&self) -> &DetailState {
         &self.state
+    }
+
+    pub fn open_path(&mut self, path: String, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let DetailState::Ready(detail) = &self.state else {
+            return;
+        };
+        let services = cx.global::<DetailServices>();
+        if services.target.read(cx).state().active().kind
+            != skillport_core::targets::TargetKind::Local
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
+            return;
+        }
+        let core = services.core.clone();
+        let key = detail.key.clone();
+        let open = spawn_core(cx, async move {
+            let state = core.get().await.map_err(state_error)?;
+            skills::open_in_file_manager(&state, path, Some(key.skill_id), key.agent_id, key.row_id)
+                .await
+        });
+        self.file_action = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Err(error) = open.await.unwrap_or_else(|_| Err(task_error())) {
+                let _ = this.update_in(cx, |_, window, cx| {
+                    crate::ui::Toast::error(crate::i18n::format_backend_error(&error))
+                        .push(window, cx);
+                });
+            }
+        }));
     }
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {

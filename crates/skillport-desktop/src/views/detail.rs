@@ -27,6 +27,7 @@ use gpui::{
 pub const DRAWER: &str = "skill-detail";
 
 mod explanation;
+mod files;
 
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
     let view = SkillDetailView::create(key, true, cx);
@@ -53,6 +54,7 @@ pub struct SkillDetailView {
     drawer: bool,
     tab: usize,
     reader: DocumentReader,
+    files: files::FileTree,
     subscriptions: Vec<Subscription>,
 }
 
@@ -60,12 +62,18 @@ impl SkillDetailView {
     pub fn create(key: SkillKey, drawer: bool, cx: &mut App) -> Entity<Self> {
         let model = SkillDetailModel::create(key, cx);
         cx.new(|cx| {
-            let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
+            let subscriptions = vec![cx.observe(&model, |this: &mut Self, model, cx| {
+                if let DetailState::Ready(detail) = model.read(cx).state() {
+                    this.files.load(detail);
+                }
+                cx.notify();
+            })];
             Self {
                 model,
                 drawer,
                 tab: 0,
                 reader: DocumentReader::default(),
+                files: files::FileTree::default(),
                 subscriptions,
             }
         })
@@ -106,7 +114,7 @@ impl SkillDetailView {
                 .debug_selector(|| "skill-source".into())
                 .child(self.reader.source(&document.raw, window, cx)),
             2 => self.explanation(document.raw.is_empty(), cx),
-            3 => div().child(inspector(detail, cx)),
+            3 => div().child(self.inspector(detail, cx)),
             _ => div()
                 .debug_selector(|| "skill-markdown".into())
                 .child(self.reader.preview(&document.markdown, cx)),
@@ -144,7 +152,7 @@ impl SkillDetailView {
                 div()
                     .w(size::DETAIL_ASIDE)
                     .h_full()
-                    .child(inspector(detail, cx)),
+                    .child(self.inspector(detail, cx)),
             );
         }
         body
@@ -221,39 +229,41 @@ fn section(title: SharedString, cx: &App) -> Div {
         .child(div().text_role(TextRole::Title).child(title))
 }
 
-fn inspector(detail: &Detail, cx: &App) -> AnyElement {
-    let document = &detail.document;
-    let mut aside = div()
-        .id("detail-inspector")
-        .flex()
-        .flex_col()
-        .gap(spacing::LG)
-        .size_full()
-        .overflow_y_scroll();
-    if !document.yaml.is_empty() {
-        let mut frontmatter =
-            section(t(strings::frontmatter), cx).debug_selector(|| "skill-frontmatter".into());
-        if document.malformed {
-            frontmatter = frontmatter
-                .child(t(strings::frontmatterRawFallback))
-                .child(div().text_role(TextRole::Code).child(document.yaml.clone()));
-        } else {
-            for (name, value) in &document.fields {
-                let value = value
-                    .as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| serde_norway::to_string(value).unwrap_or_default());
+impl SkillDetailView {
+    fn inspector(&mut self, detail: &Detail, cx: &mut Context<Self>) -> AnyElement {
+        let document = &detail.document;
+        let mut aside = div()
+            .id("detail-inspector")
+            .flex()
+            .flex_col()
+            .gap(spacing::LG)
+            .size_full()
+            .overflow_y_scroll();
+        if !document.yaml.is_empty() {
+            let mut frontmatter =
+                section(t(strings::frontmatter), cx).debug_selector(|| "skill-frontmatter".into());
+            if document.malformed {
                 frontmatter = frontmatter
-                    .child(
-                        div()
-                            .text_role(TextRole::Meta)
-                            .text_color(theme::tokens(cx).muted)
-                            .child(name.clone()),
-                    )
-                    .child(div().text_role(TextRole::Body).child(value));
+                    .child(t(strings::frontmatterRawFallback))
+                    .child(div().text_role(TextRole::Code).child(document.yaml.clone()));
+            } else {
+                for (name, value) in &document.fields {
+                    let value = value
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| serde_norway::to_string(value).unwrap_or_default());
+                    frontmatter = frontmatter
+                        .child(
+                            div()
+                                .text_role(TextRole::Meta)
+                                .text_color(theme::tokens(cx).muted)
+                                .child(name.clone()),
+                        )
+                        .child(div().text_role(TextRole::Body).child(value));
+                }
             }
+            aside = aside.child(frontmatter);
         }
-        aside = aside.child(frontmatter);
+        aside.child(self.file_tree(detail, cx)).into_any_element()
     }
-    aside.into_any_element()
 }

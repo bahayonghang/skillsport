@@ -31,6 +31,7 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
     let core = CoreState::new(paths::app_database_path());
     let path = dir.path().join("viewer").join("SKILL.md");
     std::fs::create_dir_all(path.parent().unwrap().join("docs")).unwrap();
+    std::fs::write(path.parent().unwrap().join("docs/example.md"), "# Example").unwrap();
     std::fs::write(&path, "---\nname: Viewer\nversion: 2\n---\n# View docs").unwrap();
     let state = core.clone();
     cx.foreground_executor()
@@ -86,6 +87,14 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
         .update(cx, |view, cx| view.navigate(Route::Skill(key.clone()), cx));
     shown(cx, "skill-markdown");
     shown(cx, "skill-frontmatter");
+    shown(cx, "detail-directory");
+    assert!(cx.debug_bounds("detail-nested-file").is_none());
+    let folder = cx.debug_bounds("detail-directory").unwrap().center();
+    click(cx, folder.x, folder.y);
+    shown(cx, "detail-nested-file");
+    click(cx, folder.x, folder.y);
+    redraw(cx);
+    assert!(cx.debug_bounds("detail-nested-file").is_none());
     let tabs = cx.debug_bounds("skill-tabs").unwrap();
     click(cx, tabs.left() + gpui::px(32.), tabs.center().y);
     press(cx, "right");
