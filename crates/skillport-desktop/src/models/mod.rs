@@ -3,6 +3,7 @@
 pub mod app_update;
 pub mod appearance;
 pub mod central;
+pub(crate) mod collections;
 pub mod core_future;
 pub mod dashboard;
 pub mod data_watch;

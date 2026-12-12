@@ -53,9 +53,28 @@ pub async fn preview_central_store_location_change(
     )
 }
 
+pub async fn apply_confirmed_location(
+    state: &AppState,
+    preview: CentralStoreLocationPreview,
+) -> crate::ipc_error::IpcResult<CentralStoreLocationChangeResult> {
+    let request = CentralStoreLocationApplyRequest {
+        target_path: preview.target_path.clone(),
+        overwrite_existing: true,
+    };
+    apply(state, request, Some(preview)).await
+}
+
 pub async fn apply_central_store_location_change(
     state: &AppState,
     request: CentralStoreLocationApplyRequest,
+) -> crate::ipc_error::IpcResult<CentralStoreLocationChangeResult> {
+    apply(state, request, None).await
+}
+
+async fn apply(
+    state: &AppState,
+    request: CentralStoreLocationApplyRequest,
+    expected: Option<CentralStoreLocationPreview>,
 ) -> crate::ipc_error::IpcResult<CentralStoreLocationChangeResult> {
     crate::ipc_boundary!(
         "apply_central_store_location_change",
@@ -73,12 +92,21 @@ pub async fn apply_central_store_location_change(
                     OperationContext::new(OperationTarget::local()),
                     |_| SafeOperationResult::succeeded("Central store location changed."),
                     || async {
-                        apply_central_store_location_change_impl(
-                            &pool,
-                            &request.target_path,
-                            request.overwrite_existing,
-                        )
-                        .await
+                        if let Some(preview) = expected.as_ref() {
+                            crate::services::central_store_location::apply_preview(
+                                &pool,
+                                &request.target_path,
+                                preview,
+                            )
+                            .await
+                        } else {
+                            apply_central_store_location_change_impl(
+                                &pool,
+                                &request.target_path,
+                                request.overwrite_existing,
+                            )
+                            .await
+                        }
                         .map_err(|_| {
                             ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
                         })

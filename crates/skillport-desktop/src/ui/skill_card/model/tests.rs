@@ -252,6 +252,7 @@ fn central_card_maps_every_field() {
             CentralAction::InstallTo,
             CentralAction::Update,
             CentralAction::UninstallFromPlatforms,
+            CentralAction::Tags,
             CentralAction::Delete,
         ],
         "primary first"
@@ -260,7 +261,7 @@ fn central_card_maps_every_field() {
         model.actions[0].label.as_ref(),
         "Install pdf-tools to platforms"
     );
-    assert!(model.actions[3].danger);
+    assert!(model.actions[4].danger);
 }
 
 #[test]

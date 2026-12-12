@@ -13,6 +13,21 @@ use skillport_core::services::central_skills::{
 
 const CLEAR: &str = "clear-central";
 
+fn tagged_backup(cx: &Context<ClearDialog>, busy: bool) -> Div {
+    div().debug_selector(|| "clear-backup".into()).child(
+        Button::new("backup", t(k::backupLink))
+            .ghost()
+            .disabled(busy)
+            .on_click(cx.listener(|d, _, w, cx| {
+                if d.locked.get() {
+                    return;
+                }
+                ui::close_dialog(CLEAR, w, cx);
+                d.page.update(cx, |p, cx| p.portability(w, cx)).ok();
+            })),
+    )
+}
+
 impl CentralPage {
     pub(in crate::shell::central) fn preview_clear(&self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(library) = &self.library else {
@@ -39,6 +54,7 @@ impl CentralPage {
         let input = ui::input_state(t(k::confirmInputLabel), w, cx);
         let cancel = cx.focus_handle().tab_stop(true);
         let locked = Rc::new(Cell::new(false));
+        let page = cx.weak_entity();
         let body = cx.new(|cx: &mut Context<ClearDialog>| {
             cx.observe(&self.central, |_, _, cx| cx.notify()).detach();
             cx.observe_in(&self.target, w, |dialog, target, w, cx| {
@@ -55,6 +71,7 @@ impl CentralPage {
             })
             .detach();
             let mut dialog = ClearDialog {
+                page: page.clone(),
                 paths_scroll: ui::VirtualListScrollHandle::new(),
                 central: self.central.clone(),
                 target: library.target.clone(),
@@ -82,6 +99,7 @@ impl CentralPage {
 }
 
 struct ClearDialog {
+    page: gpui::WeakEntity<CentralPage>,
     paths_scroll: ui::VirtualListScrollHandle,
     central: Entity<CentralModel>,
     target: String,
@@ -195,9 +213,11 @@ impl ClearDialog {
 
     fn summary(&self, p: &ClearCentralPreview, cx: &Context<Self>) -> Div {
         let auto: usize = p.agent_summaries.iter().map(|a| a.link_count).sum();
-        let mut body = stack()
-            .child(t(k::warning))
-            .child(note(t(k::backupHint), cx));
+        let mut body = stack().child(t(k::warning)).child(
+            line()
+                .child(note(t(k::backupHint), cx))
+                .child(tagged_backup(cx, self.locked.get())),
+        );
         if !Clear::default().has_work(p) {
             body = body.child(t(k::nothingToClear));
         }

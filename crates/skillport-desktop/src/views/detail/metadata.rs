@@ -248,8 +248,37 @@ impl SkillDetailView {
     }
 
     pub(super) fn collections(&self, detail: &Detail, cx: &App) -> Div {
-        let card =
+        let mut card =
             section(t(strings::collections), cx).debug_selector(|| "detail-collections".into());
+        if detail.skill.is_central
+            && cx
+                .try_global::<crate::shell::collections::Shared>()
+                .is_some()
+        {
+            let model = self.model.clone();
+            let skill = detail.skill.id.clone();
+            card = card.child(
+                div()
+                    .debug_selector(|| "detail-add-collection".into())
+                    .child(
+                        Button::new(
+                            "detail-add-collection",
+                            t(crate::i18n::keys::collectionPicker::title),
+                        )
+                        .full_width()
+                        .ghost()
+                        .icon(IconName::Plus)
+                        .on_click(move |_, w, cx| {
+                            crate::shell::collections::add_to_collections(
+                                model.clone(),
+                                skill.clone(),
+                                w,
+                                cx,
+                            )
+                        }),
+                    ),
+            );
+        }
         if detail.skill.collections.is_empty() {
             return card.child(t(strings::collectionsEmpty));
         }

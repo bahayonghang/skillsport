@@ -195,7 +195,7 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
         })
     });
     tap(cx, "skill-card-select-alpha");
-    tap(cx, "skill-card-action-alpha-2");
+    tap(cx, "skill-card-action-alpha-3");
     tap(cx, "remove-copy-claude-code");
     press(cx, "escape");
     assert!(paths::central_skills_dir().join("alpha/SKILL.md").is_file());
@@ -234,6 +234,17 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
         .unwrap()
         .key
         .contains("clear-central")));
+    press(cx, "enter");
+    tap(cx, "clear-backup");
+    tap(cx, "bundle-save");
+    cx.simulate_new_path_selection(|_| None);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "central-search");
+    press(cx, "ctrl-k");
+    redraw(cx);
+    cx.simulate_input("clear central");
+    redraw(cx);
     press(cx, "enter");
     tap(cx, "clear-details");
     let first = cx

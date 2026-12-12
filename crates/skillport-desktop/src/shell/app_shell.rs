@@ -163,6 +163,7 @@ impl AppShell {
                 deps.target.clone(),
                 cx.weak_entity(),
             ),
+            deps.import_intents.clone(),
             super::projects::Slot::new(
                 cx.weak_entity(),
                 deps.projects.clone(),

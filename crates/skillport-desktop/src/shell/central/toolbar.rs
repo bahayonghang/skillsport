@@ -41,7 +41,39 @@ impl CentralPage {
                 ));
         }
         if self.library.is_some() {
-            header = header.action(self.more(cx));
+            use c::addSkillLauncher as add;
+            let intents = self.intents.clone();
+            let page = cx.weak_entity();
+            let local = self.target.read(cx).state().active().kind == TargetKind::Local;
+            let items = vec![
+                MenuItem::new("add-github", t(add::github), move |_, cx| {
+                    intents.update(cx, |i, cx| i.open_launcher(cx))
+                }),
+                MenuItem::new("add-zip", t(add::localZip), move |w, cx| {
+                    page.update(cx, |p, cx| {
+                        p.transfer(
+                            manage::transfer::Flow::Zip(None),
+                            c::localArchiveWizard::title,
+                            w,
+                            cx,
+                        )
+                    })
+                    .ok();
+                })
+                .disabled(!local || self.central.read(cx).mutating())
+                .detail(t(if local {
+                    add::localZipDesc
+                } else {
+                    add::localZipRemoteDisabled
+                })),
+            ];
+            header = header
+                .action(div().debug_selector(|| "central-add".into()).child(menu(
+                    "central-add",
+                    t(add::label),
+                    items,
+                )))
+                .action(self.more(cx));
         }
         header.action(
             IconButton::new(
@@ -72,6 +104,35 @@ impl CentralPage {
         });
         let updates = self.update_items(cx);
         let page = cx.weak_entity();
+        let tags = MenuItem::new("categories", t(c::bulkBarOpenCategorize), move |w, cx| {
+            page.update(cx, |p, cx| p.categorize(None, w, cx)).ok();
+        });
+        let page = cx.weak_entity();
+        let bundle = MenuItem::new("portability", t(c::portabilityOpen), move |w, cx| {
+            page.update(cx, |p, cx| p.portability(w, cx)).ok();
+        })
+        .disabled(self.central.read(cx).mutating());
+        let page = cx.weak_entity();
+        let location = MenuItem::new(
+            "location",
+            t(c::storeLocation::changeButton),
+            move |w, cx| {
+                page.update(cx, |p, cx| {
+                    p.transfer(
+                        manage::transfer::Flow::Location(None),
+                        c::storeLocation::title,
+                        w,
+                        cx,
+                    )
+                })
+                .ok();
+            },
+        )
+        .disabled(
+            self.target.read(cx).state().active().kind != TargetKind::Local
+                || self.central.read(cx).mutating(),
+        );
+        let page = cx.weak_entity();
         let clear = MenuItem::new("clear-library", t(c::clearAll::menuItem), move |w, cx| {
             page.update(cx, |this, cx| this.preview_clear(w, cx)).ok();
         })
@@ -95,7 +156,7 @@ impl CentralPage {
             [tasks, github]
                 .into_iter()
                 .chain(updates)
-                .chain([clear])
+                .chain([location, bundle, tags, clear])
                 .collect(),
         ))
     }

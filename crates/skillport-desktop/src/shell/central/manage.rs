@@ -13,7 +13,9 @@ use std::{cell::Cell, rc::Rc};
 mod clear;
 mod delete;
 mod install;
+mod tags;
 mod tasks;
+pub(super) mod transfer;
 
 const WINDOW: &str = "central-manage";
 
@@ -43,6 +45,11 @@ impl CentralPage {
                 "central-bulk-uninstall",
                 t(c::uninstallFromPlatforms),
                 CentralAction::UninstallFromPlatforms,
+            ))
+            .child(button(
+                "central-bulk-tags",
+                t(c::bulkBarOpenCategorize),
+                CentralAction::Tags,
             ))
             .child(button(
                 "central-bulk-delete",
@@ -109,6 +116,24 @@ impl CentralPage {
         .show(window, cx);
     }
 
+    pub(in crate::shell) fn install_member(
+        &self,
+        key: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.target.read(cx).state().active();
+        if self.library.as_ref().is_some_and(|lib| {
+            lib.target == active.id && lib.rows.iter().any(|row| row.skill.id == key.as_ref())
+        }) && self.projecting.is_none()
+            && !self.central.read(cx).mutating()
+        {
+            self.open_manage(CentralAction::InstallTo, Some(key), window, cx);
+        } else {
+            Toast::error(t(keys::shell::operationFailed)).push(window, cx);
+        }
+    }
+
     pub(super) fn open_manage(
         &self,
         action: CentralAction,
@@ -117,6 +142,10 @@ impl CentralPage {
         cx: &mut Context<Self>,
     ) {
         let bulk = key.is_none();
+        if action == CentralAction::Tags {
+            self.categorize(key, window, cx);
+            return;
+        }
         let ids = key
             .map(|k| vec![k])
             .unwrap_or_else(|| self.list.read(cx).selected_keys());

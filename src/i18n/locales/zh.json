@@ -1644,6 +1644,7 @@
     "topFilterMore": "更多",
     "topFilterTagsLabel": "标签",
     "v2": {
+      "exportPrivacy": "便携包不含 SkillPort 保存的凭据。分享前，请检查技能文件中是否包含私密信息。",
       "sidebarTitle": "浏览",
       "sidebarCollapse": "收起侧边栏",
       "sidebarExpand": "展开侧边栏",
@@ -2613,6 +2614,11 @@
     "openTreePath": "打开 {{name}}"
   },
   "collection": {
+    "exported": "已导出集合。",
+    "imported": "已导入集合，仅关联当前库中已有的技能。",
+    "fileReadError": "无法导入集合。请选择不超过 16 MiB 的有效集合 JSON 文件。",
+    "fileWriteError": "无法保存集合。请选择可写入的位置。",
+    "remoteInstall": "将 {{count}} 个技能复制到所选远程平台。",
     "edit": "编辑",
     "editLabel": "编辑技能集",
     "export": "导出",

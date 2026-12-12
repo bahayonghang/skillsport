@@ -176,6 +176,55 @@ async fn drop_relocate_trigger(pool: &DbPool, name: &str) {
 }
 
 #[tokio::test]
+async fn relocation_never_replaces_a_non_skill_path() {
+    for directory in [false, true] {
+        let pool = setup().await;
+        let temp = TempDir::new().unwrap();
+        let source = temp.path().join("old");
+        let target = temp.path().join("new");
+        write_skill(&source, "demo", "source");
+        set_central_root(&pool, &source).await;
+        std::fs::create_dir(&target).unwrap();
+        let mut marker = target.join("demo");
+        if directory {
+            std::fs::create_dir(&marker).unwrap();
+            marker.push("notes");
+        }
+        std::fs::write(&marker, b"retain").unwrap();
+        let result =
+            apply_central_store_location_change_impl(&pool, &target.to_string_lossy(), true).await;
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&marker).unwrap(), b"retain");
+    }
+}
+
+#[tokio::test]
+async fn relocation_rechecks_which_skill_would_be_overwritten_even_when_counts_match() {
+    let pool = setup().await;
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("old");
+    let target = temp.path().join("new");
+    write_skill(&source, "first", "original");
+    write_skill(&source, "second", "original");
+    write_skill(&target, "first", "other");
+    set_central_root(&pool, &source).await;
+    let path = target.to_string_lossy();
+    let preview = preview_central_store_location_change_impl(&pool, &path)
+        .await
+        .unwrap();
+    std::fs::rename(target.join("first"), target.join("second")).unwrap();
+    let current = preview_central_store_location_change_impl(&pool, &path)
+        .await
+        .unwrap();
+    assert_ne!(preview, current);
+    assert!(apply_preview(&pool, &path, &preview).await.is_err());
+    assert!(!target.join("first").exists());
+    assert!(std::fs::read_to_string(target.join("second/SKILL.md"))
+        .unwrap()
+        .contains("other"));
+}
+
+#[tokio::test]
 async fn central_store_location_preview_counts_copy_overwrite_and_target_only() {
     let pool = setup().await;
     let temp = TempDir::new().unwrap();

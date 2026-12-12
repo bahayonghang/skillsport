@@ -45,6 +45,7 @@
 - Pruning must delete links and pending AI reviews for pruned built-in tag ids.
 - Pruning must not delete custom tags or custom tag links.
 - AI prompts must list every existing classifiable tag id, built-in or custom, and exclude only `uncategorized`.
+- Bulk AI tagging may read a missing skill body from the local filesystem only for a local target. A remote cache miss must never resolve a same-named local path. GPUI binds progress and cancellation to the job ID assigned before the operation starts.
 - AI mapping must ignore model-returned `uncategorized` as a primary high-confidence tag and fallback to low-confidence `uncategorized` only when no usable suggestion remains.
 - AI must prefer an existing specific tag and may propose at most one new category only when no candidate covers the skill. A valid proposal suppresses the `uncategorized` fallback and always enters review regardless of confidence.
 - Proposal generation writes only `skill_ai_tag_reviews`. It must not create a `skill_tags` or `skill_tag_links` row until acceptance; skipping changes review status only.
