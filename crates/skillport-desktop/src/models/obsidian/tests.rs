@@ -110,6 +110,34 @@ fn isolated_vault_round_trip() {
                 .unwrap();
             assert_eq!(saved.uid, record.uid);
             assert!(saved.is_central);
+
+            // A nested link must never copy a document from outside the vault.
+            let linked = vault.join(".skills/linked");
+            std::fs::create_dir_all(&linked).unwrap();
+            std::fs::write(linked.join("SKILL.md"), original).unwrap();
+            let outside = root.join("outside.txt");
+            std::fs::write(&outside, "Fixture outside the vault").unwrap();
+            let nested = linked.join("linked.txt");
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_file(outside, nested).unwrap();
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(outside, nested).unwrap();
+            let Reply::Skills(data) = source.run(Request::Skills(id.clone())).await.unwrap() else {
+                panic!()
+            };
+            let row = data
+                .rows
+                .iter()
+                .find(|r| std::path::Path::new(&r.dir_path) == linked)
+                .unwrap();
+            let key = SourceKey::from_skill(&id, row);
+            assert!(source
+                .run(Request::Import(key, Destination::Central))
+                .await
+                .is_err());
+            assert!(!skillport_core::paths::central_skills_dir()
+                .join("linked")
+                .exists());
             assert_eq!(
                 std::fs::read_to_string(folder.join("SKILL.md")).unwrap(),
                 original

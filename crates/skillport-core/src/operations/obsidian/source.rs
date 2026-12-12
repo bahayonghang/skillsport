@@ -8,7 +8,9 @@ use crate::{
     services::{
         bounded_ingestion::{read_file_text_bounded, ReadLimit},
         central_mutation::{acquire_central_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT},
-        installation::install::reject_pending_recovery,
+        installation::{
+            install::reject_pending_recovery, local_dir_import::reject_nested_symlinks,
+        },
         resource_budget::DEFAULT_FILE_BYTES,
     },
 };
@@ -98,6 +100,7 @@ pub async fn import_source(
         "Vault import source",
         move || {
             checked_document(&row)?;
+            reject_nested_symlinks(Path::new(&row.dir_path)).map_err(|_| unavailable())?;
             let id = Path::new(&row.dir_path)
                 .file_name()
                 .and_then(|name| name.to_str())
