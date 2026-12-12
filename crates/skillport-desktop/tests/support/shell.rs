@@ -406,6 +406,10 @@ pub fn mount_shell_with(
         options.onboarding_completed.to_string(),
     );
     let store = Arc::new(store);
+    let settings_core = options
+        .central_core
+        .clone()
+        .unwrap_or_else(skillport_desktop::core_state::CoreState::pending);
     let platform_source = Arc::new(options.platforms);
     let startup_source = Arc::new(ScriptedStartup::new(options.startup.clone()));
     let marker = Arc::new(Marker::default());
@@ -486,7 +490,6 @@ pub fn mount_shell_with(
     if let Some(progress) = options.early_migration {
         startup.update(cx, |model, cx| model.on_migration(&progress, cx));
     }
-    let settings_core = skillport_desktop::core_state::CoreState::pending();
     let auto_check = !options.updates.is_empty();
     let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
     let deps = ShellDeps {

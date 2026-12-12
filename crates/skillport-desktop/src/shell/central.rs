@@ -41,14 +41,14 @@ mod manage;
 mod toolbar;
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
-enum Gate {
+pub(super) enum Gate {
     Pending,
     Checking,
     Offline,
     Live,
 }
 
-fn gate(state: &TargetState) -> Gate {
+pub(super) fn gate(state: &TargetState) -> Gate {
     if !state.is_resolved() {
         return Gate::Pending;
     }

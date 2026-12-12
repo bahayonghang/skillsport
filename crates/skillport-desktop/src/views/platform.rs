@@ -249,6 +249,7 @@ pub struct Projection {
 #[derive(Default)]
 pub struct Rows {
     pub items: Vec<Row>,
+    pub recent: HashMap<String, i64>,
     pub history: Option<HashMap<String, SkillUsageStat>>,
 }
 

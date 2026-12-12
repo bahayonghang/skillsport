@@ -1,0 +1,139 @@
+//! Platform actions use an in-memory database, fake secrets and redirected roots.
+mod support;
+use gpui::{TestAppContext, VisualTestContext};
+use skillport_core::{db, paths, runtime, test_support};
+use skillport_desktop::{
+    core_state::CoreState, models::detail::DetailServices, shell::route::Route,
+};
+use support::shell::{mount_shell_with, ShellOptions};
+use support::ui::{click, modal_ids, press, redraw};
+
+fn wait(cx: &mut VisualTestContext, tag: &'static str) {
+    for _ in 0..200 {
+        redraw(cx);
+        if cx.debug_bounds(tag).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("missing {tag}, open modals {:?}", modal_ids(cx));
+}
+fn tap(cx: &mut VisualTestContext, tag: &'static str) {
+    wait(cx, tag);
+    let p = cx.debug_bounds(tag).unwrap().center();
+    click(cx, p.x, p.y);
+}
+
+#[gpui::test]
+fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    paths::set_app_data_dir_override(dir.path()).unwrap();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool().await);
+            let db = &state.db;
+            for agent in db::get_all_agents(db).await.unwrap() {
+                let root = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir().join(&agent.id)
+                };
+                test_support::set_agent_dir(db, &agent.id, &root).await;
+            }
+            for kind in ["user", "plugin"] {
+                let root = paths::app_data_dir().join(if kind == "user" {
+                    "claude-code"
+                } else {
+                    "plugins/cache/org/demo"
+                });
+                let folder = root.join("shared");
+                let file = test_support::write_skill_md(&folder, "shared", Some(kind));
+                db::upsert_agent_skill_observation(
+                    db,
+                    &db::AgentSkillObservation {
+                        row_id: kind.into(),
+                        agent_id: "claude-code".into(),
+                        skill_id: "shared".into(),
+                        name: "shared".into(),
+                        description: Some(kind.into()),
+                        file_path: file.to_string_lossy().into(),
+                        dir_path: folder.to_string_lossy().into(),
+                        source_kind: kind.into(),
+                        source_root: root.to_string_lossy().into(),
+                        link_type: "copy".into(),
+                        symlink_target: None,
+                        is_read_only: kind == "plugin",
+                        scanned_at: "2026-10-01".into(),
+                        fs_created_at: None,
+                        fs_updated_at: None,
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            state
+        }))
+        .unwrap();
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core.clone()),
+            ..Default::default()
+        },
+    );
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core.clone(),
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
+    h.view.update(cx, |v, cx| {
+        v.navigate(Route::Platform("claude-code".into()), cx)
+    });
+    wait(cx, "skill-card-user");
+    wait(cx, "skill-card-plugin");
+    assert!(cx.debug_bounds("skill-card-select-plugin").is_none());
+    assert!(cx.debug_bounds("skill-card-action-plugin-0").is_none());
+    tap(cx, "skill-card-plugin");
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    press(cx, "escape");
+    wait(cx, "skill-card-select-user");
+    tap(cx, "skill-card-select-user");
+    tap(cx, "platform-origin-central");
+    wait(cx, "platform-clear");
+    assert!(cx.debug_bounds("skill-card-plugin").is_none());
+    tap(cx, "platform-clear");
+    wait(cx, "skill-card-user");
+    assert!(cx.debug_bounds("skill-card-bar-user").is_none());
+    tap(cx, "platform-search");
+    cx.simulate_keystrokes("p l u g i n");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(60));
+    wait(cx, "skill-card-plugin");
+    for _ in 0..50 {
+        redraw(cx);
+        if cx.debug_bounds("skill-card-user").is_none() {
+            break;
+        }
+    }
+    assert!(cx.debug_bounds("skill-card-user").is_none());
+    tap(cx, "platform-refresh");
+    wait(cx, "skill-card-plugin");
+    assert!(cx.debug_bounds("skill-card-user").is_none());
+    tap(cx, "platform-search");
+    press(cx, "ctrl-a backspace");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(60));
+    wait(cx, "skill-card-user");
+    tap(cx, "platform-group");
+    press(cx, "down enter");
+    wait(cx, "skill-group-local");
+}

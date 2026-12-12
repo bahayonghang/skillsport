@@ -21,6 +21,8 @@ use crate::bridge::spawn_core;
 use crate::core_state::CoreState;
 use crate::views::platform_targets::CategoryVisibility;
 
+pub mod catalog;
+
 /// The setting 1.x stores the category filter under.
 pub const CATEGORY_VISIBILITY_KEY: &str = "platform_category_visibility";
 const CENTRAL_ID: &str = "central";

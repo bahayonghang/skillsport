@@ -15,6 +15,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    platform: super::platform::Slot,
     pub central: Entity<CentralPage>,
     pub settings: Entity<SettingsPage>,
     detail: Option<(
@@ -33,6 +34,12 @@ impl Pages {
         cx: &mut App,
     ) -> Self {
         Self {
+            platform: super::platform::Slot::new(
+                settings.core.clone(),
+                platforms.clone(),
+                target.clone(),
+                central.clone(),
+            ),
             central: cx.new(|cx| CentralPage::new(central, target, platforms, window, cx)),
             settings: cx.new(|cx| SettingsPage::new(settings, cx)),
             detail: None,
@@ -54,6 +61,7 @@ impl Pages {
         &mut self,
         route: &Route,
         title: Option<SharedString>,
+        window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
         // A detail model is scoped to its observation, unlike the long-lived list.
@@ -61,7 +69,11 @@ impl Pages {
         {
             self.detail = None;
         }
+        if !matches!(route, Route::Platform(_)) {
+            self.platform.clear();
+        }
         match route {
+            Route::Platform(id) => self.platform.render(id, window, cx),
             Route::Skill(key) => self
                 .detail
                 .get_or_insert_with(|| {
