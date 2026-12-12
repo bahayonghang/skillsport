@@ -4,6 +4,7 @@ members = [
   "crates/skillport-core",
   "crates/skillport-cli",
   "crates/skillport-desktop",
+  "crates/skillport-release-verifier",
   "src-tauri",
 ]
 
