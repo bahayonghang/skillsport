@@ -9,7 +9,6 @@ fn row(id: &str, label: SharedString, count: Option<usize>, selected: bool) -> N
         .automation_id(SharedString::from(format!("central-facet-{id}")))
         .count(count)
         .selected(selected)
-        .full_name_tooltip(true)
 }
 
 fn pair(row: impl IntoElement, actions: AnyElement) -> AnyElement {

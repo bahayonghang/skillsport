@@ -75,7 +75,8 @@ impl CommandPalette {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme::tokens(cx);
-        let highlighted = index == self.highlight;
+        let generation = (!self.is_searching()).then_some(self.generation);
+        let highlighted = !self.is_searching() && index == self.highlight;
         let keyboard = window.last_input_was_keyboard();
         let mut row = gpui::div()
             .id(("palette-row", index))
@@ -128,9 +129,11 @@ impl CommandPalette {
                     .text_color(tokens.muted)
                     .children(hit.description.clone()),
             )
-            .on_click(
-                cx.listener(move |palette, _, window, cx| palette.run_index(index, window, cx)),
-            );
+            .on_click(cx.listener(move |palette, _, window, cx| {
+                if generation == Some(palette.generation) {
+                    palette.run_index(index, window, cx);
+                }
+            }));
         if let Some(description) = hit.description.clone() {
             row = row.aria_description(description);
         }

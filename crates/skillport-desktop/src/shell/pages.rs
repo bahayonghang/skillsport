@@ -6,10 +6,7 @@ use super::onboarding::ShowOnboarding;
 use super::palette::PaletteAction;
 use super::route::Route;
 use crate::i18n::{keys, t};
-use crate::models::{
-    central::CentralModel, import_intent::ImportIntentModel, platforms::PlatformModel,
-    target::TargetModel,
-};
+use crate::models::{central::CentralModel, platforms::PlatformModel, target::TargetModel};
 use crate::ui::{Button, EmptyState, PageHeader};
 use gpui::{
     AnyElement, App, AppContext as _, Entity, InteractiveElement as _, IntoElement,
@@ -26,13 +23,11 @@ impl Pages {
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
         platforms: Entity<PlatformModel>,
-        import_intents: Entity<ImportIntentModel>,
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
         Self {
-            central: cx
-                .new(|cx| CentralPage::new(central, target, platforms, import_intents, window, cx)),
+            central: cx.new(|cx| CentralPage::new(central, target, platforms, window, cx)),
         }
     }
 

@@ -281,12 +281,13 @@ pub enum StartupEvent {
         skipped: usize,
         failed: usize,
     },
-    MigrationFailed(String),
+    MigrationFailed,
 }
 
 pub struct StartupModel {
     state: StartupState,
     migration: MigrationState,
+    pending_migration: Option<StartupEvent>,
     migration_generation: u64,
     source: Arc<dyn StartupSource>,
     task: Option<Task<()>>,
@@ -315,6 +316,7 @@ impl StartupModel {
             Self {
                 state: StartupState::default(),
                 migration: MigrationState::Idle,
+                pending_migration: None,
                 migration_generation: 0,
                 source,
                 task: Some(task),
@@ -384,6 +386,17 @@ impl StartupModel {
         cx.notify();
     }
 
+    /// A terminal event can precede window creation. Both the mount and
+    /// the live subscriber drain this same slot, so only one toast is shown.
+    pub fn take_migration_notice(&mut self) -> Option<StartupEvent> {
+        self.pending_migration.take()
+    }
+
+    fn report_migration(&mut self, event: StartupEvent, cx: &mut Context<Self>) {
+        self.pending_migration = Some(event.clone());
+        cx.emit(event);
+    }
+
     /// `CoreEvent::MigrationProgress` from the legacy Central migration.
     pub fn on_migration(&mut self, progress: &MigrationProgress, cx: &mut Context<Self>) {
         self.migration_generation += 1;
@@ -411,17 +424,20 @@ impl StartupModel {
                 self.migration = MigrationState::Idle;
                 self.migration_task = None;
                 if *copied > 0 || *failed > 0 {
-                    cx.emit(StartupEvent::MigrationCompleted {
-                        copied: *copied,
-                        skipped: *skipped,
-                        failed: *failed,
-                    });
+                    self.report_migration(
+                        StartupEvent::MigrationCompleted {
+                            copied: *copied,
+                            skipped: *skipped,
+                            failed: *failed,
+                        },
+                        cx,
+                    );
                 }
             }
-            MigrationProgress::Failed { error } => {
+            MigrationProgress::Failed { .. } => {
                 self.migration = MigrationState::Idle;
                 self.migration_task = None;
-                cx.emit(StartupEvent::MigrationFailed(error.clone()));
+                self.report_migration(StartupEvent::MigrationFailed, cx);
             }
         }
         cx.notify();

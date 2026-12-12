@@ -18,7 +18,6 @@ use crate::models::central::{
     library::{Edit, Library},
     CentralListState, CentralModel, Edited,
 };
-use crate::models::import_intent::ImportIntentModel;
 use crate::models::platforms::PlatformModel;
 use crate::models::settings::{ListPage, SettingsModel};
 use crate::models::target::{Reachability, TargetModel, TargetState};
@@ -68,7 +67,6 @@ pub struct CentralPage {
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
     settings: Entity<SettingsModel>,
-    import_intents: Entity<ImportIntentModel>,
     list: Entity<CardList<CentralCard>>,
     input: Entity<InputState>,
     repo_input: Entity<InputState>,
@@ -126,7 +124,6 @@ impl CentralPage {
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
         platforms: Entity<PlatformModel>,
-        import_intents: Entity<ImportIntentModel>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -145,7 +142,6 @@ impl CentralPage {
         let repo_input = ui::input_state(t(v::repositorySearchPlaceholder), window, cx);
         let subscriptions = vec![
             cx.observe(&central, |this, _, cx| this.sync(cx)),
-            cx.observe(&import_intents, |_, _, cx| cx.notify()),
             cx.observe_in(&target, window, |this, _, window, cx| {
                 this.target_changed(window, cx)
             }),
@@ -204,7 +200,6 @@ impl CentralPage {
             target,
             platforms,
             settings,
-            import_intents,
             list,
             input,
             repo_input,
@@ -444,7 +439,10 @@ impl CentralPage {
             let model = self.central.clone();
             return EmptyState::new(
                 "central-error",
-                t_with(c::refreshError, &[("error", error.as_str())]),
+                t_with(
+                    c::refreshError,
+                    &[("error", i18n::format_backend_error(error).as_ref())],
+                ),
             )
             .error(true)
             .action(
@@ -490,8 +488,7 @@ impl Render for CentralPage {
             .flex_col()
             .relative()
             .size_full()
-            .child(self.header(open, cx))
-            .children(super::import_notice::render(&self.import_intents, cx));
+            .child(self.header(open, cx));
         if let Some(error) = self.feedback.error() {
             page = page.child(
                 div()

@@ -297,7 +297,7 @@ fn migration_notice_waits_for_the_delay_and_toasts_like_1x(cx: &mut TestAppConte
                 skipped: 1,
                 failed: 0
             },
-            StartupEvent::MigrationFailed("disk full".into()),
+            StartupEvent::MigrationFailed,
         ]
     );
 }

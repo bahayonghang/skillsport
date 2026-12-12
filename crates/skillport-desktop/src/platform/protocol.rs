@@ -31,9 +31,21 @@ impl ProtocolRegistration {
         }
     }
 
-    /// The shipped registration for the running executable.
-    pub fn for_current_exe(scheme: &str, identifier: &str) -> std::io::Result<Self> {
-        Ok(Self::new(scheme, identifier, std::env::current_exe()?))
+    /// A smoke or development launch with isolated data must never claim
+    /// the production URL scheme, even when it is missing or stale.
+    pub fn for_startup(
+        scheme: &str,
+        identifier: &str,
+        data_dir_override: Option<&Path>,
+    ) -> std::io::Result<Option<Self>> {
+        if data_dir_override.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(Self::new(
+            scheme,
+            identifier,
+            std::env::current_exe()?,
+        )))
     }
 
     pub fn scheme(&self) -> &str {

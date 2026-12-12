@@ -49,7 +49,7 @@ impl SearchGroup {
 }
 
 /// One searchable entry.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchDoc {
     pub group: SearchGroup,
     /// Identifies the entry inside its group (skill id, route slug, action id).

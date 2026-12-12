@@ -3118,6 +3118,8 @@
     "refreshCentral": "Refresh Central Skills"
   },
   "shell": {
+    "migrationFailed": "Legacy Central migration failed. Check the runtime logs.",
+    "operationFailed": "The operation failed. See runtime logs for details.",
     "groupInsights": "Insights",
     "groupLibrary": "Library",
     "groupSources": "Sources",

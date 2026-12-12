@@ -7,14 +7,13 @@ pub mod progress;
 
 pub mod library;
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
-use super::core_future::{state_error, task_error};
 use gpui::{Context, Task};
 use library::{Edit, Library};
+use skillport_core::ipc_error::IpcError;
 
+use super::core_future::{state_error, task_error, CoreFuture};
 use crate::bridge::spawn_core;
 use crate::core_state::CoreState;
 
@@ -23,7 +22,7 @@ use crate::core_state::CoreState;
 pub enum CentralListState {
     Loading,
     Loaded(Arc<[String]>),
-    Failed(String),
+    Failed(IpcError),
 }
 
 /// What global search needs of one Central skill (W1-08).
@@ -92,7 +91,7 @@ impl CentralList {
     pub fn finish_load(
         &mut self,
         generation: u64,
-        result: Result<Vec<CentralSkillSummary>, String>,
+        result: Result<Vec<CentralSkillSummary>, IpcError>,
     ) -> bool {
         if generation != self.generation {
             return false;
@@ -109,19 +108,15 @@ impl CentralList {
     }
 }
 
-type LoadFuture = Pin<Box<dyn Future<Output = Result<Library, String>> + Send>>;
-
-/// Injected in tests. The real loader reads the entire active-target snapshot.
-pub type CentralSource = Arc<dyn Fn() -> LoadFuture + Send + Sync>;
+/// Produces the Central skills. Runs on the core runtime.
+pub type CentralSource = Arc<dyn Fn() -> CoreFuture<Library> + Send + Sync>;
 
 pub fn core_source(core: CoreState) -> CentralSource {
     Arc::new(move || {
         let core = core.clone();
         Box::pin(async move {
-            let state = core.get().await?;
-            Library::load(&state)
-                .await
-                .map_err(|e| crate::i18n::format_backend_error(&e).to_string())
+            let state = core.get().await.map_err(state_error)?;
+            Library::load(&state).await
         })
     })
 }
@@ -242,15 +237,21 @@ impl CentralModel {
             .is_ok();
     }
 
+    /// A target change invalidates even the fallback rows of a failed refresh.
+    pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
+        self.list.state = CentralListState::Loading;
+        self.list.skills = None;
+        self.library = None;
+        self.progress = Default::default();
+        self.reload(cx);
+    }
+
     /// Start a load. Replacing the previous task aborts its core work.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let generation = self.list.begin_load();
         let load = spawn_core(cx, (self.source)());
         self.load_task = Some(cx.spawn(async move |this, cx| {
-            let result = match load.await {
-                Ok(result) => result,
-                Err(error) => Err(error.to_string()),
-            };
+            let result = load.await.unwrap_or_else(|_| Err(task_error()));
             let _ = this.update(cx, |model, cx| {
                 if generation != model.list.generation {
                     return;

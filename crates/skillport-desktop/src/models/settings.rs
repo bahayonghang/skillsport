@@ -493,25 +493,13 @@ impl SettingsModel {
     /// Writes run in order: each waits for the previous one, so a fast toggle
     /// can never end with the older value stored.
     fn save(&mut self, writes: SettingWrites, cx: &mut Context<Self>) {
-        let previous = self.save_task.take();
-        let future = self.deps.store.save(writes);
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            if let Some(previous) = previous {
-                previous.await;
-            }
-            let save = cx.update(|cx| spawn_core(cx, future));
-            let result = match save.await {
-                Ok(result) => result,
-                Err(error) => Err(error.to_string()),
-            };
-            if let Err(error) = result {
-                tracing::warn!(code = "settings_save_failed", "Could not save a setting");
-                let _ = this.update(cx, |model, cx| {
-                    model.last_error = Some(error);
-                    cx.notify();
-                });
-            }
-        }));
+        self.save_task = Some(super::save::ordered_save(
+            self.save_task.take(),
+            self.deps.store.save(writes),
+            "settings_save_failed",
+            |model: &mut Self, error| model.last_error = Some(error),
+            cx,
+        ));
     }
 }
 
