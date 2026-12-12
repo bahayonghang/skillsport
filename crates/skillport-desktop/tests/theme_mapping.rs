@@ -24,6 +24,11 @@ fn assert_maps(tokens: &Tokens, cx: &gpui::App) {
         "on primary"
     );
     assert_eq!(kit.muted_foreground, Hsla::from(tokens.muted), "muted text");
+    assert_eq!(
+        kit.table_head_foreground,
+        Hsla::from(tokens.ink),
+        "Markdown table headings must remain legible on dark surfaces"
+    );
     assert_eq!(kit.accent, Hsla::from(tokens.hover), "hover wash");
     assert_eq!(kit.danger, Hsla::from(tokens.danger), "danger");
     assert_eq!(kit.border, Hsla::from(tokens.border), "border");

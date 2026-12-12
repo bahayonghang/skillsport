@@ -18,6 +18,7 @@
 //! | `title_bar`, `title_bar_border`, `sidebar` | transparent (chrome sits on the material) |
 //! | `list_hover` / `list_active` / `list_active_border` | `hover` / `selection` / `accent` |
 //! | `table` / `list` | transparent (rows sit on `content-bg`) |
+//! | `table_head_foreground` (including Markdown tables) | `ink` |
 //!
 //! Plus `shadow = false`, radius 6 / 8 px (`control` / `card`), the 13 px
 //! body size at the user's font scale as rem, the resolved UI and code
@@ -79,6 +80,7 @@ pub fn apply(tokens: &Tokens, cx: &mut App) {
         theme.colors.sidebar = Tint::TRANSPARENT.into();
         theme.colors.list = Tint::TRANSPARENT.into();
         theme.colors.table = Tint::TRANSPARENT.into();
+        theme.colors.table_head_foreground = tokens.ink.into();
         theme.colors.list_hover = tokens.hover.into();
         theme.colors.list_active = tokens.selection.into();
         theme.colors.list_active_border = tokens.accent.into();
