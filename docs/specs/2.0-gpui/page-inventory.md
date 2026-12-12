@@ -127,7 +127,7 @@
 
 ## Obsidian（1.x 约 540 行）— W2-14
 
-- [ ] Vault 列表与详情、导入技能
+- [x] Vault 列表与详情、导入技能。支持按名称和描述搜索、列表与网格、打开目录、查看文档、复制到 Central，以及向多个平台复制或建立链接。见 `tests/obsidian_page.rs` 和 [桌面契约](../../../.trellis/spec/desktop/obsidian.md)。
 
 ## Operation Logs（1.x 约 3,020 行）— W2-15
 

@@ -219,7 +219,7 @@ desktop 的 `EventSink` 实现把事件投进一个 channel，前台任务按变
 
 | 2.0 settings 键 | 取值 | 缺省 |
 | --- | --- | --- |
-| `skill_list_presentation_v2` | JSON 对象：页面 id（`central` / `platform` / `project` / `marketplace` / `skills_cli` / `collection`）→ `list` / `grid`；未知页面或取值整体拒绝写入，读取时逐项忽略 | `{}`（Marketplace 为网格，其余为列表） |
+| `skill_list_presentation_v2` | JSON 对象：页面 id（`central` / `platform` / `project` / `marketplace` / `skills_cli` / `collection` / `obsidian`）→ `list` / `grid`；未知页面或取值整体拒绝写入，读取时逐项忽略 | `{}`（Marketplace 为网格，其余为列表） |
 
 首次引导（W1-09）：`onboarding_completed_v2`（`true` / `false`，缺省 `false`，`SettingCategory::Interface`，1.x 不读）。启动就绪且设置读完后值不为 `true` 时打开引导；完成或跳过都写 `true`；设置页可再次打开引导，不改写该键。
 
