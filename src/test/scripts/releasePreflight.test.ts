@@ -124,7 +124,7 @@ describe("release preflight metadata", () => {
     for (const suffix of ["", ".sig"]) {
       fs.renameSync(path.join(root, oldName + suffix), path.join(root, renamed + suffix));
     }
-    fs.writeFileSync(latestPath, fs.readFileSync(latestPath, "utf8").replaceAll(oldName, renamed));
+    fs.writeFileSync(latestPath, fs.readFileSync(latestPath, "utf8").split(oldName).join(renamed));
     expect(() => validateReleasePreflight(args)).toThrow(/canonical/);
   });
 
