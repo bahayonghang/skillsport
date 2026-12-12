@@ -669,11 +669,15 @@ impl Scenario for SkillsCliCard {
             .filter(|path| !path.is_empty())
             .map(|path| SharedString::from(path.to_string()))
             .unwrap_or_else(|| c.t(language, keys::skillsCli::pathUnknown));
-        model.summary = Some(Summary {
-            text: path,
-            ai: false,
-            mono: true,
-        });
+        // The lock's relative path often repeats the name. Keep the
+        // repository description in that case. Details retain both values.
+        if path.as_ref() != name || model.summary.is_none() {
+            model.summary = Some(Summary {
+                text: path,
+                ai: false,
+                mono: true,
+            });
+        }
         model.platforms = self
             .placements
             .iter()
