@@ -65,6 +65,8 @@ pub struct SkillDetailModel {
     state: DetailState,
     load: Option<Task<()>>,
     file_action: Option<Task<()>>,
+    installation: Option<Task<()>>,
+    pub feedback: crate::ui::ActionFeedback,
     explanation: explanation::Explanation,
     explanation_task: Option<Task<()>>,
     _language: gpui::Subscription,
@@ -78,6 +80,8 @@ impl SkillDetailModel {
                 state: DetailState::Loading,
                 load: None,
                 file_action: None,
+                installation: None,
+                feedback: Default::default(),
                 explanation: Default::default(),
                 explanation_task: None,
                 _language: cx.observe_global::<crate::i18n::CurrentLanguage>(
@@ -91,6 +95,76 @@ impl SkillDetailModel {
 
     pub fn state(&self) -> &DetailState {
         &self.state
+    }
+
+    pub fn set_installed(
+        &mut self,
+        agent: String,
+        install: bool,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        use skillport_core::operations::linker;
+        let DetailState::Ready(detail) = &self.state else {
+            return;
+        };
+        let services = cx.global::<DetailServices>().clone();
+        let agents = services.platforms.read(cx).agents();
+        if detail.skill.is_read_only
+            || agent == "central"
+            || detail.skill.is_central
+                && agents
+                    .iter()
+                    .find(|item| item.id == agent)
+                    .is_some_and(|item| {
+                        crate::views::skill_installations::shared_root(agents, item)
+                    })
+            || !self.feedback.begin()
+        {
+            return;
+        }
+        let id = detail.skill.id.clone();
+        let row = (agent == "claude-code" && detail.skill.source_kind.as_deref() == Some("user"))
+            .then(|| detail.skill.row_id.clone());
+        let core = services.core.clone();
+        let operation = spawn_core(cx, async move {
+            let state = core.get().await.map_err(state_error)?;
+            if install {
+                linker::install_skill_to_agent(&state, id, agent, None)
+                    .await
+                    .map(|_| ())
+            } else {
+                linker::uninstall_skill_from_agent(&state, id, agent, row).await
+            }
+        });
+        self.installation = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = operation.await.unwrap_or_else(|_| Err(task_error()));
+            let _ = this.update_in(cx, |model, window, cx| {
+                match result {
+                    Ok(()) => {
+                        model.feedback.succeed();
+                        if !install {
+                            crate::ui::close_dialog("remove-install", window, cx);
+                        }
+                        services
+                            .central
+                            .update(cx, |central, cx| central.reload(cx));
+                        services
+                            .platforms
+                            .update(cx, |platforms, cx| platforms.reload(cx));
+                        model.reload(cx);
+                    }
+                    Err(error) => crate::ui::report_failure(
+                        &mut model.feedback,
+                        crate::i18n::format_backend_error(&error),
+                        window,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     pub fn open_path(&mut self, path: String, window: &mut gpui::Window, cx: &mut Context<Self>) {

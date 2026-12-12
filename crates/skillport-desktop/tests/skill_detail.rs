@@ -56,6 +56,19 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
             )
             .await
             .unwrap();
+            db::upsert_skill_installation(
+                &state.db,
+                &db::SkillInstallation {
+                    skill_id: "viewer".into(),
+                    agent_id: "claude-code".into(),
+                    installed_path: path.parent().unwrap().to_string_lossy().into_owned(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    created_at: "2026-01-01T00:00:00Z".into(),
+                },
+            )
+            .await
+            .unwrap();
             // CLI-authored cache rows are visible without any provider call.
             use skillport_core::cli_api::{CliContext, NoteInput};
             let cli = CliContext::new(state.db.clone(), state.secrets.clone());
@@ -87,6 +100,18 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
         .update(cx, |view, cx| view.navigate(Route::Skill(key.clone()), cx));
     shown(cx, "skill-markdown");
     shown(cx, "skill-frontmatter");
+    shown(cx, "remove-installed-platform");
+    let remove = cx
+        .debug_bounds("remove-installed-platform")
+        .unwrap()
+        .center();
+    click(cx, remove.x, remove.y);
+    assert_eq!(
+        modal_ids(cx),
+        vec![gpui::SharedString::from("remove-install")]
+    );
+    press(cx, "escape");
+    shown(cx, "remove-installed-platform");
     shown(cx, "detail-directory");
     assert!(cx.debug_bounds("detail-nested-file").is_none());
     let folder = cx.debug_bounds("detail-directory").unwrap().center();

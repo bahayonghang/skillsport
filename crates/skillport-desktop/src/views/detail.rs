@@ -28,6 +28,7 @@ pub const DRAWER: &str = "skill-detail";
 
 mod explanation;
 mod files;
+mod platforms;
 
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
     let view = SkillDetailView::create(key, true, cx);
@@ -62,12 +63,16 @@ impl SkillDetailView {
     pub fn create(key: SkillKey, drawer: bool, cx: &mut App) -> Entity<Self> {
         let model = SkillDetailModel::create(key, cx);
         cx.new(|cx| {
-            let subscriptions = vec![cx.observe(&model, |this: &mut Self, model, cx| {
+            let mut subscriptions = vec![cx.observe(&model, |this: &mut Self, model, cx| {
                 if let DetailState::Ready(detail) = model.read(cx).state() {
                     this.files.load(detail);
                 }
                 cx.notify();
             })];
+            if let Some(services) = cx.try_global::<DetailServices>() {
+                let platforms = services.platforms.clone();
+                subscriptions.push(cx.observe(&platforms, |_, _, cx| cx.notify()));
+            }
             Self {
                 model,
                 drawer,
@@ -264,6 +269,9 @@ impl SkillDetailView {
             }
             aside = aside.child(frontmatter);
         }
-        aside.child(self.file_tree(detail, cx)).into_any_element()
+        aside
+            .child(self.platforms(detail, cx))
+            .child(self.file_tree(detail, cx))
+            .into_any_element()
     }
 }
