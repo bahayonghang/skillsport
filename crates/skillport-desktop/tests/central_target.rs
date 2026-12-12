@@ -38,8 +38,18 @@ async fn central_source_follows_the_active_database() {
     )
     .await
     .unwrap();
-    let read = core_source(core);
+    let read = core_source(core.clone());
     assert_eq!(read().await.unwrap()[0].id, "local-only");
+    use skillport_desktop::models::detail::{load_detail, SkillKey};
+    let skill = SkillKey::central("local-only");
+    std::fs::write(dir.path().join("SKILL.md"), "---\nname: demo\n---\n# Local").unwrap();
+    let detail = load_detail(&core, &skill).await.unwrap();
+    assert_eq!(detail.document.markdown, "# Local");
+    assert!(detail
+        .files
+        .unwrap()
+        .iter()
+        .any(|entry| entry.name == "SKILL.md"));
     db::set_setting(local, "active_target_id_v1", "wsl-test")
         .await
         .unwrap();
@@ -47,4 +57,5 @@ async fn central_source_follows_the_active_database() {
         read().await.unwrap().is_empty(),
         "a fresh WSL cache has no local skills"
     );
+    assert!(load_detail(&core, &skill).await.is_err());
 }

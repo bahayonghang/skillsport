@@ -3,3 +3,4 @@
 
 pub mod platform_targets;
 pub mod project_order;
+pub mod skill_document;

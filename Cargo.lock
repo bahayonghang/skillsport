@@ -8620,6 +8620,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "serde_norway",
  "skillport-core",
  "static_vcruntime",
  "tempfile",
