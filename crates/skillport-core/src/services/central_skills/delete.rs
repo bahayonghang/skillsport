@@ -10,7 +10,7 @@ use super::types::{
     BatchDeleteCentralSkillPreviewResult, BatchDeleteCentralSkillRequest,
     DeleteCentralSkillPreview, DeleteCentralSkillResult, FailedCentralSkillDelete,
 };
-mod batch;
+pub(super) mod batch;
 mod repository;
 mod reset;
 

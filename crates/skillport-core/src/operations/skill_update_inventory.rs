@@ -20,9 +20,9 @@ use crate::services::central_updates::inventory::{
     refresh_skill_update_inventory_impl, retry_failed_repositories_impl,
     scan_deleted_platform_copies_for_target, scan_platform_duplicate_skills_with_pool,
     update_center_progress_sink, DeletedPlatformCopyGroup, ForceRepositoryMirrorRequest,
-    ForceRepositoryMirrorResult, ForceSkillUpdateRequest, ForceSkillUpdateResult,
-    PlatformDuplicateGroup, SkillRefreshMode, SkillRefreshScope, SkillUpdateApplyResult,
-    SkillUpdateDecisions, SkillUpdateInventory,
+    ForceRepositoryMirrorResult, ForceSkillUpdateRequest, ForceSkillUpdateResult, MirrorMode,
+    MirrorOutcome, MirrorPlan, PlatformDuplicateGroup, SkillRefreshMode, SkillRefreshScope,
+    SkillUpdateApplyResult, SkillUpdateDecisions, SkillUpdateInventory,
 };
 use crate::services::central_updates::{CentralFs, CentralUpdatesError, SnapshotCachePolicy};
 use crate::services::github_import;
@@ -474,11 +474,83 @@ pub async fn force_update_central_skills(
     )
 }
 
+pub async fn preview_repository_mirror(
+    state: &AppState,
+    job_id: String,
+    request: ForceRepositoryMirrorRequest,
+) -> crate::ipc_error::IpcResult<Arc<MirrorPlan>> {
+    let context = state
+        .resolve_target_context()
+        .await
+        .map_err(IpcError::from)?;
+    let lease = state
+        .central_update_jobs
+        .acquire(&job_id)
+        .map_err(|e| IpcError::from(e.to_string()))?;
+    let fs = CentralFs::from_active_target(context.target().clone())
+        .await
+        .map_err(|e| IpcError::from(e.to_string()))?;
+    let auth =
+        github_import::github_direct_auth_from_secret_store(&state.db, state.secrets.as_ref())
+            .await
+            .map_err(|e| IpcError::from(e.to_ipc_error()))?;
+    let client = github_import::github_client().map_err(|e| IpcError::from(e.to_ipc_error()))?;
+    match force_mirror_central_repositories_with_progress(
+        None,
+        context.db(),
+        context.target(),
+        &fs,
+        lease.job_id(),
+        lease.cancel_flag(),
+        auth.as_deref(),
+        &client,
+        &state.central_update_snapshots,
+        SnapshotCachePolicy::Bypass,
+        request,
+        None,
+        MirrorMode::Preview,
+    )
+    .await
+    .map_err(|e| IpcError::from(e.to_ipc_error()))?
+    {
+        MirrorOutcome::Preview(plan) => Ok(plan),
+        MirrorOutcome::Applied(_) => Err(IpcError::from(
+            CentralUpdatesError::SnapshotChanged.to_ipc_error(),
+        )),
+    }
+}
+
+pub async fn confirm_repository_mirror(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    job_id: String,
+    plan: Arc<MirrorPlan>,
+) -> crate::ipc_error::IpcResult<ForceRepositoryMirrorResult> {
+    apply_mirror(
+        events,
+        state,
+        job_id,
+        plan.request(),
+        MirrorMode::Confirm(plan),
+    )
+    .await
+}
+
 pub async fn force_mirror_central_repositories(
     events: Arc<dyn EventSink>,
     state: &AppState,
     job_id: String,
     request: ForceRepositoryMirrorRequest,
+) -> crate::ipc_error::IpcResult<ForceRepositoryMirrorResult> {
+    apply_mirror(events, state, job_id, request, MirrorMode::Legacy).await
+}
+
+async fn apply_mirror(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    job_id: String,
+    request: ForceRepositoryMirrorRequest,
+    mode: MirrorMode,
 ) -> crate::ipc_error::IpcResult<ForceRepositoryMirrorResult> {
     crate::ipc_boundary!(
         "force_mirror_central_repositories",
@@ -527,8 +599,10 @@ pub async fn force_mirror_central_repositories(
                             SnapshotCachePolicy::Bypass,
                             request,
                             Some(progress_sink),
+                            mode,
                         )
                         .await
+                        .and_then(MirrorOutcome::applied)
                         .map_err(|error| central_failure(definition, error))
                     },
                 )
