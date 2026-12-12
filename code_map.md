@@ -55,6 +55,11 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   See `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
   in `shell/settings/platforms.rs` and `models/central/{management,clear,progress}.rs`.
   `tests/central_management.rs` mounts the shell with isolated installation roots.
+- GPUI platform pages start at `crates/skillport-desktop/src/shell/platform.rs`.
+  `models/platforms/catalog.rs` scopes reads and cleanup scans to one target and agent.
+  `views/platform.rs` handles source filters, grouping, sorting and usage ranks.
+  `views/platform/batch.rs` validates observations before the shared Central dialogs run.
+  `tests/platform_page.rs` exercises the route with an isolated library and agent roots.
 - GPUI skill details live under `crates/skillport-desktop/src/`. Global search opens
   `Route::Skill`, and Central card names and Enter open `views::detail::open_drawer`.
   Both use `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`,

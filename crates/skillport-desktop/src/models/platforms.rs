@@ -22,6 +22,8 @@ use crate::bridge::spawn_core;
 use crate::core_state::CoreState;
 use crate::views::platform_targets::CategoryVisibility;
 
+pub mod catalog;
+
 /// The setting 1.x stores the category filter under.
 pub const CATEGORY_VISIBILITY_KEY: &str = "platform_category_visibility";
 const CENTRAL_ID: &str = "central";
@@ -94,6 +96,20 @@ impl PlatformSource for CorePlatformSource {
                 .await
                 .map(|_| ())
         })
+    }
+}
+
+async fn scan_and_reload(
+    source: &dyn PlatformSource,
+    target: Option<&str>,
+) -> Result<PlatformSnapshot, IpcError> {
+    let refresh = async {
+        source.scan().await?;
+        source.snapshot().await
+    };
+    match target {
+        Some(id) => skillport_core::AppState::for_target(id, refresh).await,
+        None => refresh.await,
     }
 }
 
@@ -174,21 +190,25 @@ impl PlatformModel {
         self.phase = PlatformPhase::Loading;
         self.snapshot = PlatformSnapshot::default();
         self.refreshing = false;
-        self.run(true, cx);
+        self.run(true, None, cx);
         cx.notify();
     }
 
     /// Scan again and refresh the counts, keeping what is shown.
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
+        self.rescan_for(None, cx);
+    }
+
+    pub(crate) fn rescan_for(&mut self, target: Option<String>, cx: &mut Context<Self>) {
         if self.refreshing || self.phase == PlatformPhase::Loading {
             return;
         }
         self.generation += 1;
-        self.run(false, cx);
+        self.run(false, target, cx);
         cx.notify();
     }
 
-    fn run(&mut self, first: bool, cx: &mut Context<Self>) {
+    fn run(&mut self, first: bool, target: Option<String>, cx: &mut Context<Self>) {
         let generation = self.generation;
         let source = self.source.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -202,11 +222,9 @@ impl PlatformModel {
                     return;
                 }
             }
-            let scan_source = source.clone();
             let refresh = cx.update(|cx| {
                 spawn_core(cx, async move {
-                    scan_source.scan().await?;
-                    scan_source.snapshot().await
+                    scan_and_reload(source.as_ref(), target.as_deref()).await
                 })
             });
             let result = refresh.await.unwrap_or_else(|_| Err(task_error()));

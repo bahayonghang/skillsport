@@ -112,6 +112,56 @@ fn click_with(cx: &mut VisualTestContext, at: Bounds<Pixels>, modifiers: Modifie
 }
 
 #[gpui::test]
+fn platform_selection_skips_plugins_and_read_only_rows(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::skill_card::{PlatformCard, SourceKind};
+    let rows = || {
+        let make = |id| {
+            PlatformCard::new(
+                CardCore::new(id, "same"),
+                PlatformRef::new("claude", "Claude"),
+            )
+        };
+        let mut plugin = make("plugin");
+        plugin.source_kind = SourceKind::Plugin;
+        let mut locked = make("locked");
+        locked.read_only = true;
+        vec![make("user"), plugin, locked, make("last")]
+    };
+    let (list, cx) = mount(cx, |_, cx| {
+        let mut list = CardList::new("platform-list", Presentation::List, cx).selectable();
+        list.set_cards(rows(), cx);
+        list
+    });
+    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| list.read(cx).selected_keys());
+    let handle = cx.update(|_, cx| list.focus_handle(cx));
+    focus(cx, &handle);
+    press(cx, "home down space down space");
+    assert!(selected(cx).is_empty());
+    let plugin = get(cx, "skill-card-plugin".into());
+    click_with(
+        cx,
+        plugin,
+        Modifiers {
+            control: true,
+            ..Default::default()
+        },
+    );
+    assert!(selected(cx).is_empty());
+    press(cx, "home space shift-end");
+    assert_eq!(selected(cx), ["user", "last"]);
+    press(cx, "escape ctrl-a");
+    assert_eq!(selected(cx), ["user", "last"]);
+    list.update(cx, |list, cx| {
+        let mut changed = rows();
+        changed[0].read_only = true;
+        list.set_cards(changed, cx);
+    });
+    assert_eq!(selected(cx), ["last"]);
+    list.update(cx, |list, cx| list.select_all(cx));
+    assert_eq!(selected(cx), ["last"]);
+}
+
+#[gpui::test]
 fn grouped_cards_share_selection_across_tags_and_repack_after_collapse(cx: &mut TestAppContext) {
     use skillport_desktop::ui::skill_card::CardGroup;
     let (view, cx) = harness(cx, Presentation::Grid);

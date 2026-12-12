@@ -3,6 +3,7 @@
 pub mod central;
 pub mod dashboard;
 pub mod detail;
+pub mod platform;
 pub mod platform_targets;
 pub mod project_order;
 pub mod settings;

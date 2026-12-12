@@ -541,6 +541,10 @@ impl Scenario for CentralCard {
 impl Scenario for PlatformCard {
     type Action = PlatformAction;
 
+    fn selection_disabled(&self) -> bool {
+        self.read_only || self.source_kind == SourceKind::Plugin
+    }
+
     fn core(&self) -> &CardCore {
         &self.core
     }
@@ -549,7 +553,7 @@ impl Scenario for PlatformCard {
         let c = catalog();
         let name = self.core.name.as_ref();
         let mut model = CardModel::new(&self.core);
-        model.selectable = !self.read_only;
+        model.selectable = !self.selection_disabled();
         model.detail = Some(PlatformAction::Detail);
         model.source = Some(platform_source_chip(self, language));
         if self.read_only && self.source_kind != SourceKind::Plugin {
@@ -563,12 +567,12 @@ impl Scenario for PlatformCard {
         model
             .chips
             .extend(self.lifetime.map(|usage| rank_chip(usage, language)));
-        model.actions.push(ActionSpec::new(
-            PlatformAction::InstallTo,
-            CardGlyph::Plus,
-            named(language, keys::central::installLabel, name),
-        ));
-        if !self.read_only {
+        if model.selectable {
+            model.actions.push(ActionSpec::new(
+                PlatformAction::InstallTo,
+                CardGlyph::Plus,
+                named(language, keys::central::installLabel, name),
+            ));
             let label = c.t_with(
                 language,
                 keys::platform::uninstallFromLabel,

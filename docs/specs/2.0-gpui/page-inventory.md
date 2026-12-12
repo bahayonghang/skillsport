@@ -81,11 +81,11 @@
 
 ## Platform（1.x 约 2,130 行）— W2-07
 
-- [ ] 平台页头与来源导航（`PlatformPageHeader`、`PlatformOriginNav`，来源分类契约）
-- [ ] 分组列表与多选（`PlatformGroupedSkillList`、`PlatformMultiSelect`，平台分组契约）
-- [ ] 中转栏 / 安装到 Central（`PlatformTransferRail`）、批量删除（`BatchDeletePlatformSkillsDialog`）
-- [ ] 遗留清理扫描（`PlatformCleanupScanButtons`）、工具栏菜单（`PlatformSkillToolbarMenus`）
-- [ ] Claude Code 原生技能与只读插件技能同页展示
+- [x] 平台页头与来源导航。先选用户或插件，再按 Central、Skills CLI、独立安装和 Central 仓库过滤。
+- [x] 分组列表与多选。`views::platform` 按来源分组并计算使用排名，`CardList` 按行选择，安装目标复用 Universal 分组。
+- [x] 中转栏与批量删除。经 Central 安装到其他平台，默认排除来源组。确认删除仅作用于当前平台，部分失败保留失败行供重试。
+- [x] 遗留清理扫描与工具栏菜单。按当前目标与平台扫描重复安装和已删技能副本，预览结果。清理执行由 W2-05 更新中心负责。
+- [x] Claude Code 的用户技能和只读插件同页展示。同名行可独立查看详情，勾选、快捷键和区间选择都跳过只读行。
 
 ## Skill 详情（1.x 约 5,030 行）— W2-08
 

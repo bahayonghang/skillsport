@@ -137,6 +137,14 @@ impl Install {
             .collect();
     }
 
+    pub fn exclude_source(&mut self, agent: &str) {
+        for d in &self.destinations {
+            if d.id == agent || (d.label.is_none() && is_global_member(agent)) {
+                self.excluded.insert(d.id.clone());
+            }
+        }
+    }
+
     pub fn selected(&self) -> impl Iterator<Item = &Destination> {
         self.destinations
             .iter()
