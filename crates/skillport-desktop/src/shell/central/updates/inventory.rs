@@ -133,6 +133,9 @@ impl Center {
             let (id, key) = tab_label(tab);
             let button = Button::new(id, count(key, r.count(tab))).on_click(cx.listener(
                 move |m, _, _, cx| {
+                    if m.tab != tab {
+                        m.scroll = ui::VirtualListScrollHandle::new();
+                    }
                     m.tab = tab;
                     cx.notify()
                 },
@@ -250,7 +253,8 @@ impl Center {
             ("inventory", self.tab as usize),
             sizes,
             |m, range, _, cx| range.map(|i| m.row(i, cx)).collect(),
-        );
+        )
+        .track_scroll(&self.scroll);
         body = body.child(div().h(size::PAGE_HEADER * (len.min(6) as f32)).child(list));
         if self.confirm {
             if self.queued.is_some() {

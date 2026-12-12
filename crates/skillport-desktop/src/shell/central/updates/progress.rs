@@ -217,7 +217,8 @@ impl Center {
                             ))
                     })
                     .collect()
-            });
+            })
+            .track_scroll(&self.errors_scroll);
             root = root.child(div().h(size::PAGE_HEADER * (n.min(4) as f32)).child(list));
         }
         root

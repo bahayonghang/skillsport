@@ -59,7 +59,8 @@ impl Center {
                         })
                         .collect()
                 },
-            );
+            )
+            .track_scroll(&self.review_scroll);
             body = body
                 .child(
                     div()

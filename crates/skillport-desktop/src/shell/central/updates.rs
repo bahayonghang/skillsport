@@ -203,6 +203,9 @@ impl CentralPage {
                 tab: Tab::Updates,
                 error: None,
                 rows: ui::FixedRows::new(size::PAGE_HEADER),
+                scroll: ui::VirtualListScrollHandle::new(),
+                review_scroll: ui::VirtualListScrollHandle::new(),
+                errors_scroll: ui::VirtualListScrollHandle::new(),
             }
         });
         Dialog::sheet(
@@ -265,6 +268,9 @@ struct Center {
     tab: Tab,
     error: Option<SharedString>,
     rows: ui::FixedRows,
+    scroll: ui::VirtualListScrollHandle,
+    review_scroll: ui::VirtualListScrollHandle,
+    errors_scroll: ui::VirtualListScrollHandle,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -306,6 +312,7 @@ fn count(key: i18n::Key, n: usize) -> SharedString {
 
 impl Center {
     fn present(&mut self, r: Arc<Review>) {
+        self.scroll = ui::VirtualListScrollHandle::new();
         self.tab = r.preferred();
         self.draft = Some(Draft::new(&r, self.scope.agent_ids.as_deref(), self.local));
         self.review = Some(r);
@@ -324,6 +331,8 @@ impl Center {
         self.error = None;
         self.report = None;
         self.expanded = false;
+        self.review_scroll = ui::VirtualListScrollHandle::new();
+        self.errors_scroll = ui::VirtualListScrollHandle::new();
         self.retry = if let Command::Retry(ids, _) = &command {
             ids.clone()
         } else {

@@ -74,7 +74,7 @@ impl Center {
                     u::deletedPlatformCopies::cleanupAllConfirm,
                     decision_count(&plan),
                 ))
-                .child(removals(plan, cx));
+                .child(removals(plan, &self.review_scroll, cx));
         } else if pane == Pane::Force {
             body = body.child(count(u::forceUpdateConfirm, d.updates.len()));
         } else if pane == Pane::Mirror {
@@ -148,7 +148,7 @@ impl Center {
                 body = body.child(t(u::keepAndDetach))
             }
             if danger {
-                body = body.child(removals(plan, cx));
+                body = body.child(removals(plan, &self.review_scroll, cx));
             }
         }
         let submit = Button::new(
@@ -199,6 +199,7 @@ impl Center {
 /// Every destructive selection stays reviewable, including off-screen paths.
 fn removals(
     plan: skillport_core::services::central_updates::inventory::SkillUpdateDecisions,
+    scroll: &ui::VirtualListScrollHandle,
     cx: &Context<Center>,
 ) -> Div {
     let mut rows = Vec::new();
@@ -256,6 +257,7 @@ fn removals(
                 })
                 .collect()
         },
-    );
+    )
+    .track_scroll(scroll);
     div().h(size::PAGE_HEADER * (n.min(5) as f32)).child(list)
 }
