@@ -1,3 +1,5 @@
 # GPUI 桌面端
 
 - [Dashboard 数据契约](dashboard-data-contract.md) 规定首页数据来源、目标切换、刷新与交互。1.x Tauri 的契约仍在 [frontend](../frontend/index.md)。
+
+- [Skills CLI 全局技能](skills-cli.md) 规定 GPUI 的 Local 边界、清理确认、导出、更新与进度隔离。
