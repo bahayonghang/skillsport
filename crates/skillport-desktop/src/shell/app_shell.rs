@@ -78,6 +78,7 @@ pub fn bind_keys(cx: &mut App) {
 /// The models the shell reads. `SettingsModel` (and `AppearanceModel`, for
 /// the theme toggle) are the installed globals.
 pub struct ShellDeps {
+    pub rules: Entity<crate::models::rules::RulesModel>,
     pub marketplace: Entity<crate::models::marketplace::MarketplaceModel>,
     pub skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
     pub dashboard: Entity<crate::models::dashboard::DashboardModel>,
@@ -170,6 +171,7 @@ impl AppShell {
                 deps.platforms.clone(),
                 deps.central.clone(),
             ),
+            deps.rules,
             deps.skills_cli,
             deps.dashboard,
             deps.central.clone(),

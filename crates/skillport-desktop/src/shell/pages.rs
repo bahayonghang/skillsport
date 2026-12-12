@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    rules: super::rules::Slot,
     pub(super) marketplace: super::marketplace::Slot,
     collections: Entity<super::collections::Page>,
     skills_cli: super::skills_cli::Slot,
@@ -36,6 +37,7 @@ impl Pages {
         marketplace: super::marketplace::Slot,
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
+        rules: Entity<crate::models::rules::RulesModel>,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
@@ -73,6 +75,7 @@ impl Pages {
                 super::collections::Page::new(collections, central_page.clone(), window, cx)
             }),
             projects,
+            rules: super::rules::Slot::new(rules, target.clone()),
             marketplace,
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
@@ -128,6 +131,7 @@ impl Pages {
             Route::Collections => self.collections.clone().into_any_element(),
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
+            Route::Rules => self.rules.render(window, content_width, cx),
             Route::Marketplace => self.marketplace.render(window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
             Route::Dashboard => self.dashboard.clone().into_any_element(),

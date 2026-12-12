@@ -51,6 +51,9 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   startup and scripted Central scenarios, `shell/dashboard/` for the panels,
   `models/dashboard.rs` for their independent reads and `ui/chart.rs` for
   the activity plot. [Dashboard data contract](.trellis/spec/desktop/dashboard-data-contract.md).
+- GPUI Rules uses `crates/skillport-desktop/src/shell/rules.rs` and `shell/rules/`
+  for the resizable editor and confirmations, `models/rules.rs` for core operations and
+  `tests/rules_page.rs` for interactions. See the [Rules contract](.trellis/spec/desktop/rules.md).
 - GPUI Marketplace uses `crates/skillport-desktop/src/{shell,models,views}/marketplace.rs`
   and their submodules. Central, the directory and deep links share the GitHub
   import wizard. See [Marketplace behavior](.trellis/spec/desktop/marketplace.md)

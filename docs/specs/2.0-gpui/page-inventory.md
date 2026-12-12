@@ -122,8 +122,8 @@
 
 ## Rules（1.x 约 410 行）— W2-13
 
-- [ ] 规则列表、编辑与预览（`RuleEditor`，可调宽）
-- [ ] 从 Claude Code / OMP 预览导入、逐工具启用（`RuleTargets`）、备份恢复（Rules 前端状态契约）
+- [x] 规则列表、编辑与预览（`RuleEditor`，可调宽）
+- [x] 从 Claude Code / OMP 预览导入、逐工具启用（`RuleTargets`）、备份恢复（Rules 前端状态契约）
 
 ## Obsidian（1.x 约 540 行）— W2-14
 
