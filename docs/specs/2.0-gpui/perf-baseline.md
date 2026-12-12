@@ -24,13 +24,15 @@
 
 | 指标 | 预算 | 数据集 | 1.x 基线 | 1.x 测量方式 | 2.0 | 2.0 测量方式 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 冷启动 → 外壳首帧 | ≤ 350 ms | 5k | 待维护者测量 | `measure-presentmon.ps1 -Mode startup -IncludeChildren`（进程创建 → 进程树首个 present） | 待测 | `--perf-report` 的 `startup_first_frame_ms`；同一脚本 startup 模式交叉核对 |
-| 5k 技能 Central 列表可交互 | ≤ 800 ms | 5k | 待维护者测量 | 无应用内计时：≥ 120 fps 录屏，数首个窗口内容帧到列表首屏行出现的帧数 × (1000 / fps) | 待测 | `--perf-report` 的 `central_list_interactive_ms` |
-| 空闲帧 | 预热 5 s 后 60 s 内 present ≤ 1 帧 | 5k | 待维护者测量 | `measure-presentmon.ps1 -Mode idle -IncludeChildren`，取 `idle_frames_upper` = max(displayed_v1, dxgi_present) | 待测 | 同一脚本；`--perf-report` 的 `idle.frames`（应用内绘制计数）作交叉核对 |
-| 滚动 10k 技能列表 | p95 帧时间 ≤ 8 ms | 10k | 待维护者测量 | 无应用内帧计时：连续滚轮 10 s 时用 `-Mode idle -WarmupSeconds 0 -WindowSeconds 10` 取 `present_interval.p95_ms`（present 间隔，口径与 2.0 不同，仅作参考） | 待测 | `--perf-report` 的 `scroll.p95_ms`（CPU 帧时间，自动滚动 10 s）；同时记录同一脚本的 present 间隔以便同口径对比 |
-| 搜索输入 → 结果更新（10k） | p95 ≤ 50 ms | 10k | 待维护者测量 | ≥ 120 fps 录屏，数按键帧到结果变化帧（至少 10 次输入） | W1-08 命令面板在 125 % 缩放的独立 Windows 桌面复测，p95 中位数 42.0 ms（39.3–42.8 ms）。此前 150 % 缩放测得 12.4 ms（11.3–12.9 ms）。两组均为 Windows build 26300，各 5 次 release 运行，每次 71 个样本 | `--perf-report --perf-search` 的 `search.p95_ms` |
-| 5k 技能常驻内存 | ≤ 200 MB（private working set） | 5k | 待维护者测量 | 列表加载并空闲 60 s 后 `measure-presentmon.ps1 -Mode memory -IncludeChildren`，取 `last_total_private_ws_mb`（含 WebView2 子进程） | 待测 | 同一脚本（2.0 无子进程） |
+| 冷启动 → 外壳首帧 | ≤ 350 ms | 5k | 待维护者测量 | `measure-presentmon.ps1 -Mode startup -IncludeChildren`（进程创建 → 进程树首个 present） | 应用内首帧 335.99 ms（313.50–412.21 ms，n=5，2 次超过 350 ms），进程首个 present 待测 | `--perf-report` 的 `startup_first_frame_ms`；同一脚本 startup 模式交叉核对 |
+| 5k 技能 Central 列表可交互 | ≤ 800 ms | 5k | 待维护者测量 | 无应用内计时：≥ 120 fps 录屏，数首个窗口内容帧到列表首屏行出现的帧数 × (1000 / fps) | 79.39 ms（75.35–81.46 ms，n=5） | `--perf-report` 的 `central_list_interactive_ms` |
+| 空闲帧 | 预热 5 s 后 60 s 内 present ≤ 1 帧 | 5k | 待维护者测量 | `measure-presentmon.ps1 -Mode idle -IncludeChildren`，取 `idle_frames_upper` = max(displayed_v1, dxgi_present) | 应用内 0 帧（5 次均为 0），PresentMon 待测 | 同一脚本；`--perf-report` 的 `idle.frames`（应用内绘制计数）作交叉核对 |
+| 滚动 10k 技能列表 | p95 帧时间 ≤ 8 ms | 10k | 待维护者测量 | 无应用内帧计时：连续滚轮 10 s 时用 `-Mode idle -WarmupSeconds 0 -WindowSeconds 10` 取 `present_interval.p95_ms`（present 间隔，口径与 2.0 不同，仅作参考） | 3.24 ms（3.11–3.29 ms，5 次各 299–300 帧） | `--perf-report` 的 `scroll.p95_ms`（CPU 帧时间，自动滚动 10 s）；同时记录同一脚本的 present 间隔以便同口径对比 |
+| 搜索输入 → 结果更新（10k） | p95 ≤ 50 ms | 10k | 待维护者测量 | ≥ 120 fps 录屏，数按键帧到结果变化帧（至少 10 次输入） | W1-08 命令面板在 125 % 缩放的独立 Windows 桌面复测，p95 中位数 42.0 ms（39.3–42.8 ms）。此前 150 % 缩放测得 12.4 ms（11.3–12.9 ms）。两组均为 Windows build 26300，各 5 次 release 运行，每次 71 个样本。W2-03 在 125 % 复测为 41.99 ms（40.88–43.89 ms，5 次各 71 个样本） | `--perf-report --perf-search` 的 `search.p95_ms` |
+| 5k 技能常驻内存 | ≤ 200 MB（private working set） | 5k | 待维护者测量 | 列表加载并空闲 60 s 后 `measure-presentmon.ps1 -Mode memory -IncludeChildren`，取 `last_total_private_ws_mb`（含 WebView2 子进程） | 5 轮中位数待测。单进程静置 63 s 后第 5 个样本 54.9 MB（一次诊断） | 同一脚本（2.0 无子进程） |
 | NSIS 安装包体积 | ≤ 25 MB | — | 待维护者测量 | 1.x 发布资产 `SkillPort_<版本>_x64-setup.exe` 的字节数 | 待测 | CI 产物大小检查 |
+
+W2-03 的 Windows build 26300 本机样本来自 125 % 缩放的独立桌面，窗口 1200 × 800 逻辑像素，release、暖盘、种子 `20261209`。5k 默认列表和 10k 搜索测于 `b9538ee7`，10k 默认列表测于 `2cb69bdf`，其间只调整了展开的筛选侧栏图标和选择折叠项的行为。各保留连续 5 次结果，后台编译可能与部分搜索和滚动样本重叠。参考机、1.x 和 PresentMon 对照仍待 #91、#123 验证。
 
 ## 3. 工具
 
@@ -62,7 +64,7 @@ skillport-desktop --data-dir <fixture>/home/.skillsmanage --perf-report <dir>/ru
 
 - 默认脚本化场景：列表首屏出现 → 自动滚动 10 s → 预热 5 s → 统计 60 s 空闲帧 → 写报表 → 退出。
 - 可选：`--perf-scroll-secs N`、`--perf-idle-secs N`（缩短调试运行）、`--perf-manual`（不自动滚动，手动滚轮，关窗时写报表，不统计空闲帧）。
-- 可选：`--perf-cards list|grid`（W2-01）：Central 路由把已加载的名称画成 `SkillCard` 列表行或网格卡片（标签、安装点、状态按行号合成），测量卡片渲染器的滚动帧时间；报表 `scenario.cards` 记录所选布局。正式 Central 页面接入卡片后此开关可删除。
+- 可选参数 `--perf-cards list|grid` 可指定真实 Central 列表的显示方式，报表 `scenario.cards` 记录所选布局。W2-03 起，技能、标签、平台链接与更新状态均来自当前目标。测量 5k 默认列表时省略该参数，使用全新的 fixture。
 - 可选：`--perf-search`（W1-08）：不跑滚动 / 空闲时间线；Central 加载并建好搜索索引后打开命令面板，经窗口真实按键分发逐字输入一组固定查询（键间隔 120 ms，查询之间清空），每次文本变化记一个搜索样本（输入 → 显示该输入结果的首帧），完成后写报表并退出；报表 `scenario.search = true`。查询脚本见 `crates/skillport-desktop/src/shell/palette/perf_drive.rs`。
 - 输出：`run1.json`（`schema = skillport.perf-report.v1`）与 `run1.md`（§8 七行表，含状态：通过 / 超预算 / 未测）。
 - 不带 `--perf-report` 时不安装任何计时器、探针或监听（D17）。

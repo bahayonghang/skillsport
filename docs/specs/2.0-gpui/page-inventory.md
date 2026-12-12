@@ -27,7 +27,7 @@
 - [x] 标题栏：侧栏收起（`Ctrl+B`）、标识、目标切换器（Local / SSH / WSL + 可达性状态，1.x `TargetQuickSwitcher`、`SshReachabilityStatus`）、全局搜索 / 命令面板（`Ctrl+K`，1.x `GlobalSearchDialog`、`CommandPalette`、`centralPaletteActions`）、明暗切换、原生标题按钮 — W1-04 / W1-08
   - W1-04 提供 `shell/title_bar.rs`、`shell/target_switcher.rs` 与 Snap Layouts 命中测试。系统主题变化由 `AppearanceModel` 统一处理，保留用户指定的浅色或深色模式。SSH 连接失败时提示目标名称。
   - W1-08 提供标题栏中部触发器与 `Ctrl+K` 命令面板 `shell/palette.rs`，后台搜索 `shell/search.rs`。`shell/palette/central.rs` 的 `CentralPaletteInput::bind` 按页面能力生成动作，关闭面板后向页面分发 `CentralCommand`。W1 列表只启用刷新。技能、平台、项目按当前目标更新，切换目标即清空旧数据。查询期间禁用旧结果的回车和点击操作。
-  - W2-03（#104）接入保存当前视图、创建标签组与分组切换。W2-04（#105）接入 `PreviewClearCentral`，仅打开清空预览，实际清空仍需用户确认。
+  - W2-03（#104）已通过同一入口接入保存当前视图、创建标签组与分组切换。W2-04（#105）接入 `PreviewClearCentral`，仅打开清空预览，实际清空仍需用户确认。
 - [x] 侧边栏：分组导航、平台分区（计数、Universal 成组、隐藏空平台、扫描状态）、项目分区（排序、置顶、扫描中指示）、可调宽、收起态 — W1-04（`shell/sidebar.rs`、`shell/layout.rs`；点击项目标题进入列表，箭头单独折叠，导航行悬停显示全名。置顶以排序与图钉标记呈现，切换置顶的操作随 W2-09 项目页）
 - [x] 路由、导航历史（`Alt+←` / `Alt+→`）、页头（56 px）与命令栏（44 px）按宽度分级退化 — W1-04（`shell/route.rs`、`ui/page_header.rs`；各页面内容随 W2）
 - [x] 快捷键体系与快捷键面板（1.x `keyboardShortcuts`、`shortcutRegistry`、`ShortcutsSheet`） — W1-08（`shell/shortcuts.rs` 注册表与组合键格式化，`shell/shortcuts_sheet.rs`（`?` / `Ctrl+/`），`tests/shortcuts_keymap.rs` 对真实 keymap 做存在、生效与冲突检查；Operation Logs 页内快捷键随 W2-15 加入注册表）
@@ -47,11 +47,13 @@
 
 ### W2-03 列表、筛选与视图
 
-- [ ] 虚拟列表 / 网格（`CentralSkillListContent`、`CentralGroupedSkillList`、`centralSkillGrid`），分组：无 / 仓库 / 作者 / 标签 / 状态（W2-01 已交付共享部分：`ui::skill_card` 的 `SkillCard` 六场景、`CardList` 虚拟列表 / 网格、多选与连接选中条、按页记忆 `skill_list_presentation_v2`、骨架行；Central 数据接入与分组随本票）
-- [ ] 结构化查询（`tag:`、`repo:`、`owner:`、`has:source` 等，`CentralSearchBar`）、顶部筛选与已安装快速筛选
-- [ ] Facet 侧栏（`CentralSidebar`、`FacetSection`、`FacetItem`，pin 偏好 `central_sidebar_pinned_v2`）
-- [ ] 保存视图（`CentralSavedViewsSection`，含重排）、标签组（`CentralTagGroupsSection`，含重排）
-- [ ] 空态（`CentralSkillEmptyStates`）、进度顶线（`CentralProgressTopLine`）、SSH 库可用性门（`useCentralSshLibraryGate`）
+- [x] 虚拟列表 / 网格（`CentralSkillListContent`、`CentralGroupedSkillList`、`centralSkillGrid`）。`shell/central/cards.rs` 使用当前目标的技能和 W2-01 `CardList`，支持无分组、按仓库、作者、标签或状态分组，折叠组、多选与按页记忆 `skill_list_presentation_v2`。
+- [x] 结构化查询（`CentralSearchBar`）、顶部筛选与已安装快速筛选。`views/central/query.rs` 解析 `tag:`、`repo:`、`owner:` 等。清单新增的 `has:source` 按「有关联仓库，且技能与仓库均未标为未知来源」实现。
+- [x] Facet 侧栏（`CentralSidebar`、`FacetSection`、`FacetItem`）。`shell/central/facets.rs` 支持交叉计数、仓库和作者搜索、折叠与 `central_sidebar_pinned_v2` 固定偏好。
+- [x] 保存视图（`CentralSavedViewsSection`）、标签组（`CentralTagGroupsSection`）均可重排。`views/central/view.rs` 兼容 1.x 查询串，`models/central/library.rs` 经 core 操作读写当前目标的数据。
+- [x] 空态（`CentralSkillEmptyStates`）、进度顶线（`CentralProgressTopLine`）、SSH 库可用性门（`useCentralSshLibraryGate`）。`shell/central.rs` 区分加载、首次使用、无结果、错误和 SSH 检查及重试，`models/central/progress.rs` 合并运行中的任务进度。
+
+回归见 `tests/central_page.rs`、`tests/central_target.rs`、`tests/ui_skill_card.rs` 和 Central 的视图及模型单元测试。远程目标测试覆盖模拟探测和隔离的 WSL 缓存，真实 SSH 与 WSL 主机尚未验证。
 
 ### W2-04 安装、卸载、删除与清理
 
