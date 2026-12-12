@@ -259,6 +259,22 @@ impl Draft {
             );
         }
     }
+    fn selected_updates(&self, review: &Review) -> Vec<String> {
+        review
+            .data
+            .updatable
+            .iter()
+            .filter(|r| self.updates.contains(&r.state.skill_id))
+            .map(|r| r.state.skill_id.clone())
+            .collect()
+    }
+    pub fn force(&self, review: &Review) -> Option<ForceSkillUpdateRequest> {
+        let skill_ids = self.selected_updates(review);
+        (!skill_ids.is_empty()).then_some(ForceSkillUpdateRequest {
+            skill_ids,
+            refresh_copy_installations: true,
+        })
+    }
     pub fn decisions(
         &self,
         review: &Review,
@@ -285,12 +301,7 @@ impl Draft {
         if cleanup_only {
             return Ok(out);
         }
-        out.updates = data
-            .updatable
-            .iter()
-            .filter(|r| self.updates.contains(&r.state.skill_id))
-            .map(|r| r.state.skill_id.clone())
-            .collect();
+        out.updates = self.selected_updates(review);
         // Duplicate uninstall in core currently only has a Local transport.
         for g in &data.platform_duplicates {
             let paths = chosen(&g.writable_paths, |p| {
@@ -399,6 +410,17 @@ impl Draft {
     }
 }
 
+pub fn mirror_request(scope: &SkillRefreshScope) -> Option<ForceRepositoryMirrorRequest> {
+    let ids = scope.repository_ids.as_ref()?;
+    (scope.kind == Repositories && !ids.is_empty() && ids.iter().all(|id| !id.trim().is_empty()))
+        .then(|| ForceRepositoryMirrorRequest {
+            repository_ids: ids.clone(),
+            delete_missing: true,
+            import_added: true,
+            overwrite_tracked: true,
+            remove_copy_installations_for_deleted: true,
+        })
+}
 fn chosen(paths: &[String], include: impl Fn(&String) -> bool) -> Vec<String> {
     let mut seen = HashSet::new();
     paths

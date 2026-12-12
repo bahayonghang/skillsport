@@ -13,6 +13,8 @@ use std::sync::{
 };
 
 pub enum Command {
+    Force(ForceSkillUpdateRequest),
+    Mirror,
     PreviewReset,
     Reset {
         skills: Vec<String>,
@@ -101,7 +103,10 @@ impl CentralModel {
             command,
             Command::Apply(_) | Command::Sync(_) | Command::Reset { .. }
         );
-        let job_progress = matches!(command, Command::Apply(_) | Command::Repository(_));
+        let job_progress = matches!(
+            command,
+            Command::Apply(_) | Command::Repository(_) | Command::Force(_) | Command::Mirror
+        );
         if job_progress {
             self.progress.begin_update(&id)
         }
@@ -161,6 +166,61 @@ impl Command {
         let mut report = None;
         let mut before_sync = Vec::new();
         let review = match self {
+            Self::Force(request) => {
+                if request.skill_ids.is_empty() {
+                    return Err(task_error());
+                }
+                let result =
+                    inventory::force_update_central_skills(events, state, id, request).await?;
+                report = Some(Report {
+                    succeeded: result.overwritten.len(),
+                    skipped: result.skipped.len(),
+                    cancelled: result.cancelled,
+                    failures: result
+                        .failed
+                        .into_iter()
+                        .map(|f| (f.skill_id, None))
+                        .collect(),
+                });
+                inventory::get_skill_update_inventory(state, Some(scope))
+                    .await
+                    .map(Review::new)
+            }
+            Self::Mirror => {
+                let request = crate::views::central::updates::mirror_request(&scope)
+                    .ok_or_else(task_error)?;
+                let result =
+                    inventory::force_mirror_central_repositories(events, state, id, request)
+                        .await?;
+                report = Some(Report {
+                    succeeded: result.overwritten.len()
+                        + result.imported.len()
+                        + result.deleted.succeeded.len(),
+                    skipped: result.skipped.len(),
+                    cancelled: result.cancelled,
+                    failures: result
+                        .failed_items
+                        .into_iter()
+                        .map(|f| (f.skill_id, None))
+                        .chain(
+                            result
+                                .failed_repositories
+                                .into_iter()
+                                .map(|f| (f.repository_id, f.error_code)),
+                        )
+                        .chain(
+                            result
+                                .deleted
+                                .failed
+                                .into_iter()
+                                .map(|f| (f.skill_id, f.error_code)),
+                        )
+                        .collect(),
+                });
+                inventory::get_skill_update_inventory(state, Some(scope))
+                    .await
+                    .map(Review::new)
+            }
             Self::PreviewReset => {
                 let result =
                     skillport_core::operations::skills::preview_reset_unknown_source_skills(state)

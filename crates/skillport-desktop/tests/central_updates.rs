@@ -51,6 +51,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             serde_json::from_value(serde_json::json!({"inventory_id":run.inventory_id,"bucket":bucket,"entity_key":key,"cache_policy":"bypass","cache_hit":false,"generated_at":"2026-01-02","payload_json":payload.to_string()})).unwrap()
         };
         db::replace_skill_update_inventory(&state.db,&run,&[
+            entry("updatable","beta",serde_json::json!({"state":{"skill_id":"beta","source_type":"manual","status":"update_available"}})),
             entry("remote_missing","alpha",serde_json::json!({"state":{"skill_id":"alpha","source_type":"manual","status":"remote_missing"}})),
             entry("failed_repository","bad",serde_json::json!({"repositoryId":"bad","error":"","retry":"retryable","errorCode":"github_import.transport_failed","diagnosticCategory":"github_import.archive_timeout"}))
         ]).await.unwrap();
@@ -83,6 +84,13 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     press(cx, "down");
     press(cx, "down");
     press(cx, "enter");
+    wait(cx, "update-select-beta");
+    assert!(cx.debug_bounds("force-mirror").is_none());
+    tap(cx, "force-update");
+    wait(cx, "approve-decisions");
+    tap(cx, "cancel-decisions");
+    tap(cx, "toggle-selection");
+    tap(cx, "update-tab-added");
     wait(cx, "addition-beta");
     tap(cx, "edit-addition-0");
     tap(cx, "choose-rename");

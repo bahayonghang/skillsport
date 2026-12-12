@@ -10,6 +10,7 @@ use skillport_core::services::central_updates::inventory::{
 };
 use std::{cell::Cell, rc::Rc};
 
+mod approval;
 mod edit;
 mod inventory;
 mod reset;
@@ -212,6 +213,8 @@ enum Pane {
     #[default]
     List,
     Apply,
+    Force,
+    Mirror,
     Clear,
     Edit(usize),
 }

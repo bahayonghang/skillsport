@@ -1,5 +1,35 @@
 use super::*;
 #[test]
+fn force_only_overwrites_selected_rows_and_mirrors_explicit_repositories() {
+    let mut review = Review::empty();
+    review.data.updatable.push(serde_json::from_value(serde_json::json!({"state":{"skill_id":"a","source_type":"manual","status":"update_available"}})).unwrap());
+    let mut draft = Draft::new(&review, None, true);
+    draft.updates.insert("stale".into());
+    let force = draft.force(&review).unwrap();
+    assert_eq!(force.skill_ids, ["a"]);
+    assert!(force.refresh_copy_installations);
+    draft.updates.remove("a");
+    assert!(draft.force(&review).is_none());
+    let opener = Opener {
+        repositories: vec!["one".into()],
+        ..Default::default()
+    };
+    let mut scope = opener.request(Repositories, Sync);
+    let mirror = mirror_request(&scope).unwrap();
+    assert_eq!(mirror.repository_ids, ["one"]);
+    assert!(
+        mirror.delete_missing
+            && mirror.import_added
+            && mirror.overwrite_tracked
+            && mirror.remove_copy_installations_for_deleted
+    );
+    scope.kind = All;
+    assert!(mirror_request(&scope).is_none());
+    scope.kind = Repositories;
+    scope.repository_ids = Some(vec![]);
+    assert!(mirror_request(&scope).is_none());
+}
+#[test]
 fn repository_sync_queues_available_updates_before_pending_and_remembered_skips() {
     let json = serde_json::json!({
      "states":[{"skill_id":"old","source_type":"github","status":"update_available"},{"skill_id":"skip","source_type":"github","status":"unsupported"}],

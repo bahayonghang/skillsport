@@ -188,112 +188,6 @@ impl Center {
         }
         tools
     }
-    fn approval(&self, r: &Review, d: &Draft, cx: &Context<Self>) -> Div {
-        let mut body = stack();
-        let clear = self.pane == Pane::Clear;
-        let mut danger = clear;
-        if clear {
-            body = body.child(t(u::clearInventory))
-        } else if let Ok(plan) = d.decisions(r, false) {
-            let deletes = plan.delete_missing.len();
-            danger = deletes > 0
-                || !plan.remove_deleted_platform_copies.is_empty()
-                || !plan.remove_platform_duplicates.is_empty();
-            body = body
-                .child(t_with(
-                    c::repositorySyncSummaryActions,
-                    &[
-                        ("total", &decision_count(&plan).to_string()),
-                        ("deleting", &deletes.to_string()),
-                    ],
-                ))
-                .child(note(
-                    t_with(
-                        u::selectionSummary,
-                        &[
-                            ("updatable", &plan.updates.len().to_string()),
-                            (
-                                "added",
-                                &(plan
-                                    .import_additions
-                                    .iter()
-                                    .map(|g| g.selections.len())
-                                    .sum::<usize>()
-                                    + plan.skip_additions.len()
-                                    + plan.unskip_additions.len())
-                                .to_string(),
-                            ),
-                            ("missing", &r.data.remote_missing.len().to_string()),
-                            (
-                                "duplicates",
-                                &plan
-                                    .remove_platform_duplicates
-                                    .iter()
-                                    .map(|g| g.paths.len())
-                                    .sum::<usize>()
-                                    .to_string(),
-                            ),
-                            (
-                                "deletedPlatformCopies",
-                                &plan
-                                    .remove_deleted_platform_copies
-                                    .iter()
-                                    .map(|g| g.paths.len())
-                                    .sum::<usize>()
-                                    .to_string(),
-                            ),
-                        ],
-                    ),
-                    cx,
-                ));
-            if !plan.keep_missing.is_empty() {
-                body = body.child(t(u::keepAndDetach))
-            }
-            for request in plan.delete_missing.iter().take(8) {
-                body = body.child(
-                    div()
-                        .text_color(theme::tokens(cx).danger)
-                        .child(request.skill_id.clone()),
-                );
-            }
-        }
-        let submit = Button::new(
-            "approve-decisions",
-            t(if clear {
-                u::clearInventory
-            } else {
-                u::actions::apply
-            }),
-        )
-        .on_click(cx.listener(move |m, _, _, cx| {
-            if clear {
-                m.run(Command::Clear, cx)
-            } else {
-                m.apply(false, cx)
-            }
-        }));
-        body.child(
-            line()
-                .justify_end()
-                .child(tagged(
-                    "cancel-decisions",
-                    Button::new("cancel-decisions", t(keys::common::cancel)).on_click(cx.listener(
-                        |m, _, _, cx| {
-                            m.pane = Pane::List;
-                            cx.notify()
-                        },
-                    )),
-                ))
-                .child(tagged(
-                    "approve-decisions",
-                    if danger {
-                        submit.destructive()
-                    } else {
-                        submit.primary()
-                    },
-                )),
-        )
-    }
     pub(super) fn inventory(&mut self, cx: &mut Context<Self>) -> Div {
         if self.confirm && self.report.is_some() {
             return stack();
@@ -362,31 +256,7 @@ impl Center {
             body = body.child(
                 line()
                     .justify_between()
-                    .child(
-                        Button::new(
-                            "toggle-selection",
-                            t(if n == len {
-                                u::deselectAll
-                            } else {
-                                u::selectAll
-                            }),
-                        )
-                        .on_click(cx.listener(move |m, _, _, cx| {
-                            if let (Some(review), Some(d)) = (&m.review, &mut m.draft) {
-                                if n == len {
-                                    d.updates.clear()
-                                } else {
-                                    d.updates = review
-                                        .data
-                                        .updatable
-                                        .iter()
-                                        .map(|s| s.state.skill_id.clone())
-                                        .collect()
-                                }
-                            }
-                            cx.notify()
-                        })),
-                    )
+                    .child(self.toggle_selection(n, len, cx))
                     .child(
                         div().debug_selector(|| "confirm-update".into()).child(
                             Button::new("confirm-update", count(c::updateConfirmApply, n))
@@ -398,6 +268,7 @@ impl Center {
             );
         }
         if !self.confirm {
+            body = body.child(self.force_controls(review, d, cx));
             let decisions = d.decisions(review, false);
             let n = decisions.as_ref().map_or(0, decision_count);
             if let Err(e) = decisions {
@@ -421,7 +292,7 @@ impl Center {
         }
         body
     }
-    fn apply(&mut self, cleanup_only: bool, cx: &mut Context<Self>) {
+    pub(super) fn apply(&mut self, cleanup_only: bool, cx: &mut Context<Self>) {
         if let (Some(review), Some(d)) = (&self.review, &self.draft) {
             match d.decisions(review, cleanup_only) {
                 Ok(decisions) => self.run(
