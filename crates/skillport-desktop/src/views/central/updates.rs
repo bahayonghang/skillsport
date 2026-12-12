@@ -516,6 +516,8 @@ pub fn decision_count(d: &SkillUpdateDecisions) -> usize {
 
 #[derive(Default, Clone)]
 pub struct Opener {
+    pub selected: bool,
+    pub filtered: bool,
     pub skills: Vec<String>,
     pub repositories: Vec<String>,
     pub syncable: Vec<String>,

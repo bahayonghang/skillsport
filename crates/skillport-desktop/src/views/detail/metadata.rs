@@ -5,7 +5,11 @@ use crate::{
 };
 
 /// A repository name should never turn into a file or application link.
-fn github_url(explicit: Option<&str>, owner: Option<&str>, repo: Option<&str>) -> Option<String> {
+pub(crate) fn github_url(
+    explicit: Option<&str>,
+    owner: Option<&str>,
+    repo: Option<&str>,
+) -> Option<String> {
     let (owner, repo) = match explicit.map(str::trim).filter(|url| !url.is_empty()) {
         Some(url) => url
             .strip_prefix("https://github.com/")?

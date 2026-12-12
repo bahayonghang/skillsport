@@ -443,7 +443,7 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
-                if let Some(core) = options.central_core {
+                if let Some(core) = options.central_core.clone() {
                     let model=CentralModel::production(core,cx);
                     return if let Some(sink)=options.central_events {model.with_events(sink)}else{model};
                 }
@@ -496,7 +496,9 @@ pub fn mount_shell_with(
     if let Some(intent) = options.pending_import {
         intents.update(cx, |model, cx| model.deliver(&intent, cx));
     }
-    let settings_core = skillport_desktop::core_state::CoreState::pending();
+    let settings_core = options
+        .central_core
+        .unwrap_or_else(skillport_desktop::core_state::CoreState::pending);
     let auto_check = !options.updates.is_empty();
     let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
     let deps = ShellDeps {

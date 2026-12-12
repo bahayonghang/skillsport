@@ -29,6 +29,7 @@ pub const DRAWER: &str = "skill-detail";
 mod explanation;
 mod files;
 mod metadata;
+pub(crate) use metadata::github_url;
 mod platforms;
 
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {

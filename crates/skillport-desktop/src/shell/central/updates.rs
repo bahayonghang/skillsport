@@ -96,7 +96,11 @@ impl CentralPage {
         let filtered = !self.view.q.is_empty()
             || !self.view.tags.is_empty()
             || self.view.installed != Installed::All;
-        let mut opener = Opener::default();
+        let mut opener = Opener {
+            selected: !selected.is_empty(),
+            filtered: filtered || self.view.repo.as_deref().is_some_and(|r| r != "all"),
+            ..Default::default()
+        };
         for repo in &lib.repositories {
             let r = &repo.repository;
             if r.source_type == "github" && !r.is_unknown {
@@ -133,10 +137,7 @@ impl CentralPage {
     ) {
         let check = matches!(command, Open::Check);
         let confirm = matches!(command, Open::Confirm(_));
-        let Some(source) = self.central.read(cx).platform_settings(&library.target) else {
-            return;
-        };
-        let preference = SkillSourcesModel::create(source, cx);
+        let preference = self.preferences.read(cx).sources.clone();
         let locked = Rc::new(Cell::new(false));
         let page = cx.weak_entity();
         let local = self.target.read(cx).state().active().kind == TargetKind::Local;
@@ -217,7 +218,18 @@ impl CentralPage {
         .lock_while(locked)
         .open(w, cx);
         match command {
-            Open::Check => preference.update(cx, |m, cx| m.ensure_loaded(cx)),
+            Open::Check => {
+                preference.update(cx, |m, cx| m.ensure_loaded(cx));
+                let mode = if preference.read(cx).mode() == UpdateCheckMode::Sync {
+                    SkillRefreshMode::Sync
+                } else {
+                    SkillRefreshMode::Regular
+                };
+                view.update(cx, |m, cx| {
+                    m.scope = m.opener.check(mode);
+                    cx.notify()
+                });
+            }
             Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), cx)),
             Open::Load => view.update(cx, |m, cx| m.run(Command::Load, cx)),
             Open::Scan(data) => view.update(cx, |m, cx| {
@@ -418,6 +430,20 @@ impl Center {
         self.page.update(cx, |_, cx| cx.emit(SettingsLink(id))).ok();
     }
     fn scope_label(&self) -> SharedString {
+        if let Some(agent) = self.opener.agents.first() {
+            return agent.clone().into();
+        }
+        if let Some(id) = self
+            .scope
+            .repository_ids
+            .as_ref()
+            .and_then(|ids| ids.first())
+        {
+            return t_with(
+                c::checkUpdatesRepositorySync,
+                &[("repo", &self.repo_label(Some(id))), ("count", "1")],
+            );
+        }
         if self.scope.mode == Some(SkillRefreshMode::Sync) {
             count(
                 c::checkUpdatesAllRepositories,
@@ -428,13 +454,23 @@ impl Center {
                     .len(),
             )
         } else {
-            count(c::checkUpdatesCurrentResults, self.opener.skills.len())
+            count(
+                if self.opener.selected {
+                    c::checkUpdatesSelected
+                } else if self.opener.filtered {
+                    c::checkUpdatesCurrentResults
+                } else {
+                    c::checkUpdatesAll
+                },
+                self.opener.skills.len(),
+            )
         }
     }
     fn check_form(&self, cx: &Context<Self>) -> Div {
         let sync = self.scope.mode == Some(SkillRefreshMode::Sync);
         let available = !self.opener.syncable.is_empty();
-        let ready = self.preference.read(cx).load().is_ready();
+        let ready =
+            self.preference.read(cx).load().is_ready() && !self.preference.read(cx).saving_mode();
         let mut body = stack()
             .child(div().text_role(TextRole::Title).child(t(mode::title)))
             .child(self.scope_label());
@@ -494,28 +530,35 @@ impl Center {
                 ),
             );
         }
-        body.child(note(t(mode::note), cx)).child(
-            line()
-                .justify_between()
-                .child(
-                    Button::new(
-                        "update-default",
-                        t(keys::settings::centralUpdateCheckModeTitle),
+        if let Some(err) = self.preference.read(cx).last_error() {
+            body = body.child(i18n::format_backend_error(err))
+        }
+        body.child(note(t(mode::note), cx))
+            .child(
+                line()
+                    .justify_between()
+                    .child(t(mode::inlineLabel))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .debug_selector(|| "update-default".into())
+                            .child(crate::shell::settings::update_mode_select(
+                                "update-default",
+                                &self.preference,
+                                cx,
+                            )),
                     )
-                    .ghost()
-                    .on_click(
-                        cx.listener(|m, _, w, cx| m.settings("central-update-check-mode", w, cx)),
+                    .child(
+                        div().debug_selector(|| "update-check".into()).child(
+                            Button::new("update-check", t(mode::confirm))
+                                .primary()
+                                .disabled(!ready)
+                                .on_click(cx.listener(|m, _, _, cx| m.run(Command::Refresh, cx))),
+                        ),
                     ),
-                )
-                .child(
-                    div().debug_selector(|| "update-check".into()).child(
-                        Button::new("update-check", t(mode::confirm))
-                            .primary()
-                            .disabled(!ready)
-                            .on_click(cx.listener(|m, _, _, cx| m.run(Command::Refresh, cx))),
-                    ),
-                ),
-        )
+            )
+            .child(note(t(mode::inlineHint), cx))
     }
 }
 impl Render for Center {

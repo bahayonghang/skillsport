@@ -61,15 +61,34 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
-            central_core: Some(core),
+            central_core: Some(core.clone()),
             ..Default::default()
         },
     );
+    cx.update(|w, cx| {
+        use skillport_desktop::models::detail::{DetailServices, SkillKey};
+        DetailServices::install(
+            core,
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        );
+        skillport_desktop::views::detail::open_drawer(SkillKey::central("beta"), w, cx);
+    });
+    tap(cx, "detail-update");
+    wait(cx, "update-select-beta");
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx).len(), 1);
+    wait(cx, "detail-update");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
     tap(cx, "skill-card-select-alpha");
     tap(cx, "central-more");
     press(cx, "down");
     press(cx, "enter");
     wait(cx, "update-mode-regular");
+    wait(cx, "update-default");
     tap(cx, "update-check");
     wait(cx, "update-unsupported-alpha");
     assert!(cx.debug_bounds("update-unsupported-beta").is_none());
@@ -85,6 +104,9 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     press(cx, "down");
     press(cx, "enter");
     wait(cx, "update-select-beta");
+    tap(cx, "update-source-0");
+    wait(cx, "source-details");
+    tap(cx, "done-edit");
     assert!(cx.debug_bounds("force-mirror").is_none());
     tap(cx, "force-update");
     wait(cx, "approve-decisions");

@@ -357,7 +357,15 @@ impl Center {
                         ),
                 )
                 .child(
-                    note(format!("{}  {}", item.repository_id, item.source_path), cx).truncate(),
+                    note(
+                        format!(
+                            "{}  {}",
+                            self.repo_label(Some(&item.repository_id)),
+                            item.source_path
+                        ),
+                        cx,
+                    )
+                    .truncate(),
                 );
         }
         if self.tab == Tab::Missing {
@@ -372,17 +380,7 @@ impl Center {
                 c::remoteMissingKeep
             });
             let path = current.state.source_path.as_deref().unwrap_or_default();
-            let repo = current
-                .repository_id
-                .as_deref()
-                .and_then(|r| {
-                    self.library
-                        .repositories
-                        .iter()
-                        .find(|x| x.repository.id == r)
-                })
-                .map(|r| r.repository.name.as_str())
-                .unwrap_or_default();
+            let repo = self.repo_label(current.repository_id.as_deref());
             row = row
                 .child(
                     line()
@@ -482,7 +480,29 @@ impl Center {
                     .ok();
                 });
             row = row
-                .child(div().debug_selector(move || selector.clone()).child(check))
+                .child(
+                    line()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .debug_selector(move || selector.clone())
+                                .child(check),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(move || format!("update-source-{i}"))
+                                .child(
+                                    Button::new(("update-source", i), t(u::sourceRepositoryLabel))
+                                        .ghost()
+                                        .trailing_icon(IconName::ChevronRight)
+                                        .on_click(
+                                            cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx)),
+                                        ),
+                                ),
+                        ),
+                )
                 .child(note(
                     item.source_path
                         .clone()

@@ -16,6 +16,54 @@ pub(super) fn choice_label(choice: &Choice, skipped: bool) -> i18n::Key {
     }
 }
 impl Center {
+    pub(super) fn repo_label(&self, id: Option<&str>) -> SharedString {
+        id.map(|id| {
+            self.library
+                .repositories
+                .iter()
+                .find(|item| item.repository.id == id)
+                .map(|r| r.repository.name.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id)
+                .to_owned()
+                .into()
+        })
+        .unwrap_or_else(|| t(u::sourceRepositoryUnknown))
+    }
+    fn source_info(
+        &self,
+        id: Option<&str>,
+        source: Option<&str>,
+        path: Option<&str>,
+        cx: &App,
+    ) -> Div {
+        let repo = id
+            .and_then(|id| {
+                self.library
+                    .repositories
+                    .iter()
+                    .find(|r| r.repository.id == id)
+            })
+            .map(|item| &item.repository);
+        let url = crate::views::detail::github_url(
+            source.or_else(|| repo.and_then(|r| r.url.as_deref())),
+            repo.and_then(|r| r.owner.as_deref()),
+            repo.and_then(|r| r.repo.as_deref()),
+        );
+        let mut body = stack()
+            .debug_selector(|| "source-details".into())
+            .child(note(
+                t_with(u::repositorySource, &[("repository", &self.repo_label(id))]),
+                cx,
+            ));
+        if let Some(path) = path {
+            body = body.child(note(t_with(u::sourcePath, &[("path", path)]), cx))
+        }
+        if let Some(url) = url {
+            body = body.child(note(url, cx))
+        }
+        body
+    }
     pub(super) fn edit_row(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.pane = Pane::Edit(i);
         self.focus.focus(w, cx);
@@ -54,27 +102,45 @@ impl Center {
     }
     pub(super) fn edit(&self, i: usize, r: &Review, d: &Draft, cx: &Context<Self>) -> Div {
         let mut body = stack();
-        if matches!(self.tab, Tab::Duplicates | Tab::Leftovers) {
+        if self.tab == Tab::Updates {
+            let entry = &r.data.updatable[i];
+            let state = &entry.state;
+            body = body.child(state.skill_id.clone()).child(self.source_info(
+                entry.repository_id.as_deref(),
+                state.source_url.as_deref(),
+                state.source_path.as_deref(),
+                cx,
+            ));
+        } else if matches!(self.tab, Tab::Duplicates | Tab::Leftovers) {
             body = self.cleanup_paths(r, d, i, cx)
         } else if self.tab == Tab::Missing {
             let id = &r.data.remote_missing[i].state.skill_id;
             let skill = id.clone();
-            body = body.child(id.clone()).child(
-                Button::new(
-                    "remove-skill",
-                    t(if d.delete.contains(id) {
-                        c::remoteMissingDelete
-                    } else {
-                        c::remoteMissingKeep
-                    }),
-                )
-                .on_click(cx.listener(move |m, _, _, cx| {
-                    if let Some(d) = &mut m.draft {
-                        toggle(&mut d.delete, &skill);
-                    }
-                    cx.notify();
-                })),
-            );
+            let entry = &r.data.remote_missing[i];
+            body = body
+                .child(id.clone())
+                .child(self.source_info(
+                    entry.repository_id.as_deref(),
+                    entry.state.source_url.as_deref(),
+                    entry.state.source_path.as_deref(),
+                    cx,
+                ))
+                .child(
+                    Button::new(
+                        "remove-skill",
+                        t(if d.delete.contains(id) {
+                            c::remoteMissingDelete
+                        } else {
+                            c::remoteMissingKeep
+                        }),
+                    )
+                    .on_click(cx.listener(move |m, _, _, cx| {
+                        if let Some(d) = &mut m.draft {
+                            toggle(&mut d.delete, &skill);
+                        }
+                        cx.notify();
+                    })),
+                );
             if d.delete.contains(id) {
                 body = body.child(self.copies(id, r, d, cx))
             }
@@ -104,8 +170,10 @@ impl Center {
                         .text_role(TextRole::Title)
                         .child(item.skill_name.clone()),
                 )
-                .child(note(
-                    format!("{}  {}", item.repository_id, item.source_path),
+                .child(self.source_info(
+                    Some(&item.repository_id),
+                    None,
+                    Some(&item.source_path),
                     cx,
                 ));
             if let Some(old) = &item.conflict_existing_skill_id {

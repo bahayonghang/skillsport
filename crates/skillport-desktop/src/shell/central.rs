@@ -69,6 +69,7 @@ pub struct CentralPage {
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
     settings: Entity<SettingsModel>,
+    preferences: Entity<super::settings::SettingsPage>,
     language: i18n::Language,
     list: Entity<CardList<CentralCard>>,
     input: Entity<InputState>,
@@ -127,6 +128,7 @@ impl CentralPage {
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
         platforms: Entity<PlatformModel>,
+        preferences: Entity<super::settings::SettingsPage>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -252,6 +254,7 @@ impl CentralPage {
         ];
         let current_target = target.read(cx).state().active().id.clone();
         let mut page = Self {
+            preferences,
             central,
             target,
             platforms,

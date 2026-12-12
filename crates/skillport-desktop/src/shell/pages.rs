@@ -35,12 +35,15 @@ impl Pages {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
+        let settings = cx.new(|cx| SettingsPage::new(settings, cx));
         Self {
             dashboard: cx.new(|cx| {
                 DashboardPage::new(dashboard, &central, target.clone(), platforms.clone(), cx)
             }),
-            central: cx.new(|cx| CentralPage::new(central, target, platforms, window, cx)),
-            settings: cx.new(|cx| SettingsPage::new(settings, cx)),
+            central: cx.new(|cx| {
+                CentralPage::new(central, target, platforms, settings.clone(), window, cx)
+            }),
+            settings,
             detail: None,
         }
     }
