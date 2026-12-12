@@ -6,6 +6,16 @@ use gpui::TestAppContext;
 
 use super::*;
 
+#[tokio::test]
+async fn platform_refresh_rejects_a_different_active_target_before_scanning() {
+    use skillport_core::test_support;
+
+    let core = CoreState::pending();
+    assert!(core.install(test_support::app_state(test_support::mem_pool().await)));
+    let source = CorePlatformSource::new(core);
+    assert!(scan_and_reload(&source, Some("wsl-stale")).await.is_err());
+}
+
 /// Snapshot `n` reports `central = n`; `scan` can be held open.
 struct FakeSource {
     snapshots: AtomicUsize,

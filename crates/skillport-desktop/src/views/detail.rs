@@ -8,6 +8,7 @@ use crate::{
         t,
     },
     models::detail::{Change, Detail, DetailServices, DetailState, SkillDetailModel, SkillKey},
+    models::platforms::catalog::{Catalog, Refreshed},
     shell::app_shell::NavigateBack,
     theme::{
         self,
@@ -34,6 +35,42 @@ mod platforms;
 
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
     let view = SkillDetailView::create(key, true, cx);
+    show_drawer(view, window, cx);
+}
+
+/// A rescan may replace a plugin with another source of the same name.
+/// Follow only the observation the reader was opened for.
+pub(crate) fn open_platform_drawer(
+    key: SkillKey,
+    catalog: &Entity<Catalog>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let view = SkillDetailView::create(key.clone(), true, cx);
+    view.update(cx, |_, cx| {
+        cx.subscribe_in(
+            catalog,
+            window,
+            move |view, catalog, _: &Refreshed, window, cx| {
+                let same_row = catalog.read(cx).rows.as_ref().is_some_and(|rows| {
+                    rows.items.iter().any(|row| {
+                        key.row_id.as_ref() == Some(&row.skill.row_id)
+                            && key.skill_id == row.skill.id
+                    })
+                });
+                if same_row {
+                    view.model.update(cx, |model, cx| model.reload(cx));
+                } else {
+                    close_for_target_switch(window, cx);
+                }
+            },
+        )
+        .detach();
+    });
+    show_drawer(view, window, cx);
+}
+
+fn show_drawer(view: Entity<SkillDetailView>, window: &mut Window, cx: &mut App) {
     Dialog::sheet(DRAWER, t(strings::preview))
         .width(size::DETAIL_W.min(window.viewport_size().width))
         .body(view)

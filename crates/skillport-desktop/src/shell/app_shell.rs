@@ -587,7 +587,13 @@ impl Render for AppShell {
                             .border_color(tokens.divider)
                             .children(startup_view::migration_notice(&self.startup, cx))
                             .children(super::import_notice::render(&self.import_intents, cx))
-                            .child(self.pages.render(&route, title, window_width - width, cx)),
+                            .child(self.pages.render(
+                                &route,
+                                title,
+                                window,
+                                window_width - width,
+                                cx,
+                            )),
                     );
                 if mode == SidebarMode::Expanded {
                     body = body.child(self.render_resize_handle(width, cx));

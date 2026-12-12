@@ -104,7 +104,7 @@ pub struct Projection {
     pub invalid: Vec<String>,
 }
 
-fn natural(mut a: &str, mut b: &str) -> Ordering {
+pub(super) fn natural(mut a: &str, mut b: &str) -> Ordering {
     while let (Some(x), Some(y)) = (a.as_bytes().first(), b.as_bytes().first()) {
         if x.is_ascii_digit() && y.is_ascii_digit() {
             let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();

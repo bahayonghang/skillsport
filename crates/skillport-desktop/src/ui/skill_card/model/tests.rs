@@ -208,10 +208,12 @@ fn plugin_merges_into_one_chip_and_skips_read_only() {
     );
     assert!(!labels(&model.chips).contains(&"Read-only"));
     assert!(!model.selectable);
-    assert_eq!(actions(&model), [PlatformAction::InstallTo], "no uninstall");
+    assert!(actions(&model).is_empty());
+    assert_eq!(model.detail, Some(PlatformAction::Detail));
 
     card.source_kind = SourceKind::User;
     let model = card.model(EN);
+    assert!(actions(&model).is_empty());
     assert_eq!(model.source.unwrap().label.as_ref(), "Standalone");
     assert!(labels(&model.chips).contains(&"Read-only"));
 }

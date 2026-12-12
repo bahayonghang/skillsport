@@ -413,6 +413,10 @@ pub fn mount_shell_with(
         options.onboarding_completed.to_string(),
     );
     let store = Arc::new(store);
+    let settings_core = options
+        .central_core
+        .clone()
+        .unwrap_or_else(skillport_desktop::core_state::CoreState::pending);
     let platform_source = Arc::new(options.platforms);
     let startup_source = Arc::new(ScriptedStartup::new(options.startup.clone()));
     let marker = Arc::new(Marker::default());
@@ -443,7 +447,7 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
-                if let Some(core) = options.central_core.clone() {
+                if let Some(core) = options.central_core {
                     let model=CentralModel::production(core,cx);
                     return if let Some(sink)=options.central_events {model.with_events(sink)}else{model};
                 }
@@ -496,9 +500,6 @@ pub fn mount_shell_with(
     if let Some(intent) = options.pending_import {
         intents.update(cx, |model, cx| model.deliver(&intent, cx));
     }
-    let settings_core = options
-        .central_core
-        .unwrap_or_else(skillport_desktop::core_state::CoreState::pending);
     let auto_check = !options.updates.is_empty();
     let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
     let deps = ShellDeps {

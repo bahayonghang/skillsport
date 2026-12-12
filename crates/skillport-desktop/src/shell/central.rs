@@ -37,19 +37,19 @@ use crate::views::central::{self, Installed, Projection, Sort, View};
 mod cards;
 mod edits;
 mod facets;
-mod manage;
+pub(super) mod manage;
 mod toolbar;
 pub(super) mod updates;
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
-enum Gate {
+pub(super) enum Gate {
     Pending,
     Checking,
     Offline,
     Live,
 }
 
-fn gate(state: &TargetState) -> Gate {
+pub(super) fn gate(state: &TargetState) -> Gate {
     if !state.is_resolved() {
         return Gate::Pending;
     }

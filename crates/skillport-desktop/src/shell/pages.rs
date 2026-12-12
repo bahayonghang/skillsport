@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    platform: super::platform::Slot,
     pub central: Entity<CentralPage>,
     pub(super) dashboard: Entity<DashboardPage>,
     pub settings: Entity<SettingsPage>,
@@ -35,8 +36,15 @@ impl Pages {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
+        let core = settings.core.clone();
         let settings = cx.new(|cx| SettingsPage::new(settings, cx));
         Self {
+            platform: super::platform::Slot::new(
+                core,
+                platforms.clone(),
+                target.clone(),
+                central.clone(),
+            ),
             dashboard: cx.new(|cx| {
                 DashboardPage::new(dashboard, &central, target.clone(), platforms.clone(), cx)
             }),
@@ -63,6 +71,7 @@ impl Pages {
         &mut self,
         route: &Route,
         title: Option<SharedString>,
+        window: &mut Window,
         content_width: gpui::Pixels,
         cx: &mut App,
     ) -> AnyElement {
@@ -74,7 +83,11 @@ impl Pages {
         {
             self.detail = None;
         }
+        if !matches!(route, Route::Platform(_)) {
+            self.platform.clear();
+        }
         match route {
+            Route::Platform(id) => self.platform.render(id, window, cx),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self
                 .detail

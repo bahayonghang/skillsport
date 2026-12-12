@@ -10,6 +10,7 @@ pub mod nav_entries;
 pub mod onboarding;
 pub mod pages;
 pub mod palette;
+mod platform;
 pub mod route;
 pub mod search;
 pub mod settings;

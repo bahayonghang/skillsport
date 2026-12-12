@@ -149,7 +149,7 @@ pub fn matches_glob(value: &str, pattern: &str) -> bool {
     remaining.ends_with(suffix)
 }
 
-pub(super) fn timestamp(value: &str) -> Option<i64> {
+pub(crate) fn timestamp(value: &str) -> Option<i64> {
     use chrono::{DateTime, NaiveDate, NaiveDateTime};
     if let Ok(date) = DateTime::parse_from_rfc3339(value) {
         return Some(date.timestamp_millis());

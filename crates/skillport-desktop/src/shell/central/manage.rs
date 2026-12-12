@@ -2,8 +2,10 @@
 //! the Central entity owns writes and survives a route or target change.
 use super::*;
 use crate::models::central::management::{Change, Finished, Report};
+use crate::ui::skill_card::PlatformCard;
 use crate::ui::{Checkbox, TextInput, Toast};
 use crate::views::central::actions::{Delete, Install, Uninstall};
+use crate::views::platform::Batch;
 use gpui::{Div, FocusHandle};
 use skillport_core::services::central_skills::BatchDeleteCentralSkillPreviewResult;
 use std::{cell::Cell, rc::Rc};
@@ -139,6 +141,123 @@ impl CentralPage {
             }
             _ => return,
         };
+        Open {
+            target: self.target.clone(),
+            central: self.central.clone(),
+            platforms: self.platforms.clone(),
+            title,
+            form,
+            library,
+            rows,
+            selection: bulk.then(|| self.list.clone()),
+            source: None,
+        }
+        .show(window, cx);
+    }
+}
+
+pub(in crate::shell) struct PlatformSource {
+    pub remove: bool,
+    pub batch: Batch,
+    pub selection: Option<Entity<CardList<PlatformCard>>>,
+    pub label: SharedString,
+}
+
+struct Open {
+    central: Entity<CentralModel>,
+    platforms: Entity<PlatformModel>,
+    target: Entity<TargetModel>,
+    title: SharedString,
+    form: Form,
+    library: Arc<Library>,
+    rows: Vec<usize>,
+    selection: Option<Entity<CardList<CentralCard>>>,
+    source: Option<PlatformSource>,
+}
+
+impl PlatformSource {
+    pub fn open(
+        self,
+        central: Entity<CentralModel>,
+        platforms: Entity<PlatformModel>,
+        target: Entity<TargetModel>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let active = target.read(cx).state().active();
+        let Some(library) = central
+            .read(cx)
+            .library()
+            .filter(|lib| lib.target == active.id)
+            .cloned()
+        else {
+            Toast::error(t(keys::shell::operationFailed)).push(window, cx);
+            return;
+        };
+        let ids = self.batch.ids();
+        let rows: Vec<_> = library
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| (ids.len() == 1 && r.skill.id == ids[0]).then_some(i))
+            .collect();
+        let (title, form) = if self.remove {
+            (
+                count(
+                    keys::platform::batchDeleteDialogTitle,
+                    self.batch.rows().len(),
+                ),
+                Form::RemovePlatform,
+            )
+        } else if self.selection.is_some() {
+            (
+                t(keys::platform::transferDialogTitle),
+                Form::Install(Install::new(active)),
+            )
+        } else {
+            let Some(&i) = rows.first() else {
+                Toast::error(t_with(
+                    c::installError,
+                    &[("error", &t(keys::platform::notFound))],
+                ))
+                .push(window, cx);
+                return;
+            };
+            (
+                t_with(
+                    keys::installDialog::title,
+                    &[("name", &library.rows[i].skill.name)],
+                ),
+                Form::Install(Install::new(active)),
+            )
+        };
+        Open {
+            central,
+            platforms,
+            target,
+            title,
+            form,
+            library,
+            rows,
+            selection: None,
+            source: Some(self),
+        }
+        .show(window, cx);
+    }
+}
+
+impl Open {
+    fn show(self, window: &mut Window, cx: &mut App) {
+        let target = self.target.read(cx).state().active();
+        let Self {
+            title,
+            form,
+            library,
+            rows,
+            selection,
+            source,
+            ..
+        } = self;
         let cancel = cx.focus_handle().tab_stop(true);
         let locked = Rc::new(Cell::new(false));
         let input = ui::input_state(
@@ -172,9 +291,12 @@ impl CentralPage {
             .detach();
             let mut dialog = Manage {
                 library,
+                removal_sizes: ui::FixedRows::new(size::LIST_ROW),
+                removal_scroll: ui::VirtualListScrollHandle::new(),
                 rows,
                 form,
-                selection: bulk.then(|| self.list.clone()),
+                selection,
+                source,
                 central: self.central.clone(),
                 platforms: self.platforms.clone(),
                 input,
@@ -185,6 +307,9 @@ impl CentralPage {
                 preview: None,
             };
             dialog.refresh(cx);
+            if let (Some(source), Form::Install(form)) = (&dialog.source, &mut dialog.form) {
+                form.exclude_source(source.batch.agent());
+            }
             if matches!(dialog.form, Form::Delete(..)) {
                 dialog.preview_delete(window, cx);
             }
@@ -200,12 +325,16 @@ impl CentralPage {
 }
 
 enum Form {
+    RemovePlatform,
     Install(Install),
     Uninstall(Uninstall),
     Delete(Delete, Option<BatchDeleteCentralSkillPreviewResult>),
 }
 
 struct Manage {
+    source: Option<PlatformSource>,
+    removal_sizes: ui::FixedRows,
+    removal_scroll: ui::VirtualListScrollHandle,
     library: Arc<Library>,
     rows: Vec<usize>,
     selection: Option<Entity<CardList<CentralCard>>>,
@@ -246,6 +375,9 @@ impl Manage {
     }
 
     fn ids(&self) -> Vec<String> {
+        if let Some(source) = &self.source {
+            return source.batch.ids();
+        }
         self.rows
             .iter()
             .map(|&i| self.library.rows[i].skill.id.clone())
@@ -258,9 +390,10 @@ impl Manage {
         }
         self.error = None;
         self.report = None;
-        let started = self
-            .central
-            .update(cx, |m, cx| m.change(change, &self.library.target, cx));
+        let source = self.source.as_ref().map(|s| s.batch.clone());
+        let started = self.central.update(cx, |m, cx| {
+            m.change_checked(change, &self.library.target, source, cx)
+        });
         self.locked.set(started);
         if !started {
             self.error = Some(t(keys::shell::operationFailed));
@@ -279,6 +412,22 @@ impl Manage {
                 self.error = Some(message);
             }
             Ok(report) => {
+                if let Some(source) = &self.source {
+                    if let Some(list) = &source.selection {
+                        let failed: HashSet<_> =
+                            report.failed.iter().map(|(id, _, _)| id).collect();
+                        let keep: Vec<_> = source
+                            .batch
+                            .rows()
+                            .iter()
+                            .filter(|row| {
+                                failed.contains(if source.remove { &row.row_id } else { &row.id })
+                            })
+                            .map(|row| SharedString::from(row.row_id.clone()))
+                            .collect();
+                        list.update(cx, |list, cx| list.retain_selection(&keep, cx));
+                    }
+                }
                 if let Some(list) = &self.selection {
                     let mut failed: Vec<_> = report
                         .failed
@@ -296,6 +445,16 @@ impl Manage {
                     list.update(cx, |l, cx| l.retain_selection(&failed, cx));
                 }
                 let message = match &self.form {
+                    Form::RemovePlatform if report.failed.is_empty() => {
+                        count(keys::platform::batchDeleteSuccess, report.succeeded)
+                    }
+                    Form::RemovePlatform => t_with(
+                        keys::platform::batchDeletePartial,
+                        &[
+                            ("succeeded", &report.succeeded.to_string()),
+                            ("failed", &report.failed.len().to_string()),
+                        ],
+                    ),
                     Form::Delete(_, _) => {
                         if report.failed.is_empty() {
                             count(c::batchDeleteSuccess, report.succeeded)
@@ -341,6 +500,7 @@ impl Manage {
                 }
                 self.report = Some(report.clone());
                 self.error = Some(message);
+                self.cancel.focus(w, cx);
             }
         }
         cx.notify();
@@ -353,6 +513,16 @@ impl Manage {
             .disabled(busy)
             .on_click(|_, w, cx| ui::close_dialog(WINDOW, w, cx));
         let confirm = match &self.form {
+            Form::RemovePlatform => Button::new(
+                "remove-platform",
+                count(
+                    keys::platform::batchDeleteConfirm,
+                    self.source.as_ref().map_or(0, |s| s.batch.rows().len()),
+                ),
+            )
+            .destructive()
+            .disabled(self.report.is_some())
+            .on_click(cx.listener(|this, _, _, cx| this.submit(Change::RemovePlatform, cx))),
             Form::Delete(_, preview) => Button::new("delete", t(c::confirmBatchDelete))
                 .destructive()
                 .disabled(
@@ -376,7 +546,7 @@ impl Manage {
                     t_with(
                         c::batchInstallConfirm,
                         &[
-                            ("skillCount", &self.rows.len().to_string()),
+                            ("skillCount", &self.ids().len().to_string()),
                             ("platformCount", &selected.to_string()),
                         ],
                     ),
@@ -399,9 +569,54 @@ impl Manage {
     }
 }
 
+impl Manage {
+    fn removal_row(&self, i: usize, cx: &App) -> Div {
+        let source = self.source.as_ref().expect("platform operation");
+        let row = &source.batch.rows()[i];
+        div()
+            .debug_selector(move || format!("platform-removal-{i}"))
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(div().truncate().child(row.name.clone()))
+            .child(ui::with_tooltip(
+                ("platform-path", i),
+                row.dir_path.clone().into(),
+                note(row.dir_path.clone(), cx).truncate(),
+            ))
+    }
+}
+
 impl Render for Manage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut content = match &self.form {
+            Form::RemovePlatform => {
+                let source = self.source.as_ref().expect("platform operation");
+                let rows = source.batch.rows();
+                stack()
+                    .child(t_with(
+                        keys::platform::batchDeleteDialogDesc,
+                        &[
+                            ("count", &rows.len().to_string()),
+                            ("platform", &source.label),
+                        ],
+                    ))
+                    .child(note(t(keys::platform::batchDeleteDialogWarning), cx))
+                    .child(
+                        div().h(size::LIST_ROW * rows.len().min(5) as f32).child(
+                            ui::virtual_list(
+                                cx.entity(),
+                                "platform-removals",
+                                self.removal_sizes.sizes(rows.len()),
+                                |dialog, range, _, cx| {
+                                    range.map(|i| dialog.removal_row(i, cx)).collect()
+                                },
+                            )
+                            .track_scroll(&self.removal_scroll)
+                            .size_full(),
+                        ),
+                    )
+            }
             Form::Install(form) => self.render_install(form, cx),
             Form::Delete(form, preview) => self.render_delete(form, preview.as_ref(), cx),
             Form::Uninstall(plan) => self.render_uninstall(plan, cx),
@@ -411,6 +626,12 @@ impl Render for Manage {
         }
         if let Some(report) = &self.report {
             for (skill, agent, e) in report.failed.iter().take(10) {
+                let skill = self
+                    .source
+                    .as_ref()
+                    .filter(|s| s.remove)
+                    .and_then(|s| s.batch.rows().iter().find(|r| r.row_id == *skill))
+                    .map_or(skill, |r| &r.id);
                 content = content.child(note(
                     format!("{skill}  {agent}  {}", i18n::format_backend_error(e)),
                     cx,
