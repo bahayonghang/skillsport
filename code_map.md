@@ -6,24 +6,24 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 
 | Path | Role | Search anchors |
 |---|---|---|
-| `src/` | React + TypeScript renderer | `src/i18n/`, `src/stores/`, `src/components/` |
+| `crates/skillport-desktop/` | 2.0 Rust + GPUI desktop | [Desktop routes](#desktop-routes), [desktop contracts](.trellis/spec/desktop/index.md) |
+| `src/` | Shared build inputs and 1.x React renderer | `src/i18n/locales/`, `src/data/marketplace.json`, `src/stores/` |
 | `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `operations/`, `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`), `examples/perf_fixture/` (5k / 10k perf fixture generator, W0-07) |
 | `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
-| `crates/skillport-desktop/` | 2.0 GPUI shell (W1 app shell; bin `skillport-desktop` until W3-08) | `src/app.rs`, `src/bridge.rs`, `src/launch.rs` (shell channel, deep-link routing), `src/theme/tokens.rs` (only colours / radius / spacing / size), `src/theme/typography.rs` (only sizes / weights / families), `src/theme/kit.rs`, `src/theme/motion.rs` (durations, reduced-motion helper), `src/ui/` (component layer; shell and pages import only `crate::ui`, never gpui-component), `src/gallery/` (debug `--gallery` window), `src/shell/` (`AppShell` root: `route.rs` route enum + history, `title_bar.rs`, `target_switcher.rs`, `sidebar.rs` + `layout.rs` + `nav_entries.rs`, `pages.rs` route → page view incl. `CentralPage`), `src/shell/collections.rs` + `src/shell/collections/` (collection rail, member cards, two-way pickers, batch install, JSON transfers), `src/models/{target,platforms,projects,collections}.rs` (shell models over core), `src/ui/{nav,page_header}.rs` (nav rows, page header, self-measuring command bar), `src/ui/skill_card/` (`SkillCard` typed scenarios, `CardList` virtual list / grid, collapsible groups and selection), `src/shell/central.rs` + `src/shell/central/` (Central toolbar, facets, view management and `--perf-cards` layout override), `src/views/central/` (query parser, grouping and saved-view codec), `src/models/central/` (active library, persisted edits and job progress), `tests/central_page.rs`, `src/core_state.rs` (shared `AppState`: lazily opened in tests, installed by start-up in the app), `src/models/startup.rs` (background start-up, recovery state, migration notice), `src/models/data_watch.rs` (activation-driven data-change refresh), `src/shell/{startup_view,onboarding}.rs` (recovery view, migration notice, first-run onboarding), `tests/shell_startup.rs`, `src/shell/palette.rs` + `src/shell/palette/` (`Ctrl+K` command palette: `PaletteAction` page commands, Central palette actions, `--perf-search` drive), `src/shell/search.rs` (background global search model), `src/shell/shortcuts.rs` + `src/shell/shortcuts_sheet.rs` (shortcut registry, conflict check, `?` sheet), `tests/shell_palette.rs`, `tests/shortcuts_keymap.rs`, `src/shell/settings/` (Settings categories and editors), `src/views/settings/` (search catalog, layout and form rules), `src/models/settings_data/` (core service adapters and page models), `src/ui/setting_card.rs`, `tests/shell_settings.rs`, `src/models/appearance.rs` (`AppearanceModel`: theme / material / reduced motion, DWM sync), `src/models/settings.rs` (`SettingsModel`: `ui_language_v2`, per-page `skill_list_presentation_v2`, sidebar pin, logs density, collapsed sections, font family / fallback / scale, `sidebar_*_v2` via `models/settings/sidebar.rs`), `src/platform/dwm.rs` (immersive dark mode, `DWMSBT_NONE`, `WM_SETTINGCHANGE` hook), `tests/style_guard.rs`, `tests/ui_{menu,overlay,controls,command_bar,skill_card}.rs`, `tests/shell_sidebar.rs` (+ `tests/support/shell.rs` in-memory shell harness), `tests/contrast.rs`, `tests/design_drift.rs`, `src/platform/{material,single_instance,protocol,launch_args}.rs`, `src/models/{appearance,central,import_intent,settings}.rs`, `src/perf.rs` + `src/perf/` (`--perf-report`: frame probe, scroll / search hooks, spec §8 report), `build.rs` + `src/i18n.rs` (typed locale keys), `build-support/windows_resources.rs` (VERSIONINFO, icon, static VC runtime) |
 | `packaging/windows/` | Vendored tauri-bundler 2.11.0 NSIS / WiX templates, SkillPort hooks, release and smoke identities | `nsis/installer.nsi`, `wix/main.wxs`, `installer-hooks.nsh`, `skillport.json`, `README.md`; built by `scripts/release/build-windows-artifacts.mjs` |
 | `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
 | `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs`, `perf/measure-presentmon.ps1` (PresentMon idle / startup, private working set; see `docs/specs/2.0-gpui/perf-baseline.md`) |
 | `packaging/macos/`, `packaging/linux/` | cargo-packager configs, Info.plist URL scheme, desktop entry, AppStream metainfo (W3-02) | `cargo-packager.json`, `Info.plist`, `skillport.desktop`; built by `scripts/release/build-unix-artifacts.mjs` |
 | `.github/workflows/` | CI, docs, and desktop release workflows | `just-ci`, `release`, `docs` |
 | `docs/` | User, architecture, and agent-facing documentation | `docs/agents/`, `docs/architecture/` |
-| `.trellis/` | Workflow, specs, tasks, and journals | `.trellis/workflow.md`, `.trellis/spec/` |
+| `.trellis/` | Contracts, research and journals | `.trellis/spec/`, `.trellis/research/` |
 
 ## Backend Routes
 
 - `crates/skillport-core/src/operations/` holds one function per registered command: target resolution,
   Operation Log context and success summary, reviewed failure, error boundary and the service call. Both
   shells call it; GPUI must not rebuild these per-operation definitions.
-- `src-tauri/src/commands/` is the thin IPC shell: argument translation (`State`/`AppHandle` to `&AppState`
+- `src-tauri/src/commands/` is the thin 1.x IPC shell: argument translation (`State`/`AppHandle` to `&AppState`
   and `Arc<dyn EventSink>`) and one call into `skillport_core::operations` (ipcCommandCoverage "thin
   adapters" test). Only window-bound commands (`set_window_material`) own logic there. Domain behavior
   belongs in `crates/skillport-core/src/services/` and repositories; operations never call `sqlx` or `db::`
@@ -42,11 +42,26 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 - `crates/skillport-core/src/runtime.rs` owns the process-wide tokio runtime and abort-on-drop
   `TaskHandle`; shells start core async work there (`.trellis/spec/backend/core-runtime-bridge.md`).
 
-## Frontend Routes
+## Desktop Routes
 
-- `src/stores/` contains domain Zustand stores and their Tauri IPC adapters.
-- `/rules` uses `src/pages/RulesView.tsx`, `src/components/rules/`, and `src/stores/rulesStore.ts`.
-- `src/components/skill/UnifiedSkillCard.tsx` is the shared skill-card implementation.
+The following paths are relative to `crates/skillport-desktop/src/` unless qualified.
+The binary remains `skillport-desktop` until #126. Windows packaging installs `skillport.exe`.
+
+| Start here | Follow through |
+|---|---|
+| Window and process | `app.rs`, `launch.rs`, `platform/{single_instance,protocol,launch_args}.rs`, `models/import_intent.rs` |
+| Startup and recovery | `core_state.rs`, `bridge.rs`, `models/{startup,data_watch}.rs`, `shell/{startup_view,onboarding}.rs` |
+| Navigation | `shell/{app_shell,pages,route,title_bar,sidebar,layout,nav_entries,target_switcher}.rs`, `models/target.rs` |
+| Search and shortcuts | `shell/{palette,search,shortcuts,shortcuts_sheet}.rs`, `PaletteAction`, `--perf-search` |
+| Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
+| Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,typography,kit,motion}.rs` |
+| Shared controls | `ui/{nav,page_header}.rs`, `ui/skill_card/` (`SkillCard` and virtual `CardList`), `gallery/` (debug `--gallery`) |
+| Central | `shell/central/` toolbar, facets and views, `views/central/` query/grouping, `models/central/` library and jobs |
+| Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
+| Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
+| Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
+| Crate tests | `tests/support/shell.rs`, `tests/shell_*.rs`, `tests/ui_*.rs`, `tests/{style_guard,design_drift,contrast,central_page,shortcuts_keymap}.rs` |
+
 - GPUI starts at Dashboard. See `crates/skillport-desktop/src/shell/route.rs` for
   startup and scripted Central scenarios, `shell/dashboard/` for the panels,
   `models/dashboard.rs` for their independent reads and `ui/chart.rs` for
@@ -103,12 +118,18 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   and [the isolated NSIS rehearsal](packaging/windows/README.md#app-updates).
 - `src/i18n/` contains English and Chinese user-visible strings; `src/i18n/locales/{en,zh}.json`
   is also the source for the 2.0 desktop typed keys (`crates/skillport-desktop/build.rs`).
+
+## 1.x compatibility only
+
+- `src/stores/` contains domain Zustand stores and their Tauri IPC adapters.
+- `/rules` uses `src/pages/RulesView.tsx`, `src/components/rules/` and `src/stores/rulesStore.ts`.
+- `src/components/skill/UnifiedSkillCard.tsx` is the 1.x card implementation.
 - `src/test/` contains Vitest setup, fixtures, and renderer tests.
 
 ## Search Workflow
 
 1. Start with `rg --files` and this map to identify the owning layer.
-2. Search the symbol or persisted field across commands, services, repositories, stores, and tests
+2. Search the symbol or persisted field across models, operations, services, repositories, adapters and tests
    before changing it.
-3. For generated docs, inspect the source command/schema and run the documented generator rather
-   than editing `_generated/` by hand.
+3. For generated docs, run `pnpm docs:gen` for the core schema and `pnpm docs:ipc` for 1.x
+   command changes. Never hand-edit `_generated/`.

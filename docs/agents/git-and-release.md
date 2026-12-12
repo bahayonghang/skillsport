@@ -3,8 +3,7 @@
 ## Branches And Pull Requests
 
 - `dev` is the permanent daily-development branch.
-- Create Trellis tasks with an explicit PR base so the seed does not follow a remote default of
-  `main`:
+- For checkouts that still use the full Trellis task CLI, set an explicit PR base. Mini-trellis on this branch has no task CLI.
 
 ```text
 python ./.trellis/scripts/task.py create "<title>" --base-branch dev
@@ -37,6 +36,31 @@ python ./.trellis/scripts/task.py create "<title>" --base-branch dev
   (`src-tauri/tauri.conf.json` or its Cargo manifest) still exists. GPUI rehearsal is
   allowed on an exact main SHA. Both paths validate desktop and CLI versions against
   the locked workspace, package metadata and any compatibility config.
+
+## GPUI packaging and cutover
+
+Build the binaries separately to keep Cargo features isolated. For an unsigned local
+Windows check with the NSIS and WiX toolchains installed, use the smoke identity.
+
+```text
+cargo build -p skillport-desktop --release --locked
+cargo build -p skillport-cli --release --locked
+node scripts/release/build-windows-artifacts.mjs --identity packaging/windows/smoke-identity.json
+```
+
+See `packaging/windows/README.md` for tool versions and
+the output directory. Release builds embed `TAURI_UPDATER_PUBLIC_KEY` at compile
+time. Verify timestamped Authenticode for the desktop before packaging and for
+NSIS and MSI afterwards. Sign only the final NSIS for updates, then generate
+`latest.json` and record all five hashes. Preflight independently verifies the
+signature with `skillport-release-verifier`. The 2.x NSIS budget is 25,000,000 bytes.
+
+On Unix, build both binaries per architecture and use
+`node scripts/release/build-unix-artifacts.mjs --platform macos` for Universal
+DMG, ZIP and tar.gz or `--platform linux --arch x86_64` for DEB, RPM and AppImage
+(optional complete arm64 set). Check the [release process](../reference/release-process.md).
+An offline rehearsal does not establish signed delivery, a 1.1.4 upgrade (#124)
+or a published 2.0.0 release (#126).
 
 ## Documentation And Release
 

@@ -181,7 +181,8 @@ describe("developer and PR experience contract", () => {
   it("retains the Windows x64 acceptance boundary", () => {
     const agents = readFileSync("AGENTS.md", "utf8");
     const harness = readFileSync("docs/agents/harness-guide.md", "utf8");
-    expect(agents).toContain("Windows x64 Tauri bundle as a first-class acceptance surface");
+    expect(agents).toContain("Windows x64 GPUI");
+    expect(agents).toContain("1.x Tauri bundle");
     expect(agents).toMatch(
       /A frontend-only build\s+does not establish a packaging or release result/,
     );

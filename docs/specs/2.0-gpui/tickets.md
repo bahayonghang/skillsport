@@ -310,6 +310,7 @@
 ### W3-08 切换：删除 React / Tauri，收敛 CI，发布 2.0.0（ready-for-human）
 
 - **范围**：删除 `src/`、`src-tauri/` 壳、`index.html`、vite / vitest / eslint / tsc / React 相关依赖与配置；locales 迁入 desktop crate；`just ci` 收敛为 spec §10 的 Rust 为主流程；删除 IPC 字典与 `ipc:codegen`；desktop bin 由 `skillport-desktop` 改名为 `skillport` 并移除 entrypoint 检查中的过渡规则；移除 release-context 的 Tauri 壳闸门；契约测试按 spec §9 处置完毕；正式发布 2.0.0（维护者执行）。
+- **W3-07 交接**：`pnpm docs:gen` 和 `docs:gen:check` 仅处理 schema。切换时移除 `docs:ipc`、`docs:ipc:check` 及其 CI、站点和测试引用，保留只读 schema 校验与站点构建。同步移除 desktop 下的 `compatibility.md` 和 1.x 专用说明。
 - **W2-11 交接**：删除 `src/` 前，将两套壳共享的 `src/data/marketplace.json` 与 locales 一起迁入 desktop crate，同步更新 `crates/skillport-desktop/src/views/marketplace.rs` 的 `include_str!` 路径。重跑 `cargo test -p skillport-desktop --test marketplace_page`，确认推荐与官方源目录仍可离线浏览。
 - **W3-01 交接**：`src-tauri/icons/icon.ico` 仍被 `packaging/windows/{skillport,smoke-identity}.json` 与 `crates/skillport-desktop/build-support/windows_resources.rs` 引用，删除 `src-tauri/` 前先迁走；`windowsPackaging.test.ts` 中与 `tauri.conf.json` 的一致性用例随之删除（键值已记录在 spec §6.3）。
 - **验收**：`just ci` 通过；rehearsal 与 W3-05、W3-06 报告齐全；2.0.0 发布后 `latest.json` 指向 2.0 NSIS；`release/1.x` 后续发布按 `docs/agents/git-and-release.md` 关闭 latest。
