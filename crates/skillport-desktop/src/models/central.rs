@@ -3,6 +3,7 @@
 //! Full active-target snapshots back the page and a stable summary index
 //! backs the global palette. Both advance with the same generation.
 
+pub mod clear;
 pub mod progress;
 
 pub mod library;
@@ -133,6 +134,7 @@ pub struct CentralModel {
     mutating: bool,
     target_epoch: u64,
     progress: progress::Progress,
+    events: Arc<dyn skillport_core::events::EventSink>,
     progress_pending: bool,
     list: CentralList,
     source: CentralSource,
@@ -190,6 +192,7 @@ impl CentralModel {
             mutating: false,
             target_epoch: 0,
             progress: progress::Progress::default(),
+            events: Arc::new(skillport_core::events::NoopEventSink),
             progress_pending: false,
             list: CentralList::default(),
             source,
@@ -219,9 +222,9 @@ impl CentralModel {
         event: &skillport_core::events::CoreEvent,
         cx: &mut Context<Self>,
     ) {
-        let previous = self.progress();
+        let previous = self.progress.clone();
         self.progress.receive(event);
-        if self.progress_pending || self.progress() == previous {
+        if self.progress_pending || self.progress == previous {
             return;
         }
         let Some(window) = cx.windows().into_iter().next() else {

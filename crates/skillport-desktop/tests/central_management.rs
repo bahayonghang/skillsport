@@ -154,4 +154,94 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
         .path()
         .join("test-platforms/claude-code/alpha/SKILL.md")
         .is_file());
+
+    // The palette only previews. Confirmation begins on Cancel, and an
+    // incomplete phrase can never start the operation.
+    tap(cx, "central-search");
+    press(cx, "ctrl-k");
+    redraw(cx);
+    cx.simulate_input("clear central");
+    redraw(cx);
+    assert!(cx.update(|w, cx| h
+        .view
+        .read(cx)
+        .palette(w, cx)
+        .unwrap()
+        .read(cx)
+        .highlighted()
+        .unwrap()
+        .key
+        .contains("clear-central")));
+    press(cx, "enter");
+    tap(cx, "clear-phrase");
+    cx.simulate_input("clear");
+    tap(cx, "clear-confirm");
+    assert!(!modal_ids(cx).is_empty());
+    assert!(paths::central_skills_dir().join("beta/SKILL.md").is_file());
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "central-search");
+    press(cx, "ctrl-k");
+    redraw(cx);
+    cx.simulate_input("clear central");
+    redraw(cx);
+    assert!(cx.update(|w, cx| h
+        .view
+        .read(cx)
+        .palette(w, cx)
+        .unwrap()
+        .read(cx)
+        .highlighted()
+        .unwrap()
+        .key
+        .contains("clear-central")));
+    press(cx, "enter");
+    tap(cx, "clear-phrase");
+    cx.simulate_input(" CLEAR CENTRAL ");
+    tap(cx, "clear-confirm");
+    settle(cx, |cx| {
+        h.central
+            .read(cx)
+            .library()
+            .is_some_and(|lib| lib.rows.is_empty())
+    });
+    assert!(modal_ids(cx).is_empty());
+    assert!(!paths::central_skills_dir().join("beta").exists());
+    assert!(dir
+        .path()
+        .join("test-platforms/claude-code/alpha/SKILL.md")
+        .is_file());
+    tap(cx, "central-check-residue");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    tap(cx, "central-more");
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), ["central-tasks"]);
+    use skillport_core::events::CoreEvent;
+    use skillport_core::services::central_updates::CentralSkillUpdateProgressPayload;
+    let update = |status: &str| {
+        CoreEvent::SkillUpdateProgress(CentralSkillUpdateProgressPayload {
+            job_id: "fixture-job".into(),
+            phase: "checking".into(),
+            status: status.into(),
+            total: 2,
+            completed: 1,
+            succeeded: 1,
+            failed: 0,
+            skipped: 0,
+            skill_id: None,
+            skill_name: None,
+            error: None,
+        })
+    };
+    h.central
+        .update(cx, |m, cx| m.on_progress(&update("started"), cx));
+    tap(cx, "task-cancel-update");
+    h.central
+        .update(cx, |m, cx| m.on_progress(&update("cancelled"), cx));
+    redraw(cx);
+    assert!(cx.debug_bounds("task-cancel-update").is_none());
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
 }

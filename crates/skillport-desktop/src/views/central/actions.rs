@@ -260,16 +260,19 @@ impl Clear {
         !p.skill_ids.is_empty() || p.pending_recovery_count > 0 || self.residue(p) > 0
     }
 
+    pub fn can_confirm(&self, p: &ClearCentralPreview, input: &str, phrase: &str) -> bool {
+        self.has_work(p)
+            && !phrase.trim().is_empty()
+            && input.trim().to_lowercase() == phrase.trim().to_lowercase()
+    }
+
     pub fn request(
         &self,
         p: &ClearCentralPreview,
         input: &str,
         phrase: &str,
     ) -> Option<ClearCentralRequest> {
-        if !self.has_work(p)
-            || phrase.trim().is_empty()
-            || input.trim().to_lowercase() != phrase.trim().to_lowercase()
-        {
+        if !self.can_confirm(p, input, phrase) {
             return None;
         }
         let keys = |index: usize, paths: &[ClearCentralPathItem]| {

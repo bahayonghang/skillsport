@@ -8,8 +8,10 @@ use gpui::{Div, FocusHandle};
 use skillport_core::services::central_skills::BatchDeleteCentralSkillPreviewResult;
 use std::{cell::Cell, rc::Rc};
 
+mod clear;
 mod delete;
 mod install;
+mod tasks;
 
 const WINDOW: &str = "central-manage";
 

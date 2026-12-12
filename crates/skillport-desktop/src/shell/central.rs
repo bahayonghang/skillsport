@@ -142,6 +142,24 @@ impl CentralPage {
         let repo_input = ui::input_state(t(v::repositorySearchPlaceholder), window, cx);
         let subscriptions = vec![
             cx.observe(&central, |this, _, cx| this.sync(cx)),
+            cx.subscribe_in(
+                &central,
+                window,
+                |this, _, event: &crate::models::central::clear::Cleared, w, cx| {
+                    if event.refresh {
+                        this.list.update(cx, |list, cx| list.clear_selection(cx));
+                        this.clear(w, cx);
+                        this.platforms.update(cx, |model, cx| model.reload(cx));
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &central,
+                window,
+                |_, _, event: &crate::models::central::clear::CancelFailed, w, cx| {
+                    ui::Toast::error(i18n::format_backend_error(&event.0)).push(w, cx);
+                },
+            ),
             cx.observe_in(&target, window, |this, _, window, cx| {
                 this.target_changed(window, cx)
             }),
@@ -372,7 +390,7 @@ impl CentralPage {
             can_save_current: current.can_save(cx),
             create_tag_group: ready && !current.central.read(cx).editing(),
             group: ready.then_some(current.view.group),
-            clear_central: false,
+            clear_central: ready && !current.central.read(cx).mutating(),
         };
         let page = page.downgrade();
         input.bind(move |command, window, cx| {
@@ -383,6 +401,7 @@ impl CentralPage {
 
     fn command(&mut self, command: CentralCommand, window: &mut Window, cx: &mut Context<Self>) {
         match command {
+            CentralCommand::PreviewClearCentral => self.preview_clear(window, cx),
             CentralCommand::Refresh => self.central.update(cx, |model, cx| model.reload(cx)),
             CentralCommand::GroupBy(mode) => {
                 self.view.group = mode;
@@ -406,11 +425,28 @@ impl CentralPage {
         EmptyState::new("central-empty", t(keys::empty::welcomeTitle))
             .description(t(keys::empty::welcomeDesc))
             .action(
-                Button::new("central-settings", t(keys::empty::goToSettings)).on_click(
-                    move |_, _, cx| {
-                        page.update(cx, |_, cx| cx.emit(Route::Settings)).ok();
-                    },
-                ),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(spacing::SM)
+                    .child(
+                        Button::new("central-settings", t(keys::empty::goToSettings)).on_click(
+                            move |_, _, cx| {
+                                page.update(cx, |_, cx| cx.emit(Route::Settings)).ok();
+                            },
+                        ),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "central-check-residue".into())
+                            .child(
+                                Button::new("residue", t(c::clearAll::emptyStateButton)).on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.preview_clear(window, cx)
+                                    }),
+                                ),
+                            ),
+                    ),
             )
             .into_any_element()
     }
