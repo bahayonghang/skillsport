@@ -262,10 +262,9 @@ impl Progress {
                         succeeded: p.succeeded,
                         failed: p.failed,
                         skipped: p.skipped,
-                        update: Some(UpdateCenterJobProgressPayload {
-                            current_item: None,
-                            ..p.clone()
-                        }),
+                        // The core tracker validates the short logical item
+                        // label before emitting. Keep it for the active sheet.
+                        update: Some(p.clone()),
                         ..Default::default()
                     },
                     false,
@@ -385,7 +384,7 @@ mod tests {
                 succeeded: 1,
                 failed: 1,
                 skipped: 0,
-                current_item: None,
+                current_item: Some("example-skill".into()),
                 batch_index: None,
                 batch_total: None,
                 sub_completed: Some(5),
@@ -396,6 +395,9 @@ mod tests {
         assert_eq!(p.active_job(), Some((0, 0)));
         p.receive(&event("apply"));
         assert_eq!(p.active_job(), Some((2, 4)));
+        let details = p.job(Family::Update).update.as_ref().unwrap();
+        assert_eq!(details.current_item.as_deref(), Some("example-skill"));
+        assert_eq!(details.sub_completed, Some(5));
         assert_eq!(p.cancel(Family::Update).as_deref(), Some("apply"));
         p.receive(&event("apply"));
         assert_eq!(p.job(Family::Update).status, Status::Cancelling);

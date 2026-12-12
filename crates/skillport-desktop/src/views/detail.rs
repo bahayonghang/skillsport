@@ -71,6 +71,18 @@ impl SkillDetailView {
                 let central = services.central.clone();
                 subscriptions.push(cx.observe(&platforms, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&central, |_, _, cx| cx.notify()));
+                subscriptions.push(cx.subscribe(
+                    &central,
+                    |this, _, event: &crate::models::central::updates::Updated, cx| {
+                        if event
+                            .0
+                            .as_ref()
+                            .is_ok_and(|r| r.report.as_ref().is_some_and(|p| p.succeeded > 0))
+                        {
+                            this.model.update(cx, |m, cx| m.reload(cx));
+                        }
+                    },
+                ));
             }
             Self {
                 model,

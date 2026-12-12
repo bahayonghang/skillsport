@@ -14,6 +14,7 @@ mod approval;
 mod cleanup;
 mod edit;
 mod inventory;
+mod progress;
 mod reset;
 
 const SHEET: &str = "central-updates";
@@ -189,6 +190,9 @@ impl CentralPage {
                 scope,
                 local,
                 preference: preference.clone(),
+                busy: false,
+                expanded: false,
+                retry: Vec::new(),
                 locked: locked.clone(),
                 check,
                 confirm,
@@ -239,6 +243,9 @@ struct Center {
     scope: SkillRefreshScope,
     local: bool,
     preference: Entity<SkillSourcesModel>,
+    busy: bool,
+    expanded: bool,
+    retry: Vec<String>,
     locked: Rc<Cell<bool>>,
     check: bool,
     review: Option<Arc<Review>>,
@@ -299,23 +306,35 @@ impl Center {
         }
     }
     fn run(&mut self, command: Command, cx: &mut Context<Self>) {
-        if self.locked.get() {
+        if self.busy {
             return;
         }
         self.error = None;
         self.report = None;
+        self.expanded = false;
+        self.retry = if let Command::Retry(ids, _) = &command {
+            ids.clone()
+        } else {
+            Vec::new()
+        };
+        let protect = !matches!(
+            command,
+            Command::Refresh | Command::Retry(..) | Command::Load | Command::PreviewReset
+        );
         self.pane = Pane::List;
         let started = self.central.update(cx, |model, cx| {
             model.run_update(&self.library.target, self.scope.clone(), command, cx)
         });
-        self.locked.set(started);
+        self.busy = started;
+        self.locked.set(started && protect);
         if !started {
             self.error = Some(t(keys::shell::operationFailed))
         }
         cx.notify();
     }
     fn finish(&mut self, event: &Updated, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.locked.replace(false) {
+        self.locked.set(false);
+        if !std::mem::take(&mut self.busy) {
             return;
         }
         self.focus.focus(w, cx);
@@ -353,10 +372,41 @@ impl Center {
         match event.0.as_ref().and_then(|outcome| outcome.review.as_ref()) {
             Ok(review) => {
                 self.check = false;
+                if !self.retry.is_empty() {
+                    let failed = self
+                        .retry
+                        .iter()
+                        .filter(|id| {
+                            review
+                                .data
+                                .failed_repositories
+                                .iter()
+                                .any(|f| &f.repository_id == *id)
+                        })
+                        .count();
+                    let succeeded = self.retry.len() - failed;
+                    let message = if failed == 0 {
+                        ui::Toast::success(count(u::failed::retrySuccess, succeeded))
+                    } else {
+                        ui::Toast::error(t_with(
+                            u::failed::retryPartial,
+                            &[
+                                ("succeeded", &succeeded.to_string()),
+                                ("failed", &failed.to_string()),
+                            ],
+                        ))
+                    };
+                    message.push(w, cx)
+                }
                 self.present(review.clone());
             }
             Err(e) => {
-                let message = i18n::format_backend_error(e);
+                let message = if self.report.is_some() {
+                    self.confirm = false;
+                    t(u::reloadRequired)
+                } else {
+                    i18n::format_backend_error(e)
+                };
                 ui::Toast::error(message.clone()).push(w, cx);
                 self.error = Some(message)
             }
@@ -467,68 +517,10 @@ impl Center {
                 ),
         )
     }
-    fn progress(&self, cx: &Context<Self>) -> Div {
-        use mode::progress as p;
-        let mut body = stack().child(self.scope_label());
-        use crate::models::central::progress::{Family, Status};
-        let task = self.central.read(cx).tasks().job(Family::Update);
-        if task.status.active() {
-            return body
-                .child(t(u::applyingChanges))
-                .child(ui::ProgressBar::new(
-                    "applying",
-                    task.ratio(),
-                    t(u::applyingChanges),
-                ))
-                .child(t_with(
-                    c::aiTagCompleted,
-                    &[
-                        ("completed", &task.completed.to_string()),
-                        ("total", &task.total.to_string()),
-                    ],
-                ))
-                .child(
-                    Button::new("update-stop", t(u::cancelExecution))
-                        .disabled(task.status != Status::Running)
-                        .on_click(cx.listener(|m, _, _, cx| {
-                            m.central
-                                .update(cx, |model, cx| model.cancel_job(Family::Update, cx))
-                        })),
-                );
-        }
-        if let Some(current) = self.central.read(cx).tasks().inventory() {
-            if current.total > 0 {
-                let args = [
-                    ("completed", current.completed.to_string()),
-                    ("total", current.total.to_string()),
-                ];
-                let args = args.each_ref().map(|(k, v)| (*k, v.as_str()));
-                body = body
-                    .child(t_with(p::checking, &args))
-                    .child(ui::ProgressBar::new(
-                        "inventory-progress",
-                        current.completed as f32 / current.total as f32,
-                        t_with(p::aria, &args),
-                    ));
-            } else {
-                body = body.child(t(p::preparing))
-            }
-            if current.finalizing {
-                body = body.child(t(p::finalizing))
-            } else if !current.active.is_empty() {
-                body = body
-                    .child(note(t(p::activeRepositories), cx))
-                    .children(current.active.values().cloned())
-            }
-        } else {
-            body = body.child(t(u::refreshing))
-        }
-        body
-    }
 }
 impl Render for Center {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = if self.locked.get() {
+        let content = if self.busy {
             self.progress(cx)
         } else if self.reset.is_some() {
             self.reset_form(cx)
@@ -538,41 +530,8 @@ impl Render for Center {
             self.inventory(cx)
         };
         let mut root = stack().id("center").track_focus(&self.focus);
-        if let Some(r) = &self.report {
-            let message = t_with(
-                if r.cancelled {
-                    u::applyCancelled
-                } else if !r.failures.is_empty() {
-                    u::applyPartialFailure
-                } else {
-                    u::applySuccess
-                },
-                &[
-                    ("succeeded", &r.succeeded.to_string()),
-                    ("count", &r.succeeded.to_string()),
-                    ("failed", &r.failures.len().to_string()),
-                ],
-            );
-            root = root.child(
-                line()
-                    .debug_selector(|| "update-result".into())
-                    .child(message)
-                    .child(note(count(u::progress::skipped, r.skipped), cx)),
-            );
-            for (label, code) in r.failures.iter().take(8) {
-                let message = code
-                    .as_deref()
-                    .map(|code| {
-                        i18n::format_backend_error(&skillport_core::ipc_error::IpcError::from(
-                            format!("{code}:"),
-                        ))
-                    })
-                    .unwrap_or_else(|| t(keys::shell::operationFailed));
-                root = root.child(div().text_color(theme::tokens(cx).danger).child(t_with(
-                    u::failureToast,
-                    &[("identifier", label), ("error", &message)],
-                )));
-            }
+        if self.report.is_some() {
+            root = root.child(self.result(cx))
         }
         root.children(
             self.error
