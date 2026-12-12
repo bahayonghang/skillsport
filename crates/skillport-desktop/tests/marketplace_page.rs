@@ -482,6 +482,51 @@ impl Source for Community {
 }
 
 #[gpui::test]
+fn skills_sh_can_reinstall_after_the_same_library_removes_the_import(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Community::default());
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Marketplace,
+            marketplace: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    tap(cx, "market-community");
+    tap(cx, "market-community-query");
+    cx.simulate_input("review");
+    press(cx, "enter");
+    tap(cx, "skill-card-name-skills.sh:sample/repo:remote");
+    wait(cx, "market-markdown");
+    tap(cx, "market-install");
+    wait(cx, "market-platforms");
+    h.central_empty
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    cx.update(|_, cx| h.central.update(cx, |m, cx| m.reload(cx)));
+    support::shell::settle(cx, |cx| {
+        h.central
+            .read(cx)
+            .library()
+            .is_some_and(|lib| lib.rows.is_empty())
+    });
+    h.central_empty
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    tap(cx, "market-install");
+    support::shell::settle(cx, |_| {
+        source
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.starts_with("add:"))
+            .count()
+            == 2
+    });
+    wait(cx, "market-platforms");
+}
+
+#[gpui::test]
 fn skills_sh_reads_selected_file_and_offers_platform_setup_for_the_returned_central_id(
     cx: &mut TestAppContext,
 ) {

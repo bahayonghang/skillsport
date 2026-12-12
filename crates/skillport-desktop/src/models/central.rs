@@ -126,6 +126,10 @@ pub fn core_source(core: CoreState) -> CentralSource {
     })
 }
 
+/// Published only for a completed, current-generation readback.
+pub struct LibraryLoaded(pub Arc<Library>);
+impl gpui::EventEmitter<LibraryLoaded> for CentralModel {}
+
 pub struct Edited(pub Result<(), skillport_core::ipc_error::IpcError>);
 impl gpui::EventEmitter<Edited> for CentralModel {}
 
@@ -309,7 +313,9 @@ impl CentralModel {
                             description: row.skill.description.clone(),
                         })
                         .collect();
-                    model.library = Some(Arc::new(library));
+                    let library = Arc::new(library);
+                    model.library = Some(library.clone());
+                    cx.emit(LibraryLoaded(library));
                     summaries
                 });
                 if model.list.finish_load(generation, summaries) {
