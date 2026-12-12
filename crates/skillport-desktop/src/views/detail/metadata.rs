@@ -5,7 +5,11 @@ use crate::{
 };
 
 /// A repository name should never turn into a file or application link.
-fn github_url(explicit: Option<&str>, owner: Option<&str>, repo: Option<&str>) -> Option<String> {
+pub(crate) fn github_url(
+    explicit: Option<&str>,
+    owner: Option<&str>,
+    repo: Option<&str>,
+) -> Option<String> {
     let (owner, repo) = match explicit.map(str::trim).filter(|url| !url.is_empty()) {
         Some(url) => url
             .strip_prefix("https://github.com/")?
@@ -71,6 +75,38 @@ impl SkillDetailView {
     pub(super) fn metadata(&self, detail: &Detail, cx: &mut Context<Self>) -> Div {
         let skill = &detail.skill;
         let mut card = section(t(strings::metadata), cx);
+        if let Some(services) = cx.try_global::<DetailServices>() {
+            let model = services.central.clone();
+            let target = services.target.read(cx).state().active().id.clone();
+            if skill.is_central
+                && model.read(cx).library().is_some_and(|lib| {
+                    lib.target == target
+                        && lib
+                            .rows
+                            .iter()
+                            .any(|r| r.skill.id == skill.id && r.has_update())
+                })
+            {
+                let id = skill.id.clone();
+                card = card.child(
+                    div().debug_selector(|| "detail-update".into()).child(
+                        Button::new("detail-update", t(central::updateSkill))
+                            .disabled(model.read(cx).mutating())
+                            .on_click(move |_, _, cx| {
+                                model.update(cx, |m, cx| {
+                                    m.confirm_update(
+                                        crate::models::central::updates::Confirm {
+                                            id: id.clone(),
+                                            target: target.clone(),
+                                        },
+                                        cx,
+                                    )
+                                })
+                            }),
+                    ),
+                );
+            }
+        }
         if let Some(repo) = skill.repository.as_ref().filter(|r| !r.is_unknown) {
             let name = match (&repo.owner, &repo.repo) {
                 (Some(owner), Some(repo)) => format!("{owner}/{repo}"),

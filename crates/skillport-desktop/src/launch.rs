@@ -204,6 +204,8 @@ pub fn dispatch(
             event @ (CoreEvent::AiTagProgress(_)
             | CoreEvent::CentralClearProgress(_)
             | CoreEvent::SkillUpdateProgress(_)
+            | CoreEvent::UpdateCenterJobProgress(_)
+            | CoreEvent::UpdateInventoryProgress(_)
             | CoreEvent::PortableBundleProgress(_)),
         ) => {
             if let Some(central) = &consumers.central {

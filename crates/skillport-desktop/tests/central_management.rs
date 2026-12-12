@@ -216,6 +216,9 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
 
     // The palette only previews. Confirmation begins on Cancel, and an
     // incomplete phrase can never start the operation.
+    for i in 0..28 {
+        std::fs::create_dir(paths::central_skills_dir().join(format!("untracked-{i:02}"))).unwrap();
+    }
     tap(cx, "central-search");
     press(cx, "ctrl-k");
     redraw(cx);
@@ -232,6 +235,22 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
         .key
         .contains("clear-central")));
     press(cx, "enter");
+    tap(cx, "clear-details");
+    let first = cx
+        .debug_bounds("clear-path-0")
+        .expect("first untracked path");
+    assert!(cx.debug_bounds("clear-path-27").is_none());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: first.center(),
+        delta: gpui::ScrollDelta::Lines(gpui::point(0., -100.)),
+        ..Default::default()
+    });
+    redraw(cx);
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("clear-path-27").is_some(),
+        "cannot review final untracked path after scrolling"
+    );
     tap(cx, "clear-phrase");
     cx.simulate_input("clear");
     tap(cx, "clear-confirm");

@@ -54,6 +54,18 @@ fn narrow_central_rows_keep_the_name_checkbox_and_actions_reachable(cx: &mut Tes
     assert_eq!(name, bounds(cx, "skill-card-name-alpha-skill"));
     tap(cx, "skill-card-select-alpha-skill");
     wait_for(cx, "skill-card-action-alpha-skill-2");
+    let title = bounds(cx, "page-header-title");
+    let summary = bounds(cx, "page-header-summary");
+    assert!(summary.top() >= title.bottom(), "{title:?} {summary:?}");
+    assert!(summary.right() < bounds(cx, "central-facets-toggle").left());
+    for id in [
+        "central-more",
+        "central-bulk-install",
+        "central-bulk-uninstall",
+        "central-bulk-delete",
+    ] {
+        assert!(bounds(cx, id).right() <= row.right(), "{id}");
+    }
 }
 
 #[gpui::test]
