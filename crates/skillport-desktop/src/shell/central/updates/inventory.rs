@@ -116,7 +116,14 @@ impl Center {
                 cx,
             ))
         }
-        tools
+        tools.child(
+            line().child(tagged(
+                "preview-reset",
+                Button::new("preview-reset", t(u::resetUnknownSource))
+                    .ghost()
+                    .on_click(cx.listener(|m, _, _, cx| m.run(Command::PreviewReset, cx))),
+            )),
+        )
     }
     fn tabs(&self, r: &Review, cx: &Context<Self>) -> Div {
         line().flex_wrap().children(r.tabs().iter().map(|&tab| {

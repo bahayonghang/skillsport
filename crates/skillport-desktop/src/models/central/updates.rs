@@ -13,6 +13,11 @@ use std::sync::{
 };
 
 pub enum Command {
+    PreviewReset,
+    Reset {
+        skills: Vec<String>,
+        agents: Vec<String>,
+    },
     Repository(Vec<String>),
     Sync(Box<SkillUpdateDecisions>),
     Retry(Vec<String>, Option<SkillRefreshMode>),
@@ -56,6 +61,8 @@ impl From<SkillUpdateApplyResult> for Report {
     }
 }
 pub struct Outcome {
+    pub reset:
+        Option<Arc<skillport_core::services::central_skills::BatchDeleteCentralSkillPreviewResult>>,
     pub before_sync: Vec<String>,
     pub report: Option<Report>,
     pub review: IpcResult<Arc<Review>>,
@@ -90,7 +97,10 @@ impl CentralModel {
         );
         let epoch = self.target_epoch;
         let refresh = matches!(command, Command::Refresh | Command::Retry(..));
-        let write = matches!(command, Command::Apply(_) | Command::Sync(_));
+        let write = matches!(
+            command,
+            Command::Apply(_) | Command::Sync(_) | Command::Reset { .. }
+        );
         let job_progress = matches!(command, Command::Apply(_) | Command::Repository(_));
         if job_progress {
             self.progress.begin_update(&id)
@@ -151,6 +161,38 @@ impl Command {
         let mut report = None;
         let mut before_sync = Vec::new();
         let review = match self {
+            Self::PreviewReset => {
+                let result =
+                    skillport_core::operations::skills::preview_reset_unknown_source_skills(state)
+                        .await?;
+                return Ok(Outcome {
+                    before_sync,
+                    report,
+                    reset: Some(Arc::new(result.preview)),
+                    review: Ok(Arc::new(Review::empty())),
+                });
+            }
+            Self::Reset { skills, agents } => {
+                if skills.is_empty() {
+                    return Err(task_error());
+                }
+                let result = skillport_core::operations::skills::reset_unknown_source_skills(
+                    state, skills, agents,
+                )
+                .await?;
+                report = Some(Report {
+                    succeeded: result.succeeded.len(),
+                    failures: result
+                        .failed
+                        .into_iter()
+                        .map(|f| (f.skill_id, f.error_code))
+                        .collect(),
+                    ..Default::default()
+                });
+                inventory::get_skill_update_inventory(state, Some(scope))
+                    .await
+                    .map(Review::new)
+            }
             // Only the dedicated 1.x repository preview exposes remembered
             // skips. The ordinary inventory never fabricates these entries.
             Self::Repository(ids) => {
@@ -302,6 +344,7 @@ impl Command {
             Err(e) => Err(e),
         };
         Ok(Outcome {
+            reset: None,
             before_sync,
             report,
             review,

@@ -12,6 +12,7 @@ use std::{cell::Cell, rc::Rc};
 
 mod edit;
 mod inventory;
+mod reset;
 
 const SHEET: &str = "central-updates";
 pub struct SettingsLink(pub &'static str);
@@ -139,6 +140,7 @@ impl CentralPage {
             })
             .detach();
             Center {
+                reset: None,
                 rename,
                 queued: None,
                 pane: Pane::List,
@@ -182,6 +184,7 @@ impl CentralPage {
 }
 
 struct Center {
+    reset: Option<reset::Preview>,
     queued: Option<Arc<Review>>,
     rename: Entity<InputState>,
     pane: Pane,
@@ -273,6 +276,11 @@ impl Center {
         }
         self.focus.focus(w, cx);
         if let Ok(outcome) = &event.0 {
+            if let Some(preview) = &outcome.reset {
+                self.reset = Some(reset::Preview::new(preview.clone()));
+                cx.notify();
+                return;
+            }
             if !outcome.before_sync.is_empty() {
                 if let Ok(review) = &outcome.review {
                     self.queued = Some(review.clone());
@@ -283,6 +291,7 @@ impl Center {
                 }
             }
             if let Some(report) = &outcome.report {
+                self.reset = None;
                 self.report = Some(report.clone());
                 self.review = None;
                 self.draft = None;
@@ -477,6 +486,8 @@ impl Render for Center {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = if self.locked.get() {
             self.progress(cx)
+        } else if self.reset.is_some() {
+            self.reset_form(cx)
         } else if self.check {
             self.check_form(cx)
         } else {
@@ -504,6 +515,20 @@ impl Render for Center {
                     .child(message)
                     .child(note(count(u::progress::skipped, r.skipped), cx)),
             );
+            for (label, code) in r.failures.iter().take(8) {
+                let message = code
+                    .as_deref()
+                    .map(|code| {
+                        i18n::format_backend_error(&skillport_core::ipc_error::IpcError::from(
+                            format!("{code}:"),
+                        ))
+                    })
+                    .unwrap_or_else(|| t(keys::shell::operationFailed));
+                root = root.child(div().text_color(theme::tokens(cx).danger).child(t_with(
+                    u::failureToast,
+                    &[("identifier", label), ("error", &message)],
+                )));
+            }
         }
         root.children(
             self.error

@@ -72,6 +72,10 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "update-check");
     wait(cx, "update-unsupported-alpha");
     assert!(cx.debug_bounds("update-unsupported-beta").is_none());
+    tap(cx, "preview-reset");
+    wait(cx, "reset-beta");
+    tap(cx, "cancel-reset");
+    assert!(paths::central_skills_dir().join("beta").exists());
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
     tap(cx, "skill-card-select-beta");
@@ -110,4 +114,14 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "update-result");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+    tap(cx, "central-more");
+    press(cx, "down");
+    press(cx, "down");
+    press(cx, "enter");
+    tap(cx, "preview-reset");
+    wait(cx, "reset-alpha");
+    tap(cx, "confirm-reset");
+    wait(cx, "update-result");
+    assert!(!paths::central_skills_dir().join("alpha").exists());
+    press(cx, "escape");
 }
