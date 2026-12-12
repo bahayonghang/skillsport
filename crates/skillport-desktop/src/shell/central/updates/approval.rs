@@ -286,12 +286,14 @@ fn review_rows(
                         .debug_selector(move || selector.clone())
                         .gap(spacing::XS)
                         .h(size::PAGE_HEADER)
-                        .child(
+                        .child(ui::with_tooltip(
+                            ("review-title", i),
+                            title.clone().into(),
                             div()
                                 .truncate()
                                 .text_color(theme::tokens(cx).danger)
                                 .child(title.clone()),
-                        )
+                        ))
                         .child(ui::with_tooltip(
                             ("review-path", i),
                             path.clone().into(),
