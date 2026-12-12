@@ -290,6 +290,7 @@ impl MarkerSource for Marker {
 pub struct Harness {
     pub view: Entity<AppShell>,
     pub settings: Entity<SettingsModel>,
+    pub settings_core: skillport_desktop::core_state::CoreState,
     pub appearance: Entity<AppearanceModel>,
     pub appearance_store: Arc<AppearanceMemory>,
     /// Languages and font preferences `SettingsModel` applied, in order.
@@ -410,6 +411,7 @@ pub fn mount_shell_with(
                 data_watch,
             )
         });
+    let settings_core = skillport_desktop::core_state::CoreState::pending();
     let deps = ShellDeps {
         central: central.clone(),
         import_intents: intents,
@@ -422,6 +424,9 @@ pub fn mount_shell_with(
         settings: SettingsPageDeps {
             data_dir: std::env::temp_dir().join("skillport-shell-test"),
             fonts: font_catalog(),
+            core: settings_core.clone(),
+            platforms: platform_model.clone(),
+            target: target.clone(),
         },
     };
     let appearance_store = Arc::new(AppearanceMemory::default());
@@ -452,6 +457,7 @@ pub fn mount_shell_with(
         settings,
         appearance,
         appearance_store,
+        settings_core,
         applied_languages,
         applied_fonts,
         target,

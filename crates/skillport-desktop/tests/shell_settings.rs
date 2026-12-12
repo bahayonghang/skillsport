@@ -69,6 +69,15 @@ fn appearance(cx: &mut VisualTestContext) -> Appearance {
 // ── Layout and navigation ───────────────────────────────────────────
 
 #[gpui::test]
+fn skill_sources_exposes_the_update_policy_and_scan_folders(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open(&harness, cx);
+    click_on(cx, "settings-nav-skill-sources");
+    assert!(shown(cx, "setting-scan-directories"));
+    assert!(shown(cx, "setting-central-update-check-mode"));
+}
+
+#[gpui::test]
 fn the_rail_switches_categories(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
@@ -110,6 +119,93 @@ fn an_expander_header_toggles_its_rows_and_persists(cx: &mut TestAppContext) {
     let saved = writes(&harness, COLLAPSED);
     assert_eq!(saved.len(), 1);
     assert!(!saved[0].contains("appearance-material"), "{saved:?}");
+}
+
+fn install_settings(harness: &Harness) {
+    let core = harness.settings_core.clone();
+    skillport_core::runtime::spawn(async move {
+        let db = skillport_core::test_support::mem_pool_single_conn().await;
+        core.install(skillport_core::test_support::app_state(db));
+    })
+    .detach();
+}
+
+#[gpui::test]
+fn connections_list_and_edit_forms_share_the_shell_target(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    install_settings(&harness);
+    open(&harness, cx);
+    click_on(cx, "settings-nav-connections");
+    assert!(shown(cx, "setting-target-wsl-ubuntu"));
+    click_on(cx, "add-ssh");
+    assert!(shown(cx, "target-ssh-form"));
+    press(cx, "escape");
+    click_on(cx, "add-wsl");
+    assert!(shown(cx, "target-wsl-form"));
+    press(cx, "escape");
+    click_on(cx, "use-wsl-ubuntu");
+    support::shell::settle(cx, |cx| {
+        harness.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    assert!(shown(cx, "setting-target-wsl-ubuntu"));
+}
+
+#[gpui::test]
+fn platform_search_filters_inside_universal_and_excludes_central(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open(&harness, cx);
+    click_on(cx, "settings-nav-platforms");
+    assert!(shown(cx, "setting-custom-platforms"));
+    assert!(shown(cx, "setting-visibility-universal"));
+    assert!(shown(cx, "visibility-cursor"));
+    assert!(!shown(cx, "visibility-central"));
+    click_on(cx, "settings-platform-search");
+    cx.simulate_input(" CoDeX ");
+    assert!(shown(cx, "visibility-codex"));
+    assert!(!shown(cx, "visibility-cursor"));
+    assert!(!shown(cx, "visibility-kiro"));
+}
+
+#[gpui::test]
+fn live_search_can_open_a_secret_editor_without_exposing_a_saved_value(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    install_settings(&harness);
+    open(&harness, cx);
+    click_on(cx, "settings-search");
+    cx.simulate_input("ai_api_key");
+    click_on(cx, "settings-result-ai-key");
+    assert_eq!(category(&harness, cx), Category::Integrations);
+    for _ in 0..500 {
+        if shown(cx, "setting-ai-key") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    click_on(cx, "edit-ai-key");
+    assert!(shown(cx, "secret-entry"));
+    let area = bounds(cx, "secret-entry");
+    click(cx, area.center().x, area.bottom() - px(10.));
+    press(cx, "enter");
+    assert!(shown(cx, "secret-required"));
+    cx.simulate_input("in-memory-test-value");
+    press(cx, "enter");
+    assert!(!shown(cx, "secret-entry"));
+    for _ in 0..500 {
+        click_on(cx, "edit-ai-key");
+        if shown(cx, "secret-entry") {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(shown(cx, "secret-entry"));
+    let area = bounds(cx, "secret-entry");
+    click(cx, area.center().x, area.bottom() - px(10.));
+    press(cx, "enter");
+    assert!(shown(cx, "secret-required"), "a saved key is never echoed");
+    press(cx, "escape");
+    assert!(!shown(cx, "secret-entry"));
 }
 
 // ── Search ──────────────────────────────────────────────────────────

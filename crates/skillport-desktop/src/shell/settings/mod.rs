@@ -17,7 +17,14 @@
 
 mod about;
 mod appearance;
+mod connections;
 mod fonts;
+mod integrations;
+mod platforms;
+mod shared;
+mod sources;
+mod sync;
+mod target_form;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -30,9 +37,14 @@ use gpui::{
     Styled as _, Subscription, Task, Window,
 };
 
+use crate::core_state::CoreState;
 use crate::i18n::{keys, t, t_with};
 use crate::models::appearance::AppearanceModel;
+use crate::models::platforms::PlatformModel;
 use crate::models::settings::SettingsModel;
+use crate::models::settings_data::RemoteTargetsModel;
+use crate::models::settings_data::{CoreSettingsDataSource, IntegrationsModel, SkillSourcesModel};
+use crate::models::target::TargetModel;
 use crate::theme;
 use crate::theme::tokens::{settings as geo, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -50,13 +62,23 @@ pub struct SettingsPageDeps {
     pub data_dir: PathBuf,
     /// Installed font families (font names are checked against it).
     pub fonts: FontCatalog,
+    pub core: CoreState,
+    pub platforms: Entity<PlatformModel>,
+    pub target: Entity<TargetModel>,
 }
 
 impl SettingsPageDeps {
-    pub fn production() -> Self {
+    pub fn production(
+        core: CoreState,
+        platforms: Entity<PlatformModel>,
+        target: Entity<TargetModel>,
+    ) -> Self {
         Self {
             data_dir: skillport_core::paths::app_data_dir(),
             fonts: fonts::system_catalog(),
+            core,
+            platforms,
+            target,
         }
     }
 }
@@ -77,6 +99,11 @@ pub struct SettingsPage {
     settings: Entity<SettingsModel>,
     appearance: Entity<AppearanceModel>,
     deps: SettingsPageDeps,
+    sources: Entity<SkillSourcesModel>,
+    integrations: Entity<IntegrationsModel>,
+    show_builtin: bool,
+    platforms: platforms::State,
+    connections: Entity<RemoteTargetsModel>,
     search: Option<Entity<InputState>>,
     query: SharedString,
     hits: Vec<Hit>,
@@ -99,7 +126,24 @@ impl SettingsPage {
     pub fn new(deps: SettingsPageDeps, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
         let appearance = AppearanceModel::global(cx);
+        let source = std::sync::Arc::new(CoreSettingsDataSource::new(deps.core.clone()));
+        let integrations = IntegrationsModel::create(source.clone(), cx);
+        let platforms = platforms::State::new(source.clone(), deps.platforms.clone(), cx);
+        let connections = RemoteTargetsModel::create(source.clone(), deps.target.clone(), cx);
+        let sources = sources::create(deps.core.clone(), cx);
         let subscriptions = vec![
+            cx.subscribe(
+                &deps.target,
+                |page, _, _: &crate::models::target::TargetSwitched, cx| {
+                    // Directory reads and mutations are target-scoped. Drop the
+                    // old entity so outstanding results cannot populate a new target.
+                    page.sources = sources::create(page.deps.core.clone(), cx);
+                    cx.notify();
+                },
+            ),
+            cx.observe(&connections, |_, _, cx| cx.notify()),
+            cx.observe(&platforms.model, |_, _, cx| cx.notify()),
+            cx.observe(&integrations, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&appearance, |_, _, cx| cx.notify()),
         ];
@@ -108,6 +152,11 @@ impl SettingsPage {
             settings,
             appearance,
             deps,
+            sources,
+            integrations,
+            show_builtin: false,
+            platforms,
+            connections,
             search: None,
             query: SharedString::default(),
             hits: Vec::new(),
@@ -411,7 +460,10 @@ impl SettingsPage {
         match self.category {
             Category::Appearance => appearance::render(self, window, cx),
             Category::About => about::render(self, cx),
-            _ => vec![],
+            Category::SkillSources => sources::render(self, cx),
+            Category::Integrations => integrations::render(self, cx),
+            Category::Platforms => platforms::render(self, window, cx),
+            Category::Connections => connections::render(self, cx),
         }
     }
 
