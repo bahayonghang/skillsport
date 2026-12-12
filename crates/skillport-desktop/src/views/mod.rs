@@ -1,6 +1,7 @@
 //! Desktop views and independently testable view computations (spec §4.3).
 
 pub mod central;
+pub mod dashboard;
 pub mod detail;
 pub mod platform_targets;
 pub mod project_order;

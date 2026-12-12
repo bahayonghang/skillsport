@@ -4,6 +4,7 @@ pub mod app_update;
 pub mod appearance;
 pub mod central;
 pub mod core_future;
+pub mod dashboard;
 pub mod data_watch;
 pub mod detail;
 pub mod import_intent;
