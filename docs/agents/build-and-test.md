@@ -82,6 +82,11 @@ and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS host
 - `just install` builds first, then runs the newest Windows installer passively.
 - Packaging changes require a successful `pnpm tauri build` and confirmation that the installer
   artifact exists. A frontend-only build is insufficient.
+- That build checks the compatibility shell. GPUI release rehearsal separately builds
+  `cargo build -p skillport-desktop --release --locked` and
+  `cargo build -p skillport-cli --release --locked`, then uses
+  `scripts/release/build-windows-artifacts.mjs` or `scripts/release/build-unix-artifacts.mjs`.
+  See [Git and release](git-and-release.md) for Windows verification.
 
 `just check`, `just ci`, and `just build` synchronize version metadata locally; CI workflows use
 the read-only review entry above and fail on drift instead of rewriting tracked files.
