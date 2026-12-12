@@ -24,6 +24,40 @@ fn shown(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 #[gpui::test]
+fn source_remains_selectable_read_only_and_follows_document_changes(cx: &mut TestAppContext) {
+    use gpui::{
+        div, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+        Styled as _, Window,
+    };
+    use skillport_desktop::ui::DocumentReader;
+    struct Source(DocumentReader, &'static str);
+    impl Render for Source {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .debug_selector(|| "source".into())
+                .child(self.0.source(self.1, window, cx))
+        }
+    }
+    let (view, cx) = support::ui::mount(cx, |_, _| Source(DocumentReader::default(), "# First"));
+    for document in ["# First", "# Second"] {
+        view.update(cx, |view, cx| {
+            view.1 = document;
+            cx.notify();
+        });
+        shown(cx, "source");
+        let source = cx.debug_bounds("source").unwrap().center();
+        click(cx, source.x, source.y);
+        press(cx, "ctrl-a backspace ctrl-a ctrl-c");
+        assert_eq!(
+            cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some(document)
+        );
+    }
+}
+
+#[gpui::test]
 fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();

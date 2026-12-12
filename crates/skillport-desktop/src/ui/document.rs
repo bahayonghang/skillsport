@@ -27,7 +27,21 @@ fn safe_markdown(view: TextView) -> TextView {
 #[derive(Default)]
 pub struct DocumentReader {
     preview: Option<(u64, Entity<TextViewState>)>,
-    source: Option<Entity<EditorState>>,
+    source: Option<(u64, Entity<EditorState>)>,
+}
+
+fn retain_document<'a, T: 'static>(
+    cache: &'a mut Option<(u64, Entity<T>)>,
+    text: &str,
+    create: impl FnOnce() -> Entity<T>,
+) -> &'a Entity<T> {
+    let mut hash = DefaultHasher::new();
+    text.hash(&mut hash);
+    let key = hash.finish();
+    if cache.as_ref().is_some_and(|(previous, _)| *previous != key) {
+        *cache = None;
+    }
+    &cache.get_or_insert_with(|| (key, create())).1
 }
 
 /// Use a content-derived id for the library's retained parse state. Streamed
@@ -47,19 +61,9 @@ pub fn explanation_markdown(text: &str, streaming: bool) -> impl IntoElement {
 
 impl DocumentReader {
     pub fn preview(&mut self, text: &str, cx: &mut App) -> impl IntoElement {
-        let mut hash = DefaultHasher::new();
-        text.hash(&mut hash);
-        let key = hash.finish();
-        if self
-            .preview
-            .as_ref()
-            .is_some_and(|(previous, _)| *previous != key)
-        {
-            self.preview = None;
-        }
-        let (_, state) = self
-            .preview
-            .get_or_insert_with(|| (key, cx.new(|cx| TextViewState::markdown(text, cx))));
+        let state = retain_document(&mut self.preview, text, || {
+            cx.new(|cx| TextViewState::markdown(text, cx))
+        });
         safe_markdown(TextView::new(state))
             .scrollable(true)
             .size_full()
@@ -67,7 +71,7 @@ impl DocumentReader {
 
     pub fn source(&mut self, text: &str, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // The Markdown grammar injects YAML for --- metadata blocks.
-        let editor = self.source.get_or_insert_with(|| {
+        let editor = retain_document(&mut self.source, text, || {
             cx.new(|cx| {
                 EditorState::new(window, cx)
                     .language("markdown")
@@ -76,6 +80,7 @@ impl DocumentReader {
             })
         });
         Editor::new(editor)
+            .aria_label(crate::i18n::t(crate::i18n::keys::detail::rawSource))
             .readonly(true)
             .appearance(false)
             .h(gpui::relative(1.))
