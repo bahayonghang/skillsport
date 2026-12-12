@@ -28,7 +28,7 @@
 | 5k 技能 Central 列表可交互 | ≤ 800 ms | 5k | 待维护者测量 | 无应用内计时：≥ 120 fps 录屏，数首个窗口内容帧到列表首屏行出现的帧数 × (1000 / fps) | 待测 | `--perf-report` 的 `central_list_interactive_ms` |
 | 空闲帧 | 预热 5 s 后 60 s 内 present ≤ 1 帧 | 5k | 待维护者测量 | `measure-presentmon.ps1 -Mode idle -IncludeChildren`，取 `idle_frames_upper` = max(displayed_v1, dxgi_present) | 待测 | 同一脚本；`--perf-report` 的 `idle.frames`（应用内绘制计数）作交叉核对 |
 | 滚动 10k 技能列表 | p95 帧时间 ≤ 8 ms | 10k | 待维护者测量 | 无应用内帧计时：连续滚轮 10 s 时用 `-Mode idle -WarmupSeconds 0 -WindowSeconds 10` 取 `present_interval.p95_ms`（present 间隔，口径与 2.0 不同，仅作参考） | 待测 | `--perf-report` 的 `scroll.p95_ms`（CPU 帧时间，自动滚动 10 s）；同时记录同一脚本的 present 间隔以便同口径对比 |
-| 搜索输入 → 结果更新（10k） | p95 ≤ 50 ms | 10k | 待维护者测量 | ≥ 120 fps 录屏，数按键帧到结果变化帧（至少 10 次输入） | W1-08 命令面板：5 次 release 运行 p95 11.3–12.9 ms（每次 71 个样本，10k fixture，150 % 缩放，Windows build 26300） | `--perf-report --perf-search` 的 `search.p95_ms` |
+| 搜索输入 → 结果更新（10k） | p95 ≤ 50 ms | 10k | 待维护者测量 | ≥ 120 fps 录屏，数按键帧到结果变化帧（至少 10 次输入） | W1-08 命令面板在 125 % 缩放的独立 Windows 桌面复测，p95 中位数 42.0 ms（39.3–42.8 ms）。此前 150 % 缩放测得 12.4 ms（11.3–12.9 ms）。两组均为 Windows build 26300，各 5 次 release 运行，每次 71 个样本 | `--perf-report --perf-search` 的 `search.p95_ms` |
 | 5k 技能常驻内存 | ≤ 200 MB（private working set） | 5k | 待维护者测量 | 列表加载并空闲 60 s 后 `measure-presentmon.ps1 -Mode memory -IncludeChildren`，取 `last_total_private_ws_mb`（含 WebView2 子进程） | 待测 | 同一脚本（2.0 无子进程） |
 | NSIS 安装包体积 | ≤ 25 MB | — | 待维护者测量 | 1.x 发布资产 `SkillPort_<版本>_x64-setup.exe` 的字节数 | 待测 | CI 产物大小检查 |
 
