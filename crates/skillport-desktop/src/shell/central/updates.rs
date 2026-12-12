@@ -11,6 +11,7 @@ use skillport_core::services::central_updates::inventory::{
 use std::{cell::Cell, rc::Rc};
 
 mod approval;
+mod cleanup;
 mod edit;
 mod inventory;
 mod reset;
@@ -19,7 +20,32 @@ const SHEET: &str = "central-updates";
 pub struct SettingsLink(pub &'static str);
 impl EventEmitter<SettingsLink> for CentralPage {}
 
+enum Open {
+    Check,
+    Load,
+    Confirm(Vec<String>),
+    Scan(Arc<Review>),
+}
 impl CentralPage {
+    pub(super) fn open_scan(
+        &self,
+        event: &crate::models::central::updates::Scanned,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.target != self.current_target || event.agent.is_empty() {
+            return;
+        }
+        let Some(lib) = self.library.as_ref().filter(|l| l.target == event.target) else {
+            ui::Toast::error(t(keys::shell::operationFailed)).push(w, cx);
+            return;
+        };
+        let opener = Opener {
+            agents: vec![event.agent.clone()],
+            ..Default::default()
+        };
+        self.open_center(lib.clone(), opener, Open::Scan(event.review.clone()), w, cx)
+    }
     pub(super) fn update_selected_count(&self, cx: &App) -> Option<usize> {
         let selection = self.list.read(cx).selection();
         Some(
@@ -42,7 +68,7 @@ impl CentralPage {
             skills: ids.clone(),
             ..Default::default()
         };
-        self.open_center(library, opener, Some(Command::Confirm(ids)), w, cx);
+        self.open_center(library, opener, Open::Confirm(ids), w, cx);
     }
     pub(super) fn update_items(&self, cx: &Context<Self>) -> Vec<MenuItem> {
         let busy = self.central.read(cx).mutating() || self.projecting.is_some();
@@ -88,18 +114,24 @@ impl CentralPage {
         } else {
             selected.iter().map(ToString::to_string).collect()
         };
-        self.open_center(lib, opener, (!check).then_some(Command::Load), w, cx)
+        self.open_center(
+            lib,
+            opener,
+            if check { Open::Check } else { Open::Load },
+            w,
+            cx,
+        )
     }
     fn open_center(
         &self,
         library: Arc<Library>,
         opener: Opener,
-        command: Option<Command>,
+        command: Open,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let check = command.is_none();
-        let confirm = matches!(command, Some(Command::Confirm(_)));
+        let check = matches!(command, Open::Check);
+        let confirm = matches!(command, Open::Confirm(_));
         let Some(source) = self.central.read(cx).platform_settings(&library.target) else {
             return;
         };
@@ -132,7 +164,11 @@ impl CentralPage {
                 cx.notify()
             })
             .detach();
-            let scope = opener.check(SkillRefreshMode::Regular);
+            let scope = match command {
+                Open::Scan(_) => opener.request(opener.preferred(), SkillRefreshMode::Sync),
+                Open::Load => opener.request(opener.preferred(), SkillRefreshMode::Regular),
+                _ => opener.check(SkillRefreshMode::Regular),
+            };
             let rename = ui::input_state(t(u::renameLabel), w, cx);
             cx.subscribe(&rename, |m, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -176,10 +212,14 @@ impl CentralPage {
         .body(view.clone())
         .lock_while(locked)
         .open(w, cx);
-        if let Some(command) = command {
-            view.update(cx, |m, cx| m.run(command, cx))
-        } else {
-            preference.update(cx, |m, cx| m.ensure_loaded(cx))
+        match command {
+            Open::Check => preference.update(cx, |m, cx| m.ensure_loaded(cx)),
+            Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), cx)),
+            Open::Load => view.update(cx, |m, cx| m.run(Command::Load, cx)),
+            Open::Scan(data) => view.update(cx, |m, cx| {
+                m.present(data);
+                cx.notify()
+            }),
         }
     }
 }
@@ -215,6 +255,7 @@ enum Pane {
     Apply,
     Force,
     Mirror,
+    Cleanup,
     Clear,
     Edit(usize),
 }

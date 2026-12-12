@@ -58,7 +58,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         state
     })).unwrap();
     assert!(core.install(state));
-    let (_h, cx) = mount_shell_with(
+    let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
             central_core: Some(core),
@@ -131,5 +131,36 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "confirm-reset");
     wait(cx, "update-result");
     assert!(!paths::central_skills_dir().join("alpha").exists());
+    press(cx, "escape");
+
+    use skillport_desktop::models::central::updates::Scanned;
+    use skillport_desktop::views::central::updates::Review;
+    let mut review = Review::empty();
+    review.data.deleted_platform_copies.push(
+        serde_json::from_value(serde_json::json!({
+            "agentId":"fixture","skillId":"a","skillName":"A","writablePaths":["a1","a2"]
+        }))
+        .unwrap(),
+    );
+    let target = cx.update(|_, cx| h.central.read(cx).library().unwrap().target.clone());
+    h.central.update(cx, |_, cx| {
+        cx.emit(Scanned {
+            target,
+            agent: "fixture".into(),
+            review: std::sync::Arc::new(review),
+        })
+    });
+    tap(cx, "edit-cleanup-0");
+    tap(cx, "cleanup-path-0");
+    tap(cx, "done-edit");
+    tap(cx, "cleanup-all");
+    wait(cx, "approve-decisions");
+    tap(cx, "cancel-decisions");
+    tap(cx, "cleanup-none");
+    tap(cx, "apply-decisions");
+    assert!(cx.debug_bounds("approve-decisions").is_none());
+    tap(cx, "cleanup-select");
+    tap(cx, "apply-decisions");
+    wait(cx, "approve-decisions");
     press(cx, "escape");
 }

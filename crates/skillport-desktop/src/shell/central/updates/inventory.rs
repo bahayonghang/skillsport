@@ -40,6 +40,9 @@ fn failure_message(f: &FailedRepository) -> SharedString {
 }
 impl Center {
     fn tools(&self, review: &Review, cx: &Context<Self>) -> Div {
+        if let Some(agent) = self.opener.agents.first() {
+            return stack().child(line().child(t(u::scopePlatform)).child(agent.clone()));
+        }
         if review.repository {
             return stack()
                 .child(
@@ -147,6 +150,7 @@ impl Center {
     fn tab_controls(&self, r: &Review, cx: &Context<Self>) -> Div {
         let mut tools = line().flex_wrap();
         match self.tab {
+            Tab::Duplicates | Tab::Leftovers => return self.cleanup_controls(r, cx),
             Tab::Missing => {
                 tools = tools.child(note(
                     count(c::remoteMissingDesc, r.data.remote_missing.len()),
@@ -189,7 +193,10 @@ impl Center {
         tools
     }
     pub(super) fn inventory(&mut self, cx: &mut Context<Self>) -> Div {
-        if self.confirm && self.report.is_some() {
+        if (self.confirm || !self.opener.agents.is_empty())
+            && self.report.is_some()
+            && self.review.is_some()
+        {
             return stack();
         }
         let Some(review) = &self.review else {
@@ -320,6 +327,9 @@ impl Center {
         let (Some(review), Some(d)) = (&self.review, &self.draft) else {
             return row;
         };
+        if matches!(self.tab, Tab::Duplicates | Tab::Leftovers) {
+            return row.child(self.cleanup_row(review, d, i, cx));
+        }
         if matches!(self.tab, Tab::Added | Tab::Skipped) {
             let (item, choice) = if self.tab == Tab::Added {
                 (&review.data.remote_added[i], &d.added[i])

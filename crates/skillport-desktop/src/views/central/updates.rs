@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use SkillRefreshMode::{Regular, Sync};
 use SkillRefreshScopeKind::{All, Platform, Repositories, Skills};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Tab {
     Updates,
     Added,
@@ -56,7 +56,36 @@ pub struct Review {
     pub repository: bool,
     pub previews: HashMap<String, DeleteCentralSkillPreview>,
 }
+pub struct CleanupGroup<'a> {
+    pub agent: &'a String,
+    pub skill: &'a str,
+    pub paths: &'a [String],
+    pub plugins: &'a [String],
+}
 impl Review {
+    pub fn cleanup_group(&self, tab: Tab, i: usize) -> CleanupGroup<'_> {
+        match tab {
+            Tab::Leftovers => {
+                let g = &self.data.deleted_platform_copies[i];
+                CleanupGroup {
+                    agent: &g.agent_id,
+                    skill: &g.skill_name,
+                    paths: &g.writable_paths,
+                    plugins: &[],
+                }
+            }
+            Tab::Duplicates => {
+                let g = &self.data.platform_duplicates[i];
+                CleanupGroup {
+                    agent: &g.agent_id,
+                    skill: &g.skill_name,
+                    paths: &g.writable_paths,
+                    plugins: &g.plugin_paths,
+                }
+            }
+            _ => unreachable!("cleanup rows are only rendered on the two platform tabs"),
+        }
+    }
     pub fn from_sync(
         preview: skillport_core::services::central_updates::CentralRepositorySyncPreview,
     ) -> Self {
@@ -206,14 +235,12 @@ pub struct Draft {
     pub copies: HashMap<String, Delete>,
     pub local: bool,
     allowed: Option<Vec<String>>,
-    pub duplicates: HashSet<String>,
-    pub leftovers: HashSet<String>,
+    cleanup: HashMap<(Tab, usize), HashSet<String>>,
 }
 impl Draft {
     pub fn new(review: &Review, allowed: Option<&[String]>, local: bool) -> Self {
         let data = &review.data;
-        let selected = |agent: &String| allowed.is_some_and(|a| a.contains(agent));
-        Self {
+        let mut draft = Self {
             updates: data
                 .updatable
                 .iter()
@@ -228,18 +255,50 @@ impl Draft {
             copies: HashMap::new(),
             local,
             allowed: allowed.map(<[_]>::to_vec),
-            duplicates: data
-                .platform_duplicates
-                .iter()
-                .filter(|g| local && selected(&g.agent_id))
-                .flat_map(|g| g.writable_paths.iter().cloned())
-                .collect(),
-            leftovers: data
-                .deleted_platform_copies
-                .iter()
-                .filter(|g| selected(&g.agent_id))
-                .flat_map(|g| g.writable_paths.iter().cloned())
-                .collect(),
+            cleanup: HashMap::new(),
+        };
+        if allowed.is_some() {
+            draft.select_cleanup(review, Tab::Duplicates, true);
+            draft.select_cleanup(review, Tab::Leftovers, true);
+        }
+        draft
+    }
+    pub fn cleanup_selection(&self, tab: Tab, i: usize) -> Option<&HashSet<String>> {
+        self.cleanup.get(&(tab, i))
+    }
+    pub fn cleanup_enabled(&self, tab: Tab, agent: &String) -> bool {
+        self.permits(agent) && (tab != Tab::Duplicates || self.local)
+    }
+    pub fn toggle_cleanup(&mut self, r: &Review, tab: Tab, i: usize, path: &str) {
+        let group = r.cleanup_group(tab, i);
+        if !self.cleanup_enabled(tab, group.agent)
+            || !group.paths.iter().any(|p| p == path)
+            || group.plugins.iter().any(|p| p == path)
+        {
+            return;
+        }
+        let set = self.cleanup.entry((tab, i)).or_default();
+        if !set.remove(path) {
+            set.insert(path.into());
+        }
+    }
+    pub fn select_cleanup(&mut self, r: &Review, tab: Tab, select: bool) {
+        self.cleanup.retain(|(key, _), _| *key != tab);
+        if !select {
+            return;
+        }
+        for i in 0..r.count(tab) {
+            let g = r.cleanup_group(tab, i);
+            if self.cleanup_enabled(tab, g.agent) {
+                self.cleanup.insert(
+                    (tab, i),
+                    g.paths
+                        .iter()
+                        .filter(|p| !g.plugins.contains(*p))
+                        .cloned()
+                        .collect(),
+                );
+            }
         }
     }
     pub fn permits(&self, agent: &String) -> bool {
@@ -285,9 +344,12 @@ impl Draft {
             ..Default::default()
         };
         let data = &review.data;
-        for g in &data.deleted_platform_copies {
+        for (i, g) in data.deleted_platform_copies.iter().enumerate() {
             let paths = chosen(&g.writable_paths, |p| {
-                cleanup_only || self.leftovers.contains(p)
+                cleanup_only
+                    || self
+                        .cleanup_selection(Tab::Leftovers, i)
+                        .is_some_and(|s| s.contains(p))
             });
             if self.permits(&g.agent_id) && !paths.is_empty() {
                 out.remove_deleted_platform_copies
@@ -303,9 +365,11 @@ impl Draft {
         }
         out.updates = self.selected_updates(review);
         // Duplicate uninstall in core currently only has a Local transport.
-        for g in &data.platform_duplicates {
+        for (i, g) in data.platform_duplicates.iter().enumerate() {
             let paths = chosen(&g.writable_paths, |p| {
-                self.duplicates.contains(p) && !g.plugin_paths.contains(p)
+                self.cleanup_selection(Tab::Duplicates, i)
+                    .is_some_and(|s| s.contains(p))
+                    && !g.plugin_paths.contains(p)
             });
             if self.local && self.permits(&g.agent_id) && !paths.is_empty() {
                 out.remove_platform_duplicates

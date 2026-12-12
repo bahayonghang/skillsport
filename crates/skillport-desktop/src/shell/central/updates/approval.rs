@@ -65,6 +65,11 @@ impl Center {
         let pane = self.pane;
         if clear {
             body = body.child(t(u::clearInventory))
+        } else if pane == Pane::Cleanup {
+            body = body.child(count(
+                u::deletedPlatformCopies::cleanupAllConfirm,
+                d.decisions(r, true).as_ref().map_or(0, decision_count),
+            ));
         } else if pane == Pane::Force {
             body = body.child(count(u::forceUpdateConfirm, d.updates.len()));
         } else if pane == Pane::Mirror {
@@ -155,6 +160,7 @@ impl Center {
         )
         .on_click(cx.listener(move |m, _, _, cx| match pane {
             Pane::Clear => m.run(Command::Clear, cx),
+            Pane::Cleanup => m.apply(true, cx),
             Pane::Mirror => m.run(Command::Mirror, cx),
             Pane::Force => {
                 if let (Some(review), Some(d)) = (&m.review, &m.draft) {

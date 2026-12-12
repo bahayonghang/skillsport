@@ -1,5 +1,49 @@
 use super::*;
 #[test]
+fn selecting_shared_duplicate_paths_cannot_expand_to_other_agents_or_plugin_copies() {
+    let mut data = inventory();
+    data.platform_duplicates[0]
+        .writable_paths
+        .push("read-only".into());
+    data.platform_duplicates[1]
+        .writable_paths
+        .push("one".into());
+    data.deleted_platform_copies[1]
+        .writable_paths
+        .push("two".into());
+    let r = Review::new(data);
+    let mut d = Draft::new(&r, None, true);
+    d.toggle_cleanup(&r, Tab::Duplicates, 0, "one");
+    d.toggle_cleanup(&r, Tab::Duplicates, 0, "read-only");
+    d.toggle_cleanup(&r, Tab::Leftovers, 0, "two");
+    let plan = d.decisions(&r, false).unwrap();
+    assert_eq!(plan.remove_platform_duplicates.len(), 1);
+    assert_eq!(plan.remove_platform_duplicates[0].paths, ["one"]);
+    assert_eq!(plan.remove_deleted_platform_copies.len(), 1);
+    assert_eq!(plan.remove_deleted_platform_copies[0].agent_id, "alpha");
+    d.select_cleanup(&r, Tab::Duplicates, true);
+    assert_eq!(
+        d.decisions(&r, false)
+            .unwrap()
+            .remove_platform_duplicates
+            .len(),
+        2
+    );
+    d.select_cleanup(&r, Tab::Leftovers, false);
+    assert!(d
+        .decisions(&r, false)
+        .unwrap()
+        .remove_deleted_platform_copies
+        .is_empty());
+    assert_eq!(
+        d.decisions(&r, true)
+            .unwrap()
+            .remove_deleted_platform_copies
+            .len(),
+        2
+    );
+}
+#[test]
 fn force_only_overwrites_selected_rows_and_mirrors_explicit_repositories() {
     let mut review = Review::empty();
     review.data.updatable.push(serde_json::from_value(serde_json::json!({"state":{"skill_id":"a","source_type":"manual","status":"update_available"}})).unwrap());

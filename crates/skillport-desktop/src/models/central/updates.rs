@@ -34,6 +34,13 @@ pub struct Confirm {
     pub target: String,
 }
 impl EventEmitter<Confirm> for CentralModel {}
+/// A scoped scan is already complete when the platform sends this event.
+pub struct Scanned {
+    pub target: String,
+    pub agent: String,
+    pub review: Arc<Review>,
+}
+impl EventEmitter<Scanned> for CentralModel {}
 
 #[derive(Default, Clone)]
 pub struct Report {
@@ -349,11 +356,19 @@ impl Command {
                 Ok(review)
             }
             Self::Apply(decisions) => {
+                if scope.kind == SkillRefreshScopeKind::Platform
+                    && (scope.agent_ids.as_ref().is_none_or(Vec::is_empty)
+                        || decisions.allowed_agent_ids != scope.agent_ids)
+                {
+                    return Err(task_error());
+                }
                 if !decisions.remove_platform_duplicates.is_empty()
-                    && skillport_core::operations::targets::get_active_target(state)
-                        .await?
-                        .kind
-                        != skillport_core::targets::TargetKind::Local
+                    && state
+                        .resolve_target_context()
+                        .await
+                        .map_err(skillport_core::ipc_error::IpcError::from)?
+                        .target()
+                        .is_remote_like()
                 {
                     return Err(task_error());
                 }

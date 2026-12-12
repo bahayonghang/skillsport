@@ -2068,6 +2068,7 @@
       "renameLabel": "新 skill id",
       "duplicateGroup": "{{skill}} 在 {{agent}} 平台",
       "pluginCopiesReadOnly": "插件副本（只读）：{{paths}}",
+      "duplicatesLocalOnly": "仅本机目标支持删除重复副本。此处可查看远程路径。",
       "orphansComingSoon": "失链/孤儿检测尚未实现，敬请期待",
       "applyingChanges": "正在应用…",
       "forcingChanges": "正在强制更新…",

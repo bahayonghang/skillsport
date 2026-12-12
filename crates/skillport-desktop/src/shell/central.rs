@@ -146,6 +146,13 @@ impl CentralPage {
             cx.subscribe_in(
                 &central,
                 window,
+                |this, _, event: &crate::models::central::updates::Scanned, w, cx| {
+                    this.open_scan(event, w, cx);
+                },
+            ),
+            cx.subscribe_in(
+                &central,
+                window,
                 |this, _, request: &crate::models::central::updates::Confirm, w, cx| {
                     if this.current_target == request.target {
                         this.confirm_updates(vec![request.id.clone()], w, cx);

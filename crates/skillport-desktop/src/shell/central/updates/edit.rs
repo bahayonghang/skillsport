@@ -54,7 +54,9 @@ impl Center {
     }
     pub(super) fn edit(&self, i: usize, r: &Review, d: &Draft, cx: &Context<Self>) -> Div {
         let mut body = stack();
-        if self.tab == Tab::Missing {
+        if matches!(self.tab, Tab::Duplicates | Tab::Leftovers) {
+            body = self.cleanup_paths(r, d, i, cx)
+        } else if self.tab == Tab::Missing {
             let id = &r.data.remote_missing[i].state.skill_id;
             let skill = id.clone();
             body = body.child(id.clone()).child(
