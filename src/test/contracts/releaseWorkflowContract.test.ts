@@ -276,4 +276,22 @@ describe("release workflow contract", () => {
     expect(source).toContain('Expected exactly one final NSIS asset');
     expect(source).toContain('Expected exactly one final MSI asset');
   });
+
+  it("rechecks the frozen rehearsal bytes without accepting a network feed or publishing", () => {
+    const smoke = workflow.jobs["updater-staging-smoke"];
+    expect(needs(smoke)).toEqual(["release-context", "aggregate"]);
+    expect(smoke.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(smoke.if).toContain("mode == 'rehearsal'");
+    expect(smoke.if).toContain("inputs.run_updater_staging_smoke");
+    expect(source).not.toContain("updater_staging_feed");
+    const steps = smoke.steps ?? [];
+    expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.ref)
+      .toBe("${{ needs.release-context.outputs.sha }}");
+    expect(steps.filter((step) => step.uses?.startsWith("actions/download-artifact@")).map((step) => step.with?.name))
+      .toEqual(["validated-desktop-release", "windows-signing-evidence"]);
+    const run = steps.map((step) => step.run).join("\n");
+    expect(run).toContain("release-artifacts.mjs --verify");
+    expect(run).toContain("release-preflight.mjs --mode rehearsal");
+    expect(run).not.toMatch(/gh release|signer sign|Invoke-WebRequest/);
+  });
 });

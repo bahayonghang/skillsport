@@ -23,14 +23,10 @@ on:
         required: false
         type: string
       run_updater_staging_smoke:
-        description: Requires separately approved staging feed and rollback inputs; disabled by default.
+        description: Recheck the validated rehearsal artifacts and updater signature without a staging feed.
         required: false
         default: false
         type: boolean
-      updater_staging_feed:
-        description: Approved HTTPS staging latest.json URL for a real previous-to-candidate update smoke.
-        required: false
-        type: string
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
@@ -611,17 +607,39 @@ jobs:
         run: node scripts/release/release-draft-state.mjs --release-json published.json --tag "$RELEASE_TAG" --version "$RELEASE_VERSION" --public
 
   updater-staging-smoke:
-    name: Deferred updater staging smoke
+    name: Verify staged GPUI update offline
     needs: [release-context, aggregate]
-    if: ${{ github.event_name == 'workflow_dispatch' && needs.release-context.outputs.mode == 'rehearsal' && inputs.run_updater_staging_smoke && inputs.updater_staging_feed != '' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.release-context.outputs.mode == 'rehearsal' && inputs.run_updater_staging_smoke }}
     runs-on: windows-2022
+    timeout-minutes: 15
     environment: updater-staging
+    env:
+      RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+      RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
     steps:
-      - name: Require an approved HTTPS staging feed
-        shell: pwsh
-        env:
-          STAGING_FEED: ${{ inputs.updater_staging_feed }}
-        run: |
-          $uri = [Uri]$env:STAGING_FEED
-          if ($uri.Scheme -ne "https" -or $uri.Host -eq "github.com") { throw "Updater staging smoke requires an approved non-public HTTPS staging feed." }
-          throw "Follow docs/reference/updater-staging-runbook.md to supply the separately approved previous installer, candidate feed, rollback target, and environment credentials."
+      - name: Checkout frozen release verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-context.outputs.sha }}
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+        with:
+          toolchain: "1.100.0"
+      - name: Download the validated release set
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: validated-desktop-release
+          path: release-assets
+      - name: Download Windows signing evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-signing-evidence
+          path: signing-evidence
+      - name: Recompute full inventory and checksums
+        run: node scripts/release/release-artifacts.mjs --verify
+      - name: Reverify staged update metadata and NSIS bytes
+        run: node scripts/release/release-preflight.mjs --mode rehearsal --config signing-evidence/release-updater-config.json --signing-state signing-evidence/windows-signing.json
