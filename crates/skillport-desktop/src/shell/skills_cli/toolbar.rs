@@ -140,12 +140,23 @@ impl Page {
         }
         let c = &result.census;
         let counts = [
-            (k::countInstalled, c.installed),
             (k::countLinked, c.linked),
             (k::countUnlinked, c.unlinked),
             (k::countRepositories, c.repositories),
         ];
         let summary = div()
+            .child(
+                div().debug_selector(|| "cli-census".into()).child(
+                    Button::new(
+                        "inventory-count",
+                        format!("{}  {}", t(k::census::kpiInstalled), c.installed),
+                    )
+                    .ghost()
+                    .trailing_icon(IconName::ChevronRight)
+                    .disabled(self.busy(cx))
+                    .on_click(cx.listener(|p, _, w, cx| p.open(Mode::Census, w, cx))),
+                ),
+            )
             .flex()
             .flex_wrap()
             .items_center()

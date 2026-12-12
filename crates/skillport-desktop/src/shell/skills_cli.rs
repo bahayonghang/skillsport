@@ -104,7 +104,51 @@ impl Page {
         let settings = SettingsModel::global(cx);
         let presentation = settings.read(cx).presentation(ListPage::SkillsCli);
         let input = ui::input_state(t(k::searchPlaceholder), window, cx);
-        let list = cx.new(|cx| CardList::new("skills-cli-list", presentation, cx).selectable());
+        let page = cx.weak_entity();
+        let list = cx.new(|cx| {
+            CardList::new("skills-cli-list", presentation, cx)
+                .selectable()
+                .group_actions(move |index, selected, cx| {
+                    let page = page.clone();
+                    let list = cx.weak_entity();
+                    let select = Button::new(
+                        ("group-toggle", index),
+                        t(if selected {
+                            k::deselectAll
+                        } else {
+                            k::selectAll
+                        }),
+                    )
+                    .ghost()
+                    .on_click(cx.listener(move |list, _, _, cx| list.toggle_group(index, cx)));
+                    let review = Button::new(("group-update", index), t(k::updateAll))
+                        .ghost()
+                        .on_click(move |_, w, cx| {
+                            let Some(list) = list.upgrade() else { return };
+                            let names = list
+                                .read(cx)
+                                .group_keys(index)
+                                .into_iter()
+                                .map(|s| s.to_string())
+                                .collect();
+                            page.update(cx, |p, cx| p.open(Mode::Updates(names), w, cx))
+                                .ok();
+                        });
+                    div()
+                        .flex()
+                        .child(
+                            div()
+                                .debug_selector(move || format!("skill-group-select-{index}"))
+                                .child(select),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(move || format!("skill-group-update-{index}"))
+                                .child(review),
+                        )
+                        .into_any_element()
+                })
+        });
         cx.subscribe(&input, |page, field, event, cx| {
             if matches!(event, InputEvent::Change) {
                 page.filter.query = field.read(cx).value().to_string();
@@ -282,7 +326,7 @@ impl Page {
                         )
                     );
                     groups.push(CardGroup::new(
-                        format!("{:?}", group.title),
+                        format!("{:?}:{:?}", filter.group, group.title),
                         title,
                         group.rows.iter().map(card).collect(),
                     ));

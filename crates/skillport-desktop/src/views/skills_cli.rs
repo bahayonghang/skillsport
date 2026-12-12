@@ -15,7 +15,7 @@ pub use install::*;
 
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Group {
     #[default]
     None,

@@ -11,6 +11,7 @@ use crate::models::dashboard::{DashboardModel, Panel, Section};
 use crate::theme::tokens::size;
 use crate::views::dashboard::{Health, Overview, Queue};
 mod history;
+pub(super) use history::inventory_metrics;
 mod panels;
 use crate::i18n::{
     keys::{self, dashboard as k},

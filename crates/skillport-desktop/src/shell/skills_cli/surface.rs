@@ -16,6 +16,7 @@ use view::Mutation;
 pub(super) const KEY: &str = "skills-cli-surface";
 
 pub(super) enum Mode {
+    Census,
     Updates(HashSet<String>),
     Cleanup,
     Install,
@@ -53,6 +54,7 @@ impl Page {
             return;
         }
         let title = match &mode {
+            Mode::Census => t(k::dashboardHeading),
             Mode::Updates(_) => t(k::updates::checkUpdates),
             Mode::Cleanup => t(k::cleanup::title),
             Mode::Install if data.doctor.is_err() => return,
@@ -157,6 +159,32 @@ fn tagged(id: &'static str, element: impl IntoElement) -> Div {
     div().debug_selector(move || id.into()).child(element)
 }
 impl Panel {
+    fn census(&self, cx: &App) -> Div {
+        let snapshot = &self.data.snapshot;
+        let shell = column()
+            .child(t(k::ownershipNote))
+            .child(tagged(
+                "cli-lock-path",
+                meta(t_with(k::pathsLock, &[("lock", &snapshot.lock_path)]), cx),
+            ))
+            .child(meta(
+                t_with(k::pathsCanonical, &[("root", &snapshot.canonical_root)]),
+                cx,
+            ));
+        if snapshot.skills.is_empty() {
+            return shell.child(t(k::census::empty));
+        }
+        let census = crate::views::dashboard::Census::new(
+            snapshot
+                .skills
+                .iter()
+                .map(|s| (s.source_type_bucket, s.agents.as_slice())),
+            self.data.targets.iter().map(|t| t.display_name.clone()),
+        );
+        let (metrics, sources, platforms) = crate::shell::dashboard::inventory_metrics(&census, cx);
+        shell.child(metrics).child(sources).child(platforms)
+    }
+
     fn busy(&self, cx: &App) -> bool {
         self.model.read(cx).job().is_some()
     }
@@ -329,6 +357,7 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match &self.mode {
+            Mode::Census => self.census(cx),
             Mode::Updates(names) => self.update_view(names, cx),
             Mode::Cleanup => self.cleanup_view(cx),
             Mode::Install => self.install_view(cx),

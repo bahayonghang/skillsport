@@ -465,3 +465,53 @@ fn long_review_keeps_the_confirm_action_reachable(cx: &mut TestAppContext) {
         ["list", "apply:org/repo:alpha:rev2:digest", "list"]
     );
 }
+
+#[gpui::test]
+fn census_keeps_zero_platforms_and_ownership_information(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(Arc::new(Fixture::default())),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "cli-census");
+    wait(cx, "cli-lock-path");
+    wait(cx, "cli-source-stats");
+    wait(cx, "cli-platform-stats");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn repository_group_toggles_and_reviews_only_its_members(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let fixture = Arc::new(Fixture(Mutex::default(), Some(updates("update_available"))));
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "cli-group");
+    press(cx, "down enter");
+    tap(cx, "skill-group-select-0");
+    wait(cx, "skill-card-bar-alpha");
+    wait(cx, "skill-card-bar-stale");
+    tap(cx, "skill-group-select-0");
+    assert!(cx.debug_bounds("skills-cli-batch").is_none());
+    tap(cx, "skill-group-update-0");
+    wait(cx, "cli-update-preview");
+    tap(cx, "cli-update-apply");
+    wait(cx, "skills-cli-ready");
+    assert_eq!(
+        *fixture.0.lock().unwrap(),
+        ["list", "apply:org/repo:alpha:rev2:digest", "list"]
+    );
+}
