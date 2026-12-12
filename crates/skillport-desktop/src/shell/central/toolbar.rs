@@ -13,18 +13,13 @@ impl CentralPage {
         let mut header = PageHeader::new("central-header", t(keys::sidebar::centralSkills));
         if let Some(library) = &self.library {
             let selected = self.list.read(cx).selection().len();
-            let summary = if selected > 0 {
-                t_with(
-                    c::selectionSummary,
-                    &[
-                        ("selectedCount", &selected.to_string()),
-                        ("currentCount", &self.results.matches.len().to_string()),
-                    ],
-                )
+            let count = self.results.matches.len();
+            header = if selected > 0 {
+                let label = t_with(c::selectedCount, &[("count", &selected.to_string())]);
+                header.stacked_subtitle(format!("{label} / {count}"))
             } else {
-                format!("{} / {}", self.results.matches.len(), library.rows.len()).into()
+                header.subtitle(format!("{count} / {}", library.rows.len()))
             };
-            header = header.subtitle(summary);
             let cards = self.list.clone();
             header = header
                 .action(

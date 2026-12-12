@@ -32,6 +32,7 @@ pub struct PageHeader {
     id: ElementId,
     title: SharedString,
     subtitle: Option<SharedString>,
+    stacked: bool,
     actions: Vec<AnyElement>,
 }
 
@@ -41,6 +42,7 @@ impl PageHeader {
             id: id.into(),
             title: title.into(),
             subtitle: None,
+            stacked: false,
             actions: Vec::new(),
         }
     }
@@ -48,6 +50,12 @@ impl PageHeader {
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
+    }
+
+    /// Reserve the title's full width for counters that must stay readable.
+    pub fn stacked_subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+        self.stacked = true;
+        self.subtitle(subtitle)
     }
 
     /// A right-side action. Use at most one primary button per header.
@@ -60,6 +68,15 @@ impl PageHeader {
 impl RenderOnce for PageHeader {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
+        let heading = if self.stacked {
+            gpui::div().flex().flex_col().items_start()
+        } else {
+            gpui::div()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap(spacing::SM)
+        };
         gpui::div()
             .id(self.id)
             .flex()
@@ -71,18 +88,15 @@ impl RenderOnce for PageHeader {
             .h(size::PAGE_HEADER)
             .px(spacing::PAGE)
             .child(
-                gpui::div()
+                heading
                     .id("page-title")
                     .role(Role::Heading)
                     .aria_label(self.title.clone())
-                    .flex()
-                    .flex_row()
-                    .items_baseline()
-                    .gap(spacing::SM)
                     .min_w_0()
                     .overflow_hidden()
                     .child(
                         gpui::div()
+                            .debug_selector(|| "page-header-title".into())
                             .text_role(TextRole::Section)
                             .whitespace_nowrap()
                             .text_ellipsis()
@@ -90,6 +104,7 @@ impl RenderOnce for PageHeader {
                     )
                     .children(self.subtitle.map(|subtitle| {
                         gpui::div()
+                            .debug_selector(|| "page-header-summary".into())
                             .text_role(TextRole::Meta)
                             .text_color(tokens.muted)
                             .whitespace_nowrap()
