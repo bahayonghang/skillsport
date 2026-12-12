@@ -15,6 +15,7 @@ use gpui::{App, AppContext as _, Context, Entity, Task};
 use skillport_core::ipc_error::IpcError;
 use skillport_core::operations;
 use skillport_core::services::agents::AgentWithStatus;
+use skillport_core::services::dashboard::ScanState;
 
 use super::core_future::{state_error, task_error, CoreFuture};
 use crate::bridge::spawn_core;
@@ -33,6 +34,8 @@ pub struct PlatformSnapshot {
     pub agents: Vec<AgentWithStatus>,
     pub counts: HashMap<String, usize>,
     pub collection_count: usize,
+    pub last_scan_at: Option<String>,
+    pub scan_state: Option<ScanState>,
     /// Raw `platform_category_visibility`.
     pub visibility: Option<String>,
 }
@@ -78,6 +81,8 @@ impl PlatformSource for CorePlatformSource {
                 agents: snapshot.agents,
                 counts: snapshot.cached_skill_counts,
                 collection_count: snapshot.collection_count,
+                last_scan_at: snapshot.last_scan_at,
+                scan_state: Some(snapshot.scan_state),
                 visibility,
             })
         })
@@ -93,6 +98,10 @@ impl PlatformSource for CorePlatformSource {
         })
     }
 }
+
+/// An accepted post-scan snapshot, not the initial cached counts.
+pub struct Scanned;
+impl gpui::EventEmitter<Scanned> for PlatformModel {}
 
 pub struct PlatformModel {
     phase: PlatformPhase,
@@ -136,6 +145,14 @@ impl PlatformModel {
 
     pub fn visibility(&self) -> CategoryVisibility {
         self.visibility
+    }
+
+    pub fn last_scan_at(&self) -> Option<&str> {
+        self.snapshot.last_scan_at.as_deref()
+    }
+
+    pub fn scan_state(&self) -> ScanState {
+        self.snapshot.scan_state.unwrap_or(ScanState::Idle)
     }
 
     /// Central Skills count (`None` before the first snapshot).
@@ -222,6 +239,7 @@ impl PlatformModel {
                 true
             }
             Err(error) => {
+                self.snapshot.scan_state = Some(ScanState::Error);
                 tracing::warn!(code = %error.code, "Platform snapshot or scan failed");
                 if self.phase == PlatformPhase::Loading {
                     self.phase = PlatformPhase::Failed(error);
@@ -231,6 +249,9 @@ impl PlatformModel {
         };
         // After the first snapshot the scan runs in the background.
         self.refreshing = first && ok;
+        if !first && ok {
+            cx.emit(Scanned);
+        }
         cx.notify();
         ok
     }

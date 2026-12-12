@@ -77,6 +77,15 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// Dashboard prioritizes AI tagging over updates. Portable bundle
+    /// progress belongs only to the Central indicator.
+    pub fn active_job(&self) -> Option<(usize, usize)> {
+        [&self.ai, &self.updates]
+            .into_iter()
+            .find(|job| job.status.active())
+            .map(|job| (job.completed, job.total))
+    }
+
     pub fn job(&self, family: Family) -> &Job {
         match family {
             Family::Ai => &self.ai,

@@ -1,6 +1,7 @@
 //! Page entities are retained across navigation.
 
 pub use super::central::CentralPage;
+use super::dashboard::DashboardPage;
 use super::nav_entries::route_title;
 use super::palette::PaletteAction;
 use super::route::Route;
@@ -17,6 +18,7 @@ use gpui::{
 pub struct Pages {
     platform: super::platform::Slot,
     pub central: Entity<CentralPage>,
+    pub(super) dashboard: Entity<DashboardPage>,
     pub settings: Entity<SettingsPage>,
     detail: Option<(
         crate::models::detail::SkillKey,
@@ -26,6 +28,7 @@ pub struct Pages {
 
 impl Pages {
     pub fn new(
+        dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
         platforms: Entity<PlatformModel>,
@@ -40,6 +43,9 @@ impl Pages {
                 target.clone(),
                 central.clone(),
             ),
+            dashboard: cx.new(|cx| {
+                DashboardPage::new(dashboard, &central, target.clone(), platforms.clone(), cx)
+            }),
             central: cx.new(|cx| CentralPage::new(central, target, platforms, window, cx)),
             settings: cx.new(|cx| SettingsPage::new(settings, cx)),
             detail: None,
@@ -62,8 +68,12 @@ impl Pages {
         route: &Route,
         title: Option<SharedString>,
         window: &mut Window,
+        content_width: gpui::Pixels,
         cx: &mut App,
     ) -> AnyElement {
+        let visible = matches!(route, Route::Dashboard);
+        self.dashboard
+            .update(cx, |page, cx| page.layout(visible, content_width, cx));
         // A detail model is scoped to its observation, unlike the long-lived list.
         if !matches!(route, Route::Skill(key) if self.detail.as_ref().is_some_and(|(active, _)| active == key))
         {
@@ -74,6 +84,7 @@ impl Pages {
         }
         match route {
             Route::Platform(id) => self.platform.render(id, window, cx),
+            Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self
                 .detail
                 .get_or_insert_with(|| {

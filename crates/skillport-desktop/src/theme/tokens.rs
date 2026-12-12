@@ -595,6 +595,8 @@ pub mod size {
     pub const DETAIL_W: Pixels = px(980.);
     pub const DETAIL_ASIDE: Pixels = px(304.);
     pub const DETAIL_SPLIT: Pixels = px(800.);
+    pub const DASHBOARD_SPLIT: Pixels = px(824.);
+    pub const ACTIVITY_PLOT_H: Pixels = px(128.);
     pub const TOAST_W: Pixels = px(360.);
     pub const TOOLTIP_MAX_W: Pixels = px(320.);
     /// Reading width of an empty-state message.

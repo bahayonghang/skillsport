@@ -1063,6 +1063,7 @@
     },
     "statusHeader": {
       "lastScan": "Last scan: {{time}}",
+      "totals": "Central skills {{central}} · Sources {{sources}} · Enabled agents {{agents}}",
       "summary": "{{central}} central skills · {{sources}} sources · {{agents}} agents enabled"
     },
     "loading": "Loading…",

@@ -62,9 +62,10 @@ W2-03 的 Windows build 26300 本机样本来自 125 % 缩放的独立桌面，�
 skillport-desktop --data-dir <fixture>/home/.skillsmanage --perf-report <dir>/run1.json
 ```
 
-- 默认脚本化场景：列表首屏出现 → 自动滚动 10 s → 预热 5 s → 统计 60 s 空闲帧 → 写报表 → 退出。
+- W2-02 起，普通启动打开 Dashboard。测首页首帧时，在上面的命令末尾加 `--perf-manual`，不指定 `--perf-cards`。等首页显示后直接关窗，读取 `startup_first_frame_ms`。未打开 Central 时列表指标为空。
+- Central 列表场景使用同一应用外壳。默认脚本进入 Central，等待列表首屏出现后自动滚动 10 s，预热 5 s，再统计 60 s 空闲帧，写报表并退出。该场景的首帧单独标为 Central，不能代替 Dashboard 的启动数据。
 - 可选：`--perf-scroll-secs N`、`--perf-idle-secs N`（缩短调试运行）、`--perf-manual`（不自动滚动，手动滚轮，关窗时写报表，不统计空闲帧）。
-- 可选参数 `--perf-cards list|grid` 可指定真实 Central 列表的显示方式，报表 `scenario.cards` 记录所选布局。W2-03 起，技能、标签、平台链接与更新状态均来自当前目标。测量 5k 默认列表时省略该参数，使用全新的 fixture。
+- 可选参数 `--perf-cards list|grid` 进入 Central 并指定真实列表的显示方式，也适用于手动模式。报表 `scenario.cards` 记录所选布局。W2-03 起，技能、标签、平台链接与更新状态均来自当前目标。测量 5k 默认列表时运行脚本化场景，省略该参数，使用全新的 fixture。
 - 可选：`--perf-search`（W1-08）：不跑滚动 / 空闲时间线；Central 加载并建好搜索索引后打开命令面板，经窗口真实按键分发逐字输入一组固定查询（键间隔 120 ms，查询之间清空），每次文本变化记一个搜索样本（输入 → 显示该输入结果的首帧），完成后写报表并退出；报表 `scenario.search = true`。查询脚本见 `crates/skillport-desktop/src/shell/palette/perf_drive.rs`。
 - 输出：`run1.json`（`schema = skillport.perf-report.v1`）与 `run1.md`（§8 七行表，含状态：通过 / 超预算 / 未测）。
 - 不带 `--perf-report` 时不安装任何计时器、探针或监听（D17）。

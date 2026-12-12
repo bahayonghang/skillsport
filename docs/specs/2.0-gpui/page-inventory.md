@@ -38,10 +38,10 @@
 
 ## Dashboard（1.x 约 1,780 行）— W2-02
 
-- [ ] 状态头（`StatusHeader`）与健康概览（`HealthOrbit`）
-- [ ] 平台面板（`AgentsPanel`）、工作队列（`WorkQueuePanel`）、最近日志（`LogsPanel`）
-- [ ] 活动图（`ActivityPanel`）、热门标签（`TopTagsPanel`）
-- [ ] 遵循 `.trellis/spec/frontend/dashboard-data-contract.md` 的数据契约（迁入 `.trellis/spec/desktop/`）
+- [x] 默认首页的状态头（`StatusHeader`）与健康概览（`HealthOrbit`）
+- [x] 平台面板（`AgentsPanel`）、工作队列（`WorkQueuePanel`）、最近日志（`LogsPanel`）
+- [x] 活动图（`ActivityPanel` 使用 gpui-component BarChart 与不透明绘图区）、热门标签（`TopTagsPanel`）
+- [x] 遵循 1.x 数据契约，含独立 Local 库存，见 [GPUI Dashboard 数据契约](../../../.trellis/spec/desktop/dashboard-data-contract.md)
 
 ## Central Skills（1.x 约 21,000 行，最大）
 
