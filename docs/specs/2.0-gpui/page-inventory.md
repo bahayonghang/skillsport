@@ -114,9 +114,9 @@
 
 ## Skills CLI（1.x 约 7,070 行）— W2-12
 
-- [ ] 头部与库存普查（`SkillsCliHeader`、`InventoryCensus`）、工具栏与分组（`SkillsCliToolbar`、`SkillsCliGroupHeader`）
-- [ ] 安装多步骤（`SkillsCliInstallDialog*`、`SkillsCliInstallSurface`）、卸载、清理（`SkillsCliCleanupDialog`）
-- [ ] 批量条、详情抽屉、更新抽屉（`SkillsCliBatchBar`、`SkillsCliDetailDrawer`、`SkillsCliUpdateDrawer`；`skills-cli://update-progress`）、导出、最近来源
+- [x] 头部与库存普查（`SkillsCliHeader`、`InventoryCensus`）、工具栏与分组（`SkillsCliToolbar`、`SkillsCliGroupHeader`） — 复用 Dashboard 普查、CardList 折叠组与按组选择
+- [x] 安装多步骤（`SkillsCliInstallDialog*`、`SkillsCliInstallSurface`）、卸载、清理（`SkillsCliCleanupDialog`） — Local 锁内技能，预览后确认，清理只默认选中失效记录
+- [x] 批量条、详情抽屉、更新抽屉（`SkillsCliBatchBar`、`SkillsCliDetailDrawer`、`SkillsCliUpdateDrawer`；`skills-cli://update-progress`）、导出、最近来源 — 按仓库串行应用与恢复，见 `tests/skills_cli_page.rs` 和 [桌面契约](../../../.trellis/spec/desktop/skills-cli.md)
 
 ## Rules（1.x 约 410 行）— W2-13
 

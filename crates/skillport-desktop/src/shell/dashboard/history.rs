@@ -94,26 +94,40 @@ impl DashboardPage {
         if census.installed == 0 {
             return shell.child(muted(t(census::empty), cx));
         }
-        let metrics = row()
-            .id("inventory-kpis")
-            .role(Role::Group)
-            .aria_label(t(census::kpiAria))
-            .flex_wrap()
-            .gap(spacing::XL)
-            .children(
-                [
-                    (census::kpiInstalled, census.installed),
-                    (census::kpiLinked, census.linked),
-                    (census::kpiSourceKinds, census.sources.len()),
-                ]
-                .into_iter()
-                .map(|(key, value)| {
-                    row()
-                        .child(muted(t(key), cx))
-                        .child(div().text_role(TextRole::Title).child(value.to_string()))
-                }),
-            );
-        let sources = stack().child(title(t(census::sourceHeading))).children(
+        let (metrics, sources, platforms) = inventory_metrics(census, cx);
+        shell
+            .child(metrics)
+            .child(self.pair(sources, div().min_w_0().child(platforms)))
+    }
+}
+
+pub(in crate::shell) fn inventory_metrics(
+    census: &Census,
+    cx: &App,
+) -> (impl IntoElement, Div, impl IntoElement) {
+    let metrics = row()
+        .id("inventory-kpis")
+        .role(Role::Group)
+        .aria_label(t(census::kpiAria))
+        .flex_wrap()
+        .gap(spacing::XL)
+        .children(
+            [
+                (census::kpiInstalled, census.installed),
+                (census::kpiLinked, census.linked),
+                (census::kpiSourceKinds, census.sources.len()),
+            ]
+            .into_iter()
+            .map(|(key, value)| {
+                row()
+                    .child(muted(t(key), cx))
+                    .child(div().text_role(TextRole::Title).child(value.to_string()))
+            }),
+        );
+    let sources = stack()
+        .debug_selector(|| "cli-source-stats".into())
+        .child(title(t(census::sourceHeading)))
+        .children(
             census
                 .sources
                 .iter()
@@ -129,38 +143,37 @@ impl DashboardPage {
                     )
                 }),
         );
-        let max = census
-            .platforms
-            .iter()
-            .map(|(_, count)| *count)
-            .max()
-            .unwrap_or(1);
-        let platforms = stack()
-            .id("inventory-platforms")
-            .role(Role::Group)
-            .aria_label(t_with(
-                census::platformAria,
-                &[("count", &census.platforms.len().to_string())],
-            ))
-            .child(title(t(census::platformHeading)))
-            .children(
-                census
-                    .platforms
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (name, count))| {
-                        meter(
-                            ("platform", i),
-                            name.clone().into(),
-                            *count,
-                            max,
-                            Meter::Count,
-                            cx,
-                        )
-                    }),
-            );
-        shell
-            .child(metrics)
-            .child(self.pair(sources, div().min_w_0().child(platforms)))
-    }
+    let max = census
+        .platforms
+        .iter()
+        .map(|(_, count)| *count)
+        .max()
+        .unwrap_or(1);
+    let platforms = stack()
+        .debug_selector(|| "cli-platform-stats".into())
+        .id("inventory-platforms")
+        .role(Role::Group)
+        .aria_label(t_with(
+            census::platformAria,
+            &[("count", &census.platforms.len().to_string())],
+        ))
+        .child(title(t(census::platformHeading)))
+        .children(
+            census
+                .platforms
+                .iter()
+                .enumerate()
+                .map(|(i, (name, count))| {
+                    meter(
+                        ("platform", i),
+                        name.clone().into(),
+                        *count,
+                        max,
+                        Meter::Count,
+                        cx,
+                    )
+                }),
+        );
+
+    (metrics, sources, platforms)
 }

@@ -34,6 +34,12 @@ where
     }
 }
 
+pub(crate) const RENAME_DELAY: std::time::Duration = std::time::Duration::from_millis(50);
+
+pub(crate) fn can_retry_rename(error: &std::io::Error, attempt: usize) -> bool {
+    cfg!(windows) && attempt < 40 && matches!(error.raw_os_error(), Some(5 | 32))
+}
+
 /// `std::fs::rename` that retries transient Windows sharing/access failures.
 ///
 /// On Windows, antivirus or the indexer can briefly hold a handle inside a
@@ -45,16 +51,11 @@ pub(crate) fn rename_with_retry(
     source: &std::path::Path,
     target: &std::path::Path,
 ) -> std::io::Result<()> {
-    const ATTEMPTS: usize = 40;
-    for attempt in 0..ATTEMPTS {
+    for attempt in 1.. {
         match std::fs::rename(source, target) {
             Ok(()) => return Ok(()),
-            Err(error)
-                if cfg!(windows)
-                    && attempt + 1 < ATTEMPTS
-                    && matches!(error.raw_os_error(), Some(5 | 32)) =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(50));
+            Err(error) if can_retry_rename(&error, attempt) => {
+                std::thread::sleep(RENAME_DELAY);
             }
             Err(error) => return Err(error),
         }

@@ -13,6 +13,7 @@ mod files;
 mod inventory;
 mod link;
 mod lock;
+mod persist;
 mod placement;
 mod probe;
 mod remote_scripts;

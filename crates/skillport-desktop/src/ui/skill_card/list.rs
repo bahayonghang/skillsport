@@ -51,7 +51,10 @@ pub enum CardListEvent<A> {
     PresentationChanged(Presentation),
 }
 
+type GroupActions<S> = Box<dyn Fn(usize, bool, &Context<CardList<S>>) -> AnyElement>;
+
 pub struct CardList<S: Scenario> {
+    group_actions: Option<GroupActions<S>>,
     id: SharedString,
     cards: Vec<S>,
     keys: Vec<SharedString>,
@@ -89,6 +92,7 @@ impl<S: Scenario> CardList<S> {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
+            group_actions: None,
             id: id.into(),
             cards: Vec::new(),
             keys: Vec::new(),
@@ -131,6 +135,48 @@ impl<S: Scenario> CardList<S> {
     pub fn actions(mut self, keep: fn(S::Action, bool) -> bool) -> Self {
         self.action_filter = keep;
         self
+    }
+
+    /// Optional controls for pages that display their own count in the label.
+    pub fn group_actions(
+        mut self,
+        actions: impl Fn(usize, bool, &Context<Self>) -> AnyElement + 'static,
+    ) -> Self {
+        self.group_actions = Some(Box::new(actions));
+        self
+    }
+
+    pub fn group_keys(&self, index: usize) -> Vec<SharedString> {
+        let Some(section) = self.layout.sections.get(index) else {
+            return vec![];
+        };
+        self.cards[section.source.clone()]
+            .iter()
+            .map(|s| s.core().key.clone())
+            .collect()
+    }
+
+    pub fn toggle_group(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.selectable {
+            return;
+        }
+        let keys = self.group_keys(index);
+        if keys.is_empty() {
+            return;
+        }
+        if self.layout.sections[index].collapsed {
+            self.layout.sections[index].collapsed = false;
+            self.replace(cx);
+        }
+        if keys.iter().all(|k| self.selection.is_selected(k)) {
+            for key in keys {
+                self.selection.toggle(&key);
+            }
+        } else {
+            self.selection.select_all(&keys);
+        }
+        cx.emit(CardListEvent::SelectionChanged);
+        cx.notify();
     }
 
     pub fn set_groups(&mut self, groups: Vec<CardGroup<S>>, cx: &mut Context<Self>) {
@@ -445,6 +491,17 @@ impl<S: Scenario> CardList<S> {
                     IconName::ChevronDown
                 };
                 let view = cx.entity().downgrade();
+                let controls = self.group_actions.as_ref().map(|render| {
+                    let selected = self.cards[group.source.clone()]
+                        .iter()
+                        .all(|c| self.selection.is_selected(&c.core().key));
+                    render(index, selected, cx)
+                });
+                let title = if controls.is_some() {
+                    group.label.clone()
+                } else {
+                    format!("{}  {}", group.label, group.source.len()).into()
+                };
                 div()
                     .debug_selector(move || format!("skill-group-{key}"))
                     .w_full()
@@ -453,23 +510,23 @@ impl<S: Scenario> CardList<S> {
                     .items_center()
                     .px(geo::GRID_PAD)
                     .child(
-                        Button::new(
-                            ("skill-group", index),
-                            format!("{}  {}", group.label, group.source.len()),
-                        )
-                        .ghost()
-                        .full_width()
-                        .icon(icon)
-                        .expanded(!group.collapsed)
-                        .on_click(move |_, _, cx| {
-                            view.update(cx, |this, cx| {
-                                let group = &mut this.layout.sections[index];
-                                group.collapsed = !group.collapsed;
-                                this.replace(cx);
-                            })
-                            .ok();
-                        }),
+                        div().flex_1().min_w_0().child(
+                            Button::new(("skill-group", index), title)
+                                .ghost()
+                                .full_width()
+                                .icon(icon)
+                                .expanded(!group.collapsed)
+                                .on_click(move |_, _, cx| {
+                                    view.update(cx, |this, cx| {
+                                        let group = &mut this.layout.sections[index];
+                                        group.collapsed = !group.collapsed;
+                                        this.replace(cx);
+                                    })
+                                    .ok();
+                                }),
+                        ),
                     )
+                    .children(controls)
                     .into_any_element()
             }
             Line::Cards(items) if self.presentation == Presentation::List => {

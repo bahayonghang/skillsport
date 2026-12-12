@@ -375,3 +375,14 @@ fn chinese_labels_come_from_the_catalog() {
     );
     assert!(model.actions[1].label.contains("pdf-tools"));
 }
+
+#[test]
+fn cli_source_identifies_the_repository_when_the_relative_path_repeats_the_name() {
+    let mut card = SkillsCliCard::new(
+        CardCore::new("docs-lint", "docs-lint").description("studio/docs-tools"),
+    );
+    card.path = Some("docs-lint".into());
+    let summary = card.model(EN).summary.unwrap();
+    assert_eq!(summary.text.as_ref(), "studio/docs-tools");
+    assert!(!summary.mono);
+}
