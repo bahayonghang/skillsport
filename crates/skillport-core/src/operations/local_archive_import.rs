@@ -86,6 +86,48 @@ pub async fn import_local_skill_archive(
     resolution: LocalArchiveImportResolution,
     renamed_skill_id: Option<String>,
 ) -> crate::ipc_error::IpcResult<LocalArchiveImportResult> {
+    import(
+        state,
+        archive_path,
+        expected_fingerprint,
+        resolution,
+        renamed_skill_id,
+        None,
+    )
+    .await
+}
+
+/// A preview obtained in this process also binds the destination root and
+/// whether a same-name skill was actually shown to the user.
+pub async fn import_confirmed_archive(
+    state: &AppState,
+    archive_path: String,
+    preview: LocalArchivePreview,
+    resolution: LocalArchiveImportResolution,
+    renamed_skill_id: Option<String>,
+) -> crate::ipc_error::IpcResult<LocalArchiveImportResult> {
+    let destination = preview.destination.ok_or_else(|| {
+        IpcError::from(LocalArchiveImportError::PathConflict(String::new()).to_ipc_error())
+    })?;
+    import(
+        state,
+        archive_path,
+        preview.fingerprint,
+        resolution,
+        renamed_skill_id,
+        Some(destination),
+    )
+    .await
+}
+
+async fn import(
+    state: &AppState,
+    archive_path: String,
+    expected_fingerprint: ArchiveFingerprint,
+    resolution: LocalArchiveImportResolution,
+    renamed_skill_id: Option<String>,
+    destination: Option<local_archive_import::types::Destination>,
+) -> crate::ipc_error::IpcResult<LocalArchiveImportResult> {
     crate::ipc_boundary!(
         "import_local_skill_archive",
         async move {
@@ -125,12 +167,13 @@ pub async fn import_local_skill_archive(
                         .stable(SafeDetailKey::Mode, resolution_label(&result.resolution))
                     },
                     || async move {
-                        local_archive_import::import_local_skill_archive_impl(
+                        local_archive_import::import::import_archive(
                             &pool,
                             &archive_path,
                             expected_fingerprint,
                             resolution,
                             renamed_skill_id,
+                            destination,
                         )
                         .await
                         .map_err(|error| {
