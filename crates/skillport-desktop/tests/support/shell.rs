@@ -22,7 +22,9 @@ use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
 use skillport_desktop::models::import_intent::ImportIntentModel;
 use skillport_desktop::models::platforms::{PlatformModel, PlatformSnapshot, PlatformSource};
-use skillport_desktop::models::projects::{ProjectsModel, ProjectsSource};
+use skillport_desktop::models::projects::{
+    Change, Changed, Details, ProjectsModel, ProjectsSource,
+};
 use skillport_desktop::models::settings::{
     SettingWrites, SettingsDeps, SettingsModel, SettingsStore,
 };
@@ -226,6 +228,17 @@ fn project(id: &str, pinned: bool, count: u32) -> ProjectDto {
 pub struct Projects(Option<Arc<Mutex<bool>>>);
 
 impl ProjectsSource for Projects {
+    fn details(&self, _: String) -> CoreFuture<Details> {
+        Box::pin(async {
+            Ok(Details {
+                skills: vec![],
+                last_scanned_at: None,
+            })
+        })
+    }
+    fn change(&self, _: Change) -> CoreFuture<Changed> {
+        unreachable!()
+    }
     fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
         let open = self.0.clone();
         Box::pin(async move {

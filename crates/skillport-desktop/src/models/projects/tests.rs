@@ -23,6 +23,17 @@ struct FakeSource {
 }
 
 impl ProjectsSource for FakeSource {
+    fn details(&self, _: String) -> CoreFuture<Details> {
+        Box::pin(async {
+            Ok(Details {
+                skills: vec![],
+                last_scanned_at: None,
+            })
+        })
+    }
+    fn change(&self, _: Change) -> CoreFuture<Changed> {
+        unreachable!()
+    }
     fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
         Box::pin(async {
             tokio::time::sleep(Duration::from_millis(2)).await;
@@ -41,11 +52,14 @@ impl ProjectsSource for FakeSource {
         })
     }
 
-    fn rescan(&self, _: String) -> CoreFuture<u32> {
+    fn rescan(&self, id: String) -> CoreFuture<u32> {
         let gate = self.rescan_gate.clone();
         Box::pin(async move {
             while !*gate.lock().unwrap() {
                 tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            if id == "a" {
+                tokio::time::sleep(Duration::from_millis(25)).await;
             }
             Ok(9)
         })
@@ -60,6 +74,7 @@ fn create(cx: &mut TestAppContext, fail_pin: bool) -> (Entity<ProjectsModel>, Ar
         rescan_gate: gate.clone(),
     });
     let model = cx.update(|cx| ProjectsModel::create(source, cx));
+    model.update(cx, |m, cx| m.set_local(true, cx));
     settle(cx, &model, |m| m.phase() == &ProjectsPhase::Ready);
     (model, gate)
 }
@@ -91,7 +106,7 @@ fn rescan_marks_the_project_scanning_until_the_count_arrives(cx: &mut TestAppCon
 
 #[gpui::test]
 fn the_scanned_event_ends_the_scan(cx: &mut TestAppContext) {
-    let (model, _gate) = create(cx, false);
+    let (model, gate) = create(cx, false);
     model.update(cx, |m, cx| {
         m.rescan("b", cx);
         m.on_scanned(
@@ -106,6 +121,10 @@ fn the_scanned_event_ends_the_scan(cx: &mut TestAppContext) {
         assert!(!m.is_scanning("b"));
         assert_eq!(m.projects()[1].skill_count, 4);
     });
+    *gate.lock().unwrap() = true;
+    model.update(cx, |m, cx| m.rescan("a", cx));
+    settle(cx, &model, |m| !m.is_scanning("a"));
+    model.read_with(cx, |m, _| assert_eq!(m.projects()[1].skill_count, 4));
 }
 
 #[gpui::test]
@@ -115,4 +134,153 @@ fn a_failed_pin_is_reverted(cx: &mut TestAppContext) {
     model.read_with(cx, |m, _| assert!(m.projects()[0].pinned, "optimistic"));
     settle(cx, &model, |m| m.last_error().is_some());
     model.read_with(cx, |m, _| assert!(!m.projects()[0].pinned));
+}
+
+#[gpui::test]
+fn leaving_local_drops_rows_and_late_discover_updates(cx: &mut TestAppContext) {
+    let (model, gate) = create(cx, false);
+    model.update(cx, |m, cx| {
+        m.rescan("a", cx);
+        m.reload(cx);
+        m.set_local(false, cx);
+        m.reload(cx);
+        m.on_scanned(
+            &ProjectScannedPayload {
+                project_id: "a".into(),
+                skill_count: 42,
+            },
+            cx,
+        );
+        m.rescan("a", cx);
+    });
+    *gate.lock().unwrap() = true;
+    cx.run_until_parked();
+    model.read_with(cx, |m, _| {
+        assert!(m.projects().is_empty());
+        assert!(!m.is_scanning("a"));
+    });
+    model.update(cx, |m, cx| m.set_local(true, cx));
+    settle(cx, &model, |m| m.projects().len() == 2);
+}
+
+#[gpui::test]
+fn add_tracks_discovery_even_if_the_event_arrives_before_the_reply(cx: &mut TestAppContext) {
+    use skillport_core::events::{CoreEvent, RecordingEventSink};
+    cx.executor().allow_parking();
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("garden");
+    let file = path.join(".claude/skills/plant");
+    skillport_core::test_support::write_skill_md(&file, "plant", None);
+    let events = Arc::new(RecordingEventSink::default());
+    let source = Arc::new(CoreProjectsSource::new(
+        CoreState::new(tmp.path().join("db.sqlite")),
+        events.clone(),
+    ));
+    let model = cx.update(|cx| ProjectsModel::create(source, cx));
+    model.update(cx, |m, cx| m.set_local(true, cx));
+    settle(cx, &model, |m| m.phase() == &ProjectsPhase::Ready);
+    model.update(cx, |m, cx| m.add(path, cx));
+    // Keep GPUI replies parked while the core scans on its runtime.
+    for _ in 0..500 {
+        if events
+            .events()
+            .iter()
+            .any(|e| matches!(e, CoreEvent::ProjectScanned(_)))
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let event = events
+        .events()
+        .into_iter()
+        .find_map(|e| match e {
+            CoreEvent::ProjectScanned(p) => Some(p),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(event.skill_count, 1);
+    let id = &event.project_id;
+    model.update(cx, |m, cx| m.on_scanned(&event, cx));
+    settle(cx, &model, |m| {
+        m.skills(id).is_some() && m.projects()[0].last_scanned_at.is_some()
+    });
+    model.read_with(cx, |m, _| {
+        assert!(!m.is_scanning(id));
+        assert_eq!(m.projects()[0].skill_count, 1);
+        assert_eq!(m.skills(id).unwrap()[0].name, "plant");
+    });
+    model.update(cx, |m, cx| m.rename(id, "  Garden tools  ", cx));
+    settle(cx, &model, |m| m.projects()[0].name == "Garden tools");
+    model.update(cx, |m, cx| m.remove(id, false, cx));
+    settle(cx, &model, |m| m.projects().is_empty());
+    model.update(cx, |m, cx| m.on_scanned(&event, cx));
+    model.read_with(cx, |m, _| {
+        assert!(m.skills(id).is_none() && m.projects().is_empty())
+    });
+    assert!(file.join("SKILL.md").is_file());
+}
+
+#[tokio::test]
+async fn partial_project_install_and_raw_uninstall_refresh_central_reverse_lookup() {
+    use skillport_core::{
+        events::NoopEventSink, operations::projects::list_projects_using_skill,
+        test_support::seed_central_skill,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let core = CoreState::new(tmp.path().join("db.sqlite"));
+    let state = core.get().await.unwrap();
+    let canonical = tmp.path().join("central/grow");
+    seed_central_skill(&state.db, &canonical, "grow", "Garden").await;
+    let path = tmp.path().join("workspace");
+    std::fs::create_dir(&path).unwrap();
+    let project =
+        skillport_core::services::projects::add_project_impl(&state.db, &path.to_string_lossy())
+            .await
+            .unwrap();
+    let source = CoreProjectsSource::new(core, Arc::new(NoopEventSink));
+    let id = project.id;
+    let reply = source
+        .change(Change::Install {
+            id: id.clone(),
+            skill: "grow".into(),
+            agents: vec!["invalid".into(), "claude-code".into()],
+            symlink: false,
+        })
+        .await
+        .unwrap();
+    let Changed::Installed {
+        failed, installed, ..
+    } = reply
+    else {
+        panic!()
+    };
+    assert_eq!(installed, 1);
+    assert_eq!(failed[0].0, "invalid");
+    let file = path.join(".claude/skills/grow/SKILL.md");
+    assert!(file.is_file());
+    let rows = source.details(id.clone()).await.unwrap().skills;
+    assert_eq!(rows[0].agent_id, "claude-code");
+    assert_eq!(
+        list_projects_using_skill(&state, "grow".into())
+            .await
+            .unwrap()[0]
+            .project_id,
+        id
+    );
+    source
+        .change(Change::Uninstall(
+            id.clone(),
+            rows[0].skill_id.clone(),
+            rows[0].agent_id.clone(),
+        ))
+        .await
+        .unwrap();
+    assert!(!file.exists());
+    assert!(canonical.join("SKILL.md").is_file());
+    assert!(source.details(id).await.unwrap().skills.is_empty());
+    assert!(list_projects_using_skill(&state, "grow".into())
+        .await
+        .unwrap()
+        .is_empty());
 }
