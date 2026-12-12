@@ -38,6 +38,8 @@ fn isolated_vault_round_trip() {
         .unwrap()
         .block_on(async {
             let state = core.get().await.unwrap();
+            let migrated = root.join("migrated");
+            skillport_core::test_support::set_agent_dir(&state.db, "central", &migrated).await;
             let source = CoreSource(core);
             let Reply::Vaults(vaults) = source.run(Request::Vaults).await.unwrap() else {
                 panic!()
@@ -66,6 +68,13 @@ fn isolated_vault_round_trip() {
                 .unwrap()
                 .unwrap();
             assert!(record.is_central);
+            assert_eq!(
+                std::path::Path::new(&record.file_path),
+                migrated.join("demo/SKILL.md")
+            );
+            assert!(!skillport_core::paths::central_skills_dir()
+                .join("demo")
+                .exists());
             assert_eq!(
                 std::fs::read_to_string(&record.file_path).unwrap(),
                 original

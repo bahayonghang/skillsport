@@ -9,6 +9,17 @@ mod import;
 mod query;
 mod types;
 
+pub(crate) async fn central_root(
+    pool: &crate::db::DbPool,
+) -> Result<std::path::PathBuf, ObsidianError> {
+    let root = crate::db::get_agent_by_id(pool, "central")
+        .await?
+        .map(|agent| std::path::PathBuf::from(agent.global_skills_dir))
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| ObsidianError::AgentNotFound("central".into()))?;
+    Ok(root)
+}
+
 #[cfg(test)]
 mod tests;
 
