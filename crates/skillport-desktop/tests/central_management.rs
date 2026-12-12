@@ -101,6 +101,17 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
     tap(cx, "skill-card-action-alpha-0");
     tap(cx, "central-manage-platforms");
     assert_eq!(modal_ids(cx), ["central-manage", "central-platforms"]);
+    // Short viewport: both expanders retain the natural height of their
+    // rows. The scroll container must not shrink or overlap the controls.
+    cx.simulate_resize(gpui::size(gpui::px(960.), gpui::px(500.)));
+    redraw(cx);
+    let section = cx.debug_bounds("setting-custom-platforms").unwrap();
+    let add = cx.debug_bounds("custom-platform-add").unwrap();
+    assert!(
+        section.bottom() >= add.bottom(),
+        "{section:?} clipped {add:?}"
+    );
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
     tap(cx, "custom-platform-add");
     assert_eq!(
         modal_ids(cx),

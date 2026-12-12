@@ -149,11 +149,11 @@ impl Host for Drawer {
 
 impl Render for Drawer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        stack()
+        gpui::div()
             .id("platform-settings")
             .max_h(w.viewport_size().height - crate::theme::tokens::size::PAGE_HEADER * 4.)
             .overflow_y_scroll()
-            .children(render_panel(self, w, cx))
+            .child(stack().children(render_panel(self, w, cx)))
     }
 }
 
