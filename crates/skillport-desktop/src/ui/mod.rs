@@ -12,6 +12,7 @@
 //! it binds the menu / modal keys and registers the overlay layer.
 
 mod button;
+mod chart;
 mod dialog;
 mod document;
 mod empty;
@@ -36,6 +37,7 @@ mod tooltip;
 mod virtual_list;
 
 pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
+pub use chart::activity_chart;
 pub use dialog::{close_dialog, Dialog, DialogAction};
 pub use document::{explanation_markdown, DocumentReader};
 pub use empty::EmptyState;

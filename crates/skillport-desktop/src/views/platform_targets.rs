@@ -184,6 +184,29 @@ pub fn sidebar_targets(
     counts: &HashMap<String, usize>,
     hide_empty: bool,
 ) -> Vec<PlatformTarget> {
+    let mut targets = groups(agents, visibility, counts, false);
+    if hide_empty {
+        targets.retain(|t| t.count.unwrap_or(0) > 0);
+    }
+    targets
+}
+
+/// Dashboard includes all enabled categories, even when the sidebar is
+/// configured to hide empty platforms.
+pub fn platform_groups(
+    agents: &[AgentWithStatus],
+    visibility: CategoryVisibility,
+    counts: &HashMap<String, usize>,
+) -> Vec<PlatformTarget> {
+    groups(agents, visibility, counts, true)
+}
+
+fn groups(
+    agents: &[AgentWithStatus],
+    visibility: CategoryVisibility,
+    counts: &HashMap<String, usize>,
+    include_lobster: bool,
+) -> Vec<PlatformTarget> {
     let visible = visible_agents(agents, visibility);
     let mut all_members: Vec<&AgentWithStatus> =
         agents.iter().filter(|a| is_global_member(&a.id)).collect();
@@ -217,7 +240,9 @@ pub fn sidebar_targets(
     targets.extend(
         visible
             .iter()
-            .filter(|a| !visible_members.contains(&a.id.as_str()) && !is_lobster(a))
+            .filter(|a| {
+                (include_lobster || !is_lobster(a)) && !visible_members.contains(&a.id.as_str())
+            })
             .map(|a| PlatformTarget {
                 id: a.id.clone(),
                 name: Some(a.display_name.clone()),
@@ -225,9 +250,6 @@ pub fn sidebar_targets(
                 count: counts.get(&a.id).copied(),
             }),
     );
-    if hide_empty {
-        targets.retain(|t| t.count.unwrap_or(0) > 0);
-    }
     targets
 }
 

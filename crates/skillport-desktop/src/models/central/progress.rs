@@ -8,6 +8,7 @@ use skillport_core::services::portable_bundle::PortableBundleJobStatus;
 struct Job {
     id: String,
     ratio: Option<f32>,
+    counts: (usize, usize),
     failed: bool,
 }
 
@@ -25,6 +26,7 @@ impl Job {
             return;
         }
         self.id = id.to_owned();
+        self.counts = (done, total);
         self.ratio = running.then(|| {
             if total == 0 {
                 0.
@@ -44,6 +46,15 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// Dashboard prioritizes AI tagging over updates. Portable bundle
+    /// progress belongs only to the Central indicator.
+    pub fn active_job(&self) -> Option<(usize, usize)> {
+        [&self.ai, &self.updates]
+            .into_iter()
+            .find(|job| job.ratio.is_some())
+            .map(|job| job.counts)
+    }
+
     pub fn line(&self) -> Option<(f32, bool)> {
         let jobs = [&self.ai, &self.updates, &self.bundle];
         let max = jobs.iter().filter_map(|j| j.ratio).reduce(f32::max)?;

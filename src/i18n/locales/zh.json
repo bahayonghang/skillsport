@@ -1063,6 +1063,7 @@
     },
     "statusHeader": {
       "lastScan": "上次扫描：{{time}}",
+      "totals": "中央库 {{central}} 项技能 · {{sources}} 个来源 · 已启用 {{agents}} 个平台",
       "summary": "中央库 {{central}} 项技能 · {{sources}} 个来源 · 已启用 {{agents}} 个平台"
     },
     "loading": "加载中…",

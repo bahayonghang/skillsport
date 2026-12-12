@@ -78,6 +78,7 @@ pub fn bind_keys(cx: &mut App) {
 /// The models the shell reads. `SettingsModel` (and `AppearanceModel`, for
 /// the theme toggle) are the installed globals.
 pub struct ShellDeps {
+    pub dashboard: Entity<crate::models::dashboard::DashboardModel>,
     pub central: Entity<CentralModel>,
     pub import_intents: Entity<ImportIntentModel>,
     pub target: Entity<TargetModel>,
@@ -87,8 +88,7 @@ pub struct ShellDeps {
     pub startup: Entity<StartupModel>,
     /// Reloads Central and the projects after an external change.
     pub data_watch: Entity<DataWatchModel>,
-    /// The first route. The app starts on Central so the W0 first-frame and
-    /// Central-list measurements keep measuring the same path.
+    /// The first route (Dashboard at ordinary startup).
     pub start: Route,
     /// What the Settings page reads besides the global models.
     pub settings: SettingsPageDeps,
@@ -140,6 +140,7 @@ impl AppShell {
         let updates = deps.settings.updates.clone();
         let auto_check = deps.settings.auto_check;
         let pages = Pages::new(
+            deps.dashboard,
             deps.central.clone(),
             deps.target.clone(),
             deps.platforms.clone(),
@@ -150,6 +151,32 @@ impl AppShell {
         cx.defer_in(window, |this, _, cx| this.index_skills(cx));
         let subscriptions = vec![
             cx.observe(&updates, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&pages.dashboard, window, |this, _, action, window, cx| {
+                use super::dashboard::Action;
+                // The initiating button leaves the focus tree on navigation.
+                // Keep shell commands (including Alt+Left) available.
+                window.focus(&this.focus, cx);
+                match action {
+                    Action::Navigate(route) => this.navigate(route.clone(), cx),
+                    Action::Queue(queue) => {
+                        this.pages
+                            .central
+                            .update(cx, |page, cx| page.open_queue(*queue, window, cx));
+                        this.navigate(Route::Central, cx);
+                    }
+                    Action::Platforms => {
+                        this.open_settings("platform-filter", window, cx);
+                    }
+                    Action::Migrate => {
+                        this.navigate(Route::Settings, cx);
+                        let state = this.target.read(cx).state();
+                        let target = super::dashboard::migration_target(state).cloned();
+                        this.pages.settings.update(cx, |page, cx| {
+                            page.quick_migrate(target.as_ref(), window, cx)
+                        });
+                    }
+                }
+            }),
             cx.subscribe(&pages.central, |this, _, route: &Route, cx| {
                 this.navigate(route.clone(), cx)
             }),
@@ -542,7 +569,7 @@ impl Render for AppShell {
                             .border_color(tokens.divider)
                             .children(startup_view::migration_notice(&self.startup, cx))
                             .children(super::import_notice::render(&self.import_intents, cx))
-                            .child(self.pages.render(&route, title, cx)),
+                            .child(self.pages.render(&route, title, window_width - width, cx)),
                     );
                 if mode == SidebarMode::Expanded {
                     body = body.child(self.render_resize_handle(width, cx));

@@ -199,6 +199,7 @@ impl PlatformSource for Platforms {
                 ]),
                 collection_count: 2,
                 visibility: None,
+                ..PlatformSnapshot::default()
             })
         })
     }
@@ -341,6 +342,9 @@ impl UpdateSource for Updates {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub dashboard: Option<Arc<dyn skillport_desktop::models::dashboard::DashboardSource>>,
+    pub start: Route,
+    pub pending_import: Option<skillport_core::services::deep_link::ImportIntent>,
     pub updates: Vec<Result<Option<Release>, UpdateError>>,
     pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
@@ -368,6 +372,9 @@ impl Default for ShellOptions {
             onboarding_completed: true,
             system: SystemSettings::WINDOWS_11_DEFAULTS,
             central_error: None,
+            dashboard: None,
+            start: Route::Central,
+            pending_import: None,
         }
     }
 }
@@ -477,10 +484,20 @@ pub fn mount_shell_with(
     if let Some(progress) = options.early_migration {
         startup.update(cx, |model, cx| model.on_migration(&progress, cx));
     }
+    if let Some(intent) = options.pending_import {
+        intents.update(cx, |model, cx| model.deliver(&intent, cx));
+    }
     let settings_core = skillport_desktop::core_state::CoreState::pending();
     let auto_check = !options.updates.is_empty();
     let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
     let deps = ShellDeps {
+        dashboard: cx.new(|_| {
+            skillport_desktop::models::dashboard::DashboardModel::new(
+                options.dashboard.unwrap_or_else(|| {
+                    Arc::new(skillport_desktop::core_state::CoreState::pending())
+                }),
+            )
+        }),
         central: central.clone(),
         import_intents: intents.clone(),
         target: target.clone(),
@@ -488,7 +505,7 @@ pub fn mount_shell_with(
         projects: projects.clone(),
         startup: startup.clone(),
         data_watch: data_watch.clone(),
-        start: Route::Central,
+        start: options.start,
         settings: SettingsPageDeps {
             updates,
             auto_check,

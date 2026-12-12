@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn dashboard_is_home_except_for_central_list_benchmarks() {
+    use crate::perf::{CardsLayout, Scenario, ScenarioMode};
+    assert_eq!(Route::startup(None), Route::Dashboard);
+    let manual = Scenario {
+        mode: ScenarioMode::Manual,
+        ..Default::default()
+    };
+    assert_eq!(Route::startup(Some(manual)), Route::Dashboard);
+    assert_eq!(Route::startup(Some(Scenario::default())), Route::Central);
+    assert_eq!(
+        Route::startup(Some(Scenario {
+            cards: Some(CardsLayout::Grid),
+            ..manual
+        })),
+        Route::Central
+    );
+}
+
+#[test]
 fn skill_history_restores_the_selected_observation_for_duplicate_names() {
     use crate::models::detail::SkillKey;
     let mut history = NavHistory::new(Route::Platform("claude".into()));

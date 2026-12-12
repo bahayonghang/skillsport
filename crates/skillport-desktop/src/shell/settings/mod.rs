@@ -186,6 +186,21 @@ impl SettingsPage {
         self.category
     }
 
+    /// Use the same explicit preview and confirmation steps as Connections.
+    pub(super) fn quick_migrate(
+        &mut self,
+        target: Option<&skillport_core::targets::TargetSummary>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(target) = target {
+            self.reveal("target-sync", window, cx);
+            sync::open(&self.connections, target, window, cx);
+        } else {
+            self.reveal("target-ssh", window, cx);
+        }
+    }
+
     pub fn query(&self) -> &str {
         &self.query
     }
