@@ -45,7 +45,6 @@ pub struct NavRow {
     pending: bool,
     selected: bool,
     rail: bool,
-    tooltip: bool,
     on_click: Option<Handler>,
 }
 
@@ -68,7 +67,6 @@ impl NavRow {
             pending: false,
             selected: false,
             rail: false,
-            tooltip: false,
             on_click: None,
         }
     }
@@ -99,12 +97,6 @@ impl NavRow {
     /// The 52 px icon rail: icon only, label in the tooltip.
     pub fn rail(mut self, rail: bool) -> Self {
         self.rail = rail;
-        self
-    }
-
-    /// Show the full label in a tooltip even when expanded (long names).
-    pub fn full_name_tooltip(mut self, tooltip: bool) -> Self {
-        self.tooltip = tooltip;
         self
     }
 
@@ -197,10 +189,9 @@ impl RenderOnce for NavRow {
         if ring {
             root = root.shadow(state::ring(tokens.accent));
         }
-        if self.rail || self.tooltip {
-            let label = self.label.clone();
-            root = root.tooltip(move |window, cx| flat_tooltip(label.clone(), window, cx));
-        }
+        // Expanded labels can also be truncated at narrow widths or large font scales.
+        let label = self.label.clone();
+        root = root.tooltip(move |window, cx| flat_tooltip(label.clone(), window, cx));
         if let Some(handler) = self.on_click {
             root = root.on_click(move |event, window, cx| handler(event, window, cx));
         }
@@ -279,6 +270,7 @@ pub struct SectionHeader {
     open: bool,
     busy: bool,
     on_toggle: Option<Handler>,
+    title_action: Option<(SharedString, Handler)>,
     trailing: Vec<AnyElement>,
 }
 
@@ -299,6 +291,7 @@ impl SectionHeader {
             open,
             busy: false,
             on_toggle: None,
+            title_action: None,
             trailing: Vec::new(),
         }
     }
@@ -311,6 +304,16 @@ impl SectionHeader {
     /// A background refresh is running: a small spinner after the title.
     pub fn busy(mut self, busy: bool) -> Self {
         self.busy = busy;
+        self
+    }
+
+    /// Give the title a separate navigation action, keeping the chevron for disclosure.
+    pub fn on_title(
+        mut self,
+        id: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.title_action = Some((id.into(), Rc::new(handler)));
         self
     }
 
@@ -348,29 +351,52 @@ impl RenderOnce for SectionHeader {
             .aria_expanded(self.open)
             .track_focus(&focus.tab_stop(true))
             .flex()
-            .flex_1()
             .min_w_0()
             .flex_row()
             .items_center()
             .gap(spacing::XS)
             .h(size::NAV_ROW)
-            .px(spacing::ROW_X)
             .rounded(radius::CONTROL)
             .text_role(TextRole::Meta)
             .text_color(tokens.muted)
-            .hover(move |style| style.bg(tokens.hover))
-            .child(
-                gpui::div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(self.label),
-            )
-            .child(chevron)
-            .children(
-                self.busy
-                    .then(|| Spinner::new().size(size::CHECK_GLYPH).into_any_element()),
-            );
+            .hover(move |style| style.bg(tokens.hover));
+        let label = gpui::div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .child(self.label.clone());
+        let title = if let Some((id, action)) = self.title_action {
+            let focus = state::keyed_focus(&id.clone().into(), None, window, cx);
+            let selector = id.to_string();
+            let mut title = gpui::div()
+                .id(id.clone())
+                .debug_selector(move || selector)
+                .accessibility_id(id)
+                .role(Role::Button)
+                .aria_label(self.label)
+                .track_focus(&focus.clone().tab_stop(true))
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .h(size::NAV_ROW)
+                .pl(spacing::ROW_X)
+                .rounded(radius::CONTROL)
+                .text_role(TextRole::Meta)
+                .text_color(tokens.muted)
+                .hover(move |style| style.bg(tokens.hover))
+                .on_click(move |event, window, cx| action(event, window, cx))
+                .child(label);
+            if state::focus_visible(&focus, window) {
+                title = title.shadow(state::ring(tokens.accent));
+            }
+            toggle = toggle.w(size::NAV_ROW).justify_center();
+            Some(title)
+        } else {
+            toggle = toggle.flex_1().px(spacing::ROW_X).child(label);
+            None
+        };
+        toggle = toggle.child(chevron);
         if let Some(id) = self.automation_id {
             let selector = id.to_string();
             toggle = toggle.accessibility_id(id).debug_selector(move || selector);
@@ -386,7 +412,9 @@ impl RenderOnce for SectionHeader {
             .flex_row()
             .items_center()
             .gap(spacing::XS)
+            .children(title)
             .child(toggle)
+            .children(self.busy.then(|| Spinner::new().size(size::CHECK_GLYPH)))
             .children(self.trailing)
     }
 }

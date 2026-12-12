@@ -18,7 +18,6 @@ use super::palette::{self, SkillIndex};
 use super::route::{NavHistory, Route};
 use super::shortcuts;
 use super::startup_view;
-use super::target_switcher::target_label;
 use super::title_bar::TitleBar;
 use crate::i18n::{format_backend_error, keys, t, t_with};
 use crate::models::central::CentralModel;
@@ -111,6 +110,7 @@ pub struct AppShell {
     pub(super) platforms: Entity<PlatformModel>,
     pub(super) projects: Entity<ProjectsModel>,
     central: Entity<CentralModel>,
+    import_intents: Entity<ImportIntentModel>,
     startup: Entity<StartupModel>,
     data_watch: Entity<DataWatchModel>,
     /// The automatic first-run onboarding was opened in this window.
@@ -140,9 +140,11 @@ impl AppShell {
                 this.offer_onboarding(window, cx);
                 cx.notify();
             }),
-            cx.subscribe_in(&deps.startup, window, |_, _, event, window, cx| {
-                migration_toast(event, window, cx)
-            }),
+            cx.subscribe_in(
+                &deps.startup,
+                window,
+                |_, startup, _: &StartupEvent, window, cx| migration_toast(startup, window, cx),
+            ),
             cx.subscribe(&deps.data_watch, |this, _, _: &DataChanged, cx| {
                 this.central.update(cx, |model, cx| model.reload(cx));
                 this.projects.update(cx, |model, cx| model.reload(cx));
@@ -154,6 +156,7 @@ impl AppShell {
             }),
             cx.observe(&deps.platforms, |_, _, cx| cx.notify()),
             cx.observe(&deps.projects, |_, _, cx| cx.notify()),
+            cx.observe(&deps.import_intents, |_, _, cx| cx.notify()),
             cx.observe_in(&deps.target, window, |this, target, window, cx| {
                 this.report_switch_error(&target, window, cx);
                 cx.notify();
@@ -168,7 +171,10 @@ impl AppShell {
         // until a control takes it.
         window.focus(&focus, cx);
         // The window's overlay layer exists only once this view is mounted.
-        cx.defer_in(window, |this, window, cx| this.offer_onboarding(window, cx));
+        cx.defer_in(window, |this, window, cx| {
+            migration_toast(&this.startup, window, cx);
+            this.offer_onboarding(window, cx);
+        });
         Self {
             history: NavHistory::new(deps.start),
             layout: SidebarLayout::default(),
@@ -176,7 +182,8 @@ impl AppShell {
             target: deps.target,
             platforms: deps.platforms,
             projects: deps.projects,
-            pages: Pages::new(deps.central.clone(), deps.import_intents, cx),
+            pages: Pages::new(deps.central.clone(), cx),
+            import_intents: deps.import_intents,
             central: deps.central,
             startup: deps.startup,
             data_watch: deps.data_watch,
@@ -266,8 +273,12 @@ impl AppShell {
 
     fn on_target_switched(&mut self, cx: &mut Context<Self>) {
         self.platforms.update(cx, |model, cx| model.reload(cx));
-        self.projects.update(cx, |model, cx| model.reload(cx));
-        self.central.update(cx, |model, cx| model.reload(cx));
+        self.projects
+            .update(cx, |model, cx| model.reload_for_target(cx));
+        self.skill_index_task = None;
+        self.skill_index.clear();
+        self.central
+            .update(cx, |model, cx| model.reload_for_target(cx));
         // Platform ids and projects belong to the previous target.
         self.history.retain(
             |route| !matches!(route, Route::Platform(_) | Route::Project(_)),
@@ -287,17 +298,10 @@ impl AppShell {
             return;
         };
         let message = match error {
-            SwitchError::Unreachable => {
-                let name = state
-                    .switching()
-                    .and_then(|id| state.targets().iter().find(|t| t.id == id))
-                    .map(target_label)
-                    .unwrap_or_default();
-                t_with(
-                    keys::shell::switchTargetFailed,
-                    &[("target", name.as_ref())],
-                )
-            }
+            SwitchError::Unreachable { label } => t_with(
+                keys::shell::switchTargetFailed,
+                &[("target", label.as_str())],
+            ),
             SwitchError::Backend(error) => format_backend_error(&error),
         };
         Toast::error(message).push(window, cx);
@@ -378,7 +382,10 @@ impl AppShell {
 }
 
 /// The 1.x migration toasts (`components/layout/AppShell.tsx`).
-fn migration_toast(event: &StartupEvent, window: &mut Window, cx: &mut App) {
+fn migration_toast(startup: &Entity<StartupModel>, window: &mut Window, cx: &mut App) {
+    let Some(event) = startup.update(cx, |model, _| model.take_migration_notice()) else {
+        return;
+    };
     let toast = match event {
         StartupEvent::MigrationCompleted {
             copied,
@@ -392,10 +399,7 @@ fn migration_toast(event: &StartupEvent, window: &mut Window, cx: &mut App) {
                 ("failed", &failed.to_string()),
             ],
         )),
-        StartupEvent::MigrationFailed(error) => Toast::error(t_with(
-            keys::central::migrationFailed,
-            &[("error", error.as_str())],
-        )),
+        StartupEvent::MigrationFailed => Toast::error(t(keys::shell::migrationFailed)),
     };
     toast.push(window, cx);
 }
@@ -461,6 +465,7 @@ impl Render for AppShell {
                             .border_t_1()
                             .border_color(tokens.divider)
                             .children(startup_view::migration_notice(&self.startup, cx))
+                            .children(super::import_notice::render(&self.import_intents, cx))
                             .child(self.pages.render(&route, title)),
                     );
                 if mode == SidebarMode::Expanded {

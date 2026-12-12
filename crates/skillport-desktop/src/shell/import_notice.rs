@@ -8,7 +8,9 @@ use crate::theme;
 use crate::theme::tokens::{radius, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::ui::Button;
-use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
+use gpui::{
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+};
 
 /// Locale keys this notice uses (all from the 1.x import-intent UI). The typed
 /// `keys::` constants already fail the build when a key is missing in en; the
@@ -34,6 +36,7 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
     let tokens = theme::tokens(cx);
 
     let mut notice = gpui::div()
+        .debug_selector(|| "import-notice".into())
         .flex()
         .flex_col()
         .gap(spacing::SM)

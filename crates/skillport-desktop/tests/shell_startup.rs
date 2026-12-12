@@ -47,6 +47,26 @@ fn onboarding_open(cx: &mut VisualTestContext) -> bool {
     modal_ids(cx).contains(&SharedString::from("onboarding"))
 }
 
+#[gpui::test]
+fn a_warm_deep_link_opens_import_on_the_current_page(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell_with(cx, ShellOptions::default());
+    harness
+        .view
+        .update(cx, |view, cx| view.navigate(Route::Settings, cx));
+    assert!(!shown(cx, "import-notice"));
+    let intent = skillport_core::services::deep_link::parse_import_deep_link(
+        "skillport://import?source=https%3A%2F%2Fgithub.com%2Fowner%2Frepo",
+    )
+    .unwrap();
+    harness
+        .intents
+        .update(cx, |model, cx| model.deliver(&intent, cx));
+    assert!(shown(cx, "import-notice"));
+    harness.intents.update(cx, |model, cx| model.dismiss(cx));
+    assert!(!shown(cx, "import-notice"));
+    assert!(shown(cx, "settings-show-onboarding"));
+}
+
 // ── Recovery ────────────────────────────────────────────────────────
 
 #[gpui::test]
@@ -140,6 +160,28 @@ fn a_refused_rebuild_shows_the_action_error_and_stays(cx: &mut TestAppContext) {
 }
 
 // ── Migration ───────────────────────────────────────────────────────
+
+#[gpui::test]
+fn migration_failure_before_mount_is_shown_once_without_details(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            early_migration: Some(MigrationProgress::Failed {
+                error: "private path".into(),
+            }),
+            ..ShellOptions::default()
+        },
+    );
+    assert_eq!(
+        toast_messages(cx),
+        ["Legacy Central migration failed. Check the runtime logs."]
+    );
+    harness.startup.update(cx, |model, cx| {
+        model.on_migration(&MigrationProgress::Started, cx)
+    });
+    redraw(cx);
+    assert_eq!(toast_messages(cx).len(), 1);
+}
 
 #[gpui::test]
 fn a_long_migration_shows_the_notice_then_the_1x_toast(cx: &mut TestAppContext) {

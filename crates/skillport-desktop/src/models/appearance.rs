@@ -426,28 +426,13 @@ impl AppearanceModel {
     /// Writes for one key run in order: each waits for the previous one, so a
     /// fast toggle can never end with the older value stored.
     fn save(&mut self, key: &'static str, value: &'static str, cx: &mut Context<Self>) {
-        let previous = self.save_tasks.remove(key);
-        let future = self.deps.store.save(key, value);
-        let task = cx.spawn(async move |this, cx| {
-            if let Some(previous) = previous {
-                previous.await;
-            }
-            let save = cx.update(|cx| spawn_core(cx, future));
-            let result = match save.await {
-                Ok(result) => result,
-                Err(error) => Err(error.to_string()),
-            };
-            if let Err(error) = result {
-                tracing::warn!(
-                    code = "appearance_save_failed",
-                    "Could not save an appearance setting"
-                );
-                let _ = this.update(cx, |model, cx| {
-                    model.last_error = Some(error);
-                    cx.notify();
-                });
-            }
-        });
+        let task = super::save::ordered_save(
+            self.save_tasks.remove(key),
+            self.deps.store.save(key, value),
+            "appearance_save_failed",
+            |model: &mut Self, error| model.last_error = Some(error),
+            cx,
+        );
         self.save_tasks.insert(key, task);
     }
 }

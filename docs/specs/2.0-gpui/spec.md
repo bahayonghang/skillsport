@@ -267,6 +267,7 @@ W3-01 核对结果（来源：`src-tauri/tauri.conf.json`、tauri-bundler 2.11.0
 - NSIS 的 `NSIS_HOOK_POSTINSTALL`（`packaging/windows/installer-hooks.nsh`）与 MSI 的 `util:RemoveFolderEx` 片段在安装 / 升级时删除上述 `EBWebView`（同级其他文件与 `~/.skillsmanage` 不动）。
 - 仍在 `skillport.exe` 旁安装 `skillport-cli.exe`（取自 `crates/skillport-cli`，其 `build.rs` 静态链接 VC 运行时，与 1.x 一致）；不再安装 `release-signature-verifier.exe`。`/UPDATE` 与 silent 升级不运行 1.x 卸载程序，所以 NSIS 钩子在安装后删除 1.x 留下的这份；MSI 由 `MajorUpgrade` 随旧产品一并移除。MSI 中 `skillport-cli` 组件的 GUID 由标识派生（tauri 每次构建随机生成）。
 - `skillport.exe` 由 desktop crate 的 `build.rs` 嵌入版本信息、图标并静态链接 VC 运行时（1.x 由 tauri-build 提供）。
+- 安装冒烟先核对产物内嵌的身份摘要、产品名和版本。MSI 另核对发布者与升级代码。指定隔离数据目录的 GPUI 进程跳过正式协议修复，常规启动仍会修复缺失或失效的注册。冒烟脚本在启动和卸载后核对 HKCU 和 HKLM 中受保护的协议注册。
 
 构建方式见 `packaging/windows/README.md`。
 

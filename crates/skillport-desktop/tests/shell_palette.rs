@@ -171,6 +171,48 @@ fn nothing_typed_lists_commands_pages_skills_platforms_and_projects(cx: &mut Tes
 }
 
 #[gpui::test]
+fn a_palette_opened_before_platforms_and_projects_load_tracks_both(cx: &mut TestAppContext) {
+    let platforms = Platforms::default();
+    let gate = platforms.open.clone();
+    *gate.lock().unwrap() = false;
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            platforms,
+            projects_open: Some(gate.clone()),
+            ..ShellOptions::default()
+        },
+    );
+    press(cx, "ctrl-k");
+    let palette = palette(&harness, cx);
+    let has_group =
+        |cx: &mut VisualTestContext, group| hits(&palette, cx).iter().any(|(g, _)| *g == group);
+    assert!(!has_group(cx, SearchGroup::Platforms));
+    assert!(!has_group(cx, SearchGroup::Projects));
+    *gate.lock().unwrap() = true;
+    settle(cx, |cx| {
+        harness.platforms.read(cx).central_count().is_some()
+            && !harness.projects.read(cx).projects().is_empty()
+    });
+    assert!(has_group(cx, SearchGroup::Platforms));
+    assert!(has_group(cx, SearchGroup::Projects));
+    *gate.lock().unwrap() = false;
+    harness
+        .target
+        .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        harness.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    assert!(!has_group(cx, SearchGroup::Platforms));
+    assert!(!has_group(cx, SearchGroup::Projects));
+    type_text(cx, "gamma");
+    *gate.lock().unwrap() = true;
+    settle(cx, |cx| !harness.projects.read(cx).projects().is_empty());
+    press(cx, "enter");
+    assert_eq!(route(&harness, cx), Route::Project("gamma".into()));
+}
+
+#[gpui::test]
 fn typing_filters_every_group_and_ranks_label_matches_first(cx: &mut TestAppContext) {
     let (harness, cx) = ready(cx);
     press(cx, "ctrl-k");
@@ -199,6 +241,35 @@ fn typing_filters_every_group_and_ranks_label_matches_first(cx: &mut TestAppCont
 }
 
 // ── Keyboard selection and running ───────────────────────────────
+
+#[gpui::test]
+fn pending_input_cannot_run_the_previous_highlight_or_row(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::InputEvent;
+
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    let palette = palette(&harness, cx);
+    // Dispatch a change without pumping the background executor between
+    // typing and selecting. The initial highlight is the rescan action.
+    cx.update(|window, cx| {
+        let field = palette.read(cx).input().clone();
+        field.update(cx, |field, cx| {
+            field.set_value("settings", window, cx);
+            cx.emit(InputEvent::Change);
+        });
+    });
+    cx.update(|window, cx| {
+        palette.update(cx, |palette, cx| {
+            assert!(palette.is_searching());
+            palette.run_highlighted(window, cx);
+            palette.run_index(0, window, cx);
+            assert!(palette.highlighted().is_none());
+        });
+    });
+    assert!(open(cx, DIALOG_KEY));
+    press(cx, "enter");
+    assert_eq!(route(&harness, cx), Route::Settings);
+}
 
 #[gpui::test]
 fn arrows_move_the_highlight_and_wrap(cx: &mut TestAppContext) {
@@ -356,8 +427,8 @@ fn enter_dispatches_each_supported_central_command_to_the_page(cx: &mut TestAppC
             central: harness.central.clone(),
             skill_index: Default::default(),
             actions,
-            platforms: vec![],
-            projects: vec![],
+            platforms: harness.platforms.clone(),
+            projects: harness.projects.clone(),
             navigate: Rc::new(|_, _, _| panic!("expected a Central command")),
         };
         cx.update(|window, cx| palette::open(input, window, cx));
@@ -373,11 +444,36 @@ fn enter_dispatches_each_supported_central_command_to_the_page(cx: &mut TestAppC
 // ── Central status ───────────────────────────────────────────────
 
 #[gpui::test]
+fn a_failed_target_load_drops_previous_skills_from_the_open_palette(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    let palette = palette(&harness, cx);
+    type_text(cx, "alpha-skill");
+    assert_eq!(highlighted(&palette, cx).0, SearchGroup::Skills);
+
+    *harness.central_error.lock().unwrap() = Some("load failed");
+    harness
+        .target
+        .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        matches!(
+            harness.central.read(cx).state(),
+            skillport_desktop::models::central::CentralListState::Failed(_)
+        )
+    });
+    assert!(hits(&palette, cx).is_empty());
+    assert!(shown(cx, "palette-skills-error"));
+    press(cx, "escape");
+    press(cx, "ctrl-k");
+    assert!(shown(cx, "palette-skills-error"));
+}
+
+#[gpui::test]
 fn a_failed_central_load_shows_an_error_with_retry(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell_with(
         cx,
         ShellOptions {
-            central_error: Some("database is locked".into()),
+            central_error: Some("database is locked"),
             ..ShellOptions::default()
         },
     );
@@ -391,6 +487,11 @@ fn a_failed_central_load_shows_an_error_with_retry(cx: &mut TestAppContext) {
     press(cx, "ctrl-k");
     assert!(shown(cx, "palette-skills-error"));
     // Pages and commands still search while skills are unavailable.
+    let active = palette(&harness, cx);
+    assert_eq!(
+        cx.update(|_, cx| active.read(cx).skills_status(cx)),
+        palette::SkillsStatus::Failed("The operation failed. See runtime logs for details.".into())
+    );
     type_text(cx, "settings");
     let palette = palette(&harness, cx);
     assert_eq!(highlighted(&palette, cx).0, SearchGroup::Pages);

@@ -15,14 +15,12 @@ use gpui::{
 use std::sync::Arc;
 
 use super::card_bench;
-use super::import_notice;
 use super::nav_entries::route_title;
 use super::onboarding::ShowOnboarding;
 use super::palette::{CentralCommand, CentralPaletteInput, PaletteAction};
 use super::route::Route;
-use crate::i18n::{keys, t, t_with};
+use crate::i18n::{format_backend_error, keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
-use crate::models::import_intent::ImportIntentModel;
 use crate::perf::{self, CardsLayout};
 use crate::theme;
 use crate::theme::tokens::{size as metrics, spacing};
@@ -43,13 +41,9 @@ pub struct Pages {
 }
 
 impl Pages {
-    pub fn new(
-        central: Entity<CentralModel>,
-        import_intents: Entity<ImportIntentModel>,
-        cx: &mut App,
-    ) -> Self {
+    pub fn new(central: Entity<CentralModel>, cx: &mut App) -> Self {
         Self {
-            central: cx.new(|cx| CentralPage::new(central, import_intents, cx)),
+            central: cx.new(|cx| CentralPage::new(central, cx)),
         }
     }
 
@@ -110,30 +104,21 @@ type BenchCards = (Arc<[String]>, Entity<CardList<CentralCard>>);
 /// header and command bar. The W2 Central page replaces it with SkillCards.
 pub struct CentralPage {
     central: Entity<CentralModel>,
-    import_intents: Entity<ImportIntentModel>,
     rows: FixedRows,
     scroll: VirtualListScrollHandle,
     bench: Option<BenchCards>,
-    _subscriptions: Vec<Subscription>,
+    _subscription: Subscription,
 }
 
 impl CentralPage {
-    pub fn new(
-        central: Entity<CentralModel>,
-        import_intents: Entity<ImportIntentModel>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let subscriptions = vec![
-            cx.observe(&central, |_, _, cx| cx.notify()),
-            cx.observe(&import_intents, |_, _, cx| cx.notify()),
-        ];
+    pub fn new(central: Entity<CentralModel>, cx: &mut Context<Self>) -> Self {
+        let subscription = cx.observe(&central, |_, _, cx| cx.notify());
         Self {
             central,
-            import_intents,
             rows: FixedRows::new(ROW_HEIGHT),
             scroll: VirtualListScrollHandle::new(),
             bench: None,
-            _subscriptions: subscriptions,
+            _subscription: subscription,
         }
     }
 
@@ -185,7 +170,10 @@ impl CentralPage {
                 let central = self.central.clone();
                 EmptyState::new(
                     "central-error",
-                    t_with(keys::central::refreshError, &[("error", error.as_str())]),
+                    t_with(
+                        keys::central::refreshError,
+                        &[("error", format_backend_error(&error).as_ref())],
+                    ),
                 )
                 .error(true)
                 .action(
@@ -263,7 +251,6 @@ impl Render for CentralPage {
                 IconName::RefreshCw,
                 move |_, cx| central.update(cx, |model, cx| model.reload(cx)),
             )))
-            .children(import_notice::render(&self.import_intents, cx))
             .child(body.child(self.render_body(window, cx)))
     }
 }
