@@ -16,7 +16,7 @@ use skillport_desktop::i18n::Language;
 use skillport_desktop::models::appearance::{
     AppearanceDeps, AppearanceModel, AppearanceStore, StoreFuture, StoredAppearance,
 };
-use skillport_desktop::models::central::{CentralModel, CentralSkillSummary};
+use skillport_desktop::models::central::{library::Library, CentralModel};
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
 use skillport_desktop::models::import_intent::ImportIntentModel;
@@ -326,6 +326,7 @@ pub struct Harness {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
     pub projects_open: Option<Arc<Mutex<bool>>>,
@@ -343,6 +344,7 @@ impl Default for ShellOptions {
     fn default() -> Self {
         Self {
             platforms: Platforms::default(),
+            central_db: None,
             early_migration: None,
             projects_open: None,
             startup: StartupStatus::Ready,
@@ -412,6 +414,9 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
+                if let Some(path) = options.central_db {
+                    return CentralModel::production(skillport_desktop::core_state::CoreState::new(path), cx);
+                }
                 CentralModel::new(
                     Arc::new(move || {
                         loads.fetch_add(1, Ordering::SeqCst);
@@ -423,11 +428,15 @@ pub fn mount_shell_with(
                                     error,
                                     true,
                                 )),
-                                None => Ok(vec![CentralSkillSummary::new(
-                                    "alpha-skill",
-                                    "alpha-skill",
-                                    Some("Reviews pull requests"),
-                                )]),
+                                None => {
+                                    let skill=serde_json::from_value(serde_json::json!({
+                                        "id":"alpha-skill","uid":"alpha-uid","name":"alpha-skill",
+                                        "description":"Reviews pull requests","file_path":"/alpha",
+                                        "is_central":true,"scanned_at":"","created_at":"","updated_at":"",
+                                        "linked_agents":[],"shared_root_agents":[],"tags":[],"is_source_unknown":true
+                                    })).unwrap();
+                                    Ok(Library{target:"local".into(),rows:vec![skillport_desktop::views::central::Row::new(skill,None,false)],..Default::default()})
+                                },
                             }
                         })
                     }),

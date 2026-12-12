@@ -1,13 +1,17 @@
 //! `CentralModel`: the Central Skills list read through `OperationRunner`.
 //!
-//! W0 keeps only names. The state machine ([`CentralList`]) is pure so it can
-//! be tested without GPUI; the entity wires it to the bridge.
+//! Full active-target snapshots back the page and a stable summary index
+//! backs the global palette. Both advance with the same generation.
+
+pub mod progress;
+
+pub mod library;
 
 use std::sync::Arc;
 
 use gpui::{Context, Task};
+use library::{Edit, Library};
 use skillport_core::ipc_error::IpcError;
-use skillport_core::operations::skills::get_central_skills;
 
 use super::core_future::{state_error, task_error, CoreFuture};
 use crate::bridge::spawn_core;
@@ -105,39 +109,83 @@ impl CentralList {
 }
 
 /// Produces the Central skills. Runs on the core runtime.
-pub type CentralSource = Arc<dyn Fn() -> CoreFuture<Vec<CentralSkillSummary>> + Send + Sync>;
+pub type CentralSource = Arc<dyn Fn() -> CoreFuture<Library> + Send + Sync>;
 
-/// The real source: the shared [`CoreState`] (opened once, migrations and
-/// seeding exactly as 1.x does at startup); reads the list through the
-/// `get_central_skills` runtime boundary of `OperationRunner`.
 pub fn core_source(core: CoreState) -> CentralSource {
     Arc::new(move || {
         let core = core.clone();
         Box::pin(async move {
             let state = core.get().await.map_err(state_error)?;
-            let skills = get_central_skills(&state).await?;
-            Ok(skills
-                .into_iter()
-                .map(|skill| CentralSkillSummary {
-                    id: skill.id,
-                    name: skill.name,
-                    description: skill.description,
-                })
-                .collect())
+            Library::load(&state).await
         })
     })
 }
 
+pub struct Edited(pub Result<(), skillport_core::ipc_error::IpcError>);
+impl gpui::EventEmitter<Edited> for CentralModel {}
+
 /// The Central list entity.
 pub struct CentralModel {
+    core: Option<CoreState>,
+    library: Option<Arc<Library>>,
+    editing: bool,
+    progress: progress::Progress,
+    progress_pending: bool,
     list: CentralList,
     source: CentralSource,
     load_task: Option<Task<()>>,
 }
 
 impl CentralModel {
+    pub fn production(core: CoreState, cx: &mut Context<Self>) -> Self {
+        let mut model = Self::new(core_source(core.clone()), cx);
+        model.core = Some(core);
+        model
+    }
+
+    pub fn library(&self) -> Option<&Arc<Library>> {
+        self.library.as_ref()
+    }
+
+    pub fn editing(&self) -> bool {
+        self.editing
+    }
+
+    pub fn edit(&mut self, edit: Edit, target: String, cx: &mut Context<Self>) {
+        if self.editing || self.library.as_ref().is_none_or(|lib| lib.target != target) {
+            return;
+        }
+        let Some(core) = self.core.clone() else {
+            return;
+        };
+        self.editing = true;
+        cx.notify();
+        let operation = spawn_core(cx, async move {
+            let state = core.get().await.map_err(state_error)?;
+            edit.apply(&state, &target).await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = operation.await.unwrap_or_else(|_| Err(task_error()));
+            this.update(cx, |model, cx| {
+                model.editing = false;
+                if result.is_ok() {
+                    model.reload(cx);
+                }
+                cx.emit(Edited(result));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn new(source: CentralSource, cx: &mut Context<Self>) -> Self {
         let mut model = Self {
+            core: None,
+            library: None,
+            editing: false,
+            progress: progress::Progress::default(),
+            progress_pending: false,
             list: CentralList::default(),
             source,
             load_task: None,
@@ -155,10 +203,46 @@ impl CentralModel {
         self.list.skills()
     }
 
+    pub fn progress(&self) -> Option<(f32, bool)> {
+        self.progress.line()
+    }
+
+    /// Multiple events in one frame update the same line. Only schedule a
+    /// notification while a changed line is waiting to be drawn.
+    pub fn on_progress(
+        &mut self,
+        event: &skillport_core::events::CoreEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.progress();
+        self.progress.receive(event);
+        if self.progress_pending || self.progress() == previous {
+            return;
+        }
+        let Some(window) = cx.windows().into_iter().next() else {
+            return;
+        };
+        let model = cx.entity().downgrade();
+        self.progress_pending = window
+            .update(cx, |_, window, _| {
+                window.on_next_frame(move |_, cx| {
+                    model
+                        .update(cx, |this, cx| {
+                            this.progress_pending = false;
+                            cx.notify();
+                        })
+                        .ok();
+                });
+            })
+            .is_ok();
+    }
+
     /// A target change invalidates even the fallback rows of a failed refresh.
     pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
         self.list.state = CentralListState::Loading;
         self.list.skills = None;
+        self.library = None;
+        self.progress = Default::default();
         self.reload(cx);
     }
 
@@ -169,7 +253,23 @@ impl CentralModel {
         self.load_task = Some(cx.spawn(async move |this, cx| {
             let result = load.await.unwrap_or_else(|_| Err(task_error()));
             let _ = this.update(cx, |model, cx| {
-                if model.list.finish_load(generation, result) {
+                if generation != model.list.generation {
+                    return;
+                }
+                let summaries = result.map(|library| {
+                    let summaries = library
+                        .rows
+                        .iter()
+                        .map(|row| CentralSkillSummary {
+                            id: row.skill.id.clone(),
+                            name: row.skill.name.clone(),
+                            description: row.skill.description.clone(),
+                        })
+                        .collect();
+                    model.library = Some(Arc::new(library));
+                    summaries
+                });
+                if model.list.finish_load(generation, summaries) {
                     cx.notify();
                 }
             });

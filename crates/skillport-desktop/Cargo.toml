@@ -29,6 +29,8 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 serde.workspace = true
+chrono.workspace = true
+form_urlencoded = "1"
 async-channel = "2.5"
 futures-util.workspace = true
 # Single-instance forwarding (spec D31): Windows named pipe / Unix local socket.

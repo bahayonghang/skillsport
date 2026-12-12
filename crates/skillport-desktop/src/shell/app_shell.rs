@@ -134,7 +134,19 @@ pub struct AppShell {
 impl AppShell {
     pub fn new(deps: ShellDeps, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
+        let pages = Pages::new(
+            deps.central.clone(),
+            deps.target.clone(),
+            deps.platforms.clone(),
+            deps.settings,
+            window,
+            cx,
+        );
+        cx.defer_in(window, |this, _, cx| this.index_skills(cx));
         let subscriptions = vec![
+            cx.subscribe(&pages.central, |this, _, route: &Route, cx| {
+                this.navigate(route.clone(), cx)
+            }),
             cx.observe_in(&settings, window, |this, _, window, cx| {
                 this.offer_onboarding(window, cx);
                 cx.notify();
@@ -185,7 +197,7 @@ impl AppShell {
             target: deps.target,
             platforms: deps.platforms,
             projects: deps.projects,
-            pages: Pages::new(deps.central.clone(), deps.settings, cx),
+            pages,
             import_intents: deps.import_intents,
             central: deps.central,
             startup: deps.startup,

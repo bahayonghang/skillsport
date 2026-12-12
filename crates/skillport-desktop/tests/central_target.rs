@@ -39,12 +39,16 @@ async fn central_source_follows_the_active_database() {
     .await
     .unwrap();
     let read = core_source(core);
-    assert_eq!(read().await.unwrap()[0].id, "local-only");
+    let library = read().await.unwrap();
+    assert_eq!(library.target, "local");
+    assert_eq!(library.rows[0].skill.id, "local-only");
     db::set_setting(local, "active_target_id_v1", "wsl-test")
         .await
         .unwrap();
+    let library = read().await.unwrap();
+    assert_eq!(library.target, "wsl-test");
     assert!(
-        read().await.unwrap().is_empty(),
+        library.rows.is_empty(),
         "a fresh WSL cache has no local skills"
     );
 }
