@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { windowsReleaseAssetNames } from "./release-artifacts.mjs";
 
 export function parseArgs(argv) {
   const args = {
@@ -69,7 +70,11 @@ export function readSignature(assetPath) {
 }
 
 export function buildLatestMetadata(args) {
+  if (args.tag !== `v${args.version}`) throw new Error("Release tag/version mismatch.");
   const nsisAsset = findAsset(args.assetDir, /windows_x64_nsis\.exe$/i, "Windows x64 NSIS asset");
+  if (path.basename(nsisAsset) !== windowsReleaseAssetNames(args.version).nsis) {
+    throw new Error(`Expected the canonical Windows NSIS asset for ${args.version}.`);
+  }
   const signature = readSignature(nsisAsset);
   const assetName = path.basename(nsisAsset);
   const notes = fs.existsSync("release-body.md") ? fs.readFileSync("release-body.md", "utf8") : undefined;

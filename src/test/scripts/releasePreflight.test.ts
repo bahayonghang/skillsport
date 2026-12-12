@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -79,6 +80,54 @@ afterEach(() => {
 });
 
 describe("release preflight metadata", () => {
+  it("binds the five GPUI assets to the exact bytes recorded by the Windows builder", () => {
+    const { root, args } = fixture();
+    const assetDir = path.join(root, "assets");
+    fs.mkdirSync(assetDir);
+    const nsis = "skillport_2.0.0_windows_x64_nsis.exe";
+    const msi = "skillport_2.0.0_windows_x64.msi";
+    const zip = "skillport_2.0.0_windows_x64.zip";
+    const platform = {
+      url: `https://github.com/example/repo/releases/download/v2.0.0/${nsis}`,
+      signature: "wrapped-signature",
+    };
+    const latest = JSON.stringify({
+      version: "2.0.0",
+      platforms: { "windows-x86_64-nsis": platform, "windows-x86_64": platform },
+    });
+    const assets = { [nsis]: "installer", [msi]: "msi", [zip]: "zip", [nsis + ".sig"]: platform.signature, "latest.json": latest };
+    const state = JSON.parse(fs.readFileSync(args.signingState, "utf8"));
+    const sha256 = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
+    state.files["skillport.exe"].sha256 = sha256("exe");
+    state.cliSha256 = sha256("cli");
+    state.digests = {};
+    for (const [name, bytes] of Object.entries(assets)) {
+      fs.writeFileSync(path.join(assetDir, name), bytes);
+      state.digests[name] = sha256(bytes);
+    }
+    fs.writeFileSync(args.signingState, JSON.stringify(state));
+    const check = () => validateReleasePreflight({ ...args, assetDir, tag: "v2.0.0", version: "2.0.0" });
+    expect(check().assetName).toBe(nsis);
+    for (const [name, bytes] of Object.entries(assets)) {
+      fs.appendFileSync(path.join(assetDir, name), " ");
+      expect(check, name).toThrow(/SHA-256/);
+      fs.writeFileSync(path.join(assetDir, name), bytes);
+    }
+    fs.truncateSync(path.join(assetDir, nsis), 25_000_001);
+    expect(check).toThrow(/25 MB/);
+  });
+
+  it("rejects a self-consistent feed linking to a renamed NSIS", () => {
+    const { root, latestPath, args } = fixture();
+    const oldName = "skillport_1.2.3_windows_x64_nsis.exe";
+    const renamed = "skillport_9.0.0_windows_x64_nsis.exe";
+    for (const suffix of ["", ".sig"]) {
+      fs.renameSync(path.join(root, oldName + suffix), path.join(root, renamed + suffix));
+    }
+    fs.writeFileSync(latestPath, fs.readFileSync(latestPath, "utf8").replaceAll(oldName, renamed));
+    expect(() => validateReleasePreflight(args)).toThrow(/canonical/);
+  });
+
   it("accepts matching updater metadata", () => {
     const { args } = fixture();
     expect(validateReleasePreflight(args).assetName).toBe("skillport_1.2.3_windows_x64_nsis.exe");

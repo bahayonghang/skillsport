@@ -85,7 +85,7 @@ export function validateArtifactInventory(fileNames, version, { includeChecksums
   return actual;
 }
 
-function sha256(filePath) {
+export function sha256(filePath) {
   return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
 }
 
