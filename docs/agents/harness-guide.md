@@ -150,8 +150,9 @@ Historical pin results do not establish current gate results.
 
 `.gitignore` layered exceptions for two inject hooks and three Kimi skills. Hooks SHA256
 `e4eee1adbebb5c45bd615254fc33e56f7b29dea841b372f4fb58aba6a33c355b` (both inject files
-identical). Tracked. Required-hook absence fails closed. `rust-platform` lane is clippy →
-cargo test → trellis-python (Windows `python` / POSIX `python3`). Isolated
+identical). Tracked. Required-hook absence fails closed. At that milestone the
+`rust-platform` lane included `trellis-python`. For the current checks see
+[Build and test](build-and-test.md#rust-platform-lane). Isolated
 `trellis init --skip-existing` left hook bytes unchanged. Python 54 / 4 skip. Vitest
 `runCi` + contract 18 passed **direct**. Missing-hook fixture exit 1.
 

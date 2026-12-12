@@ -7,17 +7,14 @@ use gpui::{App, AppContext as _, Context, Entity, Window};
 
 use super::AppShell;
 use crate::i18n::{keys, t};
-use crate::models::appearance::ThemePreference;
 use crate::models::settings::SettingsModel;
 use crate::perf;
 use crate::shell::layout::SidebarMode;
 use crate::shell::palette::{
-    self, perf_drive, platform_docs, project_docs, skill_docs, CommandPalette, PaletteAction,
-    PaletteInput,
+    self, perf_drive, skill_docs, CommandPalette, PaletteAction, PaletteInput,
 };
 use crate::shell::shortcuts_sheet::{self, SHEET_KEY};
-use crate::theme;
-use crate::theme::tokens::Mode;
+use crate::shell::title_bar::theme_toggle;
 use crate::ui::{IconName, OverlayLayer};
 
 /// A text field has keyboard focus (the `Input` key context is on the
@@ -44,13 +41,6 @@ impl AppShell {
         if modal_open(palette::DIALOG_KEY, window, cx) {
             return None;
         }
-        let platforms = self.platforms.read(cx);
-        let platform_docs = platform_docs(
-            platforms.agents(),
-            platforms.visibility(),
-            platforms.counts(),
-        );
-        let project_docs = project_docs(self.projects.read(cx).projects());
         let mut actions = self.shell_actions(window, cx);
         actions.extend(self.pages.palette_actions(self.history.current(), cx));
         let shell = cx.entity().downgrade();
@@ -58,8 +48,8 @@ impl AppShell {
             central: self.central.clone(),
             skill_index: self.skill_index.clone(),
             actions,
-            platforms: platform_docs,
-            projects: project_docs,
+            platforms: self.platforms.clone(),
+            projects: self.projects.clone(),
             navigate: Rc::new(move |route, _, cx| {
                 shell.update(cx, |shell, cx| shell.navigate(route, cx)).ok();
             }),
@@ -91,20 +81,7 @@ impl AppShell {
         let prefs = *self.settings.read(cx).sidebar();
         let expanded =
             self.layout.mode(&prefs, window.viewport_size().width) == SidebarMode::Expanded;
-        let dark = cx.global::<theme::Appearance>().mode == Mode::Dark;
-        let (theme_label, next_theme, theme_icon) = if dark {
-            (
-                t(keys::sidebar::themeToggleLight),
-                ThemePreference::Light,
-                IconName::Sun,
-            )
-        } else {
-            (
-                t(keys::sidebar::themeToggleDark),
-                ThemePreference::Dark,
-                IconName::Moon,
-            )
-        };
+        let (theme_icon, theme_label, next_theme) = theme_toggle(cx);
         let (sidebar_label, sidebar_icon) = if expanded {
             (t(keys::sidebar::collapseSidebar), IconName::PanelLeftClose)
         } else {

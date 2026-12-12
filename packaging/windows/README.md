@@ -34,8 +34,11 @@ from the tauri-bundler templates 1.x used, so 2.0 replaces an installed 1.x in p
 
 ## Building
 
+Build the desktop and CLI separately to keep GPUI's `serde_json` ordering feature out of the CLI.
+
 ```sh
-cargo build -p skillport-desktop -p skillport-cli --release --locked
+cargo build -p skillport-desktop --release --locked
+cargo build -p skillport-cli --release --locked
 node scripts/release/build-windows-artifacts.mjs \
   [--identity packaging/windows/smoke-identity.json] [--only nsis,msi,zip] \
   [--binary <exe>] [--cli-binary <exe>] [--version <semver>] [--out <dir>]
@@ -79,7 +82,15 @@ dir; deep-link schemes; MSI upgrade code; artifact prefix), otherwise the build 
 Only build-and-install the release identity on a disposable machine: it overwrites or upgrades an
 installed SkillPort. Local install runs use `smoke-identity.json` through
 `scripts/release/windows-installer-smoke.ps1 -IdentityPath`, which refuses the release identity
-without `-AllowReleaseIdentity`.
+without `-AllowReleaseIdentity`. NSIS stores the SHA-256 digest of the normalized identity JSON
+in the PE `Comments` resource and MSI in the `SkillPortIdentityHash` property. Before any setup,
+the smoke helper matches this digest, product name and version, plus the MSI manufacturer and
+upgrade code. Renaming the installer has no effect. Rebuild any unstamped 2.0 artifacts before use.
+Authenticode remains a separate signing requirement.
+
+The isolated smoke launch skips protocol repair. The helper checks the production scheme in
+both registry hives during test runs and checks that the other hive's registration did not
+change for the installed scheme. It reports unexpected changes without deleting those keys.
 
 ## Executable
 

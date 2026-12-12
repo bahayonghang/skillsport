@@ -18,6 +18,9 @@ impl Catalog {
         let path = format!("backendErrors.{}", error.code);
         match self.find(&path) {
             Some(key) => self.t(language, key),
+            None if error.code == "internal.unexpected" => {
+                self.t(language, super::keys::shell::operationFailed)
+            }
             None => SharedString::from(error.message.clone()),
         }
     }
@@ -57,9 +60,16 @@ mod tests {
     }
 
     #[test]
+    fn an_internal_error_never_renders_a_task_detail() {
+        let rejected = error("internal.unexpected", "private path");
+        let zh = catalog().format_backend_error(Language::Zh, &rejected);
+        assert_eq!(zh.as_ref(), "操作失败。请查看运行日志。");
+    }
+
+    #[test]
     fn an_unknown_code_falls_back_to_the_public_message_only() {
         let rejected = error(
-            "internal.unexpected",
+            "unknown.code",
             "The operation failed. See runtime logs for details.",
         );
         let text = catalog().format_backend_error(Language::En, &rejected);
@@ -67,10 +77,7 @@ mod tests {
             text.as_ref(),
             "The operation failed. See runtime logs for details."
         );
-        assert!(
-            !text.contains("internal.unexpected"),
-            "the code is not shown"
-        );
+        assert!(!text.contains("unknown.code"), "the code is not shown");
     }
 
     #[test]

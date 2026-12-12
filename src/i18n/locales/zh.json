@@ -3118,6 +3118,8 @@
     "refreshCentral": "刷新中央技能库"
   },
   "shell": {
+    "migrationFailed": "旧版中央库迁移失败。请查看运行日志。",
+    "operationFailed": "操作失败。请查看运行日志。",
     "groupInsights": "洞察",
     "groupLibrary": "库",
     "groupSources": "来源",

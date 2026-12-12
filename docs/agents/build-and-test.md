@@ -37,20 +37,17 @@ already run.
 - `just check` runs the quick CI lane after synchronizing version metadata locally.
 - `just version-check` verifies package, Tauri, and Cargo versions without changing files.
 
-## Python lane
+## Rust platform lane
 
-The `rust-platform` lane is `clippy` → `clippy-desktop` → `cargo test` → `test-desktop`
-(1.x packages and the GPUI desktop crate in separate Cargo invocations, all `--locked`) →
-`trellis-python`. Windows uses `python`; POSIX uses `python3`. The step runs
-`python -X utf8 -m unittest discover -s .trellis/scripts/tests -p test_*.py`. Missing required
-inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and macOS hosted
+The `rust-platform` lane runs `clippy` → `clippy-desktop` → `test` → `test-desktop`.
+Both Clippy and the tests use separate locked Cargo invocations for the 1.x packages
+and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS hosted
 `rust-platform` runners remain **UNVERIFIED**.
 
 ## Required Gates
 
 - `just ci` is the repository completion gate. It runs common checks, frontend validation/build,
-  documentation checks, Rust formatting/IPC checks, current-platform Clippy, locked Rust tests,
-  and the Trellis Python suite on the rust-platform lane.
+  documentation checks, Rust formatting/IPC checks, current-platform Clippy and locked Rust tests.
 - `just audit` checks dependency advisories.
 - Frontend changes normally require `pnpm typecheck` and `pnpm lint`; interaction/state changes
   also require the focused Vitest tests.

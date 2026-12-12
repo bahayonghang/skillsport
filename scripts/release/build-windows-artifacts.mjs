@@ -5,7 +5,8 @@
 // the exe and both installers, then the NSIS updater signature and
 // latest.json follow (spec §7.2).
 //
-//   cargo build -p skillport-desktop -p skillport-cli --release --locked
+//   cargo build -p skillport-desktop --release --locked
+//   cargo build -p skillport-cli --release --locked
 //   node scripts/release/build-windows-artifacts.mjs [--identity <json>]
 //     [--binary <exe>] [--cli-binary <exe>] [--version <semver>] [--out <dir>]
 //     [--only nsis,msi,zip]

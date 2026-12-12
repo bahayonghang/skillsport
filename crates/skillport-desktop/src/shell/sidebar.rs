@@ -150,7 +150,6 @@ impl AppShell {
         .count(target.count)
         .selected(selected)
         .rail(rail)
-        .full_name_tooltip(true)
         .on_click(move |_, _, cx| shell.update(cx, |shell, cx| shell.navigate(route.clone(), cx)))
         .into_any_element()
     }
@@ -312,6 +311,7 @@ impl AppShell {
             .flex_col()
             .gap(spacing::XS);
         if !rail {
+            let shell = cx.entity();
             section = section.child(
                 SectionHeader::new(
                     "projects-toggle",
@@ -320,6 +320,9 @@ impl AppShell {
                     open,
                 )
                 .automation_id("projects-toggle")
+                .on_title(automation_id(&Route::Projects), move |_, _, cx| {
+                    shell.update(cx, |shell, cx| shell.navigate(Route::Projects, cx))
+                })
                 .busy(scanning.iter().any(|s| *s))
                 .on_toggle(move |_, _, cx| {
                     settings.update(cx, |settings, cx| {
@@ -356,7 +359,6 @@ impl AppShell {
                 .pending(scanning)
                 .selected(selected)
                 .rail(rail)
-                .full_name_tooltip(true)
                 .on_click(move |_, _, cx| {
                     shell.update(cx, |shell, cx| shell.navigate(route.clone(), cx))
                 });

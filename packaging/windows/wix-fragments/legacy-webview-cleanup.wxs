@@ -10,10 +10,11 @@
   util:RemoveFolderEx. The app data directory is never touched.
 
   Rendered with scripts/release/bundler-template.mjs (no escaping, like
-  main.wxs): bundle_id, manufacturer, product_name, component_id.
+  main.wxs): bundle_id, manufacturer, product_name, component_id, identity_hash.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
     <Fragment>
+        <Property Id="SkillPortIdentityHash" Value="{{identity_hash}}" />
         <!-- Runs before WixRemoveFoldersEx, which is scheduled before CostInitialize. -->
         <SetProperty Id="SKILLPORTLEGACYWEBVIEWDIR" Value="[LocalAppDataFolder]{{bundle_id}}\EBWebView" After="AppSearch" Sequence="both" />
 

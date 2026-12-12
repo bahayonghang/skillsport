@@ -142,6 +142,22 @@ fn drag_area(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .window_control_area(WindowControlArea::Drag)
 }
 
+/// The title button and command palette describe the same next theme.
+pub(super) fn theme_toggle(cx: &App) -> (IconName, gpui::SharedString, ThemePreference) {
+    match cx.global::<theme::Appearance>().mode {
+        Mode::Dark => (
+            IconName::Sun,
+            t(keys::sidebar::themeToggleLight),
+            ThemePreference::Light,
+        ),
+        Mode::Light => (
+            IconName::Moon,
+            t(keys::sidebar::themeToggleDark),
+            ThemePreference::Dark,
+        ),
+    }
+}
+
 impl RenderOnce for TitleBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let maximize_icon = if window.is_maximized() {
@@ -149,20 +165,7 @@ impl RenderOnce for TitleBar {
         } else {
             IconName::WindowMaximize
         };
-        let dark = cx.global::<theme::Appearance>().mode == Mode::Dark;
-        let (theme_icon, theme_label, next_theme) = if dark {
-            (
-                IconName::Sun,
-                t(keys::sidebar::themeToggleLight),
-                ThemePreference::Light,
-            )
-        } else {
-            (
-                IconName::Moon,
-                t(keys::sidebar::themeToggleDark),
-                ThemePreference::Dark,
-            )
-        };
+        let (theme_icon, theme_label, next_theme) = theme_toggle(cx);
         let (toggle_icon, toggle_label) = if self.sidebar_expanded {
             (IconName::PanelLeftClose, t(keys::sidebar::collapseSidebar))
         } else {

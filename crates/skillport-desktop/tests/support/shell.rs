@@ -82,7 +82,14 @@ impl TargetSource for Targets {
         Box::pin(async move {
             let mut local = local_target();
             local.is_active = !wsl;
-            Ok(vec![local, wsl_target(wsl)])
+            let ssh = TargetSummary {
+                id: "ssh-lab".into(),
+                kind: TargetKind::Ssh,
+                label: "Test Lab".into(),
+                is_active: false,
+                ..local_target()
+            };
+            Ok(vec![local, wsl_target(wsl), ssh])
         })
     }
 
@@ -98,7 +105,7 @@ impl TargetSource for Targets {
     }
 
     fn probe_ssh(&self, _: String) -> CoreFuture<bool> {
-        Box::pin(async { Ok(true) })
+        Box::pin(async { Ok(false) })
     }
 }
 
@@ -180,11 +187,15 @@ fn project(id: &str, pinned: bool, count: u32) -> ProjectDto {
 
 /// alpha (2), beta (7, pinned), gamma (9).
 #[derive(Default)]
-pub struct Projects;
+pub struct Projects(Option<Arc<Mutex<bool>>>);
 
 impl ProjectsSource for Projects {
     fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
-        Box::pin(async {
+        let open = self.0.clone();
+        Box::pin(async move {
+            while open.as_ref().is_some_and(|gate| !*gate.lock().unwrap()) {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
             Ok(vec![
                 project("alpha", false, 2),
                 project("beta", true, 7),
@@ -261,6 +272,7 @@ pub struct Harness {
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
     pub central: Entity<CentralModel>,
+    pub intents: Entity<ImportIntentModel>,
     pub startup: Entity<StartupModel>,
     pub data_watch: Entity<DataWatchModel>,
     pub store: Arc<MemoryStore>,
@@ -270,24 +282,28 @@ pub struct Harness {
     /// How many times the Central list was read.
     pub central_loads: Arc<AtomicUsize>,
     /// While `Some`, Central loads fail with this message.
-    pub central_error: Arc<Mutex<Option<String>>>,
+    pub central_error: Arc<Mutex<Option<&'static str>>>,
 }
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
+    pub projects_open: Option<Arc<Mutex<bool>>>,
     pub startup: StartupStatus,
     /// The stored `onboarding_completed_v2`; `true` keeps the first-run
     /// onboarding out of tests that are not about it.
     pub onboarding_completed: bool,
     /// Central loads fail with this message (until the test clears it).
-    pub central_error: Option<String>,
+    pub central_error: Option<&'static str>,
 }
 
 impl Default for ShellOptions {
     fn default() -> Self {
         Self {
             platforms: Platforms::default(),
+            early_migration: None,
+            projects_open: None,
             startup: StartupStatus::Ready,
             onboarding_completed: true,
             central_error: None,
@@ -328,9 +344,10 @@ pub fn mount_shell_with(
     let startup_source = Arc::new(ScriptedStartup::new(options.startup.clone()));
     let marker = Arc::new(Marker::default());
     let central_loads = Arc::new(AtomicUsize::new(0));
-    let central_error = Arc::new(Mutex::new(options.central_error.clone()));
+    let central_error = Arc::new(Mutex::new(options.central_error));
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
+    let wait_for_projects = options.projects_open.is_none();
     let (settings, target, platform_model, projects, central, intents, startup, data_watch) = cx
         .update(|cx| {
             let settings = SettingsModel::install(
@@ -344,17 +361,21 @@ pub fn mount_shell_with(
             );
             let target = TargetModel::create(Arc::new(Targets::default()), cx);
             let platform_model = PlatformModel::create(platform_source.clone(), cx);
-            let projects = ProjectsModel::create(Arc::new(Projects), cx);
+            let projects = ProjectsModel::create(Arc::new(Projects(options.projects_open)), cx);
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
                 CentralModel::new(
                     Arc::new(move || {
                         loads.fetch_add(1, Ordering::SeqCst);
-                        let error = failing.lock().unwrap().clone();
+                        let error = *failing.lock().unwrap();
                         Box::pin(async move {
                             match error {
-                                Some(error) => Err(error),
+                                Some(error) => Err(skillport_core::ipc_error::IpcError::new(
+                                    "internal.unexpected",
+                                    error,
+                                    true,
+                                )),
                                 None => Ok(vec![CentralSkillSummary::new(
                                     "alpha-skill",
                                     "alpha-skill",
@@ -380,9 +401,12 @@ pub fn mount_shell_with(
                 data_watch,
             )
         });
+    if let Some(progress) = options.early_migration {
+        startup.update(cx, |model, cx| model.on_migration(&progress, cx));
+    }
     let deps = ShellDeps {
         central: central.clone(),
-        import_intents: intents,
+        import_intents: intents.clone(),
         target: target.clone(),
         platforms: platform_model.clone(),
         projects: projects.clone(),
@@ -402,6 +426,7 @@ pub fn mount_shell_with(
         platforms: platform_model,
         projects,
         central,
+        intents,
         startup,
         data_watch,
         store,
@@ -418,7 +443,7 @@ pub fn mount_shell_with(
             return settings && startup.needs_recovery();
         }
         let target = harness.target.read(cx).state().is_resolved();
-        let projects = !harness.projects.read(cx).projects().is_empty();
+        let projects = !wait_for_projects || !harness.projects.read(cx).projects().is_empty();
         let platforms = !wait_for_platforms || harness.platforms.read(cx).central_count().is_some();
         let baseline = harness.data_watch.read(cx).baseline().last().is_some();
         settings && startup.is_ready() && target && projects && platforms && baseline
