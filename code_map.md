@@ -51,6 +51,10 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   startup and scripted Central scenarios, `shell/dashboard/` for the panels,
   `models/dashboard.rs` for their independent reads and `ui/chart.rs` for
   the activity plot. [Dashboard data contract](.trellis/spec/desktop/dashboard-data-contract.md).
+- GPUI Marketplace uses `crates/skillport-desktop/src/{shell,models,views}/marketplace.rs`
+  and their submodules. Central, the directory and deep links share the GitHub
+  import wizard. See [Marketplace behavior](.trellis/spec/desktop/marketplace.md)
+  and `crates/skillport-desktop/tests/marketplace_page.rs`.
 - GPUI Skills CLI lives in `crates/skillport-desktop/src/{shell,models,views}/skills_cli.rs`
   and the matching subdirectories. See [Local-only behavior](.trellis/spec/desktop/skills-cli.md)
   and `crates/skillport-desktop/tests/skills_cli_page.rs`.
