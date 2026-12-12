@@ -33,7 +33,10 @@ impl Selection {
 
     /// The selected keys in list order.
     pub fn ordered<'a>(&self, keys: &'a [SharedString]) -> Vec<&'a SharedString> {
-        keys.iter().filter(|key| self.is_selected(key)).collect()
+        let mut seen = HashSet::new();
+        keys.iter()
+            .filter(|key| self.is_selected(key) && seen.insert(*key))
+            .collect()
     }
 
     /// Checkbox, Ctrl+click or Space: flip one key and make it the anchor.
