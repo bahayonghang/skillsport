@@ -1,15 +1,26 @@
 # GPUI 桌面端
 
-- [Rules](rules.md) 规定本机规则列表、草稿版本、工具接管与恢复。
+2.0 入口为 `crates/skillport-desktop`。本目录中相对的 `src/` 和 `tests/` 均指该 crate，另有说明除外。
 
-- [Dashboard 数据契约](dashboard-data-contract.md) 规定首页数据来源、目标切换、刷新与交互。1.x Tauri 的契约仍在 [frontend](../frontend/index.md)。
+## 跨页约定
 
-- [Projects 与 Discover](projects.md) 规定本机项目、扫描回读、平台分组和项目安装。
+- [模型与控件](boundaries.md) 规定状态归属、异步边界、样式与验证。
+- [动作失败反馈](async-error-feedback.md) 区分动作失败、部分成功和回读失败。
+- [任务关联与取消](job-correlation-cancellation.md) 规定任务 ID、进度、终态和取消。
+- [技能卡片](skill-card-scenarios.md) 规定场景、选择和操作。
+- [平台分组](platform-grouping.md) 与 [安装来源](platform-origin-classification.md) 规定成员、代表、筛选和计数。
+- [导入意图与本地导入](import-intent-controller.md) 规定深链、预览与目标切换。
 
-- [Obsidian](obsidian.md) 规定 Local Vault 的选择、来源校验和导入边界。
-- [Marketplace 和 GitHub 导入](marketplace.md) 规定来源、预览快照、导入确认和回读。
+## 页面
 
-- [Skills CLI 全局技能](skills-cli.md) 规定 GPUI 的 Local 边界、清理确认、导出、更新与进度隔离。
+- [Dashboard](dashboard-data-contract.md) 管理首页数据、目标和刷新。
+- [Projects 与 Discover](projects.md) 管理本机项目、扫描、平台分组和安装。
+- [Marketplace 和 GitHub 导入](marketplace.md) 管理来源、预览快照、确认和回读。
+- [Skills CLI 全局技能](skills-cli.md) 规定 Local 边界、清理、导出、更新与进度隔离。
+- [Rules](rules.md) 管理本机规则、草稿、工具接管与恢复。
+- [Obsidian](obsidian.md) 规定 Local Vault、来源校验和导入边界。
+- [技能使用](usage.md) 规定目标、排名、热力图与解除链接。
+- [操作日志与诊断](operation-logs.md) 规定日志查询、关联、导出、清理和目标恢复。
+- [设置和外观](settings-structure.md) 规定分类、搜索、偏好、字体与材质。
 
-- [技能使用](usage.md) 规定目标和来源切换、全量排名、热力图与解除链接。
-- [操作日志与诊断](operation-logs.md) 规定日志的查询、关联、导出、清理和当前目标恢复。
+[1.x 兼容规则](compatibility.md) 仅适用于尚未移除的兼容壳。

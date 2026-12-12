@@ -1,5 +1,5 @@
 //! `formatBackendError` for the desktop shell (1.x `src/lib/backendError.ts`,
-//! `.trellis/spec/frontend/async-error-feedback.md`).
+//! `.trellis/spec/desktop/async-error-feedback.md`).
 //!
 //! A rejected core operation arrives as an `IpcError` whose `code` is stable
 //! and whose `message` is an already reviewed public English sentence (core
