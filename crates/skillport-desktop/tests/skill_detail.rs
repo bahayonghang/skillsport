@@ -55,6 +55,19 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
             )
             .await
             .unwrap();
+            // CLI-authored cache rows are visible without any provider call.
+            use skillport_core::cli_api::{CliContext, NoteInput};
+            let cli = CliContext::new(state.db.clone(), state.secrets.clone());
+            cli.set_note(
+                "viewer",
+                NoteInput::Text("**Use this skill** for docs.".into()),
+                "en",
+                None,
+                false,
+                false,
+            )
+            .await
+            .unwrap();
         }))
         .unwrap();
     let (shell, cx) = mount_shell(cx, Platforms::default());
@@ -77,6 +90,16 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
     click(cx, tabs.left() + gpui::px(32.), tabs.center().y);
     press(cx, "right");
     shown(cx, "skill-source");
+    press(cx, "right");
+    shown(cx, "skill-explanation-cached");
+    let regenerate = cx.debug_bounds("skill-regenerate").unwrap().center();
+    click(cx, regenerate.x, regenerate.y);
+    assert_eq!(
+        modal_ids(cx),
+        vec![gpui::SharedString::from("overwrite-agent-note")]
+    );
+    press(cx, "escape");
+    shown(cx, "skill-explanation-cached");
     press(cx, "alt-left");
     assert_eq!(
         cx.update(|_, cx| shell.view.read(cx).route().clone()),

@@ -30,6 +30,21 @@ pub struct DocumentReader {
     source: Option<Entity<EditorState>>,
 }
 
+/// Use a content-derived id for the library's retained parse state. Streamed
+/// chunks keep a stable id so TextView can append to its current document.
+pub fn explanation_markdown(text: &str, streaming: bool) -> impl IntoElement {
+    let mut hash = DefaultHasher::new();
+    if !streaming {
+        text.hash(&mut hash);
+    }
+    safe_markdown(TextView::markdown(
+        ("explanation", hash.finish() as usize),
+        text.to_owned(),
+    ))
+    .scrollable(true)
+    .size_full()
+}
+
 impl DocumentReader {
     pub fn preview(&mut self, text: &str, cx: &mut App) -> impl IntoElement {
         let mut hash = DefaultHasher::new();

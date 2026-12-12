@@ -26,6 +26,8 @@ use gpui::{
 
 pub const DRAWER: &str = "skill-detail";
 
+mod explanation;
+
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
     let view = SkillDetailView::create(key, true, cx);
     view.update(cx, |this, cx| {
@@ -77,7 +79,11 @@ impl SkillDetailView {
         } else {
             width - size::SIDEBAR_MAX_W
         } >= size::DETAIL_SPLIT;
-        let mut tabs = vec![t(strings::markdown), t(strings::rawSource)];
+        let mut tabs = vec![
+            t(strings::markdown),
+            t(strings::rawSource),
+            t(strings::aiExplanation),
+        ];
         if !split {
             tabs.push(t(strings::metadata));
         }
@@ -99,7 +105,8 @@ impl SkillDetailView {
             1 => div()
                 .debug_selector(|| "skill-source".into())
                 .child(self.reader.source(&document.raw, window, cx)),
-            2 => div().child(inspector(detail, cx)),
+            2 => self.explanation(document.raw.is_empty(), cx),
+            3 => div().child(inspector(detail, cx)),
             _ => div()
                 .debug_selector(|| "skill-markdown".into())
                 .child(self.reader.preview(&document.markdown, cx)),

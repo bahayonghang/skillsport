@@ -1,4 +1,5 @@
 //! Resolve the same observation when a detail view is reopened or retried.
+pub mod explanation;
 
 use skillport_core::{
     ipc_error::IpcResult,
@@ -63,6 +64,9 @@ pub struct SkillDetailModel {
     key: SkillKey,
     state: DetailState,
     load: Option<Task<()>>,
+    explanation: explanation::Explanation,
+    explanation_task: Option<Task<()>>,
+    _language: gpui::Subscription,
 }
 
 impl SkillDetailModel {
@@ -72,6 +76,11 @@ impl SkillDetailModel {
                 key,
                 state: DetailState::Loading,
                 load: None,
+                explanation: Default::default(),
+                explanation_task: None,
+                _language: cx.observe_global::<crate::i18n::CurrentLanguage>(
+                    |model: &mut Self, cx| model.load_explanation(cx),
+                ),
             };
             model.reload(cx);
             model
@@ -83,6 +92,7 @@ impl SkillDetailModel {
     }
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.explanation_task = None;
         self.state = DetailState::Loading;
         cx.notify();
         let Some(services) = cx.try_global::<DetailServices>() else {
@@ -99,6 +109,7 @@ impl SkillDetailModel {
                     Ok(detail) => DetailState::Ready(Arc::new(detail)),
                     Err(error) => DetailState::Failed(error),
                 };
+                model.load_explanation(cx);
                 cx.notify();
             });
         }));
