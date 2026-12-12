@@ -115,6 +115,33 @@ fn switch_plans() {
         .all(|t| t.is_active == (t.id == "wsl-ubuntu")));
 }
 
+#[gpui::test]
+fn settings_reload_after_removing_the_active_remote_refreshes_local_pages(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let source = Arc::new(FakeSource {
+        active: Mutex::new("wsl-ubuntu".into()),
+        reachable: true,
+        calls: Arc::new(Mutex::new(Vec::new())),
+    });
+    let model = cx.update(|cx| TargetModel::create(source.clone(), cx));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let events = seen.clone();
+    cx.update(|cx| {
+        cx.subscribe(&model, move |_, event: &TargetSwitched, _| {
+            events.lock().unwrap().push(event.0.clone())
+        })
+        .detach()
+    });
+    settle(cx, &model, |s| {
+        s.is_resolved() && s.active().id == "wsl-ubuntu"
+    });
+    // The core transaction for delete_target selected Local.
+    *source.active.lock().unwrap() = "local".into();
+    model.update(cx, |m, cx| m.reload(cx));
+    settle(cx, &model, |s| s.active().id == "local");
+    assert_eq!(*seen.lock().unwrap(), ["local"]);
+}
+
 /// A scripted source: `reachable` answers probes; every call is recorded.
 struct FakeSource {
     active: Mutex<String>,

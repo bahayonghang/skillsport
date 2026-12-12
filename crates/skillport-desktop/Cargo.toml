@@ -30,6 +30,8 @@ serde_norway.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 serde.workspace = true
+chrono.workspace = true
+form_urlencoded = "1"
 async-channel = "2.5"
 futures-util.workspace = true
 # Single-instance forwarding (spec D31): Windows named pipe / Unix local socket.
@@ -64,6 +66,7 @@ serde_json.workspace = true
 static_vcruntime = "3.0.0"
 
 [dev-dependencies]
+skillport-core = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

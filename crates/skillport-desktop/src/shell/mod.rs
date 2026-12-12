@@ -2,7 +2,7 @@
 //! and the route content.
 
 pub mod app_shell;
-mod card_bench;
+pub mod central;
 pub mod import_notice;
 pub mod layout;
 pub mod nav_entries;
@@ -11,6 +11,7 @@ pub mod pages;
 pub mod palette;
 pub mod route;
 pub mod search;
+pub mod settings;
 pub mod shortcuts;
 pub mod shortcuts_sheet;
 mod sidebar;

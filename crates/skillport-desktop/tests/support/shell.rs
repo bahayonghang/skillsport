@@ -13,8 +13,10 @@ use skillport_core::services::projects::ProjectDto;
 use skillport_core::services::startup::StartupStatus;
 use skillport_core::targets::{TargetKind, TargetSummary};
 use skillport_desktop::i18n::Language;
-use skillport_desktop::models::appearance::StoreFuture;
-use skillport_desktop::models::central::{CentralModel, CentralSkillSummary};
+use skillport_desktop::models::appearance::{
+    AppearanceDeps, AppearanceModel, AppearanceStore, StoreFuture, StoredAppearance,
+};
+use skillport_desktop::models::central::{library::Library, CentralModel};
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
 use skillport_desktop::models::import_intent::ImportIntentModel;
@@ -25,8 +27,11 @@ use skillport_desktop::models::settings::{
 };
 use skillport_desktop::models::startup::{StartupFuture, StartupModel, StartupSource};
 use skillport_desktop::models::target::{local_target, TargetModel, TargetSource};
+use skillport_desktop::platform::{SystemOverrides, SystemSettings};
 use skillport_desktop::shell::route::Route;
+use skillport_desktop::shell::settings::{FontCatalog, SettingsPageDeps};
 use skillport_desktop::shell::{self, AppShell, ShellDeps};
+use skillport_desktop::theme::typography::FontPreference;
 
 use super::ui::{mount, redraw};
 
@@ -59,6 +64,34 @@ impl SettingsStore for MemoryStore {
         }
         Box::pin(async { Ok(()) })
     }
+}
+
+/// Theme / material kept in memory; every write is recorded.
+#[derive(Default)]
+pub struct AppearanceMemory {
+    pub writes: Mutex<Vec<(&'static str, &'static str)>>,
+}
+
+impl AppearanceMemory {
+    pub fn take(&self) -> Vec<(&'static str, &'static str)> {
+        std::mem::take(&mut *self.writes.lock().unwrap())
+    }
+}
+
+impl AppearanceStore for AppearanceMemory {
+    fn load(&self) -> StoreFuture<StoredAppearance> {
+        Box::pin(async { Ok(StoredAppearance::from_settings(None, None, None)) })
+    }
+
+    fn save(&self, key: &'static str, value: &'static str) -> StoreFuture<()> {
+        self.writes.lock().unwrap().push((key, value));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// The installed families the Settings font fields check against.
+pub fn font_catalog() -> FontCatalog {
+    Arc::new(|| Some(vec!["Segoe UI".to_string(), "Cascadia Code".to_string()]))
 }
 
 fn wsl_target(active: bool) -> TargetSummary {
@@ -268,6 +301,12 @@ impl MarkerSource for Marker {
 pub struct Harness {
     pub view: Entity<AppShell>,
     pub settings: Entity<SettingsModel>,
+    pub settings_core: skillport_desktop::core_state::CoreState,
+    pub appearance: Entity<AppearanceModel>,
+    pub appearance_store: Arc<AppearanceMemory>,
+    /// Languages and font preferences `SettingsModel` applied, in order.
+    pub applied_languages: Rc<std::cell::RefCell<Vec<Language>>>,
+    pub applied_fonts: Rc<std::cell::RefCell<Vec<FontPreference>>>,
     pub target: Entity<TargetModel>,
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
@@ -287,6 +326,7 @@ pub struct Harness {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
     pub projects_open: Option<Arc<Mutex<bool>>>,
@@ -294,6 +334,8 @@ pub struct ShellOptions {
     /// The stored `onboarding_completed_v2`; `true` keeps the first-run
     /// onboarding out of tests that are not about it.
     pub onboarding_completed: bool,
+    /// What the host reports (material capability).
+    pub system: SystemSettings,
     /// Central loads fail with this message (until the test clears it).
     pub central_error: Option<&'static str>,
 }
@@ -302,10 +344,12 @@ impl Default for ShellOptions {
     fn default() -> Self {
         Self {
             platforms: Platforms::default(),
+            central_db: None,
             early_migration: None,
             projects_open: None,
             startup: StartupStatus::Ready,
             onboarding_completed: true,
+            system: SystemSettings::WINDOWS_11_DEFAULTS,
             central_error: None,
         }
     }
@@ -348,14 +392,19 @@ pub fn mount_shell_with(
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
     let wait_for_projects = options.projects_open.is_none();
+    let applied_languages: Rc<std::cell::RefCell<Vec<Language>>> = Rc::default();
+    let applied_fonts: Rc<std::cell::RefCell<Vec<FontPreference>>> = Rc::default();
+    let (languages, fonts) = (applied_languages.clone(), applied_fonts.clone());
     let (settings, target, platform_model, projects, central, intents, startup, data_watch) = cx
         .update(|cx| {
             let settings = SettingsModel::install(
                 SettingsDeps {
                     store: store.clone(),
                     system_language: Language::En,
-                    apply_language: Rc::new(|_, _| {}),
-                    apply_fonts: Rc::new(|_, _| {}),
+                    apply_language: Rc::new(move |language, _| {
+                        languages.borrow_mut().push(language)
+                    }),
+                    apply_fonts: Rc::new(move |font, _| fonts.borrow_mut().push(font)),
                 },
                 cx,
             );
@@ -365,6 +414,9 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
+                if let Some(path) = options.central_db {
+                    return CentralModel::production(skillport_desktop::core_state::CoreState::new(path), cx);
+                }
                 CentralModel::new(
                     Arc::new(move || {
                         loads.fetch_add(1, Ordering::SeqCst);
@@ -376,11 +428,15 @@ pub fn mount_shell_with(
                                     error,
                                     true,
                                 )),
-                                None => Ok(vec![CentralSkillSummary::new(
-                                    "alpha-skill",
-                                    "alpha-skill",
-                                    Some("Reviews pull requests"),
-                                )]),
+                                None => {
+                                    let skill=serde_json::from_value(serde_json::json!({
+                                        "id":"alpha-skill","uid":"alpha-uid","name":"alpha-skill",
+                                        "description":"Reviews pull requests","file_path":"/alpha",
+                                        "is_central":true,"scanned_at":"","created_at":"","updated_at":"",
+                                        "linked_agents":[],"shared_root_agents":[],"tags":[],"is_source_unknown":true
+                                    })).unwrap();
+                                    Ok(Library{target:"local".into(),rows:vec![skillport_desktop::views::central::Row::new(skill,None,false)],..Default::default()})
+                                },
                             }
                         })
                     }),
@@ -404,6 +460,7 @@ pub fn mount_shell_with(
     if let Some(progress) = options.early_migration {
         startup.update(cx, |model, cx| model.on_migration(&progress, cx));
     }
+    let settings_core = skillport_desktop::core_state::CoreState::pending();
     let deps = ShellDeps {
         central: central.clone(),
         import_intents: intents.clone(),
@@ -413,8 +470,36 @@ pub fn mount_shell_with(
         startup: startup.clone(),
         data_watch: data_watch.clone(),
         start: Route::Central,
+        settings: SettingsPageDeps {
+            data_dir: std::env::temp_dir().join("skillport-shell-test"),
+            fonts: font_catalog(),
+            core: settings_core.clone(),
+            platforms: platform_model.clone(),
+            target: target.clone(),
+        },
     };
-    let (view, vcx) = mount(cx, move |window, cx| AppShell::new(deps, window, cx));
+    let appearance_store = Arc::new(AppearanceMemory::default());
+    let appearance_deps = AppearanceDeps {
+        store: appearance_store.clone(),
+        probe: {
+            let system = options.system;
+            Rc::new(move || system)
+        },
+        sink: Rc::new(|_, _, _| {}),
+        overrides: SystemOverrides::default(),
+    };
+    let appearance_slot = Rc::new(std::cell::RefCell::new(None));
+    let slot = appearance_slot.clone();
+    // After `mount`'s `theme::init`, as the app installs it after
+    // `gpui_kit::init`; `AppShell` reads the global.
+    let (view, vcx) = mount(cx, move |window, cx| {
+        *slot.borrow_mut() = Some(AppearanceModel::install(appearance_deps, cx));
+        AppShell::new(deps, window, cx)
+    });
+    let appearance = appearance_slot
+        .borrow_mut()
+        .take()
+        .expect("appearance installed");
     // After `mount` (which runs `gpui_kit::init`): the palette field's keys
     // must come after the library's `Input` keys, as in the app.
     vcx.update(|_, cx| shell::bind_keys(cx));
@@ -422,6 +507,11 @@ pub fn mount_shell_with(
     let harness = Harness {
         view,
         settings,
+        appearance,
+        appearance_store,
+        settings_core,
+        applied_languages,
+        applied_fonts,
         target,
         platforms: platform_model,
         projects,
@@ -437,7 +527,8 @@ pub fn mount_shell_with(
         central_error,
     };
     settle(vcx, |cx| {
-        let settings = harness.settings.read(cx).is_loaded();
+        let settings =
+            harness.settings.read(cx).is_loaded() && harness.appearance.read(cx).is_loaded();
         let startup = harness.startup.read(cx).state();
         if recovering {
             return settings && startup.needs_recovery();
@@ -449,6 +540,9 @@ pub fn mount_shell_with(
         settings && startup.is_ready() && target && projects && platforms && baseline
     });
     harness.store.take();
+    harness.appearance_store.take();
+    harness.applied_languages.borrow_mut().clear();
+    harness.applied_fonts.borrow_mut().clear();
     (harness, vcx)
 }
 

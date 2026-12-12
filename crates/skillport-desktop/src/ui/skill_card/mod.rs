@@ -11,6 +11,7 @@
 //! - `card`, `render`: the element; `list`: the list view.
 
 mod card;
+mod groups;
 mod layout;
 mod list;
 mod model;
@@ -19,6 +20,7 @@ mod scenario;
 mod selection;
 
 pub use card::SkillCard;
+pub use groups::CardGroup;
 pub use layout::{grid_columns, grid_rows, row_items, row_of, Presentation};
 pub use list::{presentation_toggle, CardList, CardListEvent, SKELETON_COUNT};
 pub use model::{

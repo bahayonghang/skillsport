@@ -16,8 +16,7 @@ pub enum ScenarioMode {
     Manual,
 }
 
-/// `--perf-cards`: the Central route draws its rows as `SkillCard` list rows
-/// or grid cards (W2-01) instead of the W0 names list.
+/// `--perf-cards` selects the presentation for the real Central records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardsLayout {

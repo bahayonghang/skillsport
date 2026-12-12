@@ -10,5 +10,6 @@ pub mod platforms;
 pub mod projects;
 mod save;
 pub mod settings;
+pub mod settings_data;
 pub mod startup;
 pub mod target;

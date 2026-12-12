@@ -53,6 +53,8 @@ fn a_warm_deep_link_opens_import_on_the_current_page(cx: &mut TestAppContext) {
     harness
         .view
         .update(cx, |view, cx| view.navigate(Route::Settings, cx));
+    click_on(cx, "settings-nav-about");
+    assert!(shown(cx, "settings-show-onboarding"));
     assert!(!shown(cx, "import-notice"));
     let intent = skillport_core::services::deep_link::parse_import_deep_link(
         "skillport://import?source=https%3A%2F%2Fgithub.com%2Fowner%2Frepo",
@@ -270,6 +272,7 @@ fn a_completed_onboarding_stays_closed_and_reopens_from_settings(cx: &mut TestAp
     harness
         .view
         .update(cx, |shell, cx| shell.navigate(Route::Settings, cx));
+    click_on(cx, "settings-nav-about");
     click_on(cx, "settings-show-onboarding");
     assert!(onboarding_open(cx));
     assert!(!shown(cx, "onboarding-back"), "re-opened at the first step");

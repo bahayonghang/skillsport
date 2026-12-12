@@ -25,15 +25,16 @@ use gpui::{
 use gpui_base::ElementExt as _;
 
 use super::card::SkillCard;
-use super::layout::{grid_columns, grid_rows, row_items, row_of, Presentation};
+use super::groups::{CardGroup, Layout, Line, Section};
+use super::layout::{grid_columns, Presentation};
 use super::model::CardModel;
 use super::scenario::{Scenario, SelectableScenario};
-use super::selection::{bar_join, nav_target, Nav, Selection};
+use super::selection::{bar_join, Nav, Selection};
 use crate::i18n::{self, keys, t, Language};
 use crate::perf;
 use crate::theme::tokens::{radius, skill_card as geo, spacing};
 use crate::ui::{
-    skeleton_rows, virtual_list, FixedRows, Segmented, Skeleton, VirtualListScrollHandle,
+    skeleton_rows, virtual_list, Button, IconName, Segmented, Skeleton, VirtualListScrollHandle,
 };
 
 /// Skeleton rows / cards shown while a page loads.
@@ -59,6 +60,7 @@ pub struct CardList<S: Scenario> {
     language: Language,
     presentation: Presentation,
     selectable: bool,
+    browse_only: bool,
     selection: Selection,
     active: Option<usize>,
     hovered: Option<usize>,
@@ -67,8 +69,7 @@ pub struct CardList<S: Scenario> {
     perf_hooks: bool,
     focus: FocusHandle,
     scroll: VirtualListScrollHandle,
-    list_rows: FixedRows,
-    grid_rows: FixedRows,
+    layout: Layout,
     columns: usize,
 }
 
@@ -95,6 +96,7 @@ impl<S: Scenario> CardList<S> {
             language: i18n::language(),
             presentation,
             selectable: false,
+            browse_only: false,
             selection: Selection::default(),
             active: None,
             hovered: None,
@@ -103,8 +105,7 @@ impl<S: Scenario> CardList<S> {
             perf_hooks: false,
             focus: cx.focus_handle().tab_stop(true),
             scroll: VirtualListScrollHandle::new(),
-            list_rows: FixedRows::new(Presentation::List.row_height()),
-            grid_rows: FixedRows::new(Presentation::Grid.row_height()),
+            layout: Layout::default(),
             columns: 1,
         }
     }
@@ -117,13 +118,54 @@ impl<S: Scenario> CardList<S> {
     }
 
     pub fn set_cards(&mut self, cards: Vec<S>, cx: &mut Context<Self>) {
-        self.keys = cards.iter().map(|card| card.core().key.clone()).collect();
-        self.models = vec![None; cards.len()];
+        self.layout.sections.clear();
         self.cards = cards;
+        self.replace(cx);
+    }
+
+    /// Omit links and action slots until the host provides their handlers.
+    pub fn browse_only(mut self) -> Self {
+        self.browse_only = true;
+        self
+    }
+
+    pub fn set_groups(&mut self, groups: Vec<CardGroup<S>>, cx: &mut Context<Self>) {
+        let previous = std::mem::take(&mut self.layout.sections);
+        let collapsed: HashSet<_> = previous
+            .into_iter()
+            .filter(|s| s.collapsed)
+            .map(|s| s.key)
+            .collect();
+        self.cards.clear();
+        for group in groups {
+            let start = self.cards.len();
+            self.cards.extend(group.cards);
+            self.layout.sections.push(Section {
+                collapsed: collapsed.contains(&group.key),
+                key: group.key,
+                label: group.label,
+                source: start..self.cards.len(),
+            });
+        }
+        self.replace(cx);
+    }
+
+    fn repack(&mut self) {
+        self.layout
+            .repack(self.cards.len(), self.presentation, self.columns());
+    }
+
+    fn replace(&mut self, cx: &mut Context<Self>) {
+        let active = self.active.and_then(|i| self.keys.get(i).cloned());
+        self.repack();
+        self.keys = (0..self.layout.row_of.len())
+            .map(|i| self.cards[self.layout.source(i)].core().key.clone())
+            .collect();
+        self.models = vec![None; self.keys.len()];
         self.loading = false;
         let before = self.selection.len();
         self.selection.retain(&self.keys);
-        self.active = self.active.filter(|i| *i < self.cards.len());
+        self.active = active.and_then(|key| self.keys.iter().position(|k| *k == key));
         self.hovered = None;
         if self.selection.len() != before {
             cx.emit(CardListEvent::SelectionChanged);
@@ -171,6 +213,7 @@ impl<S: Scenario> CardList<S> {
         }
         let anchor = self.active.unwrap_or(0);
         self.presentation = presentation;
+        self.repack();
         self.scroll_to(anchor);
         cx.emit(CardListEvent::PresentationChanged(presentation));
         cx.notify();
@@ -194,12 +237,21 @@ impl<S: Scenario> CardList<S> {
     fn model(&mut self, index: usize) -> Rc<CardModel<S::Action>> {
         let language = self.language;
         self.models[index]
-            .get_or_insert_with(|| Rc::new(self.cards[index].model(language)))
+            .get_or_insert_with(|| {
+                let mut model = self.cards[self.layout.source(index)].model(language);
+                if self.browse_only {
+                    model.actions.clear();
+                    model.detail = None;
+                }
+                Rc::new(model)
+            })
             .clone()
     }
 
     fn scroll_to(&self, index: usize) {
-        let row = row_of(index, self.columns());
+        let Some(&row) = self.layout.row_of.get(index) else {
+            return;
+        };
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
     }
 
@@ -278,15 +330,14 @@ impl<S: Scenario> CardList<S> {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Keys pressed on an action button inside the list are the button's.
-        if !self.focus.is_focused(window) || self.cards.is_empty() {
+        if !self.focus.is_focused(window) || self.keys.is_empty() {
             return;
         }
         let stroke = &event.keystroke;
         let modifiers = stroke.modifiers;
         let key = stroke.key.as_str();
         if let Some(nav) = Nav::from_key(key) {
-            let Some(target) = nav_target(nav, self.active, self.cards.len(), self.columns())
-            else {
+            let Some(target) = self.layout.navigate(nav, self.active, self.columns()) else {
                 return;
             };
             if modifiers.shift {
@@ -359,7 +410,7 @@ impl<S: Scenario> CardList<S> {
                 let selection = &self.selection;
                 let keys = &self.keys;
                 card = card.bar(bar_join(
-                    |i| selection.is_selected(&keys[i]),
+                    |i| self.layout.adjacent(index, i) && selection.is_selected(&keys[i]),
                     index,
                     keys.len(),
                 ));
@@ -374,31 +425,63 @@ impl<S: Scenario> CardList<S> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        match self.presentation {
-            Presentation::List => rows
-                .map(|index| self.card(index, window, cx).into_any_element())
-                .collect(),
-            Presentation::Grid => {
-                let columns = self.columns;
-                let count = self.cards.len();
-                rows.map(|row| {
-                    let items = row_items(row, columns, count);
-                    let filler = columns - items.len();
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(geo::GRID_GAP)
-                        .w_full()
-                        .h(Presentation::Grid.row_height())
-                        .px(geo::GRID_PAD)
-                        .pb(geo::GRID_GAP)
-                        .children(items.map(|index| self.card(index, window, cx)))
-                        .children((0..filler).map(|_| div().flex_1().min_w(geo::GRID_MIN_W)))
-                        .into_any_element()
-                })
-                .collect()
+        rows.map(|row| match self.layout.lines[row].clone() {
+            Line::Heading(index) => {
+                let group = &self.layout.sections[index];
+                let key = group.key.clone();
+                let icon = if group.collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                };
+                let view = cx.entity().downgrade();
+                div()
+                    .debug_selector(move || format!("skill-group-{key}"))
+                    .w_full()
+                    .h(geo::ROW_H)
+                    .flex()
+                    .items_center()
+                    .px(geo::GRID_PAD)
+                    .child(
+                        Button::new(
+                            ("skill-group", index),
+                            format!("{}  {}", group.label, group.source.len()),
+                        )
+                        .ghost()
+                        .full_width()
+                        .icon(icon)
+                        .expanded(!group.collapsed)
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |this, cx| {
+                                let group = &mut this.layout.sections[index];
+                                group.collapsed = !group.collapsed;
+                                this.replace(cx);
+                            })
+                            .ok();
+                        }),
+                    )
+                    .into_any_element()
             }
-        }
+            Line::Cards(items) if self.presentation == Presentation::List => {
+                self.card(items.start, window, cx).into_any_element()
+            }
+            Line::Cards(items) => {
+                let columns = self.columns;
+                let filler = columns - items.len();
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(geo::GRID_GAP)
+                    .w_full()
+                    .h(Presentation::Grid.row_height())
+                    .px(geo::GRID_PAD)
+                    .pb(geo::GRID_GAP)
+                    .children(items.map(|index| self.card(index, window, cx)))
+                    .children((0..filler).map(|_| div().flex_1().min_w(geo::GRID_MIN_W)))
+                    .into_any_element()
+            }
+        })
+        .collect()
     }
 
     fn render_skeleton(&self) -> AnyElement {
@@ -461,6 +544,22 @@ impl<S: SelectableScenario> CardList<S> {
             cx.notify();
         }
     }
+
+    /// The page's Select results count includes collapsed rows. Reveal the
+    /// matches so the entire resulting selection can be reviewed.
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        if self.selectable {
+            if self.layout.sections.iter().any(|section| section.collapsed) {
+                for section in &mut self.layout.sections {
+                    section.collapsed = false;
+                }
+                self.replace(cx);
+            }
+            self.selection.select_all(&self.keys);
+            cx.emit(CardListEvent::SelectionChanged);
+            cx.notify();
+        }
+    }
 }
 
 impl<S: Scenario> Render for CardList<S> {
@@ -487,13 +586,8 @@ impl<S: Scenario> Render for CardList<S> {
             return root;
         }
         let count = self.cards.len();
-        let (sizes, step) = match self.presentation {
-            Presentation::List => (self.list_rows.sizes(count), geo::ROW_H),
-            Presentation::Grid => (
-                self.grid_rows.sizes(grid_rows(count, self.columns)),
-                Presentation::Grid.row_height(),
-            ),
-        };
+        let sizes = self.layout.sizes.clone();
+        let step = self.presentation.row_height();
         if self.perf_hooks {
             perf::list_rendered(count, window, cx);
             perf::drive_autoscroll(&self.scroll, step * 3.0, window);
@@ -517,6 +611,9 @@ impl<S: Scenario> Render for CardList<S> {
                 cx.defer(move |cx| {
                     view.update(cx, |this, cx| {
                         this.columns = fit;
+                        if this.presentation == Presentation::Grid {
+                            this.repack();
+                        }
                         cx.notify();
                     })
                     .ok();

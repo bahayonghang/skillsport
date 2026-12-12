@@ -40,7 +40,7 @@ impl GroupByMode {
         }
     }
 
-    fn label_key(self) -> Key {
+    pub fn label_key(self) -> Key {
         match self {
             Self::None => keys::central::v2::groupByModeNone,
             Self::Repository => keys::central::v2::groupByModeRepository,

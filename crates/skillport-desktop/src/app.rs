@@ -17,7 +17,7 @@ use crate::launch::{
     ShellReceiver,
 };
 use crate::models::appearance::{AppearanceDeps, AppearanceModel};
-use crate::models::central::{core_source, CentralModel};
+use crate::models::central::CentralModel;
 use crate::models::data_watch::{CoreMarkerSource, DataWatchModel};
 use crate::models::import_intent::ImportIntentModel;
 use crate::models::platforms::{CorePlatformSource, PlatformModel};
@@ -29,6 +29,7 @@ use crate::platform::protocol::{self, ProtocolRegistration};
 use crate::platform::single_instance::{self, Acquired, InstanceName, PrimaryInstance};
 use crate::platform::{self, launch_args};
 use crate::shell::route::Route;
+use crate::shell::settings::SettingsPageDeps;
 use crate::shell::{self, AppShell, ShellDeps};
 use crate::theme::tokens::size as metrics;
 use crate::ui;
@@ -113,10 +114,10 @@ pub fn run() {
             .detach();
 
             let import_intents = cx.new(|_| ImportIntentModel::default());
-            // The sidebar models start reading now, in parallel with the
-            // appearance wait; the Central list still loads with the window.
+            // Target, Central and sidebar models load during the appearance wait.
             let models = ShellModels::create(&core, &router, startup, cx);
             let consumers = ShellConsumers {
+                central: Some(models.central.clone()),
                 import_intents: import_intents.clone(),
                 projects: Some(models.projects.clone()),
                 startup: Some(models.startup.clone()),
@@ -134,7 +135,7 @@ pub fn run() {
                 let settled = futures_util::future::select(ready, recovery);
                 futures_util::future::select(settled, pin!(timeout)).await;
                 crate::perf::mark("appearance-wait-done");
-                cx.update(|cx| open_main_window(appearance, core, import_intents, models, cx));
+                cx.update(|cx| open_main_window(appearance, import_intents, core, models, cx));
             })
             .detach();
         });
@@ -143,6 +144,7 @@ pub fn run() {
 /// The per-target models behind the title bar and sidebar, start-up and the
 /// external-change watcher.
 struct ShellModels {
+    central: Entity<CentralModel>,
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
     projects: Entity<ProjectsModel>,
@@ -160,6 +162,7 @@ impl ShellModels {
         let events = router.event_sink();
         Self {
             startup,
+            central: cx.new(|cx| CentralModel::production(core.clone(), cx)),
             data_watch: DataWatchModel::create(Arc::new(CoreMarkerSource::new(core.clone())), cx),
             target: TargetModel::create(
                 Arc::new(CoreTargetSource::new(core.clone(), events.clone())),
@@ -176,8 +179,8 @@ impl ShellModels {
 
 fn open_main_window(
     appearance: Entity<AppearanceModel>,
-    core: CoreState,
     import_intents: Entity<ImportIntentModel>,
+    core: CoreState,
     models: ShellModels,
     cx: &mut App,
 ) {
@@ -198,16 +201,17 @@ fn open_main_window(
     gpui_kit::open_window(options, cx, move |window, cx| {
         crate::perf::mark("window-created");
         appearance.update(cx, |model, cx| model.attach_window(window, cx));
-        let central = cx.new(|cx| CentralModel::new(core_source(core.clone()), cx));
         crate::models::detail::DetailServices::install(
-            core,
+            core.clone(),
             models.platforms.clone(),
-            central.clone(),
+            models.central.clone(),
             models.target.clone(),
             cx,
         );
+        let settings =
+            SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone());
         let deps = ShellDeps {
-            central,
+            central: models.central,
             import_intents,
             target: models.target,
             platforms: models.platforms,
@@ -217,6 +221,7 @@ fn open_main_window(
             // Start on Central: the first frame and the Central list stay
             // the path `--perf-report` measures (W0-07).
             start: Route::Central,
+            settings,
         };
         cx.new(|cx| AppShell::new(deps, window, cx))
     })
