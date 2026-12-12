@@ -43,6 +43,8 @@ fn update_hint_jumps_to_the_release_and_recheck_removes_stale_metadata(cx: &mut 
     assert_eq!(category(&harness, cx), Category::About);
     assert_eq!(highlighted(&harness, cx), Some("about-updates"));
     assert!(shown(cx, "settings-update-notes"));
+    // The release date belongs on the same line as the version on a wide page.
+    assert!(bounds(cx, "update-offer").size.height < px(30.));
     assert!(shown(cx, "settings-open-releases"));
     assert!(!shown(cx, "settings-install-update"));
     click_on(cx, "settings-open-releases");

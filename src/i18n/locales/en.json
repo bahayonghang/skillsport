@@ -3633,6 +3633,7 @@
       "checking": "Checking for updates…",
       "current": "No newer version is available.",
       "updateReady": "SkillPort v{{version}} is available",
+      "updateDated": "SkillPort v{{version}} is available · {{date}}",
       "manual": "Download the new version from the releases page.",
       "install": "Install and restart",
       "downloading": "Downloading {{downloaded}}",

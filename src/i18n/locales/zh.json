@@ -3633,6 +3633,7 @@
       "checking": "正在检查更新…",
       "current": "暂无更新版本。",
       "updateReady": "SkillPort v{{version}} 可用",
+      "updateDated": "SkillPort v{{version}} 可用 · {{date}}",
       "manual": "请前往发布页下载新版本。",
       "install": "安装并重启",
       "downloading": "已下载 {{downloaded}}",

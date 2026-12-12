@@ -131,6 +131,21 @@ pub(super) fn row(page: &SettingsPage, cx: &App) -> AnyElement {
             )
         }
         State::Available(release) => {
+            let version = release.version.as_str();
+            let offer = match release
+                .pub_date
+                .as_deref()
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            {
+                Some(date) => t_with(
+                    k::updateDated,
+                    &[
+                        ("version", version),
+                        ("date", &date.date_naive().to_string()),
+                    ],
+                ),
+                None => t_with(k::updateReady, &[("version", version)]),
+            };
             let mut details = summary
                 .flex()
                 .flex_col()
@@ -140,17 +155,11 @@ pub(super) fn row(page: &SettingsPage, cx: &App) -> AnyElement {
                 .child(
                     gpui::div()
                         .id("update-offer")
+                        .debug_selector(|| "update-offer".into())
                         .role(Role::Status)
                         .text_color(tokens.warning_text)
                         .semibold()
-                        .child(t_with(k::updateReady, &[("version", &release.version)]))
-                        .children(
-                            release
-                                .pub_date
-                                .as_deref()
-                                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                                .map(|date| format!(" · {}", date.date_naive())),
-                        ),
+                        .child(offer),
                 );
             if let Some(notes) = release
                 .notes

@@ -34,16 +34,11 @@ impl UpdateSource for ReleaseSource {
                 .prefix("skillport-update-")
                 .tempdir()
                 .map_err(|_| UpdateError::Stage)?;
-            let mut last = None;
             let child = Updater::production()?
                 .install(&release, stage.path(), |value| {
-                    let now = std::time::Instant::now();
-                    if last.is_none_or(|time| now.duration_since(time).as_millis() >= 100)
-                        || value.total == Some(value.downloaded)
-                    {
-                        let _ = progress.force_send(value);
-                        last = Some(now);
-                    }
+                    // One pending update at most. Preserve the last chunk even
+                    // if the network stalls immediately after a burst.
+                    let _ = progress.force_send(value);
                 })
                 .await?;
             // NSIS reopens itself after launch. Leave the verified file to
