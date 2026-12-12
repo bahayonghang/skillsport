@@ -271,12 +271,6 @@ impl AppShell {
                 this.offer_market(w, cx);
                 cx.notify();
             }),
-            cx.subscribe(
-                &pages.central,
-                |this, _, _: &super::central::OpenImport, cx| {
-                    this.import_intents.update(cx, |m, cx| m.open_launcher(cx));
-                },
-            ),
             cx.subscribe_in(
                 &deps.marketplace,
                 window,

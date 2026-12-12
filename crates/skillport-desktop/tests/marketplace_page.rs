@@ -254,6 +254,25 @@ impl Source for Fixture {
 }
 
 #[gpui::test]
+fn central_add_opens_the_shared_github_wizard_without_fetching(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Fixture::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Central,
+            marketplace: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    tap(cx, "central-add");
+    press(cx, "enter");
+    wait(cx, "github-input");
+    assert!(source.actions.lock().unwrap().is_empty());
+    press(cx, "escape");
+}
+
+#[gpui::test]
 fn github_intent_only_prefills_then_reviews_retries_and_consumes_once(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let source = Arc::new(Fixture::default());
