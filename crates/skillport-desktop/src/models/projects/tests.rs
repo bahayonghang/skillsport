@@ -80,6 +80,7 @@ fn create(cx: &mut TestAppContext, fail_pin: bool) -> (Entity<ProjectsModel>, Ar
     (model, gate)
 }
 
+#[track_caller]
 fn settle(
     cx: &mut TestAppContext,
     model: &Entity<ProjectsModel>,
@@ -185,10 +186,15 @@ fn add_tracks_discovery_even_if_the_event_arrives_before_the_reply(cx: &mut Test
     let file = path.join(".claude/skills/plant");
     skillport_core::test_support::write_skill_md(&file, "plant", None);
     let events = Arc::new(RecordingEventSink::default());
-    let source = Arc::new(CoreProjectsSource::new(
-        CoreState::new(tmp.path().join("db.sqlite")),
-        events.clone(),
-    ));
+    // Finish first-open migrations before timing the model's scan and reply.
+    let core = CoreState::new(tmp.path().join("db.sqlite"));
+    let setup = core.clone();
+    cx.foreground_executor()
+        .block_test(skillport_core::runtime::spawn(async move {
+            setup.get().await.unwrap();
+        }))
+        .unwrap();
+    let source = Arc::new(CoreProjectsSource::new(core, events.clone()));
     let model = cx.update(|cx| ProjectsModel::create(source, cx));
     model.update(cx, |m, cx| m.set_local(true, cx));
     settle(cx, &model, |m| m.phase() == &ProjectsPhase::Ready);

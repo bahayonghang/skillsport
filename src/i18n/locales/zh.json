@@ -3269,6 +3269,26 @@
     "installedPartial": "部分平台安装失败：{{failed}}"
   },
   "marketplace": {
+    "catalog": {
+      "recommended": "推荐",
+      "official": "官方源目录",
+      "community": "skills.sh",
+      "all": "全部分类",
+      "clear": "清除筛选",
+      "category": "分类",
+      "reset": "修改来源",
+      "none": "没有匹配的发布者",
+      "frontend": "前端开发",
+      "backend": "后端开发",
+      "ecommerce": "电商",
+      "app": "App 开发",
+      "devops": "DevOps",
+      "ai": "AI/ML",
+      "database": "数据库",
+      "security": "安全",
+      "testing": "测试/监控",
+      "docs": "文档/设计"
+    },
     "title": "技能市场",
     "desc": "从远程源浏览和安装技能",
     "sync": "同步",
@@ -3489,6 +3509,11 @@
     "repoPreviewEmpty": "未找到 Skills"
   },
   "obsidian": {
+    "localOnly": "切换到本机目标后可浏览 Obsidian 仓库。",
+    "missingVault": "此仓库已不可用。",
+    "vaults": "仓库",
+    "partial": "已安装 {{count}} 个平台。失败的平台：{{failed}}",
+    "fromSource": "直接从此仓库安装 {{name}}。",
     "title": "Obsidian 仓库技能",
     "desc": "浏览本地 Obsidian vault 中仅作为来源的技能，并导入到中央库或平台。",
     "searchPlaceholder": "搜索 vault 技能...",

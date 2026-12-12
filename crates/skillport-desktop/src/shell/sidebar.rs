@@ -70,7 +70,11 @@ impl AppShell {
         count: Option<usize>,
         cx: &mut Context<Self>,
     ) -> NavRow {
-        let selected = self.history.current() == &route;
+        let selected = self.history.current() == &route
+            || matches!(
+                (self.history.current(), &route),
+                (Route::Vault(_), Route::Obsidian)
+            );
         let glyph = route_glyph(&route).unwrap_or_else(|| IconName::Folder.into());
         let shell = cx.entity();
         let target = route.clone();

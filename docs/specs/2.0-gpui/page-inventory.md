@@ -110,9 +110,9 @@
 
 ## Marketplace（1.x 约 5,770 行）— W2-11
 
-- [ ] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
-- [ ] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
-- [ ] skills.sh 来源、鉴权请求与重试回退
+- [x] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
+- [x] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
+- [x] skills.sh 来源、鉴权请求与重试回退
 
 ## Skills CLI（1.x 约 7,070 行）— W2-12
 
@@ -122,12 +122,12 @@
 
 ## Rules（1.x 约 410 行）— W2-13
 
-- [ ] 规则列表、编辑与预览（`RuleEditor`，可调宽）
-- [ ] 从 Claude Code / OMP 预览导入、逐工具启用（`RuleTargets`）、备份恢复（Rules 前端状态契约）
+- [x] 规则列表、编辑与预览（`RuleEditor`，可调宽）
+- [x] 从 Claude Code / OMP 预览导入、逐工具启用（`RuleTargets`）、备份恢复（Rules 前端状态契约）
 
 ## Obsidian（1.x 约 540 行）— W2-14
 
-- [ ] Vault 列表与详情、导入技能
+- [x] Vault 列表与详情、导入技能。支持按名称和描述搜索、列表与网格、打开目录、查看文档、复制到 Central，以及向多个平台复制或建立链接。见 `tests/obsidian_page.rs` 和 [桌面契约](../../../.trellis/spec/desktop/obsidian.md)。
 
 ## Operation Logs（1.x 约 3,020 行）— W2-15
 

@@ -282,7 +282,7 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 ## Skill List & Cards
 
-- **一个组件**：全应用只有一个 `SkillCard`，场景用显式 enum 声明（central / platform / project / marketplace / skills-cli / collection），每个场景只暴露自己的合法字段与操作；两种呈现：`List`（默认）与 `Grid`。每个页面记住用户上次选择的呈现。
+- **一个组件**：全应用只有一个 `SkillCard`，场景用显式 enum 声明（central / platform / project / marketplace / skills-cli / collection / obsidian），每个场景只暴露自己的合法字段与操作；两种呈现：`List`（默认）与 `Grid`。每个页面记住用户上次选择的呈现。
 - **List 行（40 px）**：`[勾选框 16] [名称 body 600 + 单行描述 meta muted，同一行，描述截断] [标签：最多 2 个 + "+N"] [平台安装点：每个已安装平台一个 6 px 圆点 + tooltip 列出平台名，超过 6 个显示数字] [状态：图标 + 文字，如「可更新」warning-text] [操作区]`。操作区默认只显示主操作的图标按钮，其余在 hover / focus-within / 选中时出现，宽度预留不跳动。行间 1 px `divider`，行 hover = `hover`，多选连续行左缘 3 px 竖条拼接（首行上圆、末行下圆、中间直角）。
 - **Grid 卡片（固定 112 px 高，最小宽 260 px，auto-fill）**：`card-bg` + 1 px `border` + `{rounded.card}`，无阴影；内边距 12 px。头部：名称（`title` 15 px 600，单行截断）+ 来源标签（`meta` chip）；中部：描述最多 2 行；底部：平台图标条（16 px，最多 6 个 + "+N"）与标签。次要操作收进「更多」菜单；hover 只换底色为 `card-bg` 叠 `hover`，不位移、不放大、不加阴影。
 - **状态与徽章**：已安装 / 完成用 `accent-wash` + `accent-text`；可更新 / 冲突用 `warning-wash` + `warning-text`；错误用 `danger-wash` + `danger`；只读 / 插件来源用 `info-wash` + `info-text`；Skills CLI 来源用 `secondary-wash` + `secondary-text`。徽章高 20 px、`{rounded.check}`、`meta` 字号、必须带文字。

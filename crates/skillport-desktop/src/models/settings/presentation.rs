@@ -21,16 +21,18 @@ pub enum ListPage {
     Marketplace,
     SkillsCli,
     Collection,
+    Obsidian,
 }
 
 impl ListPage {
-    pub const ALL: [ListPage; 6] = [
+    pub const ALL: [ListPage; 7] = [
         ListPage::Central,
         ListPage::Platform,
         ListPage::Project,
         ListPage::Marketplace,
         ListPage::SkillsCli,
         ListPage::Collection,
+        ListPage::Obsidian,
     ];
 
     /// The stored id (the core policy's `SKILL_LIST_PAGES`).
@@ -109,6 +111,16 @@ mod tests {
     use skillport_core::services::settings::policy::validate_setting;
 
     use super::*;
+
+    #[test]
+    fn obsidian_grid_is_independent_of_collections_and_survives_a_reload() {
+        let raw = r#"{"obsidian":"grid","collection":"list"}"#;
+        assert!(validate_setting(SKILL_LIST_PRESENTATION_KEY, raw).is_ok());
+        let prefs = ListPresentations::from_setting(raw);
+        assert_eq!(prefs.get(ListPage::Obsidian), Presentation::Grid);
+        assert_eq!(prefs.get(ListPage::Collection), Presentation::List);
+        assert_eq!(ListPresentations::from_setting(&prefs.to_setting()), prefs);
+    }
 
     #[test]
     fn page_ids_match_the_policy() {

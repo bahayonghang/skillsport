@@ -3269,6 +3269,26 @@
     "installedPartial": "Some platform installs failed: {{failed}}"
   },
   "marketplace": {
+    "catalog": {
+      "recommended": "Recommended",
+      "official": "Official directory",
+      "community": "skills.sh",
+      "all": "All categories",
+      "clear": "Clear filters",
+      "category": "Category",
+      "reset": "Edit source",
+      "none": "No matching publishers",
+      "frontend": "Frontend",
+      "backend": "Backend",
+      "ecommerce": "E-commerce",
+      "app": "App Dev",
+      "devops": "DevOps",
+      "ai": "AI/ML",
+      "database": "Database",
+      "security": "Security",
+      "testing": "Testing",
+      "docs": "Docs/Design"
+    },
     "title": "Marketplace",
     "desc": "Browse and install skills from remote sources",
     "sync": "Sync",
@@ -3489,6 +3509,11 @@
     "repoPreviewEmpty": "No skills found"
   },
   "obsidian": {
+    "localOnly": "Switch to Local to browse Obsidian vaults.",
+    "missingVault": "This vault is no longer available.",
+    "vaults": "Vaults",
+    "partial": "{{count}} installed. Failed platforms: {{failed}}",
+    "fromSource": "Install {{name}} directly from this vault.",
     "title": "Obsidian Vault Skills",
     "desc": "Browse source-only skills discovered inside local Obsidian vaults and import them into Central or a platform.",
     "searchPlaceholder": "Search vault skills...",

@@ -1,14 +1,32 @@
-//! Skill Markdown and source presentation.
+//! Markdown presentation and editing for skills and rules.
 
 use gpui::{App, AppContext as _, Entity, IntoElement, Styled as _, Window};
+pub use gpui_component::input::EditorState;
 use gpui_component::{
-    input::{Editor, EditorState},
+    input::Editor,
     text::{TextView, TextViewState},
 };
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     sync::Arc,
 };
+
+pub fn markdown_editor(text: String, w: &mut Window, cx: &mut App) -> Entity<EditorState> {
+    cx.new(|cx| {
+        EditorState::new(w, cx)
+            .language("markdown")
+            .line_number(true)
+            .default_value(text)
+    })
+}
+
+pub fn body_editor(editor: &Entity<EditorState>, readonly: bool) -> impl IntoElement {
+    Editor::new(editor)
+        .aria_label(crate::i18n::t(crate::i18n::keys::rules::bodyLabel))
+        .readonly(readonly)
+        .appearance(false)
+        .h(gpui::relative(1.))
+}
 
 /// Untrusted skill files cannot trigger file, data URL or network requests
 /// when rendered. Only a click on an ordinary web link can leave the app.

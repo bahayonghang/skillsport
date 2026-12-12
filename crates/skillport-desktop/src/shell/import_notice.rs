@@ -1,6 +1,4 @@
-//! Placeholder for the GitHub import flow until the W2 wizard lands: shows the
-//! source an import intent opened and the pending FIFO, with the 1.x
-//! open-next / discard / close actions. It never previews or imports.
+//! Pending deep links can be consumed after the current sheet closes.
 
 use crate::i18n::{keys, t, t_with};
 use crate::models::import_intent::ImportIntentModel;
@@ -28,9 +26,8 @@ pub const KEYS: [&str; 6] = [
 pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement> {
     let session = model.read(cx).session();
     let wizard_open = session.wizard_open();
-    let source = session.source().to_string();
     let pending = session.pending().len();
-    if !wizard_open && pending == 0 {
+    if wizard_open || pending == 0 {
         return None;
     }
     let tokens = theme::tokens(cx);
@@ -48,37 +45,6 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
         .border_color(tokens.border)
         .text_role(TextRole::Body);
 
-    if wizard_open {
-        let dismiss = model.clone();
-        notice = notice.child(
-            gpui::div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(spacing::MD)
-                .child(
-                    gpui::div()
-                        .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .child(
-                            gpui::div()
-                                .semibold()
-                                .child(t(keys::marketplace::githubImportTitle)),
-                        )
-                        .child(gpui::div().text_color(tokens.muted).child(source)),
-                )
-                .child(
-                    Button::new("import-notice-close", t(keys::common::close))
-                        .ghost()
-                        .on_click(move |_, _, cx| {
-                            dismiss.update(cx, |model, cx| model.dismiss(cx))
-                        }),
-                ),
-        );
-    }
-
     if pending > 0 {
         let count = pending.to_string();
         let mut row = gpui::div()
@@ -90,13 +56,7 @@ pub fn render(model: &Entity<ImportIntentModel>, cx: &App) -> Option<AnyElement>
                 keys::importIntent::pendingTitle,
                 &[("count", count.as_str())],
             )));
-        if wizard_open {
-            row = row.child(
-                gpui::div()
-                    .text_color(tokens.muted)
-                    .child(t(keys::importIntent::closeCurrentFirst)),
-            );
-        } else {
+        {
             let consume = model.clone();
             row = row.child(
                 Button::new(

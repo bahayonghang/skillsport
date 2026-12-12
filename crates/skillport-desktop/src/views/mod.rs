@@ -5,6 +5,8 @@ pub mod collections;
 pub mod dashboard;
 pub mod detail;
 pub mod logs;
+pub mod marketplace;
+pub mod obsidian;
 pub mod platform;
 pub mod platform_targets;
 pub mod project_order;
