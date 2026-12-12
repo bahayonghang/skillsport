@@ -105,14 +105,14 @@
 
 ## Collections（1.x 约 1,530 行）— W2-10
 
-- [ ] 集合列表与编辑（`CollectionEditor`）、技能选择（`SkillPickerDialog`、`CollectionPickerDialog`）
-- [ ] 批量安装到平台（`CollectionInstallDialog`）、导入 / 导出
+- [x] 集合列表与编辑（`CollectionEditor`）、技能选择（`SkillPickerDialog`、`CollectionPickerDialog`）。按 ID 恢复选择，可从全局搜索进入集合，也可从技能详情加入集合。
+- [x] 批量安装到平台（`CollectionInstallDialog`）、导入 / 导出。逐项展示安装失败。JSON 文件在本机读写，导入上限 16 MiB。
 
 ## Marketplace（1.x 约 5,770 行）— W2-11
 
-- [ ] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
-- [ ] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
-- [ ] skills.sh 来源、鉴权请求与重试回退
+- [x] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
+- [x] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
+- [x] skills.sh 来源、鉴权请求与重试回退
 
 ## Skills CLI（1.x 约 7,070 行）— W2-12
 
@@ -122,8 +122,8 @@
 
 ## Rules（1.x 约 410 行）— W2-13
 
-- [ ] 规则列表、编辑与预览（`RuleEditor`，可调宽）
-- [ ] 从 Claude Code / OMP 预览导入、逐工具启用（`RuleTargets`）、备份恢复（Rules 前端状态契约）
+- [x] 规则列表、编辑与预览（`RuleEditor`，可调宽）
+- [x] 从 Claude Code / OMP 预览导入、逐工具启用（`RuleTargets`）、备份恢复（Rules 前端状态契约）
 
 ## Obsidian（1.x 约 540 行）— W2-14
 

@@ -380,6 +380,8 @@ impl UpdateSource for Updates {
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
     pub obsidian: Option<Arc<dyn skillport_desktop::models::obsidian::Source>>,
+    pub rules: Option<Arc<dyn skillport_desktop::models::rules::Source>>,
+    pub marketplace: Option<Arc<dyn skillport_desktop::models::marketplace::Source>>,
     pub skills_cli: Option<Arc<dyn skillport_desktop::models::skills_cli::Source>>,
     pub dashboard: Option<Arc<dyn skillport_desktop::models::dashboard::DashboardSource>>,
     pub start: Route,
@@ -420,6 +422,8 @@ impl Default for ShellOptions {
             central_error: None,
             dashboard: None,
             obsidian: None,
+            rules: None,
+            marketplace: None,
             skills_cli: None,
             start: Route::Central,
             pending_import: None,
@@ -545,12 +549,29 @@ pub fn mount_shell_with(
     }
     let auto_check = !options.updates.is_empty();
     let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
+    let rules = cx.new(|_| {
+        use skillport_desktop::{core_state::CoreState, models::rules::RulesModel};
+        RulesModel::new(
+            options
+                .rules
+                .unwrap_or_else(|| Arc::new(CoreState::pending())),
+        )
+    });
     let deps = ShellDeps {
         obsidian: cx.new(|_| {
             use skillport_desktop::models::obsidian::{CoreSource, ObsidianModel};
             ObsidianModel::new(
                 options
                     .obsidian
+                    .unwrap_or_else(|| Arc::new(CoreSource(settings_core.clone()))),
+            )
+        }),
+        rules,
+        marketplace: cx.new(|_| {
+            use skillport_desktop::models::marketplace::{CoreSource, MarketplaceModel};
+            MarketplaceModel::new(
+                options
+                    .marketplace
                     .unwrap_or_else(|| Arc::new(CoreSource(settings_core.clone()))),
             )
         }),

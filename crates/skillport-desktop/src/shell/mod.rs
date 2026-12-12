@@ -3,9 +3,11 @@
 
 pub mod app_shell;
 pub mod central;
+pub(crate) mod collections;
 mod dashboard;
 pub mod import_notice;
 pub mod layout;
+mod marketplace;
 pub mod nav_entries;
 mod obsidian;
 pub mod onboarding;
@@ -14,6 +16,7 @@ pub mod palette;
 mod platform;
 mod projects;
 pub mod route;
+mod rules;
 pub mod search;
 pub mod settings;
 pub mod shortcuts;

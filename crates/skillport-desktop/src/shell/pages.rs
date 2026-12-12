@@ -17,6 +17,9 @@ use gpui::{
 /// The page views the shell keeps alive.
 pub struct Pages {
     obsidian: super::obsidian::Slot,
+    rules: super::rules::Slot,
+    pub(super) marketplace: super::marketplace::Slot,
+    collections: Entity<super::collections::Page>,
     skills_cli: super::skills_cli::Slot,
     platform: super::platform::Slot,
     projects: super::projects::Slot,
@@ -32,9 +35,11 @@ pub struct Pages {
 impl Pages {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
+        marketplace: super::marketplace::Slot,
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
         obsidian: super::obsidian::Slot,
+        rules: Entity<crate::models::rules::RulesModel>,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
@@ -46,9 +51,35 @@ impl Pages {
     ) -> Self {
         let core = settings.core.clone();
         let settings = cx.new(|cx| SettingsPage::new(settings, cx));
+        let collections = cx.new(|cx| {
+            crate::models::collections::CollectionsModel::new(
+                core.clone(),
+                target.clone(),
+                platforms.clone(),
+                central.clone(),
+                cx,
+            )
+        });
+        cx.set_global(super::collections::Shared(collections.clone()));
+        let central_page = cx.new(|cx| {
+            CentralPage::new(
+                intents,
+                central.clone(),
+                target.clone(),
+                platforms.clone(),
+                settings.clone(),
+                window,
+                cx,
+            )
+        });
         Self {
+            collections: cx.new(|cx| {
+                super::collections::Page::new(collections, central_page.clone(), window, cx)
+            }),
             projects,
             obsidian,
+            rules: super::rules::Slot::new(rules, target.clone()),
+            marketplace,
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
                 core,
@@ -59,17 +90,7 @@ impl Pages {
             dashboard: cx.new(|cx| {
                 DashboardPage::new(dashboard, &central, target.clone(), platforms.clone(), cx)
             }),
-            central: cx.new(|cx| {
-                CentralPage::new(
-                    intents,
-                    central,
-                    target,
-                    platforms,
-                    settings.clone(),
-                    window,
-                    cx,
-                )
-            }),
+            central: central_page,
             settings,
             detail: None,
         }
@@ -95,6 +116,9 @@ impl Pages {
         content_width: gpui::Pixels,
         cx: &mut App,
     ) -> AnyElement {
+        self.collections.update(cx, |page, cx| {
+            page.show(matches!(route, Route::Collections), cx)
+        });
         let visible = matches!(route, Route::Dashboard);
         self.dashboard
             .update(cx, |page, cx| page.layout(visible, content_width, cx));
@@ -107,9 +131,12 @@ impl Pages {
             self.platform.clear();
         }
         match route {
+            Route::Collections => self.collections.clone().into_any_element(),
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
             Route::Obsidian | Route::Vault(_) => self.obsidian.render(route, window, cx),
+            Route::Rules => self.rules.render(window, content_width, cx),
+            Route::Marketplace => self.marketplace.render(window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self
