@@ -9,11 +9,14 @@
 // Every artifact is written under the 1.x release name from release-artifacts.mjs.
 //
 //   macOS (on a macOS runner with both Apple targets installed):
-//     cargo build -p skillport-desktop -p skillport-cli --release --locked --target aarch64-apple-darwin
-//     cargo build -p skillport-desktop -p skillport-cli --release --locked --target x86_64-apple-darwin
+//     cargo build -p skillport-desktop --release --locked --target aarch64-apple-darwin
+//     cargo build -p skillport-cli --release --locked --target aarch64-apple-darwin
+//     cargo build -p skillport-desktop --release --locked --target x86_64-apple-darwin
+//     cargo build -p skillport-cli --release --locked --target x86_64-apple-darwin
 //     node scripts/release/build-unix-artifacts.mjs --platform macos
 //   Linux (native runner per arch, like 1.x):
-//     cargo build -p skillport-desktop -p skillport-cli --release --locked
+//     cargo build -p skillport-desktop --release --locked
+//     cargo build -p skillport-cli --release --locked
 //     node scripts/release/build-unix-artifacts.mjs --platform linux --arch x86_64|arm64
 //
 //   Options: --version <semver> (default package.json), --out <dir>, --target-dir <cargo target>,

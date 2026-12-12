@@ -40,8 +40,9 @@
   Per-process deadline in milliseconds. Default 120000.
 
 .PARAMETER IdentityPath
-  Packaging identity JSON of the artifact (packaging/windows/*.json), for the
-  GPUI artifacts from scripts/release/build-windows-artifacts.mjs. Adds the
+  Required for GPUI artifacts from scripts/release/build-windows-artifacts.mjs.
+  Before installation, check the embedded identity hash against this JSON via
+  the same Node identity loader used at build time. Adds the
   spec 6.3 checks: uninstall entry, install-dir key and protocol key written
   for this identity, a seeded legacy WebView2 directory
   (%LOCALAPPDATA%\<identifier>\EBWebView) deleted on install while its
