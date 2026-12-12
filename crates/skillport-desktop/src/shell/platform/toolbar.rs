@@ -11,7 +11,10 @@ impl PlatformPage {
     }
 
     fn refresh(&self, cx: &mut Context<Self>) {
-        self.deps.platforms.update(cx, |m, cx| m.rescan(cx));
+        let target = self.catalog.read(cx).target.clone();
+        self.deps
+            .platforms
+            .update(cx, |m, cx| m.rescan_for(Some(target), cx));
     }
 
     pub(super) fn header(&self, open: bool, cx: &mut Context<Self>) -> PageHeader {
