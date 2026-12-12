@@ -148,13 +148,6 @@ describe("release workflow contract", () => {
     expect(source).toContain("authenticode=not-configured");
     expect(source).toContain("npx @tauri-apps/cli signer sign");
     expect(source).not.toContain("Select-Object -Single");
-    const macPrepare = workflow.jobs["build-macos"].steps?.find(
-      (step) => step.name === "Prepare macOS assets",
-    );
-    expect(macPrepare?.run).not.toContain("mapfile");
-    expect(macPrepare?.run).toContain("shopt -s nullglob");
-    expect(macPrepare?.run).toContain('APPS=("$BUNDLE_ROOT/macos"/*.app)');
-    expect(macPrepare?.run).toContain('DMGS=("$BUNDLE_ROOT/dmg"/*.dmg)');
     expect(source).toContain('Expected exactly one final NSIS asset');
   });
 
@@ -183,19 +176,31 @@ describe("release workflow contract", () => {
     expect(runs.join("\n")).not.toContain("tauri build");
   });
 
-  it("builds every macOS universal sidecar and installs Linux bundle dependencies", () => {
-    const macSidecars = workflow.jobs["build-macos"].steps?.find(
-      (step) => step.name === "Build universal CLI",
-    );
-    expect(macSidecars?.run?.match(/--bin release-signature-verifier/g)).toHaveLength(2);
-    expect(macSidecars?.run).toContain(
-      "-output target/universal-apple-darwin/release/release-signature-verifier",
-    );
-
-    const linuxDeps = workflow.jobs["build-linux"].steps?.find(
-      (step) => step.name === "Install Linux system deps",
-    );
-    expect(linuxDeps?.run).toContain("xdg-utils");
+  it("packages the two GPUI binaries and smoke launches the Unix artifacts before upload", () => {
+    for (const platform of ["macos", "linux"]) {
+      const steps = workflow.jobs[`build-${platform}`].steps ?? [];
+      const commands = steps.map((step) => step.run).join("\n");
+      expect(commands).toContain("cargo install --locked cargo-packager --version 0.11.8");
+      for (const crate of ["skillport-desktop", "skillport-cli"]) {
+        expect(commands).toContain(`cargo build -p ${crate} --release --locked`);
+      }
+      const pack = steps.findIndex((step) => step.run?.includes(`build-unix-artifacts.mjs --platform ${platform}`));
+      const smoke = steps.findIndex((step) => step.run?.includes("smoke-unix-artifacts"));
+      expect(pack).toBeGreaterThan(-1);
+      expect(steps[pack].run).toContain("--out release-assets");
+      expect(smoke).toBeGreaterThan(pack);
+      expect(steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"))).toBeGreaterThan(smoke);
+      if (platform === "macos") {
+        expect(commands).toContain("aarch64-apple-darwin");
+        expect(commands).toContain("x86_64-apple-darwin");
+      } else {
+        expect(commands).toContain("cargo install --locked cargo-generate-rpm --version 0.21.1");
+        for (const dep of ["xdg-utils", "libxkbcommon-x11-dev", "libwayland-dev", "libfuse2", "xvfb"]) {
+          expect(commands).toContain(dep);
+        }
+      }
+    }
+    expect(source).not.toMatch(/tauri build|release-signature-verifier|libwebkit2gtk/);
   });
 
   it("pins release-context toolchains by parsed step index before resolver use", () => {

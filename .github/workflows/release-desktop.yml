@@ -363,23 +363,16 @@ jobs:
   build-macos:
     name: Build macOS universal
     needs: [release-context, quality-gate]
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout frozen release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-context.outputs.sha }}
-      - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          version: latest
-          run_install: false
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
@@ -390,42 +383,19 @@ jobs:
         with:
           workspaces: |
             . -> target
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Sync version metadata
-        run: node scripts/check/sync-version.mjs --check
-      - name: Build universal CLI
+      - name: Build macOS GPUI slices and CLI
         run: |
-          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
-          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
-          mkdir -p target/universal-apple-darwin/release
-          lipo -create \
-            target/aarch64-apple-darwin/release/skillport-cli \
-            target/x86_64-apple-darwin/release/skillport-cli \
-            -output target/universal-apple-darwin/release/skillport-cli
-          lipo -create \
-            target/aarch64-apple-darwin/release/release-signature-verifier \
-            target/x86_64-apple-darwin/release/release-signature-verifier \
-            -output target/universal-apple-darwin/release/release-signature-verifier
-      - name: Build macOS bundles
-        run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg --no-sign --ci
-      - name: Prepare macOS assets
-        shell: bash
+          cargo install --locked cargo-packager --version 0.11.8
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build -p skillport-desktop --release --locked --target "$target"
+            cargo build -p skillport-cli --release --locked --target "$target"
+          done
+      - name: Package universal macOS artifacts
         env:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
-        run: |
-          set -euo pipefail
-          BUNDLE_ROOT="target/universal-apple-darwin/release/bundle"
-          mkdir -p release-assets
-          shopt -s nullglob
-          APPS=("$BUNDLE_ROOT/macos"/*.app)
-          DMGS=("$BUNDLE_ROOT/dmg"/*.dmg)
-          shopt -u nullglob
-          [ "${#APPS[@]}" -eq 1 ] || { echo "Expected exactly one macOS app bundle" >&2; exit 1; }
-          [ "${#DMGS[@]}" -eq 1 ] || { echo "Expected exactly one macOS DMG bundle" >&2; exit 1; }
-          ditto -c -k --keepParent "${APPS[0]}" "release-assets/skillport_${RELEASE_VERSION}_macos_universal.zip"
-          cp "${DMGS[0]}" "release-assets/skillport_${RELEASE_VERSION}_macos_universal.dmg"
-          tar -C "$(dirname "${APPS[0]}")" -czf "release-assets/skillport_${RELEASE_VERSION}_macos_universal.tar.gz" "$(basename "${APPS[0]}")"
+        run: node scripts/release/build-unix-artifacts.mjs --platform macos --version "$RELEASE_VERSION" --out release-assets
+      - name: Smoke macOS archive
+        run: python3 scripts/release/smoke-unix-artifacts.py macos
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -453,17 +423,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-context.outputs.sha }}
-      - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          version: latest
-          run_install: false
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
@@ -476,31 +439,20 @@ jobs:
       - name: Install Linux system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential curl file libfuse2 libssl-dev libgtk-3-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev pkg-config rpm wget xdg-utils
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          sudo apt-get install -y --no-install-recommends libsoup-3.0-dev || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Sync version metadata
-        run: node scripts/check/sync-version.mjs --check
-      - name: Build Linux bundles
-        run: pnpm tauri build --bundles deb,rpm,appimage --no-sign --ci
-      - name: Prepare Linux assets
-        shell: bash
+          sudo apt-get install -y --no-install-recommends build-essential curl file libfuse2 libssl-dev pkg-config rpm wget xdg-utils libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig1-dev libfreetype6-dev xvfb xauth mesa-vulkan-drivers desktop-file-utils
+      - name: Build Linux GPUI and CLI
+        run: |
+          cargo install --locked cargo-packager --version 0.11.8
+          cargo install --locked cargo-generate-rpm --version 0.21.1
+          cargo build -p skillport-desktop --release --locked
+          cargo build -p skillport-cli --release --locked
+      - name: Package Linux artifacts
         env:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
           ASSET_ARCH: ${{ matrix.asset-arch }}
-        run: |
-          set -euo pipefail
-          BUNDLE_ROOT="target/release/bundle"
-          mkdir -p release-assets
-          mapfile -d '' DEBS < <(find "$BUNDLE_ROOT/deb" -maxdepth 1 -type f -name "*.deb" -print0)
-          mapfile -d '' RPMS < <(find "$BUNDLE_ROOT/rpm" -maxdepth 1 -type f -name "*.rpm" -print0)
-          mapfile -d '' APPIMAGES < <(find "$BUNDLE_ROOT/appimage" -maxdepth 1 -type f -name "*.AppImage" -print0)
-          [ "${#DEBS[@]}" -eq 1 ] && [ "${#RPMS[@]}" -eq 1 ] && [ "${#APPIMAGES[@]}" -eq 1 ] || { echo "Expected exactly one DEB, RPM and AppImage" >&2; exit 1; }
-          cp "${DEBS[0]}" "release-assets/skillport_${RELEASE_VERSION}_linux_${ASSET_ARCH}.deb"
-          cp "${RPMS[0]}" "release-assets/skillport_${RELEASE_VERSION}_linux_${ASSET_ARCH}.rpm"
-          cp "${APPIMAGES[0]}" "release-assets/skillport_${RELEASE_VERSION}_linux_${ASSET_ARCH}.AppImage"
+        run: node scripts/release/build-unix-artifacts.mjs --platform linux --arch "$ASSET_ARCH" --version "$RELEASE_VERSION" --out release-assets
+      - name: Smoke Linux packages
+        run: xvfb-run -a python3 scripts/release/smoke-unix-artifacts.py linux
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -517,29 +469,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-context.outputs.sha }}
-      - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          version: latest
-          run_install: false
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
         with:
           toolchain: "1.100.0"
-      - name: Install verifier system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential libssl-dev libgtk-3-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev pkg-config
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          sudo apt-get install -y --no-install-recommends libsoup-3.0-dev || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
       - name: Download platform artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
