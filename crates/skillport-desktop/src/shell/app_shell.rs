@@ -8,7 +8,7 @@
 use gpui::{
     actions, AnyElement, App, AppContext as _, Context, DragMoveEvent, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, ParentElement as _, Render,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    Role, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 
 use super::layout::{stepped_width, SidebarLayout, SidebarMode, ToggleOutcome};
@@ -34,7 +34,6 @@ use crate::perf;
 use crate::theme;
 use crate::theme::tokens::size;
 use crate::ui::Toast;
-use crate::views::platform_targets::UNIVERSAL_TARGET_ID;
 
 // `ToggleShortcutsOutsideText` is `?`: the shortcuts sheet, unless a text
 // field has focus (then the key types).
@@ -529,30 +528,6 @@ impl AppShell {
         target.update(cx, |model, cx| model.clear_error(cx));
     }
 
-    /// The page title for platform and project routes (their names).
-    fn route_name(&self, route: &Route, cx: &App) -> Option<SharedString> {
-        match route {
-            Route::Platform(id) if id.as_ref() == UNIVERSAL_TARGET_ID => {
-                Some(t(keys::platformTargets::universalShortLabel))
-            }
-            Route::Platform(id) => self
-                .platforms
-                .read(cx)
-                .agents()
-                .iter()
-                .find(|agent| agent.id == id.as_ref())
-                .map(|agent| SharedString::from(agent.display_name.clone())),
-            Route::Project(id) => self
-                .projects
-                .read(cx)
-                .projects()
-                .iter()
-                .find(|project| project.id == id.as_ref())
-                .map(|project| SharedString::from(project.name.clone())),
-            _ => None,
-        }
-    }
-
     fn render_resize_handle(&self, width: gpui::Pixels, cx: &mut Context<Self>) -> AnyElement {
         let tokens = theme::tokens(cx);
         let dragging = self.layout.dragging.is_some();
@@ -651,7 +626,6 @@ impl Render for AppShell {
         let mode = self.layout.mode(&prefs, window_width);
         let width = self.layout.width(&prefs, window_width);
         let route = self.history.current().clone();
-        let title = self.route_name(&route, cx);
         let shell = cx.entity();
         let search_shell = shell.clone();
         let update_shell = shell.clone();
@@ -695,13 +669,7 @@ impl Render for AppShell {
                             .border_color(tokens.divider)
                             .children(startup_view::migration_notice(&self.startup, cx))
                             .children(super::import_notice::render(&self.import_intents, cx))
-                            .child(self.pages.render(
-                                &route,
-                                title,
-                                window,
-                                window_width - width,
-                                cx,
-                            )),
+                            .child(self.pages.render(&route, window, window_width - width, cx)),
                     );
                 if mode == SidebarMode::Expanded {
                     body = body.child(self.render_resize_handle(width, cx));

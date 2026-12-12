@@ -2,17 +2,11 @@
 
 pub use super::central::CentralPage;
 use super::dashboard::DashboardPage;
-use super::nav_entries::route_title;
 use super::palette::PaletteAction;
 use super::route::Route;
 use super::settings::{SettingsPage, SettingsPageDeps};
-use crate::i18n::{keys, t};
 use crate::models::{central::CentralModel, platforms::PlatformModel, target::TargetModel};
-use crate::ui::{EmptyState, PageHeader};
-use gpui::{
-    AnyElement, App, AppContext as _, Entity, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window,
-};
+use gpui::{AnyElement, App, AppContext as _, Entity, IntoElement, Window};
 
 /// The page views the shell keeps alive.
 pub struct Pages {
@@ -111,12 +105,10 @@ impl Pages {
         }
     }
 
-    /// The content for `route`. `title` overrides the route title (a platform
-    /// or project name).
+    /// Render the page for the current route.
     pub fn render(
         &mut self,
         route: &Route,
-        title: Option<SharedString>,
         window: &mut Window,
         content_width: gpui::Pixels,
         cx: &mut App,
@@ -168,22 +160,6 @@ impl Pages {
                 .into_any_element(),
             Route::Central => self.central.clone().into_any_element(),
             Route::Settings => self.settings.clone().into_any_element(),
-            other => placeholder(other, title).into_any_element(),
         }
     }
-}
-
-fn placeholder(route: &Route, title: Option<SharedString>) -> impl IntoElement {
-    let id = SharedString::from(format!("page-{}", route.slug()));
-    let empty = EmptyState::new(id.clone(), t(keys::shell::placeholderTitle))
-        .description(t(keys::shell::placeholderDescription));
-    gpui::div()
-        .flex()
-        .flex_col()
-        .size_full()
-        .child(PageHeader::new(
-            SharedString::from(format!("{id}-header")),
-            title.unwrap_or_else(|| route_title(route)),
-        ))
-        .child(gpui::div().flex_1().min_h_0().child(empty))
 }

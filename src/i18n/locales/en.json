@@ -3153,8 +3153,6 @@
     "groupSources": "Sources",
     "hideEmptyPlatforms": "Hide platforms without skills",
     "moreActions": "More actions",
-    "placeholderDescription": "It arrives in a later SkillPort 2.0 preview.",
-    "placeholderTitle": "This page is not in this build yet",
     "platformOptions": "Platform options",
     "platforms": "Platforms",
     "rescanPlatforms": "Rescan platforms",
