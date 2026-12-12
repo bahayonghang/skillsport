@@ -356,6 +356,39 @@ async fn preview_and_fingerprint_mismatch_do_not_mutate_central_or_logs() {
 }
 
 #[tokio::test]
+async fn archive_confirmation_is_bound_to_the_reviewed_root_and_destination() {
+    use crate::operations::local_archive_import as op;
+    let pool = test_support::mem_pool().await;
+    let state = test_support::app_state(pool.clone());
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("central");
+    let new = temp.path().join("next");
+    test_support::set_agent_dir(&pool, "central", &root).await;
+    let zip = write_archive(&temp, "skill.zip", &make_skill_zip("demo", "demo", None));
+    let preview = op::preview_local_skill_archive(&state, zip.clone())
+        .await
+        .unwrap();
+    let existing = root.join("demo");
+    std::fs::create_dir_all(&existing).unwrap();
+    std::fs::write(existing.join("notes"), b"retain").unwrap();
+    let apply = || {
+        op::import_confirmed_archive(
+            &state,
+            zip.clone(),
+            preview.clone(),
+            LocalArchiveImportResolution::Overwrite,
+            None,
+        )
+    };
+    let result = apply().await;
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(existing.join("notes")).unwrap(), b"retain");
+    test_support::set_agent_dir(&pool, "central", &new).await;
+    assert!(apply().await.is_err());
+    assert!(!new.join("demo").exists());
+}
+
+#[tokio::test]
 async fn new_only_import_refuses_a_target_created_after_preview() {
     let pool = test_support::mem_pool().await;
     let fs = TempDir::new().expect("temp Central root");

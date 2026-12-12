@@ -155,6 +155,7 @@ impl AppShell {
         let auto_check = deps.settings.auto_check;
         sync_projects(&deps.target, &deps.projects, cx);
         let pages = Pages::new(
+            deps.import_intents.clone(),
             super::projects::Slot::new(
                 cx.weak_entity(),
                 deps.projects.clone(),

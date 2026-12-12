@@ -33,6 +33,7 @@ Local keeps `paths::central_mutation_lock_path()` as `app_data_dir()/locks/centr
 - Lock failure stops the mutation. There is no unlocked fallback.
 - Row recovery, journal insertion, filesystem mutation, business DB commit, copy refresh, and finalization remain in the same top-level guard lifetime; scoped recovery must not add a nested lock.
 - Legacy Central migration may read its completion marker as an unlocked fast path, but must acquire the Local lock, re-read the marker under that guard, run the copy, and write the marker before releasing the guard. The source is preserved and existing targets are skipped.
+- For a GPUI Central location change, `apply_confirmed_location` rechecks the reviewed roots and skill ID sets under the lock. Equal counts alone do not authorize a different conflict. Preserve target-only skills and reject unreviewed same-name files or directories.
 
 ## 4. Validation & Error Matrix
 

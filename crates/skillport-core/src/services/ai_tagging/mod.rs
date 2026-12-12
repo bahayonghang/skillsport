@@ -30,7 +30,8 @@ use prompt::suggest_skill_tags_for_skill;
 pub(crate) use prompt::{
     build_tagging_prompt, map_ai_suggestions, parse_ai_tag_suggestions, resolve_ai_suggestions,
 };
-use rate_limit::{get_ai_tag_rate_settings, is_ai_rate_limit_error};
+pub(crate) use rate_limit::get_ai_tag_rate_settings;
+use rate_limit::is_ai_rate_limit_error;
 use types::{
     AiTagCounters, AiTagRateLimiter, AiTagRunControl, AiTagRunningNotifier, AiTaggingContext,
     AI_TAG_AUTO_APPLY_CONFIDENCE,
@@ -67,11 +68,34 @@ pub async fn bulk_suggest_skill_tags_impl<F>(
 where
     F: Fn(AiTagProgressPayload) + Send + Sync + 'static,
 {
+    bulk_for_target(
+        pool,
+        secrets,
+        skill_ids,
+        job_id,
+        cancel_flag,
+        emit_progress,
+        true,
+    )
+    .await
+}
+
+pub(crate) async fn bulk_for_target(
+    pool: &DbPool,
+    secrets: &dyn SecretStore,
+    skill_ids: Vec<String>,
+    job_id: String,
+    cancel_flag: Arc<AtomicBool>,
+    emit_progress: impl Fn(AiTagProgressPayload) + Send + Sync + 'static,
+    local: bool,
+) -> Result<Vec<SkillTagSuggestionResult>, AiTaggingError> {
     if skill_ids.is_empty() {
         return Ok(Vec::new());
     }
 
-    let context = Arc::new(prepare_ai_tagging_context(pool, secrets).await?);
+    let mut context = prepare_ai_tagging_context(pool, secrets).await?;
+    context.local = local;
+    let context = Arc::new(context);
     let rate_settings = get_ai_tag_rate_settings(pool).await;
     let run_control = AiTagRunControl {
         cancel_flag,
@@ -244,6 +268,7 @@ async fn prepare_ai_tagging_context(
     };
 
     Ok(AiTaggingContext {
+        local: true,
         pool: pool.clone(),
         api_key,
         api_url,

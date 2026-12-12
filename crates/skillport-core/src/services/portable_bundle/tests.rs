@@ -125,6 +125,53 @@ fn parse_err(bytes: &[u8]) -> PortableBundleError {
 }
 
 #[tokio::test]
+async fn export_keeps_protected_values_out_of_all_entries_and_rejects_registry_credentials() {
+    use crate::operations::portable_bundle::export_portable_bundle;
+    use std::io::Read;
+    let pool = mem_pool().await;
+    let state = crate::test_support::app_state(pool.clone());
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path().join("central");
+    seed_skill(&pool, &dir, "safe", &[]).await;
+    let marker = "fixture-marker-107";
+    for key in [
+        crate::secrets::GITHUB_PAT_SECRET_KEY,
+        crate::secrets::AI_API_KEY_SECRET_KEY,
+    ] {
+        state.secrets.set(key, marker).unwrap();
+    }
+    let export = |name: &str| {
+        export_portable_bundle(
+            std::sync::Arc::new(crate::events::NoopEventSink),
+            &state,
+            name.into(),
+            temp.path().join(name).to_string_lossy().into_owned(),
+        )
+    };
+    export("safe.zip").await.unwrap();
+    let mut zip =
+        zip::ZipArchive::new(std::fs::File::open(temp.path().join("safe.zip")).unwrap()).unwrap();
+    assert!(zip.len() >= 2);
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        assert!(!bytes.windows(marker.len()).any(|s| s == marker.as_bytes()));
+    }
+    crate::services::marketplace::add_registry_impl(
+        &pool,
+        "fixture".into(),
+        "github".into(),
+        format!("https://fixture:{marker}@example.invalid/skills"),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(export("unsafe.zip").await.is_err());
+    assert!(!temp.path().join("unsafe.zip").exists());
+}
+
+#[tokio::test]
 async fn local_export_round_trips_content_metadata_and_provenance() {
     let pool = mem_pool().await;
     let dir = TempDir::new().unwrap();

@@ -61,7 +61,7 @@
 - [x] 批量卸载 / 删除（`BatchUninstall…`、`BatchDelete…`、`DeleteCentralSkillDialog`）、批量操作条（`BulkActionBar`）。`shell/central/manage.rs` 与 `models/central/management.rs` 按真实安装分组卸载、预览删除和保留失败项。
 - [x] 平台管理抽屉（`CentralPlatformManageDrawer`）。安装框复用 `shell/settings/platforms.rs` 的分类显隐、搜索、自定义平台增改删。
 - [x] 清空 Central（`ClearCentralSkillsDialog`、`ClearPreviewSummary`、`ClearProgressPanel`、`ClearResultPanel`、`ClearAgentTable`、`ClearPathDetails`）。`shell/central/manage/clear.rs` 处理按目标预览、确认词、取消和重新预览。GPUI 直接接收 `CoreEvent::CentralClearProgress`，1.x 沿用 `central://clear-progress`。
-- [x] 任务中心（`TaskCenterDrawer`）。`shell/central/manage/tasks.rs` 展示进度并按任务 ID 取消。更新、AI、便携包的发起入口分别归 W2-05 和 W2-06，清空前的备份提示暂不直接打开导出。
+- [x] 任务中心（`TaskCenterDrawer`）。`shell/central/manage/tasks.rs` 展示进度并按任务 ID 取消。更新、AI、便携包的发起入口分别归 W2-05 和 W2-06，清空前可通过备份链接直接打开导出。
 
 回归见 `tests/central_management.rs`、Central 视图及进度单元测试和 core 的目标绑定测试。文件变更仅在合成目录中验证，未连接真实远程主机。
 
@@ -76,10 +76,12 @@
 
 ### W2-06 导入、导出、位置与标签
 
-- [ ] 本地归档导入向导（`LocalArchiveImportWizard`）
-- [ ] Portable bundle 导出 / 导入预览与决策（`PortabilityDialog`、`ExportPanel`、`ImportFilePicker`、`ImportDecisionList`、`ImportResultView`；`central://portable-bundle-progress`）
-- [ ] Central 存储位置迁移（`CentralStoreLocationDialog`）
-- [ ] AI 标签与分类（`CentralSkillAiTagPanel`、`CentralSkillCategorizePanel`、`CategorizeDrawer`；`central://ai-tag-progress`）、卡片标签编辑（`CardTagEditor`）
+- [x] 本地归档导入向导（`LocalArchiveImportWizard`）。添加技能菜单打开 ZIP 选择、预览、冲突处理和确认，执行时复查文件指纹与 Central 目标。
+- [x] Portable bundle 导出 / 导入预览与决策（`PortabilityDialog`、`ExportPanel`、`ImportFilePicker`、`ImportDecisionList`、`ImportResultView`、`central://portable-bundle-progress`）。`shell/central/manage/transfer/bundle.rs` 接入原生对话框与进度，`views/central/portability.rs` 处理冲突、筛选和重试。
+- [x] Central 存储位置迁移（`CentralStoreLocationDialog`）。`shell/central/manage/transfer.rs` 提供路径输入、目录选择、预览与确认，保留目标独有技能。
+- [x] AI 标签与分类（`CentralSkillAiTagPanel`、`CentralSkillCategorizePanel`、`CategorizeDrawer`、`central://ai-tag-progress`）、卡片标签编辑（`CardTagEditor`）。`shell/central/manage/tags.rs` 提供手动、AI 和复核页。任务按目标访问轮次与作业 ID 隔离。
+
+`tests/central_transfers.rs` 使用临时 Central 实测以上四项的交互，AI 部分使用未配置的模拟凭据库和预置复核记录，未访问真实提供商。
 
 ## Platform（1.x 约 2,130 行）— W2-07
 

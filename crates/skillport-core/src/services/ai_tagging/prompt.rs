@@ -22,7 +22,7 @@ pub(crate) async fn suggest_skill_tags_for_skill(
     context: &AiTaggingContext,
     skill: &Skill,
 ) -> Result<ResolvedAiSuggestions, AiTaggingError> {
-    let content = load_skill_content(skill);
+    let content = load_skill_content(skill, context.local);
     let prompt = build_tagging_prompt(
         &skill.name,
         skill.description.as_deref(),
@@ -43,9 +43,10 @@ pub(crate) async fn suggest_skill_tags_for_skill(
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn load_skill_content(skill: &Skill) -> Cow<'_, str> {
+pub(super) fn load_skill_content(skill: &Skill, local: bool) -> Cow<'_, str> {
     match skill.content.as_deref() {
         Some(content) => Cow::Borrowed(content),
+        None if !local => Cow::Borrowed(""),
         None => read_file_text_bounded(
             std::path::Path::new(&skill.file_path),
             ReadLimit::new("AI tagging SKILL.md", DEFAULT_FILE_BYTES),

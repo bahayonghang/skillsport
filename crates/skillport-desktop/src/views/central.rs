@@ -79,6 +79,7 @@ impl Row {
     }
 }
 
+pub mod portability;
 pub mod updates;
 mod view;
 pub use view::{Installed, Sort, View};

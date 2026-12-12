@@ -91,6 +91,25 @@ pub struct Progress {
 }
 
 impl Progress {
+    pub fn begin(&mut self, family: Family, id: &str) -> bool {
+        let job = self.mutable(family);
+        if job.status.active() || id.is_empty() {
+            return false;
+        }
+        *job = Job {
+            id: id.into(),
+            status: Status::Running,
+            ..Default::default()
+        };
+        true
+    }
+
+    pub fn finish(&mut self, family: Family, id: &str, status: Status) {
+        let job = self.mutable(family);
+        if job.id == id {
+            job.status = status;
+        }
+    }
     pub fn inventory(&self) -> Option<&InventoryProgress> {
         self.inventory.as_ref()
     }
@@ -181,7 +200,7 @@ impl Progress {
         Some(job.id.clone())
     }
 
-    fn mutable(&mut self, family: Family) -> &mut Job {
+    pub(super) fn mutable(&mut self, family: Family) -> &mut Job {
         match family {
             Family::Ai => &mut self.ai,
             Family::Update => &mut self.updates,
@@ -200,7 +219,7 @@ impl Progress {
     pub fn receive(&mut self, event: &CoreEvent) {
         use Status::*;
         match event {
-            CoreEvent::AiTagProgress(p) => {
+            CoreEvent::AiTagProgress(p) if self.ai.id == p.job_id && self.ai.status.active() => {
                 let status = match p.status {
                     AiTagProgressStatus::Completed if p.failed > 0 => Failed,
                     AiTagProgressStatus::Completed => Completed,
@@ -295,7 +314,9 @@ impl Progress {
                     p.status == "started",
                 );
             }
-            CoreEvent::PortableBundleProgress(p) => {
+            CoreEvent::PortableBundleProgress(p)
+                if self.bundle.id == p.job_id && self.bundle.status.active() =>
+            {
                 let status = match p.status {
                     PortableBundleJobStatus::Running => Running,
                     PortableBundleJobStatus::Completed => Completed,
@@ -311,7 +332,7 @@ impl Progress {
                         bundle_phase: Some(p.phase),
                         ..Default::default()
                     },
-                    status == Running && !self.bundle.status.active(),
+                    false,
                 );
             }
             CoreEvent::CentralClearProgress(p)
@@ -344,6 +365,39 @@ impl Progress {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn late_ai_events_never_claim_a_new_visit_or_revive_a_cancelled_batch() {
+        use skillport_core::services::ai_tagging::{
+            AiTagProgressPayload, AiTagProgressStatus as S,
+        };
+        let event = |id: &str, status| {
+            CoreEvent::AiTagProgress(AiTagProgressPayload {
+                job_id: id.into(),
+                status,
+                skill_id: Some("one".into()),
+                skill_name: None,
+                total: 3,
+                completed: 0,
+                succeeded: 0,
+                failed: 0,
+                suggestions: None,
+                proposals: None,
+                error: None,
+                low_confidence_count: 0,
+            })
+        };
+        let mut p = Progress::default();
+        p.receive(&event("old", S::Started));
+        assert!(p.line().is_none());
+        assert!(p.begin(Family::Ai, "current"));
+        p.receive(&event("old", S::Started));
+        assert_eq!(p.cancel(Family::Ai).as_deref(), Some("current"));
+        p.receive(&event("current", S::Running));
+        assert_eq!(p.job(Family::Ai).status, Status::Cancelling);
+        p.receive(&event("current", S::Cancelled));
+        p.receive(&event("current", S::Running));
+        assert_eq!(p.job(Family::Ai).status, Status::Cancelled);
+    }
     #[test]
     fn update_progress_is_owned_by_the_active_request_until_the_command_returns() {
         use skillport_core::services::central_updates::inventory::*;
@@ -478,6 +532,13 @@ mod tests {
         jobs.receive(&update("new", "started", 2));
         jobs.receive(&update("old", "completed", 4));
         assert_eq!(jobs.line(), Some((0.5, false)));
+        jobs.receive(&bundle(PortableBundleJobStatus::Running));
+        assert_eq!(
+            jobs.line(),
+            Some((0.5, false)),
+            "a previous visit cannot claim an idle job"
+        );
+        assert!(jobs.begin(Family::Bundle, "export"));
         jobs.receive(&bundle(PortableBundleJobStatus::Running));
         assert_eq!(jobs.line(), Some((0.75, false)));
         jobs.receive(&bundle(PortableBundleJobStatus::Failed));

@@ -18,6 +18,7 @@ use crate::ui::{IconName, Tone};
 /// comparable, so the model names glyphs here and the renderer maps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardGlyph {
+    Tags,
     Plus,
     Minus,
     Delete,
@@ -43,6 +44,7 @@ impl CardGlyph {
     pub fn icon(self) -> IconName {
         match self {
             CardGlyph::Plus => IconName::Plus,
+            CardGlyph::Tags => IconName::Settings,
             CardGlyph::Minus => IconName::Minus,
             CardGlyph::Delete => IconName::Delete,
             CardGlyph::Close => IconName::Close,
@@ -526,6 +528,11 @@ impl Scenario for CentralCard {
                 CentralAction::UninstallFromPlatforms,
                 CardGlyph::Minus,
                 named(language, keys::central::uninstallFromPlatformsLabel, name),
+            ),
+            ActionSpec::new(
+                CentralAction::Tags,
+                CardGlyph::Tags,
+                catalog().t(language, keys::central::cardTagAdd),
             ),
             ActionSpec::new(
                 CentralAction::Delete,

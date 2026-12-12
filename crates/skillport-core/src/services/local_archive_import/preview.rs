@@ -78,7 +78,14 @@ pub(crate) async fn build_preview_from_bytes(
         conflict,
     };
 
+    let root = super::import::central_skills_root(pool).await?;
+    let destination = super::types::Destination {
+        overwrite: skill.conflict.is_some()
+            && root.join(&skill.skill_id).join("SKILL.md").is_file(),
+        root,
+    };
     Ok(LocalArchivePreview {
+        destination: Some(destination),
         archive_display_name,
         fingerprint: inventory.fingerprint.clone(),
         skills: vec![skill],

@@ -1644,6 +1644,7 @@
     "topFilterMore": "More",
     "topFilterTagsLabel": "Tags",
     "v2": {
+      "exportPrivacy": "SkillPort excludes stored credentials. Check your skill files for secrets before sharing the bundle.",
       "sidebarTitle": "Browse",
       "sidebarCollapse": "Collapse sidebar",
       "sidebarExpand": "Expand sidebar",

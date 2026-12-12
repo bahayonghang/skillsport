@@ -31,6 +31,7 @@ pub struct Pages {
 impl Pages {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
+        intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
@@ -56,7 +57,15 @@ impl Pages {
                 DashboardPage::new(dashboard, &central, target.clone(), platforms.clone(), cx)
             }),
             central: cx.new(|cx| {
-                CentralPage::new(central, target, platforms, settings.clone(), window, cx)
+                CentralPage::new(
+                    intents,
+                    central,
+                    target,
+                    platforms,
+                    settings.clone(),
+                    window,
+                    cx,
+                )
             }),
             settings,
             detail: None,

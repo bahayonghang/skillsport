@@ -1,4 +1,5 @@
 use super::*;
+use crate::fs_util::rename_with_retry;
 
 pub(super) fn stage_local(
     manifest: &UpdateManifest,
@@ -64,12 +65,12 @@ pub(super) fn swap_local(manifest: &UpdateManifest) -> Result<(), CentralUpdates
         .into());
     }
     if manifest.had_target {
-        std::fs::rename(target, backup)
+        rename_with_retry(target, backup)
             .map_err(|error| CentralUpdatesError::io("Failed to stage update backup", error))?;
     }
-    if let Err(error) = std::fs::rename(staging, target) {
+    if let Err(error) = rename_with_retry(staging, target) {
         if manifest.had_target {
-            std::fs::rename(backup, target).map_err(|restore_error| {
+            rename_with_retry(backup, target).map_err(|restore_error| {
                 CentralUpdatesError::io(
                     "Failed to restore update backup after swap failure",
                     restore_error,
@@ -140,7 +141,7 @@ pub(super) fn rollback_local(
             }
             .into());
         }
-        std::fs::rename(backup, target)
+        rename_with_retry(backup, target)
             .map_err(|error| CentralUpdatesError::io("Failed to restore update backup", error))?;
     } else if manifest.had_target {
         if std::fs::symlink_metadata(target).is_err()
