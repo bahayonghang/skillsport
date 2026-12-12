@@ -1,0 +1,101 @@
+//! Separate process for the data directory override. Every installation
+//! destination is redirected before the first user action.
+mod support;
+
+use gpui::{TestAppContext, VisualTestContext};
+use skillport_core::{db, paths, runtime, test_support};
+use skillport_desktop::core_state::CoreState;
+
+use support::shell::{mount_shell_with, settle, ShellOptions};
+use support::ui::{click, modal_ids, press, redraw};
+
+fn tap(cx: &mut VisualTestContext, tag: &'static str) {
+    for _ in 0..200 {
+        redraw(cx);
+        if let Some(bounds) = cx.debug_bounds(tag) {
+            let p = bounds.center();
+            click(cx, p.x, p.y);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("missing {tag}, open modals {:?}", modal_ids(cx));
+}
+
+#[gpui::test]
+fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    paths::set_app_data_dir_override(dir.path()).unwrap();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool().await);
+            let db = &state.db;
+            for agent in db::get_all_agents(db).await.unwrap() {
+                let root = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir().join("test-platforms").join(&agent.id)
+                };
+                test_support::set_agent_dir(db, &agent.id, &root).await;
+            }
+            for id in ["alpha", "beta"] {
+                test_support::seed_central_skill(
+                    db,
+                    &paths::central_skills_dir().join(id),
+                    id,
+                    "Fixture",
+                )
+                .await;
+            }
+            assert!(db::get_all_agents(db)
+                .await
+                .unwrap()
+                .iter()
+                .all(|a| std::path::Path::new(&a.global_skills_dir)
+                    .starts_with(paths::app_data_dir())));
+            state
+        }))
+        .unwrap();
+
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core),
+
+            ..Default::default()
+        },
+    );
+
+    use std::io::Write;
+    let path = dir.path().join("demo.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    zip.start_file("SKILL.md", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"---\nname: demo\ndescription: Example\n---\nBody")
+        .unwrap();
+    zip.finish().unwrap();
+    tap(cx, "central-add");
+    press(cx, "down");
+    press(cx, "enter");
+    tap(cx, "zip-choose");
+    cx.simulate_path_prompt_response(|_| None);
+    tap(cx, "zip-choose");
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.multiple);
+        Some(vec![path.clone()])
+    });
+    tap(cx, "zip-confirm");
+    settle(cx, |cx| {
+        h.central
+            .read(cx)
+            .library()
+            .is_some_and(|l| l.rows.iter().any(|r| r.skill.id == "demo"))
+    });
+    assert!(paths::central_skills_dir().join("demo/SKILL.md").exists());
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}

@@ -141,6 +141,7 @@ impl AppShell {
         let updates = deps.settings.updates.clone();
         let auto_check = deps.settings.auto_check;
         let pages = Pages::new(
+            deps.import_intents.clone(),
             deps.skills_cli,
             deps.dashboard,
             deps.central.clone(),

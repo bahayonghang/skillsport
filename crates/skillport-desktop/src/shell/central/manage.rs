@@ -14,6 +14,7 @@ mod clear;
 mod delete;
 mod install;
 mod tasks;
+pub(super) mod transfer;
 
 const WINDOW: &str = "central-manage";
 

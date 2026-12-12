@@ -41,7 +41,39 @@ impl CentralPage {
                 ));
         }
         if self.library.is_some() {
-            header = header.action(self.more(cx));
+            use c::addSkillLauncher as add;
+            let intents = self.intents.clone();
+            let page = cx.weak_entity();
+            let local = self.target.read(cx).state().active().kind == TargetKind::Local;
+            let items = vec![
+                MenuItem::new("add-github", t(add::github), move |_, cx| {
+                    intents.update(cx, |i, cx| i.open_launcher(cx))
+                }),
+                MenuItem::new("add-zip", t(add::localZip), move |w, cx| {
+                    page.update(cx, |p, cx| {
+                        p.transfer(
+                            manage::transfer::Flow::Zip(None),
+                            c::localArchiveWizard::title,
+                            w,
+                            cx,
+                        )
+                    })
+                    .ok();
+                })
+                .disabled(!local || self.central.read(cx).mutating())
+                .detail(t(if local {
+                    add::localZipDesc
+                } else {
+                    add::localZipRemoteDisabled
+                })),
+            ];
+            header = header
+                .action(div().debug_selector(|| "central-add".into()).child(menu(
+                    "central-add",
+                    t(add::label),
+                    items,
+                )))
+                .action(self.more(cx));
         }
         header.action(
             IconButton::new(

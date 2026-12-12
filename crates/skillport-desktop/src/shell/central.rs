@@ -65,6 +65,7 @@ pub(super) fn gate(state: &TargetState) -> Gate {
 }
 
 pub struct CentralPage {
+    intents: Entity<crate::models::import_intent::ImportIntentModel>,
     central: Entity<CentralModel>,
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
@@ -125,6 +126,7 @@ fn presentation(settings: &Entity<SettingsModel>, cx: &App) -> Presentation {
 
 impl CentralPage {
     pub fn new(
+        intents: Entity<crate::models::import_intent::ImportIntentModel>,
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
         platforms: Entity<PlatformModel>,
@@ -254,6 +256,7 @@ impl CentralPage {
         ];
         let current_target = target.read(cx).state().active().id.clone();
         let mut page = Self {
+            intents,
             preferences,
             central,
             target,
