@@ -54,10 +54,19 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 - GPUI Skills CLI lives in `crates/skillport-desktop/src/{shell,models,views}/skills_cli.rs`
   and the matching subdirectories. See [Local-only behavior](.trellis/spec/desktop/skills-cli.md)
   and `crates/skillport-desktop/tests/skills_cli_page.rs`.
+- GPUI Projects and Discover use `crates/skillport-desktop/src/shell/projects.rs`
+  and `shell/projects/{manage,install}.rs`. See `views/projects.rs` for CLI groups,
+  `models/projects.rs` for scan events, `models/projects/source.rs` for core operations,
+  [Projects data contract](.trellis/spec/desktop/projects.md) and `tests/projects_page.rs`.
 - GPUI Central card and bulk actions live under `crates/skillport-desktop/src/`.
   See `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
   in `shell/settings/platforms.rs` and `models/central/{management,clear,progress}.rs`.
   `tests/central_management.rs` mounts the shell with isolated installation roots.
+- GPUI Central opens ZIP import, folder migration, bundle export/import and tagging
+  from `crates/skillport-desktop/src/shell/central/manage/{transfer,tags}.rs`.
+  See `models/central/{transfer,tags}.rs` for target-scoped work,
+  `views/central/portability.rs` for bundle decisions and
+  `tests/central_transfers.rs` for the native picker and review flows.
 - GPUI Central updates start in `src/shell/central/updates.rs` under
   `crates/skillport-desktop/`. Scope, tab priority and decisions are in
   `src/views/central/updates.rs`. Target-bound commands and progress live in

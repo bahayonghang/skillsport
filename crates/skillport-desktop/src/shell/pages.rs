@@ -19,6 +19,7 @@ pub struct Pages {
     collections: Entity<super::collections::Page>,
     skills_cli: super::skills_cli::Slot,
     platform: super::platform::Slot,
+    projects: super::projects::Slot,
     pub central: Entity<CentralPage>,
     pub(super) dashboard: Entity<DashboardPage>,
     pub settings: Entity<SettingsPage>,
@@ -30,7 +31,9 @@ pub struct Pages {
 
 impl Pages {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(
+    pub(super) fn new(
+        intents: Entity<crate::models::import_intent::ImportIntentModel>,
+        projects: super::projects::Slot,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
@@ -54,6 +57,7 @@ impl Pages {
         cx.set_global(super::collections::Shared(collections.clone()));
         let central_page = cx.new(|cx| {
             CentralPage::new(
+                intents,
                 central.clone(),
                 target.clone(),
                 platforms.clone(),
@@ -66,6 +70,7 @@ impl Pages {
             collections: cx.new(|cx| {
                 super::collections::Page::new(collections, central_page.clone(), window, cx)
             }),
+            projects,
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
                 core,
@@ -118,6 +123,7 @@ impl Pages {
         }
         match route {
             Route::Collections => self.collections.clone().into_any_element(),
+            Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
             Route::Dashboard => self.dashboard.clone().into_any_element(),

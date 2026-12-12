@@ -171,7 +171,7 @@ impl Install {
 
 // 1.x hasProjectSkillPattern includes agents whose global path implies
 // a project path even when no explicit project_skills_dir was persisted.
-fn has_project_pattern(agent: &AgentWithStatus) -> bool {
+pub(crate) fn has_project_pattern(agent: &AgentWithStatus) -> bool {
     let path = agent.global_skills_dir.replace('\\', "/");
     UNIVERSAL_REGISTRY.iter().any(|m| m.id == agent.id)
         || agent

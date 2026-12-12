@@ -37,6 +37,7 @@ mod tests;
 
 pub(crate) use apply::apply_import;
 pub(crate) use collect::export_summary;
+pub use collect::is_portable_skill_id;
 pub use error::PortableBundleError;
 pub(crate) use export::export_bundle;
 pub(crate) use preview::preview_import;

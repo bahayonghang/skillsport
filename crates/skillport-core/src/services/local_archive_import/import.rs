@@ -95,7 +95,7 @@ pub(crate) async fn import_local_skill_archive_impl(
         expected_fingerprint,
         resolution,
         renamed_skill_id,
-        true,
+        None,
     )
     .await
 }
@@ -115,18 +115,21 @@ pub(crate) async fn import_local_skill_archive_new_only_impl(
         expected_fingerprint,
         LocalArchiveImportResolution::Overwrite,
         None,
-        false,
+        Some(super::types::Destination {
+            root: central_skills_root(pool).await?,
+            overwrite: false,
+        }),
     )
     .await
 }
 
-async fn import_archive(
+pub(crate) async fn import_archive(
     pool: &DbPool,
     archive_path: &str,
     expected_fingerprint: ArchiveFingerprint,
     resolution: LocalArchiveImportResolution,
     renamed_skill_id: Option<String>,
-    allow_overwrite: bool,
+    destination: Option<super::types::Destination>,
 ) -> ImportOutcome {
     let budget = ResourceBudget::default_skill();
     let archive_path_owned = archive_path.to_string();
@@ -163,6 +166,9 @@ async fn import_archive(
     }
 
     let central_root = central_skills_root(pool).await?;
+    if destination.as_ref().is_some_and(|d| d.root != central_root) {
+        return Err(LocalArchiveImportError::PathConflict(final_skill_id));
+    }
     let staging_path = create_unique_work_dir(&central_root, ".skillport-archive-import-")?;
     let stage_result = stage_archive(
         &archive_bytes,
@@ -191,9 +197,15 @@ async fn import_archive(
         }
     };
 
+    if !matches!(central_skills_root(pool).await, Ok(current) if current == central_root) {
+        discard_staging_dir(&staging_path).await;
+        return Err(LocalArchiveImportError::PathConflict(final_skill_id));
+    }
     let target_dir = central_root.join(&final_skill_id);
+    let allow_overwrite =
+        destination.is_none_or(|d| d.overwrite && target_dir.join("SKILL.md").is_file());
     let mut existing_backup: Option<PathBuf> = None;
-    if target_dir.exists() {
+    if target_dir.symlink_metadata().is_ok() {
         if !allow_overwrite || !matches!(resolution, LocalArchiveImportResolution::Overwrite) {
             discard_staging_dir(&staging_path).await;
             return Err(LocalArchiveImportError::PathConflict(format!(
@@ -231,8 +243,12 @@ async fn import_archive(
     )
     .await;
     if let Err(error) = swapped {
-        restore_or_cleanup_target_dir(&target_dir, existing_backup.take()).await?;
+        // A failed rename did not install our files. Never delete another
+        // writer's destination while trying to roll back this attempt.
         discard_staging_dir(&staging_path).await;
+        if existing_backup.is_some() && target_dir.symlink_metadata().is_err() {
+            restore_or_cleanup_target_dir(&target_dir, existing_backup.take()).await?;
+        }
         return Err(error);
     }
 
@@ -424,7 +440,7 @@ fn stage_archive_blocking(
     Ok(())
 }
 
-async fn central_skills_root(pool: &DbPool) -> Result<PathBuf, LocalArchiveImportError> {
+pub(super) async fn central_skills_root(pool: &DbPool) -> Result<PathBuf, LocalArchiveImportError> {
     let central = db::get_agent_by_id(pool, "central")
         .await?
         .ok_or_else(|| LocalArchiveImportError::Internal("central agent missing".to_string()))?;

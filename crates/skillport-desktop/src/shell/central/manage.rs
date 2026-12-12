@@ -13,7 +13,9 @@ use std::{cell::Cell, rc::Rc};
 mod clear;
 mod delete;
 mod install;
+mod tags;
 mod tasks;
+pub(super) mod transfer;
 
 const WINDOW: &str = "central-manage";
 
@@ -43,6 +45,11 @@ impl CentralPage {
                 "central-bulk-uninstall",
                 t(c::uninstallFromPlatforms),
                 CentralAction::UninstallFromPlatforms,
+            ))
+            .child(button(
+                "central-bulk-tags",
+                t(c::bulkBarOpenCategorize),
+                CentralAction::Tags,
             ))
             .child(button(
                 "central-bulk-delete",
@@ -95,6 +102,10 @@ impl CentralPage {
         cx: &mut Context<Self>,
     ) {
         let bulk = key.is_none();
+        if action == CentralAction::Tags {
+            self.categorize(key, window, cx);
+            return;
+        }
         let ids = key
             .map(|k| vec![k])
             .unwrap_or_else(|| self.list.read(cx).selected_keys());

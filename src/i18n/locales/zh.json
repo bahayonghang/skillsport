@@ -1644,6 +1644,7 @@
     "topFilterMore": "更多",
     "topFilterTagsLabel": "标签",
     "v2": {
+      "exportPrivacy": "便携包不含 SkillPort 保存的凭据。分享前，请检查技能文件中是否包含私密信息。",
       "sidebarTitle": "浏览",
       "sidebarCollapse": "收起侧边栏",
       "sidebarExpand": "展开侧边栏",
@@ -3181,6 +3182,8 @@
     }
   },
   "projects": {
+    "uninstallWarning": "从此项目卸载“{{skill}}”？将删除下方路径中的链接或目录。",
+    "localOnly": "请切换到本地目标，管理项目并扫描技能。",
     "title": "项目",
     "subtitle": "管理你手动添加的项目本地技能",
     "addProject": "添加项目",
