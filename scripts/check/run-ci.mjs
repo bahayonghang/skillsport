@@ -14,6 +14,7 @@ export const RUST_DESKTOP_PACKAGE = ["-p", "skillport-desktop"];
 const quickSteps = [
   { name: "version", command: "pnpm", args: ["version:check"] },
   { name: "docs-generated", command: "pnpm", args: ["docs:gen:check"] },
+  { name: "docs-ipc", command: "pnpm", args: ["docs:ipc:check"] },
   { name: "typecheck", command: "pnpm", args: ["typecheck"] },
   { name: "lint", command: "pnpm", args: ["lint"] },
   { name: "capability", command: "pnpm", args: ["capabilitycheck"] },

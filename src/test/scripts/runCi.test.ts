@@ -63,6 +63,18 @@ describe("CI command lanes", () => {
     expect(selectWindowsCommandCandidate([], "pnpm")).toBe("pnpm");
   });
 
+  it("generates only the shared schema and checks 1.x IPC separately", () => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+    expect(scripts["docs:gen"]).toBe("node scripts/docs/build-schema-table.mjs");
+    expect(scripts["docs:gen:check"]).toBe("node scripts/docs/build-schema-table.mjs --check");
+    expect(scripts["docs:ipc"]).toBe("node scripts/docs/build-ipc-dict.mjs");
+    expect(scripts["docs:ipc:check"]).toBe("node scripts/docs/build-ipc-dict.mjs --check");
+    expect(CI_LANES.quick.slice(1, 3).map((step) => step.args)).toEqual([
+      ["docs:gen:check"],
+      ["docs:ipc:check"],
+    ]);
+  });
+
   it("keeps quick, common, and platform ownership explicit", () => {
     const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
       scripts: Record<string, string>;
@@ -76,6 +88,7 @@ describe("CI command lanes", () => {
     expect(CI_LANES.quick.map((step) => step.name)).toEqual([
       "version",
       "docs-generated",
+      "docs-ipc",
       "typecheck",
       "lint",
       "capability",
@@ -97,7 +110,7 @@ describe("CI command lanes", () => {
     });
     expect(packageJson.scripts["docs:site:build"]).toBe("vitepress build docs");
     expect(packageJson.scripts["docs:build"]).toBe(
-      "pnpm docs:gen:check && pnpm docs:site:build",
+      "pnpm docs:gen:check && pnpm docs:ipc:check && pnpm docs:site:build",
     );
     expect(CI_LANES["rust-platform"].map((step) => step.name)).toEqual([
       "clippy",
@@ -215,7 +228,7 @@ describe("CI command lanes", () => {
     await expect(runCi({ lane: "common", executeStep, summaryPath: null })).rejects.toThrowError(
       "typecheck failed",
     );
-    expect(calls).toEqual(["version", "docs-generated", "typecheck"]);
+    expect(calls).toEqual(["version", "docs-generated", "docs-ipc", "typecheck"]);
   });
 
   it("fails rust-platform when cargo test fails and skips no later step", async () => {
