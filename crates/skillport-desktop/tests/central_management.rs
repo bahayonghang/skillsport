@@ -235,6 +235,17 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
         .key
         .contains("clear-central")));
     press(cx, "enter");
+    tap(cx, "clear-backup");
+    tap(cx, "bundle-save");
+    cx.simulate_new_path_selection(|_| None);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "central-search");
+    press(cx, "ctrl-k");
+    redraw(cx);
+    cx.simulate_input("clear central");
+    redraw(cx);
+    press(cx, "enter");
     tap(cx, "clear-details");
     let first = cx
         .debug_bounds("clear-path-0")

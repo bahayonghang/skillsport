@@ -20,7 +20,7 @@ pub(in crate::shell::central) enum Bundle {
         plan: Plan,
         filter: usize,
         rename: Option<(usize, Entity<InputState>)>,
-        result: Option<PortableBundleImportResult>,
+        result: Option<Box<PortableBundleImportResult>>,
     },
 }
 impl CentralPage {
@@ -108,7 +108,7 @@ impl Panel {
             }
             Receipt::Imported(r) => {
                 if let Bundle::Review { result, .. } = p.state() {
-                    *result = Some(r);
+                    *result = Some(Box::new(r));
                 }
             }
         });
