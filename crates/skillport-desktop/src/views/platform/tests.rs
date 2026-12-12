@@ -29,6 +29,7 @@ fn groups_repository_plugin_local_unknown_with_sorted_filtered_rows() {
             ..skill("tools2")
         },
     ]);
+    assert_eq!(rows.counts(), [5, 3, 1], "unknown rows belong only to All");
     let mut view = View {
         grouped: true,
         ..View::default()
@@ -150,6 +151,38 @@ fn batch_requires_writable_observations_and_maps_partial_errors_back_to_their_ke
     let plain = rows.batch("kiro", &["same-id"]).unwrap();
     assert_eq!(plain.requests()[0].row_id, None);
     assert_eq!(plain.failure_key("first", None), "same-id");
+}
+
+#[test]
+fn most_covered_keeps_positive_ties_in_the_current_writable_results() {
+    let rows = Rows::new(vec![
+        skill("a"),
+        skill("b"),
+        skill("c"),
+        skill("d"),
+        SkillForAgent {
+            source_kind: Some("plugin".into()),
+            ..skill("plugin")
+        },
+    ]);
+    let central = |key: &str, agents: &[&str], shared: &[&str]| {
+        let skill = serde_json::from_value(json!({
+            "id": key, "uid":key, "name":key, "file_path":"SKILL.md", "is_central":true,
+            "scanned_at":"", "created_at":"", "updated_at":"", "tags":[],
+            "is_source_unknown":false, "linked_agents":agents, "shared_root_agents":shared,
+        }))
+        .unwrap();
+        crate::views::central::Row::new(skill, None, false)
+    };
+    let library = [
+        central("a", &["kiro"], &["kiro", "claude-code"]),
+        central("b", &["kiro", "codex"], &[]),
+        central("c", &["kiro"], &[]),
+        central("plugin", &["kiro", "codex", "claude-code"], &[]),
+    ];
+    assert_eq!(rows.most_covered(&[2, 1, 0, 4], &library), ["b", "a"]);
+    assert_eq!(rows.most_covered(&[2, 3, 4], &library), ["c"]);
+    assert!(rows.most_covered(&[3, 4], &library).is_empty());
 }
 
 fn skill(key: &str) -> SkillForAgent {

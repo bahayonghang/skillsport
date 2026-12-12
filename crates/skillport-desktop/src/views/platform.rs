@@ -252,16 +252,30 @@ pub struct Projection {
 #[derive(Default)]
 pub struct Rows {
     pub items: Vec<Row>,
+    users: usize,
+    plugins: usize,
     pub recent: HashMap<String, i64>,
     pub history: Option<HashMap<String, SkillUsageStat>>,
 }
 
 impl Rows {
     pub fn new(skills: Vec<SkillForAgent>) -> Self {
-        Self {
-            items: skills.into_iter().map(Row::new).collect(),
-            ..Default::default()
+        let mut rows = Self::default();
+        rows.items.reserve(skills.len());
+        for skill in skills {
+            match skill.source_kind.as_deref() {
+                Some("user") => rows.users += 1,
+                Some("plugin") => rows.plugins += 1,
+                _ => {}
+            }
+            rows.items.push(Row::new(skill));
         }
+        rows
+    }
+
+    /// Unknown sources belong to All alone, just as they do in the filter.
+    pub fn counts(&self) -> [usize; 3] {
+        [self.items.len(), self.users, self.plugins]
     }
 
     pub fn project(&self, view: &View) -> Projection {

@@ -4,10 +4,7 @@ use crate::ui::{Glyph, NavIcon, NavRow, Segmented};
 impl PlatformPage {
     pub(super) fn show_sources(&self) -> bool {
         self.agent.id == "claude-code"
-            || self
-                .rows
-                .as_ref()
-                .is_some_and(|rows| rows.items.iter().any(|r| r.plugin))
+            || self.rows.as_ref().is_some_and(|rows| rows.counts()[2] > 0)
     }
 
     fn refresh(&self, cx: &mut Context<Self>) {
@@ -221,25 +218,13 @@ impl PlatformPage {
             .py(spacing::SM);
         if self.show_sources() {
             let sources = [Source::All, Source::User, Source::Plugin];
-            let count = self
-                .rows
-                .as_ref()
-                .map(|r| r.items.len())
-                .unwrap_or_default();
-            let plugins = self
-                .rows
-                .as_ref()
-                .map(|r| r.items.iter().filter(|r| r.plugin).count())
-                .unwrap_or_default();
+            let [count, users, plugins] =
+                self.rows.as_ref().map(|r| r.counts()).unwrap_or_default();
             let page = cx.weak_entity();
             let tabs = Segmented::tabs("platform-sources", t(p::sourceFilterTabsLabel))
                 .items(
-                    [
-                        (s::all, count),
-                        (s::user, count - plugins),
-                        (s::plugin, plugins),
-                    ]
-                    .map(|(key, n)| format!("{} · {n}", t(key)).into()),
+                    [(s::all, count), (s::user, users), (s::plugin, plugins)]
+                        .map(|(key, n)| format!("{} · {n}", t(key)).into()),
                 )
                 .selected(
                     sources
