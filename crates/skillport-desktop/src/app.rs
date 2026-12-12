@@ -162,7 +162,8 @@ impl ShellModels {
         let events = router.event_sink();
         Self {
             startup,
-            central: cx.new(|cx| CentralModel::production(core.clone(), cx)),
+            central: cx
+                .new(|cx| CentralModel::production(core.clone(), cx).with_events(events.clone())),
             data_watch: DataWatchModel::create(Arc::new(CoreMarkerSource::new(core.clone())), cx),
             target: TargetModel::create(
                 Arc::new(CoreTargetSource::new(core.clone(), events.clone())),

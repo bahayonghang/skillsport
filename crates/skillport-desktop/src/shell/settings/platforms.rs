@@ -11,7 +11,7 @@ use crate::models::{
 use crate::theme::tokens::settings as geo;
 use crate::ui::{
     input_state, search_input, ActionFeedback, Button, Dialog, DialogAction, InputEvent,
-    InputState, Select, SettingRow, Switch,
+    InputState, Select, SettingExpander, SettingRow, Switch,
 };
 use crate::views::settings::{
     catalog::expander::{CUSTOM_PLATFORMS, PLATFORM_VISIBILITY},
@@ -19,7 +19,7 @@ use crate::views::settings::{
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
 };
 use skillport_core::services::agents::{
     AgentWithStatus, CustomAgentConfig, UpdateCustomAgentConfig,
@@ -53,8 +53,117 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> Vec<AnyElement> {
+    render_panel(page, window, cx)
+}
+
+/// Both hosts share the editor, category constraints and visibility switches.
+/// Only Settings participates in the settings index and search highlights.
+trait Host: 'static + Sized {
+    fn state(&mut self) -> &mut State;
+    fn platforms(&self) -> &State;
+    fn section(&self, id: &'static str, cx: &Context<Self>) -> SettingExpander;
+    fn item(&self, _: &'static str, row: SettingRow) -> AnyElement {
+        row.into_any_element()
+    }
+    fn anchor(&self, _: &'static str, section: SettingExpander) -> AnyElement {
+        section.into_any_element()
+    }
+}
+
+impl Host for SettingsPage {
+    fn state(&mut self) -> &mut State {
+        &mut self.platforms
+    }
+    fn platforms(&self) -> &State {
+        &self.platforms
+    }
+    fn section(&self, id: &'static str, cx: &Context<Self>) -> SettingExpander {
+        SettingsPage::section(self, id, cx)
+    }
+    fn item(&self, id: &'static str, row: SettingRow) -> AnyElement {
+        SettingsPage::item(self, id, row)
+    }
+    fn anchor(&self, id: &'static str, section: SettingExpander) -> AnyElement {
+        SettingsPage::anchor(self, id, section)
+    }
+}
+
+const PANEL: &str = "central-platforms";
+
+pub(crate) fn open_platform_drawer(
+    source: Arc<dyn SettingsDataSource>,
+    platforms: Entity<PlatformModel>,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    use crate::i18n::keys::central;
+    let drawer = cx.new(|cx: &mut Context<Drawer>| {
+        let state = State::new(source, platforms, cx);
+        cx.observe(&state.model, |_, _, cx| cx.notify()).detach();
+        Drawer {
+            state,
+            expanded: [true; 2],
+        }
+    });
+    Dialog::sheet(PANEL, t(central::platformManageTitle))
+        .width(crate::theme::tokens::palette::PALETTE_W)
+        .text(t(central::platformManageDesc))
+        .body(drawer)
+        .open(w, cx);
+}
+
+pub(crate) fn close_platform_drawer(w: &mut Window, cx: &mut App) {
+    for id in [EDIT, "settings-confirm", PANEL] {
+        crate::ui::close_dialog(id, w, cx);
+    }
+}
+
+struct Drawer {
+    state: State,
+    expanded: [bool; 2],
+}
+
+impl Host for Drawer {
+    fn state(&mut self) -> &mut State {
+        &mut self.state
+    }
+    fn platforms(&self) -> &State {
+        &self.state
+    }
+    fn section(&self, id: &'static str, cx: &Context<Self>) -> SettingExpander {
+        let meta = crate::views::settings::entry(id).expect("registered settings section");
+        let index = usize::from(id == PLATFORM_VISIBILITY);
+        let drawer = cx.weak_entity();
+        SettingExpander::new(id, t(meta.title), t(meta.title), self.expanded[index])
+            .icon(super::glyph(meta.category))
+            .on_toggle(move |open, _, cx| {
+                drawer
+                    .update(cx, |panel, cx| {
+                        panel.expanded[index] = open;
+                        cx.notify();
+                    })
+                    .ok();
+            })
+    }
+}
+
+impl Render for Drawer {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        gpui::div()
+            .id("platform-settings")
+            .max_h(w.viewport_size().height - crate::theme::tokens::size::PAGE_HEADER * 4.)
+            .overflow_y_scroll()
+            .child(stack().children(render_panel(self, w, cx)))
+    }
+}
+
+fn render_panel<V: Host>(
+    page: &mut V,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> Vec<AnyElement> {
     let filter = page
-        .platforms
+        .state()
         .filter
         .get_or_insert_with(|| {
             let input = input_state(t(k::platformSearchPlaceholder), window, cx);
@@ -67,7 +176,7 @@ pub(super) fn render(
             input
         })
         .clone();
-    let state = &page.platforms;
+    let state = page.platforms();
     let model = state.model.read(cx);
     let platforms = model.platforms().read(cx);
     let mut body = Vec::new();
@@ -210,7 +319,7 @@ pub(super) fn render(
         .disabled(searching)
         .on_click(move |_, _, cx| {
             settings.update(cx, |p, cx| {
-                p.platforms.collapsed[index] = !collapsed;
+                p.state().collapsed[index] = !collapsed;
                 cx.notify();
             })
         });

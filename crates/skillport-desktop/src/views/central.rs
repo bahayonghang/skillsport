@@ -224,6 +224,7 @@ pub fn visible_tag(tag: &SkillTag, counts: &Counts) -> bool {
 mod groups;
 pub use groups::{group, repositories, Group, Title};
 
+pub mod actions;
 pub mod query;
 #[cfg(test)]
 mod tests;

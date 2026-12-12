@@ -28,11 +28,22 @@ use crate::models::core_future::{state_error, CoreFuture};
 
 pub struct CoreSettingsDataSource {
     core: CoreState,
+    expected: Option<String>,
 }
 
 impl CoreSettingsDataSource {
     pub fn new(core: CoreState) -> Self {
-        Self { core }
+        Self {
+            core,
+            expected: None,
+        }
+    }
+
+    pub(crate) fn for_target(core: CoreState, target: String) -> Self {
+        Self {
+            core,
+            expected: Some(target),
+        }
     }
 }
 
@@ -40,10 +51,15 @@ impl CoreSettingsDataSource {
 macro_rules! op {
     ($self:ident, |$state:ident| $call:expr) => {{
         let core = $self.core.clone();
+        let target = $self.expected.clone();
         Box::pin(async move {
             let state = core.get().await.map_err(state_error)?;
             let $state = &state;
-            $call.await
+            let operation = $call;
+            match target {
+                Some(id) => skillport_core::AppState::for_target(&id, operation).await,
+                None => operation.await,
+            }
         })
     }};
 }

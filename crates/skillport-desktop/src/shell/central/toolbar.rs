@@ -45,6 +45,9 @@ impl CentralPage {
                     move |p, _, cx| cards.update(cx, |list, cx| list.set_presentation(p, cx)),
                 ));
         }
+        if self.library.is_some() {
+            header = header.action(self.more(cx));
+        }
         header.action(
             IconButton::new(
                 "central-refresh",
@@ -57,6 +60,36 @@ impl CentralPage {
                 }),
             ),
         )
+    }
+
+    fn more(&self, cx: &Context<Self>) -> impl IntoElement {
+        let page = cx.weak_entity();
+        let tasks = MenuItem::new("task-center", t(c::taskCenterMenuItem), move |w, cx| {
+            page.update(cx, |this, cx| this.tasks(w, cx)).ok();
+        });
+        let page = cx.weak_entity();
+        let clear = MenuItem::new("clear-library", t(c::clearAll::menuItem), move |w, cx| {
+            page.update(cx, |this, cx| this.preview_clear(w, cx)).ok();
+        })
+        .danger(true)
+        .disabled(self.central.read(cx).mutating());
+        let active = self
+            .central
+            .read(cx)
+            .tasks()
+            .jobs()
+            .filter(|(_, j)| j.status.active())
+            .count();
+        let label = if active > 0 {
+            t_with(c::taskCenterRunningChip, &[("count", &active.to_string())])
+        } else {
+            t(c::toolbarMore)
+        };
+        div().debug_selector(|| "central-more".into()).child(menu(
+            "central-more",
+            label,
+            vec![tasks, clear],
+        ))
     }
 
     fn sort_menu(&self, cx: &Context<Self>) -> impl IntoElement {

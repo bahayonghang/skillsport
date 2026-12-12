@@ -95,6 +95,14 @@ impl OverlayLayer {
         let Some(index) = self.modals.iter().position(|m| m.dialog.key == key) else {
             return;
         };
+        if self.modals[index]
+            .dialog
+            .locked
+            .as_ref()
+            .is_some_and(|v| v.get())
+        {
+            return;
+        }
         let modal = self.modals.remove(index);
         if let Some(restore) = modal.restore {
             restore.focus(window, cx);

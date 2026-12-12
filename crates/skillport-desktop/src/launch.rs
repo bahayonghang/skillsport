@@ -202,6 +202,7 @@ pub fn dispatch(
         }
         ShellMessage::Core(
             event @ (CoreEvent::AiTagProgress(_)
+            | CoreEvent::CentralClearProgress(_)
             | CoreEvent::SkillUpdateProgress(_)
             | CoreEvent::PortableBundleProgress(_)),
         ) => {
