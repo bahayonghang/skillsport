@@ -17,6 +17,10 @@ use gpui::{
 pub struct Pages {
     pub central: Entity<CentralPage>,
     pub settings: Entity<SettingsPage>,
+    detail: Option<(
+        crate::models::detail::SkillKey,
+        Entity<crate::views::detail::SkillDetailView>,
+    )>,
 }
 
 impl Pages {
@@ -31,6 +35,7 @@ impl Pages {
         Self {
             central: cx.new(|cx| CentralPage::new(central, target, platforms, window, cx)),
             settings: cx.new(|cx| SettingsPage::new(settings, cx)),
+            detail: None,
         }
     }
 
@@ -45,8 +50,29 @@ impl Pages {
 
     /// The content for `route`. `title` overrides the route title (a platform
     /// or project name).
-    pub fn render(&self, route: &Route, title: Option<SharedString>) -> AnyElement {
+    pub fn render(
+        &mut self,
+        route: &Route,
+        title: Option<SharedString>,
+        cx: &mut App,
+    ) -> AnyElement {
+        // A detail model is scoped to its observation, unlike the long-lived list.
+        if !matches!(route, Route::Skill(key) if self.detail.as_ref().is_some_and(|(active, _)| active == key))
+        {
+            self.detail = None;
+        }
         match route {
+            Route::Skill(key) => self
+                .detail
+                .get_or_insert_with(|| {
+                    (
+                        key.clone(),
+                        crate::views::detail::SkillDetailView::create(key.clone(), false, cx),
+                    )
+                })
+                .1
+                .clone()
+                .into_any_element(),
             Route::Central => self.central.clone().into_any_element(),
             Route::Settings => self.settings.clone().into_any_element(),
             other => placeholder(other, title).into_any_element(),

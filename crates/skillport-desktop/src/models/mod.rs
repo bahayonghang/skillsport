@@ -5,6 +5,7 @@ pub mod appearance;
 pub mod central;
 pub mod core_future;
 pub mod data_watch;
+pub mod detail;
 pub mod import_intent;
 pub mod platforms;
 pub mod projects;

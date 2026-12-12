@@ -377,8 +377,9 @@ impl CommandPalette {
                 .get(&hit.key)
                 .map(|a| Target::Run(a.run.clone())),
             SearchGroup::Pages => self.pages.get(&hit.key).cloned().map(Target::Go),
-            // There is no skill detail route yet (W2-04): show the library.
-            SearchGroup::Skills => Some(Target::Go(Route::Central)),
+            SearchGroup::Skills => Some(Target::Go(Route::Skill(
+                crate::models::detail::SkillKey::central(hit.key.to_string()),
+            ))),
             SearchGroup::Platforms => Some(Target::Go(Route::Platform(hit.key.clone()))),
             SearchGroup::Projects => Some(Target::Go(Route::Project(hit.key.clone()))),
         };

@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn skill_history_restores_the_selected_observation_for_duplicate_names() {
+    use crate::models::detail::SkillKey;
+    let mut history = NavHistory::new(Route::Platform("claude".into()));
+    let user = Route::Skill(SkillKey::platform("check", "claude", "user:check"));
+    assert!(history.navigate(user.clone()));
+    assert!(history.navigate(Route::Skill(SkillKey::platform(
+        "check",
+        "claude",
+        "plugin:check"
+    ))));
+    assert!(history.go_back());
+    assert_eq!(history.current(), &user);
+    assert!(history.go_back());
+    assert_eq!(history.current(), &Route::Platform("claude".into()));
+}
+
+#[test]
 fn navigate_back_and_forward() {
     let mut history = NavHistory::new(Route::Dashboard);
     assert!(!history.can_go_back());

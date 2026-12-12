@@ -183,9 +183,14 @@ impl AppShell {
                 this.report_switch_error(&target, window, cx);
                 cx.notify();
             }),
-            cx.subscribe(&deps.target, |this, _, _: &TargetSwitched, cx| {
-                this.on_target_switched(cx)
-            }),
+            cx.subscribe_in(
+                &deps.target,
+                window,
+                |this, _, _: &TargetSwitched, window, cx| {
+                    crate::views::detail::close_for_target_switch(window, cx);
+                    this.on_target_switched(cx)
+                },
+            ),
             cx.observe(&deps.central, |this, _, cx| this.index_skills(cx)),
         ];
         let focus = cx.focus_handle();
@@ -339,7 +344,12 @@ impl AppShell {
             .update(cx, |model, cx| model.reload_for_target(cx));
         // Platform ids and projects belong to the previous target.
         self.history.retain(
-            |route| !matches!(route, Route::Platform(_) | Route::Project(_)),
+            |route| {
+                !matches!(
+                    route,
+                    Route::Platform(_) | Route::Project(_) | Route::Skill(_)
+                )
+            },
             Route::Central,
         );
         cx.notify();
@@ -532,7 +542,7 @@ impl Render for AppShell {
                             .border_color(tokens.divider)
                             .children(startup_view::migration_notice(&self.startup, cx))
                             .children(super::import_notice::render(&self.import_intents, cx))
-                            .child(self.pages.render(&route, title)),
+                            .child(self.pages.render(&route, title, cx)),
                     );
                 if mode == SidebarMode::Expanded {
                     body = body.child(self.render_resize_handle(width, cx));

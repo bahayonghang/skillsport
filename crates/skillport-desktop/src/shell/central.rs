@@ -134,9 +134,7 @@ impl CentralPage {
         let list = cx.new(|cx| {
             CardList::new("central-cards", view.presentation, cx)
                 .selectable()
-                // #109 can enable Detail and subscribe to Action here. Our
-                // card key is SkillWithLinks.id, the detail operation's input.
-                .browse_only()
+                .detail_only()
                 .perf_hooks(true)
         });
         let input = ui::input_state(t(v::searchPlaceholder), window, cx);
@@ -174,9 +172,23 @@ impl CentralPage {
                 }
             }),
             cx.subscribe(&repo_input, |_, _, _: &InputEvent, cx| cx.notify()),
-            cx.subscribe(
+            cx.subscribe_in(
                 &list,
-                |this, _, event: &CardListEvent<CentralAction>, cx| {
+                window,
+                |this, _, event: &CardListEvent<CentralAction>, window, cx| {
+                    if let CardListEvent::Action {
+                        key,
+                        action: CentralAction::Detail,
+                    } = event
+                    {
+                        if this.library.is_some() {
+                            crate::views::detail::open_drawer(
+                                crate::models::detail::SkillKey::central(key.to_string()),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
                     if let CardListEvent::PresentationChanged(p) = event {
                         this.view.presentation = *p;
                         this.settings.update(cx, |settings, cx| {

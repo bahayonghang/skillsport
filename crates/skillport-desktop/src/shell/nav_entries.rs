@@ -21,7 +21,7 @@ pub fn route_glyph(route: &Route) -> Option<Glyph> {
         Route::Usage => Glyph::ChartColumn,
         Route::OperationLogs => Glyph::ScrollText,
         Route::Settings => IconName::Settings.into(),
-        Route::Platform(_) | Route::Projects | Route::Project(_) => return None,
+        Route::Platform(_) | Route::Projects | Route::Project(_) | Route::Skill(_) => return None,
     })
 }
 
@@ -31,6 +31,7 @@ pub fn route_title(route: &Route) -> SharedString {
     match route {
         Route::Dashboard => t(keys::sidebar::dashboard),
         Route::Central => t(keys::sidebar::centralSkills),
+        Route::Skill(_) => t(keys::detail::preview),
         Route::Collections => t(keys::sidebar::collections),
         Route::Marketplace => t(keys::marketplace::title),
         Route::SkillsCli => t(keys::sidebar::skillsCli),

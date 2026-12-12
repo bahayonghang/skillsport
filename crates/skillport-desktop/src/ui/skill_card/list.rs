@@ -60,7 +60,7 @@ pub struct CardList<S: Scenario> {
     language: Language,
     presentation: Presentation,
     selectable: bool,
-    browse_only: bool,
+    detail_only: bool,
     selection: Selection,
     active: Option<usize>,
     hovered: Option<usize>,
@@ -96,7 +96,7 @@ impl<S: Scenario> CardList<S> {
             language: i18n::language(),
             presentation,
             selectable: false,
-            browse_only: false,
+            detail_only: false,
             selection: Selection::default(),
             active: None,
             hovered: None,
@@ -123,9 +123,9 @@ impl<S: Scenario> CardList<S> {
         self.replace(cx);
     }
 
-    /// Omit links and action slots until the host provides their handlers.
-    pub fn browse_only(mut self) -> Self {
-        self.browse_only = true;
+    /// Keep the name link and Enter shortcut without mutation actions.
+    pub fn detail_only(mut self) -> Self {
+        self.detail_only = true;
         self
     }
 
@@ -239,9 +239,8 @@ impl<S: Scenario> CardList<S> {
         self.models[index]
             .get_or_insert_with(|| {
                 let mut model = self.cards[self.layout.source(index)].model(language);
-                if self.browse_only {
+                if self.detail_only {
                     model.actions.clear();
-                    model.detail = None;
                 }
                 Rc::new(model)
             })
