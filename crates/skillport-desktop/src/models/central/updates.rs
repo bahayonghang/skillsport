@@ -7,10 +7,7 @@ use skillport_core::{
     events::EventSink, ipc_error::IpcResult, operations::skill_update_inventory as inventory,
     services::central_updates::inventory::*, AppState,
 };
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
 pub enum Command {
     Force(ForceSkillUpdateRequest),
@@ -100,12 +97,7 @@ impl CentralModel {
         let Some(core) = self.core.clone() else {
             return false;
         };
-        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
-        let id = format!(
-            "desktop-update-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        );
+        let id = super::next_job_id("desktop-update");
         let epoch = self.target_epoch;
         let refresh = matches!(command, Command::Refresh | Command::Retry(..));
         let write = matches!(

@@ -113,6 +113,16 @@ impl CentralList {
     }
 }
 
+fn next_job_id(prefix: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    format!(
+        "{prefix}-{}-{}",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 /// Produces the Central skills. Runs on the core runtime.
 pub type CentralSource = Arc<dyn Fn() -> CoreFuture<Library> + Send + Sync>;
 

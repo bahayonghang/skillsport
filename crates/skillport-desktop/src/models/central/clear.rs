@@ -12,10 +12,7 @@ use skillport_core::{
     services::central_skills::{ClearCentralPreview, ClearCentralRequest, ClearCentralResult},
     AppState,
 };
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
 pub struct Cleared {
     pub result: IpcResult<ClearCentralResult>,
@@ -62,12 +59,7 @@ impl CentralModel {
         let Some(core) = self.core.clone() else {
             return false;
         };
-        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
-        let id = format!(
-            "clear-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        );
+        let id = super::next_job_id("clear");
         if !self.progress.begin_clear(&id) {
             return false;
         }

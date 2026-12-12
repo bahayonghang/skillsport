@@ -48,13 +48,7 @@ impl CentralModel {
         job: Job,
         cx: &mut Context<Self>,
     ) -> Task<IpcResult<Receipt>> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(1);
-        let id = format!(
-            "bundle-{}-{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        );
+        let id = super::next_job_id("bundle");
         if !self.current(v) || self.mutating() || !self.progress.begin(Family::Bundle, &id) {
             return Task::ready(Err(task_error()));
         }

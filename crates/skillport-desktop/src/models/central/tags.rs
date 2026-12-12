@@ -10,10 +10,7 @@ use skillport_core::{
     operations::{central_metadata as op, settings},
     services::ai_tagging::{AiTagProgressPayload, AiTagProgressStatus as Event},
 };
-use std::{
-    collections::BTreeMap,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Batch {
@@ -107,12 +104,7 @@ impl CentralModel {
         ids: Vec<String>,
         cx: &mut Context<Self>,
     ) -> Task<IpcResult<()>> {
-        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
-        let id = format!(
-            "tag-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        );
+        let id = super::next_job_id("tag");
         if ids.is_empty()
             || !self.current(v)
             || self.mutating()
