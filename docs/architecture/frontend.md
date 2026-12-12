@@ -1,85 +1,19 @@
-# Frontend
+# GPUI desktop
 
-The frontend is a single Vite-bundled React 19 app served inside Tauri's webview. State stays in Zustand stores and IPC calls funnel through them.
+The desktop crate is `crates/skillport-desktop`. The 2.0 window renders native GPUI elements. The old page URL is retained for existing documentation links.
 
 ## Routing
 
-`src/App.tsx` mounts a single `<AppShell />` route with lazy-loaded pages:
+`src/shell/app_shell.rs` owns the window shell. `route.rs` tracks navigation history and `pages.rs` selects a page. Dashboard is the ordinary start page. Startup recovery takes precedence. The title bar includes the target switcher and command palette.
 
-| Path | Page | Layout |
-| --- | --- | --- |
-| `/dashboard` | `DashboardView` | Operations summary |
-| `/central` | `CentralSkillsView` | Two-column skill cards |
-| `/platform/:agentId` | `PlatformView` | Two-column skill cards |
-| `/skill/:skillId` | `SkillDetailPage` | Markdown + sidebar |
-| `/collections` | `CollectionsListView` | Selected card + skill list |
-| `/collection/:id` | `CollectionView` | Detail variant |
-| `/marketplace` | `MarketplaceView` | Three tabs |
-| `/projects` | `ProjectsView` | Project list + skill detail |
-| `/projects/:projectId` | `ProjectsView` | Same view, filtered |
-| `/obsidian` / `/obsidian/:vaultId` | `ObsidianVaultView` | Vault list + skills |
-| `/logs` | `OperationLogsView` | Operation / Runtime Observability Console |
-| `/settings` | `SettingsView` | Cards by section |
+## Models
 
-Lazy imports keep first-paint cost low — the dashboard route does not pull in marketplace HTTP code.
-
-## Stores
-
-Zustand stores in `src/stores/` are the only place that calls `invoke()`. Each store is a single domain so reducer logic stays explicit.
-
-```text
-┌──────────────────────────────┬─────────────────────────────────┐
-│ Store                        │ Owns                            │
-├──────────────────────────────┼─────────────────────────────────┤
-│ skillStore                   │ Per-platform skill lists        │
-│ centralSkillsStore (split)   │ list + install + metadata +     │
-│                              │ update slices                   │
-│ skillDetailStore             │ Markdown + file tree + state    │
-│ platformStore                │ Agent registry + visibility     │
-│ collectionStore              │ Collections + batch install     │
-│ marketplaceStore (split)     │ Registries + GitHub import      │
-│ projectsStore                │ Projects + per-project skills   │
-│ obsidianStore                │ Vault list + vault skills       │
-│ targetStore                  │ Active target + SSH targets     │
-│ operationLogStore            │ Operation Log paging + filters  │
-│ runtimeLogStore              │ Runtime Log files + tail reads  │
-│ settingsStore                │ Key/value settings + scan dirs  │
-│ themeStore                   │ Glass light / dark theme        │
-└──────────────────────────────┴─────────────────────────────────┘
-```
-
-The split stores (`centralSkillsStore.*`, `marketplaceStore.*`) decompose larger surfaces into slices so each file stays under the 800-line ceiling defined by the project sizecheck.
+Views observe domain `Entity` values. Models under `src/models/` own requests, selection, progress and failures. The task bridge runs [core operations](./backend.md) asynchronously. Apply a result on the foreground thread only when its target and request are still current. Pure filtering, sorting, grouping and formatting live in `src/views/`.
 
 ## Components
 
-`src/components/` is grouped by domain, not by file type:
+Pages use `src/ui/` and `src/theme/`. `SkillCard` uses typed scenarios and `CardList` virtualizes rows or grids. Native menus, tooltips and overlays share keyboard focus handling. Debug builds offer `--gallery`.
 
-```text
-components/
-├── layout/          AppShell, Sidebar, breadcrumbs
-├── skill/           UnifiedSkillCard, detail panes, file tree
-├── central/         install/manage drawers, dialogs
-├── collections/     collection cards and dialogs
-├── platform/        PlatformIcon (LobeHub + monogram fallback)
-├── marketplace/     tabs, search, GitHub import drawer
-├── settings/        section cards
-└── ui/              shadcn primitives wrapped to the design system
-```
+## Theming and i18n
 
-`UnifiedSkillCard` is the single skill-card surface across central / platform / project / marketplace / collection contexts; new pages must use it via props rather than rebuilding inline cards.
-
-## Theming
-
-Two Light Glass themes, `glass-light` and `glass-dark`, are selected by the `data-theme` attribute on `<html>` (`themeStore`, persisted as `skillport-theme`; 1.0.x Catppuccin / Claude choices migrate once). Tokens live in `src/index.css` and mirror the repository-root `DESIGN.md`; components use semantic tokens and the `ui/` primitives, not literal hex values. Real `backdrop-filter` blur exists only in the `.glass-overlay` and `.glass-sticky` classes. On Windows 11, `windowMaterialStore` requests Mica through the `set_window_material` command and sets `data-window-material`; the canvas stays opaque until Mica is applied.
-
-## i18n
-
-`src/i18n/locales/en.json` and `zh.json` are the single source for user-visible strings. Components read via `useTranslation()`; tests assert on translation keys rather than rendered strings to avoid locale-flipping flakes.
-
-## IPC Boundary Rule
-
-> Components never call `invoke()` directly.
-
-This rule keeps the test surface small: `vitest` mocks `window.__TAURI_INTERNALS__.invoke` once and every store cooperates. Look at `src/stores/*.test.ts` for the pattern.
-
-Last reviewed: 2026-06-03
+`AppearanceModel` and `SettingsModel` own [appearance and language](../guide/i18n-and-themes.md). `build.rs` generates typed keys from the repository's shared English and Chinese locale files. Code maps stable core error codes to safe localized text. The [IPC dictionary](./ipc-commands.md) covers only the 1.x renderer.

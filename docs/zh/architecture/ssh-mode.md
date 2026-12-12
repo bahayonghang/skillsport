@@ -26,21 +26,13 @@ targets/
 ├── exec.rs         exec_local / exec_ssh，统一 stdin / stdout / stderr
 ├── cred.rs         加密 + 持久化密码
 ├── askpass.rs      ssh 通过 SSH_ASKPASS 喂密码
-├── commands.rs     IPC 命令（重导出为 commands::targets）
+├── commands.rs     目标管理函数
 └── tests.rs        本地 + mocked SSH 双端测试
 ```
 
 ## 活动目标解析
 
-```text
-[任意命令] ──► AppState::active_target()
-                          │
-                          ├─ Local → 返回本地 DbPool + 本地 exec
-                          └─ SSH   → 打开 / 复用 sqlite 池
-                                       远端 ~/.skillsmanage/db.sqlite
-```
-
-Registry 缓存连接，连续调用不必重复 SSH 握手。`set_active_target` 切换时缓存失效。
+操作前调用一次 `AppState::resolve_target_context()`。本机操作使用本机数据库和文件系统。SSH 操作使用远程文件系统，数据库缓存位于**本机** `~/.skillsmanage/targets/<target_id>/db.sqlite`。切换目标只影响后续请求。
 
 ## Exec 契约
 

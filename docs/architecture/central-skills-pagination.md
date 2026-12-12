@@ -1,6 +1,6 @@
 # Central Skills Pagination
 
-`get_central_skills_page` keeps its existing IPC request and response shape,
+`get_central_skills_page` keeps its existing 1.x IPC request and response shape,
 but the backend now pages before relation hydration:
 
 ```text

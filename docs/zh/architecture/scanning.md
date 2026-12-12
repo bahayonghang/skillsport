@@ -47,7 +47,7 @@ projects/
 
 ### 装 / 卸
 
-`crud::install_skill_to_project_impl` 和 `uninstall_skill_from_project_impl` 是装卸链路的唯一写入方。安装要求 skill 已经中央化（`is_central = true && canonical_path IS NOT NULL`），`method` 接受 `symlink`（默认）或 `copy`。Windows 未开发者模式时 symlink 失败原样抛错误字符串，由前端 toast 透传。
+项目安装要求技能已中央化，支持符号链接和复制。若 Windows 禁止创建符号链接，桌面会显示本地化错误。
 
 ### 移除项目
 
@@ -60,6 +60,6 @@ projects/
 ## 重扫性能
 
 - Scanner 复用 `agent_skill_observations`，全量重扫复杂度是 O(文件数)，不是 O(agent × 文件数)。
-- 项目扫描在每次 rescan 后剪除磁盘上不再存在的 `(skill_id, agent_id)` 行，UI 列表保持有界；IPC 层 emit `project:scanned`，前端不需要整页刷新。
+- 重新扫描会移除过期的项目安装记录，桌面通过核心事件接收更新。
 
 Last reviewed: 2026-05-14

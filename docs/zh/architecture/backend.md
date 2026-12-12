@@ -1,37 +1,22 @@
-# 后端
+# 共享核心
 
-Rust 端是 Tauri v2 应用，分为薄 IPC 处理、业务服务、目标适配、sqlx-SQLite 持久化四层。
-
-## Crate 布局
-
-```text
-src-tauri/src/
-├── lib.rs             Tauri builder + invoke_handler
-├── main.rs            入口，调用 lib::run()
-├── path_utils.rs      跨平台路径助手
-├── paths.rs           稳定应用路径（~/.skillsmanage）
-├── central_migration.rs  历史 ~/.agents/skills → 私有库迁移
-├── commands/          按域分组的 IPC 处理函数
-├── services/          纯业务逻辑
-├── targets/           本地 + SSH 执行
-└── db/                Pool + 版本化 migrations + schema + repos
-```
+`crates/skillport-core` 独立于 GPUI 和 Tauri。在 `src/` 下，`operations/` 提供领域操作，`services/` 执行业务规则，`targets/` 解析传输方式，`db/` 管理 SQLite。GPUI 任务桥和 1.x 命令适配器共用这些边界。
 
 ## AppState
 
-`AppState`（`lib.rs`）通过 `tauri::State<AppState>` 共享：
+`crates/skillport-core/src/state.rs` 中的 `AppState` 提供共享运行状态。下表列举部分字段。
 
 | 字段 | 用途 |
 | --- | --- |
 | `db: DbPool` | 始终是本机 sqlite 池 |
-| `targets: TargetRegistry` | 活动目标（Local / SSH）+ 远端池缓存 |
+| `targets: TargetRegistry` | 本机、SSH 和 WSL 目标选择与远程连接池 |
 | `ai_tag_jobs: AiTagJobRegistry` | AI 标注任务的协作取消标志 |
 
-`AppState::active_db()` 返回与当前目标匹配的池，无论本地还是 SSH，命令调用方式一致。
+在启动目标相关工作前解析一次 `TargetContext`，绑定目标、数据库、传输与日志上下文。不能跨目标切换分别读取 `active_db()` 和 `active_target()` 再拼接。
 
-## Commands 层
+## 操作
 
-每个 `#[tauri::command]` 都在 `src-tauri/src/commands/` 下；总注册表在 `lib.rs::run()` 的 `tauri::generate_handler!` 中：
+GPUI 模型通过任务桥调用 `skillport_core::operations`，`OperationRunner` 应用注册表策略。1.x 的 `src-tauri/src/commands/` 适配器转换 Tauri 输入后调用同一组操作。
 
 | 文件 | 域 |
 | --- | --- |
@@ -39,21 +24,20 @@ src-tauri/src/
 | `targets.rs` | 活动目标 + SSH 目标 CRUD |
 | `logs.rs` | Operation Log list / get / clear / export + Runtime Log 诊断 |
 | `scanner.rs` | 按需 `scan_all_skills` |
-| `agents.rs` | 27 个内置 + 自定义 agent |
+| `agents/` | 内置与自定义平台配置 |
 | `linker.rs` | 安装 / 卸载 / 批量安装 |
 | `skills.rs` | 技能详情 / 内容 / 文件树 / 资源管理器 |
 | `central_metadata.rs` | 仓库、标签、AI 标签建议 |
 | `central_updates.rs` | 远端更新状态 + 批量应用 |
 | `collections.rs` | 集合 CRUD + 导入导出 |
-| `settings.rs` | 键值 + 扫描目录 + GitHub PAT |
-| `discover.rs` | （0.10.x 移除——拆分为 `projects.rs` + `obsidian.rs`） |
+| `settings.rs` | 偏好与受保护的凭据操作 |
 | `projects.rs` | 项目 add / list / rename / pin / scan / install / uninstall / remove |
 | `obsidian.rs` | Obsidian vault 扫描 + 源模式导入 |
 | `github_import.rs` | 仓库预览 + 导入 + raw fetch |
 | `marketplace.rs` | 源 + 缓存 + AI 解释 |
 | `portable_bundle.rs` | `.skillport` 便携包导出、导入预览与执行 |
 
-完整命令清单参见 [IPC 命令字典](./ipc-commands.md)。
+兼容适配器见 [1.x IPC 字典](./ipc-commands.md)。
 
 ## Services 层
 
@@ -84,7 +68,7 @@ services/
 | `exec.rs` | 本地或 ssh 执行命令 |
 | `cred.rs` | 加密密码存储 |
 | `askpass.rs` | ssh 密码 helper |
-| `commands.rs` | IPC 命令（重导出为 commands::targets） |
+| `commands.rs` | 供适配器使用的目标操作 |
 
 服务不写 `if remote {}` 分支，统一调用 `targets::exec`。
 
@@ -106,12 +90,8 @@ db/
 
 参见[数据模型](./data-model.md)了解表布局。
 
-Desktop setup、`CliContext::open_default` 与 `TargetRegistry::remote_db_for` 全部调用同一 `open_database*` 边界；migration、FK 校验和 seed 完成前，pool 不会进入 Tauri state 或 target cache。
+桌面、CLI 和远程数据库共用 `open_database*` 边界。迁移、外键检查和基础数据初始化完成后才能使用连接池。
 
 ## 日志与错误
 
-- **操作日志。** `operation_logs` 长生命周期结构化行，显示在日志页的 Operation layer。
-- **运行时日志。** `skillport-YYYY-MM-DD.log` 短生命周期日文件，由后端 tracing 与前端诊断写入，经白名单 IPC 读取 / 导出，并按保留周期清理。
-- **错误。** 所有命令返回 `Result<T, String>`。服务把错误上下文留在内部，到 IPC 边界才坍塌为字符串。
-
-Last reviewed: 2026-07-26
+业务操作写入 `operation_logs` 结构化记录，运行时诊断使用有界日文件。核心操作返回审核过的错误码与安全消息，桌面本地化不能展示原始错误。见[运行时观测](./runtime-observability.md)。

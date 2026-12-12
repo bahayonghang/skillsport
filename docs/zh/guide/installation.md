@@ -1,90 +1,29 @@
 # 安装
 
-有两条路径：直接装预构建发布包，或从源码编译。
+SkillPort 2.0 仍在开发中。下载前请在 [GitHub Releases](https://github.com/bahayonghang/skillsport/releases/latest) 核对已发布版本和实际文件。
 
-## 预构建下载
+## 2.0 计划提供的安装包
 
-- 最新发布：<https://github.com/bahayonghang/skillsport/releases/latest>
-- 当前桌面发布目标：Windows x64（`.exe`、`.msi`、`.zip`）、macOS Universal（`.dmg`、`.zip`、`.tar.gz`），以及 Linux x86_64 / arm64（`.deb`、`.rpm`、`.AppImage`）。
-- 当前桌面构建仍未签名；Linux arm64 产物是否可用取决于 GitHub Actions runner 矩阵。
+- **Windows x64** — 常规安装运行 NSIS `.exe`，集中部署可选 MSI。两者都安装 `skillport.exe` 和 `skillport-cli.exe`。免安装运行可解压 ZIP 后打开 `skillport.exe`。ZIP 只含桌面程序。GPUI 无需 WebView2。
+- **macOS Universal** — 打开 DMG，把 SkillPort 拖入「应用程序」，也可以解压 ZIP 或 tar.gz。构建未签名、未经公证。
+- **Linux x86_64** — 用包管理器安装 DEB 或 RPM，或为 AppImage 添加执行权限后启动。arm64 以发布页实际文件为准。
 
-### macOS 未签名构建
+## 升级
 
-当前公开发布的 macOS 安装包还没有 notarization。如果 macOS 提示：
+先备份 `~/.skillsmanage/` 和自定义中央目录。1.1.4 桥接版本用于保留界面偏好，从更早版本升级可能会有部分设置恢复默认。1.x 原地升级仍待实机验证。
 
-- `"SkillPort" is damaged and can't be opened`
-- `"SkillPort" cannot be opened because Apple could not verify it`
-
-这通常不代表安装包真的损坏，而是未签名应用被 Gatekeeper 的 quarantine 机制拦截。把应用移动到 `/Applications` 后执行：
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/SkillPort.app"
-```
-
-然后回到 Finder 再次打开应用。如果你的应用不在 `/Applications`，把命令中的路径替换成实际 `.app` 路径即可。
+启用检查后，可在「设置 → 关于 → 更新」查看新版本。Windows 会验证最终 NSIS 安装包的更新签名。macOS 和 Linux 通过发布页下载新版本。
 
 ## 从源码构建
 
-### 前置依赖
+使用 Rust 1.100.0、Node 26、pnpm 最新稳定版和 just。Windows 还需要 MSVC C++ 工具链、Windows SDK 和 CMake。完整 CI 仍检查 1.x 兼容壳，需安装 [Tauri 前置依赖](https://v2.tauri.app/start/prerequisites/)。
 
-- [Node.js](https://nodejs.org/)（LTS）
-- [pnpm](https://pnpm.io/)
-- [Rust toolchain](https://rustup.rs/)（stable）
-- Tauri v2 系统依赖：<https://v2.tauri.app/start/prerequisites/>
-
-### 安装依赖
-
-```bash
-pnpm install
-```
-
-### 启动开发环境
-
-```bash
-pnpm tauri dev
-```
-
-Vite 开发服务器默认使用 `24200` 端口。
-
-### 验证命令
-
-```bash
-pnpm test
-pnpm sizecheck
-pnpm typecheck
-pnpm lint
-cd src-tauri && cargo test
-cd src-tauri && cargo clippy -- -D warnings
-```
-
-### Just 快捷命令
-
-```bash
+```sh
+pnpm install --frozen-lockfile
+just doctor
+cargo build -p skillport-desktop --locked
+cargo test -p skillport-desktop --locked
 just ci
-just dev
-just build
-just install
-just help
 ```
 
-- `just ci` 运行前端 `typecheck` + `lint` + `test` + `sizecheck`，以及 Rust `cargo test` 和 `cargo clippy`。
-- `just dev` 启动 Tauri 开发应用。
-- `just build` 按当前平台构建桌面应用，并把最新打包产物复制到 `outputs/`。
-- `just install` 在 Windows 上构建 Windows NSIS 安装包，复制到 `outputs/`，并以 passive 模式运行安装器；在 macOS 上会显示提醒并改为运行 `just build`。
-- `just help` 列出全部公开配方。
-
-## 文档站点
-
-本地预览本文档站：
-
-```bash
-pnpm docs:dev
-pnpm docs:build
-pnpm docs:preview
-```
-
-站点源码位于 `docs/`。构建产物输出到仓库根的 `dist-docs/`，与桌面应用构建产物 `dist/` 互不冲突。
-
----
-
-Last reviewed: 2026-05-04
+开发运行请使用[隔离主目录和数据目录](../../agents/build-and-test.md#desktop-build)。原生构建和兼容命令的差异见 [just 参考](../reference/cli-just.md)。
