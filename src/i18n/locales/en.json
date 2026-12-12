@@ -3544,6 +3544,11 @@
     "listRow": "Skill {{index}}"
   },
   "settingsPage": {
+    "invalidSsh": "Enter an alias, host, user and a port between 1 and 65535.",
+    "invalidWsl": "Enter or select a WSL distribution.",
+    "targetTestFailed": "Connection failed. Check the target and its credentials.",
+    "secretRequired": "Enter a new value to save.",
+    "syncBytes": "{{bytes}} bytes",
     "categoriesLabel": "Settings categories",
     "searchLabel": "Search settings",
     "searchPlaceholder": "Search settings",

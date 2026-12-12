@@ -3544,6 +3544,11 @@
     "listRow": "技能 {{index}}"
   },
   "settingsPage": {
+    "invalidSsh": "请填写别名、主机和用户，端口号应在 1 到 65535 之间。",
+    "invalidWsl": "请输入或选择 WSL 发行版。",
+    "targetTestFailed": "连接失败，请检查目标配置和登录凭据。",
+    "secretRequired": "请输入要保存的新值。",
+    "syncBytes": "{{bytes}} 字节",
     "categoriesLabel": "设置分类",
     "searchLabel": "搜索设置",
     "searchPlaceholder": "搜索设置",
