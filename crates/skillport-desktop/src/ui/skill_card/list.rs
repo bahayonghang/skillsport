@@ -60,7 +60,7 @@ pub struct CardList<S: Scenario> {
     language: Language,
     presentation: Presentation,
     selectable: bool,
-    action_filter: fn(S::Action) -> bool,
+    action_filter: fn(S::Action, bool) -> bool,
     selection: Selection,
     active: Option<usize>,
     hovered: Option<usize>,
@@ -96,7 +96,7 @@ impl<S: Scenario> CardList<S> {
             language: i18n::language(),
             presentation,
             selectable: false,
-            action_filter: |_| true,
+            action_filter: |_, _| true,
             selection: Selection::default(),
             active: None,
             hovered: None,
@@ -125,10 +125,10 @@ impl<S: Scenario> CardList<S> {
 
     /// Keep the name link and Enter shortcut without mutation actions.
     pub fn detail_only(self) -> Self {
-        self.actions(|_| false)
+        self.actions(|_, _| false)
     }
 
-    pub fn actions(mut self, keep: fn(S::Action) -> bool) -> Self {
+    pub fn actions(mut self, keep: fn(S::Action, bool) -> bool) -> Self {
         self.action_filter = keep;
         self
     }
@@ -245,7 +245,7 @@ impl<S: Scenario> CardList<S> {
                 let mut model = self.cards[self.layout.source(index)].model(language);
                 model
                     .actions
-                    .retain(|item| (self.action_filter)(item.action));
+                    .retain(|item| (self.action_filter)(item.action, item.enabled));
                 Rc::new(model)
             })
             .clone()

@@ -2006,6 +2006,9 @@
       "metadata": "Restoring tags and views"
     },
     "updateCenter": {
+      "defer": "Decide later",
+      "returnToList": "Back to list",
+      "keepAndDetach": "Keeping a missing skill removes its link to the remote source.",
       "title": "Update Center",
       "openButton": "Update Center",
       "refreshButton": "Refresh",

@@ -50,12 +50,86 @@ impl Choice {
 }
 
 pub struct Review {
+    pub preview_error: Option<skillport_core::ipc_error::IpcError>,
     pub data: SkillUpdateInventory,
     pub skipped: Vec<RemoteAddedSkill>,
     pub repository: bool,
     pub previews: HashMap<String, DeleteCentralSkillPreview>,
 }
 impl Review {
+    pub fn from_sync(
+        preview: skillport_core::services::central_updates::CentralRepositorySyncPreview,
+    ) -> Self {
+        use skillport_core::services::central_updates::CentralRemoteAddedSkill;
+        let convert = |item: CentralRemoteAddedSkill| RemoteAddedSkill {
+            repository_id: item.repository_id,
+            source_path: item.preview.source_path,
+            skill_id: item.preview.skill_id,
+            skill_name: item.preview.skill_name,
+            conflict_existing_skill_id: item.preview.conflict.map(|c| c.existing_skill_id),
+        };
+        let mut review = Self::empty();
+        review.repository = true;
+        review.data.updatable = preview
+            .states
+            .into_iter()
+            .filter(|s| s.status == skillport_core::db::SkillUpdateStatus::UpdateAvailable)
+            .map(|state| UpdatableSkill {
+                state,
+                repository_id: None,
+                diagnostics: None,
+            })
+            .collect();
+        review.data.remote_added = preview.remote_added.into_iter().map(convert).collect();
+        review.skipped = preview
+            .skipped_remote_added
+            .into_iter()
+            .map(convert)
+            .collect();
+        review.data.remote_missing = preview
+            .remote_missing
+            .into_iter()
+            .map(|m| RemoteMissingSkill {
+                state: m.state,
+                repository_id: m.repository_id,
+                diagnostics: None,
+            })
+            .collect();
+        review.data.failed_repositories = preview
+            .failed_repositories
+            .into_iter()
+            .map(|f| FailedRepository {
+                repository_id: f.repository_id,
+                error: String::new(),
+                error_code: None,
+                diagnostic_category: None,
+                retry: FailedRepositoryRetry::Unknown,
+                diagnostics: None,
+            })
+            .collect();
+        review
+    }
+    pub fn take_update_queue(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.data.updatable)
+            .into_iter()
+            .map(|r| r.state.skill_id)
+            .collect()
+    }
+    pub fn empty() -> Self {
+        Self::new(SkillUpdateInventory {
+            updatable: Vec::new(),
+            remote_added: Vec::new(),
+            remote_missing: Vec::new(),
+            unsupported: Vec::new(),
+            platform_duplicates: Vec::new(),
+            deleted_platform_copies: Vec::new(),
+            orphans: Vec::new(),
+            failed_repositories: Vec::new(),
+            snapshot_retry_attempted: None,
+            snapshot_retry_recovered: None,
+            generated_at: String::new(),
+        })
+    }
     pub fn retry(&self, row: Option<usize>) -> Option<(Vec<String>, Option<SkillRefreshMode>)> {
         use FailedRepositoryRetry::*;
         let failures = &self.data.failed_repositories;
@@ -81,6 +155,7 @@ impl Review {
             skipped: Vec::new(),
             repository: false,
             previews: HashMap::new(),
+            preview_error: None,
         }
     }
     pub fn tabs(&self) -> &'static [Tab] {

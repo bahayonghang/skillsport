@@ -47,6 +47,17 @@ impl CentralPage {
                 count(c::batchDeleteSelected, selected),
                 CentralAction::Delete,
             ))
+            .children(
+                self.update_selected_count(cx)
+                    .filter(|count| *count > 0)
+                    .map(|n| {
+                        button(
+                            "central-bulk-update",
+                            count(c::updateSelected, n),
+                            CentralAction::Update,
+                        )
+                    }),
+            )
             .child(
                 Button::new("clear-selection", t(c::clearSelection))
                     .ghost()
@@ -88,6 +99,17 @@ impl CentralPage {
             return;
         }
         let target = self.target.read(cx).state().active();
+        if action == CentralAction::Update {
+            self.confirm_updates(
+                rows.into_iter()
+                    .filter(|&i| library.rows[i].has_update())
+                    .map(|i| library.rows[i].skill.id.clone())
+                    .collect(),
+                window,
+                cx,
+            );
+            return;
+        }
         let (title, form) = match action {
             CentralAction::Delete => (
                 if rows.len() == 1 {

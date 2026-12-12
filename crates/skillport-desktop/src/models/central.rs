@@ -8,6 +8,7 @@ pub mod progress;
 
 pub mod library;
 pub mod management;
+pub mod updates;
 
 use std::sync::Arc;
 

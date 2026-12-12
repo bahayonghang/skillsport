@@ -62,6 +62,7 @@ impl CentralPage {
         let tasks = MenuItem::new("task-center", t(c::taskCenterMenuItem), move |w, cx| {
             page.update(cx, |this, cx| this.tasks(w, cx)).ok();
         });
+        let updates = self.update_items(cx);
         let page = cx.weak_entity();
         let clear = MenuItem::new("clear-library", t(c::clearAll::menuItem), move |w, cx| {
             page.update(cx, |this, cx| this.preview_clear(w, cx)).ok();
@@ -83,7 +84,10 @@ impl CentralPage {
         div().debug_selector(|| "central-more".into()).child(menu(
             "central-more",
             label,
-            vec![tasks, clear],
+            std::iter::once(tasks)
+                .chain(updates)
+                .chain([clear])
+                .collect(),
         ))
     }
 

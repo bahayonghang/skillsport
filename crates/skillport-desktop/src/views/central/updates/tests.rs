@@ -1,5 +1,25 @@
 use super::*;
 #[test]
+fn repository_sync_queues_available_updates_before_pending_and_remembered_skips() {
+    let json = serde_json::json!({
+     "states":[{"skill_id":"old","source_type":"github","status":"update_available"},{"skill_id":"skip","source_type":"github","status":"unsupported"}],
+     "remoteAdded":[], "skippedRemoteAdded":[{"repositoryId":"r",
+         "repo":{"owner":"demo","repo":"skills","branch":"main","normalizedUrl":"example.invalid"},
+         "preview":{"sourcePath":"a/b","skillId":"kit","skillName":"Kit","rootDirectory":"a","skillDirectoryName":"b","downloadUrl":"example.invalid"}}],
+     "remoteMissing":[], "repositories":[], "failedRepositories":[{"repositoryId":"r","error":"untrusted details"}]
+    });
+    let mut r = Review::from_sync(serde_json::from_value(json).unwrap());
+    assert_eq!(r.take_update_queue(), ["old"]);
+    assert_eq!(r.preferred(), Tab::Skipped);
+    assert_eq!(r.skipped[0].source_path, "a/b");
+    let mut plan = Draft::new(&r, None, true);
+    plan.skipped[0] = Choice::Import;
+    let result = plan.decisions(&r, false).unwrap();
+    assert_eq!(result.import_additions.len(), 1);
+    assert!(result.updates.is_empty());
+    assert!(r.data.failed_repositories[0].error.is_empty());
+}
+#[test]
 fn unsupported_is_read_only_and_failed_retries_preserve_their_mode_and_scope() {
     let mut data = inventory();
     data.platform_duplicates.clear();

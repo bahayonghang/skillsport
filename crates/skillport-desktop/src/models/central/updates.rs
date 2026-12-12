@@ -1,0 +1,310 @@
+//! Central owns in-flight work independently of any open dialog. The target
+//! guard and UI generation prevent switching a read or a write to another DB.
+use super::{spawn_core, state_error, task_error, CentralModel, SummaryChanged};
+use crate::views::central::updates::Review;
+use gpui::{Context, EventEmitter};
+use skillport_core::{
+    events::EventSink, ipc_error::IpcResult, operations::skill_update_inventory as inventory,
+    services::central_updates::inventory::*, AppState,
+};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
+
+pub enum Command {
+    Repository(Vec<String>),
+    Sync(Box<SkillUpdateDecisions>),
+    Retry(Vec<String>, Option<SkillRefreshMode>),
+    Clear,
+    Refresh,
+    Load,
+    Confirm(Vec<String>),
+    Apply(Box<SkillUpdateDecisions>),
+}
+pub struct Confirm {
+    pub id: String,
+    pub target: String,
+}
+impl EventEmitter<Confirm> for CentralModel {}
+
+#[derive(Default, Clone)]
+pub struct Report {
+    pub succeeded: usize,
+    pub skipped: usize,
+    pub cancelled: bool,
+    pub failures: Vec<(String, Option<String>)>,
+}
+impl From<SkillUpdateApplyResult> for Report {
+    fn from(r: SkillUpdateApplyResult) -> Self {
+        Self {
+            succeeded: r.updated_skill_ids.len()
+                + r.kept_missing_skill_ids.len()
+                + r.deleted_skill_ids.len()
+                + r.imported_skill_ids.len()
+                + r.unskipped_additions.len()
+                + r.removed_platform_duplicate_paths.len()
+                + r.removed_deleted_platform_copy_paths.len(),
+            skipped: r.skipped_additions.len(),
+            cancelled: r.cancelled,
+            failures: r
+                .failures
+                .into_iter()
+                .map(|f| (f.identifier, f.error_code))
+                .collect(),
+        }
+    }
+}
+pub struct Outcome {
+    pub before_sync: Vec<String>,
+    pub report: Option<Report>,
+    pub review: IpcResult<Arc<Review>>,
+}
+pub struct Updated(pub IpcResult<Outcome>);
+impl EventEmitter<Updated> for CentralModel {}
+
+impl CentralModel {
+    pub fn confirm_update(&self, request: Confirm, cx: &mut Context<Self>) {
+        if !self.mutating {
+            cx.emit(request)
+        }
+    }
+    pub fn run_update(
+        &mut self,
+        target: &str,
+        scope: SkillRefreshScope,
+        command: Command,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.mutating || self.library.as_ref().is_none_or(|l| l.target != target) {
+            return false;
+        }
+        let Some(core) = self.core.clone() else {
+            return false;
+        };
+        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+        let id = format!(
+            "desktop-update-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        );
+        let epoch = self.target_epoch;
+        let refresh = matches!(command, Command::Refresh | Command::Retry(..));
+        let write = matches!(command, Command::Apply(_) | Command::Sync(_));
+        let job_progress = matches!(command, Command::Apply(_) | Command::Repository(_));
+        if job_progress {
+            self.progress.begin_update(&id)
+        }
+        if refresh {
+            self.progress.begin_inventory(&id)
+        }
+        self.mutating = true;
+        let target = target.to_string();
+        let job = id.clone();
+        let events = self.events.clone();
+        let work = spawn_core(cx, async move {
+            let state = core.get().await.map_err(state_error)?;
+            AppState::for_target(&target, command.execute(&state, events, scope, job)).await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await.unwrap_or_else(|_| Err(task_error()));
+            this.update(cx, |model, cx| {
+                if model.target_epoch != epoch {
+                    return;
+                }
+                model.mutating = false;
+                model.progress.finish_inventory(&id);
+                if job_progress {
+                    use super::progress::Status;
+                    let status = match result.as_ref().ok().and_then(|r| r.report.as_ref()) {
+                        Some(r) if r.cancelled => Status::Cancelled,
+                        Some(r) if r.failures.is_empty() => Status::Completed,
+                        None if result.as_ref().is_ok_and(|o| o.review.is_ok()) => {
+                            Status::Completed
+                        }
+                        _ => Status::Failed,
+                    };
+                    model.progress.finish_update(&id, status);
+                }
+                if (refresh || write || job_progress) && result.is_ok() {
+                    model.reload(cx);
+                    cx.emit(SummaryChanged);
+                }
+                cx.emit(Updated(result));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+        true
+    }
+}
+impl Command {
+    async fn execute(
+        self,
+        state: &AppState,
+        events: Arc<dyn EventSink>,
+        scope: SkillRefreshScope,
+        id: String,
+    ) -> IpcResult<Outcome> {
+        let mut report = None;
+        let mut before_sync = Vec::new();
+        let review = match self {
+            // Only the dedicated 1.x repository preview exposes remembered
+            // skips. The ordinary inventory never fabricates these entries.
+            Self::Repository(ids) => {
+                #[allow(deprecated)]
+                let snapshot =
+                    skillport_core::operations::central_updates::check_central_repository_sync(
+                        events, state, id, ids, None,
+                    )
+                    .await?;
+                let mut r = Review::from_sync(snapshot);
+                before_sync = r.take_update_queue();
+                Ok(r)
+            }
+            Self::Sync(d) => {
+                let decisions =
+                    skillport_core::services::central_updates::CentralRepositorySyncDecisions {
+                        keep_skill_ids: d.keep_missing,
+                        delete_requests: d.delete_missing,
+                        additions: d.import_additions,
+                        skip_additions: d.skip_additions,
+                        unskip_additions: d.unskip_additions,
+                    };
+                #[allow(deprecated)]
+                let result =
+                    skillport_core::operations::central_updates::apply_central_repository_sync(
+                        events, state, decisions,
+                    )
+                    .await?;
+                report = Some(Report {
+                    succeeded: result.kept_skill_ids.len()
+                        + result.delete_result.succeeded.len()
+                        + result.unskipped_additions.len()
+                        + result
+                            .import_results
+                            .iter()
+                            .map(|i| i.imported_skills.len())
+                            .sum::<usize>(),
+                    skipped: result.skipped_additions.len(),
+                    cancelled: false,
+                    failures: result
+                        .failed_repositories
+                        .into_iter()
+                        .map(|r| (r.repository_id, None))
+                        .chain(
+                            result
+                                .delete_result
+                                .failed
+                                .into_iter()
+                                .map(|f| (f.skill_id, f.error_code)),
+                        )
+                        .collect(),
+                });
+                inventory::get_skill_update_inventory(state, Some(scope))
+                    .await
+                    .map(Review::new)
+            }
+            Self::Retry(ids, mode) => {
+                inventory::retry_failed_update_repositories(events, state, scope, ids, mode, id)
+                    .await
+                    .map(Review::new)
+            }
+            Self::Clear => {
+                inventory::clear_skill_update_inventory(state, Some(scope.clone())).await?;
+                inventory::get_skill_update_inventory(state, Some(scope))
+                    .await
+                    .map(Review::new)
+            }
+            Self::Refresh => inventory::refresh_skill_update_inventory(events, state, scope, id)
+                .await
+                .map(Review::new),
+            Self::Load => inventory::get_skill_update_inventory(state, Some(scope))
+                .await
+                .map(Review::new),
+            Self::Confirm(ids) => {
+                let states =
+                    skillport_core::operations::central_updates::get_central_skill_update_states(
+                        state,
+                    )
+                    .await?;
+                let ids: std::collections::HashSet<_> = ids.into_iter().collect();
+                let mut review = Review::empty();
+                review.data.updatable = states
+                    .into_iter()
+                    .filter(|s| {
+                        ids.contains(&s.skill_id)
+                            && s.status == skillport_core::db::SkillUpdateStatus::UpdateAvailable
+                    })
+                    .map(|state| UpdatableSkill {
+                        state,
+                        repository_id: None,
+                        diagnostics: None,
+                    })
+                    .collect();
+                Ok(review)
+            }
+            Self::Apply(decisions) => {
+                if !decisions.remove_platform_duplicates.is_empty()
+                    && skillport_core::operations::targets::get_active_target(state)
+                        .await?
+                        .kind
+                        != skillport_core::targets::TargetKind::Local
+                {
+                    return Err(task_error());
+                }
+                report = Some(
+                    inventory::apply_skill_update_decisions(events, state, id, *decisions)
+                        .await?
+                        .into(),
+                );
+                inventory::get_skill_update_inventory(state, Some(scope))
+                    .await
+                    .map(Review::new)
+            }
+        };
+        let review = match review {
+            Ok(mut r) => {
+                let ids: std::collections::BTreeSet<_> = r
+                    .data
+                    .remote_missing
+                    .iter()
+                    .map(|m| m.state.skill_id.clone())
+                    .chain(
+                        r.data
+                            .remote_added
+                            .iter()
+                            .chain(&r.skipped)
+                            .filter_map(|a| a.conflict_existing_skill_id.clone()),
+                    )
+                    .collect();
+                if !ids.is_empty() {
+                    match skillport_core::operations::skills::preview_delete_central_skills(
+                        state,
+                        ids.into_iter().collect(),
+                    )
+                    .await
+                    {
+                        Ok(preview) => {
+                            r.previews = preview
+                                .previews
+                                .into_iter()
+                                .map(|p| (p.skill_id.clone(), p))
+                                .collect()
+                        }
+                        Err(e) => r.preview_error = Some(e),
+                    }
+                }
+                Ok(Arc::new(r))
+            }
+            Err(e) => Err(e),
+        };
+        Ok(Outcome {
+            before_sync,
+            report,
+            review,
+        })
+    }
+}

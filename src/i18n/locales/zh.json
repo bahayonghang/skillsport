@@ -2006,6 +2006,9 @@
       "metadata": "正在恢复标签与视图"
     },
     "updateCenter": {
+      "defer": "稍后处理",
+      "returnToList": "返回列表",
+      "keepAndDetach": "保留远程已移除的技能时，将解除它与远程来源的关联。",
       "title": "更新中心",
       "openButton": "更新中心",
       "refreshButton": "刷新",
