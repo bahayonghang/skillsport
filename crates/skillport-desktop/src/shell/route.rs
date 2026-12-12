@@ -9,6 +9,8 @@ use gpui::SharedString;
 pub enum Route {
     Dashboard,
     Central,
+    /// `skill/:skillId`, including the originating observation for platform skills.
+    Skill(crate::models::detail::SkillKey),
     Collections,
     Marketplace,
     SkillsCli,
@@ -52,6 +54,7 @@ impl Route {
         match self {
             Self::Dashboard => "dashboard",
             Self::Central => "central",
+            Self::Skill(_) => "skill",
             Self::Collections => "collections",
             Self::Marketplace => "marketplace",
             Self::SkillsCli => "skills-cli",

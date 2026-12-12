@@ -251,7 +251,7 @@ fn enter_on_a_project_platform_or_page_navigates_and_closes(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn enter_on_a_skill_shows_the_library(cx: &mut TestAppContext) {
+fn enter_on_a_skill_visits_its_detail_then_returns(cx: &mut TestAppContext) {
     let (harness, cx) = ready(cx);
     harness
         .view
@@ -259,7 +259,14 @@ fn enter_on_a_skill_shows_the_library(cx: &mut TestAppContext) {
     press(cx, "ctrl-k");
     type_text(cx, "alpha-skill");
     press(cx, "enter");
-    assert_eq!(route(&harness, cx), Route::Central);
+    assert_eq!(
+        route(&harness, cx),
+        Route::Skill(skillport_desktop::models::detail::SkillKey::central(
+            "alpha-skill"
+        ))
+    );
+    press(cx, "alt-left");
+    assert_eq!(route(&harness, cx), Route::Settings);
 }
 
 #[gpui::test]

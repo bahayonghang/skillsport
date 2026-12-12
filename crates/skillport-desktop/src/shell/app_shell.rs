@@ -270,7 +270,12 @@ impl AppShell {
         self.central.update(cx, |model, cx| model.reload(cx));
         // Platform ids and projects belong to the previous target.
         self.history.retain(
-            |route| !matches!(route, Route::Platform(_) | Route::Project(_)),
+            |route| {
+                !matches!(
+                    route,
+                    Route::Platform(_) | Route::Project(_) | Route::Skill(_)
+                )
+            },
             Route::Central,
         );
         cx.notify();
