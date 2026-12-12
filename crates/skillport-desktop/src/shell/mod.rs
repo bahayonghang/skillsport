@@ -11,6 +11,7 @@ pub mod pages;
 pub mod palette;
 pub mod route;
 pub mod search;
+pub mod settings;
 pub mod shortcuts;
 pub mod shortcuts_sheet;
 mod sidebar;

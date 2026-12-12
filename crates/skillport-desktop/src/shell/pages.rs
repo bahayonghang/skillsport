@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use super::card_bench;
 use super::nav_entries::route_title;
-use super::onboarding::ShowOnboarding;
 use super::palette::{CentralCommand, CentralPaletteInput, PaletteAction};
 use super::route::Route;
+use super::settings::{SettingsPage, SettingsPageDeps};
 use crate::i18n::{format_backend_error, keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
 use crate::perf::{self, CardsLayout};
@@ -38,12 +38,14 @@ const SKELETON_ROWS: usize = 6;
 /// The page views the shell keeps alive.
 pub struct Pages {
     pub central: Entity<CentralPage>,
+    pub settings: Entity<SettingsPage>,
 }
 
 impl Pages {
-    pub fn new(central: Entity<CentralModel>, cx: &mut App) -> Self {
+    pub fn new(central: Entity<CentralModel>, settings: SettingsPageDeps, cx: &mut App) -> Self {
         Self {
             central: cx.new(|cx| CentralPage::new(central, cx)),
+            settings: cx.new(|cx| SettingsPage::new(settings, cx)),
         }
     }
 
@@ -61,6 +63,7 @@ impl Pages {
     pub fn render(&self, route: &Route, title: Option<SharedString>) -> AnyElement {
         match route {
             Route::Central => self.central.clone().into_any_element(),
+            Route::Settings => self.settings.clone().into_any_element(),
             other => placeholder(other, title).into_any_element(),
         }
     }
@@ -68,24 +71,8 @@ impl Pages {
 
 fn placeholder(route: &Route, title: Option<SharedString>) -> impl IntoElement {
     let id = SharedString::from(format!("page-{}", route.slug()));
-    let mut empty = EmptyState::new(id.clone(), t(keys::shell::placeholderTitle))
+    let empty = EmptyState::new(id.clone(), t(keys::shell::placeholderTitle))
         .description(t(keys::shell::placeholderDescription));
-    // Until the Settings page (W2) lands, its placeholder keeps the one
-    // Settings entry W1-09 adds: re-open the onboarding.
-    if *route == Route::Settings {
-        empty = EmptyState::new(id.clone(), t(keys::onboarding::reopen))
-            .description(t(keys::onboarding::reopenDescription))
-            .action(
-                gpui::div()
-                    .debug_selector(|| "settings-show-onboarding".into())
-                    .child(
-                        Button::new("settings-show-onboarding", t(keys::onboarding::reopen))
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(ShowOnboarding), cx)
-                            }),
-                    ),
-            );
-    }
     gpui::div()
         .flex()
         .flex_col()
