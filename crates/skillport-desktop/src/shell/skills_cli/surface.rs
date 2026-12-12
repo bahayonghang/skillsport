@@ -5,6 +5,7 @@ use gpui::Div;
 use std::cell::Cell;
 use std::rc::Rc;
 use view::{Install, Step};
+mod cleanup;
 mod detail;
 mod install;
 mod remove;
@@ -14,9 +15,11 @@ use view::Mutation;
 pub(super) const KEY: &str = "skills-cli-surface";
 
 pub(super) enum Mode {
+    Cleanup,
     Install,
     Detail(String, bool),
     Remove(Vec<String>),
+    Batch(HashSet<String>),
 }
 
 struct Panel {
@@ -31,6 +34,8 @@ struct Panel {
     reader: ui::DocumentReader,
     plans: Vec<SkillsCliRemovePlan>,
     force: bool,
+    candidates: Vec<(usize, bool)>,
+    chosen: HashSet<String>,
     confirm_unlink: Option<String>,
     sizes: ui::FixedRows,
     scroll: ui::VirtualListScrollHandle,
@@ -45,10 +50,12 @@ impl Page {
             return;
         }
         let title = match &mode {
+            Mode::Cleanup => t(k::cleanup::title),
             Mode::Install if data.doctor.is_err() => return,
             Mode::Install => t(k::install::title),
             Mode::Detail(name, _) => t_with(k::detail::dialogAria, &[("name", name)]),
             Mode::Remove(names) => remove::title(names),
+            Mode::Batch(_) => t(k::manageLinks),
         };
         let locked = Rc::new(Cell::new(false));
         let model = self.model.clone();
@@ -76,7 +83,22 @@ impl Page {
             })
             .detach();
             let input = ui::input_state(t(k::sourcePlaceholder), w, cx);
+            let mut candidates = vec![];
+            let mut chosen = HashSet::new();
+            if matches!(mode, Mode::Cleanup) {
+                for (i, s) in data.snapshot.skills.iter().enumerate() {
+                    if let Some(stale) = view::cleanup(s) {
+                        candidates.push((i, stale));
+                        if stale {
+                            chosen.insert(s.name.clone());
+                        }
+                    }
+                }
+                candidates.sort_by_key(|(_, stale)| !*stale);
+            }
             Panel {
+                candidates,
+                chosen,
                 model: model.clone(),
                 data,
                 mode,
@@ -163,8 +185,14 @@ impl Panel {
                     ],
                 );
                 if result.failed.is_empty() {
+                    if matches!(self.mode, Mode::Batch(_)) {
+                        ui::close_dialog(KEY, w, cx);
+                    }
                     Toast::success(text).push(w, cx);
                 } else {
+                    if let Mode::Batch(names) = &mut self.mode {
+                        names.retain(|name| result.failed.iter().any(|f| &f.skill_name == name));
+                    }
                     self.error = Some(text);
                 }
                 self.confirm_unlink = None;
@@ -258,9 +286,11 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match &self.mode {
+            Mode::Cleanup => self.cleanup_view(cx),
             Mode::Install => self.install_view(cx),
             Mode::Detail(name, links) => self.detail(name.clone(), *links, cx),
             Mode::Remove(names) => self.remove(names.clone(), cx),
+            Mode::Batch(names) => self.batch(names, cx),
         };
         column()
             .children(

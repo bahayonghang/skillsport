@@ -13,6 +13,60 @@ fn menu(id: &'static str, label: SharedString, items: Vec<MenuItem>) -> impl Int
     )
 }
 impl Page {
+    fn export(&mut self, selected: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy(cx) {
+            return;
+        }
+        let Some(inventory) = self.inventory.clone() else {
+            return;
+        };
+        let scope = if selected { "selected" } else { "all" };
+        let names = selected.then(|| self.selected(cx));
+        let file = format!(
+            "skillport-skills-cli-{scope}-{}.json",
+            chrono::Utc::now().date_naive()
+        );
+        let path = cx.prompt_for_new_path(std::path::Path::new("."), Some(&file));
+        self.saving = Some(cx.spawn_in(w, async move |this, cx| {
+            let result = path.await;
+            this.update_in(cx, |page, w, cx| {
+                page.saving = None;
+                cx.notify();
+                if page.busy(cx)
+                    || page
+                        .inventory
+                        .as_ref()
+                        .is_none_or(|new| !Arc::ptr_eq(new, &inventory))
+                {
+                    return;
+                }
+                let destination = match result {
+                    Ok(Ok(None)) => return,
+                    Ok(Ok(Some(path))) => path.to_str().map(String::from),
+                    _ => None,
+                };
+                if let Some(path) = destination {
+                    page.model.update(cx, |m, cx| {
+                        m.run(
+                            Request::Export {
+                                path,
+                                inventory,
+                                selected: names,
+                            },
+                            cx,
+                        )
+                    });
+                } else {
+                    Toast::error(t(
+                        crate::i18n::keys::backendErrors::skills_cli::export_failed,
+                    ))
+                    .push(w, cx);
+                }
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
     pub(super) fn refresh(&self, cx: &Context<Self>) -> impl IntoElement {
         div().debug_selector(|| "skills-cli-refresh".into()).child(
             IconButton::new("cli-refresh", IconName::RefreshCw, t(k::refresh))
@@ -167,7 +221,31 @@ impl Page {
                     .disabled(self.list.read(cx).is_empty())
                     .on_click(move |_, _, cx| list.update(cx, |l, cx| l.select_all(cx))),
             );
-        sections = sections.child(summary).child(row);
+        let summary = summary.child(
+            div().debug_selector(|| "cli-cleanup".into()).child(
+                Button::new("cleanup", t(k::cleanupUnavailable))
+                    .ghost()
+                    .disabled(
+                        self.busy(cx)
+                            || !data
+                                .snapshot
+                                .skills
+                                .iter()
+                                .any(|s| view::cleanup(s).is_some()),
+                    )
+                    .on_click(cx.listener(|p, _, w, cx| p.open(Mode::Cleanup, w, cx))),
+            ),
+        );
+        sections = sections
+            .child(
+                summary.child(
+                    Button::new("cli-export", t(k::exportAll))
+                        .ghost()
+                        .disabled(self.busy(cx))
+                        .on_click(cx.listener(|p, _, w, cx| p.export(false, w, cx))),
+                ),
+            )
+            .child(row);
         let selected = self.selected(cx);
         if !selected.is_empty() {
             let list = self.list.clone();
@@ -185,6 +263,41 @@ impl Page {
                     Button::new("cli-clear", t(k::batch::clear))
                         .ghost()
                         .on_click(move |_, _, cx| list.update(cx, |l, cx| l.clear_selection(cx))),
+                );
+            let batch = batch
+                .child(
+                    div().debug_selector(|| "cli-batch-open".into()).child(
+                        Button::new("cli-links", t(k::manageLinks))
+                            .disabled(self.busy(cx))
+                            .on_click(cx.listener(|p, _, w, cx| {
+                                p.open(Mode::Batch(p.selected(cx)), w, cx)
+                            })),
+                    ),
+                )
+                .child(
+                    div().debug_selector(|| "cli-export-selected".into()).child(
+                        Button::new("cli-selected", t(k::batch::exportSelected))
+                            .disabled(self.busy(cx))
+                            .on_click(cx.listener(|p, _, w, cx| p.export(true, w, cx))),
+                    ),
+                )
+                .child(
+                    Button::new("cli-batch-remove", t(k::uninstallConfirm))
+                        .destructive()
+                        .disabled(self.busy(cx))
+                        .on_click(cx.listener(|p, _, w, cx| {
+                            let names = p.selected(cx);
+                            if let Some(data) = &p.inventory {
+                                let ordered = data
+                                    .snapshot
+                                    .skills
+                                    .iter()
+                                    .filter(|s| names.contains(&s.name))
+                                    .map(|s| s.name.clone())
+                                    .collect();
+                                p.open(Mode::Remove(ordered), w, cx);
+                            }
+                        })),
                 );
             sections = sections.child(batch);
         }

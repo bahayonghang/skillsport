@@ -37,6 +37,12 @@ impl Source for Fixture {
                 let snapshot=serde_json::from_value(serde_json::json!({"canonicalRoot":"root","lockPath":"lock","skills":[{
                     "name":"alpha","installKind":"canonical","agents":[],"source":"org/repo","sourceTypeBucket":"github","canonicalPath":"/root/alpha",
                     "placements":[{"agentId":"cursor","displayName":"Cursor","state":"missing","targetPath":"test"}]
+                },{
+                    "name":"stale","installKind":"missing","agents":[],"source":"org/repo","sourceTypeBucket":"github",
+                    "placements":[{"agentId":"cursor","displayName":"Cursor","state":"unavailable","targetPath":"test","reasonCode":"canonical_missing"}]
+                },{
+                    "name":"offline","installKind":"canonical","agents":[],"source":"org/repo","sourceTypeBucket":"github",
+                    "placements":[{"agentId":"cursor","displayName":"Cursor","state":"unavailable","targetPath":"test","reasonCode":"platform_disabled"}]
                 }]})).unwrap();
                 let targets = vec![SkillsCliInstallTarget {
                     id: "cursor".into(),
@@ -126,10 +132,43 @@ impl Source for Fixture {
                 calls.push(format!("remove:{name}:{force}"));
                 Reply::Changed(vec![name])
             }
+            Request::Export {
+                selected,
+                inventory,
+                ..
+            } => {
+                let export = skillport_desktop::views::skills_cli::export(
+                    &inventory.snapshot.skills,
+                    &inventory.targets,
+                    selected.as_ref(),
+                );
+                calls.push(format!("export:{}", export["scope"].as_str().unwrap()));
+                Reply::Exported(selected.is_some())
+            }
             _ => panic!("unexpected request"),
         };
         Box::pin(async move { Ok(reply) })
     }
+}
+
+#[gpui::test]
+fn cleanup_previews_only_stale_rows_by_default(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let fixture = Arc::new(Fixture::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::SkillsCli,
+            skills_cli: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skills-cli-ready");
+    tap(cx, "cli-cleanup");
+    tap(cx, "cli-cleanup-review");
+    wait(cx, "cli-remove-confirm");
+    press(cx, "escape");
+    assert_eq!(fixture.0.lock().unwrap().as_slice(), ["list", "plan:stale"]);
 }
 
 #[gpui::test]
@@ -150,6 +189,22 @@ fn inventory_is_local_and_selectable(cx: &mut TestAppContext) {
     tap(cx, "skills-cli-refresh");
     wait(cx, "skills-cli-ready");
     assert_eq!(fixture.0.lock().unwrap().as_slice(), ["list", "list"]);
+    tap(cx, "cli-export-selected");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    redraw(cx);
+    assert_eq!(fixture.0.lock().unwrap().len(), 2);
+    tap(cx, "cli-export-selected");
+    cx.simulate_new_path_selection(|_| Some("fixture.json".into()));
+    wait(cx, "skills-cli-ready");
+    assert!(fixture
+        .0
+        .lock()
+        .unwrap()
+        .contains(&"export:selected".into()));
+    tap(cx, "cli-batch-open");
+    tap(cx, "cli-batch-link-0");
+    wait(cx, "skills-cli-ready");
     press(cx, "escape");
     tap(cx, "cli-install-open");
     tap(cx, "cli-recent-0");

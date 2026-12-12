@@ -91,6 +91,7 @@ struct Page {
     updates: Option<Arc<skillport_core::services::skills_cli::SkillsCliUpdateInventory>>,
     result: Option<Projection>,
     work: Option<Task<()>>,
+    saving: Option<Task<()>>,
 }
 
 impl Page {
@@ -155,6 +156,31 @@ impl Page {
             cx.notify();
         })
         .detach();
+        cx.subscribe_in(
+            &model,
+            window,
+            |page, _, outcome: &Outcome, w, cx| match outcome {
+                Outcome::Done(Reply::Exported(selected)) => Toast::success(t(if *selected {
+                    k::export::successSelected
+                } else {
+                    k::export::successAll
+                }))
+                .push(w, cx),
+                Outcome::Failed(Job::Export, err) => {
+                    Toast::error(i18n::format_backend_error(err)).push(w, cx)
+                }
+                Outcome::Batch { failed, .. } => {
+                    let keys: Vec<_> = failed
+                        .iter()
+                        .map(|(s, _)| SharedString::from(s.clone()))
+                        .collect();
+                    page.list
+                        .update(cx, |list, cx| list.retain_selection(&keys, cx));
+                }
+                _ => {}
+            },
+        )
+        .detach();
         let mut page = Self {
             model,
             target,
@@ -165,6 +191,7 @@ impl Page {
             updates: None,
             result: None,
             work: None,
+            saving: None,
         };
         page.sync_target(window, cx);
         page
@@ -184,6 +211,7 @@ impl Page {
         self.updates = None;
         self.result = None;
         self.work = None;
+        self.saving = None;
         self.filter = Filter::default();
         self.input.update(cx, |i, cx| i.set_value("", window, cx));
         self.list.update(cx, |l, cx| {
@@ -193,7 +221,7 @@ impl Page {
         cx.notify();
     }
     fn busy(&self, cx: &App) -> bool {
-        !local(&self.target, cx) || self.model.read(cx).job().is_some()
+        !local(&self.target, cx) || self.model.read(cx).job().is_some() || self.saving.is_some()
     }
     fn selected(&self, cx: &App) -> HashSet<String> {
         self.list

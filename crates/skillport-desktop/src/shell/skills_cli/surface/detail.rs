@@ -17,6 +17,54 @@ fn reason(p: &SkillsCliPlacement) -> SharedString {
 }
 
 impl Panel {
+    pub(super) fn batch(&self, names: &HashSet<String>, cx: &Context<Self>) -> Div {
+        let mut body = column().child(t_with(
+            k::batch::selectedCount,
+            &[("count", &names.len().to_string())],
+        ));
+        let mut managed = 0;
+        for (index, target) in self.data.targets.iter().enumerate() {
+            let id = &target.id;
+            let skills = &self.data.snapshot.skills;
+            let (links, _) = view::partition(skills, names, Some(id), Mutation::Link);
+            let (unlinks, _) = view::partition(skills, names, Some(id), Mutation::Unlink);
+            managed += unlinks.len();
+            let mut line = row();
+            for (action, label, count, tag) in [
+                (Mutation::Link, k::batch::linkable, links.len(), "link"),
+                (Mutation::Unlink, k::batch::managed, unlinks.len(), "unlink"),
+            ] {
+                let id = id.clone();
+                let names = names.clone();
+                let caption = t_with(label, &[("count", &count.to_string())]);
+                let label = if action == Mutation::Unlink {
+                    format!("{} · {caption}", t(k::batch::unlink))
+                } else {
+                    caption.to_string()
+                };
+                line = line.child(
+                    div()
+                        .debug_selector(move || format!("cli-batch-{tag}-{index}"))
+                        .child(
+                            Button::new(SharedString::from(format!("{tag}-{index}")), label)
+                                .disabled(self.busy(cx) || count == 0)
+                                .on_click(cx.listener(move |p, _, _, cx| {
+                                    p.mutate(names.clone(), Some(&id), action, cx)
+                                })),
+                        ),
+                );
+            }
+            body = body.child(column().child(target.display_name.clone()).child(line));
+        }
+        let names = names.clone();
+        body.child(
+            Button::new("cli-unlink-all", t(k::batch::unlinkAll))
+                .disabled(self.busy(cx) || managed == 0)
+                .on_click(cx.listener(move |p, _, _, cx| {
+                    p.mutate(names.clone(), None, Mutation::Unlink, cx)
+                })),
+        )
+    }
     pub(super) fn mutate(
         &mut self,
         names: HashSet<String>,
