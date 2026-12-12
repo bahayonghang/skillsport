@@ -74,6 +74,13 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
                 .await
                 .unwrap();
             }
+            test_support::seed_central_skill(
+                db,
+                &paths::central_skills_dir().join("shared"),
+                "shared",
+                "Central fixture",
+            )
+            .await;
             state
         }))
         .unwrap();
@@ -136,4 +143,33 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     tap(cx, "platform-group");
     press(cx, "down enter");
     wait(cx, "skill-group-local");
+    tap(cx, "platform-select-all");
+    wait(cx, "skill-card-bar-user");
+    assert!(cx.debug_bounds("skill-card-bar-plugin").is_none());
+    tap(cx, "platform-transfer");
+    tap(cx, "install-copy");
+    tap(cx, "install-target-codex");
+    tap(cx, "central-confirm");
+    support::shell::settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|lib| {
+            lib.rows.iter().any(|r| {
+                r.skill.id == "shared" && r.skill.linked_agents.contains(&"kiro".to_owned())
+            })
+        })
+    });
+    assert!(modal_ids(cx).is_empty());
+    assert!(dir.path().join("kiro/shared/SKILL.md").is_file());
+    assert!(!dir.path().join("codex/shared").exists());
+    assert!(
+        std::fs::read_to_string(dir.path().join("claude-code/shared/SKILL.md"))
+            .unwrap()
+            .contains("user")
+    );
+    wait(cx, "skill-card-user");
+    tap(cx, "platform-most");
+    wait(cx, "skill-card-bar-user");
+    assert!(cx.debug_bounds("skill-card-bar-plugin").is_none());
+    tap(cx, "skill-card-action-user-0");
+    wait(cx, "central-confirm");
+    press(cx, "escape");
 }

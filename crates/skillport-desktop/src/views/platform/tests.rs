@@ -107,6 +107,51 @@ fn all_history_counts_break_ties_on_last_use_and_rank_per_group_by_row() {
     assert_eq!(page.usage[&0].rank, Some(4));
 }
 
+#[test]
+fn batch_requires_writable_observations_and_maps_partial_errors_back_to_their_keys() {
+    let mut rows = Rows::new(vec![
+        skill("first"),
+        SkillForAgent {
+            id: "first".into(),
+            ..skill("same-id")
+        },
+        SkillForAgent {
+            source_kind: Some("plugin".into()),
+            id: "first".into(),
+            ..skill("plugin")
+        },
+        SkillForAgent {
+            is_read_only: true,
+            ..skill("locked")
+        },
+    ]);
+    for key in ["plugin", "locked", "absent"] {
+        assert!(rows.batch("claude-code", &["first", key]).is_none());
+    }
+    let batch = rows.batch("claude-code", &["first", "same-id"]).unwrap();
+    assert_eq!(batch.ids(), ["first"]);
+    assert_eq!(batch.requests()[1].row_id.as_deref(), Some("same-id"));
+    assert_eq!(batch.failure_key("first", Some("same-id")), "same-id");
+    assert!(batch.valid(
+        &rows
+            .items
+            .iter()
+            .map(|r| r.skill.clone())
+            .collect::<Vec<_>>()
+    ));
+    rows.items[0].skill.is_read_only = true;
+    assert!(!batch.valid(
+        &rows
+            .items
+            .iter()
+            .map(|r| r.skill.clone())
+            .collect::<Vec<_>>()
+    ));
+    let plain = rows.batch("kiro", &["same-id"]).unwrap();
+    assert_eq!(plain.requests()[0].row_id, None);
+    assert_eq!(plain.failure_key("first", None), "same-id");
+}
+
 fn skill(key: &str) -> SkillForAgent {
     serde_json::from_value(json!({
         "id":key, "row_id": key, "name":key, "dir_path": "tools", "file_path":"tools/SKILL.md",

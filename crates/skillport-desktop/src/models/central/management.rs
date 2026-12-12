@@ -2,6 +2,7 @@
 //! A target change retires the UI result without dropping an in-flight write.
 use super::{spawn_core, state_error, task_error, CentralModel};
 use crate::views::central::actions::{InstallRequest, Uninstall};
+use crate::views::platform::Batch;
 use gpui::{App, AppContext as _, Context, EventEmitter, Task};
 use skillport_core::ipc_error::{IpcError, IpcResult};
 use skillport_core::operations::{linker, skills};
@@ -67,6 +68,16 @@ impl CentralModel {
     }
 
     pub fn change(&mut self, change: Change, expected: &str, cx: &mut Context<Self>) -> bool {
+        self.change_checked(change, expected, None, cx)
+    }
+
+    pub(crate) fn change_checked(
+        &mut self,
+        change: Change,
+        expected: &str,
+        source: Option<Batch>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.mutating
             || self
                 .library
@@ -85,7 +96,19 @@ impl CentralModel {
         cx.notify();
         let work = spawn_core(cx, async move {
             let state = core.get().await.map_err(state_error)?;
-            AppState::for_target(&target, change.run(&state)).await
+            AppState::for_target(&target, async {
+                if let Some(source) = source {
+                    let current =
+                        skills::get_skills_by_agent(&state, source.agent().to_owned()).await?;
+                    if !source.valid(&current) {
+                        return Err(IpcError::from(
+                            "platform skill observation changed".to_owned(),
+                        ));
+                    }
+                }
+                change.run(&state).await
+            })
+            .await
         });
         cx.spawn(async move |this, cx| {
             let result = work.await.unwrap_or_else(|_| Err(task_error()));

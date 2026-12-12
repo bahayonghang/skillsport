@@ -6,6 +6,8 @@ use skillport_core::db::{SkillForAgent, SkillRepository};
 use skillport_core::services::usage::refresh_page::SkillUsageStat;
 use std::cmp::Ordering;
 use std::collections::HashMap;
+mod batch;
+pub use batch::{writable, Batch};
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -242,6 +244,7 @@ pub struct Projection {
     pub nav: Navigation,
     pub before_search: usize,
     pub visible: Vec<usize>,
+    pub selectable: usize,
     pub groups: Vec<Group>,
     pub usage: HashMap<usize, LifetimeUsage>,
 }
@@ -294,6 +297,7 @@ impl Rows {
                 page.before_search += 1;
                 if row.search.contains(&query) {
                     page.visible.push(i);
+                    page.selectable += usize::from(writable(&row.skill));
                 }
             }
         }

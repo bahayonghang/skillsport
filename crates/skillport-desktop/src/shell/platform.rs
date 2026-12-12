@@ -38,6 +38,7 @@ use gpui::{
     ParentElement as _, Render, SharedString, Styled as _, Task, Window,
 };
 use std::sync::Arc;
+mod actions;
 mod toolbar;
 
 #[derive(Clone)]
@@ -225,6 +226,10 @@ impl PlatformPage {
                             );
                         }
                     }
+                    CardListEvent::Action {
+                        key,
+                        action: PlatformAction::InstallTo,
+                    } => page.manage(Some(key), w, cx),
                     _ => {}
                 }
                 cx.notify();
@@ -373,6 +378,7 @@ impl Render for PlatformPage {
             .flex_1()
             .min_w_0()
             .child(self.toolbar(cx))
+            .children(self.rail(cx))
             .child(div().flex_1().min_h_0().child(body));
         div()
             .size_full()

@@ -2,8 +2,10 @@
 //! the Central entity owns writes and survives a route or target change.
 use super::*;
 use crate::models::central::management::{Change, Finished, Report};
+use crate::ui::skill_card::PlatformCard;
 use crate::ui::{Checkbox, TextInput, Toast};
 use crate::views::central::actions::{Delete, Install, Uninstall};
+use crate::views::platform::Batch;
 use gpui::{Div, FocusHandle};
 use skillport_core::services::central_skills::BatchDeleteCentralSkillPreviewResult;
 use std::{cell::Cell, rc::Rc};
@@ -117,6 +119,114 @@ impl CentralPage {
             }
             _ => return,
         };
+        Open {
+            target: self.target.clone(),
+            central: self.central.clone(),
+            platforms: self.platforms.clone(),
+            title,
+            form,
+            library,
+            rows,
+            selection: bulk.then(|| self.list.clone()),
+            source: None,
+        }
+        .show(window, cx);
+    }
+}
+
+pub(in crate::shell) struct PlatformSource {
+    pub batch: Batch,
+    pub selection: Option<Entity<CardList<PlatformCard>>>,
+    pub label: SharedString,
+}
+
+struct Open {
+    central: Entity<CentralModel>,
+    platforms: Entity<PlatformModel>,
+    target: Entity<TargetModel>,
+    title: SharedString,
+    form: Form,
+    library: Arc<Library>,
+    rows: Vec<usize>,
+    selection: Option<Entity<CardList<CentralCard>>>,
+    source: Option<PlatformSource>,
+}
+
+impl PlatformSource {
+    pub fn open(
+        self,
+        central: Entity<CentralModel>,
+        platforms: Entity<PlatformModel>,
+        target: Entity<TargetModel>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let active = target.read(cx).state().active();
+        let Some(library) = central
+            .read(cx)
+            .library()
+            .filter(|lib| lib.target == active.id)
+            .cloned()
+        else {
+            Toast::error(t(keys::shell::operationFailed)).push(window, cx);
+            return;
+        };
+        let ids = self.batch.ids();
+        let rows: Vec<_> = library
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| (ids.len() == 1 && r.skill.id == ids[0]).then_some(i))
+            .collect();
+        let (title, form) = if self.selection.is_some() {
+            (
+                t(keys::platform::transferDialogTitle),
+                Form::Install(Install::new(active)),
+            )
+        } else {
+            let Some(&i) = rows.first() else {
+                Toast::error(t_with(
+                    c::installError,
+                    &[("error", &t(keys::platform::notFound))],
+                ))
+                .push(window, cx);
+                return;
+            };
+            (
+                t_with(
+                    keys::installDialog::title,
+                    &[("name", &library.rows[i].skill.name)],
+                ),
+                Form::Install(Install::new(active)),
+            )
+        };
+        Open {
+            central,
+            platforms,
+            target,
+            title,
+            form,
+            library,
+            rows,
+            selection: None,
+            source: Some(self),
+        }
+        .show(window, cx);
+    }
+}
+
+impl Open {
+    fn show(self, window: &mut Window, cx: &mut App) {
+        let target = self.target.read(cx).state().active();
+        let Self {
+            title,
+            form,
+            library,
+            rows,
+            selection,
+            source,
+            ..
+        } = self;
         let cancel = cx.focus_handle().tab_stop(true);
         let locked = Rc::new(Cell::new(false));
         let input = ui::input_state(
@@ -152,7 +262,8 @@ impl CentralPage {
                 library,
                 rows,
                 form,
-                selection: bulk.then(|| self.list.clone()),
+                selection,
+                source,
                 central: self.central.clone(),
                 platforms: self.platforms.clone(),
                 input,
@@ -163,6 +274,9 @@ impl CentralPage {
                 preview: None,
             };
             dialog.refresh(cx);
+            if let (Some(source), Form::Install(form)) = (&dialog.source, &mut dialog.form) {
+                form.exclude_source(source.batch.agent());
+            }
             if matches!(dialog.form, Form::Delete(..)) {
                 dialog.preview_delete(window, cx);
             }
@@ -184,6 +298,7 @@ enum Form {
 }
 
 struct Manage {
+    source: Option<PlatformSource>,
     library: Arc<Library>,
     rows: Vec<usize>,
     selection: Option<Entity<CardList<CentralCard>>>,
@@ -224,6 +339,9 @@ impl Manage {
     }
 
     fn ids(&self) -> Vec<String> {
+        if let Some(source) = &self.source {
+            return source.batch.ids();
+        }
         self.rows
             .iter()
             .map(|&i| self.library.rows[i].skill.id.clone())
@@ -236,9 +354,10 @@ impl Manage {
         }
         self.error = None;
         self.report = None;
-        let started = self
-            .central
-            .update(cx, |m, cx| m.change(change, &self.library.target, cx));
+        let source = self.source.as_ref().map(|s| s.batch.clone());
+        let started = self.central.update(cx, |m, cx| {
+            m.change_checked(change, &self.library.target, source, cx)
+        });
         self.locked.set(started);
         if !started {
             self.error = Some(t(keys::shell::operationFailed));
@@ -257,6 +376,20 @@ impl Manage {
                 self.error = Some(message);
             }
             Ok(report) => {
+                if let Some(source) = &self.source {
+                    if let Some(list) = &source.selection {
+                        let failed: HashSet<_> =
+                            report.failed.iter().map(|(id, _, _)| id).collect();
+                        let keep: Vec<_> = source
+                            .batch
+                            .rows()
+                            .iter()
+                            .filter(|row| failed.contains(&row.id))
+                            .map(|row| SharedString::from(row.row_id.clone()))
+                            .collect();
+                        list.update(cx, |list, cx| list.retain_selection(&keep, cx));
+                    }
+                }
                 if let Some(list) = &self.selection {
                     let mut failed: Vec<_> = report
                         .failed
@@ -354,7 +487,7 @@ impl Manage {
                     t_with(
                         c::batchInstallConfirm,
                         &[
-                            ("skillCount", &self.rows.len().to_string()),
+                            ("skillCount", &self.ids().len().to_string()),
                             ("platformCount", &selected.to_string()),
                         ],
                     ),

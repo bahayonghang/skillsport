@@ -3,6 +3,7 @@ use crate::ui::{Radio, Segmented};
 
 impl Manage {
     pub(super) fn install(&mut self, cx: &mut Context<Self>) {
+        self.refresh(cx);
         let Form::Install(form) = &self.form else {
             return;
         };
@@ -73,12 +74,29 @@ impl Manage {
 
     pub(super) fn render_install(&self, form: &Install, cx: &Context<Self>) -> Div {
         let busy = self.locked.get();
-        let mode = Self::options(cx, |form, project| {
+        let agent = self.source.as_ref().map(|s| s.batch.agent().to_owned());
+        let mode = Self::options(cx, move |form, project| {
             form.project = project;
             form.excluded.clear();
+            if let Some(agent) = agent.as_deref().filter(|_| !project) {
+                form.exclude_source(agent);
+            }
             form.symlink = form.allow_link;
         });
-        let mut body = stack().child(
+        let mut body = stack();
+        if let Some(source) = self.source.as_ref().filter(|s| s.selection.is_some()) {
+            body = body.child(note(
+                t_with(
+                    keys::platform::transferDialogDesc,
+                    &[
+                        ("count", &self.ids().len().to_string()),
+                        ("platform", &source.label),
+                    ],
+                ),
+                cx,
+            ));
+        }
+        body = body.child(
             Segmented::new("target-mode", t(c::batchInstallTargetMode))
                 .items([
                     t(c::batchInstallTargetPlatforms),

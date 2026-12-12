@@ -37,7 +37,7 @@ use crate::views::central::{self, Installed, Projection, Sort, View};
 mod cards;
 mod edits;
 mod facets;
-mod manage;
+pub(super) mod manage;
 mod toolbar;
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
