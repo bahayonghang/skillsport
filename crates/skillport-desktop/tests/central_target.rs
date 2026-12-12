@@ -1,0 +1,50 @@
+//! Its own process because the data directory override is process-wide.
+use skillport_core::{db, paths};
+use skillport_desktop::{core_state::CoreState, models::central::core_source};
+
+#[tokio::test]
+async fn central_source_follows_the_active_database() {
+    let dir = tempfile::tempdir().unwrap();
+    paths::set_app_data_dir_override(dir.path()).unwrap();
+    let core = CoreState::new(paths::app_database_path());
+    let state = core.get().await.unwrap();
+    let local = &state.db;
+    db::upsert_skill(
+        local,
+        &db::Skill {
+            id: "local-only".into(),
+            uid: "test-uid".into(),
+            name: "Local only".into(),
+            file_path: dir.path().join("SKILL.md").to_string_lossy().into_owned(),
+            description: None,
+            canonical_path: None,
+            is_central: true,
+            source: None,
+            content: None,
+            scanned_at: "2026-01-01T00:00:00Z".into(),
+            fs_created_at: None,
+            fs_updated_at: None,
+        },
+    )
+    .await
+    .unwrap();
+    db::set_setting(
+        local,
+        "wsl_targets_v1",
+        r#"[{
+        "id":"wsl-test","label":"Test","distribution":"Ubuntu",
+        "remoteHome":"/home/test","remoteOs":"linux","symlinkEnabled":true
+    }]"#,
+    )
+    .await
+    .unwrap();
+    let read = core_source(core);
+    assert_eq!(read().await.unwrap()[0].id, "local-only");
+    db::set_setting(local, "active_target_id_v1", "wsl-test")
+        .await
+        .unwrap();
+    assert!(
+        read().await.unwrap().is_empty(),
+        "a fresh WSL cache has no local skills"
+    );
+}

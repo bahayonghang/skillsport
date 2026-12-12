@@ -373,6 +373,31 @@ fn enter_dispatches_each_supported_central_command_to_the_page(cx: &mut TestAppC
 // ── Central status ───────────────────────────────────────────────
 
 #[gpui::test]
+fn a_failed_target_load_drops_previous_skills_from_the_open_palette(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    let palette = palette(&harness, cx);
+    type_text(cx, "alpha-skill");
+    assert_eq!(highlighted(&palette, cx).0, SearchGroup::Skills);
+
+    *harness.central_error.lock().unwrap() = Some("load failed".into());
+    harness
+        .target
+        .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        matches!(
+            harness.central.read(cx).state(),
+            skillport_desktop::models::central::CentralListState::Failed(_)
+        )
+    });
+    assert!(hits(&palette, cx).is_empty());
+    assert!(shown(cx, "palette-skills-error"));
+    press(cx, "escape");
+    press(cx, "ctrl-k");
+    assert!(shown(cx, "palette-skills-error"));
+}
+
+#[gpui::test]
 fn a_failed_central_load_shows_an_error_with_retry(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell_with(
         cx,

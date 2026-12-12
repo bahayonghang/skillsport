@@ -8,8 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use gpui::{Context, Task};
-use skillport_core::services::central_skills;
-use skillport_core::OperationRunner;
+use skillport_core::operations::skills::get_central_skills;
 
 use crate::bridge::spawn_core;
 use crate::core_state::CoreState;
@@ -118,13 +117,9 @@ pub fn core_source(core: CoreState) -> CentralSource {
         let core = core.clone();
         Box::pin(async move {
             let state = core.get().await?;
-            let skills = OperationRunner::boundary("get_central_skills", None, async {
-                central_skills::get_central_skills_impl(&state.db)
-                    .await
-                    .map_err(|error| error.to_string())
-            })
-            .await
-            .map_err(|error| error.message)?;
+            let skills = get_central_skills(&state)
+                .await
+                .map_err(|error| error.message)?;
             Ok(skills
                 .into_iter()
                 .map(|skill| CentralSkillSummary {
@@ -162,6 +157,13 @@ impl CentralModel {
     /// The loaded skills for global search; `None` before the first load.
     pub fn skills(&self) -> Option<&Arc<[CentralSkillSummary]>> {
         self.list.skills()
+    }
+
+    /// A target change invalidates even the fallback rows of a failed refresh.
+    pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
+        self.list.state = CentralListState::Loading;
+        self.list.skills = None;
+        self.reload(cx);
     }
 
     /// Start a load. Replacing the previous task aborts its core work.

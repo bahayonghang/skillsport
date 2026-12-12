@@ -267,7 +267,10 @@ impl AppShell {
     fn on_target_switched(&mut self, cx: &mut Context<Self>) {
         self.platforms.update(cx, |model, cx| model.reload(cx));
         self.projects.update(cx, |model, cx| model.reload(cx));
-        self.central.update(cx, |model, cx| model.reload(cx));
+        self.skill_index_task = None;
+        self.skill_index.clear();
+        self.central
+            .update(cx, |model, cx| model.reload_for_target(cx));
         // Platform ids and projects belong to the previous target.
         self.history.retain(
             |route| !matches!(route, Route::Platform(_) | Route::Project(_)),

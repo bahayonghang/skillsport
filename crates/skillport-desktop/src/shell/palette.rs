@@ -247,9 +247,14 @@ impl CommandPalette {
             return;
         }
         self.query = text;
-        self.generation += 1;
         // `--perf-report` (W0-07): input -> first frame showing its results.
         self.perf_generation = perf::search_input();
+        self.schedule_search(cx);
+    }
+
+    // A change in the source invalidates an in-flight result just like a keystroke.
+    fn schedule_search(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
         if self.in_flight.is_some() {
             self.queued = true;
         } else {
@@ -258,18 +263,16 @@ impl CommandPalette {
     }
 
     fn on_central_changed(&mut self, cx: &mut Context<Self>) {
-        let Some(skills) = self.central.read(cx).skills().cloned() else {
-            cx.notify();
-            return;
-        };
-        let docs = self.skill_index.docs(&skills);
+        let docs = self
+            .central
+            .read(cx)
+            .skills()
+            .map(|skills| self.skill_index.docs(skills))
+            .unwrap_or_default();
         if !Arc::ptr_eq(&docs, &self.skills) {
             self.skills = docs;
-            if self.in_flight.is_some() {
-                self.queued = true;
-            } else {
-                self.start_search(cx);
-            }
+            self.results.clear();
+            self.schedule_search(cx);
         }
         cx.notify();
     }
