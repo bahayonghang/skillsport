@@ -116,6 +116,9 @@ pub struct CommandPalette {
     skill_index: SkillIndex,
     /// Actions and pages are fixed for this opening.
     entries: Arc<[SearchDoc]>,
+    collections: Arc<[SearchDoc]>,
+    collection_binding: Option<(String, u64)>,
+    collection_load: Option<Task<()>>,
     platforms: Arc<[SearchDoc]>,
     projects: Arc<[SearchDoc]>,
     skills: Arc<[SearchDoc]>,
@@ -186,6 +189,9 @@ impl CommandPalette {
             central: input.central,
             skill_index: input.skill_index,
             entries,
+            collections: Arc::default(),
+            collection_binding: None,
+            collection_load: None,
             platforms: platform_entries(input.platforms.read(cx)).into(),
             projects: project_docs(input.projects.read(cx).projects()).into(),
             skills,
@@ -208,13 +214,70 @@ impl CommandPalette {
         };
         // Nothing typed yet: each group's first entries, computed in place.
         palette.results = search(&palette.corpus(), "");
+        if let Some(shared) = cx.try_global::<super::collections::Shared>() {
+            let model = shared.0.clone();
+            model.update(cx, |m, cx| m.prepare(cx));
+            palette
+                ._subscriptions
+                .push(cx.observe(&model, |this, model, cx| {
+                    this.load_collections(model, cx);
+                }));
+            palette.load_collections(model, cx);
+        }
         palette
+    }
+
+    fn load_collections(
+        &mut self,
+        model: Entity<crate::models::collections::CollectionsModel>,
+        cx: &mut Context<Self>,
+    ) {
+        let next = model.read(cx).live(cx).then(|| model.read(cx).binding());
+        if self.collection_binding == next {
+            return;
+        }
+        self.collection_binding = next.clone();
+        self.collection_load = None;
+        if !self.collections.is_empty() {
+            self.collections = Arc::default();
+            self.source_changed(cx);
+        }
+        let Some(binding) = next else { return };
+        let task = model.read(cx).palette(cx);
+        let docs = cx.background_spawn(async move {
+            let rows = task.await.ok()?;
+            Some(
+                rows.into_iter()
+                    .map(|row| {
+                        SearchDoc::new(
+                            SearchGroup::Collections,
+                            row.id,
+                            row.name,
+                            row.description,
+                            &[],
+                        )
+                    })
+                    .collect::<Arc<[_]>>(),
+            )
+        });
+        self.collection_load = Some(cx.spawn(async move |this, cx| {
+            let Some(docs) = docs.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.collection_binding.as_ref() == Some(&binding) && !docs.is_empty() {
+                    this.collections = docs;
+                    this.source_changed(cx);
+                }
+            });
+        }));
     }
 
     fn corpus(&self) -> Corpus {
         Corpus::new(vec![
             self.entries.clone(),
             self.skills.clone(),
+            self.collections.clone(),
             self.platforms.clone(),
             self.projects.clone(),
         ])
@@ -382,6 +445,16 @@ impl CommandPalette {
             ))),
             SearchGroup::Platforms => Some(Target::Go(Route::Platform(hit.key.clone()))),
             SearchGroup::Projects => Some(Target::Go(Route::Project(hit.key.clone()))),
+            SearchGroup::Collections => {
+                let model = cx.global::<super::collections::Shared>().0.clone();
+                if !model.read(cx).live(cx)
+                    || Some(model.read(cx).binding()) != self.collection_binding
+                {
+                    return;
+                }
+                model.update(cx, |m, cx| m.choose_from_search(hit.key.to_string(), cx));
+                Some(Target::Go(Route::Collections))
+            }
         };
         let Some(target) = target else { return };
         close_dialog(DIALOG_KEY, window, cx);

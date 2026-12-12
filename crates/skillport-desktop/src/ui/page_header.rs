@@ -415,11 +415,12 @@ impl RenderOnce for CommandBar {
                     .flex_shrink_0()
                     .items_center()
                     .gap(spacing::XS)
-                    .children(
-                        items
-                            .into_iter()
-                            .map(|item| render_item(&bar_id, item, tier)),
-                    )
+                    .children(items.into_iter().map(|item| {
+                        let selector = format!("{bar_id}-{}", item.id);
+                        gpui::div()
+                            .debug_selector(move || selector)
+                            .child(render_item(&bar_id, item, tier))
+                    }))
                     .children(more),
             )
     }

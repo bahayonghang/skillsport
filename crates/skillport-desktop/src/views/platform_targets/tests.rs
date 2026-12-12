@@ -218,3 +218,22 @@ fn registry_matches_the_1x_renderer_registry() {
     assert!(!parsed.is_empty(), "parsed no registry entries");
     assert_eq!(ours, parsed);
 }
+
+#[test]
+fn collections_default_to_visible_targets_including_undetected_and_lock_the_shared_directory() {
+    use crate::views::collections::{batch_targets, Picks};
+    let mut agents = fixture();
+    agents[1].is_detected = false;
+    let targets = batch_targets(&agents, CategoryVisibility::default());
+    let mut picks = Picks::default();
+    picks.select_all(&targets, &[0, 1, 2]);
+    assert_eq!(
+        picks.platform_ids(&targets),
+        ["codex", "claude-code", "kiro"]
+    );
+    picks.toggle(&targets[0]);
+    picks.toggle(&targets[1]);
+    picks.toggle(&targets[2]);
+    assert_eq!(picks.platform_ids(&targets), ["codex"]);
+    assert!(picks.platform_ids(&[]).is_empty());
+}

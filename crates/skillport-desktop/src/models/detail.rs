@@ -135,6 +135,10 @@ impl SkillDetailModel {
         })
     }
 
+    pub(crate) fn observed_target(&self) -> &str {
+        &self.observed_target
+    }
+
     pub fn state(&self) -> &DetailState {
         &self.state
     }

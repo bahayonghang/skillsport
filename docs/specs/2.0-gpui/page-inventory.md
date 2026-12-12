@@ -105,8 +105,8 @@
 
 ## Collections（1.x 约 1,530 行）— W2-10
 
-- [ ] 集合列表与编辑（`CollectionEditor`）、技能选择（`SkillPickerDialog`、`CollectionPickerDialog`）
-- [ ] 批量安装到平台（`CollectionInstallDialog`）、导入 / 导出
+- [x] 集合列表与编辑（`CollectionEditor`）、技能选择（`SkillPickerDialog`、`CollectionPickerDialog`）。按 ID 恢复选择，可从全局搜索进入集合，也可从技能详情加入集合。
+- [x] 批量安装到平台（`CollectionInstallDialog`）、导入 / 导出。逐项展示安装失败。JSON 文件在本机读写，导入上限 16 MiB。
 
 ## Marketplace（1.x 约 5,770 行）— W2-11
 
