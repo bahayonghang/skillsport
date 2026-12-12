@@ -71,7 +71,7 @@ impl Explanation {
     pub fn agent_note(&self) -> bool {
         self.agent_note
     }
-    fn fail(&mut self, error: IpcError) {
+    pub(crate) fn fail(&mut self, error: IpcError) {
         self.busy = false;
         self.text.clear();
         self.error = Some(error);
@@ -84,7 +84,7 @@ impl Explanation {
     }
 }
 
-struct StreamSink(async_channel::Sender<CoreEvent>);
+pub(crate) struct StreamSink(pub(crate) async_channel::Sender<CoreEvent>);
 impl EventSink for StreamSink {
     fn emit(&self, event: CoreEvent) {
         let _ = self.0.try_send(event);

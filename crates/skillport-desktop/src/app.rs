@@ -145,6 +145,7 @@ pub fn run() {
 /// The per-target models behind the title bar and sidebar, start-up and the
 /// external-change watcher.
 struct ShellModels {
+    marketplace: Entity<crate::models::marketplace::MarketplaceModel>,
     skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
     central: Entity<CentralModel>,
     target: Entity<TargetModel>,
@@ -163,6 +164,10 @@ impl ShellModels {
     ) -> Self {
         let events = router.event_sink();
         Self {
+            marketplace: cx.new(|_| {
+                use crate::models::marketplace::{CoreSource, MarketplaceModel};
+                MarketplaceModel::new(Arc::new(CoreSource(core.clone())))
+            }),
             skills_cli: cx.new(|_| {
                 use crate::models::skills_cli::{CoreSource, SkillsCliModel};
                 SkillsCliModel::new(Arc::new(CoreSource(core.clone(), events.clone())))
@@ -221,6 +226,7 @@ fn open_main_window(
         let settings =
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
+            marketplace: models.marketplace,
             skills_cli: models.skills_cli,
             dashboard,
             central: models.central,

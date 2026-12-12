@@ -78,6 +78,7 @@ pub fn bind_keys(cx: &mut App) {
 /// The models the shell reads. `SettingsModel` (and `AppearanceModel`, for
 /// the theme toggle) are the installed globals.
 pub struct ShellDeps {
+    pub marketplace: Entity<crate::models::marketplace::MarketplaceModel>,
     pub skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
     pub dashboard: Entity<crate::models::dashboard::DashboardModel>,
     pub central: Entity<CentralModel>,
@@ -155,6 +156,13 @@ impl AppShell {
         let auto_check = deps.settings.auto_check;
         sync_projects(&deps.target, &deps.projects, cx);
         let pages = Pages::new(
+            super::marketplace::Slot::new(
+                deps.marketplace.clone(),
+                deps.central.clone(),
+                deps.import_intents.clone(),
+                deps.target.clone(),
+                cx.weak_entity(),
+            ),
             deps.import_intents.clone(),
             super::projects::Slot::new(
                 cx.weak_entity(),
@@ -259,9 +267,31 @@ impl AppShell {
                     }
                 },
             ),
-            cx.observe(&deps.import_intents, |_, _, cx| cx.notify()),
+            cx.observe_in(&deps.import_intents, window, |this, _, w, cx| {
+                this.offer_market(w, cx);
+                cx.notify();
+            }),
+            cx.subscribe_in(
+                &deps.marketplace,
+                window,
+                |this, _, event: &crate::models::marketplace::Notice, w, cx| {
+                    use crate::models::marketplace::Notice;
+                    match event {
+                        Notice::Imported => {
+                            this.central.update(cx, |m, cx| m.reload(cx));
+                            this.platforms.update(cx, |m, cx| m.reload(cx));
+                        }
+                        Notice::PasswordSaved => {
+                            this.target.update(cx, |m, cx| m.reload(cx));
+                            Toast::success(t(keys::common::save)).push(w, cx);
+                        }
+                        Notice::Failed(e) => Toast::error(format_backend_error(e)).push(w, cx),
+                    }
+                },
+            ),
             cx.observe_in(&deps.target, window, |this, target, window, cx| {
                 sync_projects(&target, &this.projects, cx);
+                this.offer_market(window, cx);
                 this.report_switch_error(&target, window, cx);
                 cx.notify();
             }),
@@ -353,6 +383,14 @@ impl AppShell {
         if !self.onboarding_offered && due && self.startup.read(cx).state().is_ready() {
             self.show_onboarding(window, cx);
         }
+        self.offer_market(window, cx);
+    }
+
+    fn offer_market(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.startup.read(cx).state().is_ready() && self.settings.read(cx).onboarding_completed()
+        {
+            self.pages.marketplace.sync(window, cx);
+        }
     }
 
     pub fn route(&self) -> &Route {
@@ -380,6 +418,12 @@ impl AppShell {
         self.pages
             .settings
             .update(cx, |page, cx| page.reveal(id, window, cx))
+    }
+
+    pub(super) fn setup_import(&self, ids: Vec<String>, w: &mut Window, cx: &mut Context<Self>) {
+        self.pages
+            .central
+            .update(cx, |page, cx| page.setup_import(ids, w, cx));
     }
 
     pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {

@@ -4,4 +4,6 @@
 
 - [Projects 与 Discover](projects.md) 规定本机项目、扫描回读、平台分组和项目安装。
 
+- [Marketplace 和 GitHub 导入](marketplace.md) 规定来源、预览快照、导入确认和回读。
+
 - [Skills CLI 全局技能](skills-cli.md) 规定 GPUI 的 Local 边界、清理确认、导出、更新与进度隔离。

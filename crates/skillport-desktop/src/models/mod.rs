@@ -9,6 +9,7 @@ pub mod dashboard;
 pub mod data_watch;
 pub mod detail;
 pub mod import_intent;
+pub mod marketplace;
 pub mod platforms;
 pub mod projects;
 mod save;

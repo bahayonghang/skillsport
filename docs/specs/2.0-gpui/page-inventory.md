@@ -110,9 +110,9 @@
 
 ## Marketplace（1.x 约 5,770 行）— W2-11
 
-- [ ] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
-- [ ] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
-- [ ] skills.sh 来源、鉴权请求与重试回退
+- [x] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
+- [x] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
+- [x] skills.sh 来源、鉴权请求与重试回退
 
 ## Skills CLI（1.x 约 7,070 行）— W2-12
 

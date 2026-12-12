@@ -3255,6 +3255,26 @@
     "installedPartial": "Some platform installs failed: {{failed}}"
   },
   "marketplace": {
+    "catalog": {
+      "recommended": "Recommended",
+      "official": "Official directory",
+      "community": "skills.sh",
+      "all": "All categories",
+      "clear": "Clear filters",
+      "category": "Category",
+      "reset": "Edit source",
+      "none": "No matching publishers",
+      "frontend": "Frontend",
+      "backend": "Backend",
+      "ecommerce": "E-commerce",
+      "app": "App Dev",
+      "devops": "DevOps",
+      "ai": "AI/ML",
+      "database": "Database",
+      "security": "Security",
+      "testing": "Testing",
+      "docs": "Docs/Design"
+    },
     "title": "Marketplace",
     "desc": "Browse and install skills from remote sources",
     "sync": "Sync",
