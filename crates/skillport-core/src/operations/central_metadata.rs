@@ -293,16 +293,6 @@ pub async fn suggest_skill_tags(
         .await
 }
 
-pub async fn bulk_suggest_skill_tags(
-    events: Arc<dyn EventSink>,
-    state: &AppState,
-    skill_ids: Vec<String>,
-) -> crate::ipc_error::IpcResult<Vec<SkillTagSuggestionResult>> {
-    bulk_suggest_in_job(events, state, skill_ids, Uuid::new_v4().to_string())
-        .await
-        .map(|(rows, _)| rows)
-}
-
 pub async fn ai_tag_rate_profile(
     state: &AppState,
 ) -> crate::ipc_error::IpcResult<(usize, u64, bool)> {
@@ -317,6 +307,25 @@ pub async fn ai_tag_rate_profile(
 /// Native callers reserve a job ID before delivery so a late Started event
 /// cannot take over the UI after a target change.
 pub async fn bulk_suggest_in_job(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    skill_ids: Vec<String>,
+    job_id: String,
+) -> crate::ipc_error::IpcResult<(Vec<SkillTagSuggestionResult>, bool)> {
+    run_tag_job(events, state, skill_ids, job_id).await
+}
+
+pub async fn bulk_suggest_skill_tags(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    skill_ids: Vec<String>,
+) -> crate::ipc_error::IpcResult<Vec<SkillTagSuggestionResult>> {
+    run_tag_job(events, state, skill_ids, Uuid::new_v4().to_string())
+        .await
+        .map(|(rows, _)| rows)
+}
+
+async fn run_tag_job(
     events: Arc<dyn EventSink>,
     state: &AppState,
     skill_ids: Vec<String>,

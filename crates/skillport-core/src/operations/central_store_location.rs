@@ -53,13 +53,6 @@ pub async fn preview_central_store_location_change(
     )
 }
 
-pub async fn apply_central_store_location_change(
-    state: &AppState,
-    request: CentralStoreLocationApplyRequest,
-) -> crate::ipc_error::IpcResult<CentralStoreLocationChangeResult> {
-    apply(state, request, None).await
-}
-
 pub async fn apply_confirmed_location(
     state: &AppState,
     preview: CentralStoreLocationPreview,
@@ -69,6 +62,13 @@ pub async fn apply_confirmed_location(
         overwrite_existing: true,
     };
     apply(state, request, Some(preview)).await
+}
+
+pub async fn apply_central_store_location_change(
+    state: &AppState,
+    request: CentralStoreLocationApplyRequest,
+) -> crate::ipc_error::IpcResult<CentralStoreLocationChangeResult> {
+    apply(state, request, None).await
 }
 
 async fn apply(

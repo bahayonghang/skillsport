@@ -73,6 +73,29 @@ pub async fn preview_local_skill_archive(
     )
 }
 
+/// A preview obtained in this process also binds the destination root and
+/// whether a same-name skill was actually shown to the user.
+pub async fn import_confirmed_archive(
+    state: &AppState,
+    archive_path: String,
+    preview: LocalArchivePreview,
+    resolution: LocalArchiveImportResolution,
+    renamed_skill_id: Option<String>,
+) -> crate::ipc_error::IpcResult<LocalArchiveImportResult> {
+    let destination = preview.destination.ok_or_else(|| {
+        IpcError::from(LocalArchiveImportError::PathConflict(String::new()).to_ipc_error())
+    })?;
+    import(
+        state,
+        archive_path,
+        preview.fingerprint,
+        resolution,
+        renamed_skill_id,
+        Some(destination),
+    )
+    .await
+}
+
 /// Import a local `.zip` skill archive into Central.
 ///
 /// The caller must pass the `expected_fingerprint` returned by preview so
@@ -93,29 +116,6 @@ pub async fn import_local_skill_archive(
         resolution,
         renamed_skill_id,
         None,
-    )
-    .await
-}
-
-/// A preview obtained in this process also binds the destination root and
-/// whether a same-name skill was actually shown to the user.
-pub async fn import_confirmed_archive(
-    state: &AppState,
-    archive_path: String,
-    preview: LocalArchivePreview,
-    resolution: LocalArchiveImportResolution,
-    renamed_skill_id: Option<String>,
-) -> crate::ipc_error::IpcResult<LocalArchiveImportResult> {
-    let destination = preview.destination.ok_or_else(|| {
-        IpcError::from(LocalArchiveImportError::PathConflict(String::new()).to_ipc_error())
-    })?;
-    import(
-        state,
-        archive_path,
-        preview.fingerprint,
-        resolution,
-        renamed_skill_id,
-        Some(destination),
     )
     .await
 }
