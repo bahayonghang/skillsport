@@ -429,7 +429,18 @@ impl TargetRegistry {
         &self,
         local_db: &DbPool,
     ) -> Result<TargetContext, TargetsError> {
+        self.resolve_expected_context(local_db, None).await
+    }
+
+    pub(crate) async fn resolve_expected_context(
+        &self,
+        local_db: &DbPool,
+        expected: Option<&str>,
+    ) -> Result<TargetContext, TargetsError> {
         let target = self.active_target(local_db).await?;
+        if expected.is_some_and(|id| id != target.id()) {
+            return Err(TargetsError::ActiveTargetChanged);
+        }
         let db = self.db_for_target(local_db, &target).await?;
         Ok(TargetContext::new(target, db))
     }

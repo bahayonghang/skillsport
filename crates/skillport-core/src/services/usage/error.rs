@@ -208,6 +208,7 @@ fn classify_remote(error: &TargetsError) -> (UsageRemoteKind, bool) {
         | TargetsError::SessionCacheUnavailable
         | TargetsError::TargetNotFound(_)
         | TargetsError::ActiveTargetMissing(_)
+        | TargetsError::ActiveTargetChanged
         | TargetsError::LocalTargetUndeletable
         | TargetsError::LocalTargetNotRemote
         | TargetsError::TargetIdImmutable
