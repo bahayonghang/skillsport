@@ -82,8 +82,8 @@ mod tests {
             icon_name: None,
         };
         let agents = [
-            agent("central", "Central", "C:/Skills/"),
-            agent("shared", "alpha", "c:/skills"),
+            agent("central", "Central", "C:/技巧/Skills/"),
+            agent("shared", "alpha", "c:/技巧/skills"),
             agent("other", "Beta", "C:/other"),
         ];
         let records = ["central", "other", "unknown", "shared"].map(|id| SkillInstallationDetail {

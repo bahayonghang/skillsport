@@ -2,6 +2,18 @@ use super::*;
 use std::ffi::OsString;
 use tempfile::TempDir;
 
+#[test]
+fn extended_prefix_detection_preserves_multibyte_paths() {
+    for (input, expected) in [
+        ("C:/技巧/Skills", "C:/技巧/Skills"),
+        ("D:/文/a", "D:/文/a"),
+        ("//?/D:/文档", "D:/文档"),
+        ("//?/unc/目录/skill", "//目录/skill"),
+    ] {
+        assert_eq!(strip_windows_extended_path_prefix(input), expected);
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn resolve_home_dir_prefers_userprofile_on_windows_even_when_home_is_set() {
