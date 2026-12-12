@@ -34,6 +34,7 @@ gpui_kit::assets::icon_assets!(
         Server,
         Store,
         SunMoon,
+        Tag,
         Terminal,
         Type,
     ]
@@ -58,6 +59,7 @@ pub const SHELL_GLYPHS: &[Glyph] = &[
     Glyph::Server,
     Glyph::Store,
     Glyph::SunMoon,
+    Glyph::Tag,
     Glyph::Terminal,
     Glyph::Type,
 ];

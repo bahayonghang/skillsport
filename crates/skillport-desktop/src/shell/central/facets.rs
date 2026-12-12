@@ -1,14 +1,22 @@
 use super::*;
-use crate::ui::{NavIcon, NavRow, SectionHeader};
+use crate::ui::{Glyph, NavIcon, NavRow, SectionHeader};
 use crate::views::central::{Title, SMART};
-use crate::views::platform_targets::monogram;
 
-fn row(id: &str, label: SharedString, count: Option<usize>, selected: bool) -> NavRow {
-    let icon = NavIcon::Monogram(monogram(&label).into());
-    NavRow::new(SharedString::from(format!("facet-{id}")), label, icon)
-        .automation_id(SharedString::from(format!("central-facet-{id}")))
-        .count(count)
-        .selected(selected)
+fn row(
+    id: &str,
+    glyph: Glyph,
+    label: SharedString,
+    count: Option<usize>,
+    selected: bool,
+) -> NavRow {
+    NavRow::new(
+        SharedString::from(format!("facet-{id}")),
+        label,
+        NavIcon::Glyph(glyph),
+    )
+    .automation_id(SharedString::from(format!("central-facet-{id}")))
+    .count(count)
+    .selected(selected)
 }
 
 fn pair(row: impl IntoElement, actions: AnyElement) -> AnyElement {
@@ -54,6 +62,12 @@ impl CentralPage {
         );
         if !self.collapsed.contains("smart") {
             let labels = [v::allSkills, v::uncategorized, v::updates, v::aiReview];
+            let glyphs = [
+                Glyph::Layers,
+                Glyph::FolderSearch,
+                Glyph::ChevronsLeftRight,
+                Glyph::Gem,
+            ];
             for (index, label) in labels.into_iter().enumerate() {
                 let key = SMART[index];
                 let selected = if index == 0 {
@@ -64,6 +78,7 @@ impl CentralPage {
                 items.push(
                     row(
                         key,
+                        glyphs[index],
                         t(label),
                         Some(self.results.counts.smart[index]),
                         selected,
@@ -104,7 +119,13 @@ impl CentralPage {
             let current = self.view.encode();
             for (index, view) in lib.views.iter().enumerate() {
                 let query = view.query.clone();
-                let mut entry = row(&view.id, view.name.clone().into(), None, current == query);
+                let mut entry = row(
+                    &view.id,
+                    Glyph::PanelsTopLeft,
+                    view.name.clone().into(),
+                    None,
+                    current == query,
+                );
                 if view.pinned {
                     entry = entry.marker(ui::Glyph::Pin, t(v::savedViewsPin));
                 }
@@ -180,12 +201,17 @@ impl CentralPage {
                     .get(&id)
                     .copied()
                     .unwrap_or_default();
-                let entry = row(&id, tag.name.clone().into(), Some(count), selected).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.view.toggle_tag(id.clone());
-                        this.project(false, cx);
-                    }),
-                );
+                let entry = row(
+                    &id,
+                    Glyph::Tag,
+                    tag.name.clone().into(),
+                    Some(count),
+                    selected,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.view.toggle_tag(id.clone());
+                    this.project(false, cx);
+                }));
                 let mut options = vec![];
                 for group in &lib.groups {
                     options.push(
@@ -333,12 +359,17 @@ impl CentralPage {
     fn repo_row(&self, id: &str, label: SharedString, count: usize, cx: &Context<Self>) -> NavRow {
         let selected = self.view.repo.as_deref().unwrap_or("all") == id;
         let next = (!selected && id != "all").then(|| id.to_string());
-        row(&format!("repo-{id}"), label, Some(count), selected).on_click(cx.listener(
-            move |this, _, _, cx| {
-                this.view.repo = next.clone();
-                this.project(false, cx);
-            },
-        ))
+        row(
+            &format!("repo-{id}"),
+            Glyph::GitBranch,
+            label,
+            Some(count),
+            selected,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.view.repo = next.clone();
+            this.project(false, cx);
+        }))
     }
 
     pub(super) fn facets(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
