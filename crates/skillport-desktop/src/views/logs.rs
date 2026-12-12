@@ -268,3 +268,22 @@ pub fn duration(ms: Option<f64>) -> String {
         format!("{}m {}s", whole / 60, whole % 60)
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+}
+
+pub fn relative(iso: &str, now: DateTime<Utc>) -> Option<(i64, Unit)> {
+    let seconds = (iso.parse::<DateTime<Utc>>().ok()? - now).num_seconds();
+    let (scale, unit) = match seconds.unsigned_abs() {
+        0..60 => (1., Unit::Seconds),
+        60..3600 => (60., Unit::Minutes),
+        3600..86400 => (3600., Unit::Hours),
+        _ => (86400., Unit::Days),
+    };
+    Some(((seconds as f64 / scale).round() as i64, unit))
+}

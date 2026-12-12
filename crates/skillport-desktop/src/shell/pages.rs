@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    logs: super::logs::Slot,
     collections: Entity<super::collections::Page>,
     skills_cli: super::skills_cli::Slot,
     platform: super::platform::Slot,
@@ -71,6 +72,7 @@ impl Pages {
                 super::collections::Page::new(collections, central_page.clone(), window, cx)
             }),
             projects,
+            logs: super::logs::Slot::new(core.clone(), target.clone()),
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
                 core,
@@ -107,6 +109,12 @@ impl Pages {
         content_width: gpui::Pixels,
         cx: &mut App,
     ) -> AnyElement {
+        self.logs.show(
+            matches!(route, Route::OperationLogs),
+            content_width,
+            window,
+            cx,
+        );
         self.collections.update(cx, |page, cx| {
             page.show(matches!(route, Route::Collections), cx)
         });
@@ -126,6 +134,7 @@ impl Pages {
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
+            Route::OperationLogs => self.logs.render(),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self
                 .detail

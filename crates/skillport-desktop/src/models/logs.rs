@@ -60,8 +60,12 @@ impl Scope {
         }))
     }
 
-    pub async fn page(&self, core: &CoreState, offset: usize) -> Result<OperationLogPage, ()> {
-        let state = core.get().await.map_err(|_| ())?;
+    pub async fn page(
+        &self,
+        core: &CoreState,
+        offset: usize,
+    ) -> Result<OperationLogPage, LogError> {
+        let state = core.get().await.map_err(|_| LogError)?;
         let mut page = ops::list_operation_logs(
             &state,
             OperationLogFilter {
@@ -71,7 +75,7 @@ impl Scope {
             },
         )
         .await
-        .map_err(|_| ())?;
+        .map_err(|_| LogError)?;
         for row in &mut page.entries {
             project(row);
             row.details_json = None;
@@ -79,57 +83,62 @@ impl Scope {
         Ok(page)
     }
 
-    pub async fn clear(&self, core: &CoreState) -> Result<u64, ()> {
-        let state = core.get().await.map_err(|_| ())?;
+    pub async fn clear(&self, core: &CoreState) -> Result<u64, LogError> {
+        let state = core.get().await.map_err(|_| LogError)?;
         ops::clear_operation_logs(&state, self.0.clone())
             .await
-            .map_err(|_| ())
+            .map_err(|_| LogError)
     }
 
-    pub async fn save(&self, core: &CoreState, path: PathBuf) -> Result<(), ()> {
-        let state = core.get().await.map_err(|_| ())?;
+    pub async fn save(&self, core: &CoreState, path: PathBuf) -> Result<(), LogError> {
+        let state = core.get().await.map_err(|_| LogError)?;
         let payload = ops::export_operation_logs(&state, self.0.clone())
             .await
-            .map_err(|_| ())?;
+            .map_err(|_| LogError)?;
         // Older databases can predate redaction. Never include free-form search
         // input, identities or unreviewed fields in a portable diagnostics file.
-        let mut data: serde_json::Value = serde_json::from_str(&payload).map_err(|_| ())?;
+        let mut data: serde_json::Value = serde_json::from_str(&payload).map_err(|_| LogError)?;
         data["filter"] = serde_json::Value::Null;
-        for item in data["entries"].as_array_mut().ok_or(())? {
-            let mut row: OperationLogEntry = serde_json::from_value(item.take()).map_err(|_| ())?;
+        for item in data["entries"].as_array_mut().ok_or(LogError)? {
+            let mut row: OperationLogEntry =
+                serde_json::from_value(item.take()).map_err(|_| LogError)?;
             project(&mut row);
             if correlation_id(&row.id).is_none() {
                 row.id.clear();
             }
             row.details_json = Diagnostic::parse(row.details_json.as_deref()).pretty();
-            *item = serde_json::to_value(row).map_err(|_| ())?;
+            *item = serde_json::to_value(row).map_err(|_| LogError)?;
         }
-        persist(path, serde_json::to_string_pretty(&data).map_err(|_| ())?).await
+        persist(
+            path,
+            serde_json::to_string_pretty(&data).map_err(|_| LogError)?,
+        )
+        .await
     }
 }
 
-async fn persist(path: PathBuf, payload: String) -> Result<(), ()> {
+async fn persist(path: PathBuf, payload: String) -> Result<(), LogError> {
     run_blocking_fs_with(
         "logs-export",
         move || {
             use std::io::Write;
-            let mut file =
-                tempfile::NamedTempFile::new_in(path.parent().ok_or(())?).map_err(|_| ())?;
-            file.write_all(payload.as_bytes()).map_err(|_| ())?;
-            file.persist(path).map_err(|_| ())?;
+            let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or(LogError)?)
+                .map_err(|_| LogError)?;
+            file.write_all(payload.as_bytes()).map_err(|_| LogError)?;
+            file.persist(path).map_err(|_| LogError)?;
             Ok(())
         },
-        |_, _| (),
+        |_, _| LogError,
     )
     .await
 }
 
-pub async fn detail(core: &CoreState, id: String) -> Result<OperationLogEntry, ()> {
-    let state = core.get().await.map_err(|_| ())?;
+pub async fn detail(core: &CoreState, id: String) -> Result<OperationLogEntry, LogError> {
+    let state = core.get().await.map_err(|_| LogError)?;
     let mut row = ops::get_operation_log(&state, id)
         .await
-        .map_err(|_| ())?
-        .ok_or(())?;
+        .map_err(|_| LogError)?
+        .ok_or(LogError)?;
     project(&mut row);
     Ok(row)
 }
@@ -191,28 +200,28 @@ impl RuntimeFile {
     pub fn name(&self) -> &str {
         &self.0
     }
-    pub async fn list() -> Result<Vec<Self>, ()> {
+    pub async fn list() -> Result<Vec<Self>, LogError> {
         run_blocking_fs_with(
             "logs-runtime-list",
             || {
                 Ok(ops::list_runtime_log_files()
-                    .map_err(|_| ())?
+                    .map_err(|_| LogError)?
                     .into_iter()
                     .map(|file| Self(file.file_name))
                     .collect())
             },
-            |_, _| (),
+            |_, _| LogError,
         )
         .await
     }
-    pub async fn read(&self, filter: Filter) -> Result<RuntimeLogReadResult, ()> {
+    pub async fn read(&self, filter: Filter) -> Result<RuntimeLogReadResult, LogError> {
         let file_name = self.0.clone();
         let operation_id = text(&filter.id);
         if operation_id
             .as_deref()
             .is_some_and(|id| correlation_id(id).is_none())
         {
-            return Err(());
+            return Err(LogError);
         }
         run_blocking_fs_with(
             "logs-runtime-tail",
@@ -228,16 +237,20 @@ impl RuntimeFile {
                     limit: Some(200),
                     offset: None,
                 })
-                .map_err(|_| ())?;
+                .map_err(|_| LogError)?;
                 // Legacy raw text can still contain the rejected ID even when
                 // core omits it from the parsed field. Do not expose it via copy.
                 for line in &mut tail.lines {
                     let id = line.operation_id.as_deref().and_then(correlation_id);
                     if ["operation_id=", "operationId="].iter().any(|key| {
                         line.raw.split(key).skip(1).any(|rest| {
-                            id.is_none()
-                                || correlation_id(rest.split_whitespace().next().unwrap_or(""))
-                                    .is_none()
+                            // tracing quotes string fields, including the empty
+                            // optional ID emitted by unlinked frontend events.
+                            let value = rest.split([' ', ',', ';']).next().unwrap_or_default();
+                            !matches!(value, "" | "\"\"" | "''")
+                                && !correlation_id(value.trim_matches(['"', '\''])).is_some_and(
+                                    |value| id.is_some_and(|id| id.eq_ignore_ascii_case(value)),
+                                )
                         })
                     }) {
                         line.raw.clear();
@@ -248,19 +261,19 @@ impl RuntimeFile {
                 }
                 Ok(tail)
             },
-            |_, _| (),
+            |_, _| LogError,
         )
         .await
     }
-    pub async fn save(&self, core: &CoreState, path: PathBuf) -> Result<(), ()> {
-        let state = core.get().await.map_err(|_| ())?;
+    pub async fn save(&self, core: &CoreState, path: PathBuf) -> Result<(), LogError> {
+        let state = core.get().await.map_err(|_| LogError)?;
         let payload = ops::export_runtime_log_file(&state, self.0.clone())
             .await
-            .map_err(|_| ())?;
+            .map_err(|_| LogError)?;
         persist(path, payload).await
     }
-    pub async fn clear(&self, core: &CoreState) -> Result<u64, ()> {
-        let state = core.get().await.map_err(|_| ())?;
+    pub async fn clear(&self, core: &CoreState) -> Result<u64, LogError> {
+        let state = core.get().await.map_err(|_| LogError)?;
         ops::clear_runtime_logs(
             &state,
             RuntimeLogClearRequest {
@@ -270,7 +283,7 @@ impl RuntimeFile {
             },
         )
         .await
-        .map_err(|_| ())
+        .map_err(|_| LogError)
     }
 }
 
@@ -311,3 +324,12 @@ impl Filter {
         ))
     }
 }
+
+mod layer;
+pub use layer::{Layer, Rows, Selection};
+pub(crate) mod recovery;
+
+/// Deliberately carries no untrusted core, file or host description.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("logs.unavailable")]
+pub struct LogError;

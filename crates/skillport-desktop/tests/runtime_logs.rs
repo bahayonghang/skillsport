@@ -14,7 +14,13 @@ async fn exact_runtime_evidence_is_independent_of_full_file_export_and_selected_
     let id = "123e4567-e89b-42d3-a456-426614174000";
     let file = "skillport-2026-08-20.log";
     let other = "skillport-2026-08-19.log";
-    let input=format!("{}ERROR skillport::ipc: one event_source=backend source=ipc.failure operation_id={id}\nERROR skillport::frontend: two event_source=frontend operation_id={id}\n","INFO legacy token=planted\n".repeat(220));
+    let input = format!(
+        "{}ERROR skillport::ipc: one event_source=backend source=ipc.failure operation_id={id}\n\
+         ERROR skillport::frontend: two event_source=frontend operation_id=\"{id}\"\n\
+         INFO skillport::frontend: unlinked operation_id=\"\" source=frontend\n\
+         WARN legacy operation_id=unreviewed\n",
+        "INFO legacy token=planted\n".repeat(220)
+    );
     std::fs::write(logs.join(file), input).unwrap();
     std::fs::write(logs.join(other), "INFO other").unwrap();
     let files = RuntimeFile::list().await.unwrap();
@@ -22,7 +28,10 @@ async fn exact_runtime_evidence_is_independent_of_full_file_export_and_selected_
     let selected = &files[0];
     assert_eq!(selected.name(), file);
     let tail = selected.read(Filter::default()).await.unwrap();
-    assert_eq!((tail.lines.len(), tail.offset, tail.total), (200, 22, 222));
+    assert_eq!((tail.lines.len(), tail.offset, tail.total), (200, 24, 224));
+    assert_eq!(tail.lines[197].operation_id.as_deref(), Some(id));
+    assert!(tail.lines[198].raw.contains("unlinked"));
+    assert!(tail.lines[199].raw.is_empty());
     let filter = Filter {
         id: format!(" {id} "),
         query: " one ".into(),

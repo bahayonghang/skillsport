@@ -64,3 +64,14 @@ fn loaded_summary_counts_failures_and_partial_and_anchors_activity_to_latest_val
     assert_eq!(group(&rows[0], day.succ_opt().unwrap()), Group::Yesterday);
     assert_eq!(group(&rows[1], day), Group::Earlier);
 }
+
+#[test]
+fn relative_labels_use_the_original_instant_and_invalid_timestamps_are_not_echoed() {
+    let now = "2026-08-27T12:00:00Z".parse::<DateTime<Utc>>().unwrap();
+    assert_eq!(
+        relative("2026-08-27T07:56:00-04:00", now),
+        Some((-4, Unit::Minutes))
+    );
+    assert_eq!(relative("2026-08-29T12:00:00Z", now), Some((2, Unit::Days)));
+    assert_eq!(relative("private.invalid", now), None);
+}

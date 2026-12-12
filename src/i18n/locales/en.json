@@ -1076,6 +1076,20 @@
     }
   },
   "logs": {
+    "recoveryComplete": "Recovery finished. The pending list is up to date.",
+    "past": "{{n}} {{unit}} ago",
+    "future": "In {{n}} {{unit}}",
+    "seconds": "s",
+    "minutes": "min",
+    "hours": "h",
+    "days": "d",
+    "localDates": "Local dates (YYYY-MM-DD)",
+    "invalidFilter": "Enter a valid operation UUID and a valid date range.",
+    "exportMatches": "Export first 500 matches",
+    "exportFile": "Export whole file",
+    "clearMatches": "Clear all matching operations ({{count}}), including unloaded rows?",
+    "clearFile": "Clear the entire {{file}} file, including filtered-out lines?",
+    "writeFailed": "Could not save or clear logs. Check permissions and retry.",
     "title": "Operation Logs",
     "description": "Local-only operation history for scans, targets, installs, deletes, settings, and imports.",
     "recovery": {

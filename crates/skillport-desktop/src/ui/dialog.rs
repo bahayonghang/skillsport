@@ -98,12 +98,19 @@ pub struct Dialog {
     body: Option<AnyView>,
     actions: Vec<DialogAction>,
     alert: bool,
+    dismiss_on_backdrop: bool,
     width: Option<Pixels>,
     pub(crate) on_close: Option<WindowHandler>,
     pub(crate) locked: Option<Rc<std::cell::Cell<bool>>>,
 }
 
 impl Dialog {
+    /// Opt in for read-only details. Confirmations stay explicit.
+    pub fn dismiss_on_backdrop(mut self) -> Self {
+        self.dismiss_on_backdrop = true;
+        self
+    }
+
     /// A centred dialog. `key` identifies it for [`close_dialog`].
     pub fn new(key: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
@@ -114,6 +121,7 @@ impl Dialog {
             body: None,
             actions: Vec::new(),
             alert: false,
+            dismiss_on_backdrop: false,
             width: None,
             on_close: None,
             locked: None,
@@ -351,7 +359,17 @@ pub(crate) fn render_modal(
         .bg(tokens.scrim())
         .flex();
     scrim = match dialog.kind {
-        ModalKind::Dialog => scrim.items_center().justify_center(),
+        ModalKind::Dialog => {
+            let centered = scrim.items_center().justify_center();
+            if dialog.dismiss_on_backdrop {
+                let layer = cx.entity();
+                centered.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    layer.update(cx, |layer, cx| layer.close(&key, window, cx))
+                })
+            } else {
+                centered
+            }
+        }
         ModalKind::Sheet => {
             let layer = cx.entity();
             scrim
