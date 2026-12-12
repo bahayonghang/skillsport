@@ -124,6 +124,7 @@ fn open_platform_scan(
         agent,
         rows,
         sizes: ui::FixedRows::new(size::LIST_ROW),
+        scroll: ui::VirtualListScrollHandle::new(),
     });
     ui::Dialog::new(KEY, title)
         .body(preview)
@@ -140,6 +141,7 @@ struct Preview {
     agent: String,
     rows: Vec<(String, String)>,
     sizes: ui::FixedRows,
+    scroll: ui::VirtualListScrollHandle,
 }
 
 impl Render for Preview {
@@ -179,6 +181,7 @@ impl Render for Preview {
                                     .collect()
                             },
                         )
+                        .track_scroll(&self.scroll)
                         .size_full(),
                     ),
             )

@@ -76,6 +76,7 @@ impl PlatformPage {
                     sizes,
                     |page, range, _, cx| range.map(|i| page.origin(i, cx)).collect(),
                 )
+                .track_scroll(&self.origin_scroll)
                 .size_full(),
             )
     }

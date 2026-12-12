@@ -138,6 +138,7 @@ struct PlatformPage {
     generation: u64,
     input: Entity<InputState>,
     origins: ui::FixedRows,
+    origin_scroll: ui::VirtualListScrollHandle,
     open: Option<bool>,
     empty_scan: Option<ScanKind>,
 }
@@ -268,6 +269,7 @@ impl PlatformPage {
             generation: 0,
             input,
             origins: ui::FixedRows::new(size::NAV_ROW),
+            origin_scroll: ui::VirtualListScrollHandle::new(),
             open: None,
             empty_scan: None,
         }

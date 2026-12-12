@@ -270,6 +270,7 @@ impl Open {
             let mut dialog = Manage {
                 library,
                 removal_sizes: ui::FixedRows::new(size::LIST_ROW),
+                removal_scroll: ui::VirtualListScrollHandle::new(),
                 rows,
                 form,
                 selection,
@@ -311,6 +312,7 @@ enum Form {
 struct Manage {
     source: Option<PlatformSource>,
     removal_sizes: ui::FixedRows,
+    removal_scroll: ui::VirtualListScrollHandle,
     library: Arc<Library>,
     rows: Vec<usize>,
     selection: Option<Entity<CardList<CentralCard>>>,
@@ -588,6 +590,7 @@ impl Render for Manage {
                                     range.map(|i| dialog.removal_row(i, cx)).collect()
                                 },
                             )
+                            .track_scroll(&self.removal_scroll)
                             .size_full(),
                         ),
                     )
