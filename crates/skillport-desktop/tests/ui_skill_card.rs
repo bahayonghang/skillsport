@@ -145,6 +145,14 @@ fn grouped_cards_share_selection_across_tags_and_repack_after_collapse(cx: &mut 
     let header = get(cx, "skill-group-one".into());
     click_with(cx, header, Modifiers::default());
     assert!(find(cx, "skill-card-k1".into()).is_some());
+    click_with(cx, header, Modifiers::default());
+    list.update(cx, |list, cx| list.select_all(cx));
+    assert_eq!(
+        selected(&view, cx),
+        ["k0", "k1", "k2"],
+        "Select results includes collapsed matches"
+    );
+    assert!(find(cx, "skill-card-k1".into()).is_some());
 }
 
 #[gpui::test]

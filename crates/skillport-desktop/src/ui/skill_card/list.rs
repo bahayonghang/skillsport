@@ -545,8 +545,16 @@ impl<S: SelectableScenario> CardList<S> {
         }
     }
 
+    /// The page's Select results count includes collapsed rows. Reveal the
+    /// matches so the entire resulting selection can be reviewed.
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
         if self.selectable {
+            if self.layout.sections.iter().any(|section| section.collapsed) {
+                for section in &mut self.layout.sections {
+                    section.collapsed = false;
+                }
+                self.replace(cx);
+            }
             self.selection.select_all(&self.keys);
             cx.emit(CardListEvent::SelectionChanged);
             cx.notify();
