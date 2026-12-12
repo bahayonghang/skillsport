@@ -151,6 +151,24 @@ fn connections_list_and_edit_forms_share_the_shell_target(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_remote_sync_opens_a_dismissible_review_before_any_preview(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    install_settings(&harness);
+    let opened = cx.update(|window, cx| {
+        harness.view.update(cx, |shell, cx| {
+            shell.open_settings("target-sync", window, cx)
+        })
+    });
+    assert!(opened);
+    redraw(cx);
+    click_on(cx, "sync-wsl-ubuntu");
+    assert!(shown(cx, "sync-dialog"));
+    press(cx, "escape");
+    assert!(!shown(cx, "sync-dialog"));
+    assert!(shown(cx, "setting-target-sync"));
+}
+
+#[gpui::test]
 fn platform_search_filters_inside_universal_and_excludes_central(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
