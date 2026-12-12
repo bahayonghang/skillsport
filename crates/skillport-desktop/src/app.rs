@@ -229,9 +229,16 @@ fn open_main_window(
         let dashboard = cx.new(|_| {
             crate::models::dashboard::DashboardModel::new(std::sync::Arc::new(core.clone()))
         });
+        let obsidian = cx.new(|_| {
+            use crate::models::obsidian::{CoreSource, ObsidianModel};
+            ObsidianModel::new(Arc::new(CoreSource(core.clone())))
+        });
+        let rules = cx.new(|_| crate::models::rules::RulesModel::new(Arc::new(core.clone())));
         let settings =
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
+            obsidian,
+            rules,
             marketplace: models.marketplace,
             usage: models.usage,
             skills_cli: models.skills_cli,

@@ -10,6 +10,7 @@ use super::scenario::{
     LifetimeUsage, LinkType, LinkedProject, MarketplaceAction, MarketplaceCard, Placement,
     PlacementState, PlatformAction, PlatformCard, PlatformRef, ProjectAction, ProjectCard,
     ProjectOrigin, Scenario, SkillsCliAction, SkillsCliCard, SourceKind, UpdateState, UpdateStatus,
+    VaultAction, VaultCard,
 };
 use crate::i18n::{catalog, keys, Key, Language};
 use crate::ui::{IconName, Tone};
@@ -626,6 +627,43 @@ impl Scenario for ProjectCard {
         );
         model.actions =
             vec![ActionSpec::new(ProjectAction::Uninstall, CardGlyph::Close, label).danger()];
+        model
+    }
+}
+
+impl Scenario for VaultCard {
+    type Action = VaultAction;
+    fn core(&self) -> &CardCore {
+        &self.core
+    }
+
+    fn model(&self, language: Language) -> CardModel<VaultAction> {
+        let c = catalog();
+        let mut model = CardModel::new(&self.core);
+        model.detail = Some(VaultAction::Detail);
+        model.source = Some(Chip::new(
+            Tone::Neutral,
+            self.vault.clone(),
+            Some(CardGlyph::Folder),
+        ));
+        if self.central {
+            model.status = Some(Chip::new(
+                Tone::Success,
+                c.t(language, keys::common::alreadyCentral),
+                Some(CardGlyph::Central),
+            ));
+        } else {
+            model.actions.push(ActionSpec::new(
+                VaultAction::Central,
+                CardGlyph::Central,
+                c.t(language, keys::common::installToCentral),
+            ));
+        }
+        model.actions.push(ActionSpec::new(
+            VaultAction::Platform,
+            CardGlyph::ArrowDown,
+            c.t(language, keys::common::installToPlatform),
+        ));
         model
     }
 }

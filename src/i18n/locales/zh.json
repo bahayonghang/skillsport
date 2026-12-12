@@ -1078,6 +1078,20 @@
     }
   },
   "logs": {
+    "recoveryComplete": "恢复已完成，待处理列表已更新。",
+    "past": "{{n}} {{unit}}前",
+    "future": "{{n}} {{unit}}后",
+    "seconds": "秒",
+    "minutes": "分钟",
+    "hours": "小时",
+    "days": "天",
+    "localDates": "本地日期（YYYY-MM-DD）",
+    "invalidFilter": "请输入有效的操作 UUID 和日期范围。",
+    "exportMatches": "导出前 500 条匹配记录",
+    "exportFile": "导出整个文件",
+    "clearMatches": "清除全部 {{count}} 条匹配记录（含尚未加载的记录）？",
+    "clearFile": "清除整个 {{file}} 文件（含已被筛掉的行）？",
+    "writeFailed": "保存或清理日志失败。请检查权限后重试。",
     "title": "操作日志",
     "description": "仅保存在本机的操作历史，覆盖扫描、目标、安装、删除、设置和导入导出。",
     "recovery": {
@@ -3497,6 +3511,11 @@
     "repoPreviewEmpty": "未找到 Skills"
   },
   "obsidian": {
+    "localOnly": "切换到本机目标后可浏览 Obsidian 仓库。",
+    "missingVault": "此仓库已不可用。",
+    "vaults": "仓库",
+    "partial": "已安装 {{count}} 个平台。失败的平台：{{failed}}",
+    "fromSource": "直接从此仓库安装 {{name}}。",
     "title": "Obsidian 仓库技能",
     "desc": "浏览本地 Obsidian vault 中仅作为来源的技能，并导入到中央库或平台。",
     "searchPlaceholder": "搜索 vault 技能...",

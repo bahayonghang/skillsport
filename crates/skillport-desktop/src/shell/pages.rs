@@ -17,6 +17,9 @@ use gpui::{
 /// The page views the shell keeps alive.
 pub struct Pages {
     pub(super) usage: Entity<super::usage::Page>,
+    logs: super::logs::Slot,
+    obsidian: super::obsidian::Slot,
+    rules: super::rules::Slot,
     pub(super) marketplace: super::marketplace::Slot,
     collections: Entity<super::collections::Page>,
     skills_cli: super::skills_cli::Slot,
@@ -38,6 +41,8 @@ impl Pages {
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
         usage: Entity<crate::models::usage::UsageModel>,
+        obsidian: super::obsidian::Slot,
+        rules: Entity<crate::models::rules::RulesModel>,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
@@ -76,6 +81,9 @@ impl Pages {
             }),
             projects,
             usage: cx.new(|cx| super::usage::Page::new(usage, target.clone(), window, cx)),
+            logs: super::logs::Slot::new(core.clone(), target.clone()),
+            obsidian,
+            rules: super::rules::Slot::new(rules, target.clone()),
             marketplace,
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
@@ -113,6 +121,12 @@ impl Pages {
         content_width: gpui::Pixels,
         cx: &mut App,
     ) -> AnyElement {
+        self.logs.show(
+            matches!(route, Route::OperationLogs),
+            content_width,
+            window,
+            cx,
+        );
         self.collections.update(cx, |page, cx| {
             page.show(matches!(route, Route::Collections), cx)
         });
@@ -135,8 +149,11 @@ impl Pages {
             Route::Collections => self.collections.clone().into_any_element(),
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
+            Route::Obsidian | Route::Vault(_) => self.obsidian.render(route, window, cx),
+            Route::Rules => self.rules.render(window, content_width, cx),
             Route::Marketplace => self.marketplace.render(window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
+            Route::OperationLogs => self.logs.render(),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self
                 .detail
