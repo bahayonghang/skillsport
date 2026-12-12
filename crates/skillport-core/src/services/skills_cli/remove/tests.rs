@@ -7,6 +7,25 @@ fn lock_json(name: &str) -> String {
     format!(r#"{{"version":3,"skills":{{"{name}":{{"source":"owner/repo"}}}}}}"#)
 }
 
+#[cfg(windows)]
+#[test]
+fn replaces_lock_after_transient_sharing_denial() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join(".skill-lock.json");
+    fs::write(&path, lock_json("demo")).unwrap();
+    super::super::persist::test::deny_delete(
+        &path,
+        |path, _| {
+            assert_eq!(fs::read_to_string(path).unwrap(), lock_json("demo"));
+        },
+        || {
+            remove_lock_row(&path, "demo", None).unwrap();
+        },
+    );
+    let lock: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(lock["skills"], serde_json::json!({}));
+}
+
 async fn harness() -> (DbPool, TempDir, PathBuf, PathBuf, PathBuf, PathBuf) {
     let pool = mem_pool().await;
     let temp = TempDir::new().unwrap();
@@ -63,6 +82,65 @@ async fn preview_has_no_paths_or_argv_and_conflict_blocks() {
     assert!(!blocked_json.contains(zed.to_string_lossy().as_ref()));
     assert!(!blocked_json.contains("--keep-links"));
     assert!(!blocked_json.contains("not-a-dir"));
+}
+
+#[cfg(windows)]
+#[test]
+fn external_lock_edit_while_waiting_for_delete_sharing_requires_recovery() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join(".skill-lock.json");
+    fs::write(&path, lock_json("demo")).unwrap();
+    super::super::persist::test::deny_delete(
+        &path,
+        |p, _| fs::write(p, lock_json("edit")).unwrap(),
+        || {
+            assert!(matches!(
+                remove_lock_row(&path, "demo", None),
+                Err(SkillsCliError::RecoveryRequired)
+            ));
+        },
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), lock_json("edit"));
+}
+
+#[cfg(windows)]
+#[test]
+fn manifest_advances_only_if_unchanged_after_sharing_denial() {
+    let dir = TempDir::new().unwrap();
+    let mut manifest = RemoveManifestV1 {
+        version: MANIFEST_VERSION,
+        operation_id: "operation".into(),
+        skill_name: "demo".into(),
+        phase: PHASE_PREPARED.into(),
+        lock_fingerprint: "original".into(),
+        lock_path: "lock".into(),
+        canonical_path: "demo".into(),
+        canonical_backup_path: "backup".into(),
+        managed_links: vec![],
+    };
+    let path = persist_manifest(dir.path(), &manifest).unwrap();
+    manifest.phase = PHASE_STAGED.into();
+    super::super::persist::test::deny_delete(
+        &path,
+        |_, _| {},
+        || {
+            persist_manifest(dir.path(), &manifest).unwrap();
+        },
+    );
+    let stored: RemoveManifestV1 = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(stored.phase, PHASE_STAGED);
+    manifest.phase = PHASE_METADATA_COMMITTED.into();
+    super::super::persist::test::deny_delete(
+        &path,
+        |p, _| fs::write(p, b"changed").unwrap(),
+        || {
+            assert!(matches!(
+                persist_manifest(dir.path(), &manifest),
+                Err(SkillsCliError::RecoveryRequired)
+            ));
+        },
+    );
+    assert_eq!(fs::read(path).unwrap(), b"changed");
 }
 
 #[tokio::test]

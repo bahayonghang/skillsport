@@ -556,7 +556,7 @@ pub(super) fn persist_manifest(
     })?;
     let path = manifest_path(recovery_root, &manifest.skill_name);
     let body = serde_json::to_vec(manifest).map_err(|_| SkillsCliError::RecoveryRequired)?;
-    atomic_write(&path, &body)?;
+    atomic_write(&path, &body, None)?;
     Ok(path)
 }
 
@@ -701,13 +701,13 @@ fn remove_lock_row(
         return Err(SkillsCliError::SkillNotOwned);
     }
     let next = serde_json::to_vec(&value).map_err(|_| SkillsCliError::RecoveryRequired)?;
-    atomic_write(lock_path, &next)?;
+    atomic_write(lock_path, &next, Some(&bytes))?;
     let _ = FileExt::unlock(&lease);
     let _ = fs::remove_file(lease_path);
     Ok(())
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), SkillsCliError> {
+fn atomic_write(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), SkillsCliError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let mut temp = Builder::new()
         .prefix(TEMP_PREFIX)
@@ -730,11 +730,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), SkillsCliError> {
             context: "sync Skills CLI lock temp",
             source,
         })?;
-    temp.persist(path).map_err(|error| SkillsCliError::Io {
-        context: "replace Skills CLI lock",
-        source: error.error,
-    })?;
-    Ok(())
+    super::persist::persist(temp, path, expected)
 }
 
 fn remove_backup_dir(path: &Path) -> Result<(), SkillsCliError> {

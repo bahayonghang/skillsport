@@ -146,6 +146,7 @@ impl LaunchRouter {
 
 /// The models core events are delivered to.
 pub struct ShellConsumers {
+    pub skills_cli: Option<Entity<crate::models::skills_cli::SkillsCliModel>>,
     pub central: Option<Entity<crate::models::central::CentralModel>>,
     pub import_intents: Entity<ImportIntentModel>,
     /// `CoreEvent::ProjectScanned` (spec §4.4); `None` before the shell
@@ -210,6 +211,12 @@ pub fn dispatch(
         ) => {
             if let Some(central) = &consumers.central {
                 central.update(cx, |model, cx| model.on_progress(&event, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::SkillsCliUpdateProgress(progress)) => {
+            if let Some(model) = &consumers.skills_cli {
+                model.update(cx, |m, cx| m.on_progress(&progress, cx));
             }
             Dispatched::Handled
         }

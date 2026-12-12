@@ -117,6 +117,7 @@ pub fn run() {
             // Target, Central and sidebar models load during the appearance wait.
             let models = ShellModels::create(&core, &router, startup, cx);
             let consumers = ShellConsumers {
+                skills_cli: Some(models.skills_cli.clone()),
                 central: Some(models.central.clone()),
                 import_intents: import_intents.clone(),
                 projects: Some(models.projects.clone()),
@@ -144,6 +145,7 @@ pub fn run() {
 /// The per-target models behind the title bar and sidebar, start-up and the
 /// external-change watcher.
 struct ShellModels {
+    skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
     central: Entity<CentralModel>,
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
@@ -161,6 +163,10 @@ impl ShellModels {
     ) -> Self {
         let events = router.event_sink();
         Self {
+            skills_cli: cx.new(|_| {
+                use crate::models::skills_cli::{CoreSource, SkillsCliModel};
+                SkillsCliModel::new(Arc::new(CoreSource(core.clone(), events.clone())))
+            }),
             startup,
             central: cx
                 .new(|cx| CentralModel::production(core.clone(), cx).with_events(events.clone())),
@@ -215,6 +221,7 @@ fn open_main_window(
         let settings =
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
+            skills_cli: models.skills_cli,
             dashboard,
             central: models.central,
             import_intents,
