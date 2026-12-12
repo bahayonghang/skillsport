@@ -11,21 +11,14 @@ impl Center {
                     "force-update",
                     Button::new("force-update", count(u::forceUpdateSelected, n))
                         .disabled(n == 0)
-                        .on_click(cx.listener(|m, _, _, cx| {
-                            m.pane = Pane::Force;
-                            cx.notify()
-                        })),
+                        .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Force, w, cx))),
                 ));
         }
         if !r.repository && mirror_request(&self.scope).is_some() {
             actions = actions.child(tagged(
                 "force-mirror",
-                Button::new("force-mirror", t(u::forceMirrorRepositories)).on_click(cx.listener(
-                    |m, _, _, cx| {
-                        m.pane = Pane::Mirror;
-                        cx.notify()
-                    },
-                )),
+                Button::new("force-mirror", t(u::forceMirrorRepositories))
+                    .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Mirror, w, cx))),
             ))
         }
         actions
@@ -177,12 +170,8 @@ impl Center {
                 .justify_end()
                 .child(tagged(
                     "cancel-decisions",
-                    Button::new("cancel-decisions", t(keys::common::cancel)).on_click(cx.listener(
-                        |m, _, _, cx| {
-                            m.pane = Pane::List;
-                            cx.notify()
-                        },
-                    )),
+                    Button::new("cancel-decisions", t(keys::common::cancel))
+                        .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::List, w, cx))),
                 ))
                 .child(tagged(
                     "approve-decisions",

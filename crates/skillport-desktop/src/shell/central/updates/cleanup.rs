@@ -37,10 +37,7 @@ impl Center {
                 "cleanup-all",
                 Button::new("cleanup-all", count(leftovers::cleanupAll, n))
                     .disabled(n == 0)
-                    .on_click(cx.listener(|m, _, _, cx| {
-                        m.pane = Pane::Cleanup;
-                        cx.notify()
-                    })),
+                    .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Cleanup, w, cx))),
             ));
             return stack()
                 .child(note(t(leftovers::description), cx))

@@ -107,10 +107,7 @@ impl Center {
                 .child(
                     Button::new("clear-inventory", t(u::clearInventory))
                         .ghost()
-                        .on_click(cx.listener(|m, _, _, cx| {
-                            m.pane = Pane::Clear;
-                            cx.notify()
-                        })),
+                        .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Clear, w, cx))),
                 ),
         );
         if !review.data.generated_at.is_empty() {
@@ -294,10 +291,7 @@ impl Center {
                         Button::new("apply-decisions", count(u::applySelected, n))
                             .primary()
                             .disabled(n == 0)
-                            .on_click(cx.listener(|m, _, _, cx| {
-                                m.pane = Pane::Apply;
-                                cx.notify()
-                            })),
+                            .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Apply, w, cx))),
                     )),
             );
         }

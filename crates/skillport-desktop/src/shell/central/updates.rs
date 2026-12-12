@@ -311,6 +311,11 @@ fn count(key: i18n::Key, n: usize) -> SharedString {
 }
 
 impl Center {
+    fn show_pane(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane = pane;
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
     fn present(&mut self, r: Arc<Review>) {
         self.scroll = ui::VirtualListScrollHandle::new();
         self.tab = r.preferred();
