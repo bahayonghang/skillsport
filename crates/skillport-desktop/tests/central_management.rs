@@ -195,7 +195,7 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
         })
     });
     tap(cx, "skill-card-select-alpha");
-    tap(cx, "skill-card-action-alpha-2");
+    tap(cx, "skill-card-action-alpha-3");
     tap(cx, "remove-copy-claude-code");
     press(cx, "escape");
     assert!(paths::central_skills_dir().join("alpha/SKILL.md").is_file());

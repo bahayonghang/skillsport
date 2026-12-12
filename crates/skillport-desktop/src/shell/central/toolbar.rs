@@ -96,6 +96,10 @@ impl CentralPage {
         });
         let updates = self.update_items(cx);
         let page = cx.weak_entity();
+        let tags = MenuItem::new("categories", t(c::bulkBarOpenCategorize), move |w, cx| {
+            page.update(cx, |p, cx| p.categorize(None, w, cx)).ok();
+        });
+        let page = cx.weak_entity();
         let bundle = MenuItem::new("portability", t(c::portabilityOpen), move |w, cx| {
             page.update(cx, |p, cx| p.portability(w, cx)).ok();
         })
@@ -143,7 +147,7 @@ impl CentralPage {
             label,
             std::iter::once(tasks)
                 .chain(updates)
-                .chain([location, bundle, clear])
+                .chain([location, bundle, tags, clear])
                 .collect(),
         ))
     }

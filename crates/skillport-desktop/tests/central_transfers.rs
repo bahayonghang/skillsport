@@ -60,6 +60,7 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
         }))
         .unwrap();
 
+    let pool = state.db.clone();
     assert!(core.install(state));
     let (h, cx) = mount_shell_with(
         cx,
@@ -148,4 +149,83 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
         .unwrap()
         .contains("Example"));
     press(cx, "escape");
+    redraw(cx);
+    let bounds = cx.debug_bounds("skill-card-alpha").unwrap();
+    cx.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::default());
+    tap(cx, "skill-card-action-alpha-2");
+    assert_eq!(modal_ids(cx), ["central-tags"]);
+    tap(cx, "tag-search");
+    cx.simulate_input("Fixture Category");
+    tap(cx, "tag-create");
+    settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|l| {
+            l.rows.iter().any(|r| {
+                r.skill.id == "alpha" && r.skill.tags.iter().any(|t| t.name == "Fixture Category")
+            })
+        })
+    });
+    tap(cx, "tag-remove-0");
+    settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|l| {
+            l.rows
+                .iter()
+                .any(|r| r.skill.id == "alpha" && r.skill.tags.is_empty())
+        })
+    });
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let reviews = (0..28)
+                .map(|i| db::PendingAiTagReviewInput {
+                    tag_id: db::derive_skill_tag_id(&format!("Writing {i}")),
+                    confidence: 0.85,
+                    reason: "Fixture".to_owned(),
+                    proposed_name: Some(format!("Writing {i}")),
+                    proposed_description: None,
+                })
+                .collect::<Vec<_>>();
+            db::replace_pending_ai_tag_reviews(&pool, "beta", &reviews)
+                .await
+                .unwrap();
+        }))
+        .unwrap();
+    tap(cx, "skill-card-select-beta");
+    tap(cx, "central-bulk-tags");
+    tap(cx, "tags-ai");
+    tap(cx, "suggest-tags");
+    cx.update(|_, cx| assert!(!h.central.read(cx).mutating()));
+    tap(cx, "tags-review");
+    for _ in 0..200 {
+        redraw(cx);
+        if cx.debug_bounds("review-0-0").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(cx.debug_bounds("review-27-0").is_none());
+    tap(cx, "review-0-0");
+    settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|lib| {
+            lib.rows.iter().any(|r| {
+                r.skill.id == "beta" && r.skill.tags.iter().any(|t| t.name.starts_with("Writing "))
+            })
+        })
+    });
+    tap(cx, "review-empty");
+    tap(cx, "tags-manual");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "central-add");
+    press(cx, "down");
+    press(cx, "enter");
+    tap(cx, "zip-choose");
+    for target in ["wsl-ubuntu", "local"] {
+        h.target.update(cx, |m, cx| m.switch(target, cx));
+        settle(cx, |cx| h.target.read(cx).state().active().id == target);
+    }
+    cx.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
+    redraw(cx);
+    assert!(modal_ids(cx).is_empty());
+    assert!(cx.debug_bounds("zip-confirm").is_none());
 }

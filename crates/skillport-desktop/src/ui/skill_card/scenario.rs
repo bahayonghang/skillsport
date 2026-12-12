@@ -209,6 +209,7 @@ pub enum CentralAction {
     InstallTo,
     Update,
     UninstallFromPlatforms,
+    Tags,
     Delete,
 }
 

@@ -5,6 +5,7 @@
 
 pub mod clear;
 pub mod progress;
+pub(crate) mod tags;
 
 pub mod library;
 pub mod management;
@@ -134,6 +135,7 @@ impl gpui::EventEmitter<SummaryChanged> for CentralModel {}
 
 /// The Central list entity.
 pub struct CentralModel {
+    pub(crate) tagging: tags::Batch,
     core: Option<CoreState>,
     library: Option<Arc<Library>>,
     editing: bool,
@@ -192,6 +194,7 @@ impl CentralModel {
 
     pub fn new(source: CentralSource, cx: &mut Context<Self>) -> Self {
         let mut model = Self {
+            tagging: Default::default(),
             core: None,
             library: None,
             editing: false,
@@ -236,8 +239,16 @@ impl CentralModel {
         use skillport_core::services::ai_tagging::AiTagProgressStatus;
 
         let previous = self.progress.clone();
+        if let CoreEvent::AiTagProgress(p) = event {
+            let job = self.progress.job(progress::Family::Ai);
+            if job.id == p.job_id && job.status.active() {
+                self.tagging.receive(p);
+            }
+        }
         self.progress.receive(event);
-        if self.progress == previous {
+        if self.progress == previous
+            && !matches!(event,CoreEvent::AiTagProgress(p) if self.progress.job(progress::Family::Ai).id==p.job_id)
+        {
             return;
         }
         if matches!(event, CoreEvent::SkillUpdateProgress(p) if p.status=="completed")
@@ -269,6 +280,7 @@ impl CentralModel {
     /// A target change invalidates even the fallback rows of a failed refresh.
     pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
         self.target_epoch += 1;
+        self.tagging = Default::default();
         self.mutating = false;
         self.list.state = CentralListState::Loading;
         self.list.skills = None;

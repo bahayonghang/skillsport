@@ -142,7 +142,7 @@ impl CentralModel {
 
     // The caller detaches its completion task. Closing a view may drop a
     // reply, never abort an already submitted filesystem mutation.
-    fn run<T: Send + 'static, F: Future<Output = IpcResult<T>> + Send + 'static>(
+    pub(super) fn run<T: Send + 'static, F: Future<Output = IpcResult<T>> + Send + 'static>(
         &mut self,
         visit: &Visit,
         write: bool,
