@@ -405,3 +405,31 @@ fn events_do_not_rescan_hidden_targets_or_duplicate_a_switch(cx: &mut TestAppCon
     let _ = stale.2.try_send(Err(task_error()));
     assert!(rx.is_empty());
 }
+
+#[gpui::test]
+fn offline_without_a_snapshot_shows_retry_instead_of_zero_statistics(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (tx, rx) = async_channel::unbounded();
+    let model = cx.new(|_| UsageModel::new(Arc::new(Script(tx))));
+    model.update(cx, |m, cx| m.enter("lab", 0, cx));
+    let mut remote = refresh(0);
+    remote.scope = UsageScopeInfo {
+        target_id: "lab".into(),
+        is_remote: true,
+        label: "Lab".into(),
+        remote_reachable: false,
+    };
+    remote.refresh_error = Some("unreachable".into());
+    remote.overview.last_scan_ms = None;
+    rx.try_recv()
+        .unwrap()
+        .2
+        .try_send(Ok(Reply::Refresh(Box::new(remote))))
+        .unwrap();
+    wait(cx, &model, |m| !m.refreshing);
+    model.update(cx, |m, cx| {
+        assert!(m.page.is_none() && !m.cached && m.error.is_some());
+        m.refresh(true, cx);
+    });
+    assert_eq!(rx.try_recv().unwrap().1, Request::Refresh(true, None));
+}

@@ -100,6 +100,10 @@ impl UsageModel {
         }
     }
 
+    pub fn target_id(&self) -> &str {
+        &self.target
+    }
+
     pub fn enter(&mut self, id: &str, now: i64, cx: &mut Context<Self>) {
         let changed = !self.target.is_empty() && self.target != id;
         if changed {
@@ -148,6 +152,19 @@ impl UsageModel {
                 match result {
                     Ok(Reply::Refresh(data)) if data.scope.target_id == m.target => {
                         m.scope = Some(data.scope);
+                        if data.refresh_error.is_some() && !data.used_cached_data {
+                            // The core also returns a page-shaped payload for a
+                            // connection failure without a prior successful scan.
+                            m.cached = m.page.is_some();
+                            let code = "usage.remote_transport";
+                            m.error = Some(IpcError::new(
+                                code,
+                                skillport_core::ipc_error::public_message_for_code(code)
+                                    .expect("reviewed usage error"),
+                                true,
+                            ));
+                            return;
+                        }
                         m.cached = data.used_cached_data && data.refresh_error.is_some();
                         if m.cached {
                             cx.emit(Notice::Cached);
