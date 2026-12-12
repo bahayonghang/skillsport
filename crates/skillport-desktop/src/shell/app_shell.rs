@@ -18,7 +18,6 @@ use super::palette::{self, SkillIndex};
 use super::route::{NavHistory, Route};
 use super::shortcuts;
 use super::startup_view;
-use super::target_switcher::target_label;
 use super::title_bar::TitleBar;
 use crate::i18n::{format_backend_error, keys, t, t_with};
 use crate::models::central::CentralModel;
@@ -299,17 +298,10 @@ impl AppShell {
             return;
         };
         let message = match error {
-            SwitchError::Unreachable => {
-                let name = state
-                    .switching()
-                    .and_then(|id| state.targets().iter().find(|t| t.id == id))
-                    .map(target_label)
-                    .unwrap_or_default();
-                t_with(
-                    keys::shell::switchTargetFailed,
-                    &[("target", name.as_ref())],
-                )
-            }
+            SwitchError::Unreachable { label } => t_with(
+                keys::shell::switchTargetFailed,
+                &[("target", label.as_str())],
+            ),
             SwitchError::Backend(error) => format_backend_error(&error),
         };
         Toast::error(message).push(window, cx);

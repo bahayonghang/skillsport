@@ -340,6 +340,21 @@ fn rail_rows_still_navigate(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_failed_ssh_switch_names_the_target_after_the_spinner_stops(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    harness
+        .target
+        .update(cx, |model, cx| model.switch("ssh-lab", cx));
+    settle(cx, |cx| {
+        harness.target.read(cx).state().switching().is_none()
+    });
+    assert_eq!(
+        support::ui::toast_messages(cx),
+        ["Could not switch to Test Lab"]
+    );
+}
+
+#[gpui::test]
 fn a_target_switch_reloads_and_leaves_platform_routes(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     click_on(cx, "platform-claude-code");

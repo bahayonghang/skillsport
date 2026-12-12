@@ -81,7 +81,10 @@ fn switch_plans() {
     assert_eq!(state.begin_switch("missing"), SwitchPlan::Nothing);
     assert_eq!(
         state.begin_switch("ssh-a"),
-        SwitchPlan::ProbeThenActivate("ssh-a".into())
+        SwitchPlan::ProbeThenActivate {
+            id: "ssh-a".into(),
+            label: "ssh-a".into()
+        }
     );
     assert_eq!(state.switching(), Some("ssh-a"));
     assert_eq!(
@@ -89,9 +92,16 @@ fn switch_plans() {
         SwitchPlan::Nothing,
         "busy"
     );
-    state.fail_switch(SwitchError::Unreachable);
+    state.fail_switch(SwitchError::Unreachable {
+        label: "ssh-a".into(),
+    });
     assert_eq!(state.switching(), None);
-    assert_eq!(state.error(), Some(&SwitchError::Unreachable));
+    assert_eq!(
+        state.error(),
+        Some(&SwitchError::Unreachable {
+            label: "ssh-a".into()
+        })
+    );
     assert_eq!(
         state.begin_switch("wsl-ubuntu"),
         SwitchPlan::Activate("wsl-ubuntu".into())
@@ -175,7 +185,12 @@ fn switching_to_an_unreachable_ssh_target_keeps_the_current_one(cx: &mut TestApp
     settle(cx, &model, |s| s.switching().is_none());
     model.read_with(cx, |m, _| {
         assert_eq!(m.state().active().id, "local");
-        assert_eq!(m.state().error(), Some(&SwitchError::Unreachable));
+        assert_eq!(
+            m.state().error(),
+            Some(&SwitchError::Unreachable {
+                label: "ssh-a".into()
+            })
+        );
     });
     assert_eq!(*calls.lock().unwrap(), ["list", "probe ssh-a"]);
 }

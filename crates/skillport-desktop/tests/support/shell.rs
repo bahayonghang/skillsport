@@ -82,7 +82,14 @@ impl TargetSource for Targets {
         Box::pin(async move {
             let mut local = local_target();
             local.is_active = !wsl;
-            Ok(vec![local, wsl_target(wsl)])
+            let ssh = TargetSummary {
+                id: "ssh-lab".into(),
+                kind: TargetKind::Ssh,
+                label: "Test Lab".into(),
+                is_active: false,
+                ..local_target()
+            };
+            Ok(vec![local, wsl_target(wsl), ssh])
         })
     }
 
@@ -98,7 +105,7 @@ impl TargetSource for Targets {
     }
 
     fn probe_ssh(&self, _: String) -> CoreFuture<bool> {
-        Box::pin(async { Ok(true) })
+        Box::pin(async { Ok(false) })
     }
 }
 
