@@ -41,4 +41,28 @@ foreach ($kind in @("nsis", "msi")) {
   $metadata.ProductVersion = "1.1.4"
   Assert-InstallerIdentity $kind $metadata "1.1.4" $null
 }
+# A machine-wide MSI must not create a per-user override. Neither test
+# installer may claim the release URL, even when the registration was stale.
+foreach ($kind in @("nsis", "msi")) {
+  $shadow = if ($kind -eq "msi") { "HKCU" } else { "HKLM" }
+  $registry = @{ "HKCU:\Software\Classes\skillport" = "stale" }
+  $read = { param($key) $registry[$key] }
+  $before = Get-ProtectedProtocolSnapshot $kind $smoke $read
+  foreach ($path in @(
+    "HKCU:\Software\Classes\skillport",
+    "HKLM:\Software\Classes\skillport",
+    "${shadow}:\Software\Classes\skillport-smoke"
+  )) {
+    $registry[$path] = "temporary installer"
+    if ($before -ceq (Get-ProtectedProtocolSnapshot $kind $smoke $read)) {
+      throw "Undetected protocol change at $path."
+    }
+    $registry = @{ "HKCU:\Software\Classes\skillport" = "stale" }
+  }
+  $own = if ($kind -eq "msi") { "HKLM" } else { "HKCU" }
+  $registry["${own}:\Software\Classes\skillport-smoke"] = "installed"
+  if ($before -cne (Get-ProtectedProtocolSnapshot $kind $smoke $read)) {
+    throw "The installer's own protocol registration should be checked separately."
+  }
+}
 Write-Output "Installer preflight fixtures passed."

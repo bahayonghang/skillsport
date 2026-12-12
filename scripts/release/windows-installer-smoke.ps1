@@ -517,6 +517,9 @@ function Invoke-InstallerCase {
   }
   $metadata = Get-InstallerMetadata -Kind $InstallerKind -Path $ArtifactPath
   Assert-InstallerIdentity -Kind $InstallerKind -Metadata $metadata -ExpectedVersion $ExpectedVersion -Identity $identity
+  if ($null -ne $identity) {
+    $protocolsBefore = Get-ProtectedProtocolSnapshot $InstallerKind $identity
+  }
   $dataRoot = "$($InstallRoot.TrimEnd([char]92))-appdata"
   $appDataBefore = Get-AppDataFingerprint
   $digest = (Get-FileHash -LiteralPath $ArtifactPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -569,6 +572,9 @@ function Invoke-InstallerCase {
         throw "Installed SkillPort exited before the smoke check."
       }
       Start-Sleep -Milliseconds 200
+    }
+    if ($null -ne $identity -and $protocolsBefore -cne (Get-ProtectedProtocolSnapshot $InstallerKind $identity)) {
+      throw "A protected protocol registration changed during install or launch."
     }
     Write-StageRecord -Stage "launch" -Outcome "ok" -TimedOut $false -CleanupOutcome "not-required"
   }
@@ -633,6 +639,9 @@ function Invoke-InstallerCase {
           Start-Sleep -Milliseconds 250
         } while ([datetime]::UtcNow -lt $removalDeadline)
         Remove-SmokeIdentityResidue -Identity $identity
+        if ($protocolsBefore -cne (Get-ProtectedProtocolSnapshot $InstallerKind $identity)) {
+          $leftovers += "protected protocol registration changed"
+        }
         $unregistered = $(if ($leftovers.Count -eq 0) { "ok" } else { "failed" })
         Write-StageRecord -Stage "unregister" -Outcome $unregistered -TimedOut $false -CleanupOutcome $unregistered
         if ($leftovers.Count -gt 0) {

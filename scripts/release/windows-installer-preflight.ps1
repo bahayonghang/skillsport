@@ -126,3 +126,37 @@ function Assert-InstallerIdentity {
     throw "Installer metadata does not match the expected version."
   }
 }
+
+# Only the installer's own schemes in its own hive may change. A different
+# hive can shadow the install, and an isolated launch must never repair the
+# production scheme. Keep existing values private and never try to restore them.
+function Get-ProtectedProtocolSnapshot {
+  param(
+    [Parameter(Mandatory)][string]$Kind,
+    [Parameter(Mandatory)]$Identity,
+    [scriptblock]$Read = {
+      param($Key)
+      if (Test-Path -LiteralPath $Key) {
+        return [ordered]@{
+          Name = Get-RegistryDefault $Key
+          Protocol = Get-RegistryDefault $Key "URL Protocol"
+          Icon = Get-RegistryDefault "$Key\DefaultIcon"
+          Command = Get-RegistryDefault "$Key\shell\open\command"
+        }
+      }
+    }
+  )
+  $owner = if ($Kind -eq "msi") { "HKLM" } else { "HKCU" }
+  $releasePath = Join-Path $PSScriptRoot "..\..\packaging\windows\skillport.json"
+  $release = Get-Content -LiteralPath $releasePath -Raw -Encoding utf8 | ConvertFrom-Json
+  $schemes = @($release.deepLinkSchemes) + @($Identity.deepLinkSchemes) | Sort-Object -Unique
+  $values = [ordered]@{}
+  foreach ($scheme in $schemes) {
+    foreach ($hive in @("HKCU", "HKLM")) {
+      if ($hive -eq $owner -and $scheme -in $Identity.deepLinkSchemes) { continue }
+      $key = "${hive}:\Software\Classes\$scheme"
+      $values[$key] = & $Read $key
+    }
+  }
+  return ($values | ConvertTo-Json -Compress -Depth 4)
+}
