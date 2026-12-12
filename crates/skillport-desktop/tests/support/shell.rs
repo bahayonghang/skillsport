@@ -275,6 +275,7 @@ pub struct Harness {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    pub central_db: Option<std::path::PathBuf>,
     pub platforms: Platforms,
     pub startup: StartupStatus,
     /// The stored `onboarding_completed_v2`; `true` keeps the first-run
@@ -288,6 +289,7 @@ impl Default for ShellOptions {
     fn default() -> Self {
         Self {
             platforms: Platforms::default(),
+            central_db: None,
             startup: StartupStatus::Ready,
             onboarding_completed: true,
             central_error: None,
@@ -348,6 +350,9 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
+                if let Some(path) = options.central_db {
+                    return CentralModel::production(skillport_desktop::core_state::CoreState::new(path), cx);
+                }
                 CentralModel::new(
                     Arc::new(move || {
                         loads.fetch_add(1, Ordering::SeqCst);

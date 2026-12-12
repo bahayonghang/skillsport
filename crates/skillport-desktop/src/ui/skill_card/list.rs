@@ -60,6 +60,7 @@ pub struct CardList<S: Scenario> {
     language: Language,
     presentation: Presentation,
     selectable: bool,
+    browse_only: bool,
     selection: Selection,
     active: Option<usize>,
     hovered: Option<usize>,
@@ -95,6 +96,7 @@ impl<S: Scenario> CardList<S> {
             language: i18n::language(),
             presentation,
             selectable: false,
+            browse_only: false,
             selection: Selection::default(),
             active: None,
             hovered: None,
@@ -119,6 +121,12 @@ impl<S: Scenario> CardList<S> {
         self.layout.sections.clear();
         self.cards = cards;
         self.replace(cx);
+    }
+
+    /// Omit links and action slots until the host provides their handlers.
+    pub fn browse_only(mut self) -> Self {
+        self.browse_only = true;
+        self
     }
 
     pub fn set_groups(&mut self, groups: Vec<CardGroup<S>>, cx: &mut Context<Self>) {
@@ -229,7 +237,14 @@ impl<S: Scenario> CardList<S> {
     fn model(&mut self, index: usize) -> Rc<CardModel<S::Action>> {
         let language = self.language;
         self.models[index]
-            .get_or_insert_with(|| Rc::new(self.cards[self.layout.source(index)].model(language)))
+            .get_or_insert_with(|| {
+                let mut model = self.cards[self.layout.source(index)].model(language);
+                if self.browse_only {
+                    model.actions.clear();
+                    model.detail = None;
+                }
+                Rc::new(model)
+            })
             .clone()
     }
 
@@ -525,6 +540,14 @@ impl<S: SelectableScenario> CardList<S> {
     pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
         if !self.selection.is_empty() {
             self.selection.clear();
+            cx.emit(CardListEvent::SelectionChanged);
+            cx.notify();
+        }
+    }
+
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        if self.selectable {
+            self.selection.select_all(&self.keys);
             cx.emit(CardListEvent::SelectionChanged);
             cx.notify();
         }
