@@ -58,6 +58,11 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   See `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
   in `shell/settings/platforms.rs` and `models/central/{management,clear,progress}.rs`.
   `tests/central_management.rs` mounts the shell with isolated installation roots.
+- GPUI Central opens ZIP import, folder migration, bundle export/import and tagging
+  from `crates/skillport-desktop/src/shell/central/manage/{transfer,tags}.rs`.
+  See `models/central/{transfer,tags}.rs` for target-scoped work,
+  `views/central/portability.rs` for bundle decisions and
+  `tests/central_transfers.rs` for the native picker and review flows.
 - GPUI Central updates start in `src/shell/central/updates.rs` under
   `crates/skillport-desktop/`. Scope, tab priority and decisions are in
   `src/views/central/updates.rs`. Target-bound commands and progress live in
