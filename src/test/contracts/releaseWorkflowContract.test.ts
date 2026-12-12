@@ -146,31 +146,61 @@ describe("release workflow contract", () => {
     expect(needs(workflow.jobs["windows-install-smoke"])).toEqual(["release-context", "build-windows"]);
     expect(workflow.jobs.publish.steps?.some((step) => step.run?.includes("gh attestation verify"))).toBe(true);
     expect(source).toContain("authenticode=not-configured");
-    expect(source).toContain("pnpm tauri signer sign");
+    expect(source).toContain("npx @tauri-apps/cli signer sign");
     expect(source).not.toContain("Select-Object -Single");
-    const macPrepare = workflow.jobs["build-macos"].steps?.find(
-      (step) => step.name === "Prepare macOS assets",
-    );
-    expect(macPrepare?.run).not.toContain("mapfile");
-    expect(macPrepare?.run).toContain("shopt -s nullglob");
-    expect(macPrepare?.run).toContain('APPS=("$BUNDLE_ROOT/macos"/*.app)');
-    expect(macPrepare?.run).toContain('DMGS=("$BUNDLE_ROOT/dmg"/*.dmg)');
     expect(source).toContain('Expected exactly one final NSIS asset');
   });
 
-  it("builds every macOS universal sidecar and installs Linux bundle dependencies", () => {
-    const macSidecars = workflow.jobs["build-macos"].steps?.find(
-      (step) => step.name === "Build universal CLI",
-    );
-    expect(macSidecars?.run?.match(/--bin release-signature-verifier/g)).toHaveLength(2);
-    expect(macSidecars?.run).toContain(
-      "-output target/universal-apple-darwin/release/release-signature-verifier",
-    );
+  it("signs the GPUI executable before packaging and signs only final NSIS bytes with the updater key", () => {
+    const steps = workflow.jobs["build-windows"].steps ?? [];
+    const runs = steps.map((step) => step.run ?? "");
+    const index = (command: string) => runs.findIndex((run) => run.includes(command));
+    const azure = steps.flatMap((step, i) => step.uses?.startsWith("Azure/artifact-signing-action@") ? [i] : []);
+    expect(azure).toHaveLength(2);
+    const desktop = index("cargo build -p skillport-desktop --release --locked");
+    const cli = index("cargo build -p skillport-cli --release --locked");
+    const pack = index("build-windows-artifacts.mjs");
+    const signer = index("npx @tauri-apps/cli signer sign");
+    const order = [
+      index("prepare-windows-toolchain.ps1"), desktop, cli, azure[0],
+      index("-Phase Desktop"), pack, azure[1], index("-Phase Installers"), signer,
+      index("generate-latest-json.mjs"), index("-Phase Finalize"), index("release-preflight.mjs"),
+    ];
+    order.forEach((step, i) => expect(step).toBeGreaterThan(order[i - 1] ?? -1));
+    expect(steps[desktop].env?.TAURI_UPDATER_PUBLIC_KEY).toBe("${{ secrets.TAURI_UPDATER_PUBLIC_KEY }}");
+    expect(steps.filter((step) => step.env?.TAURI_SIGNING_PRIVATE_KEY)).toEqual([steps[signer]]);
+    expect(steps[signer].env?.npm_config_offline).toBe("true");
+    expect(steps[signer].env?.npm_config_script_shell).toBe("pwsh.exe");
+    expect(runs[pack]).toContain("--binary target/release/skillport-desktop.exe");
+    expect(runs[pack]).toContain("--cli-binary target/release/skillport-cli.exe");
+    expect(runs.join("\n")).not.toContain("tauri build");
+  });
 
-    const linuxDeps = workflow.jobs["build-linux"].steps?.find(
-      (step) => step.name === "Install Linux system deps",
-    );
-    expect(linuxDeps?.run).toContain("xdg-utils");
+  it("packages the two GPUI binaries and smoke launches the Unix artifacts before upload", () => {
+    for (const platform of ["macos", "linux"]) {
+      const steps = workflow.jobs[`build-${platform}`].steps ?? [];
+      const commands = steps.map((step) => step.run).join("\n");
+      expect(commands).toContain("cargo install --locked cargo-packager --version 0.11.8");
+      for (const crate of ["skillport-desktop", "skillport-cli"]) {
+        expect(commands).toContain(`cargo build -p ${crate} --release --locked`);
+      }
+      const pack = steps.findIndex((step) => step.run?.includes(`build-unix-artifacts.mjs --platform ${platform}`));
+      const smoke = steps.findIndex((step) => step.run?.includes("smoke-unix-artifacts"));
+      expect(pack).toBeGreaterThan(-1);
+      expect(steps[pack].run).toContain("--out release-assets");
+      expect(smoke).toBeGreaterThan(pack);
+      expect(steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"))).toBeGreaterThan(smoke);
+      if (platform === "macos") {
+        expect(commands).toContain("aarch64-apple-darwin");
+        expect(commands).toContain("x86_64-apple-darwin");
+      } else {
+        expect(commands).toContain("cargo install --locked cargo-generate-rpm --version 0.21.1");
+        for (const dep of ["xdg-utils", "libxkbcommon-x11-dev", "libwayland-dev", "libfuse2", "xvfb"]) {
+          expect(commands).toContain(dep);
+        }
+      }
+    }
+    expect(source).not.toMatch(/tauri build|release-signature-verifier|libwebkit2gtk/);
   });
 
   it("pins release-context toolchains by parsed step index before resolver use", () => {
@@ -241,8 +271,27 @@ describe("release workflow contract", () => {
     expect(helper?.run).toContain("-InstallRoot");
     expect(helper?.run).toContain("RUNNER_TEMP");
     expect(helper?.run).toContain("-SigningStatePath");
+    expect(helper?.run).toContain("-IdentityPath packaging/windows/skillport.json -AllowReleaseIdentity");
     expect(helper?.run).not.toContain("Start-Process -Wait");
     expect(source).toContain('Expected exactly one final NSIS asset');
     expect(source).toContain('Expected exactly one final MSI asset');
+  });
+
+  it("rechecks the frozen rehearsal bytes without accepting a network feed or publishing", () => {
+    const smoke = workflow.jobs["updater-staging-smoke"];
+    expect(needs(smoke)).toEqual(["release-context", "aggregate"]);
+    expect(smoke.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(smoke.if).toContain("mode == 'rehearsal'");
+    expect(smoke.if).toContain("inputs.run_updater_staging_smoke");
+    expect(source).not.toContain("updater_staging_feed");
+    const steps = smoke.steps ?? [];
+    expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.ref)
+      .toBe("${{ needs.release-context.outputs.sha }}");
+    expect(steps.filter((step) => step.uses?.startsWith("actions/download-artifact@")).map((step) => step.with?.name))
+      .toEqual(["validated-desktop-release", "windows-signing-evidence"]);
+    const run = steps.map((step) => step.run).join("\n");
+    expect(run).toContain("release-artifacts.mjs --verify");
+    expect(run).toContain("release-preflight.mjs --mode rehearsal");
+    expect(run).not.toMatch(/gh release|signer sign|Invoke-WebRequest/);
   });
 });

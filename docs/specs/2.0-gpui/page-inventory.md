@@ -153,3 +153,6 @@ W2-17 的设置目录、搜索与表单规则在 `views/settings/`，页面在 `
 `models/settings_data/`。标题栏提示跳转到关于页的 `about-updates`，共用 `models/app_update.rs`
 的状态。交互回归见 `tests/shell_settings.rs`。更新器与隔离签名升级测试见 `updater/` 和
 [Windows 打包说明](../../../packaging/windows/README.md#app-updates)。
+
+- [x] 应用更新的发布侧校验（W3-04，#122）核对 Windows 产物摘要、双平台键和最终 NSIS 签名。
+  [离线复验](../../zh/reference/updater-staging-runbook.md)不增加页面，真实旧版升级仍由 #124 验收。

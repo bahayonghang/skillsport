@@ -50,6 +50,15 @@ Output (default `target/release/bundle/windows/`), named by `windowsReleaseAsset
 `skillport_<v>_windows_x64.zip`. Nothing is signed here; the release workflow keeps the order
 exe / installers Authenticode → NSIS updater `.sig` → `latest.json` (spec §7.2, W3-04).
 
+On a fresh release runner, `prepare-windows-toolchain.ps1` checks the archive digests
+pinned by the locked Tauri CLI before extracting the tools. `windows-signing-evidence.ps1`
+records the verified desktop and companion CLI digests before packaging, checks the
+ZIP payload and installer signatures, then records all five SHA-256 hashes after
+independent updater verification. The CLI is bundled without separate Authenticode.
+The 2.x preflight rejects NSIS files above 25,000,000 bytes. See the
+[release process](../../docs/reference/release-process.md) and
+[offline staging check](../../docs/reference/updater-staging-runbook.md).
+
 - **NSIS** (`build-nsis-installer.mjs`): tauri-bundler's `build_nsis_app_installer` data with the
   1.x config, `deep_link_protocols`, `installer_hooks`, and WebView2 compiled out. makensis is the
   NSIS 3.13 toolset and `nsis_tauri_utils` 0.6.1 plugin the tauri CLI caches in
