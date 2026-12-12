@@ -55,9 +55,10 @@ macro_rules! op {
         Box::pin(async move {
             let state = core.get().await.map_err(state_error)?;
             let $state = &state;
+            let operation = $call;
             match target {
-                Some(id) => skillport_core::AppState::for_target(&id, $call).await,
-                None => $call.await,
+                Some(id) => skillport_core::AppState::for_target(&id, operation).await,
+                None => operation.await,
             }
         })
     }};

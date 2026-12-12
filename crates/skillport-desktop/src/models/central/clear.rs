@@ -85,23 +85,35 @@ impl CentralModel {
             )
             .await
         });
-        cx.spawn(async move |this,cx|{
-            let result=work.await.unwrap_or_else(|_|Err(task_error()));
-            this.update(cx,|model,cx|{
-                if model.target_epoch!=epoch || model.progress.job(Family::Clear).id!=id {return;}
-                model.mutating=false;
-                let status=match &result {
-                    Ok(r) if r.cancelled=>Status::Cancelled,
-                    Ok(r) if r.failed_count()==0 && r.recovery.failed==0=>Status::Completed,
-                    _=>Status::Failed,
+        cx.spawn(async move |this, cx| {
+            let result = work.await.unwrap_or_else(|_| Err(task_error()));
+            this.update(cx, |model, cx| {
+                if model.target_epoch != epoch || model.progress.job(Family::Clear).id != id {
+                    return;
+                }
+                model.mutating = false;
+                let status = match &result {
+                    Ok(r) if r.cancelled => Status::Cancelled,
+                    Ok(r) if r.failed_count() == 0 && r.recovery.failed == 0 => Status::Completed,
+                    _ => Status::Failed,
                 };
-                model.progress.finish_clear(&id,status);
-                let refresh=!matches!(&result,Err(e) if matches!(e.safe_code(),"job.central_clear_busy"|"central_skills.mutation_lock_failed"));
-                if refresh {model.reload(cx);}
-                cx.emit(Cleared{result,refresh});
+                model.progress.finish_clear(&id, status);
+                let refresh = match &result {
+                    Err(e) => !matches!(
+                        e.safe_code(),
+                        "job.central_clear_busy" | "central_skills.mutation_lock_failed"
+                    ),
+                    Ok(_) => true,
+                };
+                if refresh {
+                    model.reload(cx);
+                }
+                cx.emit(Cleared { result, refresh });
                 cx.notify();
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
         true
     }
 
@@ -117,24 +129,28 @@ impl CentralModel {
         let cancel = spawn_core(cx, async move {
             let state = core.get().await.map_err(state_error)?;
             match family {
-                Family::Clear => central_clear::cancel_central_clear(&state, job).await,
+                // An early cancellation returns false and is queued by the
+                // registry until the worker acquires this exact job ID.
+                Family::Clear => central_clear::cancel_central_clear(&state, job)
+                    .await
+                    .map(|_| ()),
                 Family::Ai => central_metadata::cancel_ai_tag_job(&state, job)
                     .await
-                    .map(|_| true),
+                    .map(|_| ()),
                 Family::Update => central_updates::cancel_central_skill_updates(&state, job)
                     .await
-                    .map(|_| true),
+                    .map(|_| ()),
                 Family::Bundle => portable_bundle::cancel_portable_bundle_job(&state, job)
                     .await
-                    .map(|_| true),
+                    .map(|_| ()),
             }
         });
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cancel.await.unwrap_or_else(|_| Err(task_error()));
-            if matches!(result, Ok(true)) {
+            let Err(error) = result else {
                 return;
-            }
+            };
             this.update(cx, |model, cx| {
                 let current = model.progress.job(family);
                 if model.target_epoch != epoch
@@ -144,9 +160,7 @@ impl CentralModel {
                     return;
                 }
                 model.progress.cancel_failed(family, &id);
-                if let Err(e) = result {
-                    cx.emit(CancelFailed(e));
-                }
+                cx.emit(CancelFailed(error));
                 cx.notify();
             })
             .ok();

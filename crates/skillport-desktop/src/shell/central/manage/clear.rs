@@ -186,6 +186,7 @@ impl ClearDialog {
                 self.result = Some(r.clone());
             }
         }
+        self.cancel.focus(w, cx);
         cx.notify();
     }
 
@@ -507,15 +508,17 @@ impl Render for ClearDialog {
                 content = self.outcome(r, cx);
             }
             footer = footer.child(
-                Button::new(
-                    "reload",
-                    t(if self.result.is_some() {
-                        k::rePreview
-                    } else {
-                        k::retryPreview
-                    }),
-                )
-                .on_click(cx.listener(|m, _, w, cx| m.load(w, cx))),
+                div().debug_selector(|| "clear-repreview".into()).child(
+                    Button::new(
+                        "reload",
+                        t(if self.result.is_some() {
+                            k::rePreview
+                        } else {
+                            k::retryPreview
+                        }),
+                    )
+                    .on_click(cx.listener(|m, _, w, cx| m.load(w, cx))),
+                ),
             );
         }
         stack()

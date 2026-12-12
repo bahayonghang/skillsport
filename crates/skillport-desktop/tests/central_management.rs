@@ -3,10 +3,36 @@
 mod support;
 
 use gpui::{TestAppContext, VisualTestContext};
+use skillport_core::events::{CoreEvent, EventSink};
 use skillport_core::{db, paths, runtime, test_support};
 use skillport_desktop::core_state::CoreState;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use support::shell::{mount_shell_with, settle, ShellOptions};
 use support::ui::{click, modal_ids, press, redraw};
+
+// Cancel the first real job synchronously before it can modify files.
+// A second preview gets a new job ID and must not inherit the cancellation.
+struct CancelFirst {
+    registry: skillport_core::services::exclusive_job::ExclusiveJobRegistry,
+    started: AtomicBool,
+    cancelled: AtomicBool,
+}
+impl EventSink for CancelFirst {
+    fn emit(&self, event: CoreEvent) {
+        use skillport_core::services::central_skills::ClearCentralProgressStatus as Status;
+        if let CoreEvent::CentralClearProgress(p) = event {
+            if p.status == Status::Started && !self.started.swap(true, Ordering::SeqCst) {
+                assert!(self.registry.cancel(&p.job_id).unwrap());
+            }
+            if p.status == Status::Cancelled {
+                self.cancelled.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+}
 
 fn tap(cx: &mut VisualTestContext, tag: &'static str) {
     for _ in 0..200 {
@@ -58,11 +84,17 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
             state
         }))
         .unwrap();
+    let sink = Arc::new(CancelFirst {
+        registry: state.central_clear_jobs.clone(),
+        started: AtomicBool::new(false),
+        cancelled: AtomicBool::new(false),
+    });
     assert!(core.install(state));
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
             central_core: Some(core),
+            central_events: Some(sink.clone()),
             ..Default::default()
         },
     );
@@ -215,6 +247,15 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
     tap(cx, "clear-phrase");
     cx.simulate_input(" CLEAR CENTRAL ");
     tap(cx, "clear-confirm");
+    tap(cx, "clear-repreview");
+    assert!(sink.cancelled.load(Ordering::SeqCst));
+    assert!(paths::central_skills_dir().join("beta/SKILL.md").is_file());
+    tap(cx, "clear-phrase");
+    tap(cx, "clear-confirm");
+    assert!(paths::central_skills_dir().join("beta/SKILL.md").is_file());
+    tap(cx, "clear-phrase");
+    cx.simulate_input("clear central");
+    tap(cx, "clear-confirm");
     settle(cx, |cx| {
         h.central
             .read(cx)
@@ -234,7 +275,6 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
     tap(cx, "central-more");
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["central-tasks"]);
-    use skillport_core::events::CoreEvent;
     use skillport_core::services::central_updates::CentralSkillUpdateProgressPayload;
     let update = |status: &str| {
         CoreEvent::SkillUpdateProgress(CentralSkillUpdateProgressPayload {
@@ -259,5 +299,14 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
     redraw(cx);
     assert!(cx.debug_bounds("task-cancel-update").is_none());
     press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    tap(cx, "central-check-residue");
+    assert_eq!(modal_ids(cx), ["clear-central"]);
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    redraw(cx);
     assert!(modal_ids(cx).is_empty());
 }
