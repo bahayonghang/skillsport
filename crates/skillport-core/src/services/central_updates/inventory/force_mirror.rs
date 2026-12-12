@@ -253,7 +253,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             if let Some(plan) = &mut plan {
                 // An apparent addition must not overwrite another Central skill.
                 if item.preview.conflict.is_some()
-                    || db::get_skill_by_id(pool, &item.preview.skill_id)
+                    || skills_repo::get_skill_by_id(pool, &item.preview.skill_id)
                         .await?
                         .is_some_and(|skill| skill.is_central)
                 {

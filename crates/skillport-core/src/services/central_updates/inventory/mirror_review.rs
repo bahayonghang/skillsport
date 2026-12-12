@@ -3,7 +3,7 @@
 use super::super::{repo_cache_key, snapshots::SharedGitHubSnapshots, CentralUpdatesError};
 use super::{ForceRepositoryMirrorRequest, ForceRepositoryMirrorResult};
 use crate::{
-    db::{self, DbPool},
+    db::{self, repos::agents_repo, DbPool},
     services::{central_skills, github_import::GitHubRepoRef},
     targets::ActiveTarget,
 };
@@ -112,7 +112,7 @@ impl MirrorPlan {
                 },
             );
         }
-        let root = db::get_agent_by_id(pool, "central")
+        let root = agents_repo::get_agent_by_id(pool, "central")
             .await?
             .ok_or(CentralUpdatesError::SnapshotChanged)?
             .global_skills_dir;
