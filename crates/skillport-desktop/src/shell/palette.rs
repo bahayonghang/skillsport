@@ -234,6 +234,9 @@ impl CommandPalette {
     }
 
     pub fn highlighted(&self) -> Option<&SearchHit> {
+        if self.is_searching() {
+            return None;
+        }
         self.hits().nth(self.highlight)
     }
 
@@ -255,6 +258,7 @@ impl CommandPalette {
     // A change in the source invalidates an in-flight result just like a keystroke.
     fn schedule_search(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        cx.notify();
         if self.in_flight.is_some() {
             self.queued = true;
         } else {
@@ -334,6 +338,9 @@ impl CommandPalette {
 
     /// Run the entry at `index` (flat over the groups): close, then act.
     pub fn run_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_searching() || self.input.read(cx).value() != self.query {
+            return;
+        }
         let Some(hit) = self.hits().nth(index).cloned() else {
             return;
         };

@@ -201,6 +201,35 @@ fn typing_filters_every_group_and_ranks_label_matches_first(cx: &mut TestAppCont
 // ── Keyboard selection and running ───────────────────────────────
 
 #[gpui::test]
+fn pending_input_cannot_run_the_previous_highlight_or_row(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::InputEvent;
+
+    let (harness, cx) = ready(cx);
+    press(cx, "ctrl-k");
+    let palette = palette(&harness, cx);
+    // Dispatch a change without pumping the background executor between
+    // typing and selecting. The initial highlight is the rescan action.
+    cx.update(|window, cx| {
+        let field = palette.read(cx).input().clone();
+        field.update(cx, |field, cx| {
+            field.set_value("settings", window, cx);
+            cx.emit(InputEvent::Change);
+        });
+    });
+    cx.update(|window, cx| {
+        palette.update(cx, |palette, cx| {
+            assert!(palette.is_searching());
+            palette.run_highlighted(window, cx);
+            palette.run_index(0, window, cx);
+            assert!(palette.highlighted().is_none());
+        });
+    });
+    assert!(open(cx, DIALOG_KEY));
+    press(cx, "enter");
+    assert_eq!(route(&harness, cx), Route::Settings);
+}
+
+#[gpui::test]
 fn arrows_move_the_highlight_and_wrap(cx: &mut TestAppContext) {
     let (harness, cx) = ready(cx);
     press(cx, "ctrl-k");
