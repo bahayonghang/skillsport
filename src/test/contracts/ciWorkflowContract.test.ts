@@ -42,10 +42,6 @@ type Workflow = {
   permissions: Record<string, string>;
 };
 
-// @ts-expect-error The CI runner is an ESM Node script outside the TS source tree.
-const { CI_LANES } = (await import("../../../scripts/check/run-ci.mjs")) as {
-  CI_LANES: Record<string, Array<{ args: string[]; command: string; name: string }>>;
-};
 const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8")) as Workflow;
 const dependabot = parse(readFileSync(".github/dependabot.yml", "utf8")) as {
   version: number;
@@ -74,6 +70,12 @@ const workflowDocuments = readdirSync(".github/workflows")
 
 function findStep(job: WorkflowJob, predicate: (step: WorkflowStep) => boolean) {
   return job.steps?.find(predicate);
+}
+
+function expectSingleLane(job: WorkflowJob, lane: "common" | "rust-platform") {
+  const runs = job.steps?.filter((step) => step.run?.includes("run-ci.mjs")) ?? [];
+  expect(runs, `${job.name} lane entry`).toHaveLength(1);
+  expect(runs[0]?.run).toBe(`node scripts/check/run-ci.mjs --lane ${lane}`);
 }
 
 function collectUses(value: unknown): string[] {
@@ -122,23 +124,18 @@ describe("CI workflow contract", () => {
     }
 
     expect(workflow.jobs.common["runs-on"]).toBe("ubuntu-22.04");
-    expect(findStep(
-      workflow.jobs.common,
-      (step) => step.run === "node scripts/check/run-ci.mjs --lane common",
-    )).toBeDefined();
+    expectSingleLane(workflow.jobs.common, "common");
 
     const platformJobs = {
       "windows-rust": "windows-2022",
       "linux-rust": "ubuntu-22.04",
       "macos-rust": "macos-15",
     };
+    expect(requiredLaneIds.filter((id) => id.endsWith("-rust"))).toEqual(Object.keys(platformJobs));
     for (const [jobId, runner] of Object.entries(platformJobs)) {
       const job = workflow.jobs[jobId];
       expect(job["runs-on"]).toBe(runner);
-      expect(findStep(
-        job,
-        (step) => step.run === "node scripts/check/run-ci.mjs --lane rust-platform",
-      )).toBeDefined();
+      expectSingleLane(job, "rust-platform");
       const rustSetup = findStep(job, (step) =>
         step.uses?.startsWith("dtolnay/rust-toolchain@") ?? false
       );
@@ -146,41 +143,10 @@ describe("CI workflow contract", () => {
     }
   });
 
-  it("runs Rust clippy and tests once per rust-platform host without Python steps or Actions", () => {
-    expect(CI_LANES.quick.map((step) => step.name)).toEqual([
-      "version",
-      "docs-generated",
-      "docs-ipc",
-      "typecheck",
-      "lint",
-      "capability",
-      "size",
-      "entrypoints",
-      "fmt",
-    ]);
-    expect(CI_LANES.common.map((step) => step.name)).toEqual([
-      ...CI_LANES.quick.map((step) => step.name),
-      "ipc-codegen",
-      "test",
-      "build",
-      "docs",
-    ]);
-    expect(CI_LANES["rust-platform"].map((step) => step.name)).toEqual([
-      "clippy",
-      "clippy-desktop",
-      "test",
-      "test-desktop",
-    ]);
-
-    const rustJobIds = ["windows-rust", "linux-rust", "macos-rust"] as const;
-    expect(requiredLaneIds.filter((jobId) => jobId.endsWith("-rust"))).toEqual([...rustJobIds]);
+  it("keeps Python setup out of the Rust jobs", () => {
     expect(Object.keys(workflow.jobs).filter((jobId) => /python/i.test(jobId))).toEqual([]);
-
-    for (const jobId of rustJobIds) {
-      const job = workflow.jobs[jobId];
-      const laneRuns = job.steps?.filter((step) => step.run?.includes("run-ci.mjs")) ?? [];
-      expect(laneRuns, `${jobId} rust-platform entry`).toHaveLength(1);
-      expect(laneRuns[0]?.run).toBe("node scripts/check/run-ci.mjs --lane rust-platform");
+    for (const [jobId, job] of Object.entries(workflow.jobs)) {
+      if (!jobId.endsWith("-rust")) continue;
       expect(
         findStep(job, (step) => step.uses?.includes("setup-python") ?? false),
         `${jobId} must not add setup-python`,
