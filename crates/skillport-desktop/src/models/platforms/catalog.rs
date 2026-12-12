@@ -29,6 +29,9 @@ pub enum Scan {
 pub struct Scanned(pub IpcResult<Scan>);
 impl gpui::EventEmitter<Scanned> for Catalog {}
 
+pub struct Refreshed;
+impl gpui::EventEmitter<Refreshed> for Catalog {}
+
 pub struct Catalog {
     core: CoreState,
     pub target: String,
@@ -76,7 +79,10 @@ impl Catalog {
                     return;
                 }
                 match result {
-                    Ok(rows) => this.rows = Some(Arc::new(rows)),
+                    Ok(rows) => {
+                        this.rows = Some(Arc::new(rows));
+                        cx.emit(Refreshed);
+                    }
                     Err(e) => {
                         this.rows = None;
                         this.error = Some(e);

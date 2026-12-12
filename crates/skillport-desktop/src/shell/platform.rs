@@ -229,12 +229,13 @@ impl PlatformPage {
                         if let Some(row) = page.rows.as_ref().and_then(|rows| {
                             rows.items.iter().find(|r| r.skill.row_id == key.as_ref())
                         }) {
-                            crate::views::detail::open_drawer(
+                            crate::views::detail::open_platform_drawer(
                                 SkillKey::platform(
                                     &row.skill.id,
                                     &page.agent.id,
                                     &row.skill.row_id,
                                 ),
+                                &page.catalog,
                                 w,
                                 cx,
                             );

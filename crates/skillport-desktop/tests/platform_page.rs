@@ -54,7 +54,8 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
                     "plugins/cache/org/demo"
                 });
                 let folder = root.join(folder_name);
-                let file = test_support::write_skill_md(&folder, "shared", Some(kind));
+                let file =
+                    test_support::write_skill_md(&folder, "shared", Some(kind)).join("SKILL.md");
                 db::upsert_agent_skill_observation(
                     db,
                     &db::AgentSkillObservation {
@@ -92,7 +93,18 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
             state
         }))
         .unwrap();
+    let db = state.db.clone();
     assert!(core.install(state));
+    let lookup = core.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            use skillport_desktop::models::detail::{load_detail, SkillKey};
+            let key = SkillKey::platform("shared", "claude-code", "plugin");
+            let detail = load_detail(&lookup, &key).await.unwrap();
+            assert!(detail.skill.is_read_only);
+            assert_eq!(detail.key, key);
+        }))
+        .unwrap();
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
@@ -129,6 +141,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     tap(cx, "skill-card-plugin");
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-tabs");
     press(cx, "escape");
     wait(cx, "skill-card-select-user");
     tap(cx, "skill-card-select-user");
@@ -228,6 +241,46 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         .path()
         .join("plugins/cache/org/demo/shared/SKILL.md")
         .is_file());
+    press(cx, "escape");
+    tap(cx, "skill-card-plugin");
+    press(cx, "enter");
+    wait(cx, "skill-tabs");
+    let (db, plugin) = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let plugin = db::get_agent_skill_observation_by_row_id(&db, "plugin")
+                .await
+                .unwrap()
+                .unwrap();
+            db::delete_agent_skill_observation(&db, "plugin")
+                .await
+                .unwrap();
+            (db, plugin)
+        }))
+        .unwrap();
+    h.platforms.update(cx, |model, cx| model.rescan(cx));
+    for _ in 0..120 {
+        redraw(cx);
+        if cx.debug_bounds("skill-card-plugin").is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(cx.debug_bounds("skill-card-plugin").is_none());
+    assert!(
+        modal_ids(cx).is_empty(),
+        "removed observation left the drawer open"
+    );
+    wait(cx, "skill-card-user");
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            db::upsert_agent_skill_observation(&db, &plugin)
+                .await
+                .unwrap();
+        }))
+        .unwrap();
+    tap(cx, "platform-duplicates");
+    wait(cx, "platform-scan-result");
     h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
     support::shell::settle(cx, |cx| {
         h.target.read(cx).state().active().id == "wsl-ubuntu"
