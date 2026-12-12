@@ -139,9 +139,26 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
         cx.update(|_, cx| shell.view.read(cx).route().clone()),
         Route::Central
     );
-    cx.update(|window, cx| open_drawer(key, window, cx));
+    cx.update(|window, cx| open_drawer(key.clone(), window, cx));
     shown(cx, "skill-markdown");
     assert_eq!(modal_ids(cx).len(), 1);
     press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // A nested destructive action cannot outlive the target it was opened for.
+    cx.update(|window, cx| open_drawer(key, window, cx));
+    shown(cx, "remove-installed-platform");
+    let remove = cx
+        .debug_bounds("remove-installed-platform")
+        .unwrap()
+        .center();
+    click(cx, remove.x, remove.y);
+    assert_eq!(modal_ids(cx).len(), 2);
+    shell.target.update(cx, |_, cx| {
+        cx.emit(skillport_desktop::models::target::TargetSwitched(
+            "other".into(),
+        ));
+    });
+    redraw(cx);
     assert!(modal_ids(cx).is_empty());
 }

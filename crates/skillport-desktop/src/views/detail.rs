@@ -32,22 +32,17 @@ mod platforms;
 
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
     let view = SkillDetailView::create(key, true, cx);
-    view.update(cx, |this, cx| {
-        if let Some(services) = cx.try_global::<DetailServices>() {
-            let target = services.target.clone();
-            this.subscriptions.push(cx.subscribe_in(
-                &target,
-                window,
-                |_, _, _: &crate::models::target::TargetSwitched, window, cx| {
-                    close_dialog(DRAWER, window, cx);
-                },
-            ));
-        }
-    });
     Dialog::sheet(DRAWER, t(strings::preview))
         .width(size::DETAIL_W.min(window.viewport_size().width))
         .body(view)
         .open(window, cx);
+}
+
+/// Drop nested confirmations before restoring focus to the new target.
+pub(crate) fn close_for_target_switch(window: &mut Window, cx: &mut App) {
+    for key in ["remove-install", "overwrite-agent-note", DRAWER] {
+        close_dialog(key, window, cx);
+    }
 }
 
 pub struct SkillDetailView {
@@ -56,7 +51,7 @@ pub struct SkillDetailView {
     tab: usize,
     reader: DocumentReader,
     files: files::FileTree,
-    subscriptions: Vec<Subscription>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl SkillDetailView {
@@ -79,7 +74,7 @@ impl SkillDetailView {
                 tab: 0,
                 reader: DocumentReader::default(),
                 files: files::FileTree::default(),
-                subscriptions,
+                _subscriptions: subscriptions,
             }
         })
     }
