@@ -324,8 +324,19 @@ impl TargetModel {
             let _ = this.update(cx, |model, cx| {
                 match result {
                     Ok(Ok(targets)) => {
+                        // Deleting the active target in Settings falls back to
+                        // Local in the core. Refresh dependent pages just as an
+                        // explicit switch would, without emitting on first load.
+                        let previous = model
+                            .state
+                            .is_resolved()
+                            .then(|| model.state.active().id.clone());
                         if let Some((target, serial)) = model.state.apply_list(targets) {
                             model.probe(target, serial, cx);
+                        }
+                        let active = &model.state.active().id;
+                        if previous.as_ref().is_some_and(|id| id != active) {
+                            cx.emit(TargetSwitched(active.clone()));
                         }
                     }
                     _ => {
