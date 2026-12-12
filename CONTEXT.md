@@ -4,15 +4,15 @@
 
 ## 项目定位
 
-SkillPort 是一个 Tauri 桌面应用，用来在一个界面里管理多平台 AI coding agent skills。
+SkillPort 2.0 是一个本地优先的 GPUI 原生桌面应用，用来在一个界面里管理多平台 AI coding agent skills。
 
-本仓库是 `iamzhihuix/skills-manage` 的 fork。当前 fork 保持 Windows-first build 约束：涉及 Tauri 打包、资源文件、发布说明、构建脚本和依赖升级时，必须先保证 Windows 安装包链路可用。
+本仓库是 `iamzhihuix/skills-manage` 的 fork。当前 fork 保持 Windows-first build 约束：涉及桌面打包、资源文件、发布说明、构建脚本和依赖升级时，必须先保证 Windows 安装包链路可用。
 
 ## 核心领域词汇
 
 ### SkillPort
 
-桌面应用本体。前端使用 React、TypeScript、Tailwind CSS 4 和 Zustand；后端使用 Rust 与 Tauri v2。
+2.0 的 `skillport-desktop` 使用 Rust、GPUI 和 gpui-kit。它与 `skillport-cli` 共享 `skillport-core` 的服务、操作边界与 SQLite 存储。React、Zustand 和 Tauri v2 只用于切换前的 1.x 兼容壳。
 
 ### Skill
 
@@ -100,13 +100,13 @@ Operation Log 不用于承载前后端异常栈、IPC 失败、tracing 诊断或
 
 ### Runtime Log
 
-SkillPort 的运行时诊断日志。记录 Rust tracing、前端 `error` / `unhandledrejection`、显式 `frontend.runtime` 事件和 IPC 失败等可诊断事件。
+SkillPort 的运行时诊断日志。记录 Rust tracing 事件。1.x 兼容壳另有前端 `error` / `unhandledrejection`、显式 `frontend.runtime` 事件和 IPC 失败等可诊断事件。
 
 Runtime Log 是有界本地文件日志，不是 `operation_logs` 表。文件名固定为 `skillport-YYYY-MM-DD.log`，默认保留 14 天；读取、导出和前端写入都必须做敏感字段 redaction。
 
 ### Observability Console
 
-`/logs` 页面中的双层日志控制台。Operation layer 展示 Operation Log；Runtime layer 展示 Runtime Log。两个 layer 共享诊断视觉语言，但数据源、生命周期和清理语义必须保持分离。
+操作日志页的双层日志控制台。Operation layer 展示 Operation Log；Runtime layer 展示 Runtime Log。两个 layer 共享诊断视觉语言，但数据源、生命周期和清理语义必须保持分离。
 
 ### Local-first storage
 
@@ -122,11 +122,11 @@ SkillPort 默认本地优先。元数据、集合、扫描结果、设置和 AI 
 
 ### Primary Font
 
-字体角色当前选中的预设或 custom family，位于 CSS 字体链首位。Display 与 Body 各自拥有一个 Primary Font。
+GPUI 界面使用的系统字体或自定义字体，由 `SettingsModel` 保存并同步应用。
 
 ### Chinese Fallback Font
 
-追加在 Primary Font 后、用于补齐其缺失中文字形的可选字体。Display 与 Body 各自拥有独立值；它遵循标准 CSS 缺字 fallback，不保证在 Primary Font 已含中文字形时强制接管中文。
+追加在 Primary Font 后、用于补齐其缺失中文字形的可选字体。主字体已含中文字形时，回退字体不会强制接管中文。
 
 ## 架构走查约束
 
@@ -141,17 +141,17 @@ SkillPort 默认本地优先。元数据、集合、扫描结果、设置和 AI 
 
 如果其它文档出现不同说法，先按 README 解释，再决定是否修正文档。
 
-### 前端状态访问
+### 桌面状态访问
 
-`src/stores/` 是 Zustand 状态层。用户界面里的 Module 不应直接调用 Tauri `invoke()`；应通过 store 或更窄的 Adapter 访问后端能力。
+GPUI 页面观察领域 `Entity`，模型借助 `bridge` 调用 core 操作，回到前台线程提交状态。控件统一从 `ui` 层取用。1.x 兼容组件继续通过 `src/stores/` 访问 IPC。
 
 ### 技能卡片
 
-`src/components/skill/UnifiedSkillCard.tsx` 是技能卡片的唯一实现。新增展示场景优先复用它。
+2.0 使用 `ui::SkillCard` 的显式场景和 `CardList`。`UnifiedSkillCard` 仅用于 1.x。
 
 ### Windows-first build
 
-涉及打包或发布链路时，不能只验证前端构建。Tauri Windows bundle 是验收范围的一部分。
+优先验收 Windows x64 的 GPUI NSIS、MSI 和 ZIP。1.x 兼容壳的 Tauri bundle 单独验证，详见 [构建与测试](docs/agents/build-and-test.md)。
 
 ## 不要重复建议的方向
 

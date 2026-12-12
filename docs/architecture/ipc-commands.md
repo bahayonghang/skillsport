@@ -1,6 +1,6 @@
-# IPC Commands
+# 1.x IPC commands
 
-Every Rust function annotated with `#[tauri::command]` is a callable from the frontend via `invoke('name', args)`. The table below is regenerated from source — never edit by hand.
+Only the 1.x compatibility renderer calls registered Tauri commands. The [2.0 desktop](./frontend.md) uses Rust operations directly through the task bridge.
 
 ## How the dictionary is built
 
@@ -17,7 +17,7 @@ Every Rust function annotated with `#[tauri::command]` is a callable from the fr
         write docs/architecture/_generated/ipc-commands.md
 ```
 
-Run `pnpm docs:gen` to refresh and commit the generated file with its Rust source. CI runs the read-only `pnpm docs:gen:check` through `pnpm docs:build`, so a stale table fails without rewriting the checkout.
+Run `pnpm docs:ipc` to refresh the dictionary. `pnpm docs:build` runs the read-only `pnpm docs:ipc:check` before bundling. `pnpm docs:gen` handles only the schema.
 
 ## Calling Convention
 

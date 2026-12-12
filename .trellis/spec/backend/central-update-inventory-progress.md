@@ -2,9 +2,7 @@
 
 ## 1. Scope / Trigger
 
-当 Update Center 库存刷新需要向前端展示仓库级真实进度时使用本契约。它覆盖 Rust
-snapshot 生命周期、Tauri event、Zustand 合并状态和模式弹窗；不改变库存响应、缓存
-格式、检查范围或最多 4 路仓库下载并发。
+2.0 的更新中心由 `crates/skillport-desktop/src/models/central/` 接收核心进度。任务身份与取消见[桌面契约](../desktop/job-correlation-cancellation.md)。以下 Tauri 事件与 Zustand 合并只适用于 1.x 兼容壳，库存响应、缓存格式、检查范围和最多 4 路仓库下载并发仍由 core 维护。
 
 ## 2. Signatures
 
@@ -144,7 +142,7 @@ listen<SkillUpdateInventoryProgressPayload>(
 - Component/controller：准备/确定/finalizing 状态、1-4 个活跃仓库、长名称、progressbar
   ARIA、scope skills 与 queryable repository 文案、unsupported tab/count/reason、失败恢复选择
   和 toast、成功打开正确 tab。
-- 收尾：定向测试后运行 `just ci`；Windows Tauri 手动验证真实多仓库进度与失败重试。
+- 收尾：定向测试后运行 `just ci`；1.x 兼容壳在 Windows Tauri 手动验证真实多仓库进度与失败重试。
 
 ## 7. Wrong vs Correct
 

@@ -1,6 +1,8 @@
 # SkillPort
 
-`SkillPort` is a Tauri desktop app for managing AI coding agent skills across multiple platforms from one place.
+SkillPort 2.0 is a native Rust and GPUI desktop app for managing AI coding agent skills across platforms.
+
+**Development version.** 2.0 has not been released. See [Download](#download) for published builds and upgrade guidance.
 
 [中文文档](README_CN.md)
 
@@ -25,11 +27,11 @@
 - Collections for organizing skills and batch-installing them to platforms.
 - Discover scan for project-level skill libraries on local disks.
 - Marketplace browsing and GitHub repository import with authenticated requests and retry fallback.
-- Fast search for large skill libraries with deferred queries, lazy indexing, and virtualization.
-- Light Glass interface: translucent panels on a mint-to-lavender canvas, with Glass Light and Glass Dark themes, a sans-serif (Geist) body font, and the Windows 11 Mica window material (opaque fallback on Windows 10).
+- Dashboard with work queues, activity and platform status. Search with `Ctrl+K` or browse virtual lists and grids.
+- System, light and dark themes. Windows 11 build 22621 or newer supports Mica and Mica Alt. A solid background is available everywhere and used when transparency is unavailable.
 - Portable `.skillport` bundles: export the full Central library (skill files, tags, tag groups, saved views, and source registries) to one file and import it on another installation or target. Import previews every skill first, skips identical content automatically, and asks before overwriting changed skills (with a backup). Credentials are never included. Legacy JSON state exports are no longer accepted.
 - Bilingual UI, onboarding, and responsive navigation.
-- **Central Library**: structured query syntax (`tag:`, `repo:`, `owner:`, `has:source`, etc.), URL-as-state, saved views, command palette (`Ctrl+K`), tag groups, and group-by views (none / repository / owner / tag / status).
+- **Central Library**: structured query syntax (`tag:`, `repo:`, `owner:`, `has:source`, etc.), saved views, command palette (`Ctrl+K`), tag groups, and group-by views (none / repository / owner / tag / status).
 
 ## Rules
 
@@ -52,31 +54,18 @@ SkillPort can manage a remote Linux or macOS user's global skills through SSH. T
 
 Remote mode manages the selected remote user's directories only. It does not modify local skills unless the active target is switched back to Local.
 
-## Screenshots
+## Desktop preview
 
-### Central skills and platform installs
+Windows 11 screenshots from a development build with a sample library. The sidebar groups the library, sources, insights, platforms and projects. Use **Browse Central Skills** to open the library.
 
-![Central skills library view](images/01.png)
+![Light Dashboard with Mica, queues and enabled platforms](images/gpui-dashboard-light-mica.png)
 
-### Review installed skills on a specific platform
+<details>
+<summary>Dark theme</summary>
 
-![Platform skill view](images/06.png)
+![Dark Dashboard with a solid background](images/gpui-dashboard-dark-solid.png)
 
-### Manage project-local skills
-
-![Project skills view](images/03.png)
-
-### Browse marketplace publishers and skills
-
-![Marketplace view](images/04.png)
-
-### Import skills from a GitHub repository
-
-![GitHub repository import wizard](images/02.png)
-
-### Organize reusable collections
-
-![Skill collections view](images/05.png)
+</details>
 
 ## Local CLI
 
@@ -108,10 +97,13 @@ options, JSON output, exit codes, write confirmation, and agent usage.
 
 ## Download
 
-- Latest release: <https://github.com/bahayonghang/skillsport/releases/latest>
-- Current desktop release targets: Windows x64 (`.exe`, `.msi`, `.zip`), macOS Universal (`.dmg`, `.zip`, `.tar.gz`), and Linux x86_64 / arm64 (`.deb`, `.rpm`, `.AppImage`)
-- Windows auto-update uses a Tauri-signed final NSIS artifact plus `latest.json`; this updater `.sig` is separate from Windows Authenticode. macOS remains unsigned / not notarized, and Linux arm64 availability depends on the GitHub Actions runner matrix.
-- Maintainers: manually rehearse an exact `origin/main` commit SHA before publishing. Rehearsal retains validated artifacts without creating a GitHub Release; only a `v<semver>` tag can enter the protected publish path, which requires Azure Authenticode, updater signature, checksum, provenance attestation, and fresh-download verification.
+Choose a published version on [GitHub Releases](https://github.com/bahayonghang/skillsport/releases/latest). The 2.0 packages below describe the release plan. Check the version and assets on the release page before installing.
+
+- **Windows x64** — run the NSIS `.exe` for a standard installation or choose the MSI `.msi` for managed deployment. Both install the companion CLI. The portable ZIP contains only `skillport.exe`. Extract it before launching. The GPUI app does not require WebView2.
+- **macOS Universal** — open the `.dmg` and drag SkillPort to Applications, or use the `.zip` or `.tar.gz` archive. The macOS build is unsigned and not notarized.
+- **Linux x86_64** — install a `.deb` or `.rpm` with your package manager, or make the `.AppImage` executable and launch it. Check for arm64 assets on the release page.
+- **Moving from 1.x** — back up `~/.skillsmanage/` and any external Central directory first. The 1.1.4 bridge is designed to carry preferences across versions. Earlier builds may leave some interface settings at their defaults. In-place upgrade testing is still pending.
+- **Updates** — Windows verifies the updater `.sig` over the final NSIS installer referenced by `latest.json`. Windows Authenticode is checked separately during release. macOS and Linux users download updates from Releases. See the [release process](docs/reference/release-process.md).
 
 ### macOS Unsigned Build
 
@@ -181,81 +173,34 @@ Custom platforms can be added through Settings.
 ## Privacy & Security
 
 - **Local-first storage** — metadata, collections, scan results, settings, and cached AI explanations stay in `~/.skillsmanage/db.sqlite` or the local skill directories you manage. The `.skillsmanage` path is kept for compatibility with existing installations.
-- **No telemetry** — the app does not include analytics, crash reporting, or usage tracking.
-- **Network access is feature-driven** — outbound requests only happen when you explicitly use marketplace sync/download, GitHub import, or AI explanation generation.
+- **Local usage statistics** stay on the selected target or in its cache. The app does not send usage telemetry.
+- **Network access** includes checking for updates on startup when enabled, marketplace sync, GitHub imports, remote connections and AI features. Downloading an app update requires a user action.
 - **SSH is target-scoped** - SSH connections are made only for the active remote target, and remote file changes stay under that remote user's configured skills directories.
 - **Credentials stay on this device** — GitHub PATs, AI API keys, and SSH passwords are saved through the OS credential store when available. On Windows, if the credential store is unavailable, SkillPort falls back to an app-local DPAPI-protected secret file under `~/.skillsmanage/protected-secrets/`.
 - **Legacy secret migration** — older GitHub PAT and AI API key values found in SQLite settings are migrated to the secret store and then removed from settings. If no persistent protected store is available, the value is kept only for the current app session.
 - Never post real secrets in issues, pull requests, screenshots, or logs.
 
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Desktop framework | Tauri v2 |
-| Frontend | React 19, TypeScript, Tailwind CSS 4 |
-| UI components | shadcn/ui, Lucide icons |
-| State management | Zustand |
-| Markdown | react-markdown |
-| i18n | react-i18next, i18next-browser-languagedetector |
-| Theming | Light Glass design tokens (Glass Light / Glass Dark) |
-| Backend | Rust (serde, sqlx, chrono, uuid) |
-| Database | SQLite via sqlx (WAL mode) |
-| Routing | react-router-dom v7 |
-
 ## Development
 
-### Prerequisites
+The native desktop uses GPUI, gpui-kit, domain models and typed English and Chinese locale keys. The shared Rust core stores metadata in SQLite via SQLx. The 1.x React and Tauri shell remains for compatibility until cutover.
 
-- [Node.js](https://nodejs.org/) 26 (see `.node-version`)
-- [pnpm](https://pnpm.io/), latest stable release
-- [Rust toolchain](https://rustup.rs/) 1.100.0 (see `rust-toolchain.toml`)
-- Tauri v2 system dependencies: <https://v2.tauri.app/start/prerequisites/>
-
-The repository pins Node 26 and Rust 1.100.0. Prefer the latest stable pnpm; the repository does not pin a pnpm version.
-
-### Install Dependencies
+Use Node 26, the latest stable pnpm, Rust 1.100.0 and just. On Windows install MSVC, the Windows SDK and CMake. Full CI also requires the [1.x Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-pnpm install
-```
-
-### Common Just Commands
-
-```bash
+pnpm install --frozen-lockfile
 just doctor
+cargo build -p skillport-desktop --locked
+cargo test -p skillport-desktop --locked
 just check
 just ci
 just audit
-just version-check
-just dev
-just build
-just install
-just help
 ```
 
-- `just doctor` is a read-only toolchain and Tauri prerequisite diagnostic. It reports missing or mismatched tools without installing packages, changing PATH, or switching toolchains.
-- `just check` runs the quick static/generated-artifact lane while you iterate. It is not a replacement for the complete `just ci` and `just audit` gates before opening or merging a pull request.
-- `just ci` runs the platform-independent `common` lane (read-only version/generated checks, frontend validation/build, documentation, Rust entrypoint/format/IPC contracts) in parallel with the current platform's all-target Clippy and locked Rust tests.
-- `just version-check` verifies that Tauri and Cargo metadata match `package.json` without modifying the working tree. Use `just sync-version` to update them explicitly.
-- `just dev` starts the Tauri development app directly.
-- `just build` builds the desktop app for the current platform and copies the latest bundle artifact to `outputs/` (`.exe` on Windows, `.app` + `.dmg` on macOS, `.AppImage`/`.deb` on Linux).
-- `just install` builds the Windows NSIS installer, copies it to `outputs/`, and runs it in passive mode. On macOS, it prints a reminder and runs `just build` instead.
-- `just help` lists the public recipes. `just` with no arguments still runs `sync-version`, the first recipe.
+To try a development build, use the [isolated launch instructions](docs/agents/build-and-test.md#desktop-build). Use a disposable home and sample data. See [Windows packaging](packaging/windows/README.md) to build the 2.0 installers.
 
-### Run in Development
-
-```bash
-pnpm tauri dev
-```
-
-The Vite dev server runs on port `24200`.
-
-### Validation
-
-```bash
-just ci
-```
+- `just doctor` diagnoses tools without installing anything. `just version-check` checks version metadata without writing.
+- `just check` runs quick checks. `just ci` runs common checks, the 1.x build, documentation, Clippy and locked Rust tests. Both recipes synchronize version metadata locally. `just audit` checks dependencies.
+- `just dev`, `just build` and `just install` still target the **1.x compatibility shell**. The last command runs an installer on Windows.
 
 GitHub runs independent `common`, Windows Rust, Linux Rust, macOS Rust, and supply-chain lanes for pull requests targeting `dev` or `main`. The stable `just-ci` check reports success only when every required lane succeeds. Direct manual dispatches also run cross-platform smoke packages; the desktop release workflow calls the same frozen-SHA quality gate and owns formal release packaging.
 
@@ -265,29 +210,11 @@ GitHub runs independent `common`, Windows Rust, Linux Rust, macOS Rust, and supp
 
 ## Project Structure
 
-```text
-skillport/
-├── src/                        # React frontend
-│   ├── components/             # UI components
-│   ├── i18n/                   # Locale files and i18n setup
-│   ├── lib/                    # Frontend helpers
-│   ├── pages/                  # Route views
-│   ├── stores/                 # Zustand stores
-│   ├── test/                   # Vitest + RTL tests
-│   └── types/                  # Shared TypeScript types
-├── src-tauri/                  # Rust backend
-│   └── src/
-│       ├── commands/           # Tauri IPC handlers
-│       ├── db.rs               # SQLite schema, migrations, queries
-│       ├── lib.rs              # Tauri app setup
-│       └── main.rs             # Desktop entry point
-├── docs/                       # VitePress docs, product notes, design assets
-├── public/                     # Static assets
-├── scripts/                    # Build and maintenance helpers
-├── CHANGELOG.md                # English changelog
-├── CHANGELOG.zh.md             # Chinese changelog
-└── release-notes/              # GitHub release notes
-```
+- `crates/skillport-desktop/` — GPUI shell, domain models, controls, themes and updater.
+- `crates/skillport-core/` — operations, services, database and target handling.
+- `crates/skillport-cli/` — companion CLI.
+- `packaging/` and `scripts/release/` — platform packages and release verification.
+- `src/` and `src-tauri/` — 1.x compatibility code and shared inputs including locales, marketplace catalog and icons. See [the code map](code_map.md).
 
 ## Database
 
@@ -315,14 +242,12 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and data-handling not
 A bilingual VitePress documentation site lives under `docs/`. To preview locally:
 
 ```bash
-pnpm docs:gen
-pnpm docs:gen:check
 pnpm docs:dev
 pnpm docs:build
 pnpm docs:preview
 ```
 
-Run `pnpm docs:gen` after changing Tauri commands or database schema sources and commit the two refreshed files under `docs/architecture/_generated/`. `pnpm docs:gen:check` and `pnpm docs:build` are read-only: they fail on generated-file drift instead of rewriting the checkout.
+Run `pnpm docs:gen` for schema changes only and `pnpm docs:ipc` for the 1.x command dictionary. Commit generated changes in `docs/architecture/_generated/`. `pnpm docs:dev` regenerates both files before serving. `pnpm docs:build` runs `pnpm docs:gen:check` and `pnpm docs:ipc:check` without rewriting tracked files.
 
 The English entry point is `/`, and the Chinese mirror is `/zh/`. Build output is written to `dist-docs/` at the repository root. Published releases deploy that artifact to GitHub Pages; maintainers can also dispatch the Docs workflow from canonical `main` for migration or recovery. The workflow deploys the single build artifact and then verifies the public SkillPort page.
 

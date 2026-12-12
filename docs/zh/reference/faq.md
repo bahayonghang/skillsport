@@ -27,8 +27,8 @@ xattr -dr com.apple.quarantine "/Applications/SkillPort.app"
 
 然后从 Finder 启动。
 
-**需要单独安装 Tauri 运行时吗？**
-不需要。安装包是自包含的；Tauri 前置依赖只在自行构建开发版时才需要。
+**2.0 需要 WebView 吗？**
+不需要。GPUI 桌面原生渲染，Tauri 依赖只用于 1.x 兼容构建。
 
 ## 技能
 
@@ -60,9 +60,9 @@ GitHub 匿名请求每小时 60 次。在 设置 → GitHub 中填入 PAT（公�
 ## 数据卫生
 
 **GitHub PAT 存在哪里？**
-`settings` 表 key `github.pat`，未加密存储。请用 OS 用户权限保护好 `~/.skillsmanage` 目录。
+`SecretStore` 使用 SQLite 之外的受保护存储。无法安全持久化时仅在当前会话内存中保留。
 
 **怎样在两台机器之间迁移？**
-设置 → 数据 → 导出，把 JSON 拷到目标机后导入。导出时密钥已被剥离，请在新机器重新填入。
+在中央库使用[便携技能包](./state-import-export.md)。凭据需另行配置。
 
 Last reviewed: 2026-05-04

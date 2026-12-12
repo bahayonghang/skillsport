@@ -1,5 +1,5 @@
 //! Async action failure feedback: the 2.0 form of the 1.x
-//! `.trellis/spec/frontend/async-error-feedback.md` contract.
+//! `.trellis/spec/desktop/async-error-feedback.md` contract.
 //!
 //! The model keeps business state (loading, its error, reload-required); the
 //! visible caller owns the interaction feedback:

@@ -22,7 +22,7 @@ Vocabulary that appears across the UI, source code, and docs.
 | Repository | 技能仓库 | Local metadata grouping Central skills by their source repo |
 | Tag | 标签 | Local taxonomy entry, manual or AI-suggested |
 | Operation Log | 操作日志 | Structured row in `operation_logs` recording user-visible actions such as install, uninstall, scan, settings, target switch, import, or export |
-| Runtime Log | 运行时日志 | Bounded daily `skillport-YYYY-MM-DD.log` file for frontend/backend diagnostics; separate from Operation Log |
+| Runtime Log | 运行时日志 | Bounded daily `skillport-YYYY-MM-DD.log` file for runtime diagnostics; separate from Operation Log |
 | Observability Console | 可观测性控制台 | `/logs` UI with separate Operation and Runtime modes |
 | Target | 目标 | Either Local or an SSH host; the destination AppState resolves for commands |
 | Active Target | 活动目标 | The Target currently selected in the SSH banner |

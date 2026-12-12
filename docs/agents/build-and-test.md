@@ -8,6 +8,9 @@ does not declare a pnpm version; hosted setup requests `latest`.
 `pnpm run` and `pnpm exec` from installing or replacing dependencies implicitly. Install
 dependencies explicitly with `pnpm install --frozen-lockfile` before running checks.
 
+For GPUI on Windows install MSVC C++ tools, Windows SDK and CMake.
+Node and pnpm drive VitePress, checks, release scripts and the 1.x compatibility renderer.
+
 ## Read-only review entry
 
 Hosted CI and local review that must not rewrite tracked files use:
@@ -25,8 +28,7 @@ registry or verify that the installed version is the latest release. Direct CLI 
 `node node_modules/vitest/vitest.mjs` is **direct** evidence only; the direct command is
 not a substitute for canonical `pnpm exec` or `just ci`.
 
-`just ci` is the parent repository completion gate. This harness-rules child does not treat it as
-already run.
+For the full local completion gate use `just ci`. Its version sync can modify tracked metadata.
 
 ## Fast Feedback
 
@@ -35,7 +37,7 @@ already run.
   sets `pnpm_config_pm_on_fail=ignore`. Doctor never installs packages, switches a toolchain,
   modifies PATH, or prints credentials.
 - `just check` runs the quick CI lane after synchronizing version metadata locally.
-- `just version-check` verifies package, Tauri, and Cargo versions without changing files.
+- `just version-check` verifies package, 1.x Tauri and Cargo versions without changing files.
 
 ## Rust platform lane
 
@@ -46,10 +48,10 @@ and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS host
 
 ## Required Gates
 
-- `just ci` is the repository completion gate. It runs common checks, frontend validation/build,
+- `just ci` is the repository completion gate. It runs common checks, 1.x renderer validation/build,
   documentation checks, Rust formatting/IPC checks, current-platform Clippy and locked Rust tests.
 - `just audit` checks dependency advisories.
-- Frontend changes normally require `pnpm typecheck` and `pnpm lint`; interaction/state changes
+- Changes to the 1.x renderer normally require `pnpm typecheck` and `pnpm lint`; interaction/state changes
   also require the focused Vitest tests.
 - Rust changes normally require, from the repository root (one Cargo workspace:
   `crates/skillport-core`, `crates/skillport-cli`, `crates/skillport-desktop`, `src-tauri`),
@@ -75,6 +77,41 @@ and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS host
 
 ## Desktop Build
 
+Build the native 2.0 app from the root. For a local test, use a disposable home with
+fixture data. Close the app before leaving the test environment. This PowerShell
+example starts a clean instance in a separate process and leaves the parent
+environment untouched. Keep tests away from personal libraries and credentials.
+
+```powershell
+cargo build -p skillport-desktop --locked
+if ($LASTEXITCODE -ne 0) { throw "Desktop build failed" }
+$fixture = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+$envs = @{
+    HOME = $fixture.FullName
+    USERPROFILE = $fixture.FullName
+    APPDATA = $fixture.FullName
+    LOCALAPPDATA = $fixture.FullName
+}
+$data = Join-Path $fixture.FullName '.skillsmanage'
+Start-Process target/debug/skillport-desktop.exe -Environment $envs -ArgumentList "--data-dir `"$data`"" -Wait
+```
+
+Use PowerShell 7.4+ for `-Environment`. The explicit data directory skips production
+protocol repair. For theme and interaction changes inspect native Windows captures
+in light and dark, opaque without activation and Mica in the foreground. Track
+reference hardware, UIA, PresentMon, DPI, motion and high contrast separately in #123.
+
+## Generated documentation
+
+- Schema in `crates/skillport-core/src/db/schema/` → `pnpm docs:gen` → `data-model.md`.
+- 1.x commands and registry → `pnpm docs:ipc` → `ipc-commands.md`. Also run `pnpm ipc:codegen`
+  for TypeScript bindings. Commit changed output in `docs/architecture/_generated/`.
+- `pnpm docs:build` checks both files without writing them (`pnpm docs:gen:check`,
+  `pnpm docs:ipc:check`), then builds VitePress. CI runs those checks once in the quick
+  lane before the common lane builds the site.
+
+## 1.x compatibility and packaging
+
 - `just help` lists the public recipes. `just` with no arguments still runs `sync-version`.
 - `just dev` starts Tauri development mode after checking that installed Tauri npm packages match the lockfile and Cargo.lock major.minor.
 - `just build` runs the platform bundle and copies the newest Windows NSIS installer into
@@ -82,7 +119,7 @@ and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS host
 - `just install` builds first, then runs the newest Windows installer passively.
 - Packaging changes require a successful `pnpm tauri build` and confirmation that the installer
   artifact exists. A frontend-only build is insufficient.
-- That build checks the compatibility shell. GPUI release rehearsal separately builds
+- That build checks the 1.x compatibility shell. GPUI release rehearsal separately builds
   `cargo build -p skillport-desktop --release --locked` and
   `cargo build -p skillport-cli --release --locked`, then uses
   `scripts/release/build-windows-artifacts.mjs` or `scripts/release/build-unix-artifacts.mjs`.

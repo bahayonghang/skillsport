@@ -150,6 +150,7 @@ describe("CI workflow contract", () => {
     expect(CI_LANES.quick.map((step) => step.name)).toEqual([
       "version",
       "docs-generated",
+      "docs-ipc",
       "typecheck",
       "lint",
       "capability",

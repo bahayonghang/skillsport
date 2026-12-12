@@ -72,4 +72,4 @@
 ## Quality Check
 
 - `cargo test --lib -- portable_bundle skill_tree central_updates`
-- `pnpm ipc:codegen`、`pnpm docs:gen`，确认生成产物已提交。
+- 修改 1.x 命令运行 `pnpm ipc:codegen`、`pnpm docs:ipc`，修改数据库 schema 运行 `pnpm docs:gen`，确认生成产物已提交。

@@ -6,7 +6,7 @@ The Marketplace view aggregates remote skill catalogs so you can discover and in
 
 | Tab | Content | Source |
 |-----|---------|--------|
-| Recommended | A curated set of vetted skills, grouped by tag. | Bundled with the app (`src/data/officialSources.ts`). |
+| Recommended | Curated skills grouped by tag. | Bundled `src/data/marketplace.json`. |
 | Official sources | A directory of well-known publishers and their repositories. | Bundled list, refreshed via app updates. |
 | My sources | Your own remote sources (GitHub repos you have added). | Stored locally in the SQLite settings table. |
 

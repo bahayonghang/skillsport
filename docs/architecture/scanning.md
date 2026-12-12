@@ -47,7 +47,7 @@ There are no implicit roots. Each project root is added explicitly by the user v
 
 ### Install / Uninstall
 
-`crud::install_skill_to_project_impl` and `uninstall_skill_from_project_impl` are the only writers for the install / uninstall transition. Install requires a centralised skill (`is_central = true && canonical_path IS NOT NULL`) and accepts a `method` of `symlink` (default) or `copy`. Symlink failure (Windows without Developer Mode) is bubbled up as a plain error string for the front-end toast.
+Project installation requires a Central skill and supports symlink or copy. If Windows blocks symlinks, the desktop reports a localized error.
 
 ### Removal
 
@@ -60,6 +60,6 @@ The legacy `services::discovery` module — full-disk crawl, hard-coded scan roo
 ## Re-scan Performance
 
 - Scanner reuses `agent_skill_observations` rows so a clean re-scan is O(file count), not O(agent × file count).
-- Project scan prunes psi rows for `(skill_id, agent_id)` pairs that no longer exist on disk to keep the UI list bounded; the IPC layer emits `project:scanned` so the front-end refreshes without a full reload.
+- Rescanning removes stale project installation rows. Updates reach the desktop through core events.
 
 Last reviewed: 2026-05-14

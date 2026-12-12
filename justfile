@@ -92,7 +92,7 @@ dev:
 # 步骤6：本地预览文档站
 # ========================================================================
 # 目标：
-# 1) 先按当前 Rust/数据库源码刷新 IPC 字典与 schema 表（pnpm docs:gen）
+# 1) 先按当前 Rust/数据库源码刷新 schema 表（pnpm docs:gen）与 1.x IPC 字典（pnpm docs:ipc）
 # 2) 启动 VitePress 开发服务器，srcDir 为仓库根 docs/
 # 生成本地文档并启动预览
 docs:

@@ -12,7 +12,7 @@ product
 
 ## Product Purpose
 
-SkillPort 是一个跨平台 AI 技能管理桌面应用（Tauri + 本地 SQLite，本地优先）。它以 `~/.agents/skills/` 中央目录为技能的唯一真实来源，通过符号链接把技能安装到各 agent 平台目录，并提供技能市场、集合、项目级管理、使用统计等能力。
+SkillPort 2.0 是一个本地优先的跨平台 AI 技能管理桌面应用，使用 Rust、GPUI 与 SQLite。它以 `~/.skillsmanage/skills/` 为私有中央目录，通过符号链接或复制把技能安装到各 agent 平台目录，并提供技能市场、集合、项目级管理、使用统计等能力。
 
 存在的理由：AI 编程工具碎片化，技能资产没有统一的家。成功的样子是——用户不再手动管理 symlink 和散落的 SKILL.md，打开应用就能看清全局安装状态、按需一键分发，且界面状态始终如实反映文件系统真相。
 

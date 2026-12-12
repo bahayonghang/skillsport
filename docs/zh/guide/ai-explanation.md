@@ -25,14 +25,14 @@ AI 解释会用通俗语言总结一个 skill 在做什么。安装陌生 skill 
 | OpenRouter | `openrouter.ai/api/v1` | 一个 key 连接多家模型的代理。 |
 | 自定义 | 可配置 | 任意 OpenAI 兼容端点。 |
 
-提供商列表存于 `src/data/aiProviders.ts`，跟随版本更新；国区与国际端点都有预填。
+桌面端提供商配置位于 `crates/skillport-desktop/src/views/settings/ai.rs`。
 
 ## 配置
 
 Settings → AI 提供以下字段：
 
 - **提供商** — 选上表中任意一个。
-- **API key** — 存在本地 SQLite settings 表，应用本身不做静态加密。
+- **API key** — 由 `SecretStore` 保护，不写入 SQLite。
 - **模型** — 各提供商的模型名（如 `claude-haiku-4-5`、`glm-4.5-flash`）。
 - **API base URL** — 走代理或自托管时可覆盖。
 - **temperature** 等可选参数（按提供商支持情况而定）。

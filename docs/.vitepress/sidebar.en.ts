@@ -43,14 +43,14 @@ export const sidebarEn: DefaultTheme.SidebarMulti = {
       text: 'Foundations',
       items: [
         { text: 'Overview', link: '/architecture/overview' },
-        { text: 'Frontend', link: '/architecture/frontend' },
-        { text: 'Backend', link: '/architecture/backend' },
+        { text: 'GPUI desktop', link: '/architecture/frontend' },
+        { text: 'Shared core', link: '/architecture/backend' },
       ],
     },
     {
       text: 'Reference',
       items: [
-        { text: 'IPC Commands', link: '/architecture/ipc-commands' },
+        { text: '1.x IPC commands', link: '/architecture/ipc-commands' },
         { text: 'Data Model', link: '/architecture/data-model' },
       ],
     },

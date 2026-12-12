@@ -10,7 +10,7 @@ visibility.
 ## 2. Signatures
 
 ```rust
-// src-tauri/src/http_identity.rs
+// crates/skillport-core/src/http_identity.rs
 pub(crate) const APP_USER_AGENT: &str =
     concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
 

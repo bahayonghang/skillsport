@@ -1,6 +1,6 @@
 # Dashboard 数据契约
 
-[1.x 的数据契约](../frontend/dashboard-data-contract.md) 在 GPUI 中由 `crates/skillport-desktop/src/models/dashboard.rs`、`views/dashboard.rs` 和 `shell/dashboard.rs` 承接。普通启动进入 Dashboard。数据库恢复页优先，导入提示和首次引导仍由外壳管理。性能脚本显式进入 Central 的条件见 [测量说明](../../../docs/specs/2.0-gpui/perf-baseline.md)。
+GPUI 的首页数据契约由 `crates/skillport-desktop/src/models/dashboard.rs`、`views/dashboard.rs` 和 `shell/dashboard.rs` 承接。普通启动进入 Dashboard。数据库恢复页优先，导入提示和首次引导仍由外壳管理。性能脚本显式进入 Central 的条件见 [测量说明](../../../docs/specs/2.0-gpui/perf-baseline.md)。
 
 ## 当前目标
 

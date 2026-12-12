@@ -4,7 +4,7 @@
 
 新增或修改 Rules IPC、共享规则格式、文件 symlink、导入备份或恢复时适用。
 Rules 是独立文件领域，不使用 Skill uid、SQLite 表或 `ensure_centralized`。
-前端交互契约见 `../frontend/rules-management.md`。
+桌面交互契约见 [Rules](../desktop/rules.md)。
 
 ## 2. Signatures
 
@@ -23,7 +23,7 @@ Rules 是独立文件领域，不使用 Skill uid、SQLite 表或 `ensure_centra
 | `recover_rule_operation` | `operationId` | `RuleMutationResult` |
 
 具体 Rust DTO 位于 `services/rules/types.rs`，签名位于 `commands/rules.rs`。
-修改后运行 `pnpm ipc:codegen` 与 `pnpm docs:gen`。禁止手写 generated map。
+改动 1.x 命令后运行 `pnpm ipc:codegen` 与 `pnpm docs:ipc`，改动数据库 schema 后运行 `pnpm docs:gen`。禁止手写 generated map。
 
 ## 3. Contracts
 

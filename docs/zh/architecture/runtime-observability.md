@@ -9,26 +9,13 @@
 **决策：** SkillPort 使用双层日志模型：
 
 - **Operation Log** 保持在 SQLite（`operation_logs`）中，记录安装、卸载、扫描、设置变更、target 切换、导入、导出等用户可见操作。
-- **Runtime Log** 使用有界日文件，文件名为 `skillport-YYYY-MM-DD.log`，记录后端 tracing 与前端诊断事件，例如 `error`、`unhandledrejection`、显式 `frontend.runtime` 事件和 IPC 失败。
+- **Runtime Log** 将诊断写入有界日文件 `skillport-YYYY-MM-DD.log`。旧渲染器诊断仅适用于 1.x。
 
 两层在 Observability Console UI 中汇合，但不共享存储或生命周期规则。
 
 ## 命令策略与关联追踪
 
-`crates/skillport-core/src/ipc_registry.rs` 是全部 runtime command 及其唯一日志策略的权威来源：`operation`、
-`runtime-only` 或 `excluded`。生成的 [IPC 命令字典](./ipc-commands.md) 同时是当前命令审计矩阵；它直接从
-registry 生成，不依赖手工维护的命令总数。
-
-```text
-前端 IPC 调用
-  └─ 合法 correlation UUID
-      ├─ Operation Log 行（用户可见副作用）
-      ├─ backend Runtime rejection（安全且已审查的诊断）
-      └─ frontend Runtime rejection（renderer 视角）
-```
-
-Operation command 使用 Operation 行 UUID 作为 correlation ID。Runtime-only 失败使用同格式 UUID，但不制造
-业务审计历史。backend 与 frontend Runtime 事件是两个独立视角，并显式标注 event source。
+`crates/skillport-core/src/ipc_registry.rs` 为每个已注册操作定义策略。`OperationRunner` 对 GPUI 任务桥和 1.x 适配器应用这些策略。[1.x 命令字典](./ipc-commands.md)记录兼容映射。通过关联 ID 对照操作与运行时记录。
 
 ## 为什么 Operation Log 使用 SQLite
 
@@ -41,11 +28,11 @@ Operation Log 是长期产品数据，需要结构化筛选、稳定分页、tar
 Runtime Log 是短生命周期诊断轨迹。文件日志更适合这一层，因为：
 
 - Rust 后端可以在数据库或 UI 就绪前写入 tracing 输出；
-- 前端诊断事件可以追加写入，不需要数据库迁移；
+- 追加诊断不需要数据库迁移。
 - 日文件便于检查、复制、redact、导出和删除；
 - 保留策略可以通过删除 14 天前的匹配文件实现。
 
-只有匹配 `skillport-YYYY-MM-DD.log` 的文件能被列出、读取、导出或删除。后端会拒绝任意文件名，避免 IPC 表面穿越日志目录。
+只能列出、读取、导出或删除符合规则的日文件，不接受任意路径。
 
 ## Observability Console 契约
 
@@ -81,7 +68,7 @@ Runtime Log 的生命周期更严格：
 ## 排障流程
 
 1. 从失败的 Operation 行复制 correlation UUID。
-2. 打开匹配 Runtime evidence，对照 backend 与 frontend 两个来源。
+2. 打开对应的运行时记录并核对来源。
 3. 依据已审查 code、phase 和 retryable 决定下一步，不从 raw JSON 猜测原因。
 4. 只读/preview 本就不应产生 Operation 行时，直接用返回的 correlation UUID 筛选 Runtime。
 5. 异常终止后残留的 `started` 行会在下次一次性启动审计中转为 `interrupted`。

@@ -1,7 +1,7 @@
 //! Sidebar platform targets: visibility, the Universal virtual group, counts
 //! (port of 1.x `lib/platformRegistry.ts`, `lib/platformVisibility.ts`,
 //! `lib/platformTargetGroups.ts` and `Sidebar.platformCount`; contract
-//! `.trellis/spec/frontend/platform-grouping.md`).
+//! `.trellis/spec/desktop/platform-grouping.md`).
 //!
 //! [`UNIVERSAL_REGISTRY`] is the desktop copy of the 1.x registry. Until the
 //! renderer is deleted (W3-08) both exist; `tests.rs` parses the TypeScript

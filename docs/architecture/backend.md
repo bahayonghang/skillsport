@@ -1,37 +1,22 @@
-# Backend
+# Shared core
 
-The Rust side is a Tauri v2 application split into thin IPC handlers, domain services, target adapters, and a sqlx-backed SQLite layer.
-
-## Crate Layout
-
-```text
-src-tauri/src/
-├── lib.rs             Tauri builder + invoke_handler list
-├── main.rs            Entry point — calls lib::run()
-├── path_utils.rs      Cross-platform path helpers
-├── paths.rs           Stable application paths (~/.skillsmanage)
-├── central_migration.rs  Legacy ~/.agents/skills → private store migration
-├── commands/          IPC handlers, grouped by domain
-├── services/          Pure business logic
-├── targets/           Local + SSH execution
-└── db/                Pool + versioned migrations + schema + repos
-```
+`crates/skillport-core` is independent of GPUI and Tauri. Under `src/`, `operations/` exposes domain operations, `services/` implements business rules, `targets/` resolves transport, and `db/` owns SQLite. The GPUI task bridge and 1.x command adapters share these boundaries.
 
 ## AppState
 
-`AppState` (`crates/skillport-core/src/state.rs`, built by `AppState::new` during core start-up) is shared via `tauri::State<AppState>`:
+`AppState` in `crates/skillport-core/src/state.rs` provides shared runtime state. Examples include the following fields.
 
 | Field | Purpose |
 | --- | --- |
 | `db: DbPool` | Always-local sqlite pool for the user's machine |
-| `targets: TargetRegistry` | Active target (Local / SSH / WSL) + cache of remote pools |
+| `targets: TargetRegistry` | Local, SSH and WSL target selection and remote pools |
 | `ai_tag_jobs: AiTagJobRegistry` | Cooperative cancel flags for AI tagging tasks |
 
-Commands that need target-scoped state begin with `AppState::resolve_target_context()`. The returned owned `TargetContext` binds one `ActiveTarget` to its matching SQLite pool, so switching the active target only affects later commands; an in-flight operation keeps its original target, DB, remote-resource identity, and operation-log identity. The legacy `active_db()` and `active_target()` helpers remain for DB-only or identity-only migration paths, but a command must never combine them.
+Resolve one `TargetContext` before starting target-scoped work. It binds the active target to its database, transport and log context. Never combine separate reads of `active_db()` and `active_target()` across a switch.
 
-## Commands Layer
+## Operations
 
-Every registered operation lives under `crates/skillport-core/src/operations/`, one function per command: target resolution, Operation Log context and success summary, reviewed failure, error boundary and the service call. The matching `#[tauri::command]` under `src-tauri/src/commands/` is a thin adapter that translates Tauri inputs and calls it; the 2.0 GPUI shell calls the same function. The command list and policies live in `skillport_core::ipc_registry`; `src-tauri/src/ipc_registry.rs` builds the `tauri::generate_handler!` from it. Files in both directories are domain-scoped:
+GPUI models call `skillport_core::operations` through the bridge. `OperationRunner` applies the registry policies. The 1.x `src-tauri/src/commands/` adapters convert Tauri inputs before invoking the same operations.
 
 | File | Domain |
 | --- | --- |
@@ -39,21 +24,20 @@ Every registered operation lives under `crates/skillport-core/src/operations/`, 
 | `targets.rs` | Active target + SSH target CRUD |
 | `logs.rs` | Operation Log list / get / clear / export + Runtime Log diagnostics |
 | `scanner.rs` | On-demand `scan_all_skills` |
-| `agents.rs` | 27 built-in + custom agents, enable/disable |
+| `agents/` | Built-in and custom platform configuration |
 | `linker.rs` | Install / uninstall / batch install |
 | `skills.rs` | Skill detail / content / file tree / open in OS |
 | `central_metadata.rs` | Repos, tags, AI tag suggestions |
 | `central_updates.rs` | Remote update status + bulk apply |
 | `collections.rs` | Collection CRUD + import / export |
-| `settings.rs` | Key/value + scan directories + GitHub PAT |
-| `discover.rs` | (removed in 0.10.x — replaced by `projects.rs` + `obsidian.rs`) |
+| `settings.rs` | Preferences and protected credential operations |
 | `projects.rs` | Project add / list / rename / pin / scan / install / uninstall / remove |
 | `obsidian.rs` | Obsidian vault scan + source-only import |
 | `github_import.rs` | Repo preview + import + raw fetch |
 | `marketplace.rs` | Registries + cache + AI explanation |
 | `portable_bundle.rs` | Portable `.skillport` bundle export, import preview and apply |
 
-The complete handler list is generated automatically — see [IPC Commands](./ipc-commands.md).
+See the [1.x IPC dictionary](./ipc-commands.md) for the compatibility adapters.
 
 ## Services Layer
 
@@ -84,7 +68,7 @@ The split lets each service own its tests under the same module. Larger services
 | `exec.rs` | Run commands locally or via `ssh` |
 | `cred.rs` | Encrypted password storage |
 | `askpass.rs` | Password helper used by ssh |
-| `commands.rs` | IPC commands (re-exported through `commands::targets`) |
+| `commands.rs` | Target operations supporting the adapters |
 
 Command handlers freeze one `TargetContext` before asynchronous work and pass its explicit target/DB into services. Services do not reread ambient `AppState`; transport-specific execution is constructed from the frozen target.
 
@@ -106,12 +90,8 @@ db/
 
 See [Data Model](./data-model.md) for the table layout.
 
-Desktop setup, `CliContext::open_default`, and `TargetRegistry::remote_db_for` all call the same `open_database*` boundary. A pool is not exposed to Tauri state or the target cache until migration, FK validation, and seed complete.
+Desktop, CLI and remote databases share the `open_database*` boundary. A pool only becomes available after migration, foreign-key checks and seeding.
 
-## Logging and Errors
+## Logging and errors
 
-- **Operation logs.** Long-lived, structured rows in `operation_logs`. Inserted by the linker / projects / marketplace services; surfaced in the Operation layer of the Logs page.
-- **Runtime logs.** Short-lived daily files named `skillport-YYYY-MM-DD.log`. Written by backend tracing and frontend diagnostics, read/exported through whitelisted IPC helpers, and cleaned after the retention window.
-- **Errors.** All commands return `Result<T, String>`. Services bubble `String` for the IPC boundary; rich error context stays inside services until the boundary collapses it for serialization.
-
-Last reviewed: 2026-07-26
+Business operations write structured rows to `operation_logs`. Runtime diagnostics use bounded daily files. Core operations return reviewed codes and safe messages. Desktop localization must never display raw errors. See [Runtime observability](./runtime-observability.md).
