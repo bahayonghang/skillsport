@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    pub(super) marketplace: super::marketplace::Slot,
     skills_cli: super::skills_cli::Slot,
     platform: super::platform::Slot,
     projects: super::projects::Slot,
@@ -31,6 +32,7 @@ pub struct Pages {
 impl Pages {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
+        marketplace: super::marketplace::Slot,
         projects: super::projects::Slot,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
@@ -45,6 +47,7 @@ impl Pages {
         let settings = cx.new(|cx| SettingsPage::new(settings, cx));
         Self {
             projects,
+            marketplace,
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
                 core,
@@ -97,6 +100,7 @@ impl Pages {
         match route {
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
+            Route::Marketplace => self.marketplace.render(window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self

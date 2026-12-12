@@ -70,3 +70,6 @@ impl Catalog {
 
 mod manifest;
 pub use manifest::{FileRow, Manifest};
+
+mod review;
+pub use review::*;

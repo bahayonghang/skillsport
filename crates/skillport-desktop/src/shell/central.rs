@@ -87,6 +87,8 @@ pub struct CentralPage {
     _subscriptions: Vec<Subscription>,
 }
 
+pub(super) struct OpenImport;
+impl EventEmitter<OpenImport> for CentralPage {}
 impl EventEmitter<Route> for CentralPage {}
 
 #[cfg(test)]

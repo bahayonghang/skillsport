@@ -59,6 +59,14 @@ impl CentralPage {
 
     fn more(&self, cx: &Context<Self>) -> impl IntoElement {
         let page = cx.weak_entity();
+        let github = MenuItem::new(
+            "central-github",
+            t(keys::marketplace::githubImportCta),
+            move |_, cx| {
+                let _ = page.update(cx, |_, cx| cx.emit(OpenImport));
+            },
+        );
+        let page = cx.weak_entity();
         let tasks = MenuItem::new("task-center", t(c::taskCenterMenuItem), move |w, cx| {
             page.update(cx, |this, cx| this.tasks(w, cx)).ok();
         });
@@ -84,7 +92,8 @@ impl CentralPage {
         div().debug_selector(|| "central-more".into()).child(menu(
             "central-more",
             label,
-            std::iter::once(tasks)
+            [tasks, github]
+                .into_iter()
                 .chain(updates)
                 .chain([clear])
                 .collect(),

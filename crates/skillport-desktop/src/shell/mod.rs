@@ -6,6 +6,7 @@ pub mod central;
 mod dashboard;
 pub mod import_notice;
 pub mod layout;
+mod marketplace;
 pub mod nav_entries;
 pub mod onboarding;
 pub mod pages;

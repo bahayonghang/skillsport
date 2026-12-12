@@ -155,8 +155,18 @@ impl ImportIntentModel {
         cx.notify();
     }
 
-    /// Close the wizard and drop its session (the placeholder notice's
-    /// close; the W2 wizard owns finer-grained close/reset).
+    pub fn edit(&mut self, source: &str, branch: &str, cx: &mut Context<Self>) {
+        self.session.set_source(source);
+        self.session.set_branch(branch);
+        cx.notify();
+    }
+
+    pub fn set_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
+        self.session.set_session_busy(busy);
+        cx.notify();
+    }
+
+    /// Close and reset before another queued source can be opened.
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.session.close_wizard();
         self.session.reset_session();
