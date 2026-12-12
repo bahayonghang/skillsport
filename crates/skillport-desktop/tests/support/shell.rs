@@ -265,6 +265,7 @@ pub struct Harness {
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
     pub central: Entity<CentralModel>,
+    pub intents: Entity<ImportIntentModel>,
     pub startup: Entity<StartupModel>,
     pub data_watch: Entity<DataWatchModel>,
     pub store: Arc<MemoryStore>,
@@ -389,7 +390,7 @@ pub fn mount_shell_with(
         });
     let deps = ShellDeps {
         central: central.clone(),
-        import_intents: intents,
+        import_intents: intents.clone(),
         target: target.clone(),
         platforms: platform_model.clone(),
         projects: projects.clone(),
@@ -409,6 +410,7 @@ pub fn mount_shell_with(
         platforms: platform_model,
         projects,
         central,
+        intents,
         startup,
         data_watch,
         store,

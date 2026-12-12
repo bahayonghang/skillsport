@@ -111,6 +111,7 @@ pub struct AppShell {
     pub(super) platforms: Entity<PlatformModel>,
     pub(super) projects: Entity<ProjectsModel>,
     central: Entity<CentralModel>,
+    import_intents: Entity<ImportIntentModel>,
     startup: Entity<StartupModel>,
     data_watch: Entity<DataWatchModel>,
     /// The automatic first-run onboarding was opened in this window.
@@ -154,6 +155,7 @@ impl AppShell {
             }),
             cx.observe(&deps.platforms, |_, _, cx| cx.notify()),
             cx.observe(&deps.projects, |_, _, cx| cx.notify()),
+            cx.observe(&deps.import_intents, |_, _, cx| cx.notify()),
             cx.observe_in(&deps.target, window, |this, target, window, cx| {
                 this.report_switch_error(&target, window, cx);
                 cx.notify();
@@ -176,7 +178,8 @@ impl AppShell {
             target: deps.target,
             platforms: deps.platforms,
             projects: deps.projects,
-            pages: Pages::new(deps.central.clone(), deps.import_intents, cx),
+            pages: Pages::new(deps.central.clone(), cx),
+            import_intents: deps.import_intents,
             central: deps.central,
             startup: deps.startup,
             data_watch: deps.data_watch,
@@ -465,6 +468,7 @@ impl Render for AppShell {
                             .border_t_1()
                             .border_color(tokens.divider)
                             .children(startup_view::migration_notice(&self.startup, cx))
+                            .children(super::import_notice::render(&self.import_intents, cx))
                             .child(self.pages.render(&route, title)),
                     );
                 if mode == SidebarMode::Expanded {
