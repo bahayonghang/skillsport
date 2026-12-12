@@ -17,7 +17,7 @@ use crate::launch::{
     ShellReceiver,
 };
 use crate::models::appearance::{AppearanceDeps, AppearanceModel};
-use crate::models::central::{core_source, CentralModel};
+use crate::models::central::CentralModel;
 use crate::models::data_watch::{CoreMarkerSource, DataWatchModel};
 use crate::models::import_intent::ImportIntentModel;
 use crate::models::platforms::{CorePlatformSource, PlatformModel};
@@ -161,7 +161,7 @@ impl ShellModels {
         let events = router.event_sink();
         Self {
             startup,
-            central: cx.new(|cx| CentralModel::new(core_source(core.clone()), cx)),
+            central: cx.new(|cx| CentralModel::production(core.clone(), cx)),
             data_watch: DataWatchModel::create(Arc::new(CoreMarkerSource::new(core.clone())), cx),
             target: TargetModel::create(
                 Arc::new(CoreTargetSource::new(core.clone(), events.clone())),

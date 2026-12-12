@@ -14,7 +14,7 @@ use skillport_core::services::startup::StartupStatus;
 use skillport_core::targets::{TargetKind, TargetSummary};
 use skillport_desktop::i18n::Language;
 use skillport_desktop::models::appearance::StoreFuture;
-use skillport_desktop::models::central::{CentralModel, CentralSkillSummary};
+use skillport_desktop::models::central::{library::Library, CentralModel};
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
 use skillport_desktop::models::import_intent::ImportIntentModel;
@@ -355,11 +355,15 @@ pub fn mount_shell_with(
                         Box::pin(async move {
                             match error {
                                 Some(error) => Err(error),
-                                None => Ok(vec![CentralSkillSummary::new(
-                                    "alpha-skill",
-                                    "alpha-skill",
-                                    Some("Reviews pull requests"),
-                                )]),
+                                None => {
+                                    let skill=serde_json::from_value(serde_json::json!({
+                                        "id":"alpha-skill","uid":"alpha-uid","name":"alpha-skill",
+                                        "description":"Reviews pull requests","file_path":"/alpha",
+                                        "is_central":true,"scanned_at":"","created_at":"","updated_at":"",
+                                        "linked_agents":[],"shared_root_agents":[],"tags":[],"is_source_unknown":true
+                                    })).unwrap();
+                                    Ok(Library{target:"local".into(),rows:vec![skillport_desktop::views::central::Row::new(skill,None,false)],..Default::default()})
+                                },
                             }
                         })
                     }),
