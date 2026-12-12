@@ -98,8 +98,8 @@
 
 ## Projects（1.x 约 1,580 行）— W2-09
 
-- [ ] 项目列表与详情（`ProjectsShell`）、添加 / 重命名 / 移除 / 置顶
-- [ ] 项目级安装（`ProjectInstallDialog`）、Discover 扫描（`project:scanned`）
+- [x] 项目列表与详情（`ProjectsShell`）、添加 / 重命名 / 移除 / 置顶。`shell/projects.rs` 和 `shell/projects/manage.rs` 处理本机项目、名称及路径搜索、分平台列表和网格。
+- [x] 项目级安装（`ProjectInstallDialog`）、Discover 扫描（`project:scanned`）。`shell/projects/install.rs` 按目标安装，`models/projects.rs` 按项目接收后台扫描结果并读回技能。交互回归见 `tests/projects_page.rs`。
 
 ## Collections（1.x 约 1,530 行）— W2-10
 
