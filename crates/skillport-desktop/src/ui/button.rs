@@ -203,7 +203,9 @@ pub struct Button {
     icon: Option<IconName>,
     leading: Option<gpui::AnyElement>,
     trailing: Option<IconName>,
+    trailing_element: Option<gpui::AnyElement>,
     min_w: Option<gpui::Pixels>,
+    full_width: bool,
 }
 
 impl Button {
@@ -217,7 +219,9 @@ impl Button {
             icon: None,
             leading: None,
             trailing: None,
+            trailing_element: None,
             min_w: None,
+            full_width: false,
         }
     }
 
@@ -252,6 +256,12 @@ impl Button {
     /// A trailing glyph such as the chevron of a select trigger.
     pub fn trailing_icon(mut self, icon: IconName) -> Self {
         self.trailing = Some(icon);
+        self
+    }
+
+    /// A custom trailing element (the key caps of a search trigger).
+    pub fn trailing(mut self, element: impl IntoElement) -> Self {
+        self.trailing_element = Some(element.into_any_element());
         self
     }
 
@@ -297,6 +307,13 @@ impl Button {
         self
     }
 
+    /// Fill the parent's width; the label takes the free space, so trailing
+    /// content sits at the right edge (a field-like search trigger).
+    pub fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
+    }
+
     /// Gallery only: pin a hover / focus / active look.
     pub fn preview(mut self, preview: Preview) -> Self {
         self.frame.preview = preview;
@@ -320,7 +337,7 @@ impl RenderOnce for Button {
         let disabled = self.frame.disabled;
         let loading = self.frame.loading;
         let spinner = palette(self.frame.variant, &theme::tokens(cx)).spinner;
-        let label_slot = gpui::div()
+        let mut label_slot = gpui::div()
             .min_w_0()
             .overflow_hidden()
             .text_ellipsis()
@@ -328,6 +345,10 @@ impl RenderOnce for Button {
         let mut root = self.frame.root(false, window, cx);
         if let Some(width) = self.min_w {
             root = root.min_w(width).justify_between();
+        }
+        if self.full_width {
+            root = root.w_full();
+            label_slot = label_slot.flex_1();
         }
         let leading = if loading {
             Some(Spinner::new().color(spinner).into_any_element())
@@ -343,6 +364,7 @@ impl RenderOnce for Button {
                 self.trailing
                     .map(|icon| Icon::new(icon).size(size::ICON).into_any_element()),
             )
+            .children(self.trailing_element)
             .a11y_disabled(disabled)
     }
 }

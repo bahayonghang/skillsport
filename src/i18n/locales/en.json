@@ -3109,6 +3109,14 @@
     "actionDiscover": "Open Discover scan",
     "skillDetail": "Skill Detail"
   },
+  "palette": {
+    "title": "Command palette",
+    "placeholder": "Search skills, platforms, projects and commands…",
+    "trigger": "Search or run a command…",
+    "groupPages": "Go to",
+    "results": "Results",
+    "refreshCentral": "Refresh Central Skills"
+  },
   "shell": {
     "groupInsights": "Insights",
     "groupLibrary": "Library",
@@ -3133,10 +3141,17 @@
       "global": "Global",
       "central": "Central Skills",
       "logs": "Operation Logs",
-      "targets": "Target Switcher"
+      "targets": "Target Switcher",
+      "palette": "Command palette"
     },
     "entries": {
       "globalSearch": "Open or close global search",
+      "toggleSidebar": "Collapse or expand the sidebar",
+      "navigateBack": "Go back",
+      "navigateForward": "Go forward",
+      "paletteMove": "Move between results",
+      "paletteRun": "Open the highlighted result",
+      "paletteClose": "Close the command palette",
       "shortcutsSheet": "Open or close this shortcuts overview",
       "commandPalette": "Open or close the command palette",
       "logsFocusSearch": "Focus the log search box",

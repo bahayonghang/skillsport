@@ -18,6 +18,7 @@ use super::card_bench;
 use super::import_notice;
 use super::nav_entries::route_title;
 use super::onboarding::ShowOnboarding;
+use super::palette::{CentralCommand, CentralPaletteInput, PaletteAction};
 use super::route::Route;
 use crate::i18n::{keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
@@ -49,6 +50,15 @@ impl Pages {
     ) -> Self {
         Self {
             central: cx.new(|cx| CentralPage::new(central, import_intents, cx)),
+        }
+    }
+
+    /// The palette commands of the page shown for `route` (W1-08). A W2 page
+    /// adds an arm returning its own [`PaletteAction`]s.
+    pub fn palette_actions(&self, route: &Route, cx: &App) -> Vec<PaletteAction> {
+        match route {
+            Route::Central => self.central.read(cx).palette_actions(),
+            _ => Vec::new(),
         }
     }
 
@@ -125,6 +135,17 @@ impl CentralPage {
             bench: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The W1 names list supports refresh. Enable views and grouping in W2-03,
+    /// then the clear preview in W2-04 as their page handlers become available.
+    pub fn palette_actions(&self) -> Vec<PaletteAction> {
+        let central = self.central.clone();
+        CentralPaletteInput::default().bind(move |command, _, cx| {
+            if command == CentralCommand::Refresh {
+                central.update(cx, |model, cx| model.reload(cx));
+            }
+        })
     }
 
     /// `--perf-cards`: the names as a `CardList` (with its perf markers), built

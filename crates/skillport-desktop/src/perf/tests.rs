@@ -275,6 +275,23 @@ fn cards_flag_picks_the_skill_card_layout() {
 }
 
 #[test]
+fn search_flag_scripts_the_palette_search_run() {
+    let plain = args(&["--perf-report", "r.json"]).unwrap().unwrap();
+    assert!(!plain.scenario.search);
+    let search = args(&["--perf-report", "r.json", "--perf-search"])
+        .unwrap()
+        .unwrap();
+    assert!(search.scenario.search);
+    assert_eq!(search.scenario.mode, ScenarioMode::Script);
+    let value = serde_json::to_value(search.scenario).unwrap();
+    assert_eq!(value["search"], true);
+    assert!(serde_json::to_value(plain.scenario).unwrap()["search"].is_null());
+    assert_eq!(args(&["--perf-search"]), Err(PerfArgsError::MissingReport));
+    // Without the recorder the scripted search never starts.
+    assert!(!super::search_script());
+}
+
+#[test]
 fn perf_flags_without_a_report_or_value_are_errors() {
     assert_eq!(args(&["--perf-manual"]), Err(PerfArgsError::MissingReport));
     assert_eq!(

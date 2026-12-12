@@ -12,6 +12,8 @@ pub const SCROLL_SECS_FLAG: &str = "--perf-scroll-secs";
 pub const IDLE_SECS_FLAG: &str = "--perf-idle-secs";
 /// `list` or `grid`: measure the Central rows as SkillCards (W2-01).
 pub const CARDS_FLAG: &str = "--perf-cards";
+/// Type a query script into the command palette and measure search (W1-08).
+pub const SEARCH_FLAG: &str = "--perf-search";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerfArgs {
@@ -55,6 +57,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<PerfArgs
         match flag {
             REPORT_FLAG => report = Some(PathBuf::from(value(REPORT_FLAG)?)),
             MANUAL_FLAG => scenario.mode = ScenarioMode::Manual,
+            SEARCH_FLAG => scenario.search = true,
             SCROLL_SECS_FLAG => {
                 scenario.scroll = seconds(SCROLL_SECS_FLAG, value(SCROLL_SECS_FLAG)?)?
             }

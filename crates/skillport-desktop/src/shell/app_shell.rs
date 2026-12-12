@@ -14,7 +14,9 @@ use gpui::{
 use super::layout::{stepped_width, SidebarLayout, SidebarMode, ToggleOutcome};
 use super::onboarding::{self, ShowOnboarding};
 use super::pages::Pages;
+use super::palette::{self, SkillIndex};
 use super::route::{NavHistory, Route};
+use super::shortcuts;
 use super::startup_view;
 use super::target_switcher::target_label;
 use super::title_bar::TitleBar;
@@ -33,16 +35,42 @@ use crate::theme::tokens::size;
 use crate::ui::Toast;
 use crate::views::platform_targets::UNIVERSAL_TARGET_ID;
 
-actions!(shell, [ToggleSidebar, NavigateBack, NavigateForward]);
+// `ToggleShortcutsOutsideText` is `?`: the shortcuts sheet, unless a text
+// field has focus (then the key types).
+actions!(
+    shell,
+    [
+        ToggleSidebar,
+        NavigateBack,
+        NavigateForward,
+        ToggleCommandPalette,
+        ToggleShortcuts,
+        ToggleShortcutsOutsideText,
+    ]
+);
 
-const CONTEXT: &str = "AppShell";
+mod commands;
 
-/// Bind the shell keys. Call once per application, before the window opens.
+const CONTEXT: &str = shortcuts::context::SHELL;
+
+/// Bind the shell keys (the bindings `shell::shortcuts` lists). Call once per
+/// application after `gpui_kit::init` / `ui::init`: the palette field's keys
+/// must be added after the library's `Input` keys to win over them.
 pub fn bind_keys(cx: &mut App) {
+    use shortcuts::context::{PALETTE, PALETTE_INPUT, SHEET};
     cx.bind_keys([
         KeyBinding::new("ctrl-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("alt-left", NavigateBack, Some(CONTEXT)),
         KeyBinding::new("alt-right", NavigateForward, Some(CONTEXT)),
+        KeyBinding::new("ctrl-k", ToggleCommandPalette, Some(CONTEXT)),
+        KeyBinding::new("ctrl-k", ToggleCommandPalette, Some(PALETTE)),
+        KeyBinding::new("?", ToggleShortcutsOutsideText, Some(CONTEXT)),
+        KeyBinding::new("?", ToggleShortcuts, Some(SHEET)),
+        KeyBinding::new("ctrl-/", ToggleShortcuts, Some(CONTEXT)),
+        KeyBinding::new("ctrl-/", ToggleShortcuts, Some(SHEET)),
+        KeyBinding::new("up", palette::SelectPrev, Some(PALETTE_INPUT)),
+        KeyBinding::new("down", palette::SelectNext, Some(PALETTE_INPUT)),
+        KeyBinding::new("enter", palette::Run, Some(PALETTE_INPUT)),
     ]);
 }
 
@@ -90,6 +118,13 @@ pub struct AppShell {
     pages: Pages,
     focus: FocusHandle,
     resize_focus: FocusHandle,
+    /// Search documents of the loaded Central skills (built off the UI thread).
+    skill_index: SkillIndex,
+    skill_index_task: Option<gpui::Task<()>>,
+    /// The open (or last) command palette.
+    palette: Option<gpui::WeakEntity<palette::CommandPalette>>,
+    /// `--perf-search`: the scripted typing run has started.
+    perf_search_started: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -126,9 +161,7 @@ impl AppShell {
             cx.subscribe(&deps.target, |this, _, _: &TargetSwitched, cx| {
                 this.on_target_switched(cx)
             }),
-            cx.observe_window_appearance(window, |_, window, cx| {
-                theme::set_mode(theme::mode_for(window.appearance()), cx);
-            }),
+            cx.observe(&deps.central, |this, _, cx| this.index_skills(cx)),
         ];
         let focus = cx.focus_handle();
         // Shell keys dispatch along the focus path, so the root holds focus
@@ -150,6 +183,10 @@ impl AppShell {
             onboarding_offered: false,
             focus,
             resize_focus: cx.focus_handle().tab_stop(true),
+            skill_index: SkillIndex::default(),
+            skill_index_task: None,
+            palette: None,
+            perf_search_started: false,
             _subscriptions: subscriptions,
         }
     }
@@ -391,6 +428,9 @@ impl Render for AppShell {
         let route = self.history.current().clone();
         let title = self.route_name(&route, cx);
         let shell = cx.entity();
+        let search_shell = shell.clone();
+        // `--perf-search` (W1-08): scripted typing once the skills are indexed.
+        self.maybe_start_perf_search(window, cx);
 
         // Start-up needs recovery: the recovery view replaces sidebar and
         // content; the title bar stays.
@@ -444,6 +484,21 @@ impl Render for AppShell {
                     this.show_onboarding(window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
+                this.open_palette(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleShortcuts, window, cx| {
+                this.open_shortcuts(window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &ToggleShortcutsOutsideText, window, cx| {
+                    if commands::typing(window) {
+                        cx.propagate();
+                    } else {
+                        this.open_shortcuts(window, cx);
+                    }
+                }),
+            )
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<SidebarDrag>, _, cx| {
                     this.layout.drag_to(event.event.position.x);
@@ -455,11 +510,20 @@ impl Render for AppShell {
             .flex_col()
             .size_full()
             // Title bar is deliberately not `.cached(..)`; see title_bar.rs.
-            .child(TitleBar::new(
-                mode == SidebarMode::Expanded,
-                self.target.clone(),
-                move |_, window, cx| shell.update(cx, |shell, cx| shell.toggle_sidebar(window, cx)),
-            ))
+            .child(
+                TitleBar::new(
+                    mode == SidebarMode::Expanded,
+                    self.target.clone(),
+                    move |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.toggle_sidebar(window, cx))
+                    },
+                )
+                .on_search(move |_, window, cx| {
+                    search_shell.update(cx, |shell, cx| {
+                        shell.open_palette(window, cx);
+                    })
+                }),
+            )
             .child(body)
             .children(perf::frame_probe())
     }
