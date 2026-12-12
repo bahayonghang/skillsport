@@ -7,6 +7,18 @@ use skillport_core::ipc_error::IpcError;
 
 use super::{CentralList, CentralListState, CentralModel, CentralSkillSummary, CentralSource};
 
+#[test]
+fn central_job_ids_are_distinct_and_preserve_operation_prefixes() {
+    let mut issued = std::collections::HashSet::new();
+    for prefix in ["clear", "tag", "desktop-update", "bundle"] {
+        for _ in 0..2 {
+            let id = super::next_job_id(prefix);
+            assert!(id.starts_with(&format!("{prefix}-")));
+            assert!(issued.insert(id));
+        }
+    }
+}
+
 fn failure() -> IpcError {
     IpcError::new("internal.unexpected", "The operation failed.", true)
 }

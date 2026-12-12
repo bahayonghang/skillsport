@@ -210,7 +210,7 @@ pub(in crate::services::central_skills) async fn delete_central_skills_under_gua
     Ok(outcomes)
 }
 
-async fn delete_central_skills_under_guard_cancellable(
+pub(in crate::services::central_skills) async fn delete_central_skills_under_guard_cancellable(
     pool: &DbPool,
     active_target: &ActiveTarget,
     ordered_requests: Vec<BatchDeleteCentralSkillRequest>,

@@ -47,6 +47,7 @@ async-trait = "0.1"
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 minisign-verify = "0.2.5"
 walkdir = "2"
+same-file = "1"
 regex = "1"
 urlencoding = "2"
 tempfile = "3"

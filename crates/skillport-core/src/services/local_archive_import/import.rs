@@ -117,7 +117,7 @@ pub(crate) async fn import_local_skill_archive_new_only_impl(
         None,
         Some(super::types::Destination {
             root: central_skills_root(pool).await?,
-            overwrite: false,
+            overwrite: None,
         }),
     )
     .await
@@ -202,11 +202,19 @@ pub(crate) async fn import_archive(
         return Err(LocalArchiveImportError::PathConflict(final_skill_id));
     }
     let target_dir = central_root.join(&final_skill_id);
-    let allow_overwrite =
-        destination.is_none_or(|d| d.overwrite && target_dir.join("SKILL.md").is_file());
+    let reviewed = destination.as_ref().and_then(|d| d.overwrite.as_ref());
+    let overwrite = matches!(resolution, LocalArchiveImportResolution::Overwrite);
+    if overwrite
+        && reviewed.is_some()
+        && super::types::Destination::conflict_identity(&target_dir).as_ref() != reviewed
+    {
+        discard_staging_dir(&staging_path).await;
+        return Err(LocalArchiveImportError::PathConflict(final_skill_id));
+    }
+    let allow_overwrite = overwrite && (destination.is_none() || reviewed.is_some());
     let mut existing_backup: Option<PathBuf> = None;
     if target_dir.symlink_metadata().is_ok() {
-        if !allow_overwrite || !matches!(resolution, LocalArchiveImportResolution::Overwrite) {
+        if !allow_overwrite {
             discard_staging_dir(&staging_path).await;
             return Err(LocalArchiveImportError::PathConflict(format!(
                 "target directory already exists for skill id '{final_skill_id}'"
@@ -231,6 +239,7 @@ pub(crate) async fn import_archive(
         );
     }
 
+    drop(destination);
     let swap_source = staging_path.clone();
     let swap_target = target_dir.clone();
     let swapped = crate::fs_util::run_blocking_fs_with(

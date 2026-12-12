@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -360,6 +360,7 @@ pub struct Harness {
     pub marker: Arc<Marker>,
     /// How many times the Central list was read.
     pub central_loads: Arc<AtomicUsize>,
+    pub central_empty: Arc<AtomicBool>,
     /// While `Some`, Central loads fail with this message.
     pub central_error: Arc<Mutex<Option<&'static str>>>,
 }
@@ -471,6 +472,7 @@ pub fn mount_shell_with(
     let marker = Arc::new(Marker::default());
     let central_loads = Arc::new(AtomicUsize::new(0));
     let central_error = Arc::new(Mutex::new(options.central_error));
+    let central_empty = Arc::new(AtomicBool::new(false));
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
     let wait_for_projects = options.projects_open.is_none();
@@ -495,6 +497,7 @@ pub fn mount_shell_with(
             let projects = ProjectsModel::create(options.project_source.unwrap_or_else(||Arc::new(Projects(options.projects_open))), cx);
             let loads = central_loads.clone();
             let failing = central_error.clone();
+            let empty = central_empty.clone();
             let central = cx.new(|cx| {
                 if let Some(core) = options.central_core {
                     let model=CentralModel::production(core,cx);
@@ -507,6 +510,7 @@ pub fn mount_shell_with(
                     Arc::new(move || {
                         loads.fetch_add(1, Ordering::SeqCst);
                         let error = *failing.lock().unwrap();
+                        let empty = empty.load(Ordering::SeqCst);
                         Box::pin(async move {
                             match error {
                                 Some(error) => Err(skillport_core::ipc_error::IpcError::new(
@@ -514,6 +518,7 @@ pub fn mount_shell_with(
                                     error,
                                     true,
                                 )),
+                                None if empty => Ok(Library{target:"local".into(),..Default::default()}),
                                 None => {
                                     let skill=serde_json::from_value(serde_json::json!({
                                         "id":"alpha-skill","uid":"alpha-uid","name":"alpha-skill",
@@ -666,6 +671,7 @@ pub fn mount_shell_with(
         startup_source,
         marker,
         central_loads,
+        central_empty,
         central_error,
     };
     settle(vcx, |cx| {

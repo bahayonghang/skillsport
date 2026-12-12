@@ -18,7 +18,7 @@ impl Center {
             actions = actions.child(tagged(
                 "force-mirror",
                 Button::new("force-mirror", t(u::forceMirrorRepositories))
-                    .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Mirror, w, cx))),
+                    .on_click(cx.listener(|m, _, _, cx| m.run(Command::PreviewMirror, cx))),
             ))
         }
         actions
@@ -71,20 +71,10 @@ impl Center {
         } else if pane == Pane::Force {
             body = body.child(count(u::forceUpdateConfirm, d.updates.len()));
         } else if pane == Pane::Mirror {
-            let Some(request) = mirror_request(&self.scope) else {
+            let Some(plan) = &self.mirror else {
                 return body;
             };
-            body = body
-                .child(t_with(
-                    u::forceMirrorConfirm,
-                    &[
-                        ("repositories", &request.repository_ids.len().to_string()),
-                        ("updates", &r.data.updatable.len().to_string()),
-                        ("additions", &r.data.remote_added.len().to_string()),
-                        ("deletes", &r.data.remote_missing.len().to_string()),
-                    ],
-                ))
-                .children(request.repository_ids);
+            body = body.child(mirror_review(plan, &self.review_scroll, cx));
         } else if let Ok(plan) = d.decisions(r, false) {
             let deletes = plan.delete_missing.len();
             danger = deletes > 0
@@ -155,7 +145,11 @@ impl Center {
         .on_click(cx.listener(move |m, _, _, cx| match pane {
             Pane::Clear => m.run(Command::Clear, cx),
             Pane::Cleanup => m.apply(true, cx),
-            Pane::Mirror => m.run(Command::Mirror, cx),
+            Pane::Mirror => {
+                if let Some(plan) = m.mirror.take() {
+                    m.run(Command::Mirror(plan), cx)
+                }
+            }
             Pane::Force => {
                 if let (Some(review), Some(d)) = (&m.review, &m.draft) {
                     if let Some(req) = d.force(review) {
@@ -217,6 +211,66 @@ fn removals(
             ));
         }
     }
+    review_rows(rows, scroll, cx)
+}
+
+fn mirror_review(
+    plan: &MirrorPlan,
+    scroll: &ui::VirtualListScrollHandle,
+    cx: &Context<Center>,
+) -> Div {
+    let mut rows = Vec::new();
+    let mut copies = 0;
+    let mut add = |action, id: &str, detail: String| {
+        rows.push((
+            format!("mirror-review-{}", rows.len()),
+            format!("{} · {id}", t(action)),
+            detail,
+        ));
+    };
+    for item in plan.deletions() {
+        add(
+            u::actions::delete,
+            &item.skill_id,
+            item.central_path.clone(),
+        );
+        for copy in &item.copy_installations {
+            copies += 1;
+            add(
+                u::mirrorDeleteCopy,
+                &format!("{} · {}", item.skill_id, copy.agent_id),
+                copy.path.clone(),
+            );
+        }
+        for agent in &item.auto_removed_agent_ids {
+            add(u::mirrorUnlink, &item.skill_id, agent.clone());
+        }
+    }
+    for id in plan.updates() {
+        add(u::actions::overwrite, id, String::new());
+    }
+    for (repo, path, id) in plan.additions() {
+        add(keys::common::import, id, format!("{repo} · {path}"));
+    }
+    stack()
+        .child(t_with(
+            u::mirrorPlan,
+            &[
+                ("updates", &plan.updates().len().to_string()),
+                ("additions", &plan.additions().len().to_string()),
+                ("deletes", &plan.deletions().len().to_string()),
+                ("copies", &copies.to_string()),
+            ],
+        ))
+        .child(note(plan.repositories().collect::<Vec<_>>().join(", "), cx).truncate())
+        .child(review_rows(rows, scroll, cx))
+}
+
+fn review_rows(
+    rows: Vec<(String, String, String)>,
+    scroll: &ui::VirtualListScrollHandle,
+    cx: &Context<Center>,
+) -> Div {
     let n = rows.len();
     let sizes = ui::FixedRows::new(size::PAGE_HEADER).sizes(n);
     let list = ui::virtual_list(
@@ -232,12 +286,14 @@ fn removals(
                         .debug_selector(move || selector.clone())
                         .gap(spacing::XS)
                         .h(size::PAGE_HEADER)
-                        .child(
+                        .child(ui::with_tooltip(
+                            ("review-title", i),
+                            title.clone().into(),
                             div()
                                 .truncate()
                                 .text_color(theme::tokens(cx).danger)
                                 .child(title.clone()),
-                        )
+                        ))
                         .child(ui::with_tooltip(
                             ("review-path", i),
                             path.clone().into(),

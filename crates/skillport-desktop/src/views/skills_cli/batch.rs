@@ -82,15 +82,7 @@ pub fn ordered<'a>(skill: &'a Skill, targets: &[Target]) -> Vec<&'a Placement> {
     entries
 }
 
-// A lock comes from outside the app. Never reflect credential-bearing URLs.
-pub fn public_source(source: &str) -> bool {
-    !source.contains(['?', '#'])
-        && !source.split_once("://").is_some_and(|(_, rest)| {
-            rest.split('/')
-                .next()
-                .is_some_and(|host| host.contains('@'))
-        })
-}
+pub use skillport_core::redaction::public_skill_source as public_source;
 
 /// The core v1 writer rejects extra fields (including the 1.x UI's exportedAt).
 pub fn export(skills: &[Skill], targets: &[Target], selected: Option<&HashSet<String>>) -> Value {

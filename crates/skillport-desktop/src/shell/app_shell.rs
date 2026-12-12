@@ -287,6 +287,12 @@ impl AppShell {
                 this.offer_market(w, cx);
                 cx.notify();
             }),
+            cx.subscribe(&deps.central, {
+                let market = deps.marketplace.clone();
+                move |_, _, loaded: &crate::models::central::LibraryLoaded, cx| {
+                    market.update(cx, |m, cx| m.reconcile_installs(&loaded.0, cx));
+                }
+            }),
             cx.subscribe_in(
                 &deps.marketplace,
                 window,

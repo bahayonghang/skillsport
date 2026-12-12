@@ -104,6 +104,14 @@ pub async fn import_obsidian_skill_to_central(
     state: &AppState,
     dir_path: String,
 ) -> crate::ipc_error::IpcResult<ObsidianImportResult> {
+    import_central(state, dir_path, None).await
+}
+
+async fn import_central(
+    state: &AppState,
+    dir_path: String,
+    guard: Option<&crate::services::central_mutation::CentralMutationGuard>,
+) -> crate::ipc_error::IpcResult<ObsidianImportResult> {
     crate::ipc_boundary_async!("import_obsidian_skill_to_central", {
         let definition = OperationRunner::definition("import_obsidian_skill_to_central");
         let app_state = state;
@@ -132,6 +140,23 @@ pub async fn import_obsidian_skill_to_central(
                             definition,
                         )));
                     }
+                    use crate::services::central_mutation::{
+                        acquire_central_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+                    };
+                    let _guard = if guard.is_none() {
+                        Some(
+                            acquire_central_mutation_guard(
+                                "obsidian_import",
+                                DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+                            )
+                            .await
+                            .map_err(|_| {
+                                ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
+                            })?,
+                        )
+                    } else {
+                        None
+                    };
                     obsidian::import_obsidian_skill_to_central_impl(&app_state.db, &dir_path)
                         .await
                         .map_err(|_| {

@@ -9,6 +9,8 @@
 /// Failure categories for Central Skills operations.
 #[derive(Debug, thiserror::Error)]
 pub enum CentralSkillsError {
+    #[error("The reviewed Central deletions have changed.")]
+    DeleteReviewChanged,
     /// IO failure with an operation-context prefix (e.g. "Failed to remove
     /// skill directory 'x': <io error>").
     #[error("{context}: {source}")]

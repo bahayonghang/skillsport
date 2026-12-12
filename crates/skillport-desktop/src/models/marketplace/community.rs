@@ -12,6 +12,36 @@ pub struct CommunityState {
     pub latest: Option<String>,
 }
 impl MarketplaceModel {
+    pub fn reconcile_installs(
+        &mut self,
+        library: &crate::models::central::library::Library,
+        cx: &mut Context<Self>,
+    ) {
+        if library.target != self.target || self.community.installed.is_empty() {
+            return;
+        }
+        let current = library
+            .rows
+            .iter()
+            .map(|row| row.skill.id.as_str())
+            .collect::<HashSet<_>>();
+        let before = self.community.installed.len();
+        self.community
+            .installed
+            .retain(|_, id| current.contains(id.as_str()));
+        if before != self.community.installed.len() {
+            if self
+                .community
+                .latest
+                .as_ref()
+                .is_some_and(|id| !current.contains(id.as_str()))
+            {
+                self.community.latest = None;
+            }
+            cx.notify();
+        }
+    }
+
     pub fn search(&mut self, query: String, cx: &mut Context<Self>) {
         self.community.serial += 1;
         let id = self.community.serial;

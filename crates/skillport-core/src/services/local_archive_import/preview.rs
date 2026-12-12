@@ -80,8 +80,9 @@ pub(crate) async fn build_preview_from_bytes(
 
     let root = super::import::central_skills_root(pool).await?;
     let destination = super::types::Destination {
-        overwrite: skill.conflict.is_some()
-            && root.join(&skill.skill_id).join("SKILL.md").is_file(),
+        overwrite: skill.conflict.as_ref().and_then(|_| {
+            super::types::Destination::conflict_identity(&root.join(&skill.skill_id))
+        }),
         root,
     };
     Ok(LocalArchivePreview {

@@ -91,10 +91,9 @@ pub async fn import_source(
     key: &SourceKey,
     destination: Destination,
 ) -> IpcResult<()> {
-    let _guard =
-        acquire_central_mutation_guard("obsidian_import", DEFAULT_CENTRAL_MUTATION_TIMEOUT)
-            .await
-            .map_err(|_| unavailable())?;
+    let guard = acquire_central_mutation_guard("obsidian_import", DEFAULT_CENTRAL_MUTATION_TIMEOUT)
+        .await
+        .map_err(|_| unavailable())?;
     let row = current(state, key).await?;
     let (directory, id) = run_blocking_fs_with(
         "Vault import source",
@@ -145,11 +144,19 @@ pub async fn import_source(
             }
         }
         Destination::Central => {
-            import_obsidian_skill_to_central(state, directory).await?;
+            let target = obsidian::central_root(context.db())
+                .await
+                .map_err(|_| unavailable())?
+                .join(&id);
+            import_central(state, directory, Some(&guard)).await?;
             let stored = crate::db::get_skill_by_id(context.db(), &id)
                 .await
                 .map_err(|_| unavailable())?;
-            if !stored.is_some_and(|s| s.is_central) {
+            if !stored.is_some_and(|s| {
+                s.is_central
+                    && s.canonical_path.as_deref().map(Path::new) == Some(target.as_path())
+                    && Path::new(&s.file_path) == target.join("SKILL.md")
+            }) {
                 return Err(unavailable());
             }
         }
