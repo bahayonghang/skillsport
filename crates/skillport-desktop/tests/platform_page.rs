@@ -116,6 +116,16 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     wait(cx, "skill-card-plugin");
     assert!(cx.debug_bounds("skill-card-select-plugin").is_none());
     assert!(cx.debug_bounds("skill-card-action-plugin-0").is_none());
+    cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
+    redraw(cx);
+    for tag in ["skill-card-name-plugin", "skill-card-source-plugin"] {
+        let bounds = cx
+            .debug_bounds(tag)
+            .unwrap_or_else(|| panic!("missing {tag}"));
+        assert!(bounds.size.width > gpui::px(40.), "{tag}: {bounds:?}");
+    }
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    redraw(cx);
     tap(cx, "skill-card-plugin");
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["skill-detail"]);

@@ -146,11 +146,19 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 .min_w_0()
                 .overflow_hidden()
                 .child(name(&parts, TextRole::Body, &tokens).max_w(geo::NAME_MAX_W))
-                .children(model.source.as_ref().filter(|_| !compact).map(|c| {
-                    chip("source", c, &tokens)
-                        .min_w_0()
-                        .flex_shrink(SOURCE_SHRINK)
-                }))
+                .children(
+                    model
+                        .source
+                        .as_ref()
+                        .filter(|_| !compact || !model.selectable)
+                        .map(|c| {
+                            let key = model.key.clone();
+                            chip("source", c, &tokens)
+                                .debug_selector(move || format!("skill-card-source-{key}"))
+                                .min_w_0()
+                                .flex_shrink(SOURCE_SHRINK)
+                        }),
+                )
                 .children(
                     model
                         .summary
