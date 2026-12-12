@@ -24,6 +24,14 @@ fn nothing_exists(_: &Path) -> bool {
 }
 
 #[test]
+fn isolated_launches_never_request_production_registration() {
+    let select =
+        |dir: Option<&Path>| ProtocolRegistration::for_startup("skillport", "app", dir).unwrap();
+    assert!(select(Some(Path::new("fixture"))).is_none());
+    assert_eq!(select(None).unwrap().scheme(), "skillport");
+}
+
+#[test]
 fn values_match_the_installer_layout() {
     let registration = registration(EXE);
     assert_eq!(registration.key_path(), r"Software\Classes\skillport");
