@@ -7,6 +7,7 @@ mod dashboard;
 pub mod import_notice;
 pub mod layout;
 pub mod nav_entries;
+mod obsidian;
 pub mod onboarding;
 pub mod pages;
 pub mod palette;

@@ -78,6 +78,7 @@ pub fn bind_keys(cx: &mut App) {
 /// The models the shell reads. `SettingsModel` (and `AppearanceModel`, for
 /// the theme toggle) are the installed globals.
 pub struct ShellDeps {
+    pub obsidian: Entity<crate::models::obsidian::ObsidianModel>,
     pub skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
     pub dashboard: Entity<crate::models::dashboard::DashboardModel>,
     pub central: Entity<CentralModel>,
@@ -161,6 +162,13 @@ impl AppShell {
                 deps.projects.clone(),
                 deps.platforms.clone(),
                 deps.central.clone(),
+            ),
+            super::obsidian::Slot::new(
+                cx.weak_entity(),
+                deps.obsidian,
+                deps.target.clone(),
+                deps.central.clone(),
+                deps.platforms.clone(),
             ),
             deps.skills_cli,
             deps.dashboard,
@@ -439,7 +447,7 @@ impl AppShell {
             |route| {
                 !matches!(
                     route,
-                    Route::Platform(_) | Route::Project(_) | Route::Skill(_)
+                    Route::Platform(_) | Route::Project(_) | Route::Skill(_) | Route::Vault(_)
                 )
             },
             Route::Central,

@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    obsidian: super::obsidian::Slot,
     skills_cli: super::skills_cli::Slot,
     platform: super::platform::Slot,
     projects: super::projects::Slot,
@@ -33,6 +34,7 @@ impl Pages {
     pub(super) fn new(
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
+        obsidian: super::obsidian::Slot,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
@@ -46,6 +48,7 @@ impl Pages {
         let settings = cx.new(|cx| SettingsPage::new(settings, cx));
         Self {
             projects,
+            obsidian,
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
                 core,
@@ -106,6 +109,7 @@ impl Pages {
         match route {
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
+            Route::Obsidian | Route::Vault(_) => self.obsidian.render(route, window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self

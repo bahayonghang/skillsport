@@ -3470,6 +3470,11 @@
     "repoPreviewEmpty": "No skills found"
   },
   "obsidian": {
+    "localOnly": "Switch to Local to browse Obsidian vaults.",
+    "missingVault": "This vault is no longer available.",
+    "vaults": "Vaults",
+    "partial": "{{count}} installed. Failed platforms: {{failed}}",
+    "fromSource": "Install {{name}} directly from this vault.",
     "title": "Obsidian Vault Skills",
     "desc": "Browse source-only skills discovered inside local Obsidian vaults and import them into Central or a platform.",
     "searchPlaceholder": "Search vault skills...",

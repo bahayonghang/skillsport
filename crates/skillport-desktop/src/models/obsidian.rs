@@ -44,7 +44,16 @@ pub enum Reply {
 pub struct RevealFailed(pub IpcError);
 impl EventEmitter<RevealFailed> for ObsidianModel {}
 
+pub struct Finished {
+    pub key: String,
+    pub central: bool,
+    pub succeeded: usize,
+    pub failures: Vec<(String, IpcError)>,
+}
+impl EventEmitter<Finished> for ObsidianModel {}
+
 pub struct ObsidianModel {
+    busy: std::collections::HashSet<String>,
     source: Arc<dyn Source>,
     pub local: bool,
     pub epoch: u64,
@@ -60,6 +69,7 @@ impl ObsidianModel {
     pub fn new(source: Arc<dyn Source>) -> Self {
         Self {
             source,
+            busy: Default::default(),
             local: false,
             epoch: 0,
             vaults: vec![],
@@ -162,6 +172,97 @@ impl ObsidianModel {
             .ok();
         }));
     }
+    pub fn busy(&self, id: &str) -> bool {
+        self.busy.contains(id)
+    }
+
+    pub fn row(&self, id: &str) -> Option<&Skill> {
+        self.skills()?.rows.iter().find(|r| r.id == id)
+    }
+
+    pub fn read_document(
+        &self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<String, IpcError>>> {
+        let key = SourceKey::from_skill(&self.selected()?.id, self.row(id)?);
+        let load = spawn_core(cx, self.source.run(Request::Read(key)));
+        Some(cx.spawn(
+            async move |_, _| match load.await.unwrap_or_else(|_| Err(task_error()))? {
+                Reply::Document(text) => Ok(text),
+                _ => unreachable!(),
+            },
+        ))
+    }
+
+    pub fn import(
+        &mut self,
+        id: &str,
+        destinations: Vec<Destination>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(row) = self.row(id) else {
+            return false;
+        };
+        let central = matches!(destinations.as_slice(), [Destination::Central]);
+        if destinations.is_empty() || (central && row.is_already_central) || self.busy(id) {
+            return false;
+        }
+        let source = SourceKey::from_skill(&self.selected().expect("loaded vault").id, row);
+        let epoch = self.epoch;
+        self.busy.insert(id.into());
+        cx.notify();
+        // Never abort an in-flight copy. Re-enter GPUI before each subsequent
+        // platform so switching targets also stops a Local → remote → Local batch.
+        cx.spawn(async move |this, cx| {
+            let mut outcome = Finished {
+                key: source.id.clone(),
+                central,
+                succeeded: 0,
+                failures: Vec::new(),
+            };
+            for destination in destinations {
+                let label = match &destination {
+                    Destination::Platform { agent, .. } => agent.clone(),
+                    Destination::Central => String::new(),
+                };
+                let Ok(Some(job)) = this.update(cx, |m, cx| {
+                    (m.epoch == epoch).then(|| {
+                        spawn_core(
+                            cx,
+                            m.source.run(Request::Import(source.clone(), destination)),
+                        )
+                    })
+                }) else {
+                    return;
+                };
+                match job.await.unwrap_or_else(|_| Err(task_error())) {
+                    Ok(Reply::Imported) => outcome.succeeded += 1,
+                    Err(e) => outcome.failures.push((label, e)),
+                    _ => unreachable!(),
+                }
+            }
+            this.update(cx, |m, cx| {
+                if m.epoch != epoch {
+                    return;
+                }
+                m.busy.remove(&outcome.key);
+                if central {
+                    // The folder basename may exist in several vaults.
+                    m.cache.clear();
+                    if m.scan.is_none() {
+                        m.load_selected(cx);
+                    }
+                }
+                cx.emit(outcome);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        true
+    }
+
     pub fn reveal(&self, cx: &mut Context<Self>) {
         let Some(vault) = self.selected() else {
             return;
