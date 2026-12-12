@@ -7,6 +7,7 @@ pub(crate) mod collections;
 mod dashboard;
 pub mod import_notice;
 pub mod layout;
+mod logs;
 mod marketplace;
 pub mod nav_entries;
 mod obsidian;

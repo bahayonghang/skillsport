@@ -9,6 +9,7 @@ pub mod dashboard;
 pub mod data_watch;
 pub mod detail;
 pub mod import_intent;
+pub mod logs;
 pub mod marketplace;
 pub mod obsidian;
 pub mod platforms;

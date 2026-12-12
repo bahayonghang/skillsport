@@ -4,6 +4,7 @@ pub mod central;
 pub mod collections;
 pub mod dashboard;
 pub mod detail;
+pub mod logs;
 pub mod marketplace;
 pub mod obsidian;
 pub mod platform;

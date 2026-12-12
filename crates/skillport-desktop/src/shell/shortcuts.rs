@@ -153,6 +153,36 @@ pub const SHORTCUT_GROUPS: &[ShortcutGroup] = &[
         ],
     },
     ShortcutGroup {
+        id: "logs",
+        title: keys::shortcuts::groups::logs,
+        entries: &[
+            ShortcutEntry {
+                id: "logs-search",
+                description: keys::shortcuts::entries::logsFocusSearch,
+                scope: Some(keys::shortcuts::scopes::notWhileTyping),
+                keys: &[KeyUse::handled("/")],
+            },
+            ShortcutEntry {
+                id: "logs-refresh",
+                description: keys::shortcuts::entries::logsRefresh,
+                scope: Some(keys::shortcuts::scopes::notWhileTyping),
+                keys: &[KeyUse::handled("r")],
+            },
+            ShortcutEntry {
+                id: "logs-export",
+                description: keys::shortcuts::entries::logsExport,
+                scope: Some(keys::shortcuts::scopes::notWhileTyping),
+                keys: &[KeyUse::handled("e")],
+            },
+            ShortcutEntry {
+                id: "logs-focus",
+                description: keys::shortcuts::entries::logsMoveFocus,
+                scope: Some(keys::shortcuts::scopes::notWhileTyping),
+                keys: &[KeyUse::handled("up"), KeyUse::handled("down")],
+            },
+        ],
+    },
+    ShortcutGroup {
         id: "targets",
         title: keys::shortcuts::groups::targets,
         entries: &[ShortcutEntry {

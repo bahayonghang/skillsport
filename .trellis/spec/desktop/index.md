@@ -10,3 +10,5 @@
 - [Marketplace 和 GitHub 导入](marketplace.md) 规定来源、预览快照、导入确认和回读。
 
 - [Skills CLI 全局技能](skills-cli.md) 规定 GPUI 的 Local 边界、清理确认、导出、更新与进度隔离。
+
+- [操作日志与诊断](operation-logs.md) 规定日志的查询、关联、导出、清理和当前目标恢复。

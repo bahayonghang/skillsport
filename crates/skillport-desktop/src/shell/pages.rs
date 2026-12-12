@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    logs: super::logs::Slot,
     obsidian: super::obsidian::Slot,
     rules: super::rules::Slot,
     pub(super) marketplace: super::marketplace::Slot,
@@ -77,6 +78,7 @@ impl Pages {
                 super::collections::Page::new(collections, central_page.clone(), window, cx)
             }),
             projects,
+            logs: super::logs::Slot::new(core.clone(), target.clone()),
             obsidian,
             rules: super::rules::Slot::new(rules, target.clone()),
             marketplace,
@@ -116,6 +118,12 @@ impl Pages {
         content_width: gpui::Pixels,
         cx: &mut App,
     ) -> AnyElement {
+        self.logs.show(
+            matches!(route, Route::OperationLogs),
+            content_width,
+            window,
+            cx,
+        );
         self.collections.update(cx, |page, cx| {
             page.show(matches!(route, Route::Collections), cx)
         });
@@ -138,6 +146,7 @@ impl Pages {
             Route::Rules => self.rules.render(window, content_width, cx),
             Route::Marketplace => self.marketplace.render(window, cx),
             Route::SkillsCli => self.skills_cli.render(window, cx),
+            Route::OperationLogs => self.logs.render(),
             Route::Dashboard => self.dashboard.clone().into_any_element(),
             Route::Skill(key) => self
                 .detail
