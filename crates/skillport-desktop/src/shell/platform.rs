@@ -333,7 +333,7 @@ impl PlatformPage {
                     };
                     groups.push(CardGroup::new(
                         group.key.clone(),
-                        format!("{label} · {}", group.rows.len()),
+                        label,
                         group.rows.iter().map(make_card).collect(),
                     ));
                 }
