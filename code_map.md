@@ -47,6 +47,11 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 - `src/stores/` contains domain Zustand stores and their Tauri IPC adapters.
 - `/rules` uses `src/pages/RulesView.tsx`, `src/components/rules/`, and `src/stores/rulesStore.ts`.
 - `src/components/skill/UnifiedSkillCard.tsx` is the shared skill-card implementation.
+- GPUI skill details live under `crates/skillport-desktop/src/`. Global search opens
+  `Route::Skill`, and Central card names and Enter open `views::detail::open_drawer`.
+  Both use `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`,
+  `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.
+  The mounted reader and isolated library are exercised in `tests/skill_detail.rs`.
 - `src/i18n/` contains English and Chinese user-visible strings; `src/i18n/locales/{en,zh}.json`
   is also the source for the 2.0 desktop typed keys (`crates/skillport-desktop/build.rs`).
 - `src/test/` contains Vitest setup, fixtures, and renderer tests.
