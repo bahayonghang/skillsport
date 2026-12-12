@@ -11,10 +11,24 @@ use gpui::SharedString;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
     selected: HashSet<SharedString>,
+    disabled: HashSet<SharedString>,
     anchor: Option<SharedString>,
 }
 
 impl Selection {
+    pub(super) fn set_disabled(&mut self, keys: impl Iterator<Item = SharedString>) {
+        self.disabled.clear();
+        self.disabled.extend(keys);
+        self.selected.retain(|key| !self.disabled.contains(key));
+        if self
+            .anchor
+            .as_ref()
+            .is_some_and(|key| self.disabled.contains(key))
+        {
+            self.anchor = None;
+        }
+    }
+
     pub fn is_selected(&self, key: &str) -> bool {
         self.selected.contains(key)
     }
@@ -41,6 +55,9 @@ impl Selection {
 
     /// Checkbox, Ctrl+click or Space: flip one key and make it the anchor.
     pub fn toggle(&mut self, key: &SharedString) {
+        if self.disabled.contains(key) {
+            return;
+        }
         if !self.selected.remove(key) {
             self.selected.insert(key.clone());
         }
@@ -70,11 +87,15 @@ impl Selection {
             }
         };
         let (lo, hi) = if from <= to { (from, to) } else { (to, from) };
-        self.selected.extend(keys[lo..=hi].iter().cloned());
+        self.select_all(&keys[lo..=hi]);
     }
 
     pub fn select_all(&mut self, keys: &[SharedString]) {
-        self.selected.extend(keys.iter().cloned());
+        self.selected.extend(
+            keys.iter()
+                .filter(|key| !self.disabled.contains(*key))
+                .cloned(),
+        );
     }
 
     pub fn clear(&mut self) {

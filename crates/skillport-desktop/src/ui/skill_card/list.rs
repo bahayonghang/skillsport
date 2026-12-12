@@ -168,6 +168,12 @@ impl<S: Scenario> CardList<S> {
         self.models = vec![None; self.keys.len()];
         self.loading = false;
         let before = self.selection.len();
+        self.selection.set_disabled(
+            self.cards
+                .iter()
+                .filter(|card| card.selection_disabled())
+                .map(|card| card.core().key.clone()),
+        );
         self.selection.retain(&self.keys);
         self.active = active.and_then(|key| self.keys.iter().position(|k| *k == key));
         self.hovered = None;

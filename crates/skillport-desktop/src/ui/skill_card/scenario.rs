@@ -384,6 +384,11 @@ pub trait Scenario: sealed::Sealed + 'static {
 
     fn core(&self) -> &CardCore;
 
+    /// Row-level opt-out, checked without materializing off-screen cards.
+    fn selection_disabled(&self) -> bool {
+        false
+    }
+
     /// The scenario -> render mapping (1.x `toModel`), in `language`.
     fn model(&self, language: Language) -> CardModel<Self::Action>;
 }
