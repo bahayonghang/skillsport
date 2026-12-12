@@ -157,7 +157,9 @@ export function buildNsisInstaller(
   });
   const template = fs.readFileSync(path.join(NSIS_TEMPLATE_DIR, "installer.nsi"), "utf8");
   const installerNsi = path.join(staging, "installer.nsi");
-  writeWithBom(installerNsi, renderNsisTemplate(template, data));
+  // Standard PE version resource, readable without running the installer.
+  const stamp = `VIAddVersionKey "Comments" "SkillPort:${identity.identitySha256}"`;
+  writeWithBom(installerNsi, `${renderNsisTemplate(template, data)}\n${stamp}\n`);
 
   const result = spawnSync(
     toolchain.makensis,

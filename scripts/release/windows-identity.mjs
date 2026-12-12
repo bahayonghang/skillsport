@@ -9,6 +9,7 @@
 // every field that names something on the machine, otherwise installing it
 // would overwrite or uninstall the installed SkillPort. packaging/windows/
 // smoke-identity.json is the one the local installer smoke uses.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -105,5 +106,18 @@ export function loadIdentity(file = RELEASE_IDENTITY_PATH) {
   const release = validateIdentity(readJson(RELEASE_IDENTITY_PATH));
   const identity = validateIdentity(readJson(file));
   const kind = classifyIdentity(identity, release);
-  return { ...identity, kind, path: path.resolve(file) };
+  // Bind the installer to its inputs before signing. Include neither the local
+  // file path nor whitespace so a copied identity still matches.
+  const identitySha256 = createHash("sha256").update(JSON.stringify(sortedJson(identity))).digest("hex");
+  return { ...identity, identitySha256, kind, path: path.resolve(file) };
+}
+
+// The PowerShell preflight uses exactly the build's validation and classification.
+if (import.meta.main) {
+  try {
+    console.log(JSON.stringify(loadIdentity(process.argv[2])));
+  } catch {
+    console.error("Windows packaging identity is missing, invalid, or mixes release and test values.");
+    process.exitCode = 1;
+  }
 }

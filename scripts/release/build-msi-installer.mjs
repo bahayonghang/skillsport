@@ -161,6 +161,7 @@ export function renderCleanupFragment(identity) {
     manufacturer: identity.publisher,
     product_name: identity.productName,
     component_id: CLEANUP_COMPONENT_ID,
+    identity_hash: identity.identitySha256,
   });
 }
 

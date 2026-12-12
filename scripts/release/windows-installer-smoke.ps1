@@ -97,6 +97,7 @@ $script:LaunchSettleMs = 5000
 $script:FixtureHangTimeoutMs = 3000
 $script:MsiSuccessExitCodes = @(0, 3010)
 $script:LegacyVerifierName = "release-signature-verifier.exe"
+. (Join-Path $PSScriptRoot "windows-installer-preflight.ps1")
 
 function Write-StageRecord {
   param(
@@ -206,65 +207,6 @@ function Invoke-BoundedProcess {
   }
 }
 
-function Invoke-MsiQuery {
-  param(
-    $Database,
-    [Parameter(Mandatory)][string]$Query
-  )
-  $view = $Database.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $Database, @($Query))
-  [void]$view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
-  $rows = [System.Collections.Generic.List[string[]]]::new()
-  while ($true) {
-    $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
-    if ($null -eq $record) {
-      break
-    }
-    $columnCount = [int]$record.GetType().InvokeMember("FieldCount", "GetProperty", $null, $record, $null)
-    $row = [string[]]::new($columnCount)
-    for ($index = 1; $index -le $columnCount; $index += 1) {
-      $row[$index - 1] = [string]$record.GetType().InvokeMember("StringData", "GetProperty", $null, $record, $index)
-    }
-    $rows.Add($row)
-  }
-  return $rows.ToArray()
-}
-
-function Get-MsiMetadata {
-  param([Parameter(Mandatory)][string]$Path)
-  $resolved = (Resolve-Path -LiteralPath $Path).Path
-  $installer = New-Object -ComObject WindowsInstaller.Installer
-  $database = $null
-  try {
-    $database = $installer.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $installer, @($resolved, 0))
-    $productRows = @(Invoke-MsiQuery -Database $database -Query "SELECT Value FROM Property WHERE Property = 'ProductCode'")
-    if ($productRows.Count -ne 1 -or [string]::IsNullOrWhiteSpace($productRows[0][0])) {
-      throw "MSI ProductCode is missing or ambiguous."
-    }
-    $installDirRows = @(Invoke-MsiQuery -Database $database -Query "SELECT Directory FROM Directory WHERE Directory = 'INSTALLDIR'")
-    $applicationFolderRows = @(Invoke-MsiQuery -Database $database -Query "SELECT Directory FROM Directory WHERE Directory = 'APPLICATIONFOLDER'")
-    $directoryProperties = @()
-    if ($installDirRows.Count -eq 1) {
-      $directoryProperties += "INSTALLDIR"
-    }
-    if ($applicationFolderRows.Count -eq 1) {
-      $directoryProperties += "APPLICATIONFOLDER"
-    }
-    if ($directoryProperties.Count -ne 1) {
-      throw "MSI install-directory property is missing or ambiguous."
-    }
-    return [pscustomobject]@{
-      ProductCode = $productRows[0][0]
-      InstallDirProperty = $directoryProperties[0]
-    }
-  }
-  finally {
-    if ($null -ne $database) {
-      [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($database)
-    }
-    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
-  }
-}
-
 function Resolve-InstalledSkillPort {
   param([Parameter(Mandatory)][string]$CaseInstallRoot)
   if (-not (Test-Path -LiteralPath $CaseInstallRoot)) {
@@ -368,30 +310,6 @@ function Stop-LaunchedApplication {
   $cleaned = Stop-ProcessTree -ProcessId $Process.Id
   Write-StageRecord -Stage "stop" -Outcome $(if ($cleaned) { "ok" } else { "failed" }) -TimedOut $false -CleanupOutcome $(if ($cleaned) { "ok" } else { "failed" })
   return $cleaned
-}
-
-function Read-PackagingIdentity {
-  param([Parameter(Mandatory)][string]$Path)
-  if (-not (Test-Path -LiteralPath $Path)) {
-    throw "Packaging identity not found."
-  }
-  $identity = Get-Content -LiteralPath $Path -Raw -Encoding utf8 | ConvertFrom-Json
-  foreach ($field in @("productName", "identifier", "publisher", "deepLinkSchemes")) {
-    if ($null -eq $identity.PSObject.Properties[$field]) {
-      throw "Packaging identity is missing $field."
-    }
-  }
-  $releasePath = Join-Path $PSScriptRoot "..\..\packaging\windows\skillport.json"
-  $isRelease = $false
-  if (Test-Path -LiteralPath $releasePath) {
-    $release = Get-Content -LiteralPath $releasePath -Raw -Encoding utf8 | ConvertFrom-Json
-    $isRelease = ([string]$identity.identifier -eq [string]$release.identifier) -or ([string]$identity.productName -eq [string]$release.productName)
-  }
-  if ($isRelease -and -not $AllowReleaseIdentity) {
-    throw "The release identity replaces an installed SkillPort; pass -AllowReleaseIdentity only on a disposable machine, or use packaging/windows/smoke-identity.json."
-  }
-  $identity | Add-Member -NotePropertyName IsRelease -NotePropertyValue $isRelease
-  return $identity
 }
 
 function Get-AppDataFingerprint {
@@ -595,8 +513,10 @@ function Invoke-InstallerCase {
   $signingState = Read-SigningState -Path $SigningStatePath
   $identity = $null
   if (-not [string]::IsNullOrWhiteSpace($IdentityPath)) {
-    $identity = Read-PackagingIdentity -Path $IdentityPath
+    $identity = Read-PackagingIdentity -Path $IdentityPath -AllowReleaseIdentity:$AllowReleaseIdentity
   }
+  $metadata = Get-InstallerMetadata -Kind $InstallerKind -Path $ArtifactPath
+  Assert-InstallerIdentity -Kind $InstallerKind -Metadata $metadata -ExpectedVersion $ExpectedVersion -Identity $identity
   $dataRoot = "$($InstallRoot.TrimEnd([char]92))-appdata"
   $appDataBefore = Get-AppDataFingerprint
   $digest = (Get-FileHash -LiteralPath $ArtifactPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -621,9 +541,8 @@ function Invoke-InstallerCase {
       $installResult = Invoke-BoundedProcess -FilePath $ArtifactPath -ArgumentList @("/S", "/D=$InstallRoot") -DeadlineMs $TimeoutMs -Stage "install"
     }
     else {
-      $msi = Get-MsiMetadata -Path $ArtifactPath
-      $productCode = $msi.ProductCode
-      $installResult = Invoke-BoundedProcess -FilePath "msiexec.exe" -ArgumentList @("/i", $ArtifactPath, "/qn", "/norestart", "$($msi.InstallDirProperty)=$InstallRoot") -DeadlineMs $TimeoutMs -Stage "install" -SuccessExitCodes $script:MsiSuccessExitCodes
+      $productCode = $metadata.ProductCode
+      $installResult = Invoke-BoundedProcess -FilePath "msiexec.exe" -ArgumentList @("/i", $ArtifactPath, "/qn", "/norestart", "$($metadata.InstallDirProperty)=$InstallRoot") -DeadlineMs $TimeoutMs -Stage "install" -SuccessExitCodes $script:MsiSuccessExitCodes
     }
     $installExit = @{}
     if ($installResult.ContainsKey("exitCode")) {
