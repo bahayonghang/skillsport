@@ -212,4 +212,30 @@ fn collection_workflow(cx: &mut TestAppContext) {
     cx.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
     wait(cx, "collection-row-4");
     wait(cx, "skill-card-alpha");
+    tap(cx, "nav-dashboard");
+    press(cx, "ctrl-k");
+    cx.simulate_input("Blank");
+    let palette = cx.update(|w, cx| h.view.read(cx).palette(w, cx).unwrap());
+    let has_blank = |cx: &gpui::App| {
+        let view = palette.read(cx);
+        !view.is_searching() && view.hits().any(|hit| hit.label == "Blank")
+    };
+    support::shell::settle(cx, has_blank);
+    // Only the fake shell switches. Core remains local and rejects the foreign target.
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    support::shell::settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-ubuntu" && !palette.read(cx).is_searching()
+    });
+    assert!(
+        !cx.read(has_blank),
+        "previous target's collection is still listed"
+    );
+    h.target.update(cx, |m, cx| m.switch("local", cx));
+    support::shell::settle(cx, has_blank);
+    press(cx, "enter");
+    wait(cx, "collection-empty-add");
+    assert_eq!(
+        cx.read(|cx| h.view.read(cx).route().clone()),
+        Route::Collections
+    );
 }

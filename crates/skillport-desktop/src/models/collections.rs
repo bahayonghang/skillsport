@@ -415,6 +415,22 @@ impl CollectionsModel {
         }
     }
 
+    pub fn palette(&self, cx: &App) -> Task<Result<Vec<Collection>, ()>> {
+        let core = self.core.clone();
+        let target = self.active.clone();
+        let result = spawn_core(cx, async move { list(&core, &target).await });
+        cx.background_spawn(async move { result.await.unwrap_or(Err(())) })
+    }
+
+    pub fn choose_from_search(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.visible {
+            self.reload(Some(id), cx);
+        } else {
+            self.pane.select(Some(&id));
+            cx.notify();
+        }
+    }
+
     pub fn choices(&self, picker: Picker, cx: &App) -> Task<Result<Vec<Choice>, ()>> {
         let core = self.core.clone();
         let target = self.active.clone();

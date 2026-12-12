@@ -22,15 +22,17 @@ pub enum SearchGroup {
     /// "Go to": the fixed navigation entries.
     Pages,
     Skills,
+    Collections,
     Platforms,
     Projects,
 }
 
 impl SearchGroup {
-    pub const ORDER: [Self; 5] = [
+    pub const ORDER: [Self; 6] = [
         Self::Actions,
         Self::Pages,
         Self::Skills,
+        Self::Collections,
         Self::Platforms,
         Self::Projects,
     ];
@@ -41,7 +43,7 @@ impl SearchGroup {
         match self {
             Self::Actions => 10,
             Self::Pages => 12,
-            Self::Skills => 8,
+            Self::Skills | Self::Collections => 8,
             Self::Platforms => 10,
             Self::Projects => 8,
         }
