@@ -5,3 +5,5 @@
 - [Projects 与 Discover](projects.md) 规定本机项目、扫描回读、平台分组和项目安装。
 
 - [Skills CLI 全局技能](skills-cli.md) 规定 GPUI 的 Local 边界、清理确认、导出、更新与进度隔离。
+
+- [操作日志与诊断](operation-logs.md) 规定日志的查询、关联、导出、清理和当前目标恢复。
