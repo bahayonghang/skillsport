@@ -9,7 +9,7 @@ use skillport_desktop::{
     shell::route::Route,
     views::detail::open_drawer,
 };
-use support::shell::{mount_shell, Platforms};
+use support::shell::{mount_shell_with, ShellOptions};
 use support::ui::{click, modal_ids, press, redraw};
 
 fn shown(cx: &mut VisualTestContext, selector: &'static str) {
@@ -118,7 +118,13 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
             .unwrap();
         }))
         .unwrap();
-    let (shell, cx) = mount_shell(cx, Platforms::default());
+    let (shell, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_db: Some(paths::app_database_path()),
+            ..Default::default()
+        },
+    );
     let key = SkillKey::central("viewer");
     cx.update(|_, cx| {
         DetailServices::install(
@@ -183,7 +189,10 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
         cx.update(|_, cx| shell.view.read(cx).route().clone()),
         Route::Central
     );
-    cx.update(|window, cx| open_drawer(key.clone(), window, cx));
+    shown(cx, "skill-card-viewer");
+    let card = cx.debug_bounds("skill-card-viewer").unwrap().center();
+    click(cx, card.x, card.y);
+    press(cx, "enter");
     shown(cx, "skill-markdown");
     assert_eq!(modal_ids(cx).len(), 1);
     press(cx, "escape");
