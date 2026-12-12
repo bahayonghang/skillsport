@@ -117,6 +117,7 @@ pub fn run() {
             // Target, Central and sidebar models load during the appearance wait.
             let models = ShellModels::create(&core, &router, startup, cx);
             let consumers = ShellConsumers {
+                usage: Some(models.usage.clone()),
                 skills_cli: Some(models.skills_cli.clone()),
                 central: Some(models.central.clone()),
                 import_intents: import_intents.clone(),
@@ -145,6 +146,7 @@ pub fn run() {
 /// The per-target models behind the title bar and sidebar, start-up and the
 /// external-change watcher.
 struct ShellModels {
+    usage: Entity<crate::models::usage::UsageModel>,
     marketplace: Entity<crate::models::marketplace::MarketplaceModel>,
     skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
     central: Entity<CentralModel>,
@@ -164,6 +166,10 @@ impl ShellModels {
     ) -> Self {
         let events = router.event_sink();
         Self {
+            usage: cx.new(|_| {
+                use crate::models::usage::{CoreSource, UsageModel};
+                UsageModel::new(Arc::new(CoreSource(core.clone(), events.clone())))
+            }),
             marketplace: cx.new(|_| {
                 use crate::models::marketplace::{CoreSource, MarketplaceModel};
                 MarketplaceModel::new(Arc::new(CoreSource(core.clone())))
@@ -234,6 +240,7 @@ fn open_main_window(
             obsidian,
             rules,
             marketplace: models.marketplace,
+            usage: models.usage,
             skills_cli: models.skills_cli,
             dashboard,
             central: models.central,

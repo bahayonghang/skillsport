@@ -8,7 +8,7 @@
 use gpui::{
     actions, AnyElement, App, AppContext as _, Context, DragMoveEvent, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, ParentElement as _, Render,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    Role, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 
 use super::layout::{stepped_width, SidebarLayout, SidebarMode, ToggleOutcome};
@@ -34,7 +34,6 @@ use crate::perf;
 use crate::theme;
 use crate::theme::tokens::size;
 use crate::ui::Toast;
-use crate::views::platform_targets::UNIVERSAL_TARGET_ID;
 
 // `ToggleShortcutsOutsideText` is `?`: the shortcuts sheet, unless a text
 // field has focus (then the key types).
@@ -59,6 +58,7 @@ const CONTEXT: &str = shortcuts::context::SHELL;
 /// must be added after the library's `Input` keys to win over them.
 pub fn bind_keys(cx: &mut App) {
     use shortcuts::context::{PALETTE, PALETTE_INPUT, SHEET};
+    super::usage::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("alt-left", NavigateBack, Some(CONTEXT)),
@@ -78,6 +78,7 @@ pub fn bind_keys(cx: &mut App) {
 /// The models the shell reads. `SettingsModel` (and `AppearanceModel`, for
 /// the theme toggle) are the installed globals.
 pub struct ShellDeps {
+    pub usage: Entity<crate::models::usage::UsageModel>,
     pub obsidian: Entity<crate::models::obsidian::ObsidianModel>,
     pub rules: Entity<crate::models::rules::RulesModel>,
     pub marketplace: Entity<crate::models::marketplace::MarketplaceModel>,
@@ -172,6 +173,7 @@ impl AppShell {
                 deps.platforms.clone(),
                 deps.central.clone(),
             ),
+            deps.usage,
             super::obsidian::Slot::new(
                 cx.weak_entity(),
                 deps.obsidian,
@@ -192,6 +194,10 @@ impl AppShell {
         cx.defer_in(window, |this, _, cx| this.index_skills(cx));
         let subscriptions = vec![
             cx.observe(&updates, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&pages.usage, window, |this, _, key, window, cx| {
+                window.focus(&this.focus, cx);
+                this.navigate(Route::Skill(key.clone()), cx);
+            }),
             cx.subscribe_in(&pages.dashboard, window, |this, _, action, window, cx| {
                 use super::dashboard::Action;
                 // The initiating button leaves the focus tree on navigation.
@@ -522,30 +528,6 @@ impl AppShell {
         target.update(cx, |model, cx| model.clear_error(cx));
     }
 
-    /// The page title for platform and project routes (their names).
-    fn route_name(&self, route: &Route, cx: &App) -> Option<SharedString> {
-        match route {
-            Route::Platform(id) if id.as_ref() == UNIVERSAL_TARGET_ID => {
-                Some(t(keys::platformTargets::universalShortLabel))
-            }
-            Route::Platform(id) => self
-                .platforms
-                .read(cx)
-                .agents()
-                .iter()
-                .find(|agent| agent.id == id.as_ref())
-                .map(|agent| SharedString::from(agent.display_name.clone())),
-            Route::Project(id) => self
-                .projects
-                .read(cx)
-                .projects()
-                .iter()
-                .find(|project| project.id == id.as_ref())
-                .map(|project| SharedString::from(project.name.clone())),
-            _ => None,
-        }
-    }
-
     fn render_resize_handle(&self, width: gpui::Pixels, cx: &mut Context<Self>) -> AnyElement {
         let tokens = theme::tokens(cx);
         let dragging = self.layout.dragging.is_some();
@@ -644,7 +626,6 @@ impl Render for AppShell {
         let mode = self.layout.mode(&prefs, window_width);
         let width = self.layout.width(&prefs, window_width);
         let route = self.history.current().clone();
-        let title = self.route_name(&route, cx);
         let shell = cx.entity();
         let search_shell = shell.clone();
         let update_shell = shell.clone();
@@ -688,13 +669,7 @@ impl Render for AppShell {
                             .border_color(tokens.divider)
                             .children(startup_view::migration_notice(&self.startup, cx))
                             .children(super::import_notice::render(&self.import_intents, cx))
-                            .child(self.pages.render(
-                                &route,
-                                title,
-                                window,
-                                window_width - width,
-                                cx,
-                            )),
+                            .child(self.pages.render(&route, window, window_width - width, cx)),
                     );
                 if mode == SidebarMode::Expanded {
                     body = body.child(self.render_resize_handle(width, cx));

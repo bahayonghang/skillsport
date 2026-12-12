@@ -29,3 +29,4 @@ pub mod target_switcher;
 pub mod title_bar;
 
 pub use app_shell::{bind_keys, AppShell, ShellDeps};
+mod usage;

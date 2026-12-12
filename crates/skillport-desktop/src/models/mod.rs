@@ -21,3 +21,4 @@ pub mod settings_data;
 pub mod skills_cli;
 pub mod startup;
 pub mod target;
+pub mod usage;

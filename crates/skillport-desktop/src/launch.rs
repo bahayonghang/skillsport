@@ -146,6 +146,7 @@ impl LaunchRouter {
 
 /// The models core events are delivered to.
 pub struct ShellConsumers {
+    pub usage: Option<Entity<crate::models::usage::UsageModel>>,
     pub skills_cli: Option<Entity<crate::models::skills_cli::SkillsCliModel>>,
     pub central: Option<Entity<crate::models::central::CentralModel>>,
     pub import_intents: Entity<ImportIntentModel>,
@@ -217,6 +218,18 @@ pub fn dispatch(
         ShellMessage::Core(CoreEvent::SkillsCliUpdateProgress(progress)) => {
             if let Some(model) = &consumers.skills_cli {
                 model.update(cx, |m, cx| m.on_progress(&progress, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::UsageTargetChanged { target_id }) => {
+            if let Some(model) = &consumers.usage {
+                model.update(cx, |m, cx| m.target_changed(&target_id, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(CoreEvent::UsageScanCompleted { target_id }) => {
+            if let Some(model) = &consumers.usage {
+                model.update(cx, |m, cx| m.scan_completed(&target_id, cx));
             }
             Dispatched::Handled
         }

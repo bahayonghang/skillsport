@@ -410,6 +410,15 @@ impl Tokens {
         self.flyout()
     }
 
+    /// Calendar: a neutral zero and five accent intensities on the chart surface.
+    pub fn usage_levels(&self) -> [Tint; 6] {
+        let mut levels = [self.hover.over(self.chart_canvas()); 6];
+        for (level, tint) in levels.iter_mut().enumerate().skip(1) {
+            *tint = Tint::rgba(self.accent.rgb_hex(), level as f32 / 5.).over(self.chart_canvas());
+        }
+        levels
+    }
+
     /// Modal scrim under a dialog or sheet (`DESIGN.md` "Do": only a modal
     /// dialog keeps a shadow, "并坐在不透明遮罩上"). A flat dim of `window-bg`,
     /// pre-composited to `alpha == 1.0` so neither the page nor the Mica

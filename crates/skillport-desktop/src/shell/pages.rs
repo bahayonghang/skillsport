@@ -2,20 +2,15 @@
 
 pub use super::central::CentralPage;
 use super::dashboard::DashboardPage;
-use super::nav_entries::route_title;
 use super::palette::PaletteAction;
 use super::route::Route;
 use super::settings::{SettingsPage, SettingsPageDeps};
-use crate::i18n::{keys, t};
 use crate::models::{central::CentralModel, platforms::PlatformModel, target::TargetModel};
-use crate::ui::{EmptyState, PageHeader};
-use gpui::{
-    AnyElement, App, AppContext as _, Entity, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window,
-};
+use gpui::{AnyElement, App, AppContext as _, Entity, IntoElement, Window};
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    pub(super) usage: Entity<super::usage::Page>,
     logs: super::logs::Slot,
     obsidian: super::obsidian::Slot,
     rules: super::rules::Slot,
@@ -39,6 +34,7 @@ impl Pages {
         marketplace: super::marketplace::Slot,
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
+        usage: Entity<crate::models::usage::UsageModel>,
         obsidian: super::obsidian::Slot,
         rules: Entity<crate::models::rules::RulesModel>,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
@@ -78,6 +74,7 @@ impl Pages {
                 super::collections::Page::new(collections, central_page.clone(), window, cx)
             }),
             projects,
+            usage: cx.new(|cx| super::usage::Page::new(usage, target.clone(), window, cx)),
             logs: super::logs::Slot::new(core.clone(), target.clone()),
             obsidian,
             rules: super::rules::Slot::new(rules, target.clone()),
@@ -108,12 +105,10 @@ impl Pages {
         }
     }
 
-    /// The content for `route`. `title` overrides the route title (a platform
-    /// or project name).
+    /// Render the page for the current route.
     pub fn render(
         &mut self,
         route: &Route,
-        title: Option<SharedString>,
         window: &mut Window,
         content_width: gpui::Pixels,
         cx: &mut App,
@@ -127,6 +122,9 @@ impl Pages {
         self.collections.update(cx, |page, cx| {
             page.show(matches!(route, Route::Collections), cx)
         });
+        self.usage.update(cx, |page, cx| {
+            page.layout(matches!(route, Route::Usage), content_width, cx)
+        });
         let visible = matches!(route, Route::Dashboard);
         self.dashboard
             .update(cx, |page, cx| page.layout(visible, content_width, cx));
@@ -139,6 +137,7 @@ impl Pages {
             self.platform.clear();
         }
         match route {
+            Route::Usage => self.usage.clone().into_any_element(),
             Route::Collections => self.collections.clone().into_any_element(),
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),
@@ -161,22 +160,6 @@ impl Pages {
                 .into_any_element(),
             Route::Central => self.central.clone().into_any_element(),
             Route::Settings => self.settings.clone().into_any_element(),
-            other => placeholder(other, title).into_any_element(),
         }
     }
-}
-
-fn placeholder(route: &Route, title: Option<SharedString>) -> impl IntoElement {
-    let id = SharedString::from(format!("page-{}", route.slug()));
-    let empty = EmptyState::new(id.clone(), t(keys::shell::placeholderTitle))
-        .description(t(keys::shell::placeholderDescription));
-    gpui::div()
-        .flex()
-        .flex_col()
-        .size_full()
-        .child(PageHeader::new(
-            SharedString::from(format!("{id}-header")),
-            title.unwrap_or_else(|| route_title(route)),
-        ))
-        .child(gpui::div().flex_1().min_h_0().child(empty))
 }
