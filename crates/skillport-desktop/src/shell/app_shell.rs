@@ -21,6 +21,7 @@ use super::shortcuts;
 use super::startup_view;
 use super::title_bar::TitleBar;
 use crate::i18n::{format_backend_error, keys, t, t_with};
+use crate::models::app_update::{AppUpdateModel, State as UpdateState};
 use crate::models::central::CentralModel;
 use crate::models::data_watch::{DataChanged, DataWatchModel};
 use crate::models::import_intent::ImportIntentModel;
@@ -106,6 +107,8 @@ impl Render for NoPreview {
 }
 
 pub struct AppShell {
+    updates: Entity<AppUpdateModel>,
+    auto_check: bool,
     pub(super) history: NavHistory,
     pub(super) layout: SidebarLayout,
     pub(super) settings: Entity<SettingsModel>,
@@ -134,6 +137,8 @@ pub struct AppShell {
 impl AppShell {
     pub fn new(deps: ShellDeps, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
+        let updates = deps.settings.updates.clone();
+        let auto_check = deps.settings.auto_check;
         let pages = Pages::new(
             deps.central.clone(),
             deps.target.clone(),
@@ -144,6 +149,7 @@ impl AppShell {
         );
         cx.defer_in(window, |this, _, cx| this.index_skills(cx));
         let subscriptions = vec![
+            cx.observe(&updates, |_, _, cx| cx.notify()),
             cx.subscribe(&pages.central, |this, _, route: &Route, cx| {
                 this.navigate(route.clone(), cx)
             }),
@@ -152,6 +158,7 @@ impl AppShell {
                 cx.notify();
             }),
             cx.observe_in(&deps.startup, window, |this, _, window, cx| {
+                this.schedule_update_check(window, cx);
                 this.offer_onboarding(window, cx);
                 cx.notify();
             }),
@@ -187,10 +194,13 @@ impl AppShell {
         window.focus(&focus, cx);
         // The window's overlay layer exists only once this view is mounted.
         cx.defer_in(window, |this, window, cx| {
+            this.schedule_update_check(window, cx);
             migration_toast(&this.startup, window, cx);
             this.offer_onboarding(window, cx);
         });
         Self {
+            updates,
+            auto_check,
             history: NavHistory::new(deps.start),
             layout: SidebarLayout::default(),
             settings,
@@ -215,6 +225,20 @@ impl AppShell {
 
     pub fn startup(&self) -> &Entity<StartupModel> {
         &self.startup
+    }
+
+    fn schedule_update_check(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.auto_check && self.startup.read(cx).state().is_ready() {
+            self.auto_check = false;
+            let updates = self.updates.clone();
+            window.on_next_frame(move |_, cx| {
+                updates.update(cx, |model, cx| {
+                    if matches!(model.state(), UpdateState::Idle) {
+                        model.check(cx);
+                    }
+                })
+            });
+        }
     }
 
     /// Open the onboarding (Settings, [`ShowOnboarding`]).
@@ -467,6 +491,14 @@ impl Render for AppShell {
         let title = self.route_name(&route, cx);
         let shell = cx.entity();
         let search_shell = shell.clone();
+        let update_shell = shell.clone();
+        let offer = match self.updates.read(cx).state() {
+            UpdateState::Available(release) => Some(t_with(
+                keys::settingsPage::about::updateReady,
+                &[("version", &release.version)],
+            )),
+            _ => None,
+        };
         // `--perf-search` (W1-08): scripted typing once the skills are indexed.
         self.maybe_start_perf_search(window, cx);
 
@@ -557,6 +589,11 @@ impl Render for AppShell {
                         shell.update(cx, |shell, cx| shell.toggle_sidebar(window, cx))
                     },
                 )
+                .on_update(offer, move |_, window, cx| {
+                    update_shell.update(cx, |shell, cx| {
+                        shell.open_settings("about-updates", window, cx);
+                    })
+                })
                 .on_search(move |_, window, cx| {
                     search_shell.update(cx, |shell, cx| {
                         shell.open_palette(window, cx);

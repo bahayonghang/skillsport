@@ -1,8 +1,6 @@
 //! Help & About: version, data folder, repository, updates and the
 //! onboarding re-open (spec §6.2 `onboarding_completed_v2`: re-opening never
-//! rewrites the flag). The update check itself is the 2.0 updater (W3-03,
-//! spec §7.3), which adds its card here; until then the row only points to
-//! the releases page.
+//! rewrites the flag).
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -20,8 +18,7 @@ use crate::views::settings::catalog::expander;
 
 use keys::settingsPage::about as k;
 
-/// The project repository (1.x `REPO_URL`).
-pub const REPO_URL: &str = "https://github.com/bahayonghang/skillsport";
+use crate::updater::REPO_URL;
 /// Its releases page.
 pub const RELEASES_URL: &str = "https://github.com/bahayonghang/skillsport/releases";
 
@@ -86,19 +83,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
                 .highlighted(page.is_highlighted("about-repository")),
         ),
     )
-    .row(
-        page.anchor(
-            "about-updates",
-            SettingRow::new("about-updates", t(k::updates))
-                .description(t(k::updatesDesc))
-                .control(
-                    Button::new("settings-open-releases", t(k::openReleases))
-                        .on_click(|_, _, cx| cx.open_url(RELEASES_URL)),
-                    geo::CONTROL_BUTTON_W,
-                )
-                .highlighted(page.is_highlighted("about-updates")),
-        ),
-    )
+    .row(super::updates::row(page, cx))
     .row(
         page.anchor(
             "about-onboarding",

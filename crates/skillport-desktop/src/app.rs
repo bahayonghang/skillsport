@@ -202,7 +202,7 @@ fn open_main_window(
         crate::perf::mark("window-created");
         appearance.update(cx, |model, cx| model.attach_window(window, cx));
         let settings =
-            SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone());
+            SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
             central: models.central,
             import_intents,
