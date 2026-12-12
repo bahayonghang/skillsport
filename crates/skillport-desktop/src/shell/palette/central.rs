@@ -2,14 +2,14 @@
 //! save the current view, create a tag group, switch the group-by mode, clear
 //! the Central library (opens the preview; never deletes directly).
 //!
-//! Pure: the page passes what it supports and maps the returned
-//! [`CentralCommand`]s to its own handlers. Until the W2-03 Central page has
-//! saved views, tag groups, grouping and clear-all, the W1 page passes
-//! everything off and contributes only its refresh action.
+//! The page declares its capabilities on each open. [`CentralPaletteInput::bind`]
+//! adds refresh and routes each selected command to the page after dismissal.
 
-use gpui::SharedString;
+use gpui::{App, SharedString, Window};
 
-use crate::i18n::{catalog, keys, Key, Language};
+use super::PaletteAction;
+use crate::i18n::{self, catalog, keys, Key, Language};
+use crate::ui::IconName;
 
 /// 1.x `GroupByMode`, in the 1.x option order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -66,14 +66,15 @@ pub struct CentralPaletteInput {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CentralCommand {
+    Refresh,
     /// Open the save dialog with this default name.
     SaveCurrentView {
         default_name: SharedString,
     },
     CreateTagGroup,
     GroupBy(GroupByMode),
-    /// Open the clear-all preview (destructive; never runs directly).
-    ClearCentral,
+    /// Open the clear-all preview. The palette has no delete command.
+    PreviewClearCentral,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,38 @@ pub struct CentralPaletteItem {
     pub label: SharedString,
     pub keywords: Vec<SharedString>,
     pub command: CentralCommand,
+}
+
+impl CentralPaletteInput {
+    /// Bind refresh and the page's available 1.x commands in the active language.
+    pub fn bind(
+        self,
+        dispatch: impl Fn(CentralCommand, &mut Window, &mut App) + Clone + 'static,
+    ) -> Vec<PaletteAction> {
+        let refresh = CentralPaletteItem {
+            id: "refresh-central".into(),
+            label: i18n::t(keys::palette::refreshCentral),
+            keywords: Vec::new(),
+            command: CentralCommand::Refresh,
+        };
+        std::iter::once(refresh)
+            .chain(central_palette_actions(&self, i18n::language()))
+            .map(|item| {
+                let icon = match item.command {
+                    CentralCommand::Refresh => IconName::RefreshCw,
+                    CentralCommand::SaveCurrentView { .. } => IconName::FileText,
+                    CentralCommand::CreateTagGroup => IconName::Plus,
+                    CentralCommand::GroupBy(_) => IconName::Folder,
+                    CentralCommand::PreviewClearCentral => IconName::TriangleAlert,
+                };
+                let dispatch = dispatch.clone();
+                PaletteAction::new(item.id, item.label, icon, move |window, cx| {
+                    dispatch(item.command.clone(), window, cx);
+                })
+                .keywords(item.keywords)
+            })
+            .collect()
+    }
 }
 
 /// 1.x `useCentralPaletteActions`, in its order.
@@ -132,7 +165,7 @@ pub fn central_palette_actions(
                 .split_whitespace()
                 .map(|word| SharedString::from(word.to_string()))
                 .collect(),
-            command: CentralCommand::ClearCentral,
+            command: CentralCommand::PreviewClearCentral,
         });
     }
     items
@@ -226,7 +259,7 @@ mod tests {
         let items = central_palette_actions(&all_on(GroupByMode::None), Language::En);
         let last = items.last().expect("items");
         assert_eq!(last.id, "clear-central");
-        assert_eq!(last.command, CentralCommand::ClearCentral);
+        assert_eq!(last.command, CentralCommand::PreviewClearCentral);
         assert!(!last.keywords.is_empty());
     }
 

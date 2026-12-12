@@ -5,8 +5,13 @@
 
 mod support;
 
+use std::{cell::RefCell, rc::Rc};
+
 use gpui::{Entity, SharedString, TestAppContext, VisualTestContext};
-use skillport_desktop::shell::palette::{CommandPalette, DIALOG_KEY};
+use skillport_desktop::shell::palette::{
+    self, CentralCommand, CentralPaletteInput, CommandPalette, GroupByMode, PaletteInput,
+    DIALOG_KEY,
+};
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::shell::search::SearchGroup;
 use skillport_desktop::shell::shortcuts_sheet::SHEET_KEY;
@@ -302,6 +307,67 @@ fn the_central_refresh_command_reloads_central(cx: &mut TestAppContext) {
             .load(std::sync::atomic::Ordering::SeqCst),
         before + 1
     );
+}
+
+#[gpui::test]
+fn enter_dispatches_each_supported_central_command_to_the_page(cx: &mut TestAppContext) {
+    let (harness, cx) = ready(cx);
+    let received = Rc::new(RefCell::new(Vec::new()));
+    for (query, expected) in [
+        ("refresh central", CentralCommand::Refresh),
+        (
+            "save current view",
+            CentralCommand::SaveCurrentView {
+                default_name: "View name".into(),
+            },
+        ),
+        ("create tag group", CentralCommand::CreateTagGroup),
+        ("group by: none", CentralCommand::GroupBy(GroupByMode::None)),
+        (
+            "group by: repository",
+            CentralCommand::GroupBy(GroupByMode::Repository),
+        ),
+        (
+            "group by: owner",
+            CentralCommand::GroupBy(GroupByMode::Owner),
+        ),
+        ("group by: tag", CentralCommand::GroupBy(GroupByMode::Tag)),
+        (
+            "group by: status",
+            CentralCommand::GroupBy(GroupByMode::Status),
+        ),
+        // Search by an extra keyword. The only clear command opens a preview.
+        ("wipe", CentralCommand::PreviewClearCentral),
+    ] {
+        let group = if expected == CentralCommand::GroupBy(GroupByMode::None) {
+            GroupByMode::Tag
+        } else {
+            GroupByMode::None
+        };
+        let page = received.clone();
+        let actions = CentralPaletteInput {
+            can_save_current: true,
+            create_tag_group: true,
+            group: Some(group),
+            clear_central: true,
+        }
+        .bind(move |command, _, _| page.borrow_mut().push(command));
+        let input = PaletteInput {
+            central: harness.central.clone(),
+            skill_index: Default::default(),
+            actions,
+            platforms: vec![],
+            projects: vec![],
+            navigate: Rc::new(|_, _, _| panic!("expected a Central command")),
+        };
+        cx.update(|window, cx| palette::open(input, window, cx));
+        redraw(cx);
+        type_text(cx, query);
+        assert!(received.borrow().is_empty());
+        press(cx, "enter");
+        assert!(!open(cx, DIALOG_KEY));
+        assert_eq!(received.take(), [expected], "{query}");
+    }
 }
 
 // ── Central status ───────────────────────────────────────────────

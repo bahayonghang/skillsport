@@ -18,9 +18,9 @@ use super::card_bench;
 use super::import_notice;
 use super::nav_entries::route_title;
 use super::onboarding::ShowOnboarding;
-use super::palette::{central_palette_actions, CentralPaletteInput, PaletteAction};
+use super::palette::{CentralCommand, CentralPaletteInput, PaletteAction};
 use super::route::Route;
-use crate::i18n::{self, keys, t, t_with};
+use crate::i18n::{keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
 use crate::models::import_intent::ImportIntentModel;
 use crate::perf::{self, CardsLayout};
@@ -137,21 +137,15 @@ impl CentralPage {
         }
     }
 
-    /// Central commands for the palette: refresh, plus the 1.x Central
-    /// actions this page supports. The W1 names list has no saved views, tag
-    /// groups, grouping or clear-all yet (W2-03), so it passes them all off.
+    /// The W1 names list supports refresh. Enable views and grouping in W2-03,
+    /// then the clear preview in W2-04 as their page handlers become available.
     pub fn palette_actions(&self) -> Vec<PaletteAction> {
         let central = self.central.clone();
-        // W2-03 sets the features it supports here and maps each returned
-        // `CentralCommand` to its handler.
-        let supported = CentralPaletteInput::default();
-        debug_assert!(central_palette_actions(&supported, i18n::language()).is_empty());
-        vec![PaletteAction::new(
-            "refresh-central",
-            t(keys::palette::refreshCentral),
-            IconName::RefreshCw,
-            move |_, cx| central.update(cx, |model, cx| model.reload(cx)),
-        )]
+        CentralPaletteInput::default().bind(move |command, _, cx| {
+            if command == CentralCommand::Refresh {
+                central.update(cx, |model, cx| model.reload(cx));
+            }
+        })
     }
 
     /// `--perf-cards`: the names as a `CardList` (with its perf markers), built
