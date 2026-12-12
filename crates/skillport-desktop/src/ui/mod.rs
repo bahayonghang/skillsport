@@ -13,6 +13,7 @@
 
 mod button;
 mod dialog;
+mod document;
 mod empty;
 mod feedback;
 mod icon;
@@ -36,6 +37,7 @@ mod virtual_list;
 
 pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
 pub use dialog::{close_dialog, Dialog, DialogAction};
+pub use document::{explanation_markdown, DocumentReader};
 pub use empty::EmptyState;
 pub use feedback::{report_failure, ActionFeedback};
 pub use icon::{AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};

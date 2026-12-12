@@ -324,14 +324,15 @@ pub fn path_to_string(path: &Path) -> String {
 
 pub fn strip_windows_extended_path_prefix(path: &str) -> String {
     let normalized = path.replace('\\', "/");
-    if normalized.len() >= "//?/UNC/".len()
-        && normalized[.."//?/UNC/".len()].eq_ignore_ascii_case("//?/UNC/")
+    if normalized
+        .get(.."//?/UNC/".len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/UNC/"))
     {
         return format!("//{}", &normalized["//?/UNC/".len()..]);
     }
 
-    if normalized.len() >= "//?/".len() && normalized[.."//?/".len()].eq_ignore_ascii_case("//?/") {
-        return normalized["//?/".len()..].to_string();
+    if let Some(path) = normalized.strip_prefix("//?/") {
+        return path.to_owned();
     }
 
     normalized

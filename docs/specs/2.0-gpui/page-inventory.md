@@ -87,10 +87,10 @@
 
 ## Skill 详情（1.x 约 5,030 行）— W2-08
 
-- [ ] 详情视图（整页与抽屉两种入口：`SkillDetailView`、`SkillDetailDrawer`、`SkillDetailModalShell`）
-- [ ] Markdown 预览（`SkillDetailPreview`、`SkillMarkdownRenderer`）与原文视图
-- [ ] Frontmatter 卡片、文件树、已安装平台（`SkillFrontmatterCard`、`SkillDetailFileTree`、`SkillDetailInstalledPlatforms`）
-- [ ] AI 解释流式生成（`skill:explanation:*`）
+- [x] 详情视图（`SkillDetailView`、`SkillDetailDrawer`、`SkillDetailModalShell`）。全局搜索打开整页，Central 卡片名称或 Enter 打开抽屉，两种入口共享 `views::detail::SkillDetailView`。
+- [x] Markdown 预览（`SkillDetailPreview`、`SkillMarkdownRenderer`）与原文视图。`ui::DocumentReader` 按内容哈希保留预览解析状态与只读编辑器，原文支持 Markdown 和 YAML 高亮。
+- [x] Frontmatter 卡片、文件树、已安装平台（`SkillFrontmatterCard`、`SkillDetailFileTree`、`SkillDetailInstalledPlatforms`）。侧栏还展示来源、集合和项目关联，支持为 Central 技能分配已有仓库与标签。
+- [x] AI 解释流式生成（`skill:explanation:*`）。`SkillDetailModel` 按技能行和语言读取缓存，逐次订阅流事件，覆盖 Agent 笔记前需确认。
 
 ## Projects（1.x 约 1,580 行）— W2-09
 

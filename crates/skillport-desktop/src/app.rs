@@ -201,6 +201,13 @@ fn open_main_window(
     gpui_kit::open_window(options, cx, move |window, cx| {
         crate::perf::mark("window-created");
         appearance.update(cx, |model, cx| model.attach_window(window, cx));
+        crate::models::detail::DetailServices::install(
+            core.clone(),
+            models.platforms.clone(),
+            models.central.clone(),
+            models.target.clone(),
+            cx,
+        );
         let settings =
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone());
         let deps = ShellDeps {

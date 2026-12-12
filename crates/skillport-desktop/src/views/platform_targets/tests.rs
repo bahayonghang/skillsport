@@ -36,6 +36,26 @@ fn fixture() -> Vec<AgentWithStatus> {
 }
 
 #[test]
+fn detail_install_menu_folds_universal_into_one_preferred_destination() {
+    let agents = fixture();
+    let destinations = super::install_destinations(&agents, CategoryVisibility::default(), &[]);
+    assert_eq!(
+        destinations,
+        [
+            ("codex", None),
+            ("claude-code", Some("Claude Code")),
+            ("kiro", Some("Kiro"))
+        ]
+    );
+    let blocked = super::install_destinations(
+        &agents,
+        CategoryVisibility::default(),
+        &["cursor", "claude-code"],
+    );
+    assert_eq!(blocked, [("kiro", Some("Kiro"))]);
+}
+
+#[test]
 fn universal_members_fold_into_one_first_row() {
     let targets = sidebar_targets(
         &fixture(),

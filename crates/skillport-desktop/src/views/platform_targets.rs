@@ -231,6 +231,37 @@ pub fn sidebar_targets(
     targets
 }
 
+/// Available destinations in the detail inspector. The Universal group
+/// occupies one slot (localized by the caller). Any installed or locked
+/// member blocks a second install into its shared directory.
+pub fn install_destinations<'a>(
+    agents: &'a [AgentWithStatus],
+    visibility: CategoryVisibility,
+    blocked: &[&str],
+) -> Vec<(&'a str, Option<&'a str>)> {
+    let visible = visible_agents(agents, visibility);
+    let members = agents
+        .iter()
+        .filter(|agent| is_global_member(&agent.id))
+        .collect::<Vec<_>>();
+    let shown = visible
+        .iter()
+        .filter(|agent| is_global_member(&agent.id))
+        .map(|agent| agent.id.as_str())
+        .collect::<Vec<_>>();
+    let mut destinations = Vec::new();
+    if !shown.is_empty() && !blocked.iter().any(|id| is_global_member(id)) {
+        destinations.push((install_agent(&members, &shown), None));
+    }
+    destinations.extend(
+        visible
+            .into_iter()
+            .filter(|agent| !is_global_member(&agent.id) && !blocked.contains(&agent.id.as_str()))
+            .map(|agent| (agent.id.as_str(), Some(agent.display_name.as_str()))),
+    );
+    destinations
+}
+
 /// 1.x `selectUniversalInstallAgent`: the best-ranked visible member, else
 /// the best-ranked member, else the first visible.
 fn install_agent<'a>(all: &[&'a AgentWithStatus], visible: &[&'a str]) -> &'a str {
