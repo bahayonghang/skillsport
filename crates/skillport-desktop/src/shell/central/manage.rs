@@ -69,6 +69,46 @@ impl CentralPage {
             )
     }
 
+    pub(in crate::shell) fn setup_import(
+        &self,
+        ids: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(library) = self.central.read(cx).library().cloned() else {
+            return;
+        };
+        let state = self.target.read(cx).state();
+        if state.switching().is_some()
+            || library.target != state.active().id
+            || self.central.read(cx).mutating()
+        {
+            return;
+        }
+        let ids: HashSet<_> = ids.into_iter().collect();
+        let rows: Vec<_> = library
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| ids.contains(&r.skill.id).then_some(i))
+            .collect();
+        if rows.is_empty() {
+            return;
+        }
+        Open {
+            target: self.target.clone(),
+            central: self.central.clone(),
+            platforms: self.platforms.clone(),
+            title: t(c::batchInstallTitle),
+            form: Form::Install(Install::new(state.active())),
+            library,
+            rows,
+            selection: None,
+            source: None,
+        }
+        .show(window, cx);
+    }
+
     pub(super) fn open_manage(
         &self,
         action: CentralAction,

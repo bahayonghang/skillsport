@@ -1,4 +1,8 @@
 //! One target-scoped Marketplace session shared by the page, Central and deep links.
+mod browse;
+mod community;
+mod detail;
+mod explanation;
 mod source;
 use crate::{
     bridge::spawn_core,
@@ -8,6 +12,9 @@ use crate::{
         skill_document::SkillDocument,
     },
 };
+pub use browse::Directory;
+pub use community::CommunityState;
+pub use detail::Document;
 use gpui::{Context, EventEmitter};
 use skillport_core::{
     events::{CoreEvent, EventSink},
@@ -28,6 +35,7 @@ pub struct Wizard {
     pub selected: usize,
     pub markdown: Option<IpcResult<SkillDocument>>,
     document_id: u64,
+    import_attempt: u64,
 }
 
 pub struct Preview {
@@ -50,11 +58,18 @@ pub enum Notice {
 pub struct MarketplaceModel {
     source: Arc<dyn Source>,
     pub wizard: Wizard,
+    pub directory: Directory,
+    pub community: CommunityState,
+    pub detail: Document,
+    pub summary: crate::models::detail::explanation::Explanation,
+    summary_id: u64,
     target: String,
     generation: u64,
     session: u64,
     pub registries: Vec<market::SkillRegistry>,
     pub registry_error: Option<IpcError>,
+    pub loading_registries: bool,
+    registry_request: u64,
 }
 impl EventEmitter<Notice> for MarketplaceModel {}
 
@@ -80,8 +95,15 @@ impl MarketplaceModel {
             generation: 0,
             session: 0,
             wizard: Wizard::default(),
+            directory: Directory::default(),
+            community: CommunityState::default(),
+            detail: Default::default(),
+            summary: Default::default(),
+            summary_id: 0,
             registries: vec![],
             registry_error: None,
+            loading_registries: false,
+            registry_request: 0,
         }
     }
     pub fn bind(&mut self, target: &str, cx: &mut Context<Self>) {
@@ -91,23 +113,38 @@ impl MarketplaceModel {
         self.generation += 1;
         self.target = target.into();
         self.registries.clear();
+        self.directory = Directory::default();
+        self.community = CommunityState::default();
+        self.detail = Document::default();
         self.registry_error = None;
+        self.loading_registries = false;
         self.reset(cx);
     }
 
     pub fn reset(&mut self, cx: &mut Context<Self>) {
+        self.clear_ai();
         self.session += 1;
         self.wizard = Wizard::default();
         cx.notify();
     }
     pub fn registries(&mut self, cx: &mut Context<Self>) {
-        self.run(Request::Registries, cx, |m, result, _| match result {
-            Ok(Reply::Registries(r)) => {
-                m.registries = r;
-                m.registry_error = None;
+        self.registry_request += 1;
+        let id = self.registry_request;
+        self.loading_registries = true;
+        cx.notify();
+        self.run(Request::Registries, cx, move |m, result, _| {
+            if id != m.registry_request {
+                return;
             }
-            Err(e) => m.registry_error = Some(e),
-            _ => {}
+            m.loading_registries = false;
+            match result {
+                Ok(Reply::Registries(r)) => {
+                    m.registries = r;
+                    m.registry_error = None;
+                }
+                Err(e) => m.registry_error = Some(e),
+                _ => {}
+            }
         });
     }
     fn run(
@@ -120,6 +157,7 @@ impl MarketplaceModel {
         let session = self.session;
         let (tx, rx) = async_channel::bounded(1);
         let track = matches!(request, Request::Confirm(..));
+        let attempt = self.wizard.import_attempt;
         let work = spawn_core(
             cx,
             self.source
@@ -130,7 +168,10 @@ impl MarketplaceModel {
                 while let Ok(percent) = rx.recv().await {
                     if !this
                         .update(cx, |m, cx| {
-                            if m.session != session || m.wizard.progress.is_none() {
+                            if m.session != session
+                                || m.wizard.import_attempt != attempt
+                                || m.wizard.progress.is_none()
+                            {
                                 return false;
                             }
                             m.wizard.progress = Some(percent);
@@ -160,7 +201,12 @@ impl MarketplaceModel {
         })
         .detach();
     }
-    pub fn preview(&mut self, input: PreviewInput, cx: &mut Context<Self>) {
+    pub fn preview(
+        &mut self,
+        input: PreviewInput,
+        focus: Option<crate::views::marketplace::Entry>,
+        cx: &mut Context<Self>,
+    ) {
         if self.wizard.progress.is_some() || input.url.is_empty() {
             return;
         }
@@ -174,13 +220,24 @@ impl MarketplaceModel {
             m.wizard.pending = false;
             match result {
                 Ok(Reply::Preview(snapshot)) => {
-                    let review = Review::new(&snapshot.data);
+                    let mut review = Review::new(&snapshot.data);
+                    let mut index = 0;
+                    if let Some(entry) = focus {
+                        let Some(selected) = entry.candidate(&snapshot.data) else {
+                            m.wizard.error = Some(detail::stale());
+                            return;
+                        };
+                        index = selected;
+                        for (i, c) in review.choices.iter_mut().enumerate() {
+                            c.selected = i == index;
+                        }
+                    }
                     m.wizard.preview = Some(Preview {
                         input,
                         snapshot,
                         review,
                     });
-                    m.select(0, cx);
+                    m.select(index, cx);
                 }
                 Err(e) => m.wizard.error = Some(e),
                 _ => {}
@@ -200,6 +257,7 @@ impl MarketplaceModel {
             data.repo.clone(),
             skill.source_path.clone(),
         );
+        self.clear_ai();
         self.wizard.selected = index;
         self.wizard.markdown = None;
         self.wizard.document_id += 1;
@@ -227,6 +285,7 @@ impl MarketplaceModel {
             p.input.clone(),
             p.review.selections(),
         );
+        self.wizard.import_attempt += 1;
         self.wizard.progress = Some(0);
         self.wizard.pending = true;
         self.wizard.error = None;

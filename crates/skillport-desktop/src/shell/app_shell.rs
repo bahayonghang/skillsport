@@ -158,6 +158,7 @@ impl AppShell {
         let pages = Pages::new(
             super::marketplace::Slot::new(
                 deps.marketplace.clone(),
+                deps.central.clone(),
                 deps.import_intents.clone(),
                 deps.target.clone(),
                 cx.weak_entity(),
@@ -422,6 +423,12 @@ impl AppShell {
         self.pages
             .settings
             .update(cx, |page, cx| page.reveal(id, window, cx))
+    }
+
+    pub(super) fn setup_import(&self, ids: Vec<String>, w: &mut Window, cx: &mut Context<Self>) {
+        self.pages
+            .central
+            .update(cx, |page, cx| page.setup_import(ids, w, cx));
     }
 
     pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {

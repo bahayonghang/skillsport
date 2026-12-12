@@ -110,6 +110,7 @@ impl Wizard {
         let data = p.data();
         let review = &p.review;
         let mut header = row()
+            .flex_wrap()
             .child(note(
                 t_with(
                     k::githubImportSnapshotCommit,
@@ -186,6 +187,15 @@ impl Wizard {
                     )),
             );
         }
+        let edit = tagged(
+            "github-edit",
+            Button::new("edit-source", t(k::catalog::reset))
+                .ghost()
+                .on_click(cx.listener(|p, _, _, cx| {
+                    p.shared.model.update(cx, |m, cx| m.reset(cx));
+                    p.shared.intents.update(cx, |i, cx| i.set_busy(false, cx));
+                })),
+        );
         let left = column()
             .w(size::DETAIL_ASIDE)
             .h_full()
@@ -237,6 +247,16 @@ impl Wizard {
             ));
         }
         detail = detail.child(tabs);
+        if let Some(skill) = data
+            .skills
+            .get(state.selected)
+            .filter(|_| matches!(state.markdown, Some(Ok(_))))
+        {
+            detail = detail.child(self.shared.explain(
+                format!("{}/{}:{}", data.repo.owner, data.repo.repo, skill.skill_id),
+                cx,
+            ));
+        }
         detail = detail.child(if self.files {
             self.tree(p, state.selected, cx).into_any_element()
         } else {
@@ -264,7 +284,7 @@ impl Wizard {
         });
         body.child(row().flex_1().min_h_0().child(left).child(detail))
             .child(
-                row().child(tagged(
+                row().child(edit).child(tagged(
                     "github-review",
                     Button::new("review", t(k::reviewImportSelection))
                         .primary()
@@ -335,6 +355,15 @@ impl Wizard {
             )
             .child(
                 row()
+                    .child(
+                        self.shared.setup(
+                            r.imported_skills
+                                .iter()
+                                .map(|s| s.imported_skill_id.clone())
+                                .collect(),
+                            cx,
+                        ),
+                    )
                     .child(
                         Button::new("central", t(k::githubImportResultActionCentral)).on_click(
                             cx.listener(|p, _, w, cx| {

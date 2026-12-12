@@ -19,7 +19,7 @@ pub(super) struct Wizard {
     step: u8,
     files: bool,
     file_rows: ui::FixedRows,
-    locked: Rc<Cell<bool>>,
+    pub(super) locked: Rc<Cell<bool>>,
 }
 
 pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizard> {
@@ -76,6 +76,7 @@ pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizar
             cx.notify();
         })
         .detach();
+        cx.observe(&shared.central, |_, _, cx| cx.notify()).detach();
         cx.observe(&shared.target, |_, _, cx| cx.notify()).detach();
         Wizard {
             shared,
@@ -124,7 +125,9 @@ impl Wizard {
         let input = PreviewInput::new(s.source(), s.branch());
         self.shared.intents.update(cx, |m, cx| m.set_busy(true, cx));
         self.files = false;
-        self.shared.model.update(cx, |m, cx| m.preview(input, cx));
+        self.shared
+            .model
+            .update(cx, |m, cx| m.preview(input, None, cx));
     }
     fn missing(&self, cx: &App) -> bool {
         let a = self.shared.target.read(cx).state().active();
@@ -253,7 +256,13 @@ impl Wizard {
             if !choice.selected {
                 return entry.child(note(s.skill_name.clone(), cx));
             }
-            return entry.child(s.skill_name.clone()).child(decision(choice));
+            return entry
+                .child(s.skill_name.clone())
+                .child(if s.conflict.is_none() {
+                    t(k::githubImportStatusReady)
+                } else {
+                    decision(choice)
+                });
         }
         let model = self.shared.model.clone();
         entry = entry.child(

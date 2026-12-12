@@ -3249,6 +3249,26 @@
     "installedPartial": "部分平台安装失败：{{failed}}"
   },
   "marketplace": {
+    "catalog": {
+      "recommended": "推荐",
+      "official": "官方源目录",
+      "community": "skills.sh",
+      "all": "全部分类",
+      "clear": "清除筛选",
+      "category": "分类",
+      "reset": "修改来源",
+      "none": "没有匹配的发布者",
+      "frontend": "前端开发",
+      "backend": "后端开发",
+      "ecommerce": "电商",
+      "app": "App 开发",
+      "devops": "DevOps",
+      "ai": "AI/ML",
+      "database": "数据库",
+      "security": "安全",
+      "testing": "测试/监控",
+      "docs": "文档/设计"
+    },
     "title": "技能市场",
     "desc": "从远程源浏览和安装技能",
     "sync": "同步",

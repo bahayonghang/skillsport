@@ -151,6 +151,8 @@ fn review_preserves_rename_by_path_across_bulk_selection_and_blocks_invalid_conf
     assert_eq!(progress_percent(2, 4, 0, 0), 50);
 }
 
+#[path = "marketplace_page/sessions.rs"]
+mod sessions;
 mod support;
 use gpui::{TestAppContext, VisualTestContext};
 use skillport_core::{events::EventSink, ipc_error::IpcError};
@@ -202,13 +204,30 @@ impl Source for Fixture {
                         input.url,
                         input.branch.as_deref().unwrap_or_default()
                     ));
-                    Ok(Reply::Preview(Snapshot::new(preview(), move |_| {
+                    let mut snapshot = preview();
+                    if input.url.ends_with("microsoft/azure-skills") {
+                        snapshot.repo.owner = "microsoft".into();
+                        snapshot.repo.repo = "azure-skills".into();
+                        snapshot.repo.normalized_url = input.url;
+                    }
+                    Ok(Reply::Preview(Snapshot::new(snapshot, move |_| {
                         actions.lock().unwrap().push("discard".into())
                     })))
                 }
                 Request::Markdown(token, _, path) => {
                     assert_eq!(token, "private-test-id");
                     Ok(Reply::Text(format!("# {path}")))
+                }
+                Request::Explain(key, body, _) => {
+                    assert!(body.contains("# one"));
+                    assert!(!key.contains("private-test"));
+                    _events.emit(skillport_core::events::CoreEvent::ExplanationComplete(
+                        skillport_core::services::ai_provider::ExplanationCompletePayload {
+                            skill_id: key,
+                            explanation: Some("Example summary".into()),
+                        },
+                    ));
+                    Ok(Reply::Explained)
                 }
                 Request::Confirm(token, input, selections) => {
                     assert_eq!(token, "private-test-id");
@@ -309,5 +328,273 @@ fn file_view_tracks_selection_and_drops_preview_before_refresh_and_close(cx: &mu
             "preview:https://github.com/sample/tools:",
             "discard"
         ]
+    );
+}
+
+#[gpui::test]
+fn official_browse_reuses_listing_refreshes_explicitly_and_releases_every_read_only_snapshot(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Fixture::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Marketplace,
+            marketplace: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "skill-card-recommended:frontend-design");
+    let first = cx
+        .debug_bounds("skill-card-recommended:frontend-design")
+        .unwrap();
+    assert_eq!(first.size.height, gpui::px(112.));
+    tap(cx, "market-official");
+    tap(cx, "market-repo-0");
+    wait(cx, "skill-card-github:microsoft/azure-skills:one");
+    tap(cx, "market-back");
+    tap(cx, "market-repo-0");
+    wait(cx, "skill-card-github:microsoft/azure-skills:one");
+    tap(cx, "market-refresh");
+    wait(cx, "skill-card-github:microsoft/azure-skills:one");
+    assert_eq!(
+        *source.actions.lock().unwrap(),
+        [
+            "preview:https://github.com/microsoft/azure-skills:",
+            "discard",
+            "preview:https://github.com/microsoft/azure-skills:",
+            "discard"
+        ]
+    );
+}
+
+#[gpui::test]
+fn skill_detail_reads_only_the_live_snapshot_and_imports_exact_selected_source(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Fixture::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Marketplace,
+            marketplace: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    tap(cx, "market-official");
+    tap(cx, "market-repo-0");
+    tap(cx, "skill-card-name-github:microsoft/azure-skills:one");
+    wait(cx, "market-markdown");
+    tap(cx, "market-raw");
+    wait(cx, "market-source");
+    tap(cx, "market-install");
+    wait(cx, "github-review");
+    press(cx, "escape");
+    assert_eq!(
+        *source.actions.lock().unwrap(),
+        [
+            "preview:https://github.com/microsoft/azure-skills:",
+            "discard",
+            "preview:https://github.com/microsoft/azure-skills:",
+            "discard",
+            "preview:https://github.com/microsoft/azure-skills:",
+            "discard"
+        ]
+    );
+}
+
+#[derive(Default)]
+struct Community(Arc<Mutex<Vec<String>>>);
+impl Source for Community {
+    fn call(
+        &self,
+        target: String,
+        request: Request,
+        _events: Arc<dyn EventSink>,
+    ) -> CoreFuture<Reply> {
+        let log = self.0.clone();
+        Box::pin(async move {
+            assert_eq!(target, "local");
+            let mut log = log.lock().unwrap();
+            match request {
+                Request::Registries => Ok(Reply::Registries(vec![])),
+                Request::Search(q) => {
+                    log.push(q);
+                    Ok(Reply::Search(vec![
+                        skillport_core::operations::marketplace::SkillsShSkill {
+                            id: "external".into(),
+                            source: "sample/repo".into(),
+                            name: "Sample".into(),
+                            skill_id: "remote".into(),
+                            stars: Some(5),
+                            installs: 10,
+                        },
+                    ]))
+                }
+                Request::Files(source, id) => {
+                    log.push(format!("files:{source}:{id}"));
+                    Ok(Reply::Files(
+                        ["SKILL.md", "notes.md"]
+                            .into_iter()
+                            .map(|name| {
+                                skillport_core::operations::marketplace::SkillsShFileEntry {
+                                    name: name.into(),
+                                    path: format!("remote/{name}"),
+                                    is_dir: false,
+                                }
+                            })
+                            .collect(),
+                    ))
+                }
+                Request::Read(source, path) => {
+                    log.push(format!("read:{source}:{path}"));
+                    Ok(Reply::Text("---\nname: Sample\n---\n# Review".into()))
+                }
+                Request::InstallCommunity(source, id) => {
+                    log.push(format!("add:{source}:{id}"));
+                    Ok(Reply::Added("alpha-skill".into()))
+                }
+                _ => panic!("unexpected Marketplace request"),
+            }
+        })
+    }
+}
+
+#[gpui::test]
+fn skills_sh_reads_selected_file_and_offers_platform_setup_for_the_returned_central_id(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Community::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Marketplace,
+            marketplace: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    tap(cx, "market-community");
+    tap(cx, "market-community-query");
+    cx.simulate_input("review");
+    press(cx, "enter");
+    tap(cx, "skill-card-name-skills.sh:sample/repo:remote");
+    wait(cx, "market-markdown");
+    tap(cx, "market-file-1");
+    wait(cx, "market-markdown");
+    tap(cx, "market-install");
+    tap(cx, "market-platforms");
+    wait(cx, "central-confirm");
+    assert_eq!(
+        *source.0.lock().unwrap(),
+        [
+            "review",
+            "files:sample/repo:remote",
+            "read:sample/repo:remote/SKILL.md",
+            "read:sample/repo:remote/notes.md",
+            "add:sample/repo:remote"
+        ]
+    );
+}
+
+#[derive(Default)]
+struct Registry(Arc<Mutex<Vec<String>>>);
+impl Source for Registry {
+    fn call(&self, _: String, request: Request, _: Arc<dyn EventSink>) -> CoreFuture<Reply> {
+        let log = self.0.clone();
+        Box::pin(async move {
+            let mut log = log.lock().unwrap();
+            match request {
+                Request::Registries=>Ok(Reply::Registries(vec![serde_json::from_value(serde_json::json!({
+                    "id":"reg","name":"MS","url":"https://github.com/Microsoft/Azure-Skills.git/","is_enabled":true,"is_builtin":true,"source_type":"github","created_at":"","last_sync_status":"ok"
+                })).unwrap()])),
+                Request::Cached(id)=>{
+                    log.push(id);
+                    Ok(Reply::Cached(vec![serde_json::from_value(serde_json::json!({
+                        "id":"reg::alpha-skill","registry_id":"reg","name":"Example","download_url":"untrusted","is_installed":false,"synced_at":""
+                    })).unwrap()]))
+                }
+                Request::InstallRegistry(id,skill)=>{
+                    log.push(id);
+                    Ok(Reply::Added(skill))
+                }
+                _=>panic!("registry entries must keep the registry key"),
+            }
+        })
+    }
+}
+#[gpui::test]
+fn registered_repository_uses_cache_key_and_install_instead_of_direct_preview(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Registry::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Marketplace,
+            marketplace: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    tap(cx, "market-official");
+    tap(cx, "market-repo-0");
+    tap(cx, "skill-card-action-registry:reg::alpha-skill-0");
+    wait(cx, "market-platforms");
+    assert_eq!(*source.0.lock().unwrap(), ["reg", "reg::alpha-skill"]);
+}
+
+#[gpui::test]
+fn explanations_are_explicit_and_never_follow_a_different_preview_skill(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Fixture::default());
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            marketplace: Some(source),
+            ..Default::default()
+        },
+    );
+    let intent = skillport_core::services::deep_link::parse_import_deep_link(
+        "skillport://import?source=https%3A%2F%2Fgithub.com%2Fsample%2Ftools",
+    )
+    .unwrap();
+    h.intents.update(cx, |m, cx| m.deliver(&intent, cx));
+    tap(cx, "github-preview");
+    tap(cx, "market-ai");
+    wait(cx, "market-ai-summary");
+    tap(cx, "github-skill-1");
+    wait(cx, "market-ai");
+    assert!(cx.debug_bounds("market-ai-summary").is_none());
+}
+
+#[gpui::test]
+fn editing_a_preview_releases_the_snapshot_before_submitting_a_new_branch(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let source = Arc::new(Fixture::default());
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            marketplace: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    let intent = skillport_core::services::deep_link::parse_import_deep_link(
+        "skillport://import?source=https%3A%2F%2Fgithub.com%2Fsample%2Ftools",
+    )
+    .unwrap();
+    h.intents.update(cx, |m, cx| m.deliver(&intent, cx));
+    tap(cx, "github-preview");
+    tap(cx, "github-edit");
+    wait(cx, "github-input");
+    assert_eq!(source.actions.lock().unwrap().last().unwrap(), "discard");
+    tap(cx, "github-main");
+    tap(cx, "github-preview");
+    wait(cx, "github-review");
+    assert_eq!(
+        source.actions.lock().unwrap().last().unwrap(),
+        "preview:https://github.com/sample/tools:main"
     );
 }

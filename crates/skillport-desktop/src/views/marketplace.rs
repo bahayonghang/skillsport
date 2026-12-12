@@ -71,5 +71,107 @@ impl Catalog {
 mod manifest;
 pub use manifest::{FileRow, Manifest};
 
+/// Source-specific identities, never guessed from a skill name or ID prefix.
+#[derive(Clone)]
+pub enum Origin {
+    Recommended,
+    Community { installs: u32, stars: Option<u32> },
+    GitHub(String),
+    Registry(String),
+}
+
+#[derive(Clone)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub repo: String,
+    pub publisher: String,
+    pub tags: Vec<String>,
+    pub installed: bool,
+    pub origin: Origin,
+}
+impl Entry {
+    pub fn candidate(
+        &self,
+        snapshot: &skillport_core::services::github_import::GitHubRepoPreview,
+    ) -> Option<usize> {
+        if !format!("{}/{}", snapshot.repo.owner, snapshot.repo.repo)
+            .eq_ignore_ascii_case(&self.repo)
+        {
+            return None;
+        }
+        let mut matches =
+            snapshot
+                .skills
+                .iter()
+                .enumerate()
+                .filter(|(_, skill)| match &self.origin {
+                    Origin::Community { .. } => false,
+                    Origin::GitHub(path) => skill.source_path == *path,
+                    Origin::Registry(_) => skill.skill_id == self.id,
+                    Origin::Recommended => {
+                        skill.skill_id == self.id || skill.skill_name == self.name
+                    }
+                });
+        let (index, _) = matches.next()?;
+        matches.next().is_none().then_some(index)
+    }
+    pub fn key(&self) -> String {
+        match &self.origin {
+            Origin::Recommended => format!("recommended:{}", self.id),
+            Origin::Community { .. } => format!("skills.sh:{}:{}", self.repo, self.id),
+            Origin::GitHub(path) => format!("github:{}:{path}", self.repo),
+            Origin::Registry(key) => format!("registry:{key}"),
+        }
+    }
+}
+impl From<skillport_core::operations::marketplace::SkillsShSkill> for Entry {
+    fn from(s: skillport_core::operations::marketplace::SkillsShSkill) -> Self {
+        Self {
+            origin: Origin::Community {
+                installs: s.installs,
+                stars: s.stars,
+            },
+            description: format!("{}/{}", s.source, s.skill_id),
+            publisher: s.source.clone(),
+            id: s.skill_id,
+            name: s.name,
+            repo: s.source,
+            tags: vec![],
+            installed: false,
+        }
+    }
+}
+impl From<&Recommended> for Entry {
+    fn from(s: &Recommended) -> Self {
+        Self {
+            id: s.name.clone(),
+            name: s.name.clone(),
+            repo: s.repo_full_name.clone(),
+            publisher: s.publisher.clone(),
+            description: s.description.clone(),
+            tags: s.tags.clone(),
+            installed: false,
+            origin: Origin::Recommended,
+        }
+    }
+}
+
+pub fn registry_repo(raw: &str) -> Option<String> {
+    let canonical = raw.trim().trim_end_matches('/').to_ascii_lowercase();
+    let raw = canonical.as_str();
+    let raw = raw.strip_suffix(".git").unwrap_or(raw);
+    let repo = raw.strip_prefix("https://github.com/").unwrap_or(raw);
+    let (owner, name) = repo.split_once('/')?;
+    (!owner.is_empty()
+        && !name.is_empty()
+        && repo
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._/".contains(&b))
+        && !name.contains('/'))
+    .then(|| repo.to_owned())
+}
+
 mod review;
 pub use review::*;
