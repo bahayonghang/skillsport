@@ -58,7 +58,9 @@ if ($Phase -eq "Desktop") {
       } finally { $stream.Dispose() }
     } finally { $archive.Dispose() }
     $state.digests = @{}
-    foreach ($file in @($nsis, $msi, $zip)) { $state.digests[(Split-Path $file -Leaf)] = Get-Digest $file }
+    $state.digests[(Split-Path $nsis -Leaf)] = $state.files.nsis.sha256
+    $state.digests[(Split-Path $msi -Leaf)] = $state.files.msi.sha256
+    $state.digests[(Split-Path $zip -Leaf)] = Get-Digest $zip
   } else {
     cargo run -p skillport-release-verifier --locked --quiet -- --installer $nsis --signature "$nsis.sig" --config $Config
     if ($LASTEXITCODE -ne 0) { throw "Final NSIS signature verification failed." }

@@ -113,6 +113,15 @@ describe("release preflight metadata", () => {
       expect(check, name).toThrow(/SHA-256/);
       fs.writeFileSync(path.join(assetDir, name), bytes);
     }
+    for (const entry of [state.files["skillport.exe"], state]) {
+      const field = entry === state ? "cliSha256" : "sha256";
+      const before = entry[field];
+      entry[field] = "missing";
+      fs.writeFileSync(args.signingState, JSON.stringify(state));
+      expect(check).toThrow(/SHA-256/);
+      entry[field] = before;
+    }
+    fs.writeFileSync(args.signingState, JSON.stringify(state));
     fs.truncateSync(path.join(assetDir, nsis), 25_000_001);
     expect(check).toThrow(/25 MB/);
   });

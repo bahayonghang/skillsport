@@ -120,6 +120,11 @@ export function validateReleasePreflight(args) {
   }
   const signingState = readAndValidateSigningState(args.signingState, { mode: args.mode });
   if (Number.parseInt(args.version, 10) >= 2) {
+    for (const digest of [signingState.files["skillport.exe"].sha256, signingState.cliSha256]) {
+      if (typeof digest !== "string" || !/^[a-f0-9]{64}$/i.test(digest)) {
+        throw new Error("Expected SHA-256 for the GPUI and CLI packaging inputs.");
+      }
+    }
     if (fs.statSync(path.join(args.assetDir, assetName)).size > 25_000_000) {
       throw new Error("Windows x64 NSIS exceeds the 25 MB release budget.");
     }
