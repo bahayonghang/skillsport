@@ -35,8 +35,11 @@ impl Library {
     /// records and metadata through the same operations used by 1.x.
     pub async fn load(state: &AppState) -> IpcResult<Self> {
         let target = targets::get_active_target(state).await?.id;
-        let (skills, repositories, tags, updates, reviews, views, groups) = tokio::try_join!(
-            skills::get_central_skills(state),
+        // The first active_db() on a fresh WSL or SSH cache runs migrations
+        // before the pool is published. Let a single operation finish opening
+        // it before the metadata readers can race to initialize that file.
+        let skills = skills::get_central_skills(state).await?;
+        let (repositories, tags, updates, reviews, views, groups) = tokio::try_join!(
             central_metadata::get_skill_repositories(state),
             central_metadata::get_skill_tags(state),
             central_updates::get_central_skill_update_states(state),
