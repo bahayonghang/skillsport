@@ -1,11 +1,99 @@
 //! Scope picker responses and previews to a single visit to a target.
+use super::progress::{Family, Status};
 use super::*;
 use skillport_core::operations::central_store_location as location;
 use skillport_core::services::central_store_location::{
     CentralStoreLocationChangeResult, CentralStoreLocationPreview,
 };
 use skillport_core::{ipc_error::IpcResult, operations::local_archive_import as zip, AppState};
+use skillport_core::{operations::portable_bundle as op, services::portable_bundle::*};
 use std::future::Future;
+
+pub(crate) enum Job {
+    Save(String),
+    Read(String),
+    Apply(String, Vec<PortableBundleDecision>),
+}
+
+pub(crate) enum Receipt {
+    Saved(PortableBundleExportResult),
+    Review(Box<Preview>),
+    Imported(PortableBundleImportResult),
+}
+
+/// Also discard a late reply for a view that no longer exists.
+pub(crate) struct Preview(pub PortableBundleImportPreview);
+impl Drop for Preview {
+    fn drop(&mut self) {
+        skillport_core::runtime::spawn(op::discard_portable_bundle_preview(std::mem::take(
+            &mut self.0.preview_token,
+        )))
+        .detach();
+    }
+}
+
+impl CentralModel {
+    pub(crate) fn summary(
+        &mut self,
+        v: &Visit,
+        cx: &mut Context<Self>,
+    ) -> Task<IpcResult<PortableBundleExportSummary>> {
+        self.run(v, false, cx, |s| async move {
+            op::get_portable_bundle_export_summary(&s).await
+        })
+    }
+    pub(crate) fn bundle(
+        &mut self,
+        v: &Visit,
+        job: Job,
+        cx: &mut Context<Self>,
+    ) -> Task<IpcResult<Receipt>> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(1);
+        let id = format!(
+            "bundle-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+        if !self.current(v) || self.mutating() || !self.progress.begin(Family::Bundle, &id) {
+            return Task::ready(Err(task_error()));
+        }
+        cx.notify();
+        let events = self.events.clone();
+        let token = id.clone();
+        let work = self.run(v, matches!(job, Job::Apply(..)), cx, move |s| async move {
+            match job {
+                Job::Save(path) => op::export_portable_bundle(events, &s, token, path)
+                    .await
+                    .map(Receipt::Saved),
+                Job::Read(path) => op::preview_portable_bundle_import(events, &s, token, path)
+                    .await
+                    .map(|p| Receipt::Review(Box::new(Preview(p)))),
+                Job::Apply(preview, decisions) => {
+                    op::apply_portable_bundle_import(events, &s, token, preview, decisions)
+                        .await
+                        .map(Receipt::Imported)
+                }
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |m, cx| {
+                let status = match &result {
+                    Err(e) if e.safe_code() == "operation.cancelled" => Status::Cancelled,
+                    Ok(Receipt::Imported(r)) if r.cancelled => Status::Cancelled,
+                    Ok(Receipt::Imported(r)) if !r.failed.is_empty() => Status::Failed,
+                    Ok(_) => Status::Completed,
+                    Err(_) => Status::Failed,
+                };
+                m.progress.finish(Family::Bundle, &id, status);
+                cx.notify();
+            })
+            .ok();
+            result
+        })
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Visit {

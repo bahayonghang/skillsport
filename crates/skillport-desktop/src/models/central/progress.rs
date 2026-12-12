@@ -91,6 +91,25 @@ pub struct Progress {
 }
 
 impl Progress {
+    pub fn begin(&mut self, family: Family, id: &str) -> bool {
+        let job = self.mutable(family);
+        if job.status.active() || id.is_empty() {
+            return false;
+        }
+        *job = Job {
+            id: id.into(),
+            status: Status::Running,
+            ..Default::default()
+        };
+        true
+    }
+
+    pub fn finish(&mut self, family: Family, id: &str, status: Status) {
+        let job = self.mutable(family);
+        if job.id == id {
+            job.status = status;
+        }
+    }
     pub fn inventory(&self) -> Option<&InventoryProgress> {
         self.inventory.as_ref()
     }
@@ -295,7 +314,9 @@ impl Progress {
                     p.status == "started",
                 );
             }
-            CoreEvent::PortableBundleProgress(p) => {
+            CoreEvent::PortableBundleProgress(p)
+                if self.bundle.id == p.job_id && self.bundle.status.active() =>
+            {
                 let status = match p.status {
                     PortableBundleJobStatus::Running => Running,
                     PortableBundleJobStatus::Completed => Completed,
@@ -311,7 +332,7 @@ impl Progress {
                         bundle_phase: Some(p.phase),
                         ..Default::default()
                     },
-                    status == Running && !self.bundle.status.active(),
+                    false,
                 );
             }
             CoreEvent::CentralClearProgress(p)
@@ -478,6 +499,13 @@ mod tests {
         jobs.receive(&update("new", "started", 2));
         jobs.receive(&update("old", "completed", 4));
         assert_eq!(jobs.line(), Some((0.5, false)));
+        jobs.receive(&bundle(PortableBundleJobStatus::Running));
+        assert_eq!(
+            jobs.line(),
+            Some((0.5, false)),
+            "a previous visit cannot claim an idle job"
+        );
+        assert!(jobs.begin(Family::Bundle, "export"));
         jobs.receive(&bundle(PortableBundleJobStatus::Running));
         assert_eq!(jobs.line(), Some((0.75, false)));
         jobs.receive(&bundle(PortableBundleJobStatus::Failed));

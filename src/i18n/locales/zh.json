@@ -1644,6 +1644,7 @@
     "topFilterMore": "更多",
     "topFilterTagsLabel": "标签",
     "v2": {
+      "exportPrivacy": "便携包不含 SkillPort 保存的凭据。分享前，请检查技能文件中是否包含私密信息。",
       "sidebarTitle": "浏览",
       "sidebarCollapse": "收起侧边栏",
       "sidebarExpand": "展开侧边栏",

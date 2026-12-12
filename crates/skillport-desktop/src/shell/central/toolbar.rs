@@ -96,6 +96,11 @@ impl CentralPage {
         });
         let updates = self.update_items(cx);
         let page = cx.weak_entity();
+        let bundle = MenuItem::new("portability", t(c::portabilityOpen), move |w, cx| {
+            page.update(cx, |p, cx| p.portability(w, cx)).ok();
+        })
+        .disabled(self.central.read(cx).mutating());
+        let page = cx.weak_entity();
         let location = MenuItem::new(
             "location",
             t(c::storeLocation::changeButton),
@@ -138,7 +143,7 @@ impl CentralPage {
             label,
             std::iter::once(tasks)
                 .chain(updates)
-                .chain([location, clear])
+                .chain([location, bundle, clear])
                 .collect(),
         ))
     }

@@ -242,7 +242,7 @@ pub(crate) fn normalize_source_path(source_path: &str) -> String {
 
 /// A Central skill id that can safely become one path component of
 /// `skills/<id>` on every supported platform.
-pub(crate) fn is_portable_skill_id(id: &str) -> bool {
+pub fn is_portable_skill_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 200
         && id != "."

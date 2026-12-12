@@ -7,8 +7,10 @@ use skillport_core::{ipc_error::IpcResult, operations::local_archive_import as z
 use zip::LocalArchiveImportResolution as Choice;
 
 const ID: &str = "central-transfer";
+mod bundle;
 
 pub(in crate::shell::central) enum Flow {
+    Bundle(Box<bundle::Bundle>),
     Location(Option<(CentralStoreLocationPreview, bool)>),
     Zip(Option<(String, zip::LocalArchivePreview)>),
     Done(SharedString),
@@ -50,7 +52,9 @@ impl CentralPage {
             return;
         }
         let locked = Rc::new(Cell::new(false));
-        let hint = if matches!(flow, Flow::Location(_)) {
+        let hint = if matches!(flow, Flow::Bundle(_)) {
+            c::bundle::import::search
+        } else if matches!(flow, Flow::Location(_)) {
             loc::newPathPlaceholder
         } else {
             c::localArchiveWizard::renamePlaceholder
@@ -84,6 +88,9 @@ impl CentralPage {
                 scroll: ui::VirtualListScrollHandle::new(),
             }
         });
+        if matches!(entity.read(cx).flow, Flow::Bundle(_)) {
+            entity.update(cx, |p, cx| p.summary(w, cx));
+        }
         Dialog::new(ID, t(title))
             .width(crate::theme::tokens::palette::PALETTE_W)
             .lock_while(locked)
@@ -160,7 +167,9 @@ impl Panel {
             files: !directory,
             directories: directory,
             multiple: false,
-            prompt: Some(t(if directory {
+            prompt: Some(t(if matches!(self.flow, Flow::Bundle(_)) {
+                c::bundle::import::browse
+            } else if directory {
                 loc::browseAria
             } else {
                 c::localArchiveWizard::chooseFile
@@ -196,6 +205,13 @@ impl Panel {
     }
 
     fn chosen(&mut self, path: String, w: &mut Window, cx: &mut Context<Self>) {
+        if let Flow::Bundle(b) = &mut self.flow {
+            **b = bundle::Bundle::Pick;
+            self.input.update(cx, |i, cx| i.set_value("", w, cx));
+            self.scroll = ui::VirtualListScrollHandle::new();
+            self.job(crate::models::central::transfer::Job::Read(path), w, cx);
+            return;
+        }
         if matches!(self.flow, Flow::Location(_)) {
             self.flow = Flow::Location(None);
             self.input.update(cx, |i, cx| i.set_value(path, w, cx));
@@ -356,6 +372,7 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match &self.flow {
+            Flow::Bundle(state) => self.bundle(state, cx),
             Flow::Location(data) => self.location(data.as_ref(), cx),
             Flow::Zip(data) => self.zip(data.as_ref().map(|(_, p)| p), cx),
             Flow::Done(label) => stack().child(label.clone()),

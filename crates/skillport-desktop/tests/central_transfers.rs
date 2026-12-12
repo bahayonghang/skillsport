@@ -120,4 +120,32 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
     });
     assert!(paths::central_skills_dir().join("demo/SKILL.md").is_file());
     press(cx, "escape");
+    tap(cx, "central-more");
+    for _ in 0..4 {
+        press(cx, "down");
+    }
+    press(cx, "enter");
+    tap(cx, "bundle-save");
+    cx.simulate_new_path_selection(|_| None);
+    let bundle = dir.path().join("backup.skillport");
+    tap(cx, "bundle-save");
+    cx.simulate_new_path_selection(|_| Some(bundle.clone()));
+    tap(cx, "bundle-saved");
+    assert!(bundle.exists());
+    std::fs::write(next.join("demo/SKILL.md"), b"retain").unwrap();
+    tap(cx, "bundle-import");
+    tap(cx, "bundle-pick");
+    cx.simulate_path_prompt_response(|_| Some(vec![bundle.clone()]));
+    tap(cx, "bundle-apply");
+    assert_eq!(
+        std::fs::read(next.join("demo/SKILL.md")).unwrap(),
+        b"retain"
+    );
+    tap(cx, "bundle-overwrite");
+    tap(cx, "bundle-apply");
+    tap(cx, "bundle-receipt");
+    assert!(std::fs::read_to_string(next.join("demo/SKILL.md"))
+        .unwrap()
+        .contains("Example"));
+    press(cx, "escape");
 }
