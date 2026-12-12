@@ -218,9 +218,11 @@ fn open_main_window(
         let dashboard = cx.new(|_| {
             crate::models::dashboard::DashboardModel::new(std::sync::Arc::new(core.clone()))
         });
+        let rules = cx.new(|_| crate::models::rules::RulesModel::new(Arc::new(core.clone())));
         let settings =
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
+            rules,
             skills_cli: models.skills_cli,
             dashboard,
             central: models.central,

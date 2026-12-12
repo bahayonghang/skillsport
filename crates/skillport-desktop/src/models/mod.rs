@@ -10,6 +10,7 @@ pub mod detail;
 pub mod import_intent;
 pub mod platforms;
 pub mod projects;
+pub mod rules;
 mod save;
 pub mod settings;
 pub mod settings_data;

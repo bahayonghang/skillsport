@@ -13,6 +13,7 @@ pub mod palette;
 mod platform;
 mod projects;
 pub mod route;
+mod rules;
 pub mod search;
 pub mod settings;
 pub mod shortcuts;
