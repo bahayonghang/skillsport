@@ -3,6 +3,8 @@
 //! W0 keeps only names. The state machine ([`CentralList`]) is pure so it can
 //! be tested without GPUI; the entity wires it to the bridge.
 
+pub mod progress;
+
 pub mod library;
 
 use std::future::Future;
@@ -141,6 +143,8 @@ pub fn core_source(core: CoreState) -> CentralSource {
 
 /// The Central list entity.
 pub struct CentralModel {
+    progress: progress::Progress,
+    progress_pending: bool,
     list: CentralList,
     source: CentralSource,
     load_task: Option<Task<()>>,
@@ -149,6 +153,8 @@ pub struct CentralModel {
 impl CentralModel {
     pub fn new(source: CentralSource, cx: &mut Context<Self>) -> Self {
         let mut model = Self {
+            progress: progress::Progress::default(),
+            progress_pending: false,
             list: CentralList::default(),
             source,
             load_task: None,
@@ -164,6 +170,40 @@ impl CentralModel {
     /// The loaded skills for global search; `None` before the first load.
     pub fn skills(&self) -> Option<&Arc<[CentralSkillSummary]>> {
         self.list.skills()
+    }
+
+    pub fn progress(&self) -> Option<(f32, bool)> {
+        self.progress.line()
+    }
+
+    /// Multiple events in one frame update the same line. Only schedule a
+    /// notification while a changed line is waiting to be drawn.
+    pub fn on_progress(
+        &mut self,
+        event: &skillport_core::events::CoreEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.progress();
+        self.progress.receive(event);
+        if self.progress_pending || self.progress() == previous {
+            return;
+        }
+        let Some(window) = cx.windows().into_iter().next() else {
+            return;
+        };
+        let model = cx.entity().downgrade();
+        self.progress_pending = window
+            .update(cx, |_, window, _| {
+                window.on_next_frame(move |_, cx| {
+                    model
+                        .update(cx, |this, cx| {
+                            this.progress_pending = false;
+                            cx.notify();
+                        })
+                        .ok();
+                });
+            })
+            .is_ok();
     }
 
     /// Start a load. Replacing the previous task aborts its core work.

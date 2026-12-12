@@ -146,6 +146,7 @@ impl LaunchRouter {
 
 /// The models core events are delivered to.
 pub struct ShellConsumers {
+    pub central: Option<Entity<crate::models::central::CentralModel>>,
     pub import_intents: Entity<ImportIntentModel>,
     /// `CoreEvent::ProjectScanned` (spec §4.4); `None` before the shell
     /// models exist.
@@ -196,6 +197,16 @@ pub fn dispatch(
         ShellMessage::Core(CoreEvent::MigrationProgress(progress)) => {
             if let Some(startup) = &consumers.startup {
                 startup.update(cx, |model, cx| model.on_migration(&progress, cx));
+            }
+            Dispatched::Handled
+        }
+        ShellMessage::Core(
+            event @ (CoreEvent::AiTagProgress(_)
+            | CoreEvent::SkillUpdateProgress(_)
+            | CoreEvent::PortableBundleProgress(_)),
+        ) => {
+            if let Some(central) = &consumers.central {
+                central.update(cx, |model, cx| model.on_progress(&event, cx));
             }
             Dispatched::Handled
         }

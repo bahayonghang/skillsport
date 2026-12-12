@@ -113,10 +113,10 @@ pub fn run() {
             .detach();
 
             let import_intents = cx.new(|_| ImportIntentModel::default());
-            // The sidebar models start reading now, in parallel with the
-            // appearance wait; the Central list still loads with the window.
+            // Target, Central and sidebar models load during the appearance wait.
             let models = ShellModels::create(&core, &router, startup, cx);
             let consumers = ShellConsumers {
+                central: Some(models.central.clone()),
                 import_intents: import_intents.clone(),
                 projects: Some(models.projects.clone()),
                 startup: Some(models.startup.clone()),
@@ -134,7 +134,7 @@ pub fn run() {
                 let settled = futures_util::future::select(ready, recovery);
                 futures_util::future::select(settled, pin!(timeout)).await;
                 crate::perf::mark("appearance-wait-done");
-                cx.update(|cx| open_main_window(appearance, core, import_intents, models, cx));
+                cx.update(|cx| open_main_window(appearance, import_intents, models, cx));
             })
             .detach();
         });
@@ -143,6 +143,7 @@ pub fn run() {
 /// The per-target models behind the title bar and sidebar, start-up and the
 /// external-change watcher.
 struct ShellModels {
+    central: Entity<CentralModel>,
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
     projects: Entity<ProjectsModel>,
@@ -160,6 +161,7 @@ impl ShellModels {
         let events = router.event_sink();
         Self {
             startup,
+            central: cx.new(|cx| CentralModel::new(core_source(core.clone()), cx)),
             data_watch: DataWatchModel::create(Arc::new(CoreMarkerSource::new(core.clone())), cx),
             target: TargetModel::create(
                 Arc::new(CoreTargetSource::new(core.clone(), events.clone())),
@@ -176,7 +178,6 @@ impl ShellModels {
 
 fn open_main_window(
     appearance: Entity<AppearanceModel>,
-    core: CoreState,
     import_intents: Entity<ImportIntentModel>,
     models: ShellModels,
     cx: &mut App,
@@ -198,9 +199,8 @@ fn open_main_window(
     gpui_kit::open_window(options, cx, move |window, cx| {
         crate::perf::mark("window-created");
         appearance.update(cx, |model, cx| model.attach_window(window, cx));
-        let central = cx.new(|cx| CentralModel::new(core_source(core), cx));
         let deps = ShellDeps {
-            central,
+            central: models.central,
             import_intents,
             target: models.target,
             platforms: models.platforms,
