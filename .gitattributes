@@ -18,6 +18,10 @@ crates/skillport-core/src/db/migrations/versions/*.source.txt text eol=lf
 src/lib/ipc/generatedCommandMap.ts text eol=lf
 crates/skillport-core/tests/fixtures/db/*.sql text eol=lf
 docs/architecture/_generated/*.md text eol=lf
+# macOS / Linux packaging inputs are read on Unix runners (desktop entry, plist, metainfo).
+packaging/macos/** text eol=lf
+packaging/linux/** text eol=lf
 
-# Vendored tauri-bundler NSIS template: keep upstream bytes verbatim.
+# Vendored tauri-bundler NSIS / WiX templates: keep upstream bytes verbatim.
 packaging/windows/nsis/** -text
+packaging/windows/wix/** -text

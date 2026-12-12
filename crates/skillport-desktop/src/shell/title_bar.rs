@@ -1,24 +1,113 @@
-//! 40 px self-drawn title bar (DESIGN.md "App Shell").
+//! 40 px self-drawn title bar (DESIGN.md "App Shell"): sidebar toggle
+//! (`Ctrl+B`), app identity, target switcher, the centred command palette
+//! trigger (`Ctrl+K`, W1-08) between free drag spaces, light / dark
+//! toggle and the 46 x 32 px caption buttons with a drag strip under them.
 //!
 //! Never wrap this in `.cached(..)`: GPUI's `reuse_prepaint` / `reuse_paint`
 //! do not replay `window_control_hitboxes`, so a cached title bar stops
 //! answering `WM_NCHITTEST` with caption codes (no drag, no Snap Layouts).
+//!
+//! Interactive controls are siblings of the drag areas, never inside one:
+//! `HTCAPTION` would swallow their clicks.
+
+use std::rc::Rc;
 
 use gpui::{
-    px, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _,
-    Window, WindowControlArea,
+    App, ClickEvent, Entity, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, WindowControlArea,
 };
-use gpui_component::{Icon, IconName};
 
-use crate::i18n::t;
-use crate::theme::{self, typography};
+use super::shortcuts::{format_combo, ShortcutPlatform};
+use super::target_switcher::TargetSwitcher;
+use crate::i18n::{keys, t};
+use crate::models::appearance::ThemePreference;
+use crate::models::settings::SettingsModel;
+use crate::models::target::TargetModel;
+use crate::theme;
+use crate::theme::tokens::{palette as geo, size, spacing, Mode};
+use crate::theme::typography::{TextRole, TypographyExt as _};
+use crate::ui::{Button, Icon, IconButton, IconName, Keycaps};
 
-pub const TITLE_BAR_HEIGHT: f32 = 40.;
-const CAPTION_WIDTH: f32 = 46.;
-const CAPTION_HEIGHT: f32 = 32.;
+type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
-pub struct TitleBar;
+pub struct TitleBar {
+    sidebar_expanded: bool,
+    on_toggle_sidebar: Option<Handler>,
+    on_search: Option<Handler>,
+    target: Option<Entity<TargetModel>>,
+}
+
+impl TitleBar {
+    pub fn new(
+        sidebar_expanded: bool,
+        target: Entity<TargetModel>,
+        on_toggle_sidebar: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            sidebar_expanded,
+            on_toggle_sidebar: Some(Rc::new(on_toggle_sidebar)),
+            on_search: None,
+            target: Some(target),
+        }
+    }
+
+    /// Identity, theme toggle and captions only (the debug gallery window).
+    pub fn bare() -> Self {
+        Self {
+            sidebar_expanded: false,
+            on_toggle_sidebar: None,
+            on_search: None,
+            target: None,
+        }
+    }
+
+    /// The centred search trigger (`Ctrl+K`, W1-08) opening the command
+    /// palette.
+    pub fn on_search(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_search = Some(Rc::new(handler));
+        self
+    }
+}
+
+/// The field-like command palette trigger: icon and `muted` hint (DESIGN.md
+/// "App Shell"), `Ctrl K` caps at the right edge.
+fn search_trigger(on_search: Handler, cx: &App) -> impl IntoElement {
+    let caps = format_combo("ctrl-k", ShortcutPlatform::current());
+    let hint = gpui::div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(spacing::SM)
+        .min_w_0()
+        .overflow_hidden()
+        .text_color(theme::tokens(cx).muted)
+        .child(Icon::new(IconName::Search).size(size::ICON))
+        .child(
+            gpui::div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(t(keys::palette::trigger)),
+        );
+    gpui::div()
+        .debug_selector(|| "title-search".into())
+        .flex()
+        .min_w_0()
+        .w(geo::TRIGGER_W)
+        .child(
+            Button::new("title-search", "")
+                .accessible_name(t(keys::palette::trigger))
+                .leading(hint)
+                .trailing(Keycaps::new(caps.tokens))
+                .full_width()
+                .on_click(move |event, window, cx| on_search(event, window, cx)),
+        )
+}
 
 fn caption(
     id: &'static str,
@@ -35,15 +124,38 @@ fn caption(
     };
     gpui::div()
         .id(id)
-        .w(px(CAPTION_WIDTH))
-        .h(px(CAPTION_HEIGHT))
+        .w(size::CAPTION_W)
+        .h(size::CAPTION_H)
         .flex()
         .items_center()
         .justify_center()
         .text_color(tokens.ink)
         .hover(move |style| style.bg(hover))
         .window_control_area(area)
-        .child(Icon::new(icon).size(px(14.)))
+        .child(Icon::new(icon).size(size::CAPTION_ICON))
+}
+
+fn drag_area(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    gpui::div()
+        .id(id)
+        .h_full()
+        .window_control_area(WindowControlArea::Drag)
+}
+
+/// The title button and command palette describe the same next theme.
+pub(super) fn theme_toggle(cx: &App) -> (IconName, gpui::SharedString, ThemePreference) {
+    match cx.global::<theme::Appearance>().mode {
+        Mode::Dark => (
+            IconName::Sun,
+            t(keys::sidebar::themeToggleLight),
+            ThemePreference::Light,
+        ),
+        Mode::Light => (
+            IconName::Moon,
+            t(keys::sidebar::themeToggleDark),
+            ThemePreference::Dark,
+        ),
+    }
 }
 
 impl RenderOnce for TitleBar {
@@ -53,30 +165,85 @@ impl RenderOnce for TitleBar {
         } else {
             IconName::WindowMaximize
         };
+        let (theme_icon, theme_label, next_theme) = theme_toggle(cx);
+        let (toggle_icon, toggle_label) = if self.sidebar_expanded {
+            (IconName::PanelLeftClose, t(keys::sidebar::collapseSidebar))
+        } else {
+            (IconName::PanelLeftOpen, t(keys::sidebar::expandSidebar))
+        };
+        let expanded = self.sidebar_expanded;
+        let toggle = self.on_toggle_sidebar.map(|on_toggle| {
+            gpui::div()
+                .debug_selector(|| "title-sidebar-toggle".into())
+                .flex_shrink_0()
+                .pl(spacing::SM)
+                .child(
+                    IconButton::new("title-sidebar-toggle", toggle_icon, toggle_label)
+                        .expanded(expanded)
+                        .on_click(move |event, window, cx| on_toggle(event, window, cx)),
+                )
+        });
+        let identity_pad = if toggle.is_some() {
+            spacing::SM
+        } else {
+            spacing::LG
+        };
+
         gpui::div()
             .id("title-bar")
             .flex()
             .flex_row()
             .flex_shrink_0()
-            .h(px(TITLE_BAR_HEIGHT))
+            .items_center()
+            .h(size::TITLE_BAR)
             .w_full()
+            .children(toggle)
             .child(
-                gpui::div()
-                    .id("title-bar-drag")
+                drag_area("title-bar-identity")
                     .flex()
-                    .flex_1()
-                    .h_full()
+                    .flex_shrink_0()
                     .items_center()
-                    .pl(px(16.))
-                    .window_control_area(WindowControlArea::Drag)
-                    .text_size(typography::BODY)
-                    .font_weight(typography::SEMIBOLD)
-                    .child(t("app.name")),
+                    .pl(identity_pad)
+                    .pr(spacing::SM)
+                    .text_role(TextRole::Body)
+                    .semibold()
+                    .child(t(keys::app::name)),
+            )
+            .children(
+                self.target
+                    .map(|target| gpui::div().min_w_0().child(TargetSwitcher::new(target))),
+            )
+            .child(
+                drag_area("title-bar-drag")
+                    .flex_1()
+                    .min_w(size::TITLE_DRAG_MIN_W),
+            )
+            // Free drag space stays on both sides of the trigger.
+            .children(
+                self.on_search
+                    .map(|on_search| {
+                        [
+                            search_trigger(on_search, cx).into_any_element(),
+                            drag_area("title-bar-drag-end")
+                                .flex_1()
+                                .min_w(size::TITLE_DRAG_MIN_W)
+                                .into_any_element(),
+                        ]
+                    })
+                    .into_iter()
+                    .flatten(),
+            )
+            .child(
+                gpui::div().flex_shrink_0().pr(spacing::XS).child(
+                    IconButton::new("title-theme-toggle", theme_icon, theme_label)
+                        .on_click(move |_, _, cx| SettingsModel::set_theme(next_theme, cx)),
+                ),
             )
             .child(
                 gpui::div()
                     .flex()
                     .flex_col()
+                    .flex_shrink_0()
                     .h_full()
                     .child(
                         gpui::div()
@@ -105,13 +272,7 @@ impl RenderOnce for TitleBar {
                             )),
                     )
                     // Continuous drag strip under the caption buttons.
-                    .child(
-                        gpui::div()
-                            .id("title-bar-drag-strip")
-                            .flex_1()
-                            .w_full()
-                            .window_control_area(WindowControlArea::Drag),
-                    ),
+                    .child(drag_area("title-bar-drag-strip").flex_1().w_full()),
             )
     }
 }

@@ -1,3 +1,13 @@
-//! Domain entities (spec §4.3). W0 has only the Central list.
+//! Domain entities (spec §4.3).
 
+pub mod appearance;
 pub mod central;
+pub mod core_future;
+pub mod data_watch;
+pub mod import_intent;
+pub mod platforms;
+pub mod projects;
+mod save;
+pub mod settings;
+pub mod startup;
+pub mod target;

@@ -62,6 +62,20 @@ closed `issue` and `diagnostic` enums plus `canRebuild` and `backupCreated`.
   only after installation. The startup commands live in
   `skillport_core::operations::startup`; the shell only supplies its host and
   how to exit. Test: `crates/skillport-core/tests/startup_ready.rs`.
+- Retry and rebuild are AppState-free:
+  `services::startup::retry_startup_attempt(host, coordinator) -> StartupStatus`
+  and `rebuild_startup_attempt(host, coordinator) -> Result<StartupStatus,
+  RebuildUnavailable>` (`services/startup/recover.rs`) take the coordinator's
+  operation lock and need only the `StartupHost`, because no `AppState` exists
+  while start-up has failed. Test: `crates/skillport-core/tests/startup_recovery.rs`.
+- The 2.0 desktop (`crates/skillport-desktop`) starts the attempt before
+  `gpui` runs: `CoreState::pending()` plus `CoreStartup::begin`
+  (`models/startup.rs`) run `run_startup_attempt` on the core runtime, and
+  `DesktopStartupHost::install_state` installs into `CoreState`, whose `get()`
+  waits until then. The first frame shows only the shell; `StartupModel`
+  replaces the body with the recovery view (`shell/startup_view.rs`: retry,
+  rebuild only for `canRebuild`, exit) and shows the migration notice when the
+  legacy Central migration runs longer than 400 ms.
 - The renderer's Zustand startup store is the sole startup IPC owner.
   `StartupGate` mounts the normal app only for `ready`, while loading and both
   failure states still show the hidden main window after the first status call.

@@ -37,20 +37,17 @@ already run.
 - `just check` runs the quick CI lane after synchronizing version metadata locally.
 - `just version-check` verifies package, Tauri, and Cargo versions without changing files.
 
-## Python lane
+## Rust platform lane
 
-The `rust-platform` lane is `clippy` → `clippy-desktop` → `cargo test` → `test-desktop`
-(1.x packages and the GPUI desktop crate in separate Cargo invocations, all `--locked`) →
-`trellis-python`. Windows uses `python`; POSIX uses `python3`. The step runs
-`python -X utf8 -m unittest discover -s .trellis/scripts/tests -p test_*.py`. Missing required
-inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and macOS hosted
+The `rust-platform` lane runs `clippy` → `clippy-desktop` → `test` → `test-desktop`.
+Both Clippy and the tests use separate locked Cargo invocations for the 1.x packages
+and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS hosted
 `rust-platform` runners remain **UNVERIFIED**.
 
 ## Required Gates
 
 - `just ci` is the repository completion gate. It runs common checks, frontend validation/build,
-  documentation checks, Rust formatting/IPC checks, current-platform Clippy, locked Rust tests,
-  and the Trellis Python suite on the rust-platform lane.
+  documentation checks, Rust formatting/IPC checks, current-platform Clippy and locked Rust tests.
 - `just audit` checks dependency advisories.
 - Frontend changes normally require `pnpm typecheck` and `pnpm lint`; interaction/state changes
   also require the focused Vitest tests.
@@ -63,6 +60,18 @@ inject hooks fail closed. Platform-inapplicable skips remain skips. Linux and ma
   `cargo test -p skillport-desktop --locked`. Never select the 1.x packages and
   `skillport-desktop` in one Cargo invocation: gpui-pre enables serde_json `preserve_order`
   and Cargo would unify it into the 1.x test build (see `.trellis/spec/quality/ci-quality-gate.md`).
+- 2.0 desktop style changes run `cargo test -p skillport-desktop --locked`, which includes the
+  `DESIGN.md` drift test, the four-chain contrast gate and `tests/style_guard.rs` (colour, text
+  size, font family, raw `px(`, library menu / tooltip bans, and gpui-component / gpui-base
+  imports outside `src/ui/` and `src/theme/`; exceptions go in its `ALLOW` table), plus the
+  `tests/ui_*.rs` keyboard / focus / overlay interaction tests.
+- Debug builds of `skillport-desktop` accept `--gallery` (component gallery; flags in
+  `src/gallery/mod.rs`). It opens no database; still pass an isolated `--data-dir`.
+- Performance (spec §8): `cargo run -p skillport-core --example perf_fixture -- --count <n> --out <dir>`
+  builds an isolated 5k / 10k dataset; `skillport-desktop --data-dir <dir>/home/.skillsmanage
+  --perf-report <file>.json` writes the in-app timing report; `scripts/perf/measure-presentmon.ps1`
+  covers idle presents, start-up and memory. Steps and the 1.x baseline live in
+  `docs/specs/2.0-gpui/perf-baseline.md`.
 
 ## Desktop Build
 

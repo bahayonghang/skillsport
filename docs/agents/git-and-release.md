@@ -63,6 +63,21 @@ residue cleanup. Cleanup failure is an independent failure. Job `timeout-minutes
 per-process 120s deadlines and process-tree kill. Stage logs are `{stage, outcome,
 exitCode?, timedOut, cleanupOutcome}` plus digest/install root.
 
+Every case launches the installed app with `SKILLPORT_DATA_DIR`, `HOME` and `USERPROFILE`
+pointing at an empty directory beside the install root, and fails (`app-data-unchanged`) if the
+real `~/.skillsmanage` file list changed. For the 2.0 GPUI artifacts
+(`scripts/release/build-windows-artifacts.mjs`, see `packaging/windows/README.md`) pass
+`-IdentityPath <packaging/windows/*.json>`. Before installation the helper checks the embedded
+identity digest and installer metadata against the build inputs. Only 1.x installers use the
+legacy invocation without `-IdentityPath`. The helper checks the uninstall entry, install-dir
+key and protocol registration for the chosen identity, seeds a fake
+`%LOCALAPPDATA%\<identifier>\EBWebView` that install must delete (its siblings stay), and checks
+everything is unregistered after uninstall. The release identity
+(`packaging/windows/skillport.json`) needs `-AllowReleaseIdentity` because it replaces an
+installed SkillPort. On a developer machine run only `packaging/windows/smoke-identity.json`.
+With isolated app data the GPUI shell skips production protocol repair. The helper verifies
+that protected HKCU and HKLM registrations stay unchanged through launch and cleanup.
+
 Authenticode on the installed exe follows `windows-signing.json` via the same policy as
 `validateSigningState`: `authenticode=valid` requires Valid + signer + timestamp;
 `authenticode=not-configured` must remain NotSigned and must not be reported as signed.

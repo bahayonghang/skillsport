@@ -1,0 +1,46 @@
+{
+  "$schema": "https://raw.githubusercontent.com/crabnebula-dev/cargo-packager/cargo-packager-v0.11.8/crates/packager/schema.json",
+  "name": "skillport",
+  "productName": "SkillPort",
+  "identifier": "com.bahayonghang.skillport",
+  "description": "AI Agent Skills Manager",
+  "longDescription": "Manage, discover, and install AI agent skills across local platforms from a SkillPort desktop app.",
+  "homepage": "https://github.com/bahayonghang/skillsport",
+  "authors": ["iamzhihuix"],
+  "publisher": "bahayonghang",
+  "category": "DeveloperTool",
+  "licenseFile": "../../LICENSE",
+  "icons": [
+    "../../src-tauri/icons/32x32.png",
+    "../../src-tauri/icons/128x128.png",
+    "../../src-tauri/icons/128x128@2x.png",
+    "../../src-tauri/icons/icon.png"
+  ],
+  "formats": ["deb", "appimage"],
+  "binaries": [{ "path": "skillport", "main": true }, { "path": "skillport-cli" }],
+  "deb": {
+    "packageName": "skill-port",
+    "section": "devel",
+    "priority": "optional",
+    "desktopTemplate": "skillport.desktop",
+    "depends": [
+      "libc6",
+      "libssl3",
+      "libfontconfig1",
+      "libfreetype6",
+      "libxcb1",
+      "libxkbcommon0",
+      "libxkbcommon-x11-0",
+      "libwayland-client0",
+      "libvulkan1"
+    ],
+    "files": {
+      "com.bahayonghang.skillport.metainfo.xml": "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml"
+    }
+  },
+  "appimage": {
+    "files": {
+      "com.bahayonghang.skillport.metainfo.xml": "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml"
+    }
+  }
+}

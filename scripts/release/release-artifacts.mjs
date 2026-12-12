@@ -6,12 +6,27 @@ import { pathToFileURL } from "node:url";
 
 export const checksumFileName = "SHA256SUMS";
 
+/**
+ * Windows x64 release asset names. `prefix` is the packaging identity's
+ * `artifactPrefix` (packaging/windows/*.json); releases use "skillport".
+ */
+export function windowsReleaseAssetNames(version, prefix = "skillport") {
+  const nsis = `${prefix}_${version}_windows_x64_nsis.exe`;
+  return {
+    nsis,
+    nsisSignature: `${nsis}.sig`,
+    msi: `${prefix}_${version}_windows_x64.msi`,
+    zip: `${prefix}_${version}_windows_x64.zip`,
+  };
+}
+
 export function expectedReleaseAssets(version, includeArm64 = false) {
+  const windows = windowsReleaseAssetNames(version);
   const assets = [
-    `skillport_${version}_windows_x64_nsis.exe`,
-    `skillport_${version}_windows_x64_nsis.exe.sig`,
-    `skillport_${version}_windows_x64.msi`,
-    `skillport_${version}_windows_x64.zip`,
+    windows.nsis,
+    windows.nsisSignature,
+    windows.msi,
+    windows.zip,
     "latest.json",
     `skillport_${version}_macos_universal.dmg`,
     `skillport_${version}_macos_universal.zip`,
@@ -28,6 +43,21 @@ export function expectedReleaseAssets(version, includeArm64 = false) {
     );
   }
   return assets.sort();
+}
+
+/** macOS universal release asset names (the 1.x names; built by build-unix-artifacts.mjs). */
+export function macosReleaseAssetNames(version) {
+  const base = `skillport_${version}_macos_universal`;
+  return { dmg: `${base}.dmg`, zip: `${base}.zip`, tarGz: `${base}.tar.gz` };
+}
+
+/** Linux release asset names for `arch` "x86_64" or "arm64" (the 1.x names). */
+export function linuxReleaseAssetNames(version, arch) {
+  if (arch !== "x86_64" && arch !== "arm64") {
+    throw new Error(`Linux release arch must be x86_64 or arm64, got ${arch}.`);
+  }
+  const base = `skillport_${version}_linux_${arch}`;
+  return { deb: `${base}.deb`, rpm: `${base}.rpm`, appImage: `${base}.AppImage` };
 }
 
 export function validateArtifactInventory(fileNames, version, { includeChecksums = false } = {}) {

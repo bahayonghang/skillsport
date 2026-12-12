@@ -3,25 +3,44 @@
 //! W0 keeps only names. The state machine ([`CentralList`]) is pure so it can
 //! be tested without GPUI; the entity wires it to the bridge.
 
-use std::future::Future;
-use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use gpui::{Context, Task};
-use skillport_core::db::{self, DbPool};
-use skillport_core::services::central_skills;
-use skillport_core::OperationRunner;
-use tokio::sync::OnceCell;
+use skillport_core::ipc_error::IpcError;
+use skillport_core::operations::skills::get_central_skills;
 
+use super::core_future::{state_error, task_error, CoreFuture};
 use crate::bridge::spawn_core;
+use crate::core_state::CoreState;
 
 /// What the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CentralListState {
     Loading,
     Loaded(Arc<[String]>),
-    Failed(String),
+    Failed(IpcError),
+}
+
+/// What global search needs of one Central skill (W1-08).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CentralSkillSummary {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+impl CentralSkillSummary {
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        description: Option<impl Into<String>>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            description: description.map(Into::into),
+        }
+    }
 }
 
 /// Load bookkeeping: every load gets a generation, and only the result of the
@@ -29,6 +48,7 @@ pub enum CentralListState {
 #[derive(Debug)]
 pub struct CentralList {
     state: CentralListState,
+    skills: Option<Arc<[CentralSkillSummary]>>,
     generation: u64,
 }
 
@@ -36,6 +56,7 @@ impl Default for CentralList {
     fn default() -> Self {
         Self {
             state: CentralListState::Loading,
+            skills: None,
             generation: 0,
         }
     }
@@ -44,6 +65,11 @@ impl Default for CentralList {
 impl CentralList {
     pub fn state(&self) -> &CentralListState {
         &self.state
+    }
+
+    /// The loaded skills (the same `Arc` until the next successful load).
+    pub fn skills(&self) -> Option<&Arc<[CentralSkillSummary]>> {
+        self.skills.as_ref()
     }
 
     /// Start a load and return its generation. A refresh keeps the rows that
@@ -58,44 +84,46 @@ impl CentralList {
 
     /// Apply a finished load. Returns `false` (and changes nothing) for a stale
     /// generation.
-    pub fn finish_load(&mut self, generation: u64, result: Result<Vec<String>, String>) -> bool {
+    pub fn finish_load(
+        &mut self,
+        generation: u64,
+        result: Result<Vec<CentralSkillSummary>, IpcError>,
+    ) -> bool {
         if generation != self.generation {
             return false;
         }
         self.state = match result {
-            Ok(names) => CentralListState::Loaded(names.into()),
+            Ok(skills) => {
+                let names: Arc<[String]> = skills.iter().map(|skill| skill.name.clone()).collect();
+                self.skills = Some(skills.into());
+                CentralListState::Loaded(names)
+            }
             Err(message) => CentralListState::Failed(message),
         };
         true
     }
 }
 
-type LoadFuture = Pin<Box<dyn Future<Output = Result<Vec<String>, String>> + Send>>;
+/// Produces the Central skills. Runs on the core runtime.
+pub type CentralSource = Arc<dyn Fn() -> CoreFuture<Vec<CentralSkillSummary>> + Send + Sync>;
 
-/// Produces Central skill names. Runs on the core runtime.
-pub type CentralSource = Arc<dyn Fn() -> LoadFuture + Send + Sync>;
-
-/// The real source: opens the SQLite database once (migrations and seeding
-/// exactly as 1.x does at startup) and reads the list through the
+/// The real source: the shared [`CoreState`] (opened once, migrations and
+/// seeding exactly as 1.x does at startup); reads the list through the
 /// `get_central_skills` runtime boundary of `OperationRunner`.
-pub fn core_source(db_path: PathBuf) -> CentralSource {
-    let pool: Arc<OnceCell<DbPool>> = Arc::new(OnceCell::new());
+pub fn core_source(core: CoreState) -> CentralSource {
     Arc::new(move || {
-        let pool = pool.clone();
-        let db_path = db_path.clone();
+        let core = core.clone();
         Box::pin(async move {
-            let pool = pool
-                .get_or_try_init(|| db::open_database(&db_path))
-                .await
-                .map_err(|error| error.to_string())?;
-            let skills = OperationRunner::boundary("get_central_skills", None, async {
-                central_skills::get_central_skills_impl(pool)
-                    .await
-                    .map_err(|error| error.to_string())
-            })
-            .await
-            .map_err(|error| error.message)?;
-            Ok(skills.into_iter().map(|skill| skill.name).collect())
+            let state = core.get().await.map_err(state_error)?;
+            let skills = get_central_skills(&state).await?;
+            Ok(skills
+                .into_iter()
+                .map(|skill| CentralSkillSummary {
+                    id: skill.id,
+                    name: skill.name,
+                    description: skill.description,
+                })
+                .collect())
         })
     })
 }
@@ -122,15 +150,24 @@ impl CentralModel {
         self.list.state()
     }
 
+    /// The loaded skills for global search; `None` before the first load.
+    pub fn skills(&self) -> Option<&Arc<[CentralSkillSummary]>> {
+        self.list.skills()
+    }
+
+    /// A target change invalidates even the fallback rows of a failed refresh.
+    pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
+        self.list.state = CentralListState::Loading;
+        self.list.skills = None;
+        self.reload(cx);
+    }
+
     /// Start a load. Replacing the previous task aborts its core work.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let generation = self.list.begin_load();
         let load = spawn_core(cx, (self.source)());
         self.load_task = Some(cx.spawn(async move |this, cx| {
-            let result = match load.await {
-                Ok(result) => result,
-                Err(error) => Err(error.to_string()),
-            };
+            let result = load.await.unwrap_or_else(|_| Err(task_error()));
             let _ = this.update(cx, |model, cx| {
                 if model.list.finish_load(generation, result) {
                     cx.notify();

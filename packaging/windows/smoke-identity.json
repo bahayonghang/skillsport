@@ -1,0 +1,24 @@
+{
+  "productName": "SkillPort Smoke",
+  "identifier": "com.bahayonghang.skillport.smoke",
+  "publisher": "bahayonghang-smoke",
+  "mainBinaryName": "skillport",
+  "artifactPrefix": "skillport-smoke",
+  "homepage": "https://github.com/bahayonghang/skillsport",
+  "shortDescription": "SkillPort installer smoke identity",
+  "longDescription": "Isolated identity for local installer smoke runs; never released.",
+  "copyright": "",
+  "licenseFile": "LICENSE",
+  "icon": "src-tauri/icons/icon.ico",
+  "deepLinkSchemes": ["skillport-smoke"],
+  "allowDowngrades": false,
+  "nsis": {
+    "installMode": "currentUser",
+    "compression": "lzma",
+    "languages": ["English"]
+  },
+  "wix": {
+    "language": "en-US",
+    "upgradeCode": "6586a4cf-36ce-4872-958c-9d9cbd84f436"
+  }
+}

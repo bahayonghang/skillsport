@@ -7,8 +7,7 @@ use crate::observability::{
     SafeOperationResult,
 };
 use crate::services::startup::{
-    backup_database_set, run_startup_attempt, StartupCoordinator, StartupError, StartupHost,
-    StartupIssue, StartupStatus,
+    rebuild_startup_attempt, retry_startup_attempt, StartupCoordinator, StartupHost, StartupStatus,
 };
 use crate::{AppState, OperationRunner};
 
@@ -44,11 +43,7 @@ pub async fn retry_startup(
                     OperationContext::new(OperationTarget::local()),
                     startup_result,
                     || async {
-                        let _operation = coordinator.lock_operation().await;
-                        if coordinator.status() == StartupStatus::Ready {
-                            return Ok::<_, ReviewedFailure>(StartupStatus::Ready);
-                        }
-                        Ok(run_startup_attempt(host, coordinator, false).await)
+                        Ok::<_, ReviewedFailure>(retry_startup_attempt(host, coordinator).await)
                     },
                 )
                 .await
@@ -73,42 +68,9 @@ pub async fn rebuild_startup_database(
                     OperationContext::new(OperationTarget::local()),
                     startup_result,
                     || async {
-                        let _operation = coordinator.lock_operation().await;
-                        let previous = coordinator.status();
-                        let diagnostic = match previous {
-                            StartupStatus::RecoveryRequired {
-                                diagnostic,
-                                can_rebuild: true,
-                                ..
-                            } => diagnostic,
-                            _ => return Err(reviewed_failure(definition)),
-                        };
-
-                        coordinator.set_status(StartupStatus::Checking);
-                        match backup_database_set(coordinator.db_path()).await {
-                            Ok(_) => Ok(run_startup_attempt(host, coordinator, true).await),
-                            Err(error) => {
-                                tracing::error!(
-                                    code = StartupIssue::DatabaseRecoveryFailed.code(),
-                                    "Startup database recovery backup failed"
-                                );
-                                let status =
-                                    if matches!(error, StartupError::RecoveryRollback { .. }) {
-                                        StartupStatus::Fatal {
-                                            issue: StartupIssue::DatabaseRecoveryFailed,
-                                        }
-                                    } else {
-                                        StartupStatus::RecoveryRequired {
-                                            issue: StartupIssue::DatabaseRecoveryFailed,
-                                            diagnostic,
-                                            can_rebuild: coordinator.db_path().is_file(),
-                                            backup_created: false,
-                                        }
-                                    };
-                                coordinator.set_status(status.clone());
-                                Ok(status)
-                            }
-                        }
+                        rebuild_startup_attempt(host, coordinator)
+                            .await
+                            .map_err(|_| reviewed_failure(definition))
                     },
                 )
                 .await
@@ -141,7 +103,7 @@ pub async fn exit_startup(state: &AppState, exit: impl FnOnce()) -> IpcResult<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::startup::StartupDiagnostic;
+    use crate::services::startup::{StartupDiagnostic, StartupIssue};
 
     #[test]
     fn startup_status_serialization_never_contains_paths_or_internal_errors() {

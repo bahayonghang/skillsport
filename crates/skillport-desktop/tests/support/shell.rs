@@ -1,0 +1,466 @@
+//! A test window with the real `AppShell` over in-memory models: settings,
+//! targets (Local + a WSL distro), platforms and projects.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use gpui::{size, AppContext as _, Entity, TestAppContext, VisualTestContext};
+use skillport_core::services::agents::AgentWithStatus;
+use skillport_core::services::projects::ProjectDto;
+use skillport_core::services::startup::StartupStatus;
+use skillport_core::targets::{TargetKind, TargetSummary};
+use skillport_desktop::i18n::Language;
+use skillport_desktop::models::appearance::StoreFuture;
+use skillport_desktop::models::central::{CentralModel, CentralSkillSummary};
+use skillport_desktop::models::core_future::CoreFuture;
+use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
+use skillport_desktop::models::import_intent::ImportIntentModel;
+use skillport_desktop::models::platforms::{PlatformModel, PlatformSnapshot, PlatformSource};
+use skillport_desktop::models::projects::{ProjectsModel, ProjectsSource};
+use skillport_desktop::models::settings::{
+    SettingWrites, SettingsDeps, SettingsModel, SettingsStore,
+};
+use skillport_desktop::models::startup::{StartupFuture, StartupModel, StartupSource};
+use skillport_desktop::models::target::{local_target, TargetModel, TargetSource};
+use skillport_desktop::shell::route::Route;
+use skillport_desktop::shell::{self, AppShell, ShellDeps};
+
+use super::ui::{mount, redraw};
+
+pub const WIDE: (f32, f32) = (1200., 800.);
+
+/// Settings kept in memory; every write is recorded.
+#[derive(Default)]
+pub struct MemoryStore {
+    pub writes: Mutex<Vec<(String, String)>>,
+    /// What `load` returns.
+    pub stored: HashMap<String, String>,
+}
+
+impl MemoryStore {
+    pub fn take(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.writes.lock().unwrap())
+    }
+}
+
+impl SettingsStore for MemoryStore {
+    fn load(&self) -> StoreFuture<HashMap<String, String>> {
+        let stored = self.stored.clone();
+        Box::pin(async move { Ok(stored) })
+    }
+
+    fn save(&self, writes: SettingWrites) -> StoreFuture<()> {
+        let mut log = self.writes.lock().unwrap();
+        for (key, value) in writes {
+            log.push((key.to_string(), value));
+        }
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn wsl_target(active: bool) -> TargetSummary {
+    TargetSummary {
+        id: "wsl-ubuntu".into(),
+        kind: TargetKind::Wsl,
+        label: "Ubuntu".into(),
+        is_active: active,
+        ..local_target()
+    }
+}
+
+#[derive(Default)]
+pub struct Targets {
+    active_wsl: Mutex<bool>,
+}
+
+impl TargetSource for Targets {
+    fn list(&self) -> CoreFuture<Vec<TargetSummary>> {
+        let wsl = *self.active_wsl.lock().unwrap();
+        Box::pin(async move {
+            let mut local = local_target();
+            local.is_active = !wsl;
+            let ssh = TargetSummary {
+                id: "ssh-lab".into(),
+                kind: TargetKind::Ssh,
+                label: "Test Lab".into(),
+                is_active: false,
+                ..local_target()
+            };
+            Ok(vec![local, wsl_target(wsl), ssh])
+        })
+    }
+
+    fn activate(&self, target: String) -> CoreFuture<TargetSummary> {
+        *self.active_wsl.lock().unwrap() = target == "wsl-ubuntu";
+        Box::pin(async move {
+            Ok(if target == "wsl-ubuntu" {
+                wsl_target(true)
+            } else {
+                local_target()
+            })
+        })
+    }
+
+    fn probe_ssh(&self, _: String) -> CoreFuture<bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+fn agent(id: &str, name: &str) -> AgentWithStatus {
+    AgentWithStatus {
+        id: id.into(),
+        display_name: name.into(),
+        category: "coding".into(),
+        global_skills_dir: format!("C:/fixture/{id}"),
+        project_skills_dir: None,
+        icon_name: None,
+        is_detected: true,
+        is_builtin: true,
+        is_enabled: true,
+    }
+}
+
+/// Claude Code (5), Codex (3) and Cursor (0) folded into Universal, Kiro (0).
+pub struct Platforms {
+    pub snapshots: AtomicUsize,
+    /// While `false`, snapshots wait (the first-load skeleton).
+    pub open: Arc<Mutex<bool>>,
+}
+
+impl Default for Platforms {
+    fn default() -> Self {
+        Self {
+            snapshots: AtomicUsize::new(0),
+            open: Arc::new(Mutex::new(true)),
+        }
+    }
+}
+
+impl PlatformSource for Platforms {
+    fn snapshot(&self) -> CoreFuture<PlatformSnapshot> {
+        self.snapshots.fetch_add(1, Ordering::SeqCst);
+        let open = self.open.clone();
+        Box::pin(async move {
+            while !*open.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Ok(PlatformSnapshot {
+                agents: vec![
+                    agent("central", "Central"),
+                    agent("claude-code", "Claude Code"),
+                    agent("codex", "Codex"),
+                    agent("cursor", "Cursor"),
+                    agent("kiro", "Kiro"),
+                ],
+                counts: HashMap::from([
+                    ("central".to_string(), 12),
+                    ("claude-code".to_string(), 5),
+                    ("codex".to_string(), 3),
+                    ("cursor".to_string(), 0),
+                    ("kiro".to_string(), 0),
+                ]),
+                collection_count: 2,
+                visibility: None,
+            })
+        })
+    }
+
+    fn scan(&self) -> CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn project(id: &str, pinned: bool, count: u32) -> ProjectDto {
+    ProjectDto {
+        id: id.into(),
+        path: format!("C:/work/{id}"),
+        name: id.into(),
+        pinned,
+        added_at: "2026-01-01".into(),
+        last_scanned_at: None,
+        skill_count: count,
+    }
+}
+
+/// alpha (2), beta (7, pinned), gamma (9).
+#[derive(Default)]
+pub struct Projects(Option<Arc<Mutex<bool>>>);
+
+impl ProjectsSource for Projects {
+    fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
+        let open = self.0.clone();
+        Box::pin(async move {
+            while open.as_ref().is_some_and(|gate| !*gate.lock().unwrap()) {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Ok(vec![
+                project("alpha", false, 2),
+                project("beta", true, 7),
+                project("gamma", false, 9),
+            ])
+        })
+    }
+
+    fn set_pinned(&self, _: String, _: bool) -> CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn rescan(&self, _: String) -> CoreFuture<u32> {
+        Box::pin(async { Ok(4) })
+    }
+}
+
+/// Start-up with a scripted initial status; retry / rebuild return the
+/// scripted results and are counted.
+pub struct ScriptedStartup {
+    initial: Mutex<Option<StartupStatus>>,
+    pub retry: Mutex<StartupStatus>,
+    pub rebuild: Mutex<Option<StartupStatus>>,
+    pub calls: Mutex<Vec<&'static str>>,
+}
+
+impl ScriptedStartup {
+    pub fn new(initial: StartupStatus) -> Self {
+        Self {
+            initial: Mutex::new(Some(initial)),
+            retry: Mutex::new(StartupStatus::Ready),
+            rebuild: Mutex::new(Some(StartupStatus::Ready)),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl StartupSource for ScriptedStartup {
+    fn initial(&self) -> StartupFuture<Option<StartupStatus>> {
+        let status = self.initial.lock().unwrap().take();
+        Box::pin(async move { status })
+    }
+
+    fn retry(&self) -> StartupFuture<StartupStatus> {
+        self.calls.lock().unwrap().push("retry");
+        let status = self.retry.lock().unwrap().clone();
+        Box::pin(async move { status })
+    }
+
+    fn rebuild(&self) -> StartupFuture<Option<StartupStatus>> {
+        self.calls.lock().unwrap().push("rebuild");
+        let status = self.rebuild.lock().unwrap().clone();
+        Box::pin(async move { status })
+    }
+}
+
+/// A data change marker the test moves.
+#[derive(Default)]
+pub struct Marker {
+    pub value: Mutex<i64>,
+}
+
+impl MarkerSource for Marker {
+    fn marker(&self) -> CoreFuture<i64> {
+        let value = *self.value.lock().unwrap();
+        Box::pin(async move { Ok(value) })
+    }
+}
+
+pub struct Harness {
+    pub view: Entity<AppShell>,
+    pub settings: Entity<SettingsModel>,
+    pub target: Entity<TargetModel>,
+    pub platforms: Entity<PlatformModel>,
+    pub projects: Entity<ProjectsModel>,
+    pub central: Entity<CentralModel>,
+    pub intents: Entity<ImportIntentModel>,
+    pub startup: Entity<StartupModel>,
+    pub data_watch: Entity<DataWatchModel>,
+    pub store: Arc<MemoryStore>,
+    pub platform_source: Arc<Platforms>,
+    pub startup_source: Arc<ScriptedStartup>,
+    pub marker: Arc<Marker>,
+    /// How many times the Central list was read.
+    pub central_loads: Arc<AtomicUsize>,
+    /// While `Some`, Central loads fail with this message.
+    pub central_error: Arc<Mutex<Option<&'static str>>>,
+}
+
+/// What [`mount_shell_with`] varies.
+pub struct ShellOptions {
+    pub early_migration: Option<skillport_core::events::MigrationProgress>,
+    pub platforms: Platforms,
+    pub projects_open: Option<Arc<Mutex<bool>>>,
+    pub startup: StartupStatus,
+    /// The stored `onboarding_completed_v2`; `true` keeps the first-run
+    /// onboarding out of tests that are not about it.
+    pub onboarding_completed: bool,
+    /// Central loads fail with this message (until the test clears it).
+    pub central_error: Option<&'static str>,
+}
+
+impl Default for ShellOptions {
+    fn default() -> Self {
+        Self {
+            platforms: Platforms::default(),
+            early_migration: None,
+            projects_open: None,
+            startup: StartupStatus::Ready,
+            onboarding_completed: true,
+            central_error: None,
+        }
+    }
+}
+
+/// Mount the shell at 1200 x 800 and wait until every model has loaded
+/// (unless `platforms` is held closed).
+pub fn mount_shell(
+    cx: &mut TestAppContext,
+    platforms: Platforms,
+) -> (Harness, &mut VisualTestContext) {
+    mount_shell_with(
+        cx,
+        ShellOptions {
+            platforms,
+            ..ShellOptions::default()
+        },
+    )
+}
+
+/// [`mount_shell`] with a start-up status and the onboarding flag. On the
+/// recovery surface the shell models never load (as in the app), so only the
+/// start-up and settings models are waited for.
+pub fn mount_shell_with(
+    cx: &mut TestAppContext,
+    options: ShellOptions,
+) -> (Harness, &mut VisualTestContext) {
+    cx.executor().allow_parking();
+    let mut store = MemoryStore::default();
+    store.stored.insert(
+        "onboarding_completed_v2".into(),
+        options.onboarding_completed.to_string(),
+    );
+    let store = Arc::new(store);
+    let platform_source = Arc::new(options.platforms);
+    let startup_source = Arc::new(ScriptedStartup::new(options.startup.clone()));
+    let marker = Arc::new(Marker::default());
+    let central_loads = Arc::new(AtomicUsize::new(0));
+    let central_error = Arc::new(Mutex::new(options.central_error));
+    let recovering = options.startup != StartupStatus::Ready;
+    let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
+    let wait_for_projects = options.projects_open.is_none();
+    let (settings, target, platform_model, projects, central, intents, startup, data_watch) = cx
+        .update(|cx| {
+            let settings = SettingsModel::install(
+                SettingsDeps {
+                    store: store.clone(),
+                    system_language: Language::En,
+                    apply_language: Rc::new(|_, _| {}),
+                    apply_fonts: Rc::new(|_, _| {}),
+                },
+                cx,
+            );
+            let target = TargetModel::create(Arc::new(Targets::default()), cx);
+            let platform_model = PlatformModel::create(platform_source.clone(), cx);
+            let projects = ProjectsModel::create(Arc::new(Projects(options.projects_open)), cx);
+            let loads = central_loads.clone();
+            let failing = central_error.clone();
+            let central = cx.new(|cx| {
+                CentralModel::new(
+                    Arc::new(move || {
+                        loads.fetch_add(1, Ordering::SeqCst);
+                        let error = *failing.lock().unwrap();
+                        Box::pin(async move {
+                            match error {
+                                Some(error) => Err(skillport_core::ipc_error::IpcError::new(
+                                    "internal.unexpected",
+                                    error,
+                                    true,
+                                )),
+                                None => Ok(vec![CentralSkillSummary::new(
+                                    "alpha-skill",
+                                    "alpha-skill",
+                                    Some("Reviews pull requests"),
+                                )]),
+                            }
+                        })
+                    }),
+                    cx,
+                )
+            });
+            let intents = cx.new(|_| ImportIntentModel::default());
+            let startup = StartupModel::create(startup_source.clone(), cx);
+            let data_watch = DataWatchModel::create(marker.clone(), cx);
+            (
+                settings,
+                target,
+                platform_model,
+                projects,
+                central,
+                intents,
+                startup,
+                data_watch,
+            )
+        });
+    if let Some(progress) = options.early_migration {
+        startup.update(cx, |model, cx| model.on_migration(&progress, cx));
+    }
+    let deps = ShellDeps {
+        central: central.clone(),
+        import_intents: intents.clone(),
+        target: target.clone(),
+        platforms: platform_model.clone(),
+        projects: projects.clone(),
+        startup: startup.clone(),
+        data_watch: data_watch.clone(),
+        start: Route::Central,
+    };
+    let (view, vcx) = mount(cx, move |window, cx| AppShell::new(deps, window, cx));
+    // After `mount` (which runs `gpui_kit::init`): the palette field's keys
+    // must come after the library's `Input` keys, as in the app.
+    vcx.update(|_, cx| shell::bind_keys(cx));
+    vcx.simulate_resize(size(gpui::px(WIDE.0), gpui::px(WIDE.1)));
+    let harness = Harness {
+        view,
+        settings,
+        target,
+        platforms: platform_model,
+        projects,
+        central,
+        intents,
+        startup,
+        data_watch,
+        store,
+        platform_source,
+        startup_source,
+        marker,
+        central_loads,
+        central_error,
+    };
+    settle(vcx, |cx| {
+        let settings = harness.settings.read(cx).is_loaded();
+        let startup = harness.startup.read(cx).state();
+        if recovering {
+            return settings && startup.needs_recovery();
+        }
+        let target = harness.target.read(cx).state().is_resolved();
+        let projects = !wait_for_projects || !harness.projects.read(cx).projects().is_empty();
+        let platforms = !wait_for_platforms || harness.platforms.read(cx).central_count().is_some();
+        let baseline = harness.data_watch.read(cx).baseline().last().is_some();
+        settings && startup.is_ready() && target && projects && platforms && baseline
+    });
+    harness.store.take();
+    (harness, vcx)
+}
+
+/// Run the executor (and the core runtime) until `done` holds.
+pub fn settle(cx: &mut VisualTestContext, done: impl Fn(&gpui::App) -> bool) {
+    for _ in 0..400 {
+        redraw(cx);
+        if cx.update(|_, cx| done(cx)) {
+            redraw(cx);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the shell did not settle");
+}

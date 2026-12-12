@@ -6,10 +6,16 @@
 
 pub mod app;
 pub mod bridge;
+pub mod core_state;
 pub mod data_dir;
+#[cfg(debug_assertions)]
+pub mod gallery;
 pub mod i18n;
+pub mod launch;
 pub mod models;
+pub mod perf;
 pub mod platform;
 pub mod shell;
 pub mod theme;
 pub mod ui;
+pub mod views;

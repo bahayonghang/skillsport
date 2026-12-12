@@ -3,11 +3,48 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AppContext as _, Entity, TestAppContext};
+use skillport_core::ipc_error::IpcError;
 
-use super::{CentralList, CentralListState, CentralModel, CentralSource};
+use super::{CentralList, CentralListState, CentralModel, CentralSkillSummary, CentralSource};
+
+fn failure() -> IpcError {
+    IpcError::new("internal.unexpected", "The operation failed.", true)
+}
 
 fn names(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| item.to_string()).collect()
+}
+
+fn skills(items: &[&str]) -> Vec<CentralSkillSummary> {
+    items
+        .iter()
+        .map(|item| {
+            CentralSkillSummary::new(format!("id-{item}"), *item, Some(format!("{item} text")))
+        })
+        .collect()
+}
+
+#[test]
+fn a_load_keeps_the_skill_summaries_for_search() {
+    let mut list = CentralList::default();
+    assert!(list.skills().is_none());
+    let generation = list.begin_load();
+    list.finish_load(generation, Ok(skills(&["alpha"])));
+    let loaded = list.skills().expect("skills after a load").clone();
+    assert_eq!(
+        loaded.as_ref(),
+        [CentralSkillSummary::new(
+            "id-alpha",
+            "alpha",
+            Some("alpha text")
+        )]
+    );
+    // A failed refresh keeps the last skills (the shown rows stay too).
+    let generation = list.begin_load();
+    list.finish_load(generation, Err(failure()));
+    assert!(list
+        .skills()
+        .is_some_and(|kept| std::sync::Arc::ptr_eq(kept, &loaded)));
 }
 
 #[test]
@@ -15,7 +52,7 @@ fn starts_loading_and_applies_a_successful_load() {
     let mut list = CentralList::default();
     assert_eq!(list.state(), &CentralListState::Loading);
     let generation = list.begin_load();
-    assert!(list.finish_load(generation, Ok(names(&["alpha", "beta"]))));
+    assert!(list.finish_load(generation, Ok(skills(&["alpha", "beta"]))));
     assert_eq!(
         list.state(),
         &CentralListState::Loaded(names(&["alpha", "beta"]).into())
@@ -26,8 +63,8 @@ fn starts_loading_and_applies_a_successful_load() {
 fn a_failed_load_shows_the_error() {
     let mut list = CentralList::default();
     let generation = list.begin_load();
-    assert!(list.finish_load(generation, Err("db locked".to_string())));
-    assert_eq!(list.state(), &CentralListState::Failed("db locked".into()));
+    assert!(list.finish_load(generation, Err(failure())));
+    assert_eq!(list.state(), &CentralListState::Failed(failure()));
 }
 
 #[test]
@@ -35,8 +72,8 @@ fn a_stale_result_never_overwrites_a_newer_load() {
     let mut list = CentralList::default();
     let first = list.begin_load();
     let second = list.begin_load();
-    assert!(list.finish_load(second, Ok(names(&["new"]))));
-    assert!(!list.finish_load(first, Ok(names(&["old"]))));
+    assert!(list.finish_load(second, Ok(skills(&["new"]))));
+    assert!(!list.finish_load(first, Ok(skills(&["old"]))));
     assert_eq!(
         list.state(),
         &CentralListState::Loaded(names(&["new"]).into())
@@ -47,7 +84,7 @@ fn a_stale_result_never_overwrites_a_newer_load() {
 fn a_refresh_keeps_rows_but_a_retry_after_failure_shows_loading() {
     let mut list = CentralList::default();
     let generation = list.begin_load();
-    list.finish_load(generation, Ok(names(&["kept"])));
+    list.finish_load(generation, Ok(skills(&["kept"])));
     list.begin_load();
     assert_eq!(
         list.state(),
@@ -56,7 +93,7 @@ fn a_refresh_keeps_rows_but_a_retry_after_failure_shows_loading() {
 
     let mut failed = CentralList::default();
     let generation = failed.begin_load();
-    failed.finish_load(generation, Err("boom".into()));
+    failed.finish_load(generation, Err(failure()));
     failed.begin_load();
     assert_eq!(failed.state(), &CentralListState::Loading);
 }
@@ -67,7 +104,11 @@ fn counting_source(calls: Arc<AtomicUsize>) -> CentralSource {
         Box::pin(async move {
             // Needs the tokio reactor: proves the source runs on the core runtime.
             tokio::time::sleep(Duration::from_millis(5)).await;
-            Ok(vec![format!("skill-{call}")])
+            Ok(vec![CentralSkillSummary::new(
+                format!("id-{call}"),
+                format!("skill-{call}"),
+                None::<String>,
+            )])
         })
     })
 }
@@ -101,12 +142,12 @@ fn model_loads_names_through_the_bridge(cx: &mut TestAppContext) {
 #[gpui::test]
 fn model_reports_a_failing_source(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let source: CentralSource = Arc::new(|| Box::pin(async { Err("no database".to_string()) }));
+    let source: CentralSource = Arc::new(|| Box::pin(async { Err(failure()) }));
     let model = cx.new(|cx| CentralModel::new(source, cx));
 
     assert_eq!(
         wait_for_loaded(&model, cx),
-        CentralListState::Failed("no database".into())
+        CentralListState::Failed(failure())
     );
 }
 
@@ -114,7 +155,9 @@ fn model_reports_a_failing_source(cx: &mut TestAppContext) {
 fn core_source_reads_names_from_a_fresh_database(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let dir = tempfile::tempdir().expect("temp dir");
-    let source = super::core_source(dir.path().join("db.sqlite"));
+    let source = super::core_source(crate::core_state::CoreState::new(
+        dir.path().join("db.sqlite"),
+    ));
     let model = cx.new(|cx| CentralModel::new(source, cx));
 
     // A new database migrates, seeds agents and has no Central skills yet.

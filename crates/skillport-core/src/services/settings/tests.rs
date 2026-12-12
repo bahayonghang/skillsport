@@ -389,3 +389,98 @@ async fn skills_cli_recent_sources_roundtrip_and_zero_write() {
         Some(value)
     );
 }
+
+// ── 2.0 sidebar layout keys (W1-04) ─────────────────────────────────
+
+#[test]
+fn sidebar_layout_keys_are_interface_settings_with_typed_values() {
+    for (key, value) in [
+        ("sidebar_width_v2", "200"),
+        ("sidebar_width_v2", "232"),
+        ("sidebar_width_v2", "320"),
+        ("sidebar_collapsed_v2", "true"),
+        ("sidebar_collapsed_v2", "false"),
+        ("sidebar_platforms_open_v2", "false"),
+        ("sidebar_projects_open_v2", "true"),
+        ("sidebar_hide_empty_platforms_v2", "true"),
+        ("sidebar_project_sort_v2", "name"),
+        ("sidebar_project_sort_v2", "skillCount"),
+        ("sidebar_project_sort_v2", "recent"),
+    ] {
+        assert_eq!(
+            validate_setting(key, value).map_err(|error| error.to_string()),
+            Ok(SettingCategory::Interface),
+            "{key}={value}"
+        );
+    }
+    for (key, value) in [
+        ("sidebar_width_v2", "199"),
+        ("sidebar_width_v2", "321"),
+        ("sidebar_width_v2", "232.5"),
+        ("sidebar_width_v2", " 232"),
+        ("sidebar_width_v2", "+232"),
+        ("sidebar_width_v2", ""),
+        ("sidebar_collapsed_v2", "1"),
+        ("sidebar_platforms_open_v2", "TRUE"),
+        ("sidebar_projects_open_v2", ""),
+        ("sidebar_hide_empty_platforms_v2", "yes"),
+        ("sidebar_project_sort_v2", "skill_count"),
+        ("sidebar_project_sort_v2", "Name"),
+    ] {
+        assert_eq!(
+            validate_setting(key, value).map_err(|error| error.to_string()),
+            Err("setting_value_invalid: The setting value is invalid.".to_string()),
+            "{key}={value}"
+        );
+    }
+}
+
+#[test]
+fn skill_list_presentation_is_a_known_page_map() {
+    for value in [
+        "{}",
+        r#"{"central":"grid"}"#,
+        r#"{"central":"list","platform":"grid","project":"list","marketplace":"grid","skills_cli":"list","collection":"grid"}"#,
+    ] {
+        assert_eq!(
+            validate_setting("skill_list_presentation_v2", value).map_err(|e| e.to_string()),
+            Ok(SettingCategory::Interface),
+            "{value}"
+        );
+    }
+    for value in [
+        "",
+        "grid",
+        "[]",
+        r#"{"central":"table"}"#,
+        r#"{"central":true}"#,
+        r#"{"dashboard":"grid"}"#,
+        r#"{"Central":"grid"}"#,
+    ] {
+        assert_eq!(
+            validate_setting("skill_list_presentation_v2", value).map_err(|e| e.to_string()),
+            Err("setting_value_invalid: The setting value is invalid.".to_string()),
+            "{value}"
+        );
+    }
+}
+
+// ── 2.0 first-run onboarding (W1-09) ────────────────────────────────
+
+#[test]
+fn onboarding_completed_is_an_interface_flag() {
+    for value in ["true", "false"] {
+        assert_eq!(
+            validate_setting("onboarding_completed_v2", value).map_err(|error| error.to_string()),
+            Ok(SettingCategory::Interface),
+            "{value}"
+        );
+    }
+    for value in ["1", "TRUE", "", "yes"] {
+        assert_eq!(
+            validate_setting("onboarding_completed_v2", value).map_err(|error| error.to_string()),
+            Err("setting_value_invalid: The setting value is invalid.".to_string()),
+            "{value}"
+        );
+    }
+}

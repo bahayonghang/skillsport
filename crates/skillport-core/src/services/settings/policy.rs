@@ -10,7 +10,51 @@ const SETTING_KEY_FORBIDDEN: &str =
 #[cfg(test)]
 const SETTING_VALUE_INVALID: &str = "setting_value_invalid: The setting value is invalid.";
 const WINDOW_MATERIAL_KEY: &str = "window_material_v1";
+/// 2.0 theme (spec §6.2; 1.1.4 writes `light` / `dark`).
+const THEME_V2_KEY: &str = "theme_v2";
+/// 2.0 window material (spec D13); replaces `window_material_v1`.
+const BACKDROP_KEY: &str = "backdrop";
 const SKILLS_CLI_RECENT_SOURCES_KEY: &str = "skills_cli.recent_sources";
+/// 2.0 interface keys written by the 1.1.4 localStorage bridge and by the 2.0
+/// desktop (spec §6.2). Same rules as `release/1.x` `settings_policy.rs`.
+const UI_LANGUAGE_V2_KEY: &str = "ui_language_v2";
+const CENTRAL_SIDEBAR_PINNED_V2_KEY: &str = "central_sidebar_pinned_v2";
+const LOGS_DENSITY_V2_KEY: &str = "logs_density_v2";
+const SETTINGS_SECTIONS_COLLAPSED_V2_KEY: &str = "settings_sections_collapsed_v2";
+/// 2.0 desktop sidebar layout (DESIGN.md "Sidebar", W1-04). New in 2.0: the
+/// 1.x sidebar state lived in localStorage and is not bridged (defaults apply).
+pub const SIDEBAR_WIDTH_V2_KEY: &str = "sidebar_width_v2";
+pub const SIDEBAR_COLLAPSED_V2_KEY: &str = "sidebar_collapsed_v2";
+pub const SIDEBAR_PLATFORMS_OPEN_V2_KEY: &str = "sidebar_platforms_open_v2";
+pub const SIDEBAR_PROJECTS_OPEN_V2_KEY: &str = "sidebar_projects_open_v2";
+pub const SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY: &str = "sidebar_hide_empty_platforms_v2";
+pub const SIDEBAR_PROJECT_SORT_V2_KEY: &str = "sidebar_project_sort_v2";
+/// 2.0 first-run onboarding finished or skipped (W1-09). New in 2.0; 1.x does
+/// not read it.
+pub const ONBOARDING_COMPLETED_V2_KEY: &str = "onboarding_completed_v2";
+/// `sidebar_width_v2` bounds in logical px (DESIGN.md: 200–320).
+pub const SIDEBAR_WIDTH_MIN: u16 = 200;
+pub const SIDEBAR_WIDTH_MAX: u16 = 320;
+/// 2.0 per-page list / grid choice of the skill lists (W2-01): a JSON object
+/// of page id -> `"list"` | `"grid"`. New in 2.0 (no 1.x bridge).
+pub const SKILL_LIST_PRESENTATION_V2_KEY: &str = "skill_list_presentation_v2";
+/// The pages that remember a presentation, as stored ids.
+pub const SKILL_LIST_PAGES: [&str; 6] = [
+    "central",
+    "platform",
+    "project",
+    "marketplace",
+    "skills_cli",
+    "collection",
+];
+pub const SECTIONS_COLLAPSED_MAX_ENTRIES: usize = 64;
+pub const SECTIONS_COLLAPSED_MAX_SERIALIZED: usize = 4 * 1024;
+const SECTION_ID_MAX_LEN: usize = 64;
+/// `font_scale_v1` bounds in per-mille: 80 %..150 % (spec D12). 1.x writes
+/// 0.875 / 1 / 1.125 and clamps what it reads to 0.75..1.5, so every value
+/// accepted here still renders after a rollback.
+pub const FONT_SCALE_MIN_PERMILLE: u16 = 800;
+pub const FONT_SCALE_MAX_PERMILLE: u16 = 1500;
 const RECENT_SOURCES_MAX_ITEMS: usize = 8;
 const RECENT_SOURCES_MAX_SERIALIZED: usize = 16 * 1024;
 const RECENT_SOURCES_MAX_ITEM: usize = 2048;
@@ -30,6 +74,7 @@ pub enum SettingCategory {
     Ai,
     Appearance,
     Font,
+    Interface,
     Platform,
     Update,
     SkillsCli,
@@ -41,6 +86,7 @@ impl SettingCategory {
             Self::Ai => "ai",
             Self::Appearance => "appearance",
             Self::Font => "font",
+            Self::Interface => "interface",
             Self::Platform => "platform",
             Self::Update => "update",
             Self::SkillsCli => "skills_cli",
@@ -60,7 +106,19 @@ pub fn category_for_key(key: &str) -> Option<SettingCategory> {
         "platform_category_visibility" => Some(SettingCategory::Platform),
         "central_update_check_mode_v1" => Some(SettingCategory::Update),
         "font_scale_v1" => Some(SettingCategory::Font),
-        WINDOW_MATERIAL_KEY => Some(SettingCategory::Appearance),
+        WINDOW_MATERIAL_KEY | THEME_V2_KEY | BACKDROP_KEY => Some(SettingCategory::Appearance),
+        UI_LANGUAGE_V2_KEY
+        | CENTRAL_SIDEBAR_PINNED_V2_KEY
+        | LOGS_DENSITY_V2_KEY
+        | SETTINGS_SECTIONS_COLLAPSED_V2_KEY
+        | SIDEBAR_WIDTH_V2_KEY
+        | SIDEBAR_COLLAPSED_V2_KEY
+        | SIDEBAR_PLATFORMS_OPEN_V2_KEY
+        | SIDEBAR_PROJECTS_OPEN_V2_KEY
+        | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY
+        | SIDEBAR_PROJECT_SORT_V2_KEY
+        | SKILL_LIST_PRESENTATION_V2_KEY
+        | ONBOARDING_COMPLETED_V2_KEY => Some(SettingCategory::Interface),
         SKILLS_CLI_RECENT_SOURCES_KEY => Some(SettingCategory::SkillsCli),
         "ai_provider"
         | "ai_tag_concurrency"
@@ -78,8 +136,22 @@ pub fn validate_setting(key: &str, value: &str) -> Result<SettingCategory, Setti
     let valid = match key {
         "platform_category_visibility" => validate_platform_visibility(value),
         "central_update_check_mode_v1" => matches!(value, "regular" | "sync"),
-        "font_scale_v1" => matches!(value, "0.875" | "1" | "1.125"),
+        "font_scale_v1" => parse_font_scale_permille(value).is_some(),
         WINDOW_MATERIAL_KEY => matches!(value, "mica" | "off"),
+        THEME_V2_KEY => matches!(value, "system" | "light" | "dark"),
+        BACKDROP_KEY => matches!(value, "mica" | "mica_alt" | "solid"),
+        UI_LANGUAGE_V2_KEY => matches!(value, "zh" | "en"),
+        CENTRAL_SIDEBAR_PINNED_V2_KEY => matches!(value, "true" | "false"),
+        LOGS_DENSITY_V2_KEY => matches!(value, "comfortable" | "compact"),
+        SETTINGS_SECTIONS_COLLAPSED_V2_KEY => validate_sections_collapsed(value),
+        SIDEBAR_WIDTH_V2_KEY => parse_sidebar_width(value).is_some(),
+        SIDEBAR_COLLAPSED_V2_KEY
+        | SIDEBAR_PLATFORMS_OPEN_V2_KEY
+        | SIDEBAR_PROJECTS_OPEN_V2_KEY
+        | SIDEBAR_HIDE_EMPTY_PLATFORMS_V2_KEY
+        | ONBOARDING_COMPLETED_V2_KEY => matches!(value, "true" | "false"),
+        SIDEBAR_PROJECT_SORT_V2_KEY => matches!(value, "name" | "skillCount" | "recent"),
+        SKILL_LIST_PRESENTATION_V2_KEY => validate_skill_list_presentation(value),
         "ai_provider" => AI_PROVIDERS.contains(&value),
         "ai_tag_concurrency" => parse_integer_in_range(value, 1, 8),
         "ai_tag_interval_ms" => parse_integer_in_range(value, 0, 60_000),
@@ -189,6 +261,72 @@ fn is_allowed_recent_source(item: &str) -> bool {
         }),
         SkillSource::Shorthand { .. } | SkillSource::SshUrl { .. } => true,
     }
+}
+
+/// Parse a `font_scale_v1` value: a plain decimal (`d` or `d.d` to `d.ddd`)
+/// within 0.8..=1.5. Returns the scale in per-mille.
+pub fn parse_font_scale_permille(value: &str) -> Option<u16> {
+    let (whole, fraction) = match value.split_once('.') {
+        Some((_, "")) => return None,
+        Some(parts) => parts,
+        None => (value, ""),
+    };
+    let digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
+    if whole.len() != 1 || !digits(whole) || fraction.len() > 3 || !digits(fraction) {
+        return None;
+    }
+    let whole = u16::from(whole.as_bytes()[0] - b'0');
+    let fraction = format!("{fraction:0<3}").parse::<u16>().ok()?;
+    let permille = whole * 1000 + fraction;
+    (FONT_SCALE_MIN_PERMILLE..=FONT_SCALE_MAX_PERMILLE)
+        .contains(&permille)
+        .then_some(permille)
+}
+
+/// Parse a `sidebar_width_v2` value: plain ASCII digits within 200..=320.
+pub fn parse_sidebar_width(value: &str) -> Option<u16> {
+    if value.is_empty() || value.len() > 3 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let width = value.parse::<u16>().ok()?;
+    (SIDEBAR_WIDTH_MIN..=SIDEBAR_WIDTH_MAX)
+        .contains(&width)
+        .then_some(width)
+}
+
+/// A JSON object of settings section id -> collapsed flag, bounded in size.
+fn validate_sections_collapsed(value: &str) -> bool {
+    if value.len() > SECTIONS_COLLAPSED_MAX_SERIALIZED {
+        return false;
+    }
+    let Ok(sections) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(value)
+    else {
+        return false;
+    };
+    sections.len() <= SECTIONS_COLLAPSED_MAX_ENTRIES
+        && sections
+            .iter()
+            .all(|(id, collapsed)| collapsed.is_boolean() && is_settings_section_id(id))
+}
+
+/// A settings section id in `settings_sections_collapsed_v2`:
+/// `[A-Za-z0-9_.-]{1,64}`.
+pub fn is_settings_section_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= SECTION_ID_MAX_LEN
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+/// Known page ids only, each `"list"` or `"grid"` (so the value stays tiny).
+fn validate_skill_list_presentation(value: &str) -> bool {
+    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(value).is_ok_and(|pages| {
+        pages.iter().all(|(page, choice)| {
+            SKILL_LIST_PAGES.contains(&page.as_str())
+                && matches!(choice.as_str(), Some("list" | "grid"))
+        })
+    })
 }
 
 fn validate_platform_visibility(value: &str) -> bool {
@@ -402,6 +540,155 @@ mod tests {
     }
 
     #[test]
+    fn accepts_v2_preference_bridge_keys() {
+        for (key, value, category) in [
+            ("ui_language_v2", "zh", SettingCategory::Interface),
+            ("ui_language_v2", "en", SettingCategory::Interface),
+            ("theme_v2", "light", SettingCategory::Appearance),
+            ("theme_v2", "dark", SettingCategory::Appearance),
+            ("theme_v2", "system", SettingCategory::Appearance),
+            (
+                "central_sidebar_pinned_v2",
+                "true",
+                SettingCategory::Interface,
+            ),
+            (
+                "central_sidebar_pinned_v2",
+                "false",
+                SettingCategory::Interface,
+            ),
+            ("logs_density_v2", "comfortable", SettingCategory::Interface),
+            ("logs_density_v2", "compact", SettingCategory::Interface),
+            (
+                "settings_sections_collapsed_v2",
+                "{}",
+                SettingCategory::Interface,
+            ),
+            (
+                "settings_sections_collapsed_v2",
+                r#"{"ai-provider":true,"github-pat":false,"remote_targets.v1":true}"#,
+                SettingCategory::Interface,
+            ),
+        ] {
+            assert_eq!(
+                validate_setting(key, value).ok(),
+                Some(category),
+                "{key}={value}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_illegal_v2_preference_bridge_values_without_echoing_input() {
+        let too_many = serde_json::to_string(
+            &(0..65)
+                .map(|index| (format!("section-{index}"), true))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+        .unwrap();
+        let long_id = format!(r#"{{"{}":true}}"#, "a".repeat(65));
+        // 64 entries with 64-char ids: within the entry and id caps, above 4 KiB.
+        let oversized = serde_json::to_string(
+            &(0..64)
+                .map(|index| (format!("{index:0>64}"), false))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+        .unwrap();
+        for (key, value) in [
+            ("ui_language_v2", ""),
+            ("ui_language_v2", "zh-CN"),
+            ("ui_language_v2", "fr"),
+            ("ui_language_v2", "EN"),
+            ("central_sidebar_pinned_v2", "1"),
+            ("central_sidebar_pinned_v2", "TRUE"),
+            ("central_sidebar_pinned_v2", ""),
+            ("logs_density_v2", "dense"),
+            ("logs_density_v2", ""),
+            ("settings_sections_collapsed_v2", ""),
+            ("settings_sections_collapsed_v2", "not json"),
+            ("settings_sections_collapsed_v2", "[true]"),
+            ("settings_sections_collapsed_v2", "null"),
+            ("settings_sections_collapsed_v2", r#"{"ai-provider":"yes"}"#),
+            ("settings_sections_collapsed_v2", r#"{"ai-provider":1}"#),
+            ("settings_sections_collapsed_v2", r#"{"":true}"#),
+            ("settings_sections_collapsed_v2", r#"{"bad id":true}"#),
+            ("settings_sections_collapsed_v2", r#"{"bad\nid":true}"#),
+            ("settings_sections_collapsed_v2", &long_id),
+            ("settings_sections_collapsed_v2", &too_many),
+            ("settings_sections_collapsed_v2", &oversized),
+        ] {
+            let error = validate_setting(key, value).unwrap_err().to_string();
+            assert_eq!(error, SETTING_VALUE_INVALID, "{key}={value}");
+            assert!(value.is_empty() || !error.contains(value));
+        }
+    }
+
+    #[test]
+    fn v2_preference_bridge_audit_reports_categories_only() {
+        let details = setting_audit_details(
+            [
+                "ui_language_v2",
+                "theme_v2",
+                "central_sidebar_pinned_v2",
+                "logs_density_v2",
+                "settings_sections_collapsed_v2",
+            ]
+            .into_iter(),
+            true,
+        );
+        let serialized = serde_json::to_string(&details).unwrap();
+        assert_eq!(
+            details["categories"],
+            serde_json::json!(["appearance", "interface"])
+        );
+        assert_eq!(details["keyCount"], 5);
+        assert!(!serialized.contains("_v2"));
+    }
+
+    #[test]
+    fn font_scale_accepts_the_2_0_range_in_plain_decimals() {
+        // 1.x writes 0.875 / 1 / 1.125; 2.0 offers 80 %..150 % (spec D12).
+        for (value, permille) in [
+            ("0.8", 800),
+            ("0.875", 875),
+            ("0.9", 900),
+            ("1", 1000),
+            ("1.0", 1000),
+            ("1.125", 1125),
+            ("1.25", 1250),
+            ("1.5", 1500),
+        ] {
+            assert_eq!(parse_font_scale_permille(value), Some(permille), "{value}");
+            assert_eq!(
+                validate_setting("font_scale_v1", value).ok(),
+                Some(SettingCategory::Font),
+                "{value}"
+            );
+        }
+        for value in [
+            "", "0.75", "0.799", "1.501", "2", "9", "-1", "1e0", " 1", "1 ", "1.", ".9", "1.2345",
+            "NaN", "inf", "+1", "01", "１",
+        ] {
+            assert_eq!(parse_font_scale_permille(value), None, "{value:?}");
+            let error = validate_setting("font_scale_v1", value)
+                .unwrap_err()
+                .to_string();
+            assert_eq!(error, SETTING_VALUE_INVALID, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn settings_section_ids_follow_the_bridge_charset() {
+        for id in ["ai-provider", "github_pat", "remote.targets", "A9"] {
+            assert!(is_settings_section_id(id), "{id}");
+        }
+        let long = "a".repeat(65);
+        for id in ["", "bad id", "bad\nid", "中文", long.as_str()] {
+            assert!(!is_settings_section_id(id), "{id:?}");
+        }
+    }
+
+    #[test]
     fn window_material_audit_reports_appearance_category_only() {
         assert_eq!(
             validate_setting("window_material_v1", "off").ok(),
@@ -411,6 +698,36 @@ mod tests {
         let serialized = serde_json::to_string(&details).unwrap();
         assert_eq!(details["categories"], serde_json::json!(["appearance"]));
         assert!(!serialized.contains("window_material_v1"));
+    }
+
+    #[test]
+    fn theme_and_backdrop_v2_accept_only_their_2_0_values() {
+        for (key, value) in [
+            ("theme_v2", "system"),
+            ("theme_v2", "light"),
+            ("theme_v2", "dark"),
+            ("backdrop", "mica"),
+            ("backdrop", "mica_alt"),
+            ("backdrop", "solid"),
+        ] {
+            assert_eq!(
+                validate_setting(key, value).ok(),
+                Some(SettingCategory::Appearance),
+                "{key}={value}"
+            );
+        }
+        for (key, value) in [
+            ("theme_v2", "black"),
+            ("theme_v2", "glass-dark"),
+            ("theme_v2", "Dark"),
+            ("backdrop", "off"),
+            ("backdrop", "acrylic"),
+            ("backdrop", "Mica"),
+        ] {
+            let error = validate_setting(key, value).unwrap_err().to_string();
+            assert_eq!(error, SETTING_VALUE_INVALID, "{key}={value}");
+            assert!(!error.contains(value));
+        }
     }
 
     #[test]

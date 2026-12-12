@@ -63,7 +63,7 @@ SkillPort 1.x 是 Tauri v2 + React 19 应用：
 | D25 | tickets 规范 | 中文正文，标题 `[2.0][Wn] …`；标签 `gpui-2.0`、`wave-0`…`wave-3`、`ready-for-agent` / `ready-for-human`、`needs-triage`。 |
 | D26 | 1.x 维护 | 2026-12-08 从 `dev@f5f35c1a`（1.1.3）切出 `release/1.x`；1.1.4 桥接与严重 / 安全修复从该分支发布；2.0 正式版后 3 个月停止维护。 |
 | D27 | 引擎版本 | gpui-kit v0.13.0 + `gpui-pre =0.3.16`，全部 `gpui*` 精确锁定；Rust 1.98.0 → 1.100.0；只在阶段边界单独开票升级。 |
-| D28 | Windows 安装包 | vendored 1.x 所用 tauri-bundler 版本的 NSIS / WiX 模板，makensis / WiX 直接打包 GPUI exe，保证安装目录、卸载注册表键、`/P /UPDATE /R /ARGS` 处理与 MSI `upgradeCode` 不变；macOS / Linux 用 cargo-packager；继续发布 NSIS / MSI / ZIP。 |
+| D28 | Windows 安装包 | vendored 1.x 所用 tauri-bundler 版本的 NSIS / WiX 模板，makensis / WiX 直接打包 GPUI exe，保证安装目录、卸载注册表键、`/P /UPDATE /R /ARGS` 处理与 MSI `upgradeCode` 不变；macOS / Linux 用 cargo-packager（`.rpm` 用 cargo-generate-rpm，cargo-packager 0.11.8 没有 rpm 格式）；继续发布 NSIS / MSI / ZIP。 |
 | D29 | 更新器 | 自研 `updater` 模块：读同一份 Tauri 格式 `latest.json`，`minisign-verify` + 同一公钥验签，静默运行 NSIS；CI 只用 `tauri signer sign`（npx）；签名顺序 Authenticode → `.sig` → `latest.json` 不变。 |
 | D30 | tokio 桥接 | core 拥有独立的多线程 tokio runtime；desktop 提供把 tokio 任务包成 GPUI `Task` 的薄适配层（丢弃即中止）；tokio 依赖的 future 不得在 `cx.spawn` 中直接 await。 |
 | D31 | 单实例与深链 | `CreateMutexW` + 命名管道（`interprocess` 2.4）转发参数；`skillport://` 由安装包写 `HKCU\Software\Classes` 并在启动时自检；macOS `Info.plist` + `on_open_urls`；Linux `.desktop` MimeType；进入现有 import-intent 流程。 |
@@ -203,6 +203,26 @@ desktop 的 `EventSink` 实现把事件投进一个 channel，前台任务按变
 
 另：以下偏好在 1.x 已存于 SQLite，2.0 直接读取：`font_scale_v1`（`lib/displayFont.ts` 经 `writeSetting` 写入）、`ui_font_v3` 系列；`window_material_v1` 由 2.0 读取并映射为 `backdrop`（`mica` → `mica`，`off` → `solid`）；`ui_font_v3` 的 `geist` / `inter` / `jetbrains` / `serif` 映射为 `system`。迁移只读旧键、写新键，不删除旧键，以便回滚到 1.x。
 
+2.0 新增、不从 1.x 迁移的侧栏偏好（W1-04；1.x 的 `sidebar.workspaceSections.v1` localStorage 不桥接，2.0 首次启动用缺省值），全部 `SettingCategory::Interface`：
+
+| 2.0 settings 键 | 取值 | 缺省 |
+| --- | --- | --- |
+| `sidebar_width_v2` | 200–320 的十进制整数（逻辑 px） | `232` |
+| `sidebar_collapsed_v2` | `true` / `false` | `false` |
+| `sidebar_platforms_open_v2` / `sidebar_projects_open_v2` | `true` / `false` | `true` |
+| `sidebar_hide_empty_platforms_v2` | `true` / `false` | `false` |
+| `sidebar_project_sort_v2` | `name` / `skillCount` / `recent`（置顶项目始终在前） | `name` |
+
+窗口窄于 760 px 时侧栏临时收为 52 px 轨道，`Ctrl+B` 临时展开，均不写 `sidebar_collapsed_v2`。
+
+2.0 新增的技能列表显示方式（W2-01；1.x 无网格，不迁移），`SettingCategory::Interface`：
+
+| 2.0 settings 键 | 取值 | 缺省 |
+| --- | --- | --- |
+| `skill_list_presentation_v2` | JSON 对象：页面 id（`central` / `platform` / `project` / `marketplace` / `skills_cli` / `collection`）→ `list` / `grid`；未知页面或取值整体拒绝写入，读取时逐项忽略 | `{}`（Marketplace 为网格，其余为列表） |
+
+首次引导（W1-09）：`onboarding_completed_v2`（`true` / `false`，缺省 `false`，`SettingCategory::Interface`，1.x 不读）。启动就绪且设置读完后值不为 `true` 时打开引导；完成或跳过都写 `true`；设置页可再次打开引导，不改写该键。
+
 1.1.4 至少早于 2.0.0 正式版两周发布；updater 总是升级到最新版，所以 2.0 必须接受偏好缺失。
 
 ### 6.3 1.x → 2.0 原地升级
@@ -222,6 +242,35 @@ desktop 的 `EventSink` 实现把事件投进一个 channel，前台任务按变
 
 做法：vendored 1.x 所用 tauri-bundler 版本（`@tauri-apps/cli` 2.13.0 内置）的 NSIS / WiX 模板，标明来源与许可证（MIT / Apache-2.0），在 W3-01 中逐项核对并记录上述键值。真机升级验收是独立的 `ready-for-human` 票（W3-06）。
 
+W3-01 核对结果（来源：`src-tauri/tauri.conf.json`、tauri-bundler 2.11.0 模板与 `nsis/mod.rs` / `msi/mod.rs`、本机已装 1.1.3 的注册表；2.0 取值在 `packaging/windows/skillport.json`，测试校验两者一致）：
+
+| 项 | 1.x 值（2.0 相同） |
+| --- | --- |
+| 产品名 / 发布者 / 标识 | `SkillPort` / `bahayonghang` / `com.bahayonghang.skillport` |
+| NSIS 安装模式与目录 | `currentUser`；`%LOCALAPPDATA%\SkillPort`（`$LOCALAPPDATA\${PRODUCTNAME}`），`/D=` 优先，其次 `HKCU\Software\bahayonghang\SkillPort` 默认值记住的目录 |
+| NSIS 卸载键 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SkillPort`（`DisplayName`、`DisplayVersion`、`Publisher`、`InstallLocation`、`UninstallString`、`MainBinaryName = skillport.exe`） |
+| 可执行文件 | `skillport.exe`；快捷方式 `SkillPort.lnk`（开始菜单、桌面），AUMID = 标识 |
+| `/P` | passive：跳过页面；检测到旧版时直接走 `PageLeaveReinstall` |
+| `/S` | silent：不显示页面（不进入重装页），原地覆盖；降级时中止 |
+| `/UPDATE` | 不运行旧卸载程序，直接覆盖；卸载时保留快捷方式与 Run 键 |
+| `/R` + `/ARGS` | 仅 passive / silent：安装成功后以 `/ARGS` 之后的参数 `RunAsUser` 启动 `skillport.exe` |
+| 降级 | `allowDowngrades = false`：silent / passive / update 下降级即中止 |
+| 深链 | NSIS 写 `HKCU\Software\Classes\skillport`（`URL Protocol`、默认值 `URL:com.bahayonghang.skillport protocol`、`DefaultIcon`、`shell\open\command = "<exe>" "%1"`）；卸载时仅当命令指向本安装才删除 |
+| MSI | `upgradeCode = 28d41c68-f4a4-5134-b959-34babea58f7f`；`InstallScope="perMachine"`，`ProgramFiles64Folder\SkillPort`；`MajorUpgrade`（`AllowSameVersionUpgrades`，禁止降级）；`Path` 组件 GUID `9942a466-d14e-5b86-b29d-5c43ab6bf2e0`（由标识派生）；深链写 `HKLM\Software\Classes\skillport`，默认值为 `URL: protocol`（模板在循环内取不到 `bundle_id`，1.x 即如此） |
+| NSIS 遇到 MSI 安装 | 按 `DisplayName` + `Publisher` 找到 WiX 安装后先卸载它 |
+| 附带可执行文件 | tauri 把 `src-tauri` 包的其他 bin 一并装进安装目录：`skillport-cli.exe`（有意随应用分发）与 `release-signature-verifier.exe`（发布工具，仅因同包而被带上）；ZIP 只含 `skillport.exe` |
+| 1.x WebView2 数据 | `%LOCALAPPDATA%\com.bahayonghang.skillport\EBWebView`；1.x 只在用户勾选「删除应用数据」卸载时删除 `$APPDATA` / `$LOCALAPPDATA` 下的标识目录 |
+
+2.0 与 1.x 的有意差异：
+
+- 不再安装 WebView2。
+- NSIS 的 `NSIS_HOOK_POSTINSTALL`（`packaging/windows/installer-hooks.nsh`）与 MSI 的 `util:RemoveFolderEx` 片段在安装 / 升级时删除上述 `EBWebView`（同级其他文件与 `~/.skillsmanage` 不动）。
+- 仍在 `skillport.exe` 旁安装 `skillport-cli.exe`（取自 `crates/skillport-cli`，其 `build.rs` 静态链接 VC 运行时，与 1.x 一致）；不再安装 `release-signature-verifier.exe`。`/UPDATE` 与 silent 升级不运行 1.x 卸载程序，所以 NSIS 钩子在安装后删除 1.x 留下的这份；MSI 由 `MajorUpgrade` 随旧产品一并移除。MSI 中 `skillport-cli` 组件的 GUID 由标识派生（tauri 每次构建随机生成）。
+- `skillport.exe` 由 desktop crate 的 `build.rs` 嵌入版本信息、图标并静态链接 VC 运行时（1.x 由 tauri-build 提供）。
+- 安装冒烟先核对产物内嵌的身份摘要、产品名和版本。MSI 另核对发布者与升级代码。指定隔离数据目录的 GPUI 进程跳过正式协议修复，常规启动仍会修复缺失或失效的注册。冒烟脚本在启动和卸载后核对 HKCU 和 HKLM 中受保护的协议注册。
+
+构建方式见 `packaging/windows/README.md`。
+
 ### 6.4 1.x 维护线
 
 - `release/1.x` 于 2026-12-08 从 `dev@f5f35c1a`（1.1.3）切出并推送。
@@ -235,10 +284,17 @@ desktop 的 `EventSink` 实现把事件投进一个 channel，前台任务按变
 | 平台 | 产物 | 工具 |
 | --- | --- | --- |
 | Windows x64 | `*_windows_x64_nsis.exe` + `.sig`、`*_windows_x64.msi`、`*_windows_x64.zip` | vendored NSIS / WiX 模板 + makensis / WiX |
-| macOS universal | `.dmg`、`.zip` | cargo-packager |
-| Linux x86_64 / arm64 | `.deb`、`.rpm`、`.AppImage` | cargo-packager |
+| macOS universal | `.dmg`、`.zip`、`.tar.gz` | cargo-packager 0.11.8（`.app` / `.dmg`）；`.zip`（`ditto`）与 `.tar.gz`（`tar`）沿用 1.x 做法 |
+| Linux x86_64 / arm64 | `.deb`、`.rpm`、`.AppImage` | cargo-packager 0.11.8（`.deb` / `.AppImage`）；cargo-generate-rpm 0.21.1（`.rpm`） |
 
 产物命名与 `release-artifacts.mjs`、`windows-installer-smoke.ps1` 的现有约定保持一致。
+
+W3-02 的 macOS / Linux 打包（入口 `scripts/release/build-unix-artifacts.mjs`，配置在 `packaging/macos/`、`packaging/linux/`）：
+
+- 身份沿用 1.x：产品名 `SkillPort`、标识 `com.bahayonghang.skillport`；deb / rpm 包名 `skill-port`（tauri-bundler 2.11.0 取产品名的 kebab-case），所以 2.0 的 deb / rpm 升级而不是并装 1.x。包内仍带 `skillport-cli`，不再带 `release-signature-verifier`（同 W3-01）。
+- 可执行文件：desktop bin 过渡期名为 `skillport-desktop`，脚本先把它暂存为 `skillport`（macOS 由 `lipo` 合并 aarch64 / x86_64 两个切片），`.app` 的 `CFBundleExecutable` 与 Linux 的 `/usr/bin/skillport` 都是 `skillport`。
+- 深链：macOS 由 `packaging/macos/Info.plist` 合并进生成的 Info.plist，`CFBundleURLTypes` 与 1.x 相同（`CFBundleURLName = com.bahayonghang.skillport skillport`、`Editor`、scheme `skillport`）；Linux 的 `packaging/linux/skillport.desktop` 是静态文件（cargo-packager 把它当 Handlebars 模板渲染，原样输出），`Exec=skillport %u`（W1-07：深链只能是最后一个且唯一的参数）、`MimeType=x-scheme-handler/skillport;`、`StartupWMClass` 等于 GPUI 窗口的 `app_id`。
+- 与 1.x 的有意差异：桌面文件名由 `SkillPort.desktop` 改为 `skillport.desktop`（cargo-packager 按主程序名命名，正好与 metainfo 的 `launchable` 一致，1.x 两者不一致）；1.x 的桌面文件没有 `MimeType`；metainfo 去掉过时的 `0.10.0` release 条目；macOS 最低版本由 10.13 提到 10.15（按 Zed / GPUI 公布的最低系统要求推定，未在真机核对）；Linux 运行依赖从 WebKitGTK 换成 GPUI 链接或 `dlopen` 的库（deb 列出包名；rpm 用 `--auto-req builtin` 取链接库，另声明 `dlopen` 的 `libwayland-client.so.0`、`libvulkan.so.1`）。
 
 ### 7.2 签名顺序
 

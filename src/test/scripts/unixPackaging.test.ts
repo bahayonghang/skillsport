@@ -1,0 +1,648 @@
+/// <reference types="node" />
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+type ReleaseArtifactHelpers = {
+  expectedReleaseAssets: (version: string, includeArm64?: boolean) => string[];
+  macosReleaseAssetNames: (version: string) => { dmg: string; zip: string; tarGz: string };
+  linuxReleaseAssetNames: (version: string, arch: string) => { deb: string; rpm: string; appImage: string };
+};
+
+// @ts-expect-error The release artifact helper is an ESM Node script outside the TS source tree.
+const releaseArtifactModule = await import("../../../scripts/release/release-artifacts.mjs");
+const { expectedReleaseAssets, macosReleaseAssetNames, linuxReleaseAssetNames } =
+  releaseArtifactModule as ReleaseArtifactHelpers;
+
+describe("macOS and Linux release asset names", () => {
+  it("keeps the 1.x names the release workflow copies to", () => {
+    expect(macosReleaseAssetNames("2.0.0")).toEqual({
+      dmg: "skillport_2.0.0_macos_universal.dmg",
+      zip: "skillport_2.0.0_macos_universal.zip",
+      tarGz: "skillport_2.0.0_macos_universal.tar.gz",
+    });
+    expect(linuxReleaseAssetNames("2.0.0", "x86_64")).toEqual({
+      deb: "skillport_2.0.0_linux_x86_64.deb",
+      rpm: "skillport_2.0.0_linux_x86_64.rpm",
+      appImage: "skillport_2.0.0_linux_x86_64.AppImage",
+    });
+    expect(linuxReleaseAssetNames("2.0.0", "arm64")).toEqual({
+      deb: "skillport_2.0.0_linux_arm64.deb",
+      rpm: "skillport_2.0.0_linux_arm64.rpm",
+      appImage: "skillport_2.0.0_linux_arm64.AppImage",
+    });
+  });
+
+  it("names only assets the release inventory expects", () => {
+    const inventory = expectedReleaseAssets("2.0.0", true);
+    const names = [
+      ...Object.values(macosReleaseAssetNames("2.0.0")),
+      ...Object.values(linuxReleaseAssetNames("2.0.0", "x86_64")),
+      ...Object.values(linuxReleaseAssetNames("2.0.0", "arm64")),
+    ];
+    for (const name of names) expect(inventory).toContain(name);
+    expect(inventory.filter((name) => /_(macos|linux)_/.test(name)).sort()).toEqual([...names].sort());
+  });
+
+  it("rejects a Linux arch the release does not ship", () => {
+    expect(() => linuxReleaseAssetNames("2.0.0", "aarch64")).toThrow(/x86_64 or arm64/);
+  });
+});
+
+const repoRoot = path.resolve(__dirname, "../../..");
+const readRepo = (relative: string) => fs.readFileSync(path.join(repoRoot, relative), "utf8");
+const readJson = <T>(relative: string) => JSON.parse(readRepo(relative)) as T;
+
+type PackagerConfig = {
+  productName: string;
+  identifier: string;
+  formats: string[];
+  binaries: { path: string; main?: boolean }[];
+  icons: string[];
+  licenseFile: string;
+  deepLinkProtocols?: { schemes: string[] }[];
+  macos?: { infoPlistPath?: string; minimumSystemVersion?: string };
+  linux?: { generateDesktopEntry?: boolean };
+  deb?: { packageName?: string; desktopTemplate?: string; files?: Record<string, string>; depends?: string[] };
+  appimage?: { files?: Record<string, string> };
+  [key: string]: unknown;
+};
+
+const tauriConf = readJson<{ productName: string; identifier: string; plugins: { "deep-link": { desktop: { schemes: string[] } } } }>(
+  "src-tauri/tauri.conf.json",
+);
+const desktopAppId = readRepo("crates/skillport-desktop/src/app.rs").match(/pub const APP_ID: &str = "([^"]+)"/)?.[1];
+const METAINFO_DEST = "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml";
+
+type PlistValue = string | boolean | PlistValue[] | { [key: string]: PlistValue };
+
+function plistValue(node: Element): PlistValue {
+  switch (node.tagName) {
+    case "string":
+      return node.textContent ?? "";
+    case "true":
+      return true;
+    case "false":
+      return false;
+    case "array":
+      return [...node.children].map(plistValue);
+    case "dict": {
+      const dict: { [key: string]: PlistValue } = {};
+      const children = [...node.children];
+      for (let index = 0; index < children.length; index += 2) {
+        expect(children[index].tagName).toBe("key");
+        dict[children[index].textContent ?? ""] = plistValue(children[index + 1]);
+      }
+      return dict;
+    }
+    default:
+      throw new Error(`unsupported plist element <${node.tagName}>`);
+  }
+}
+
+function parseXml(text: string) {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
+  return doc;
+}
+
+function parsePlist(text: string) {
+  const root = parseXml(text).documentElement;
+  expect(root.tagName).toBe("plist");
+  expect(root.children).toHaveLength(1);
+  return plistValue(root.children[0]) as { [key: string]: PlistValue };
+}
+
+/** Desktop Entry spec subset: one group, unique keys, no blank values. */
+function parseDesktopEntry(text: string) {
+  const lines = text.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("#"));
+  expect(lines[0]).toBe("[Desktop Entry]");
+  const entries: Record<string, string> = {};
+  for (const line of lines.slice(1)) {
+    const match = line.match(/^([A-Za-z0-9-]+)=(.+)$/);
+    expect(match, `malformed line: ${line}`).not.toBeNull();
+    const [, key, value] = match as RegExpMatchArray;
+    expect(entries[key], `duplicate key ${key}`).toBeUndefined();
+    entries[key] = value;
+  }
+  return entries;
+}
+
+describe("macOS packaging configuration", () => {
+  const config = readJson<PackagerConfig>("packaging/macos/cargo-packager.json");
+
+  it("keeps the 1.x bundle identity and ships skillport with skillport-cli", () => {
+    expect(config.productName).toBe(tauriConf.productName);
+    expect(config.identifier).toBe("com.bahayonghang.skillport");
+    expect(config.identifier).toBe(tauriConf.identifier);
+    expect(config.formats).toEqual(["app", "dmg"]);
+    expect(config.binaries).toEqual([{ path: "skillport", main: true }, { path: "skillport-cli" }]);
+    for (const relative of [...config.icons, config.licenseFile, config.macos?.infoPlistPath ?? ""]) {
+      expect(fs.existsSync(path.resolve(repoRoot, "packaging/macos", relative)), relative).toBe(true);
+    }
+    expect(config.icons.every((icon) => icon.endsWith(".icns"))).toBe(true);
+  });
+
+  it("registers the skillport URL scheme in Info.plist the way the 1.x bundle did", () => {
+    expect(config.macos?.infoPlistPath).toBe("Info.plist");
+    // The scheme lives in Info.plist only, so there is one source for CFBundleURLTypes.
+    expect(config.deepLinkProtocols).toBeUndefined();
+    const plist = parsePlist(readRepo("packaging/macos/Info.plist"));
+    expect(plist.CFBundleURLTypes).toEqual([
+      {
+        CFBundleURLName: "com.bahayonghang.skillport skillport",
+        CFBundleTypeRole: "Editor",
+        CFBundleURLSchemes: tauriConf.plugins["deep-link"].desktop.schemes,
+      },
+    ]);
+    // Identity keys come from the packager config; the plist must not override them.
+    expect(Object.keys(plist).sort()).toEqual(["CFBundleURLTypes"]);
+  });
+});
+
+describe("identity shared with the Windows installers", () => {
+  const windows = readJson<{
+    productName: string;
+    identifier: string;
+    publisher: string;
+    mainBinaryName: string;
+    homepage: string;
+    shortDescription: string;
+    longDescription: string;
+    deepLinkSchemes: string[];
+  }>("packaging/windows/skillport.json");
+
+  it.each(["macos", "linux"])("%s uses the Windows release identity", (platform) => {
+    const config = readJson<PackagerConfig>(`packaging/${platform}/cargo-packager.json`);
+    expect({
+      productName: config.productName,
+      identifier: config.identifier,
+      publisher: config.publisher,
+      mainBinary: config.binaries.find((binary) => binary.main)?.path,
+      homepage: config.homepage,
+      description: config.description,
+      longDescription: config.longDescription,
+    }).toEqual({
+      productName: windows.productName,
+      identifier: windows.identifier,
+      publisher: windows.publisher,
+      mainBinary: windows.mainBinaryName,
+      homepage: windows.homepage,
+      description: windows.shortDescription,
+      longDescription: windows.longDescription,
+    });
+  });
+
+  it("registers the same deep-link schemes as the Windows installers", () => {
+    const plist = parsePlist(readRepo("packaging/macos/Info.plist"));
+    const urlTypes = plist.CFBundleURLTypes as { CFBundleURLSchemes: string[] }[];
+    expect(urlTypes.flatMap((type) => type.CFBundleURLSchemes)).toEqual(windows.deepLinkSchemes);
+    const mime = parseDesktopEntry(readRepo("packaging/linux/skillport.desktop")).MimeType;
+    expect(mime).toBe(windows.deepLinkSchemes.map((scheme) => `x-scheme-handler/${scheme};`).join(""));
+  });
+});
+
+describe("Linux packaging configuration", () => {
+  const config = readJson<PackagerConfig>("packaging/linux/cargo-packager.json");
+
+  it("keeps the 1.x identity and the 1.x Debian package name", () => {
+    expect(config.productName).toBe(tauriConf.productName);
+    expect(config.identifier).toBe(tauriConf.identifier);
+    expect(config.formats).toEqual(["deb", "appimage"]);
+    expect(config.binaries).toEqual([{ path: "skillport", main: true }, { path: "skillport-cli" }]);
+    // tauri-bundler 2.11.0 wrote `Package: skill-port` (kebab-case product name); a different
+    // name would install beside 1.x instead of upgrading it.
+    expect(config.deb?.packageName).toBe("skill-port");
+    for (const relative of [...config.icons, config.licenseFile, config.deb?.desktopTemplate ?? ""]) {
+      expect(fs.existsSync(path.resolve(repoRoot, "packaging/linux", relative)), relative).toBe(true);
+    }
+    expect(config.icons.every((icon) => icon.endsWith(".png"))).toBe(true);
+  });
+
+  it("installs the AppStream metainfo in the deb and the AppImage", () => {
+    const source = "com.bahayonghang.skillport.metainfo.xml";
+    expect(config.deb?.files).toEqual({ [source]: METAINFO_DEST });
+    expect(config.appimage?.files).toEqual({ [source]: METAINFO_DEST });
+  });
+
+  it("ships a static desktop entry that handles skillport:// links", () => {
+    const text = readRepo("packaging/linux/skillport.desktop");
+    // cargo-packager renders the file as a Handlebars template; a static file renders unchanged.
+    expect(text).not.toContain("{{");
+    expect(text).not.toContain("\r");
+    const entry = parseDesktopEntry(text);
+    expect(entry).toMatchObject({
+      Type: "Application",
+      Name: "SkillPort",
+      Exec: "skillport %u",
+      Icon: "skillport",
+      Terminal: "false",
+      MimeType: "x-scheme-handler/skillport;",
+      StartupWMClass: desktopAppId,
+    });
+    expect(entry.Categories).toMatch(/^Development;/);
+    expect(entry.Categories.endsWith(";")).toBe(true);
+  });
+
+  it("ships AppStream metainfo that points at the installed desktop entry", () => {
+    const doc = parseXml(readRepo(`packaging/linux/com.bahayonghang.skillport.metainfo.xml`));
+    const text = (tag: string) => doc.getElementsByTagName(tag)[0]?.textContent?.trim();
+    expect(doc.documentElement.tagName).toBe("component");
+    expect(doc.documentElement.getAttribute("type")).toBe("desktop-application");
+    expect(text("id")).toBe(tauriConf.identifier);
+    expect(text("name")).toBe("SkillPort");
+    expect(text("metadata_license")).toBe("CC0-1.0");
+    expect(text("project_license")).toBe("Apache-2.0");
+    // cargo-packager names the entry after the main binary: usr/share/applications/skillport.desktop.
+    expect(text("launchable")).toBe("skillport.desktop");
+    expect(text("binary")).toBe("skillport");
+  });
+});
+
+type Command = { command: string; args: string[] };
+type UnixPlan = {
+  platform: string;
+  arch: string;
+  targetTriple: string;
+  workDir: string;
+  stage: { output: string; inputs: string[] }[];
+  packagerConfigPath: string;
+  packagerConfig: PackagerConfig & { version: string; targetTriple: string; binariesDir: string; outDir: string };
+  rpmManifestPath?: string;
+  rpmMetadata?: {
+    name: string;
+    version: string;
+    release: string;
+    license: string;
+    summary: string;
+    url: string;
+    assets: { source: string; dest: string; mode: string }[];
+    requires: Record<string, string>;
+  };
+  commands: Command[];
+  outputs: Record<string, { from: string; to: string }>;
+};
+type UnixPackagingModule = {
+  TOOL_VERSIONS: { cargoPackager: string; cargoGenerateRpm: string };
+  planUnixPackaging: (options: {
+    platform: string;
+    arch?: string;
+    version: string;
+    outDir?: string;
+    targetDir?: string;
+  }) => UnixPlan;
+  rpmVersion: (version: string) => string;
+  checkToolVersion: (output: string, tool: string, expected: string) => void;
+  toToml: (value: Record<string, unknown>) => string;
+};
+
+// @ts-expect-error The Unix packaging script is an ESM Node script outside the TS source tree.
+const unixModule = (await import("../../../scripts/release/build-unix-artifacts.mjs")) as UnixPackagingModule;
+const { TOOL_VERSIONS, planUnixPackaging, rpmVersion, checkToolVersion, toToml } = unixModule;
+const repoPath = (...parts: string[]) => path.join(repoRoot, ...parts);
+
+describe("Unix packaging plan", () => {
+  it("pins the packaging tools", () => {
+    expect(TOOL_VERSIONS).toEqual({ cargoPackager: "0.11.8", cargoGenerateRpm: "0.21.1" });
+    expect(() => checkToolVersion("cargo-packager 0.11.8\n", "cargo-packager", "0.11.8")).not.toThrow();
+    expect(() => checkToolVersion("cargo-packager 0.12.0\n", "cargo-packager", "0.11.8")).toThrow(
+      /cargo install --locked cargo-packager --version 0.11.8/,
+    );
+  });
+
+  it("builds a universal .app and .dmg and names the 1.x macOS assets", () => {
+    const out = repoPath("release-assets");
+    const plan = planUnixPackaging({ platform: "macos", version: "2.0.0", outDir: out });
+    const work = repoPath("target", "unix-packaging", "macos-universal");
+    expect(plan.targetTriple).toBe("universal-apple-darwin");
+    expect(plan.workDir).toBe(work);
+    // The desktop bin is skillport-desktop until W3-08; the bundle executable is skillport.
+    expect(plan.stage).toEqual([
+      {
+        output: path.join(work, "bin", "skillport"),
+        inputs: [
+          repoPath("target", "aarch64-apple-darwin", "release", "skillport-desktop"),
+          repoPath("target", "x86_64-apple-darwin", "release", "skillport-desktop"),
+        ],
+      },
+      {
+        output: path.join(work, "bin", "skillport-cli"),
+        inputs: [
+          repoPath("target", "aarch64-apple-darwin", "release", "skillport-cli"),
+          repoPath("target", "x86_64-apple-darwin", "release", "skillport-cli"),
+        ],
+      },
+    ]);
+    expect(plan.packagerConfig).toMatchObject({
+      version: "2.0.0",
+      targetTriple: "universal-apple-darwin",
+      binariesDir: path.join(work, "bin"),
+      outDir: path.join(work, "out"),
+      formats: ["app", "dmg"],
+      licenseFile: repoPath("LICENSE"),
+      icons: [repoPath("src-tauri", "icons", "icon.icns")],
+      macos: { minimumSystemVersion: "10.15", infoPlistPath: repoPath("packaging", "macos", "Info.plist") },
+    });
+    expect(plan.packagerConfigPath).toBe(path.join(work, "cargo-packager.json"));
+    const app = path.join(work, "out", "SkillPort.app");
+    expect(plan.commands).toEqual([
+      { command: "cargo", args: ["packager", "--config", plan.packagerConfigPath] },
+      { command: "ditto", args: ["-c", "-k", "--keepParent", app, path.join(out, "skillport_2.0.0_macos_universal.zip")] },
+      {
+        command: "tar",
+        args: ["-C", path.join(work, "out"), "-czf", path.join(out, "skillport_2.0.0_macos_universal.tar.gz"), "SkillPort.app"],
+      },
+    ]);
+    expect(plan.outputs).toEqual({
+      dmg: { from: path.join(work, "out", "SkillPort_2.0.0_universal.dmg"), to: path.join(out, "skillport_2.0.0_macos_universal.dmg") },
+    });
+    expect(plan.rpmMetadata).toBeUndefined();
+  });
+
+  it("builds deb and AppImage with cargo-packager and the rpm with cargo-generate-rpm", () => {
+    const out = repoPath("release-assets");
+    const plan = planUnixPackaging({ platform: "linux", arch: "x86_64", version: "2.0.0", outDir: out });
+    const work = repoPath("target", "unix-packaging", "linux-x86_64");
+    expect(plan.targetTriple).toBe("x86_64-unknown-linux-gnu");
+    expect(plan.stage).toEqual([
+      { output: path.join(work, "bin", "skillport"), inputs: [repoPath("target", "release", "skillport-desktop")] },
+      { output: path.join(work, "bin", "skillport-cli"), inputs: [repoPath("target", "release", "skillport-cli")] },
+    ]);
+    expect(plan.packagerConfig).toMatchObject({
+      version: "2.0.0",
+      targetTriple: "x86_64-unknown-linux-gnu",
+      formats: ["deb", "appimage"],
+      deb: {
+        packageName: "skill-port",
+        desktopTemplate: repoPath("packaging", "linux", "skillport.desktop"),
+        files: { [repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml")]: METAINFO_DEST },
+      },
+      appimage: { files: { [repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml")]: METAINFO_DEST } },
+    });
+    expect(plan.commands).toEqual([
+      { command: "cargo", args: ["packager", "--config", plan.packagerConfigPath] },
+      {
+        command: "cargo",
+        args: [
+          "generate-rpm",
+          // A directory: cargo-generate-rpm 0.21.1 reads <dir>/Cargo.toml. The script writes a
+          // manifest there that holds only the rpm metadata, so the crate's Cargo.toml stays clean.
+          "--package",
+          path.join(work, "rpm"),
+          "--arch",
+          "x86_64",
+          "--auto-req",
+          "builtin",
+          "--payload-compress",
+          "gzip",
+          "--output",
+          path.join(out, "skillport_2.0.0_linux_x86_64.rpm"),
+        ],
+      },
+    ]);
+    expect(plan.outputs).toEqual({
+      deb: { from: path.join(work, "out", "skillport_2.0.0_amd64.deb"), to: path.join(out, "skillport_2.0.0_linux_x86_64.deb") },
+      appImage: {
+        from: path.join(work, "out", "skillport_2.0.0_x86_64.AppImage"),
+        to: path.join(out, "skillport_2.0.0_linux_x86_64.AppImage"),
+      },
+    });
+  });
+
+  it("maps arm64 to the aarch64 triple, deb arch and rpm arch", () => {
+    const plan = planUnixPackaging({ platform: "linux", arch: "arm64", version: "2.0.0" });
+    expect(plan.targetTriple).toBe("aarch64-unknown-linux-gnu");
+    expect(plan.commands[1].args).toContain("aarch64");
+    expect(Object.values(plan.outputs).map((output) => path.basename(output.from))).toEqual([
+      "skillport_2.0.0_arm64.deb",
+      "skillport_2.0.0_aarch64.AppImage",
+    ]);
+    expect(Object.values(plan.outputs).map((output) => path.basename(output.to))).toEqual([
+      "skillport_2.0.0_linux_arm64.deb",
+      "skillport_2.0.0_linux_arm64.AppImage",
+    ]);
+  });
+
+  it("puts the same files in the rpm as cargo-packager puts in the deb", () => {
+    const plan = planUnixPackaging({ platform: "linux", arch: "x86_64", version: "2.0.0" });
+    const work = repoPath("target", "unix-packaging", "linux-x86_64");
+    expect(plan.rpmManifestPath).toBe(path.join(work, "rpm", "Cargo.toml"));
+    expect(plan.rpmMetadata).toMatchObject({
+      name: "skill-port",
+      version: "2.0.0",
+      release: "1",
+      license: "Apache-2.0",
+      summary: "AI Agent Skills Manager",
+      url: "https://github.com/bahayonghang/skillsport",
+    });
+    expect(plan.rpmMetadata?.assets).toEqual([
+      { source: path.join(work, "bin", "skillport"), dest: "/usr/bin/skillport", mode: "755" },
+      { source: path.join(work, "bin", "skillport-cli"), dest: "/usr/bin/skillport-cli", mode: "755" },
+      {
+        source: repoPath("packaging", "linux", "skillport.desktop"),
+        dest: "/usr/share/applications/skillport.desktop",
+        mode: "644",
+      },
+      { source: repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml"), dest: METAINFO_DEST, mode: "644" },
+      { source: repoPath("src-tauri", "icons", "32x32.png"), dest: "/usr/share/icons/hicolor/32x32/apps/skillport.png", mode: "644" },
+      { source: repoPath("src-tauri", "icons", "128x128.png"), dest: "/usr/share/icons/hicolor/128x128/apps/skillport.png", mode: "644" },
+      {
+        source: repoPath("src-tauri", "icons", "128x128@2x.png"),
+        dest: "/usr/share/icons/hicolor/256x256@2/apps/skillport.png",
+        mode: "644",
+      },
+      { source: repoPath("src-tauri", "icons", "icon.png"), dest: "/usr/share/icons/hicolor/512x512/apps/skillport.png", mode: "644" },
+    ]);
+    // Linked libraries come from --auto-req builtin; these two are dlopen()ed, so ldd cannot see them.
+    expect(plan.rpmMetadata?.requires).toEqual({
+      "libwayland-client.so.0()(64bit)": "*",
+      "libvulkan.so.1()(64bit)": "*",
+    });
+  });
+
+  it("converts semver pre-releases to the rpm version form tauri used", () => {
+    expect(rpmVersion("2.0.0")).toBe("2.0.0");
+    expect(rpmVersion("2.0.0-beta.1")).toBe("2.0.0~beta.1");
+    expect(rpmVersion("2.0.0-rc-1+build.5")).toBe("2.0.0~rc.1+build.5");
+  });
+
+  it("writes nested tables with dotted headers", () => {
+    expect(toToml({ package: { name: "x", metadata: { "generate-rpm": { release: "1", requires: { a: "*" } } } } })).toBe(
+      [
+        "[package]",
+        'name = "x"',
+        "",
+        "[package.metadata.generate-rpm]",
+        'release = "1"',
+        "",
+        "[package.metadata.generate-rpm.requires]",
+        'a = "*"',
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("writes TOML that quotes keys and escapes paths", () => {
+    expect(
+      toToml({
+        name: "skill-port",
+        assets: [{ source: "C:\\work\\bin\\skillport", dest: "/usr/bin/skillport", mode: "755" }],
+        requires: { "libvulkan.so.1()(64bit)": "*" },
+      }),
+    ).toBe(
+      [
+        'name = "skill-port"',
+        'assets = [{ source = "C:\\\\work\\\\bin\\\\skillport", dest = "/usr/bin/skillport", mode = "755" }]',
+        "",
+        "[requires]",
+        '"libvulkan.so.1()(64bit)" = "*"',
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("rejects a platform or arch the release does not build", () => {
+    expect(() => planUnixPackaging({ platform: "windows", version: "2.0.0" })).toThrow(/macos or linux/);
+    expect(() => planUnixPackaging({ platform: "linux", arch: "riscv64", version: "2.0.0" })).toThrow(/x86_64 or arm64/);
+    expect(() => planUnixPackaging({ platform: "macos", arch: "arm64", version: "2.0.0" })).toThrow(/universal/);
+  });
+});
+
+type RunOptions = { capture?: boolean; cwd?: string };
+type BuildModule = {
+  buildUnixArtifacts: (
+    plan: UnixPlan,
+    options: { run: (command: string, args: string[], options?: RunOptions) => string },
+  ) => string[];
+};
+const { buildUnixArtifacts } = unixModule as unknown as BuildModule;
+
+describe("Unix packaging run", () => {
+  const roots: string[] = [];
+  afterEach(() => {
+    for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function scratch() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillport-unix-pkg-"));
+    roots.push(root);
+    return root;
+  }
+
+  /** Stands in for cargo-packager, cargo-generate-rpm, lipo, ditto and tar: writes their outputs. */
+  function fakeTools(plan: UnixPlan, versions = { packager: "0.11.8", rpm: "0.21.1" }) {
+    const calls: { command: string; args: string[]; cwd?: string }[] = [];
+    const touch = (file: string) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `fake:${path.basename(file)}`);
+    };
+    const run = (command: string, args: string[], options: RunOptions = {}) => {
+      calls.push({ command, args, cwd: options.cwd });
+      if (args.includes("--version")) {
+        return args[0] === "packager" ? `cargo-packager ${versions.packager}\n` : `cargo-generate-rpm ${versions.rpm}\n`;
+      }
+      if (command === "lipo") touch(args[args.indexOf("-output") + 1]);
+      if (args[0] === "packager") for (const output of Object.values(plan.outputs)) touch(output.from);
+      if (args[0] === "generate-rpm") touch(args[args.indexOf("--output") + 1]);
+      if (command === "ditto") touch(args[args.length - 1]);
+      if (command === "tar") touch(args[args.indexOf("-czf") + 1]);
+      return "";
+    };
+    return { calls, run };
+  }
+
+  function seedBinaries(plan: UnixPlan) {
+    for (const input of plan.stage.flatMap((item) => item.inputs)) {
+      fs.mkdirSync(path.dirname(input), { recursive: true });
+      fs.writeFileSync(input, `bin:${input}`);
+    }
+  }
+
+  it("stages the binaries, writes both configs and copies the Linux assets to their release names", () => {
+    const root = scratch();
+    const plan = planUnixPackaging({ platform: "linux", arch: "arm64", version: "2.0.0", outDir: path.join(root, "assets"), targetDir: path.join(root, "target")});
+    seedBinaries(plan);
+    const { calls, run } = fakeTools(plan);
+
+    const built = buildUnixArtifacts(plan, { run });
+
+    expect(built.map((file) => path.basename(file)).sort()).toEqual([
+      "skillport_2.0.0_linux_arm64.AppImage",
+      "skillport_2.0.0_linux_arm64.deb",
+      "skillport_2.0.0_linux_arm64.rpm",
+    ]);
+    expect(fs.readFileSync(path.join(plan.workDir, "bin", "skillport"), "utf8")).toContain("skillport-desktop");
+    expect(JSON.parse(fs.readFileSync(plan.packagerConfigPath, "utf8"))).toEqual(plan.packagerConfig);
+    const toml = fs.readFileSync(plan.rpmManifestPath as string, "utf8");
+    expect(toml).toContain("[package.metadata.generate-rpm]");
+    expect(toml).toContain('name = "skill-port"');
+    expect(toml).toContain('dest = "/usr/share/applications/skillport.desktop"');
+    expect(calls.filter((call) => !call.args.includes("--version")).map((call) => [call.command, call.args[0]])).toEqual([
+      ["cargo", "packager"],
+      ["cargo", "generate-rpm"],
+    ]);
+    expect(calls.every((call) => call.cwd === undefined || call.cwd === repoRoot)).toBe(true);
+  });
+
+  it("merges the two macOS slices with lipo and builds dmg, zip and tar.gz", () => {
+    const root = scratch();
+    const plan = planUnixPackaging({ platform: "macos", version: "2.0.0", outDir: path.join(root, "assets"), targetDir: path.join(root, "target")});
+    seedBinaries(plan);
+    const { calls, run } = fakeTools(plan);
+
+    const built = buildUnixArtifacts(plan, { run });
+
+    expect(built.map((file) => path.basename(file)).sort()).toEqual([
+      "skillport_2.0.0_macos_universal.dmg",
+      "skillport_2.0.0_macos_universal.tar.gz",
+      "skillport_2.0.0_macos_universal.zip",
+    ]);
+    expect(calls.filter((call) => call.command === "lipo").map((call) => path.basename(call.args[call.args.length - 1]))).toEqual([
+      "skillport",
+      "skillport-cli",
+    ]);
+  });
+
+  it("stops before staging when a pinned tool has another version or a binary is missing", () => {
+    const root = scratch();
+    const plan = planUnixPackaging({ platform: "linux", arch: "x86_64", version: "2.0.0", outDir: path.join(root, "assets"), targetDir: path.join(root, "target")});
+    expect(() => buildUnixArtifacts(plan, fakeTools(plan, { packager: "0.11.8", rpm: "0.20.0" }))).toThrow(
+      /cargo-generate-rpm 0\.21\.1 is required, found 0\.20\.0/,
+    );
+    expect(() => buildUnixArtifacts(plan, fakeTools(plan))).toThrow(/skillport-desktop not found; build it first/);
+    expect(fs.existsSync(plan.workDir)).toBe(false);
+  });
+});
+
+describe("build-unix-artifacts CLI", () => {
+  const script = repoPath("scripts", "release", "build-unix-artifacts.mjs");
+  const cli = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { cwd: repoRoot, encoding: "utf8" });
+
+  it("prints the plan without building in --dry-run, defaulting to the package.json version", () => {
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), "skillport-unix-cli-"));
+    try {
+      const result = cli("--platform", "linux", "--arch", "x86_64", "--target-dir", target, "--dry-run");
+      expect(result.status, result.stderr).toBe(0);
+      const plan = JSON.parse(result.stdout) as UnixPlan;
+      const version = readJson<{ version: string }>("package.json").version;
+      expect(plan.packagerConfig.version).toBe(version);
+      expect(Object.values(plan.outputs).map((output) => output.to)).toEqual([
+        path.join(target, "release", "bundle", "linux", `skillport_${version}_linux_x86_64.deb`),
+        path.join(target, "release", "bundle", "linux", `skillport_${version}_linux_x86_64.AppImage`),
+      ]);
+      expect(fs.readdirSync(target)).toEqual([]);
+    } finally {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  it("fails with a usage error for an unknown flag or platform", () => {
+    expect(cli("--platform", "linux", "--arch", "x86_64", "--bogus", "1").stderr).toMatch(/Unknown argument: --bogus/);
+    const result = cli("--platform", "freebsd", "--dry-run");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/macos or linux/);
+  });
+});

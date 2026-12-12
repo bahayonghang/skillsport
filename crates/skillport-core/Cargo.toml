@@ -50,3 +50,10 @@ windows-sys.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }
+
+# Performance fixture generator (spec §8, W0-07). Not shipped; `test = true`
+# runs its unit tests with `cargo test`.
+[[example]]
+name = "perf_fixture"
+path = "examples/perf_fixture/main.rs"
+test = true

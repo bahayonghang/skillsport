@@ -1,4 +1,21 @@
-//! Window chrome and the W0 skeleton window.
+//! Window chrome: the app shell (title bar, sidebar, content canvas), routes
+//! and the route content.
 
-pub mod skeleton;
+pub mod app_shell;
+mod card_bench;
+pub mod import_notice;
+pub mod layout;
+pub mod nav_entries;
+pub mod onboarding;
+pub mod pages;
+pub mod palette;
+pub mod route;
+pub mod search;
+pub mod shortcuts;
+pub mod shortcuts_sheet;
+mod sidebar;
+pub mod startup_view;
+pub mod target_switcher;
 pub mod title_bar;
+
+pub use app_shell::{bind_keys, AppShell, ShellDeps};
