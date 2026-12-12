@@ -127,6 +127,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "update-delete-all");
     tap(cx, "apply-decisions");
     wait(cx, "approve-decisions");
+    wait(cx, "delete-review-alpha");
     tap(cx, "cancel-decisions");
     tap(cx, "update-keep-all");
     tap(cx, "apply-decisions");
@@ -177,6 +178,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "done-edit");
     tap(cx, "cleanup-all");
     wait(cx, "approve-decisions");
+    wait(cx, "cleanup-review-1");
     tap(cx, "cancel-decisions");
     tap(cx, "cleanup-none");
     tap(cx, "apply-decisions");

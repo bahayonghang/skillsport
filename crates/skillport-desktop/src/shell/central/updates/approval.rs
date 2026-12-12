@@ -66,10 +66,15 @@ impl Center {
         if clear {
             body = body.child(t(u::clearInventory))
         } else if pane == Pane::Cleanup {
-            body = body.child(count(
-                u::deletedPlatformCopies::cleanupAllConfirm,
-                d.decisions(r, true).as_ref().map_or(0, decision_count),
-            ));
+            let Ok(plan) = d.decisions(r, true) else {
+                return body;
+            };
+            body = body
+                .child(count(
+                    u::deletedPlatformCopies::cleanupAllConfirm,
+                    decision_count(&plan),
+                ))
+                .child(removals(plan, cx));
         } else if pane == Pane::Force {
             body = body.child(count(u::forceUpdateConfirm, d.updates.len()));
         } else if pane == Pane::Mirror {
@@ -142,12 +147,8 @@ impl Center {
             if !plan.keep_missing.is_empty() {
                 body = body.child(t(u::keepAndDetach))
             }
-            for request in plan.delete_missing.iter().take(8) {
-                body = body.child(
-                    div()
-                        .text_color(theme::tokens(cx).danger)
-                        .child(request.skill_id.clone()),
-                );
+            if danger {
+                body = body.child(removals(plan, cx));
             }
         }
         let submit = Button::new(
@@ -193,4 +194,68 @@ impl Center {
                 )),
         )
     }
+}
+
+/// Every destructive selection stays reviewable, including off-screen paths.
+fn removals(
+    plan: skillport_core::services::central_updates::inventory::SkillUpdateDecisions,
+    cx: &Context<Center>,
+) -> Div {
+    let mut rows = Vec::new();
+    for request in plan.delete_missing {
+        rows.push((
+            format!("delete-review-{}", request.skill_id),
+            request.skill_id,
+            request.remove_agent_ids.join(", "),
+        ));
+    }
+    for (agent, skill, paths) in plan
+        .remove_platform_duplicates
+        .into_iter()
+        .map(|g| (g.agent_id, g.skill_id, g.paths))
+        .chain(
+            plan.remove_deleted_platform_copies
+                .into_iter()
+                .map(|g| (g.agent_id, g.skill_id, g.paths)),
+        )
+    {
+        for path in paths {
+            rows.push((
+                format!("cleanup-review-{}", rows.len()),
+                t_with(u::duplicateGroup, &[("agent", &agent), ("skill", &skill)]).to_string(),
+                path,
+            ));
+        }
+    }
+    let n = rows.len();
+    let sizes = ui::FixedRows::new(size::PAGE_HEADER).sizes(n);
+    let list = ui::virtual_list(
+        cx.entity(),
+        "removal-review",
+        sizes,
+        move |_, range, _, cx| {
+            range
+                .map(|i| {
+                    let (selector, title, path) = &rows[i];
+                    let selector = selector.clone();
+                    stack()
+                        .debug_selector(move || selector.clone())
+                        .gap(spacing::XS)
+                        .h(size::PAGE_HEADER)
+                        .child(
+                            div()
+                                .truncate()
+                                .text_color(theme::tokens(cx).danger)
+                                .child(title.clone()),
+                        )
+                        .child(ui::with_tooltip(
+                            ("review-path", i),
+                            path.clone().into(),
+                            note(path.clone(), cx).truncate(),
+                        ))
+                })
+                .collect()
+        },
+    );
+    div().h(size::PAGE_HEADER * (n.min(5) as f32)).child(list)
 }
