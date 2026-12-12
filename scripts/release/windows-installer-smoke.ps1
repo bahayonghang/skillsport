@@ -561,6 +561,9 @@ function Invoke-InstallerCase {
     Assert-InstalledExecutable -Executable $executable -Version $ExpectedVersion -SigningState $signingState
     if ($null -ne $identity) {
       Assert-InstalledIdentity -Identity $identity -Executable $executable -Version $ExpectedVersion -ProductCode $productCode
+      if ($identity.IsRelease) {
+        Assert-InstalledDigests $executable.FullName (Join-Path $executable.DirectoryName "skillport-cli.exe") $signingState
+      }
     }
 
     $appProcess = Start-IsolatedApplication -Executable $executable -DataRoot $dataRoot

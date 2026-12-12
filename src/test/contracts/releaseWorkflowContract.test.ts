@@ -146,7 +146,7 @@ describe("release workflow contract", () => {
     expect(needs(workflow.jobs["windows-install-smoke"])).toEqual(["release-context", "build-windows"]);
     expect(workflow.jobs.publish.steps?.some((step) => step.run?.includes("gh attestation verify"))).toBe(true);
     expect(source).toContain("authenticode=not-configured");
-    expect(source).toContain("pnpm tauri signer sign");
+    expect(source).toContain("npx @tauri-apps/cli signer sign");
     expect(source).not.toContain("Select-Object -Single");
     const macPrepare = workflow.jobs["build-macos"].steps?.find(
       (step) => step.name === "Prepare macOS assets",
@@ -156,6 +156,31 @@ describe("release workflow contract", () => {
     expect(macPrepare?.run).toContain('APPS=("$BUNDLE_ROOT/macos"/*.app)');
     expect(macPrepare?.run).toContain('DMGS=("$BUNDLE_ROOT/dmg"/*.dmg)');
     expect(source).toContain('Expected exactly one final NSIS asset');
+  });
+
+  it("signs the GPUI executable before packaging and signs only final NSIS bytes with the updater key", () => {
+    const steps = workflow.jobs["build-windows"].steps ?? [];
+    const runs = steps.map((step) => step.run ?? "");
+    const index = (command: string) => runs.findIndex((run) => run.includes(command));
+    const azure = steps.flatMap((step, i) => step.uses?.startsWith("Azure/artifact-signing-action@") ? [i] : []);
+    expect(azure).toHaveLength(2);
+    const desktop = index("cargo build -p skillport-desktop --release --locked");
+    const cli = index("cargo build -p skillport-cli --release --locked");
+    const pack = index("build-windows-artifacts.mjs");
+    const signer = index("npx @tauri-apps/cli signer sign");
+    const order = [
+      index("prepare-windows-toolchain.ps1"), desktop, cli, azure[0],
+      index("-Phase Desktop"), pack, azure[1], index("-Phase Installers"), signer,
+      index("generate-latest-json.mjs"), index("-Phase Finalize"), index("release-preflight.mjs"),
+    ];
+    order.forEach((step, i) => expect(step).toBeGreaterThan(order[i - 1] ?? -1));
+    expect(steps[desktop].env?.TAURI_UPDATER_PUBLIC_KEY).toBe("${{ secrets.TAURI_UPDATER_PUBLIC_KEY }}");
+    expect(steps.filter((step) => step.env?.TAURI_SIGNING_PRIVATE_KEY)).toEqual([steps[signer]]);
+    expect(steps[signer].env?.npm_config_offline).toBe("true");
+    expect(steps[signer].env?.npm_config_script_shell).toBe("pwsh.exe");
+    expect(runs[pack]).toContain("--binary target/release/skillport-desktop.exe");
+    expect(runs[pack]).toContain("--cli-binary target/release/skillport-cli.exe");
+    expect(runs.join("\n")).not.toContain("tauri build");
   });
 
   it("builds every macOS universal sidecar and installs Linux bundle dependencies", () => {
@@ -241,6 +266,7 @@ describe("release workflow contract", () => {
     expect(helper?.run).toContain("-InstallRoot");
     expect(helper?.run).toContain("RUNNER_TEMP");
     expect(helper?.run).toContain("-SigningStatePath");
+    expect(helper?.run).toContain("-IdentityPath packaging/windows/skillport.json -AllowReleaseIdentity");
     expect(helper?.run).not.toContain("Start-Process -Wait");
     expect(source).toContain('Expected exactly one final NSIS asset');
     expect(source).toContain('Expected exactly one final MSI asset');

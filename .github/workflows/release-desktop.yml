@@ -163,32 +163,24 @@ jobs:
         shell: pwsh
         run: node scripts/check/sync-version.mjs --check
 
-      - name: Validate updater signing secrets
+      - name: Prepare verified NSIS and WiX toolsets
         shell: pwsh
-        env:
-          TAURI_UPDATER_PUBLIC_KEY: ${{ secrets.TAURI_UPDATER_PUBLIC_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:TAURI_UPDATER_PUBLIC_KEY)) {
-            throw "Missing TAURI_UPDATER_PUBLIC_KEY secret for Windows updater builds."
-          }
-          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
-            throw "Missing TAURI_SIGNING_PRIVATE_KEY secret for Windows updater builds."
-          }
+        run: ./scripts/release/prepare-windows-toolchain.ps1
 
-      - name: Build Windows bundles
+      - name: Build GPUI with its updater verification key
         shell: pwsh
         env:
           TAURI_UPDATER_PUBLIC_KEY: ${{ secrets.TAURI_UPDATER_PUBLIC_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          $releaseConfig = @{
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_UPDATER_PUBLIC_KEY)) { throw "Missing updater public key." }
+          @{
             bundle = @{ createUpdaterArtifacts = $false }
             plugins = @{ updater = @{ pubkey = $env:TAURI_UPDATER_PUBLIC_KEY } }
-          } | ConvertTo-Json -Depth 10 -Compress
-          Set-Content -LiteralPath release-updater-config.json -Value $releaseConfig -NoNewline -Encoding utf8
-          pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis,msi --config release-updater-config.json --ci
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath release-updater-config.json -Encoding utf8
+          cargo build -p skillport-desktop --release --locked
+
+      - name: Build companion CLI
+        run: cargo build -p skillport-cli --release --locked
 
       - name: Detect Azure Artifact Signing configuration
         id: azure-config
@@ -221,18 +213,12 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Prepare Artifact Signing file catalog
-        if: ${{ steps.azure-config.outputs.configured == 'true' }}
+      - name: Prepare desktop signing catalog
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          $files = @("target/x86_64-pc-windows-msvc/release/skillport.exe") + $nsis.FullName + $msi.FullName
-          if ($files.Count -ne 3) { throw "Artifact Signing requires exactly skillport.exe, one NSIS installer, and one MSI installer." }
-          $files | ForEach-Object { Resolve-Path -LiteralPath $_ -Relative } | Set-Content -LiteralPath artifact-signing-files.txt -Encoding utf8
+          (Resolve-Path -LiteralPath target/release/skillport-desktop.exe -Relative) | Set-Content artifact-signing-files.txt
 
-      - name: Sign Windows files with Azure Artifact Signing
+      - name: Sign the GPUI executable with Azure Artifact Signing
         if: ${{ steps.azure-config.outputs.configured == 'true' }}
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
@@ -243,54 +229,66 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com/
           timestamp-digest: SHA256
-
-      - name: Sign final NSIS updater bytes and record Windows signature state
+      - name: Verify desktop before packaging
         shell: pwsh
-        env:
-          RELEASE_MODE: ${{ needs.release-context.outputs.mode }}
-          AUTHENTICODE_STATE: ${{ steps.azure-config.outputs.authenticode }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          $exePath = "target/x86_64-pc-windows-msvc/release/skillport.exe"
-          if ($nsis.Count -ne 1 -or $msi.Count -ne 1 -or -not (Test-Path $exePath)) { throw "Expected one NSIS, one MSI, and skillport.exe before signing." }
-          pnpm tauri signer sign $nsis[0].FullName
-          $files = @{ "skillport.exe" = $exePath; "nsis" = $nsis[0].FullName; "msi" = $msi[0].FullName }
-          $results = @{}
-          foreach ($name in $files.Keys) {
-            $signature = Get-AuthenticodeSignature -LiteralPath $files[$name]
-            $results[$name] = @{ status = $signature.Status.ToString(); signer = $signature.SignerCertificate.Subject; timestamp = $null -ne $signature.TimeStamperCertificate }
-            if ($env:AUTHENTICODE_STATE -eq "valid" -and ($signature.Status.ToString() -ne "Valid" -or [string]::IsNullOrWhiteSpace($signature.SignerCertificate.Subject) -or $null -eq $signature.TimeStamperCertificate)) { throw "Authenticode verification failed for $name." }
-            if ($env:AUTHENTICODE_STATE -eq "not-configured" -and $signature.Status.ToString() -ne "NotSigned") { throw "Unsigned rehearsal expected NotSigned for $name, got $($signature.Status)." }
-          }
-          @{ authenticode = $env:AUTHENTICODE_STATE; updaterSignature = "valid"; files = $results } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath windows-signing.json -Encoding utf8
+        run: ./scripts/release/windows-signing-evidence.ps1 -Phase Desktop -Authenticode ${{ steps.azure-config.outputs.authenticode }}
 
-      - name: Prepare Windows assets
+      - name: Package Windows installers and portable executable
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
-          RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
+        run: node scripts/release/build-windows-artifacts.mjs --binary target/release/skillport-desktop.exe --cli-binary target/release/skillport-cli.exe --version $env:RELEASE_VERSION --out release-assets
+
+      - name: Prepare installer signing catalog
+        shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          $nsis = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/nsis" -Recurse -Filter *.exe)
-          if ($nsis.Count -ne 1) { throw "Expected exactly one Windows NSIS bundle, found $($nsis.Count)." }
-          $nsisAsset = "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64_nsis.exe"
-          Copy-Item $nsis[0].FullName $nsisAsset
-          if (-not (Test-Path "$($nsis[0].FullName).sig")) { throw "Windows NSIS updater signature not found after signing the final Authenticode bytes." }
-          Copy-Item "$($nsis[0].FullName).sig" "$nsisAsset.sig"
+          $files = @(Get-ChildItem -Path release-assets/* -Include *.exe,*.msi -File)
+          if ($files.Count -ne 2) { throw "Expected NSIS and MSI." }
+          $files | ForEach-Object { Resolve-Path -LiteralPath $_.FullName -Relative } | Set-Content artifact-signing-files.txt
 
-          $msi = @(Get-ChildItem -Path "target/x86_64-pc-windows-msvc/release/bundle/msi" -Recurse -Filter *.msi)
-          if ($msi.Count -ne 1) { throw "Expected exactly one Windows MSI bundle, found $($msi.Count)." }
-          Copy-Item $msi[0].FullName "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64.msi"
+      - name: Sign NSIS and MSI with Azure Artifact Signing
+        if: ${{ steps.azure-config.outputs.configured == 'true' }}
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_ARTIFACT_SIGNING_PROFILE }}
+          files-catalog: ${{ github.workspace }}\artifact-signing-files.txt
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com/
+          timestamp-digest: SHA256
+      - name: Verify final installer signatures and portable executable
+        shell: pwsh
+        run: ./scripts/release/windows-signing-evidence.ps1 -Phase Installers
 
-          $exePath = "target/x86_64-pc-windows-msvc/release/skillport.exe"
-          if (-not (Test-Path $exePath)) { throw "Windows executable not found at $exePath." }
-          Compress-Archive -Path $exePath -DestinationPath "release-assets/skillport_${env:RELEASE_VERSION}_windows_x64.zip" -Force
-          node scripts/release/generate-latest-json.mjs --version $env:RELEASE_VERSION --tag $env:RELEASE_TAG --asset-dir release-assets
+      - name: Sign final NSIS updater bytes
+        shell: pwsh
+        env:
+          npm_config_offline: "true"
+          npm_config_script_shell: pwsh.exe
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) { throw "Missing updater signing key." }
+          $nsis = Get-Item -LiteralPath "release-assets/skillport_${{ needs.release-context.outputs.version }}_windows_x64_nsis.exe"
+          npx @tauri-apps/cli signer sign $nsis.FullName
+
+      - name: Generate Windows update metadata
+        env:
+          RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+          RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
+        run: node scripts/release/generate-latest-json.mjs --asset-dir release-assets
+
+      - name: Record five Windows artifact hashes
+        shell: pwsh
+        run: ./scripts/release/windows-signing-evidence.ps1 -Phase Finalize
+
+      - name: Independently verify final NSIS and evidence
+        env:
+          RELEASE_MODE: ${{ needs.release-context.outputs.mode }}
+          RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
+          RELEASE_TAG: ${{ needs.release-context.outputs.tag }}
+        run: node scripts/release/release-preflight.mjs
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -359,7 +357,7 @@ jobs:
             throw "Unknown installer kind."
           }
           $installRoot = Join-Path $env:RUNNER_TEMP "skillport-install-smoke-$env:RELEASE_VERSION-$kind"
-          pwsh -NoProfile -File scripts/release/windows-installer-smoke.ps1 -InstallerKind $kind -ArtifactPath $assets[0].FullName -ExpectedVersion $env:RELEASE_VERSION -InstallRoot $installRoot -SigningStatePath (Join-Path (Get-Location) "smoke-evidence/windows-signing.json")
+          pwsh -NoProfile -File scripts/release/windows-installer-smoke.ps1 -IdentityPath packaging/windows/skillport.json -AllowReleaseIdentity -InstallerKind $kind -ArtifactPath $assets[0].FullName -ExpectedVersion $env:RELEASE_VERSION -InstallRoot $installRoot -SigningStatePath (Join-Path (Get-Location) "smoke-evidence/windows-signing.json")
           if ($LASTEXITCODE -ne 0) { throw "windows-installer-smoke failed ($LASTEXITCODE)." }
 
   build-macos:
