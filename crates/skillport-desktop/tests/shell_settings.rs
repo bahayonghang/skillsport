@@ -159,6 +159,8 @@ fn platform_search_filters_inside_universal_and_excludes_central(cx: &mut TestAp
     assert!(shown(cx, "setting-visibility-universal"));
     assert!(shown(cx, "visibility-cursor"));
     assert!(!shown(cx, "visibility-central"));
+    // An auto-sized trailing control used to collapse this field to its icon.
+    assert!(bounds(cx, "settings-platform-search").size.width >= px(200.));
     click_on(cx, "settings-platform-search");
     cx.simulate_input(" CoDeX ");
     assert!(shown(cx, "visibility-codex"));

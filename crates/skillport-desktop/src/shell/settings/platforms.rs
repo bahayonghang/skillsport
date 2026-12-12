@@ -153,12 +153,12 @@ pub(super) fn render(
             "platform-filter",
             SettingRow::new("platform-filter", t(k::platformSearchLabel)).control(
                 gpui::div()
-                    .w_full()
+                    .w(geo::CONTROL_SELECT_W)
                     .debug_selector(|| "settings-platform-search".into())
                     .child(
                         search_input("visibility-search", &filter).label(t(k::platformSearchLabel)),
                     ),
-                geo::CONTROL_FIELD_W,
+                geo::CONTROL_SELECT_W,
             ),
         ),
     );
