@@ -301,7 +301,7 @@ async fn unavailable_log_storage_never_changes_business_result() {
         .with_ansi(false)
         .compact()
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::test_support::capture_logs(subscriber);
 
     // Exemption from test_support::mem_pool: this test needs no schema.
     let pool = SqlitePool::connect(":memory:").await.unwrap();
@@ -344,7 +344,7 @@ fn runtime_failure_context_supports_runtime_only_and_excluded_policies() {
         .with_ansi(false)
         .compact()
         .finish();
-    let dispatch = tracing::Dispatch::new(subscriber);
+    let dispatch = crate::test_support::capture_dispatch(subscriber);
 
     let planted = r"C:\Users\alice\private.log ghp_super_secret";
     let error = tracing::dispatcher::with_default(&dispatch, || {
@@ -387,7 +387,7 @@ fn named_ipc_boundary_records_reviewed_target_kinds_without_raw_error() {
         .with_ansi(false)
         .compact()
         .finish();
-    let dispatch = tracing::Dispatch::new(subscriber);
+    let dispatch = crate::test_support::capture_dispatch(subscriber);
     let planted = r"C:\Users\alice\private.log ghp_super_secret";
 
     let errors = tracing::dispatcher::with_default(&dispatch, || {
@@ -432,7 +432,7 @@ async fn named_async_ipc_boundary_uses_the_same_safe_failure_path() {
         .with_ansi(false)
         .compact()
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::test_support::capture_logs(subscriber);
     let planted = r"C:\Users\alice\private.log ghp_super_secret";
     let error = crate::ipc_boundary_async!(
         "get_central_skills",

@@ -413,7 +413,7 @@ fn remote_fatal_logs_omit_path_command_and_streams() {
     // Boxed async_trait/join_all futures do not inherit Instrument::with_subscriber.
     // Hold a thread-local default across the whole block_on so capture stays valid
     // under parallel cargo test (sibling tests install other subscribers).
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::test_support::capture_logs(subscriber);
     let error = runtime
         .block_on(refresh_with_providers(
             &pool,

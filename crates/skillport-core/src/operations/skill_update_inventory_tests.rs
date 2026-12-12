@@ -27,10 +27,7 @@ fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
         .with_target(true)
         .compact()
         .finish();
-    let dispatch = tracing::Dispatch::new(subscriber);
-    // `Dispatch::new` registers this always-interested formatter with tracing's
-    // callsite registry. A process-global rebuild_interest_cache would race with
-    // parallel capture tests; keep the guard scoped to this current-thread test.
+    let dispatch = crate::test_support::capture_dispatch(subscriber);
     let guard = tracing::dispatcher::set_default(&dispatch);
     (logs, guard)
 }

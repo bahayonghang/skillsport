@@ -64,7 +64,7 @@ fn operation_log_failure_warning_enters_daily_log_file() {
         .with_ansi(false)
         .compact()
         .finish();
-    let dispatch = tracing::Dispatch::new(subscriber);
+    let dispatch = crate::test_support::capture_dispatch(subscriber);
 
     tracing::dispatcher::with_default(&dispatch, || {
         tracing::warn!("Failed to record operation log: simulated error");
@@ -421,7 +421,7 @@ fn frontend_runtime_events_write_only_allowlisted_diagnostics() {
         .with_ansi(false)
         .compact()
         .finish();
-    let dispatch = tracing::Dispatch::new(subscriber);
+    let dispatch = crate::test_support::capture_dispatch(subscriber);
     let planted = r"C:\Users\alice\private.log https://example.invalid/?token=ghp_secret";
     let operation_id = "123e4567-e89b-42d3-a456-426614174000";
 

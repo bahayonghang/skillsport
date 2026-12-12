@@ -371,7 +371,7 @@ fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
         .with_ansi(false)
         .compact()
         .finish();
-    (logs, tracing::subscriber::set_default(subscriber))
+    (logs, crate::test_support::capture_logs(subscriber))
 }
 
 #[tokio::test]

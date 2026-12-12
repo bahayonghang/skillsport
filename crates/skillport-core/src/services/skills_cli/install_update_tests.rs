@@ -654,7 +654,7 @@ async fn ac10_stderr_and_url_never_enter_ipc_or_logs() {
             .with_ansi(false)
             .compact()
             .finish();
-        (logs, tracing::subscriber::set_default(subscriber))
+        (logs, crate::test_support::capture_logs(subscriber))
     };
     let runner = Arc::new(FakeRunner::new());
     runner.push_success(LAUNCHER);
