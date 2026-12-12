@@ -3,8 +3,10 @@ pub mod explanation;
 
 use skillport_core::{
     ipc_error::IpcResult,
-    operations::skills,
+    operations::{projects, skills, targets},
     services::central_skills::{DirectoryTreeEntry, SkillDetail},
+    services::projects::ProjectUsingSkillDto,
+    targets::TargetKind,
 };
 
 use super::{
@@ -24,6 +26,7 @@ pub struct Detail {
     pub skill: SkillDetail,
     pub document: SkillDocument,
     pub files: IpcResult<Vec<DirectoryTreeEntry>>,
+    pub projects: Option<IpcResult<Vec<ProjectUsingSkillDto>>>,
 }
 
 /// Shared operation dependencies. Each page or sheet owns its own cancellable model.
@@ -237,7 +240,7 @@ pub async fn load_detail(core: &CoreState, key: &SkillKey) -> IpcResult<Detail> 
             .or_else(|| key.row_id.clone()),
         ..key.clone()
     };
-    let (content, files) = tokio::join!(
+    let (content, files, projects) = tokio::join!(
         skills::read_file_by_path(
             &state,
             skill.file_path.clone(),
@@ -252,12 +255,25 @@ pub async fn load_detail(core: &CoreState, key: &SkillKey) -> IpcResult<Detail> 
             key.agent_id.clone(),
             key.row_id.clone()
         ),
+        async {
+            // The reverse project index is local. Never join it to a
+            // similarly named skill in an SSH or WSL library.
+            if !skill.is_read_only
+                && skill.is_central
+                && targets::get_active_target(&state).await.ok()?.kind == TargetKind::Local
+            {
+                Some(projects::list_projects_using_skill(&state, skill.id.clone()).await)
+            } else {
+                None
+            }
+        }
     );
     Ok(Detail {
         skill,
         document: SkillDocument::parse(content?),
         key,
         files,
+        projects,
     })
 }
 

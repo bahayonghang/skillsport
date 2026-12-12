@@ -28,6 +28,7 @@ pub const DRAWER: &str = "skill-detail";
 
 mod explanation;
 mod files;
+mod metadata;
 mod platforms;
 
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
@@ -48,6 +49,7 @@ pub(crate) fn close_for_target_switch(window: &mut Window, cx: &mut App) {
 pub struct SkillDetailView {
     model: Entity<SkillDetailModel>,
     drawer: bool,
+    technical_open: bool,
     tab: usize,
     reader: DocumentReader,
     files: files::FileTree,
@@ -71,6 +73,7 @@ impl SkillDetailView {
             Self {
                 model,
                 drawer,
+                technical_open: false,
                 tab: 0,
                 reader: DocumentReader::default(),
                 files: files::FileTree::default(),
@@ -188,6 +191,11 @@ impl Render for SkillDetailView {
             }
         };
         let mut header = PageHeader::new("detail-header", title);
+        if let DetailState::Ready(detail) = model.read(cx).state() {
+            if let Some(description) = detail.skill.description.as_ref() {
+                header = header.subtitle(description.clone());
+            }
+        }
         let mut content = div()
             .flex()
             .flex_col()
@@ -209,7 +217,7 @@ impl Render for SkillDetailView {
             .flex_col()
             .min_h_0()
             .items_center()
-            .child(header)
+            .child(div().w_full().max_w(size::DETAIL_W).child(header))
             .child(content.flex_1().min_h_0().child(body))
     }
 }
@@ -264,9 +272,14 @@ impl SkillDetailView {
             }
             aside = aside.child(frontmatter);
         }
-        aside
+        aside = aside
             .child(self.platforms(detail, cx))
             .child(self.file_tree(detail, cx))
-            .into_any_element()
+            .child(self.metadata(detail, cx))
+            .child(self.collections(detail, cx));
+        if let Some(projects) = self.projects(detail, cx) {
+            aside = aside.child(projects);
+        }
+        aside.into_any_element()
     }
 }

@@ -78,7 +78,7 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
                     uid: "uid-123".into(),
                     name: "Viewer".into(),
                     file_path: path.to_string_lossy().into_owned(),
-                    description: None,
+                    description: Some("Read the docs".into()),
                     canonical_path: None,
                     is_central: true,
                     source: None,
@@ -154,6 +154,16 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
     click(cx, folder.x, folder.y);
     redraw(cx);
     assert!(cx.debug_bounds("detail-nested-file").is_none());
+    shown(cx, "detail-technical");
+    assert!(cx.debug_bounds("detail-paths").is_none());
+    let toggle = cx.debug_bounds("detail-technical").unwrap().center();
+    click(cx, toggle.x, toggle.y);
+    shown(cx, "detail-paths");
+    click(cx, toggle.x, toggle.y);
+    redraw(cx);
+    assert!(cx.debug_bounds("detail-paths").is_none());
+    shown(cx, "detail-collections");
+    shown(cx, "detail-projects");
     let tabs = cx.debug_bounds("skill-tabs").unwrap();
     click(cx, tabs.left() + gpui::px(32.), tabs.center().y);
     press(cx, "right");

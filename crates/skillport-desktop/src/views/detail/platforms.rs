@@ -53,7 +53,7 @@ impl SkillDetailView {
                     div()
                         .text_role(TextRole::Meta)
                         .text_color(theme::tokens(cx).muted)
-                        .child(record.link_type.clone()),
+                        .child(super::metadata::link_label(&record.link_type)),
                 );
             if row.removable {
                 let args = [
