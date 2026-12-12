@@ -18,6 +18,10 @@ use crate::core_state::CoreState;
 
 pub struct Finished(pub Result<Changed, IpcError>);
 impl EventEmitter<Finished> for ProjectsModel {}
+/// Refresh the visible detail when the sidebar has caught up to a route,
+/// a Central installation or an external data change.
+pub struct Listed;
+impl EventEmitter<Listed> for ProjectsModel {}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectsPhase {
@@ -32,6 +36,7 @@ pub struct ProjectsModel {
     write: Option<Task<()>>,
     early_scans: Option<HashMap<String, u32>>,
     details: HashMap<String, Arc<[ProjectSkillDto]>>,
+    summaries: HashMap<String, Arc<HashMap<String, String>>>,
     reads: HashMap<String, Task<()>>,
     pub read_errors: HashMap<String, IpcError>,
     phase: ProjectsPhase,
@@ -42,7 +47,7 @@ pub struct ProjectsModel {
     source: Arc<dyn ProjectsSource>,
     generation: u64,
     load_task: Option<Task<()>>,
-    tasks: Vec<Task<()>>,
+    pins: HashMap<String, (bool, Task<()>)>,
 }
 
 impl ProjectsModel {
@@ -53,6 +58,7 @@ impl ProjectsModel {
             write: None,
             early_scans: None,
             details: HashMap::new(),
+            summaries: HashMap::new(),
             reads: HashMap::new(),
             read_errors: HashMap::new(),
             phase: ProjectsPhase::Loading,
@@ -63,7 +69,7 @@ impl ProjectsModel {
             source,
             generation: 0,
             load_task: None,
-            tasks: Vec::new(),
+            pins: HashMap::new(),
         })
     }
 
@@ -93,6 +99,7 @@ impl ProjectsModel {
         self.epoch += 1;
         self.reads.clear();
         self.details.clear();
+        self.summaries.clear();
         self.read_errors.clear();
         self.early_scans = None;
         if let Some(task) = self.write.take() {
@@ -103,7 +110,7 @@ impl ProjectsModel {
         self.projects.clear();
         self.scanning.clear();
         self.rescans.clear();
-        self.tasks.clear();
+        self.pins.clear();
         self.last_error = None;
         self.phase = if local {
             ProjectsPhase::Loading
@@ -130,10 +137,17 @@ impl ProjectsModel {
                 if generation != model.generation {
                     return;
                 }
+                model.load_task = None;
                 match result {
-                    Ok(projects) => {
+                    Ok(mut projects) => {
+                        for p in &mut projects {
+                            if let Some((value, _)) = model.pins.get(&p.id) {
+                                p.pinned = *value;
+                            }
+                        }
                         model.projects = projects;
                         model.phase = ProjectsPhase::Ready;
+                        cx.emit(Listed);
                     }
                     Err(error) => model.phase = ProjectsPhase::Failed(error),
                 }
@@ -142,24 +156,46 @@ impl ProjectsModel {
         }));
     }
 
+    pub fn pinning(&self, id: &str) -> bool {
+        self.pins.contains_key(id)
+    }
+
     /// Optimistic, reverted on failure (1.x `setPinned`).
     pub fn set_pinned(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
-        if !self.update_project(id, |p| p.pinned = pinned) {
+        if self.pinning(id)
+            || !self
+                .projects
+                .iter()
+                .any(|p| p.id == id && p.pinned != pinned)
+        {
             return;
         }
+        self.update_project(id, |p| p.pinned = pinned);
         cx.notify();
         let work = spawn_core(cx, self.source.set_pinned(id.to_string(), pinned));
         let id = id.to_string();
-        self.tasks.push(cx.spawn(async move |this, cx| {
-            let result = work.await.unwrap_or_else(|_| Err(task_error()));
-            let _ = this.update(cx, |model, cx| {
-                if let Err(error) = result {
-                    model.update_project(&id, |p| p.pinned = !pinned);
-                    model.last_error = Some(error);
-                    cx.notify();
-                }
-            });
-        }));
+        self.pins.insert(
+            id.clone(),
+            (
+                pinned,
+                cx.spawn(async move |this, cx| {
+                    let result = work.await.unwrap_or_else(|_| Err(task_error()));
+                    let _ = this.update(cx, |model, cx| {
+                        model.pins.remove(&id);
+                        if let Err(error) = result {
+                            model.update_project(&id, |p| p.pinned = !pinned);
+                            cx.emit(Finished(Err(error.clone())));
+                            model.last_error = Some(error);
+                        }
+                        // A list requested before the write finished may still have the old flag.
+                        if model.load_task.is_some() {
+                            model.reload(cx);
+                        }
+                        cx.notify();
+                    });
+                }),
+            ),
+        );
     }
 
     pub fn rescan(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -183,6 +219,7 @@ impl ProjectsModel {
                         Ok(count) => model.finish_scan(&id, count, cx),
                         Err(error) => {
                             model.scanning.remove(&id);
+                            cx.emit(Finished(Err(error.clone())));
                             model.last_error = Some(error);
                         }
                     }
@@ -219,6 +256,9 @@ impl ProjectsModel {
         self.load_task = None;
     }
 
+    pub fn summaries(&self, id: &str) -> Arc<HashMap<String, String>> {
+        self.summaries.get(id).cloned().unwrap_or_default()
+    }
     pub fn skills(&self, id: &str) -> Option<&Arc<[ProjectSkillDto]>> {
         self.details.get(id)
     }
@@ -239,6 +279,7 @@ impl ProjectsModel {
                     match reply {
                         Ok(data) => {
                             if m.update_project(&id, |p| p.last_scanned_at = data.last_scanned_at) {
+                                m.summaries.insert(id.clone(), Arc::new(data.summaries));
                                 m.details.insert(id, data.skills.into());
                             }
                         }
@@ -346,8 +387,10 @@ impl ProjectsModel {
                                 m.projects.retain(|p| p.id != *id);
                                 m.reads.remove(id);
                                 m.details.remove(id);
+                                m.summaries.remove(id);
                                 m.read_errors.remove(id);
                                 m.rescans.remove(id);
+                                m.pins.remove(id);
                                 m.scanning.remove(id);
                             }
                         }

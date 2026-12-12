@@ -11,6 +11,7 @@ pub mod onboarding;
 pub mod pages;
 pub mod palette;
 mod platform;
+mod projects;
 pub mod route;
 pub mod search;
 pub mod settings;

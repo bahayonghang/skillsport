@@ -190,7 +190,10 @@ impl PlatformSource for Platforms {
                     agent("claude-code", "Claude Code"),
                     agent("codex", "Codex"),
                     agent("cursor", "Cursor"),
-                    agent("kiro", "Kiro"),
+                    AgentWithStatus {
+                        project_skills_dir: Some(".kiro/skills".into()),
+                        ..agent("kiro", "Kiro")
+                    },
                 ],
                 counts: HashMap::from([
                     ("central".to_string(), 12),
@@ -231,13 +234,24 @@ impl ProjectsSource for Projects {
     fn details(&self, _: String) -> CoreFuture<Details> {
         Box::pin(async {
             Ok(Details {
+                summaries: Default::default(),
                 skills: vec![],
                 last_scanned_at: None,
             })
         })
     }
-    fn change(&self, _: Change) -> CoreFuture<Changed> {
-        unreachable!()
+    fn change(&self, change: Change) -> CoreFuture<Changed> {
+        Box::pin(async move {
+            Ok(match change {
+                Change::Add(path) => Changed::Added(ProjectDto {
+                    path: path.display().to_string(),
+                    ..project("garden", false, 0)
+                }),
+                Change::Rename(id, name) => Changed::Renamed(id, name),
+                Change::Remove(id, false) => Changed::Removed(id),
+                _ => panic!("unexpected fixture write"),
+            })
+        })
     }
     fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
         let open = self.0.clone();
@@ -257,8 +271,18 @@ impl ProjectsSource for Projects {
         Box::pin(async { Ok(()) })
     }
 
-    fn rescan(&self, _: String) -> CoreFuture<u32> {
-        Box::pin(async { Ok(4) })
+    fn rescan(&self, id: String) -> CoreFuture<u32> {
+        Box::pin(async move {
+            if id == "gamma" {
+                Err(skillport_core::ipc_error::IpcError::new(
+                    "input.invalid",
+                    "Could not scan.",
+                    true,
+                ))
+            } else {
+                Ok(4)
+            }
+        })
     }
 }
 
@@ -366,6 +390,7 @@ pub struct ShellOptions {
     pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
+    pub project_source: Option<Arc<dyn ProjectsSource>>,
     pub projects_open: Option<Arc<Mutex<bool>>>,
     pub startup: StartupStatus,
     /// The stored `onboarding_completed_v2`; `true` keeps the first-run
@@ -387,6 +412,7 @@ impl Default for ShellOptions {
             central_events: None,
             early_migration: None,
             projects_open: None,
+            project_source: None,
             startup: StartupStatus::Ready,
             onboarding_completed: true,
             system: SystemSettings::WINDOWS_11_DEFAULTS,
@@ -458,7 +484,7 @@ pub fn mount_shell_with(
             );
             let target = TargetModel::create(Arc::new(Targets::default()), cx);
             let platform_model = PlatformModel::create(platform_source.clone(), cx);
-            let projects = ProjectsModel::create(Arc::new(Projects(options.projects_open)), cx);
+            let projects = ProjectsModel::create(options.project_source.unwrap_or_else(||Arc::new(Projects(options.projects_open))), cx);
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {

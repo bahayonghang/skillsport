@@ -155,6 +155,12 @@ impl AppShell {
         let auto_check = deps.settings.auto_check;
         sync_projects(&deps.target, &deps.projects, cx);
         let pages = Pages::new(
+            super::projects::Slot::new(
+                cx.weak_entity(),
+                deps.projects.clone(),
+                deps.platforms.clone(),
+                deps.central.clone(),
+            ),
             deps.skills_cli,
             deps.dashboard,
             deps.central.clone(),
@@ -228,6 +234,30 @@ impl AppShell {
             }),
             cx.observe(&deps.platforms, |_, _, cx| cx.notify()),
             cx.observe(&deps.projects, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &deps.projects,
+                window,
+                |shell, _, event: &crate::models::projects::Finished, w, cx| {
+                    use crate::models::projects::Changed;
+                    match &event.0 {
+                        Ok(Changed::Added(p)) if matches!(shell.route(), Route::Projects) => {
+                            shell.navigate(Route::Project(p.id.clone().into()), cx)
+                        }
+                        Ok(Changed::Removed(id)) => {
+                            shell.history.retain(
+                                |r| !matches!(r,Route::Project(key) if key.as_ref()==id),
+                                Route::Projects,
+                            );
+                            cx.notify();
+                        }
+                        Err(e) => Toast::error(format_backend_error(e)).push(w, cx),
+                        _ => {}
+                    }
+                    if event.0.is_ok() {
+                        shell.central.update(cx, |m, cx| m.reload(cx));
+                    }
+                },
+            ),
             cx.observe(&deps.import_intents, |_, _, cx| cx.notify()),
             cx.observe_in(&deps.target, window, |this, target, window, cx| {
                 sync_projects(&target, &this.projects, cx);

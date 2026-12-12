@@ -38,6 +38,7 @@ pub trait ProjectsSource: Send + Sync + 'static {
 }
 
 pub struct Details {
+    pub summaries: HashMap<String, String>,
     pub skills: Vec<ProjectSkillDto>,
     pub last_scanned_at: Option<String>,
 }
@@ -86,7 +87,31 @@ impl ProjectsSource for CoreProjectsSource {
                 .into_iter()
                 .find(|p| p.id == id)
                 .and_then(|p| p.last_scanned_at);
+            let ids = skills
+                .iter()
+                .filter(|s| s.source_origin == "central")
+                .map(|s| s.skill_id.clone())
+                .collect::<Vec<_>>();
+            // Like the 1.x card, read only cached Chinese summaries. Failure must not hide a project.
+            let summaries = if ids.is_empty() {
+                HashMap::new()
+            } else {
+                skillport_core::operations::marketplace::get_skill_explanation_summaries(
+                    &state,
+                    ids,
+                    "zh".into(),
+                )
+                .await
+                .unwrap_or_else(|_| {
+                    tracing::warn!(
+                        code = "project_summary_read_failed",
+                        "Cached summaries unavailable"
+                    );
+                    HashMap::new()
+                })
+            };
             Ok(Details {
+                summaries,
                 skills,
                 last_scanned_at,
             })

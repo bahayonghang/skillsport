@@ -26,6 +26,7 @@ impl ProjectsSource for FakeSource {
     fn details(&self, _: String) -> CoreFuture<Details> {
         Box::pin(async {
             Ok(Details {
+                summaries: HashMap::from([("grow".into(), "Plant seeds".into())]),
                 skills: vec![],
                 last_scanned_at: None,
             })
@@ -125,6 +126,18 @@ fn the_scanned_event_ends_the_scan(cx: &mut TestAppContext) {
     model.update(cx, |m, cx| m.rescan("a", cx));
     settle(cx, &model, |m| !m.is_scanning("a"));
     model.read_with(cx, |m, _| assert_eq!(m.projects()[1].skill_count, 4));
+}
+
+#[gpui::test]
+fn a_pending_pin_guards_just_its_own_project(cx: &mut TestAppContext) {
+    let (model, _) = create(cx, false);
+    model.update(cx, |m, cx| {
+        m.set_pinned("a", true, cx);
+        m.set_pinned("a", false, cx);
+        m.set_pinned("b", false, cx);
+        assert!(m.projects()[0].pinned);
+        assert!(!m.projects()[1].pinned);
+    });
 }
 
 #[gpui::test]
@@ -283,4 +296,21 @@ async fn partial_project_install_and_raw_uninstall_refresh_central_reverse_looku
         .await
         .unwrap()
         .is_empty());
+}
+
+#[gpui::test]
+fn cached_explanations_are_available_after_scan_and_cleared_on_target_change(
+    cx: &mut TestAppContext,
+) {
+    let (model, _) = create(cx, false);
+    model.update(cx, |m, cx| m.load_skills("a", cx));
+    settle(cx, &model, |m| m.skills("a").is_some());
+    model.read_with(cx, |m, _| {
+        assert_eq!(
+            m.summaries("a").get("grow").map(String::as_str),
+            Some("Plant seeds")
+        )
+    });
+    model.update(cx, |m, cx| m.set_local(false, cx));
+    model.read_with(cx, |m, _| assert!(m.summaries("a").is_empty()));
 }
