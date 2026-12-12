@@ -14,7 +14,8 @@ use std::sync::{
 
 pub enum Command {
     Force(ForceSkillUpdateRequest),
-    Mirror,
+    PreviewMirror,
+    Mirror(Arc<MirrorPlan>),
     PreviewReset,
     Reset {
         skills: Vec<String>,
@@ -70,6 +71,7 @@ impl From<SkillUpdateApplyResult> for Report {
     }
 }
 pub struct Outcome {
+    pub mirror: Option<Arc<MirrorPlan>>,
     pub reset:
         Option<Arc<skillport_core::services::central_skills::BatchDeleteCentralSkillPreviewResult>>,
     pub before_sync: Vec<String>,
@@ -112,7 +114,7 @@ impl CentralModel {
         );
         let job_progress = matches!(
             command,
-            Command::Apply(_) | Command::Repository(_) | Command::Force(_) | Command::Mirror
+            Command::Apply(_) | Command::Repository(_) | Command::Force(_) | Command::Mirror(_)
         );
         if job_progress {
             self.progress.begin_update(&id)
@@ -193,12 +195,20 @@ impl Command {
                     .await
                     .map(Review::new)
             }
-            Self::Mirror => {
+            Self::PreviewMirror => {
                 let request = crate::views::central::updates::mirror_request(&scope)
                     .ok_or_else(task_error)?;
-                let result =
-                    inventory::force_mirror_central_repositories(events, state, id, request)
-                        .await?;
+                let plan = inventory::preview_repository_mirror(state, id, request).await?;
+                return Ok(Outcome {
+                    mirror: Some(plan),
+                    reset: None,
+                    before_sync,
+                    report,
+                    review: Ok(Arc::new(Review::empty())),
+                });
+            }
+            Self::Mirror(plan) => {
+                let result = inventory::confirm_repository_mirror(events, state, id, plan).await?;
                 report = Some(Report {
                     succeeded: result.overwritten.len()
                         + result.imported.len()
@@ -235,6 +245,7 @@ impl Command {
                 return Ok(Outcome {
                     before_sync,
                     report,
+                    mirror: None,
                     reset: Some(Arc::new(result.preview)),
                     review: Ok(Arc::new(Review::empty())),
                 });
@@ -413,6 +424,7 @@ impl Command {
         };
         Ok(Outcome {
             reset: None,
+            mirror: None,
             before_sync,
             report,
             review,
