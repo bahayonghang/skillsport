@@ -2614,6 +2614,11 @@
     "openTreePath": "打开 {{name}}"
   },
   "collection": {
+    "exported": "已导出集合。",
+    "imported": "已导入集合，仅关联当前库中已有的技能。",
+    "fileReadError": "无法导入集合。请选择不超过 16 MiB 的有效集合 JSON 文件。",
+    "fileWriteError": "无法保存集合。请选择可写入的位置。",
+    "remoteInstall": "将 {{count}} 个技能复制到所选远程平台。",
     "edit": "编辑",
     "editLabel": "编辑技能集",
     "export": "导出",
@@ -3250,6 +3255,26 @@
     "installedPartial": "部分平台安装失败：{{failed}}"
   },
   "marketplace": {
+    "catalog": {
+      "recommended": "推荐",
+      "official": "官方源目录",
+      "community": "skills.sh",
+      "all": "全部分类",
+      "clear": "清除筛选",
+      "category": "分类",
+      "reset": "修改来源",
+      "none": "没有匹配的发布者",
+      "frontend": "前端开发",
+      "backend": "后端开发",
+      "ecommerce": "电商",
+      "app": "App 开发",
+      "devops": "DevOps",
+      "ai": "AI/ML",
+      "database": "数据库",
+      "security": "安全",
+      "testing": "测试/监控",
+      "docs": "文档/设计"
+    },
     "title": "技能市场",
     "desc": "从远程源浏览和安装技能",
     "sync": "同步",

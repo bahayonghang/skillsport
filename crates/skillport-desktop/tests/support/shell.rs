@@ -380,6 +380,7 @@ impl UpdateSource for Updates {
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
     pub rules: Option<Arc<dyn skillport_desktop::models::rules::Source>>,
+    pub marketplace: Option<Arc<dyn skillport_desktop::models::marketplace::Source>>,
     pub skills_cli: Option<Arc<dyn skillport_desktop::models::skills_cli::Source>>,
     pub dashboard: Option<Arc<dyn skillport_desktop::models::dashboard::DashboardSource>>,
     pub start: Route,
@@ -420,6 +421,7 @@ impl Default for ShellOptions {
             central_error: None,
             dashboard: None,
             rules: None,
+            marketplace: None,
             skills_cli: None,
             start: Route::Central,
             pending_import: None,
@@ -555,6 +557,14 @@ pub fn mount_shell_with(
     });
     let deps = ShellDeps {
         rules,
+        marketplace: cx.new(|_| {
+            use skillport_desktop::models::marketplace::{CoreSource, MarketplaceModel};
+            MarketplaceModel::new(
+                options
+                    .marketplace
+                    .unwrap_or_else(|| Arc::new(CoreSource(settings_core.clone()))),
+            )
+        }),
         skills_cli: cx.new(|_| {
             use skillport_desktop::models::skills_cli::{CoreSource, SkillsCliModel};
             SkillsCliModel::new(options.skills_cli.unwrap_or_else(|| {

@@ -39,6 +39,7 @@ pub(super) fn group_title(group: SearchGroup) -> SharedString {
         SearchGroup::Skills => t(keys::globalSearch::centralSkills),
         SearchGroup::Platforms => t(keys::globalSearch::platforms),
         SearchGroup::Projects => t(keys::sidebar::projects),
+        SearchGroup::Collections => t(keys::sidebar::collections),
     }
 }
 
@@ -54,6 +55,7 @@ impl CommandPalette {
             SearchGroup::Skills => IconName::FileText,
             SearchGroup::Platforms => IconName::HardDrive,
             SearchGroup::Projects => IconName::Folder,
+            SearchGroup::Collections => IconName::FolderOpen,
         }
     }
 

@@ -229,6 +229,12 @@ pub async fn fetch_github_skill_markdown(
     )
 }
 
+/// A native owner may outlive the UI target. Only the target captured at
+/// acquisition can release the snapshot, including a late preview result.
+pub async fn discard_owned_preview(owner: &ActiveTarget, preview_id: &str) {
+    github_import::discard_preview_snapshot_for_target(owner, preview_id).await;
+}
+
 pub async fn discard_github_repo_preview_snapshot(
     state: &AppState,
     preview_id: String,

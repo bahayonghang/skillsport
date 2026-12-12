@@ -527,3 +527,26 @@ pub(super) const GITHUB_MIRROR_ENDPOINTS: &[GitHubMirrorEndpoint] = &[
         raw_base: "https://mirror.ghproxy.com/https://raw.githubusercontent.com",
     },
 ];
+
+impl GitHubSkillPreview {
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+    pub fn plugin_name(&self) -> Option<&str> {
+        self.plugin_name.as_deref()
+    }
+}
+
+impl GitHubRepoPreview {
+    pub fn commit_label(&self) -> &str {
+        self.resolved_commit_sha
+            .get(..7)
+            .unwrap_or(&self.resolved_commit_sha)
+    }
+}
+
+impl GitHubRepoImportResult {
+    pub fn skipped(&self) -> &[String] {
+        &self.skipped_skills
+    }
+}
