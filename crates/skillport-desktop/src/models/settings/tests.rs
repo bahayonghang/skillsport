@@ -213,6 +213,7 @@ fn section_updates_keep_only_collapsed_ids_and_respect_the_bounds() {
 
 #[derive(Default)]
 struct MemoryStore {
+    completed: Option<Arc<Mutex<Vec<String>>>>,
     values: Mutex<HashMap<String, String>>,
     writes: Mutex<Vec<SettingWrites>>,
     fail_load: bool,
@@ -249,6 +250,18 @@ impl SettingsStore for MemoryStore {
     }
 
     fn save(&self, writes: SettingWrites) -> StoreFuture<()> {
+        if let Some(completed) = self.completed.clone() {
+            let value = writes[0].1.clone();
+            return Box::pin(async move {
+                if value == "zh" {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    completed.lock().unwrap().push(value);
+                    return Err("save failed".into());
+                }
+                completed.lock().unwrap().push(value);
+                Ok(())
+            });
+        }
         for (key, value) in &writes {
             // Every 2.0 write must pass the shared core policy.
             assert!(validate_setting(key, value).is_ok(), "{key}={value}");
@@ -364,6 +377,35 @@ fn without_stored_values_the_system_language_and_default_fonts_stay(cx: &mut Tes
         applied.fonts.is_empty(),
         "default fonts are already in place"
     );
+}
+
+#[gpui::test]
+fn rapid_changes_finish_in_order_even_after_a_write_fails(cx: &mut TestAppContext) {
+    let completed = Arc::new(Mutex::new(Vec::new()));
+    let harness = install(
+        cx,
+        MemoryStore {
+            completed: Some(completed.clone()),
+            ..MemoryStore::default()
+        },
+        Language::En,
+    );
+    wait_loaded(&harness, cx);
+    harness.model.update(cx, |model, cx| {
+        model.set_language(Language::Zh, cx);
+        model.set_language(Language::En, cx);
+    });
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if completed.lock().unwrap().len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(completed.lock().unwrap().as_slice(), ["zh", "en"]);
+    harness.model.read_with(cx, |model, _| {
+        assert_eq!(model.last_error(), Some("save failed"))
+    });
 }
 
 #[gpui::test]
