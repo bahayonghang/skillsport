@@ -238,13 +238,23 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     wait(cx, "platform-no-removed");
     assert!(modal_ids(cx).is_empty());
     tap(cx, "platform-duplicates");
-    wait(cx, "platform-scan-result");
+    wait(cx, "update-tab-duplicates");
+    tap(cx, "edit-cleanup-0");
+    wait(cx, "cleanup-path-0");
+    tap(cx, "done-edit");
+    tap(cx, "apply-decisions");
+    wait(cx, "cleanup-review-0");
+    tap(cx, "cancel-decisions");
     assert!(dir.path().join("claude-code/shared/SKILL.md").is_file());
     assert!(dir
         .path()
         .join("plugins/cache/org/demo/shared/SKILL.md")
         .is_file());
     press(cx, "escape");
+    assert!(
+        modal_ids(cx).is_empty(),
+        "cleanup review must not trap focus"
+    );
     tap(cx, "skill-card-plugin");
     press(cx, "enter");
     wait(cx, "skill-tabs");
@@ -283,7 +293,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         }))
         .unwrap();
     tap(cx, "platform-duplicates");
-    wait(cx, "platform-scan-result");
+    wait(cx, "edit-cleanup-0");
     h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
     support::shell::settle(cx, |cx| {
         h.target.read(cx).state().active().id == "wsl-ubuntu"

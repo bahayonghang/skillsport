@@ -67,10 +67,12 @@
 
 ### W2-05 更新中心与仓库同步
 
-- [ ] 更新检查模式（`UpdateCheckModeDialog`、`UpdateModePreferenceSelect`）
-- [ ] 更新中心对话框与各分页：可更新、远程新增、远程缺失、孤儿、平台重复、已删除平台副本、不支持（`UpdateCenter*`、`*TabPanel`）
-- [ ] 单个 / 批量更新确认与进度（`CentralUpdateConfirmDialog`；`central://skill-update-progress`、`update-center-job-progress`、`skill-update-inventory-progress`）
-- [ ] 仓库同步（`CentralRepositorySyncDialog`、`CentralRepositorySyncPanels`）、远程缺失技能（`RemoteMissingSkillsDialog`）
+- [x] 更新检查模式（`UpdateCheckModeDialog`、`UpdateModePreferenceSelect`）。常规检查按选中或当前结果获取技能 ID。同步仅在单仓库且无其他筛选时限定仓库。默认模式和设置页共用同一选择器。
+- [x] 更新中心对话框与各分页（`UpdateCenter*`、`*TabPanel`）。展示可更新、新增、缺失、失败仓库、平台重复、已删副本、孤儿和不支持项。孤儿检测沿用 core 暂空约定。支持重试、清空清单、未知来源重置预览、强制更新、显式仓库镜像和清理确认。远程重复项只读，防止固定使用本机传输的重复卸载误操作本机。
+- [x] 卡片、详情和批量更新确认与进度（`CentralUpdateConfirmDialog`）。`central://skill-update-progress`、`update-center-job-progress` 和 `skill-update-inventory-progress` 在前台按任务或请求 ID 合并，每帧通知一次。
+- [x] 仓库同步（`CentralRepositorySyncDialog`、`CentralRepositorySyncPanels`）与缺失项（`RemoteMissingSkillsDialog`）。有可更新项时先确认，再处理新增、已跳过、缺失和失败仓库。默认保留缺失项并解除来源，删除须通过预览。
+
+回归见 `tests/central_updates.rs`、`tests/platform_page.rs`、`views/central/updates/tests.rs` 和 `models/central/progress.rs`。验证使用合成目录与离线清单，未连接真实提供方或远程目标。
 
 ### W2-06 导入、导出、位置与标签
 

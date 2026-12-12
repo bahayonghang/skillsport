@@ -32,6 +32,24 @@ pub(super) fn create(
     source
 }
 
+pub(crate) fn update_mode_select(
+    id: &'static str,
+    sources: &Entity<SkillSourcesModel>,
+    cx: &App,
+) -> Select {
+    let model = sources.read(cx);
+    let source = sources.clone();
+    Select::new(id, t(k::centralUpdateCheckModeTitle))
+        .options([
+            t(k::centralUpdateCheckModeRegular),
+            t(k::centralUpdateCheckModeSync),
+        ])
+        .selected(UpdateCheckMode::ALL.iter().position(|v| *v == model.mode()))
+        .disabled(!model.load().is_ready() || model.saving_mode())
+        .on_change(move |index, _, cx| {
+            source.update(cx, |m, cx| m.set_mode(UpdateCheckMode::ALL[index], cx))
+        })
+}
 const MODE: &str = "central-update-check-mode";
 const ADD: &str = "settings-add-directory";
 
@@ -52,17 +70,7 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         body.push(issue(error, cx));
     }
     let ready = model.load().is_ready();
-    let source = sources.clone();
-    let choices = Select::new("settings-update-mode", t(k::centralUpdateCheckModeTitle))
-        .options([
-            t(k::centralUpdateCheckModeRegular),
-            t(k::centralUpdateCheckModeSync),
-        ])
-        .selected(UpdateCheckMode::ALL.iter().position(|v| *v == model.mode()))
-        .disabled(!ready || model.saving_mode())
-        .on_change(move |index, _, cx| {
-            source.update(cx, |m, cx| m.set_mode(UpdateCheckMode::ALL[index], cx))
-        });
+    let choices = update_mode_select("settings-update-mode", &sources, cx);
     let mode = SettingCard::new(MODE, t(k::centralUpdateCheckModeTitle))
         .icon(Glyph::GitBranch)
         .description(t(match model.mode() {

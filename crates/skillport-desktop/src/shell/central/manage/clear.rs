@@ -55,6 +55,7 @@ impl CentralPage {
             })
             .detach();
             let mut dialog = ClearDialog {
+                paths_scroll: ui::VirtualListScrollHandle::new(),
                 central: self.central.clone(),
                 target: library.target.clone(),
                 input,
@@ -81,6 +82,7 @@ impl CentralPage {
 }
 
 struct ClearDialog {
+    paths_scroll: ui::VirtualListScrollHandle,
     central: Entity<CentralModel>,
     target: String,
     input: Entity<InputState>,
@@ -97,6 +99,7 @@ struct ClearDialog {
 impl ClearDialog {
     fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.preview = None;
+        self.paths_scroll = ui::VirtualListScrollHandle::new();
         self.options = Clear::default();
         self.result = None;
         self.details = false;
@@ -311,19 +314,21 @@ impl ClearDialog {
         }
         if shown > 0 || !p.sweep_warnings.is_empty() {
             body = body.child(
-                Button::new(
-                    "paths",
-                    t(if self.details {
-                        k::hidePaths
-                    } else {
-                        k::showPaths
-                    }),
-                )
-                .expanded(self.details)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.details = !this.details;
-                    cx.notify();
-                })),
+                div().debug_selector(|| "clear-details".into()).child(
+                    Button::new(
+                        "paths",
+                        t(if self.details {
+                            k::hidePaths
+                        } else {
+                            k::showPaths
+                        }),
+                    )
+                    .expanded(self.details)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.details = !this.details;
+                        cx.notify();
+                    })),
+                ),
             );
             if self.details {
                 let n = shown + p.sweep_warnings.len();
@@ -350,12 +355,23 @@ impl ClearDialog {
                                         }
                                     })
                                     .chain(p.sweep_warnings.iter().map(|w| w.path.clone()))
+                                    .enumerate()
                                     .skip(range.start)
                                     .take(range.len())
-                                    .map(|path| note(path, cx).h(size::NAV_ROW).truncate())
+                                    .map(|(i, path)| {
+                                        div()
+                                            .debug_selector(move || format!("clear-path-{i}"))
+                                            .h(size::NAV_ROW)
+                                            .child(ui::with_tooltip(
+                                                ("clear-path", i),
+                                                path.clone().into(),
+                                                note(path, cx).truncate().text_ellipsis_middle(),
+                                            ))
+                                    })
                                     .collect()
                             },
                         )
+                        .track_scroll(&self.paths_scroll)
                         .size_full(),
                     ),
                 );

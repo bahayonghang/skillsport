@@ -1,10 +1,7 @@
-//! Scoped read-only cleanup scans. Non-empty results are passed through a
-//! single entry point so Update Center can consume them without a second scan.
+//! Send nonempty, agent-scoped scans directly to Update Center for review.
 use super::*;
 use crate::models::platforms::catalog::Scan;
 use crate::theme::typography::{TextRole, TypographyExt as _};
-
-pub(super) const KEY: &str = "platform-cleanup";
 
 impl PlatformPage {
     pub(super) fn cleanup(&self, cx: &Context<Self>) -> gpui::Div {
@@ -68,122 +65,28 @@ impl PlatformPage {
                 self.empty_scan = Some(ScanKind::Duplicates)
             }
             Ok(Scan::Removed(rows)) if rows.is_empty() => self.empty_scan = Some(ScanKind::Removed),
-            Ok(scan) => open_platform_scan(
-                scan.clone(),
-                model.target.clone(),
-                model.agent.clone(),
-                w,
-                cx,
-            ),
+            Ok(scan) => {
+                use crate::models::central::updates;
+                use crate::views::central::updates::Review;
+                let agent = model.agent.clone();
+                let mut review = Review::empty();
+                match scan {
+                    Scan::Duplicates(groups) if groups.iter().all(|g| g.agent_id == agent) => {
+                        review.data.platform_duplicates = groups.clone()
+                    }
+                    Scan::Removed(groups) if groups.iter().all(|g| g.agent_id == agent) => {
+                        review.data.deleted_platform_copies = groups.clone()
+                    }
+                    _ => return,
+                }
+                let event = updates::Scanned {
+                    target: model.target.clone(),
+                    agent,
+                    review: Arc::new(review),
+                };
+                self.deps.central.update(cx, |_, cx| cx.emit(event));
+            }
         }
         cx.notify();
-    }
-}
-
-fn open_platform_scan(
-    scan: Scan,
-    target: String,
-    agent: String,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let mut rows = Vec::new();
-    let (label, total) = match scan {
-        Scan::Duplicates(groups) => {
-            for g in &groups {
-                if g.agent_id != agent {
-                    return;
-                }
-                for path in &g.writable_paths {
-                    rows.push((g.skill_name.clone(), path.clone()));
-                }
-            }
-            (p::duplicatesFound, groups.len())
-        }
-        Scan::Removed(groups) => {
-            for g in &groups {
-                if g.agent_id != agent {
-                    return;
-                }
-                for path in &g.writable_paths {
-                    rows.push((g.skill_name.clone(), path.clone()));
-                }
-            }
-            (p::deletedFound, groups.len())
-        }
-    };
-    let title = t_with(
-        label,
-        &[
-            ("skillCount", &total.to_string()),
-            ("rowCount", &rows.len().to_string()),
-        ],
-    );
-    let preview = cx.new(|_| Preview {
-        target,
-        agent,
-        rows,
-        sizes: ui::FixedRows::new(size::LIST_ROW),
-        scroll: ui::VirtualListScrollHandle::new(),
-    });
-    ui::Dialog::new(KEY, title)
-        .body(preview)
-        .action(ui::DialogAction::new(
-            "close",
-            t(keys::common::close),
-            |_, _| {},
-        ))
-        .open(window, cx);
-}
-
-struct Preview {
-    target: String,
-    agent: String,
-    rows: Vec<(String, String)>,
-    sizes: ui::FixedRows,
-    scroll: ui::VirtualListScrollHandle,
-}
-
-impl Render for Preview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let heights = self.sizes.sizes(self.rows.len());
-        div()
-            .flex()
-            .flex_col()
-            .gap(spacing::SM)
-            .debug_selector(|| "platform-scan-result".into())
-            .child(format!(
-                "{} · {} · {}",
-                self.target,
-                self.agent,
-                t(p::readOnly)
-            ))
-            .child(
-                div()
-                    .h(size::LIST_ROW * self.rows.len().min(5) as f32)
-                    .child(
-                        ui::virtual_list(
-                            cx.entity(),
-                            "platform-candidates",
-                            heights,
-                            |this, range, _, cx| {
-                                range
-                                    .map(|index| {
-                                        let (name, path) = &this.rows[index];
-                                        div().flex().flex_col().min_w_0().child(name.clone()).child(
-                                            div()
-                                                .text_role(TextRole::Meta)
-                                                .text_color(theme::tokens(cx).muted)
-                                                .truncate()
-                                                .child(path.clone()),
-                                        )
-                                    })
-                                    .collect()
-                            },
-                        )
-                        .track_scroll(&self.scroll)
-                        .size_full(),
-                    ),
-            )
     }
 }
