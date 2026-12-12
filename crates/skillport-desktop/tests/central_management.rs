@@ -1,0 +1,157 @@
+//! Separate process for the data directory override. Every installation
+//! destination is redirected before the first user action.
+mod support;
+
+use gpui::{TestAppContext, VisualTestContext};
+use skillport_core::{db, paths, runtime, test_support};
+use skillport_desktop::core_state::CoreState;
+use support::shell::{mount_shell_with, settle, ShellOptions};
+use support::ui::{click, modal_ids, press, redraw};
+
+fn tap(cx: &mut VisualTestContext, tag: &'static str) {
+    for _ in 0..200 {
+        redraw(cx);
+        if let Some(bounds) = cx.debug_bounds(tag) {
+            let p = bounds.center();
+            click(cx, p.x, p.y);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("missing {tag}, open modals {:?}", modal_ids(cx));
+}
+
+#[gpui::test]
+fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    paths::set_app_data_dir_override(dir.path()).unwrap();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool().await);
+            let db = &state.db;
+            for agent in db::get_all_agents(db).await.unwrap() {
+                let root = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir().join("test-platforms").join(&agent.id)
+                };
+                test_support::set_agent_dir(db, &agent.id, &root).await;
+            }
+            for id in ["alpha", "beta"] {
+                test_support::seed_central_skill(
+                    db,
+                    &paths::central_skills_dir().join(id),
+                    id,
+                    "Fixture",
+                )
+                .await;
+            }
+            assert!(db::get_all_agents(db)
+                .await
+                .unwrap()
+                .iter()
+                .all(|a| std::path::Path::new(&a.global_skills_dir)
+                    .starts_with(paths::app_data_dir())));
+            state
+        }))
+        .unwrap();
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core),
+            ..Default::default()
+        },
+    );
+    tap(cx, "skill-card-action-alpha-0");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "skill-card-action-alpha-0");
+    tap(cx, "install-copy");
+    tap(cx, "install-target-codex");
+    tap(cx, "install-target-kiro");
+    tap(cx, "central-confirm");
+    settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|lib| {
+            lib.rows.iter().any(|r| {
+                r.skill.id == "alpha"
+                    && r.skill.uid == "alpha-uid"
+                    && r.skill.linked_agents == ["claude-code"]
+            })
+        })
+    });
+    assert!(modal_ids(cx).is_empty());
+
+    // Select an entire result set. Re-installing alpha is a skipped success.
+    tap(cx, "skill-card-select-alpha");
+    tap(cx, "skill-card-select-beta");
+    tap(cx, "central-bulk-install");
+    tap(cx, "install-copy");
+    tap(cx, "install-target-codex");
+    tap(cx, "install-target-kiro");
+    tap(cx, "central-confirm");
+    settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|lib| {
+            lib.rows.len() == 2
+                && lib
+                    .rows
+                    .iter()
+                    .all(|r| r.skill.linked_agents == ["claude-code"])
+        })
+    });
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "skill-card-select-alpha");
+    tap(cx, "skill-card-select-beta");
+    tap(cx, "central-bulk-uninstall");
+    press(cx, "escape");
+    assert!(dir
+        .path()
+        .join("test-platforms/claude-code/alpha/SKILL.md")
+        .is_file());
+    tap(cx, "central-bulk-uninstall");
+    tap(cx, "central-confirm");
+    settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|lib| {
+            lib.rows.len() == 2 && lib.rows.iter().all(|r| r.skill.linked_agents.is_empty())
+        })
+    });
+    assert!(!dir.path().join("test-platforms/claude-code/alpha").exists());
+    assert!(paths::central_skills_dir().join("alpha/SKILL.md").is_file());
+
+    // A cancelled preview leaves both copies alone. Normal single delete
+    // leaves an independent platform copy unless the user opts in.
+    tap(cx, "skill-card-action-alpha-0");
+    tap(cx, "install-copy");
+    tap(cx, "install-target-codex");
+    tap(cx, "install-target-kiro");
+    tap(cx, "central-confirm");
+    settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|lib| {
+            lib.rows
+                .iter()
+                .any(|r| r.skill.id == "alpha" && !r.skill.linked_agents.is_empty())
+        })
+    });
+    tap(cx, "skill-card-select-alpha");
+    tap(cx, "skill-card-action-alpha-2");
+    tap(cx, "remove-copy-claude-code");
+    press(cx, "escape");
+    assert!(paths::central_skills_dir().join("alpha/SKILL.md").is_file());
+    tap(cx, "central-bulk-delete");
+    tap(cx, "remove-copy-claude-code");
+    tap(cx, "remove-copy-claude-code");
+    tap(cx, "central-confirm");
+    settle(cx, |cx| {
+        h.central
+            .read(cx)
+            .library()
+            .is_some_and(|lib| lib.rows.len() == 1 && lib.rows[0].skill.id == "beta")
+    });
+    assert!(dir
+        .path()
+        .join("test-platforms/claude-code/alpha/SKILL.md")
+        .is_file());
+}

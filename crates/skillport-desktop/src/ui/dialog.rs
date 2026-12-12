@@ -100,6 +100,7 @@ pub struct Dialog {
     alert: bool,
     width: Option<Pixels>,
     pub(crate) on_close: Option<WindowHandler>,
+    pub(crate) locked: Option<Rc<std::cell::Cell<bool>>>,
 }
 
 impl Dialog {
@@ -115,6 +116,7 @@ impl Dialog {
             alert: false,
             width: None,
             on_close: None,
+            locked: None,
         }
     }
 
@@ -160,6 +162,12 @@ impl Dialog {
     /// place to clear dialog-local inline errors.
     pub fn on_close(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_close = Some(Rc::new(handler));
+        self
+    }
+
+    /// Keep a committing operation visible through Esc and scrim clicks.
+    pub fn lock_while(mut self, locked: Rc<std::cell::Cell<bool>>) -> Self {
+        self.locked = Some(locked);
         self
     }
 

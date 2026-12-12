@@ -6,6 +6,7 @@
 pub mod progress;
 
 pub mod library;
+pub mod management;
 
 use std::sync::Arc;
 
@@ -129,6 +130,8 @@ pub struct CentralModel {
     core: Option<CoreState>,
     library: Option<Arc<Library>>,
     editing: bool,
+    mutating: bool,
+    target_epoch: u64,
     progress: progress::Progress,
     progress_pending: bool,
     list: CentralList,
@@ -184,6 +187,8 @@ impl CentralModel {
             core: None,
             library: None,
             editing: false,
+            mutating: false,
+            target_epoch: 0,
             progress: progress::Progress::default(),
             progress_pending: false,
             list: CentralList::default(),
@@ -239,6 +244,8 @@ impl CentralModel {
 
     /// A target change invalidates even the fallback rows of a failed refresh.
     pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
+        self.target_epoch += 1;
+        self.mutating = false;
         self.list.state = CentralListState::Loading;
         self.list.skills = None;
         self.library = None;

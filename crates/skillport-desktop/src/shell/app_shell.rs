@@ -184,6 +184,17 @@ impl AppShell {
                     this.on_target_switched(cx)
                 },
             ),
+            cx.subscribe(
+                &deps.central,
+                |this, _, event: &crate::models::central::management::Finished, cx| {
+                    if event.refresh {
+                        this.platforms.update(cx, |m, cx| m.reload(cx));
+                        if event.projects {
+                            this.projects.update(cx, |m, cx| m.reload(cx));
+                        }
+                    }
+                },
+            ),
             cx.observe(&deps.central, |this, _, cx| this.index_skills(cx)),
         ];
         let focus = cx.focus_handle();

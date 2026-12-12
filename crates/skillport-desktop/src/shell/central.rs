@@ -37,6 +37,7 @@ use crate::views::central::{self, Installed, Projection, Sort, View};
 mod cards;
 mod edits;
 mod facets;
+mod manage;
 mod toolbar;
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
@@ -134,7 +135,7 @@ impl CentralPage {
         let list = cx.new(|cx| {
             CardList::new("central-cards", view.presentation, cx)
                 .selectable()
-                .detail_only()
+                .actions(|action| action != CentralAction::Update)
                 .perf_hooks(true)
         });
         let input = ui::input_state(t(v::searchPlaceholder), window, cx);
@@ -189,6 +190,9 @@ impl CentralPage {
                             );
                         }
                     }
+                    if let CardListEvent::Action { key, action } = event {
+                        this.open_manage(*action, Some(key.clone()), window, cx);
+                    }
                     if let CardListEvent::PresentationChanged(p) = event {
                         this.view.presentation = *p;
                         this.settings.update(cx, |settings, cx| {
@@ -241,6 +245,7 @@ impl CentralPage {
         let state = self.target.read(cx).state();
         let active = state.active().id.clone();
         if self.current_target != active {
+            self.list.update(cx, |list, cx| list.clear_selection(cx));
             self.current_target = active;
             self.retrying = false;
             self.collapsed.clear();
@@ -523,6 +528,9 @@ impl Render for CentralPage {
                 body = body.child(self.facets(lib, cx));
             }
             results = results.child(self.toolbar(lib, cx));
+            if !self.list.read(cx).selection().is_empty() {
+                results = results.child(self.bulk(cx));
+            }
         }
         page.child(body.child(results.child(div().flex_1().min_h_0().child(self.body(cx)))))
             .children(progress.map(|(ratio, failed)| {

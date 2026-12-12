@@ -326,6 +326,8 @@ pub struct Harness {
 
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
+    /// Use the already seeded pool. Reopening would reset built-in installation roots.
+    pub central_core: Option<skillport_desktop::core_state::CoreState>,
     pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
@@ -345,6 +347,7 @@ impl Default for ShellOptions {
         Self {
             platforms: Platforms::default(),
             central_db: None,
+            central_core: None,
             early_migration: None,
             projects_open: None,
             startup: StartupStatus::Ready,
@@ -414,6 +417,9 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
+                if let Some(core) = options.central_core {
+                    return CentralModel::production(core, cx);
+                }
                 if let Some(path) = options.central_db {
                     return CentralModel::production(skillport_desktop::core_state::CoreState::new(path), cx);
                 }

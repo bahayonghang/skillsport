@@ -60,7 +60,7 @@ pub struct CardList<S: Scenario> {
     language: Language,
     presentation: Presentation,
     selectable: bool,
-    detail_only: bool,
+    action_filter: fn(S::Action) -> bool,
     selection: Selection,
     active: Option<usize>,
     hovered: Option<usize>,
@@ -96,7 +96,7 @@ impl<S: Scenario> CardList<S> {
             language: i18n::language(),
             presentation,
             selectable: false,
-            detail_only: false,
+            action_filter: |_| true,
             selection: Selection::default(),
             active: None,
             hovered: None,
@@ -124,8 +124,12 @@ impl<S: Scenario> CardList<S> {
     }
 
     /// Keep the name link and Enter shortcut without mutation actions.
-    pub fn detail_only(mut self) -> Self {
-        self.detail_only = true;
+    pub fn detail_only(self) -> Self {
+        self.actions(|_| false)
+    }
+
+    pub fn actions(mut self, keep: fn(S::Action) -> bool) -> Self {
+        self.action_filter = keep;
         self
     }
 
@@ -239,9 +243,9 @@ impl<S: Scenario> CardList<S> {
         self.models[index]
             .get_or_insert_with(|| {
                 let mut model = self.cards[self.layout.source(index)].model(language);
-                if self.detail_only {
-                    model.actions.clear();
-                }
+                model
+                    .actions
+                    .retain(|item| (self.action_filter)(item.action));
                 Rc::new(model)
             })
             .clone()
@@ -539,6 +543,16 @@ impl<S: SelectableScenario> CardList<S> {
     pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
         if !self.selection.is_empty() {
             self.selection.clear();
+            cx.emit(CardListEvent::SelectionChanged);
+            cx.notify();
+        }
+    }
+
+    /// After a partial mutation leave only affected failures selected.
+    pub fn retain_selection(&mut self, keys: &[SharedString], cx: &mut Context<Self>) {
+        let before = self.selection.len();
+        self.selection.retain(keys);
+        if self.selection.len() != before {
             cx.emit(CardListEvent::SelectionChanged);
             cx.notify();
         }
