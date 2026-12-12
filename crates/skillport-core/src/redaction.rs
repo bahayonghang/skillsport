@@ -333,6 +333,21 @@ fn reviewed_error_envelope(key: &str, value: &Value) -> Option<Value> {
     Some(serde_json::json!({ "code": code, "retryable": retryable }))
 }
 
+/// Validate untrusted Skills CLI lock metadata before displaying or exporting it.
+pub fn public_skill_source(source: &str) -> bool {
+    let Ok(decoded) = urlencoding::decode(source) else {
+        return false;
+    };
+    !decoded.contains(['?', '#'])
+        && !decoded.split_once("://").is_some_and(|(_, rest)| {
+            rest.split('/')
+                .next()
+                .is_some_and(|host| host.contains('@'))
+        })
+        && !contains_credentials(source)
+        && (decoded == source || !contains_credentials(&decoded))
+}
+
 /// Credential-bearing metadata must not be made portable. Check the
 /// original URL before runtime redaction would replace it as a whole.
 pub(crate) fn contains_credentials(value: &str) -> bool {

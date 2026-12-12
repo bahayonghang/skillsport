@@ -389,6 +389,50 @@ async fn archive_confirmation_is_bound_to_the_reviewed_root_and_destination() {
 }
 
 #[tokio::test]
+async fn archive_confirmation_refuses_a_replaced_conflict_even_with_the_same_manifest() {
+    use crate::operations::local_archive_import as op;
+    let pool = test_support::mem_pool().await;
+    let state = test_support::app_state(pool.clone());
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("central");
+    test_support::set_agent_dir(&pool, "central", &root).await;
+    let zip = write_archive(&temp, "skill.zip", &make_skill_zip("demo", "demo", None));
+    let apply = |preview| {
+        op::import_confirmed_archive(
+            &state,
+            zip.clone(),
+            preview,
+            LocalArchiveImportResolution::Overwrite,
+            None,
+        )
+    };
+    apply(
+        op::preview_local_skill_archive(&state, zip.clone())
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let preview = op::preview_local_skill_archive(&state, zip.clone())
+        .await
+        .unwrap();
+    assert!(preview.skills[0].conflict.is_some());
+    let existing = root.join("demo");
+    let moved = root.join("moved");
+    std::fs::rename(&existing, &moved).unwrap();
+    std::fs::create_dir(&existing).unwrap();
+    std::fs::copy(moved.join("SKILL.md"), existing.join("SKILL.md")).unwrap();
+    std::fs::write(existing.join("notes"), b"retain").unwrap();
+    assert!(apply(preview).await.is_err());
+    assert_eq!(std::fs::read(existing.join("notes")).unwrap(), b"retain");
+    assert!(work_artifacts(&root).is_empty());
+    let fresh = op::preview_local_skill_archive(&state, zip.clone())
+        .await
+        .unwrap();
+    assert!(apply(fresh).await.unwrap().replaced_existing);
+}
+
+#[tokio::test]
 async fn new_only_import_refuses_a_target_created_after_preview() {
     let pool = test_support::mem_pool().await;
     let fs = TempDir::new().expect("temp Central root");

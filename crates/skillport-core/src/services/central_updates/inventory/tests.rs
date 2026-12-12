@@ -10,6 +10,9 @@
 //! - C: force update / force mirror rescue mode
 //! - D: scan_platform_duplicate_skills
 
+#[path = "mirror_tests.rs"]
+mod mirror_tests;
+
 use super::additions::{
     group_repository_import_additions, load_repository_for_import_addition,
     load_verified_local_addition_snapshot_with, PendingAdditionSnapshotIdentity,

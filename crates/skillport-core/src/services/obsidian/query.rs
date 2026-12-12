@@ -219,8 +219,8 @@ fn scan_obsidian_vault(vault_dir: &Path, central_dir: &Path) -> Vec<ObsidianSkil
     selected_by_skill_id.into_values().collect()
 }
 
-pub async fn get_obsidian_vaults_impl(_pool: &DbPool) -> Result<Vec<ObsidianVault>, ObsidianError> {
-    let central_dir = paths::central_skills_dir();
+pub async fn get_obsidian_vaults_impl(pool: &DbPool) -> Result<Vec<ObsidianVault>, ObsidianError> {
+    let central_dir = super::central_root(pool).await?;
     let mut vaults = crate::fs_util::run_blocking_fs_with(
         "Obsidian vault scan",
         move || {
@@ -260,9 +260,10 @@ pub async fn get_obsidian_vaults_impl(_pool: &DbPool) -> Result<Vec<ObsidianVaul
 }
 
 pub async fn get_obsidian_vault_skills_impl(
-    _pool: &DbPool,
+    pool: &DbPool,
     vault_id: &str,
 ) -> Result<Vec<ObsidianSkill>, ObsidianError> {
+    let central_dir = super::central_root(pool).await?;
     let vault_id = vault_id.to_string();
     crate::fs_util::run_blocking_fs_with(
         "Obsidian vault skill scan",
@@ -275,10 +276,7 @@ pub async fn get_obsidian_vault_skills_impl(
                 })
                 .ok_or_else(|| ObsidianError::VaultNotFound(vault_id.clone()))?;
 
-            Ok(scan_obsidian_vault(
-                &vault_path,
-                &paths::central_skills_dir(),
-            ))
+            Ok(scan_obsidian_vault(&vault_path, &central_dir))
         },
         ObsidianError::task_join,
     )

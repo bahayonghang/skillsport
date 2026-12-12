@@ -6,7 +6,7 @@ use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
 use crate::views::central::updates::{Draft, Opener, Review, Tab};
 use gpui::{Div, WeakEntity};
 use skillport_core::services::central_updates::inventory::{
-    SkillRefreshMode, SkillRefreshScope, UnsupportedSkillReasonCode,
+    MirrorPlan, SkillRefreshMode, SkillRefreshScope, UnsupportedSkillReasonCode,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -180,6 +180,7 @@ impl CentralPage {
             .detach();
             Center {
                 reset: None,
+                mirror: None,
                 rename,
                 queued: None,
                 pane: Pane::List,
@@ -245,6 +246,7 @@ impl CentralPage {
 
 struct Center {
     reset: Option<reset::Preview>,
+    mirror: Option<Arc<MirrorPlan>>,
     queued: Option<Arc<Review>>,
     rename: Entity<InputState>,
     pane: Pane,
@@ -312,6 +314,9 @@ fn count(key: i18n::Key, n: usize) -> SharedString {
 
 impl Center {
     fn show_pane(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+        if pane != Pane::Mirror {
+            self.mirror = None;
+        }
         self.pane = pane;
         self.focus.focus(window, cx);
         cx.notify();
@@ -345,9 +350,14 @@ impl Center {
         };
         let protect = !matches!(
             command,
-            Command::Refresh | Command::Retry(..) | Command::Load | Command::PreviewReset
+            Command::Refresh
+                | Command::Retry(..)
+                | Command::Load
+                | Command::PreviewReset
+                | Command::PreviewMirror
         );
         self.pane = Pane::List;
+        self.mirror = None;
         let started = self.central.update(cx, |model, cx| {
             model.run_update(&self.library.target, self.scope.clone(), command, cx)
         });
@@ -365,6 +375,11 @@ impl Center {
         }
         self.focus.focus(w, cx);
         if let Ok(outcome) = &event.0 {
+            if let Some(plan) = &outcome.mirror {
+                self.mirror = Some(plan.clone());
+                self.show_pane(Pane::Mirror, w, cx);
+                return;
+            }
             if let Some(preview) = &outcome.reset {
                 self.reset = Some(reset::Preview::new(preview.clone()));
                 cx.notify();

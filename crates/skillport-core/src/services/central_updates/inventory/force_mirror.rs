@@ -26,6 +26,7 @@ use crate::services::github_import::{
 use crate::targets::ActiveTarget;
 
 use super::force::repository_id_for_state_from_db;
+use super::mirror_review::{MirrorMode, MirrorOutcome, MirrorPlan, Tracked};
 use super::progress::{
     UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobStatus, UpdateCenterProgressSink,
     UpdateCenterProgressTracker,
@@ -63,8 +64,10 @@ pub(crate) async fn force_mirror_central_repositories_impl(
         cache_policy,
         request,
         None,
+        MirrorMode::Legacy,
     )
-    .await
+    .await?
+    .applied()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -81,11 +84,12 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
     cache_policy: SnapshotCachePolicy,
     request: ForceRepositoryMirrorRequest,
     progress_sink: Option<UpdateCenterProgressSink>,
-) -> Result<ForceRepositoryMirrorResult, CentralUpdatesError> {
+    mode: MirrorMode,
+) -> Result<MirrorOutcome, CentralUpdatesError> {
     if !request.delete_missing && !request.import_added && !request.overwrite_tracked {
         return Err(CentralUpdatesError::NoMirrorOperation);
     }
-    let repository_ids = normalize_ids(request.repository_ids);
+    let repository_ids = normalize_ids(request.repository_ids.clone());
     if repository_ids.is_empty() {
         return Err(CentralUpdatesError::NoMirrorRepositorySelection);
     }
@@ -107,7 +111,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
 
     if cancel.load(Ordering::SeqCst) {
         tracker.finish(UpdateCenterJobStatus::Cancelled);
-        return Ok(ForceRepositoryMirrorResult {
+        return Ok(MirrorOutcome::Applied(ForceRepositoryMirrorResult {
             overwritten,
             imported: Vec::new(),
             deleted: BatchDeleteCentralSkillResult {
@@ -118,7 +122,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             failed_repositories: Vec::new(),
             failed_items,
             cancelled: true,
-        });
+        }));
     }
 
     let valid_repositories =
@@ -140,7 +144,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
 
     if cancel.load(Ordering::SeqCst) {
         tracker.finish(UpdateCenterJobStatus::Cancelled);
-        return Ok(ForceRepositoryMirrorResult {
+        return Ok(MirrorOutcome::Applied(ForceRepositoryMirrorResult {
             overwritten,
             imported: Vec::new(),
             deleted: BatchDeleteCentralSkillResult {
@@ -151,9 +155,22 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             failed_repositories: Vec::new(),
             failed_items,
             cancelled: true,
-        });
+        }));
     }
 
+    let mut plan = match &mode {
+        MirrorMode::Legacy => None,
+        _ => Some(
+            MirrorPlan::new(
+                pool,
+                active_target,
+                &valid_repositories,
+                &snapshots,
+                &request,
+            )
+            .await?,
+        ),
+    };
     let mut skill_ids = Vec::new();
     for repository_id in &repository_ids {
         skill_ids.extend(
@@ -171,6 +188,18 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         let skill = &prepared_skill.skill;
         match load_remote_skill_content(&prepared_skill, &snapshots) {
             Ok(Some(remote)) if request.overwrite_tracked => {
+                if let Some(plan) = &mut plan {
+                    plan.tracked.insert(
+                        skill.id.clone(),
+                        Tracked {
+                            uid: skill.uid.clone(),
+                            repository: prepared_skill.assignment.repository.id.clone(),
+                            path: prepared_skill.assignment.source_path.clone(),
+                            directory: prepared_skill.target_dir.clone(),
+                            local_hash: prepared_skill.local_hash.clone(),
+                        },
+                    );
+                }
                 let before = state_from_remote(skill, &remote, false);
                 pending_overwrites.push((skill.clone(), remote, before));
             }
@@ -180,6 +209,10 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                 reason: "Unsupported source".to_string(),
             }),
             Err(RemoteSkillLoadError::RemoteMissing(_reason)) if request.delete_missing => {
+                if let Some(plan) = &mut plan {
+                    plan.missing_hashes
+                        .insert(skill.id.clone(), prepared_skill.local_hash);
+                }
                 remote_missing_skill_ids.push(skill.id.clone());
             }
             Err(RemoteSkillLoadError::RemoteMissing(reason)) => {
@@ -217,13 +250,32 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             .into_iter()
             .chain(collection.skipped_remote_added)
         {
+            if let Some(plan) = &mut plan {
+                // An apparent addition must not overwrite another Central skill.
+                if item.preview.conflict.is_some()
+                    || skills_repo::get_skill_by_id(pool, &item.preview.skill_id)
+                        .await?
+                        .is_some_and(|skill| skill.is_central)
+                {
+                    return Err(CentralUpdatesError::SnapshotChanged);
+                }
+                plan.added.insert(
+                    (item.repository_id.clone(), item.preview.source_path.clone()),
+                    item.preview.skill_id.clone(),
+                );
+            }
             planned_additions_by_repo
                 .entry(item.repository_id)
                 .or_default()
                 .push(GitHubSkillImportSelection {
                     source_path: item.preview.source_path,
-                    resolution: DuplicateResolution::Overwrite,
-                    renamed_skill_id: None,
+                    // An explicit destination uses the importer’s no-clobber path.
+                    resolution: if plan.is_some() {
+                        DuplicateResolution::Rename
+                    } else {
+                        DuplicateResolution::Overwrite
+                    },
+                    renamed_skill_id: plan.as_ref().map(|_| item.preview.skill_id),
                 });
         }
         pre_import_failures = failed
@@ -236,6 +288,26 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             })
             .collect();
     }
+    let reviewed = if let Some(mut plan) = plan {
+        if !pre_import_failures.is_empty()
+            || !failed_items.is_empty()
+            || cancel.load(Ordering::SeqCst)
+        {
+            return Err(CentralUpdatesError::SnapshotChanged);
+        }
+        plan.deleted =
+            central_skills::review_deletes(pool, active_target, &remote_missing_skill_ids).await?;
+        match mode {
+            MirrorMode::Preview => {
+                tracker.finish(UpdateCenterJobStatus::Completed);
+                return Ok(MirrorOutcome::Preview(std::sync::Arc::new(plan)));
+            }
+            MirrorMode::Confirm(expected) if *expected == plan => Some(expected),
+            _ => return Err(CentralUpdatesError::SnapshotChanged),
+        }
+    } else {
+        None
+    };
     let planned_import_count: usize = planned_additions_by_repo.values().map(Vec::len).sum();
     let planned_total = pending_overwrites.len()
         + planned_import_count
@@ -339,6 +411,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                 &valid_repositories,
                 &snapshots,
                 planned_additions_by_repo,
+                reviewed.is_some(),
                 cancel,
                 &tracker,
             )
@@ -369,6 +442,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                     active_target,
                     &remote_missing_skill_ids,
                     request.remove_copy_installations_for_deleted,
+                    reviewed.as_deref(),
                     cancel,
                     &tracker,
                 )
@@ -411,7 +485,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
     };
     tracker.finish(terminal_status);
 
-    Ok(ForceRepositoryMirrorResult {
+    Ok(MirrorOutcome::Applied(ForceRepositoryMirrorResult {
         overwritten,
         imported,
         deleted,
@@ -419,7 +493,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         failed_repositories: Vec::new(),
         failed_items,
         cancelled,
-    })
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -431,6 +505,7 @@ async fn force_import_planned_additions(
     valid_repositories: &[(db::SkillRepository, github_import::GitHubRepoRef)],
     snapshots: &super::super::snapshots::SharedGitHubSnapshots,
     by_repository: HashMap<String, Vec<GitHubSkillImportSelection>>,
+    pinned: bool,
     cancel: &AtomicBool,
     tracker: &UpdateCenterProgressTracker,
 ) -> Result<
@@ -531,6 +606,33 @@ async fn force_import_planned_additions(
                     skipped_skills: partial.skipped_skills,
                 }
             }
+            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) if pinned => {
+                let (_, repo) = valid_repositories
+                    .iter()
+                    .find(|(r, _)| r.id == repository_id)
+                    .ok_or(CentralUpdatesError::SnapshotChanged)?;
+                let snapshot = snapshots
+                    .get(&repo_cache_key(repo))
+                    .ok_or(CentralUpdatesError::SnapshotChanged)?;
+                let result = github_import::import_github_repo_skills_remote_from_pinned_snapshot(
+                    pool,
+                    active_target,
+                    repo,
+                    &snapshot.resolved_commit_sha,
+                    &snapshot.snapshot_digest,
+                    selections,
+                    events,
+                    auth_token,
+                )
+                .await?;
+                tracker.record_outcome(
+                    result.imported_skills.len(),
+                    0,
+                    result.skipped_skills.len(),
+                    repo_label.as_deref(),
+                );
+                result
+            }
             ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
                 let remote_result = github_import::import_github_repo_skills_remote_with_auth(
                     pool,
@@ -560,6 +662,7 @@ async fn force_delete_remote_missing(
     active_target: &ActiveTarget,
     skill_ids: &[String],
     remove_copy_installations: bool,
+    reviewed: Option<&MirrorPlan>,
     cancel: &AtomicBool,
     tracker: &UpdateCenterProgressTracker,
 ) -> Result<(BatchDeleteCentralSkillResult, bool), CentralUpdatesError> {
@@ -571,6 +674,21 @@ async fn force_delete_remote_missing(
             },
             false,
         ));
+    }
+    let progress_cb = |skill_id: &str, outcome: Option<bool>| match outcome {
+        None => tracker.set_current_item(Some(skill_id)),
+        Some(true) => tracker.record_outcome(1, 0, 0, Some(skill_id)),
+        Some(false) => tracker.record_outcome(0, 1, 0, Some(skill_id)),
+    };
+    if let Some(plan) = reviewed {
+        return Ok(central_skills::delete_reviewed(
+            pool,
+            active_target,
+            &plan.deleted,
+            cancel,
+            &progress_cb,
+        )
+        .await?);
     }
     let preview = central_skills::preview_delete_central_skills_impl(pool, skill_ids).await?;
     let requests = preview
@@ -590,11 +708,7 @@ async fn force_delete_remote_missing(
             force: false,
         })
         .collect::<Vec<_>>();
-    let progress_cb = |skill_id: &str, outcome: Option<bool>| match outcome {
-        None => tracker.set_current_item(Some(skill_id)),
-        Some(true) => tracker.record_outcome(1, 0, 0, Some(skill_id)),
-        Some(false) => tracker.record_outcome(0, 1, 0, Some(skill_id)),
-    };
+
     Ok(
         central_skills::delete_central_skills_for_target_cancellable(
             pool,

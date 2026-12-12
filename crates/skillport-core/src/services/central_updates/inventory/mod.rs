@@ -48,6 +48,7 @@ mod apply_steps;
 mod force;
 mod force_mirror;
 mod leftover_cleanup;
+mod mirror_review;
 mod persistence;
 mod progress;
 mod progress_events;
@@ -70,6 +71,8 @@ pub(crate) use force::*;
 pub(crate) use force_mirror::*;
 #[cfg(test)]
 pub(crate) use leftover_cleanup::*;
+pub use mirror_review::MirrorPlan;
+pub(crate) use mirror_review::{MirrorMode, MirrorOutcome};
 use persistence::*;
 pub use progress::{
     UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobProgressPayload,

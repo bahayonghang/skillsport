@@ -17,7 +17,7 @@ command boundary -> redacted best-effort Operation Log -> safe IPC error
 
 - Preview 只读取 archive 和 Central 冲突，不创建 staging、不写 Central/DB/Operation Log。
 - Import 必须在任何 staging/写入前比较 preview 的 SHA-256 + byte length，并对同一份 bytes 重跑完整校验。
-- GPUI 在进程内把预览交给 `import_confirmed_archive`，在 Central 写锁内复核预览时的根目录与目标冲突。预览后新增的同名目录不得被覆盖。该确认信息不进入 1.x 序列化契约。
+- GPUI 在进程内把预览交给 `import_confirmed_archive`，在 Central 写锁内复核预览时的根目录与目标冲突。预览中的冲突目录由打开的文件系统句柄标识。即使 `SKILL.md` 完全相同，预览后新增或替换的同名目录也不得被覆盖。该确认信息不进入 1.x 序列化契约。
 - Inventory 拒绝 absolute/drive/UNC/traversal/backslash、case/duplicate/prefix collision、symlink、encrypted、unsupported compression，以及 archive/file/entry/expanded/compression-ratio 预算超限。
 - Overwrite 在 swap 后失败时先删除 replacement target，再恢复 backup。Rollback helper 返回 typed error；不得吞掉 remove/rename 失败。
 - 成功后 archive skill 保持 unknown/local repository assignment，不伪装为 GitHub source。

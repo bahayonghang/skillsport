@@ -72,13 +72,13 @@
 - [x] 更新检查模式（`UpdateCheckModeDialog`、`UpdateModePreferenceSelect`）。常规检查按选中或当前结果获取技能 ID。同步仅在单仓库且无其他筛选时限定仓库。默认模式和设置页共用同一选择器。
 - [x] 更新中心对话框与各分页（`UpdateCenter*`、`*TabPanel`）。展示可更新、新增、缺失、失败仓库、平台重复、已删副本、孤儿和不支持项。孤儿检测沿用 core 暂空约定。支持重试、清空清单、未知来源重置预览、强制更新、显式仓库镜像和清理确认。远程重复项只读，防止固定使用本机传输的重复卸载误操作本机。
 - [x] 卡片、详情和批量更新确认与进度（`CentralUpdateConfirmDialog`）。`central://skill-update-progress`、`update-center-job-progress` 和 `skill-update-inventory-progress` 在前台按任务或请求 ID 合并，每帧通知一次。
-- [x] 仓库同步（`CentralRepositorySyncDialog`、`CentralRepositorySyncPanels`）与缺失项（`RemoteMissingSkillsDialog`）。有可更新项时先确认，再处理新增、已跳过、缺失和失败仓库。默认保留缺失项并解除来源，删除须通过预览。
+- [x] 仓库同步（`CentralRepositorySyncDialog`、`CentralRepositorySyncPanels`）与缺失项（`RemoteMissingSkillsDialog`）。有可更新项时先确认，再处理新增、已跳过、缺失和失败仓库。默认保留缺失项并解除来源，删除须通过预览。强制镜像另取完整快照，展示覆盖、导入、删除和平台副本明细。确认时先核对整份计划，在写锁内再次检查删除对象。
 
 回归见 `tests/central_updates.rs`、`tests/platform_page.rs`、`views/central/updates/tests.rs` 和 `models/central/progress.rs`。验证使用合成目录与离线清单，未连接真实提供方或远程目标。
 
 ### W2-06 导入、导出、位置与标签
 
-- [x] 本地归档导入向导（`LocalArchiveImportWizard`）。添加技能菜单打开 ZIP 选择、预览、冲突处理和确认，执行时复查文件指纹与 Central 目标。
+- [x] 本地归档导入向导（`LocalArchiveImportWizard`）。添加技能菜单打开 ZIP 选择、预览、冲突处理和确认，执行时复查文件指纹与 Central 目标。已确认的冲突目录若被同名目录替换，须重新预览。
 - [x] Portable bundle 导出 / 导入预览与决策（`PortabilityDialog`、`ExportPanel`、`ImportFilePicker`、`ImportDecisionList`、`ImportResultView`、`central://portable-bundle-progress`）。`shell/central/manage/transfer/bundle.rs` 接入原生对话框与进度，`views/central/portability.rs` 处理冲突、筛选和重试。
 - [x] Central 存储位置迁移（`CentralStoreLocationDialog`）。`shell/central/manage/transfer.rs` 提供路径输入、目录选择、预览与确认，保留目标独有技能。
 - [x] AI 标签与分类（`CentralSkillAiTagPanel`、`CentralSkillCategorizePanel`、`CategorizeDrawer`、`central://ai-tag-progress`）、卡片标签编辑（`CardTagEditor`）。`shell/central/manage/tags.rs` 提供手动、AI 和复核页。任务按目标访问轮次与作业 ID 隔离。
@@ -114,13 +114,13 @@
 
 - [x] Registry 浏览（默认网格）、技能详情抽屉（`MarketplaceSkillDetail*`、`MarkdownPreview`）
 - [x] GitHub 仓库导入向导：输入、预览快照、文件树选择（`GitHubRepoImportWizard*`、`GitHubImportFileTree`；`github-import:progress`；GitHub 预览快照令牌契约）
-- [x] skills.sh 来源、鉴权请求与重试回退
+- [x] skills.sh 来源、鉴权请求与重试回退。每次成功回读同一目标的 Central 清单时校正已安装状态，删除后可重新安装。
 
 ## Skills CLI（1.x 约 7,070 行）— W2-12
 
 - [x] 头部与库存普查（`SkillsCliHeader`、`InventoryCensus`）、工具栏与分组（`SkillsCliToolbar`、`SkillsCliGroupHeader`） — 复用 Dashboard 普查、CardList 折叠组与按组选择
 - [x] 安装多步骤（`SkillsCliInstallDialog*`、`SkillsCliInstallSurface`）、卸载、清理（`SkillsCliCleanupDialog`） — Local 锁内技能，预览后确认，清理只默认选中失效记录
-- [x] 批量条、详情抽屉、更新抽屉（`SkillsCliBatchBar`、`SkillsCliDetailDrawer`、`SkillsCliUpdateDrawer`；`skills-cli://update-progress`）、导出、最近来源 — 按仓库串行应用与恢复，见 `tests/skills_cli_page.rs` 和 [桌面契约](../../../.trellis/spec/desktop/skills-cli.md)
+- [x] 批量条、详情抽屉、更新抽屉（`SkillsCliBatchBar`、`SkillsCliDetailDrawer`、`SkillsCliUpdateDrawer`；`skills-cli://update-progress`）、导出、最近来源 — 按仓库串行应用与恢复，每帧合并进度，导出前过滤凭据。见 `tests/skills_cli_page.rs` 和 [桌面契约](../../../.trellis/spec/desktop/skills-cli.md)
 
 ## Rules（1.x 约 410 行）— W2-13
 
@@ -129,7 +129,7 @@
 
 ## Obsidian（1.x 约 540 行）— W2-14
 
-- [x] Vault 列表与详情、导入技能。支持按名称和描述搜索、列表与网格、打开目录、查看文档、复制到 Central，以及向多个平台复制或建立链接。见 `tests/obsidian_page.rs` 和 [桌面契约](../../../.trellis/spec/desktop/obsidian.md)。
+- [x] Vault 列表与详情、导入技能。支持按名称和描述搜索、列表与网格、打开目录、查看文档、复制到迁移后的当前 Central，以及向多个平台复制或建立链接。见 `tests/obsidian_page.rs` 和 [桌面契约](../../../.trellis/spec/desktop/obsidian.md)。
 
 ## Operation Logs（1.x 约 3,020 行）— W2-15
 

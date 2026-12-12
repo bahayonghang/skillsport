@@ -81,7 +81,21 @@ pub struct LocalArchivePreview {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Destination {
     pub root: std::path::PathBuf,
-    pub overwrite: bool,
+    // Keep the reviewed directory open so its file ID cannot be reused.
+    pub overwrite: Option<std::sync::Arc<same_file::Handle>>,
+}
+
+impl Destination {
+    pub fn conflict_identity(path: &std::path::Path) -> Option<std::sync::Arc<same_file::Handle>> {
+        if !path.symlink_metadata().ok()?.is_dir()
+            || !path.join("SKILL.md").symlink_metadata().ok()?.is_file()
+        {
+            return None;
+        }
+        same_file::Handle::from_path(path)
+            .ok()
+            .map(std::sync::Arc::new)
+    }
 }
 
 /// Result of a successful import.

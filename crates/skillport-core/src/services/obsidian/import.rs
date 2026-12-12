@@ -4,7 +4,6 @@ use chrono::Utc;
 
 use crate::db::{self, DbPool};
 use crate::fs_util::run_blocking_fs_with;
-use crate::paths;
 use crate::services::installation::{copy_dir_all_blocking, create_symlink, symlink_target_path};
 use crate::services::scanner::parse_skill_md;
 
@@ -47,7 +46,7 @@ pub async fn import_obsidian_skill_to_central_impl(
     pool: &DbPool,
     dir_path: &str,
 ) -> Result<ObsidianImportResult, ObsidianError> {
-    let central_dir = paths::central_skills_dir();
+    let central_dir = super::central_root(pool).await?;
     let source_dir = Path::new(dir_path).to_path_buf();
     let source_dir_for_check = source_dir.clone();
     let source_is_dir = run_blocking_fs_with(
@@ -68,7 +67,11 @@ pub async fn import_obsidian_skill_to_central_impl(
     let target_dir_for_check = target_dir.clone();
     let target_exists = run_blocking_fs_with(
         "Central import target inspection",
-        move || Ok(target_dir_for_check.exists()),
+        move || match target_dir_for_check.symlink_metadata() {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(ObsidianError::io("Central import target inspection", error)),
+        },
         ObsidianError::task_join,
     )
     .await?;

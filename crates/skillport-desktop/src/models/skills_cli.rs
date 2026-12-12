@@ -134,6 +134,7 @@ pub struct SkillsCliModel {
     pub load_error: Option<IpcError>,
     pub updates_error: Option<IpcError>,
     pub progress: Option<SkillsCliUpdateProgress>,
+    pending_progress: Option<SkillsCliUpdateProgress>,
     running: Option<Running>,
     cancelling: Option<Task<()>>,
     batch: Batch,
@@ -151,6 +152,7 @@ impl SkillsCliModel {
             load_error: None,
             updates_error: None,
             progress: None,
+            pending_progress: None,
             running: None,
             cancelling: None,
             batch: Batch::default(),
@@ -183,15 +185,51 @@ impl SkillsCliModel {
         self.running.as_ref().map(|r| r.id.as_str())
     }
     pub fn on_progress(&mut self, event: &SkillsCliUpdateProgress, cx: &mut Context<Self>) {
-        if self.local
-            && self.job_id() == Some(&event.job_id)
-            && self
-                .progress
+        if !self.local
+            || self.job_id() != Some(&event.job_id)
+            || !matches!(self.job(), Some(Job::Check | Job::Apply))
+            || self
+                .pending_progress
                 .as_ref()
-                .is_none_or(|p| p.terminal_status.is_none())
-            && matches!(self.job(), Some(Job::Check | Job::Apply))
+                .or(self.progress.as_ref())
+                .is_some_and(|p| p.terminal_status.is_some())
         {
-            self.progress = Some(event.clone());
+            return;
+        }
+        // Keep the last sample, including a terminal failure, until the next frame.
+        if self.pending_progress.replace(event.clone()).is_some() {
+            return;
+        }
+        let Some(window) = cx.windows().into_iter().next() else {
+            self.flush_progress(cx);
+            return;
+        };
+        let job = event.job_id.clone();
+        let this = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let model = this.clone();
+            if window
+                .update(cx, |_, window, _| {
+                    window.on_next_frame(move |_, cx| {
+                        model
+                            .update(cx, |m, cx| {
+                                if m.job_id() == Some(job.as_str()) {
+                                    m.flush_progress(cx);
+                                }
+                            })
+                            .ok();
+                    });
+                })
+                .is_err()
+            {
+                this.update(cx, |m, cx| m.flush_progress(cx)).ok();
+            }
+        });
+    }
+
+    fn flush_progress(&mut self, cx: &mut Context<Self>) {
+        if let Some(event) = self.pending_progress.take() {
+            self.progress = Some(event);
             cx.notify();
         }
     }
@@ -244,6 +282,7 @@ impl SkillsCliModel {
             names,
             _task: task,
         });
+        self.pending_progress = None;
         self.progress = None;
         cx.notify();
     }
@@ -253,6 +292,7 @@ impl SkillsCliModel {
             return;
         };
         self.cancelling = None;
+        self.pending_progress = None;
         self.progress = None;
         let kind = active.kind;
         if matches!(kind, Job::Apply | Job::Remove) {

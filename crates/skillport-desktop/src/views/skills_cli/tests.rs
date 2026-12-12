@@ -42,6 +42,15 @@ fn updates_are_pinned() {
 }
 
 #[test]
+fn export_omits_credentials_in_external_lock_metadata() {
+    let mut row = skill("one", "ghp_invalid_fixture", &[]);
+    row.source_url = Some("https://example.invalid/path/github_pat_invalid_fixture".into());
+    let json = export(&[row], &[], None);
+    assert!(json["skills"][0]["source"].is_null());
+    assert!(json["skills"][0]["sourceUrl"].is_null());
+}
+
+#[test]
 fn batch_and_export() {
     use State::*;
     let mut stale = skill("gone", "", &[Unavailable]);
