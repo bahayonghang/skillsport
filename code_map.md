@@ -55,6 +55,11 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   and their submodules. Central, the directory and deep links share the GitHub
   import wizard. See [Marketplace behavior](.trellis/spec/desktop/marketplace.md)
   and `crates/skillport-desktop/tests/marketplace_page.rs`.
+- GPUI usage starts in `crates/skillport-desktop/src/shell/usage.rs`.
+  `models/usage.rs` owns target and source snapshots, `models/usage/unlink.rs`
+  serializes unlink operations and `views/usage.rs` projects the full ranking,
+  activity and unused installations. See `tests/usage_{page,core}.rs` for
+  mounted interactions and isolated linker checks.
 - GPUI Skills CLI lives in `crates/skillport-desktop/src/{shell,models,views}/skills_cli.rs`
   and the matching subdirectories. See [Local-only behavior](.trellis/spec/desktop/skills-cli.md)
   and `crates/skillport-desktop/tests/skills_cli_page.rs`.

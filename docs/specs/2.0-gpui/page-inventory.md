@@ -137,9 +137,9 @@
 
 ## Usage（1.x 约 2,840 行）— W2-16
 
-- [ ] 指标条、筛选与平台筛选（`UsageMetricStrip`、`UsageFilterControls`、`PlatformFilterBar`）
-- [ ] 活动热力图（自绘 canvas）、用量表（虚拟化）、详情面板
-- [ ] 最近调用、Provider 健康、未用技能与解除链接（`UnusedSkillsPanel`、`UnusedSkillUnlinkDialog`）；`usage://scan-completed`、`usage://target-changed`
+- [x] 指标条、筛选与平台筛选（`UsageMetricStrip`、`UsageFilterControls`、`PlatformFilterBar`）
+- [x] 活动热力图（自绘 canvas）、用量表（虚拟化）、详情面板
+- [x] 最近调用、Provider 健康、未用技能与解除链接（`UnusedSkillsPanel`、`UnusedSkillUnlinkDialog`）；`usage://scan-completed`、`usage://target-changed`
 
 ## Settings（1.x 约 7,340 行）— W2-17
 
