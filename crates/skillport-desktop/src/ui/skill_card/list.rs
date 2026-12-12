@@ -383,6 +383,7 @@ impl<S: Scenario> CardList<S> {
         let (on_action, on_click, on_hover, on_box) =
             (view.clone(), view.clone(), view.clone(), view);
         let mut card = SkillCard::<S>::from_model(("card", index), model.clone())
+            .available_columns(self.columns)
             .presentation(self.presentation)
             .hovered(self.hovered == Some(index))
             .focus_within(focused, ring)

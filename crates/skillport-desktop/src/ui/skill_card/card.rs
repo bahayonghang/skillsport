@@ -36,6 +36,7 @@ impl<S: Scenario> SkillCard<S> {
             parts: Parts {
                 id: id.into(),
                 model,
+                columns: 3,
                 checked: None,
                 on_toggle: None,
                 on_action: None,
@@ -58,6 +59,11 @@ impl<S: Scenario> SkillCard<S> {
 
     pub fn presentation(mut self, presentation: Presentation) -> Self {
         self.presentation = presentation;
+        self
+    }
+
+    pub(super) fn available_columns(mut self, columns: usize) -> Self {
+        self.parts.columns = columns;
         self
     }
 
