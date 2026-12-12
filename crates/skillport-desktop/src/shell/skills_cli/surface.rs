@@ -5,12 +5,18 @@ use gpui::Div;
 use std::cell::Cell;
 use std::rc::Rc;
 use view::{Install, Step};
+mod detail;
 mod install;
+mod remove;
+use skillport_core::services::skills_cli::{SkillsCliRemovePlan, SkillsCliSkillDoc};
+use view::Mutation;
 
 pub(super) const KEY: &str = "skills-cli-surface";
 
 pub(super) enum Mode {
     Install,
+    Detail(String, bool),
+    Remove(Vec<String>),
 }
 
 struct Panel {
@@ -21,6 +27,11 @@ struct Panel {
     error: Option<SharedString>,
     input: Entity<InputState>,
     install: Install,
+    document: Option<SkillsCliSkillDoc>,
+    reader: ui::DocumentReader,
+    plans: Vec<SkillsCliRemovePlan>,
+    force: bool,
+    confirm_unlink: Option<String>,
     sizes: ui::FixedRows,
     scroll: ui::VirtualListScrollHandle,
 }
@@ -33,12 +44,19 @@ impl Page {
         if self.busy(cx) {
             return;
         }
-        let title = match mode {
+        let title = match &mode {
             Mode::Install if data.doctor.is_err() => return,
             Mode::Install => t(k::install::title),
+            Mode::Detail(name, _) => t_with(k::detail::dialogAria, &[("name", name)]),
+            Mode::Remove(names) => remove::title(names),
         };
         let locked = Rc::new(Cell::new(false));
         let model = self.model.clone();
+        let initial = match &mode {
+            Mode::Detail(name, _) => Some(Request::Document(name.clone())),
+            Mode::Remove(names) => Some(Request::Plan(names.clone())),
+            _ => None,
+        };
         let panel = cx.new(|cx: &mut Context<Panel>| {
             cx.observe_in(&model, w, |p, model, w, cx| {
                 let m = model.read(cx);
@@ -66,10 +84,18 @@ impl Page {
                 error: None,
                 input,
                 install: Install::default(),
+                document: None,
+                reader: ui::DocumentReader::default(),
+                plans: vec![],
+                force: false,
+                confirm_unlink: None,
                 sizes: ui::FixedRows::new(size::LIST_ROW),
                 scroll: ui::VirtualListScrollHandle::new(),
             }
         });
+        if let Some(request) = initial {
+            panel.update(cx, |p, cx| p.submit(request, cx));
+        }
         ui::Dialog::sheet(KEY, title)
             .body(panel)
             .lock_while(locked)
@@ -118,6 +144,62 @@ impl Panel {
     fn receive(&mut self, outcome: &Outcome, w: &mut Window, cx: &mut Context<Self>) {
         self.locked.set(false);
         match outcome {
+            Outcome::Done(Reply::Document(doc)) if matches!(&self.mode,Mode::Detail(name,_) if name==&doc.skill_name) =>
+            {
+                self.document = Some(doc.clone());
+            }
+            Outcome::Done(Reply::Plans(plans)) => self.plans = plans.clone(),
+            Outcome::Done(Reply::Placed(action, result, skipped)) => {
+                let text = t_with(
+                    if *action == Mutation::Link {
+                        k::batch::linkPartial
+                    } else {
+                        k::batch::unlinkPartial
+                    },
+                    &[
+                        ("succeeded", &result.succeeded.len().to_string()),
+                        ("failed", &result.failed.len().to_string()),
+                        ("skipped", &(skipped + result.skipped.len()).to_string()),
+                    ],
+                );
+                if result.failed.is_empty() {
+                    Toast::success(text).push(w, cx);
+                } else {
+                    self.error = Some(text);
+                }
+                self.confirm_unlink = None;
+            }
+            Outcome::Batch {
+                kind: Job::Remove,
+                succeeded,
+                failed,
+            } => {
+                let text = t_with(
+                    k::batch::removePartial,
+                    &[
+                        ("succeeded", &succeeded.to_string()),
+                        ("failed", &failed.len().to_string()),
+                    ],
+                );
+                if failed.is_empty() {
+                    ui::close_dialog(KEY, w, cx);
+                    Toast::success(text).push(w, cx);
+                } else {
+                    self.error = Some(
+                        format!(
+                            "{} · {} · {}",
+                            text,
+                            failed[0].0,
+                            i18n::format_backend_error(&failed[0].1)
+                        )
+                        .into(),
+                    );
+                    let names = failed.iter().map(|(name, _)| name.clone()).collect();
+                    self.mode = Mode::Remove(names);
+                    self.plans.clear();
+                    self.force = false;
+                }
+            }
             Outcome::Failed(_, err) => self.error = Some(i18n::format_backend_error(err)),
             Outcome::Done(Reply::Preview(preview)) => {
                 self.install.publish(
@@ -175,8 +257,10 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = match self.mode {
+        let content = match &self.mode {
             Mode::Install => self.install_view(cx),
+            Mode::Detail(name, links) => self.detail(name.clone(), *links, cx),
+            Mode::Remove(names) => self.remove(names.clone(), cx),
         };
         column()
             .children(

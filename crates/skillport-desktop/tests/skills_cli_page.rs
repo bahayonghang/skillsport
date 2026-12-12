@@ -81,6 +81,51 @@ impl Source for Fixture {
                     None,
                 )
             }
+            Request::Document(skill_name) => {
+                calls.push(format!("doc:{skill_name}"));
+                Reply::Document(SkillsCliSkillDoc {
+                    skill_name,
+                    content: "# Demo".into(),
+                    byte_size: 6,
+                })
+            }
+            Request::Placement(action, items, skipped) => {
+                calls.push(format!(
+                    "place:{action:?}:{}:{}",
+                    items[0].skill_name, items[0].skillport_agent_id
+                ));
+                Reply::Placed(
+                    action,
+                    SkillsCliPlacementMutationOutcome {
+                        succeeded: vec![SkillsCliPlacementMutationItem {
+                            skill_name: "alpha".into(),
+                            agent_id: "cursor".into(),
+                        }],
+                        ..Default::default()
+                    },
+                    skipped,
+                )
+            }
+            Request::Plan(names) => {
+                calls.push(format!("plan:{}", names.join(",")));
+                Reply::Plans(
+                    names
+                        .into_iter()
+                        .map(|skill_name| SkillsCliRemovePlan {
+                            skill_name,
+                            confirmable: true,
+                            owned_canonical: true,
+                            managed_placements: vec![],
+                            retained_direct_copies: vec![],
+                            conflicts: vec![],
+                        })
+                        .collect(),
+                )
+            }
+            Request::Remove(name, force) => {
+                calls.push(format!("remove:{name}:{force}"));
+                Reply::Changed(vec![name])
+            }
             _ => panic!("unexpected request"),
         };
         Box::pin(async move { Ok(reply) })
@@ -116,4 +161,31 @@ fn inventory_is_local_and_selectable(cx: &mut TestAppContext) {
         .lock()
         .unwrap()
         .contains(&"install:org/repo:next:cursor".into()));
+    tap(cx, "skill-card-alpha");
+    press(cx, "enter");
+    wait(cx, "cli-document");
+    tap(cx, "cli-placement-0");
+    wait(cx, "cli-detail-ready");
+    tap(cx, "cli-detail-remove");
+    wait(cx, "cli-remove-confirm");
+    assert!(!fixture
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|s| s.starts_with("remove:")));
+    tap(cx, "cli-remove-confirm");
+    wait(cx, "skills-cli-ready");
+    let calls = fixture.0.lock().unwrap();
+    for expected in [
+        "doc:alpha",
+        "place:Link:alpha:cursor",
+        "plan:alpha",
+        "remove:alpha:false",
+    ] {
+        assert!(
+            calls.iter().any(|call| call == expected),
+            "{expected} {calls:?}"
+        );
+    }
 }

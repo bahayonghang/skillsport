@@ -203,7 +203,13 @@ impl Page {
             .map(ToString::to_string)
             .collect()
     }
-    fn card(&self, _key: &str, _action: SkillsCliAction, _w: &mut Window, _cx: &mut Context<Self>) {
+    fn card(&self, key: &str, action: SkillsCliAction, w: &mut Window, cx: &mut Context<Self>) {
+        let mode = match action {
+            SkillsCliAction::Detail => Mode::Detail(key.to_owned(), false),
+            SkillsCliAction::ManageLinks => Mode::Detail(key.to_owned(), true),
+            SkillsCliAction::Uninstall => Mode::Remove(vec![key.to_owned()]),
+        };
+        self.open(mode, w, cx);
     }
     fn project(&mut self, debounce: bool, cx: &mut Context<Self>) {
         let Some(data) = self.inventory.clone() else {
