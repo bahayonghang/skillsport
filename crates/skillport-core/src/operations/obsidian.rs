@@ -1,6 +1,9 @@
 //! Tauri IPC shells for Obsidian vault scanning + source-import. Replaces the
 //! corresponding entry points that used to live in `commands::discover`.
 
+mod source;
+pub use source::{import_source, read_source, Destination, SourceKey};
+
 use crate::OperationRunner;
 use std::path::{Path, PathBuf};
 
