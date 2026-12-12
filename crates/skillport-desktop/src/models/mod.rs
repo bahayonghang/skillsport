@@ -8,5 +8,6 @@ pub mod import_intent;
 pub mod platforms;
 pub mod projects;
 pub mod settings;
+pub mod settings_data;
 pub mod startup;
 pub mod target;

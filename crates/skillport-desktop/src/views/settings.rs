@@ -8,17 +8,24 @@
 //! - [`search`]: the live search over both languages and the canonical
 //!   setting keys;
 //! - [`layout`]: the card wrap rule and the "centre the matched row" scroll
-//!   maths.
+//!   maths;
+//! - [`ai`] / [`targets`]: the AI provider and SSH / WSL form rules (1.x
+//!   `settingsViewModel.ts`, `aiProviderConfig.ts`).
 //!
 //! No GPUI; the page view lives in `shell/settings/`.
 
+pub mod ai;
 pub mod catalog;
 pub mod layout;
+pub mod platforms;
 pub mod search;
+pub mod targets;
 
 pub use catalog::{entries, entry, Category, Entry};
 pub use layout::{centered_offset, control_wraps, LABEL_MIN_W};
 pub use search::{search, Hit};
 
+#[cfg(test)]
+mod form_tests;
 #[cfg(test)]
 mod tests;
