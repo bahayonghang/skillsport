@@ -59,6 +59,7 @@ const CONTEXT: &str = shortcuts::context::SHELL;
 /// must be added after the library's `Input` keys to win over them.
 pub fn bind_keys(cx: &mut App) {
     use shortcuts::context::{PALETTE, PALETTE_INPUT, SHEET};
+    super::usage::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("alt-left", NavigateBack, Some(CONTEXT)),
@@ -78,6 +79,7 @@ pub fn bind_keys(cx: &mut App) {
 /// The models the shell reads. `SettingsModel` (and `AppearanceModel`, for
 /// the theme toggle) are the installed globals.
 pub struct ShellDeps {
+    pub usage: Entity<crate::models::usage::UsageModel>,
     pub marketplace: Entity<crate::models::marketplace::MarketplaceModel>,
     pub skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
     pub dashboard: Entity<crate::models::dashboard::DashboardModel>,
@@ -170,6 +172,7 @@ impl AppShell {
                 deps.platforms.clone(),
                 deps.central.clone(),
             ),
+            deps.usage,
             deps.skills_cli,
             deps.dashboard,
             deps.central.clone(),
@@ -182,6 +185,10 @@ impl AppShell {
         cx.defer_in(window, |this, _, cx| this.index_skills(cx));
         let subscriptions = vec![
             cx.observe(&updates, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&pages.usage, window, |this, _, key, window, cx| {
+                window.focus(&this.focus, cx);
+                this.navigate(Route::Skill(key.clone()), cx);
+            }),
             cx.subscribe_in(&pages.dashboard, window, |this, _, action, window, cx| {
                 use super::dashboard::Action;
                 // The initiating button leaves the focus tree on navigation.

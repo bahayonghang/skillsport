@@ -16,6 +16,7 @@ use gpui::{
 
 /// The page views the shell keeps alive.
 pub struct Pages {
+    pub(super) usage: Entity<super::usage::Page>,
     pub(super) marketplace: super::marketplace::Slot,
     collections: Entity<super::collections::Page>,
     skills_cli: super::skills_cli::Slot,
@@ -36,6 +37,7 @@ impl Pages {
         marketplace: super::marketplace::Slot,
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
+        usage: Entity<crate::models::usage::UsageModel>,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
         dashboard: Entity<crate::models::dashboard::DashboardModel>,
         central: Entity<CentralModel>,
@@ -73,6 +75,7 @@ impl Pages {
                 super::collections::Page::new(collections, central_page.clone(), window, cx)
             }),
             projects,
+            usage: cx.new(|cx| super::usage::Page::new(usage, target.clone(), window, cx)),
             marketplace,
             skills_cli: super::skills_cli::Slot::new(skills_cli, target.clone()),
             platform: super::platform::Slot::new(
@@ -113,6 +116,9 @@ impl Pages {
         self.collections.update(cx, |page, cx| {
             page.show(matches!(route, Route::Collections), cx)
         });
+        self.usage.update(cx, |page, cx| {
+            page.layout(matches!(route, Route::Usage), content_width, cx)
+        });
         let visible = matches!(route, Route::Dashboard);
         self.dashboard
             .update(cx, |page, cx| page.layout(visible, content_width, cx));
@@ -125,6 +131,7 @@ impl Pages {
             self.platform.clear();
         }
         match route {
+            Route::Usage => self.usage.clone().into_any_element(),
             Route::Collections => self.collections.clone().into_any_element(),
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),

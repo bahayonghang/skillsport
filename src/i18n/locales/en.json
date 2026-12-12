@@ -913,6 +913,7 @@
     },
     "heatmap": {
       "ariaLabel": "Skill calls over the last 16 weeks",
+      "weekdays": "Mon Tue Wed Thu Fri Sat Sun",
       "cellLabel": "{{date}}: {{count}} calls",
       "less": "Less",
       "more": "More"
@@ -972,6 +973,7 @@
           "confirm": "Unlink ({{count}})",
           "cancel": "Cancel",
           "success": "Unlinked {{count}} agent installations.",
+          "batchIncomplete": "Unlinked {{succeeded}} installations. {{failed}} failed.",
           "partialFailure": "Removed {{succeeded}} of {{failed}} agent installations; see the list for failures.",
           "triggerLabel": "Unlink {{skill}} from agents",
           "allDisabledTitle": "Every installation of this skill is locked and cannot be unlinked."

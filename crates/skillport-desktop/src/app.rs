@@ -233,6 +233,7 @@ fn open_main_window(
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
             marketplace: models.marketplace,
+            usage: models.usage,
             skills_cli: models.skills_cli,
             dashboard,
             central: models.central,

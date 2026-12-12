@@ -913,6 +913,7 @@
     },
     "heatmap": {
       "ariaLabel": "最近 16 周技能调用热力图",
+      "weekdays": "一 二 三 四 五 六 日",
       "cellLabel": "{{date}}：{{count}} 次调用",
       "less": "少",
       "more": "多"
@@ -972,6 +973,7 @@
           "confirm": "移除 ({{count}})",
           "cancel": "取消",
           "success": "已移除 {{count}} 个 Agent 安装。",
+          "batchIncomplete": "已解除 {{succeeded}} 个链接，{{failed}} 个失败。",
           "partialFailure": "已移除 {{succeeded}} 个，{{failed}} 个失败；失败项见下方列表。",
           "triggerLabel": "从 Agent 中移除 {{skill}}",
           "allDisabledTitle": "此技能的所有安装都不可移除。"
