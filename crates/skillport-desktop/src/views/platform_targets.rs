@@ -286,7 +286,7 @@ pub fn install_destinations<'a>(
 
 /// 1.x `selectUniversalInstallAgent`: the best-ranked visible member, else
 /// the best-ranked member, else the first visible.
-fn install_agent<'a>(all: &[&'a AgentWithStatus], visible: &[&'a str]) -> &'a str {
+pub(crate) fn install_agent<'a>(all: &[&'a AgentWithStatus], visible: &[&'a str]) -> &'a str {
     let mut preferred: Vec<&UniversalMember> = UNIVERSAL_REGISTRY
         .iter()
         .filter(|m| m.install_preference.is_some())

@@ -6,6 +6,7 @@ pub mod detail;
 pub mod platform;
 pub mod platform_targets;
 pub mod project_order;
+pub mod projects;
 pub mod settings;
 pub mod skill_document;
 pub mod skill_installations;
