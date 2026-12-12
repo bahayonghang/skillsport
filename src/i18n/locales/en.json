@@ -3176,6 +3176,8 @@
     }
   },
   "projects": {
+    "uninstallWarning": "Uninstall “{{skill}}” from this project? This removes the link or folder shown below.",
+    "localOnly": "Switch to Local to manage projects and scan for skills.",
     "title": "Projects",
     "subtitle": "Manage project-local skills for each project you add",
     "addProject": "Add Project",

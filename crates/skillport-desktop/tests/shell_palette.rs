@@ -207,6 +207,18 @@ fn a_palette_opened_before_platforms_and_projects_load_tracks_both(cx: &mut Test
     assert!(!has_group(cx, SearchGroup::Projects));
     type_text(cx, "gamma");
     *gate.lock().unwrap() = true;
+    settle(cx, |cx| {
+        harness.platforms.read(cx).central_count().is_some()
+    });
+    // Discover indexes the local disk only. A remote refresh must not
+    // reintroduce a local path, even with a matching query already open.
+    assert!(harness
+        .projects
+        .read_with(cx, |model, _| model.projects().is_empty()));
+    assert!(!has_group(cx, SearchGroup::Projects));
+    harness
+        .target
+        .update(cx, |model, cx| model.switch("local", cx));
     settle(cx, |cx| !harness.projects.read(cx).projects().is_empty());
     press(cx, "enter");
     assert_eq!(route(&harness, cx), Route::Project("gamma".into()));
