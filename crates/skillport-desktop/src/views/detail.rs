@@ -7,7 +7,7 @@ use crate::{
         keys::{common, detail as strings},
         t,
     },
-    models::detail::{Detail, DetailServices, DetailState, SkillDetailModel, SkillKey},
+    models::detail::{Change, Detail, DetailServices, DetailState, SkillDetailModel, SkillKey},
     shell::app_shell::NavigateBack,
     theme::{
         self,
@@ -68,7 +68,9 @@ impl SkillDetailView {
             })];
             if let Some(services) = cx.try_global::<DetailServices>() {
                 let platforms = services.platforms.clone();
+                let central = services.central.clone();
                 subscriptions.push(cx.observe(&platforms, |_, _, cx| cx.notify()));
+                subscriptions.push(cx.observe(&central, |_, _, cx| cx.notify()));
             }
             Self {
                 model,

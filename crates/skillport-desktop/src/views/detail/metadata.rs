@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     i18n::keys::{central, platform},
-    ui::{with_tooltip, Badge},
+    ui::{with_tooltip, Badge, Select},
 };
 
 /// A repository name should never turn into a file or application link.
@@ -76,7 +76,10 @@ impl SkillDetailView {
                 (Some(owner), Some(repo)) => format!("{owner}/{repo}"),
                 _ => repo.name.clone(),
             };
-            card = card.child(field(t(strings::repository), name, cx));
+            card = card.child(
+                field(t(strings::repository), name, cx)
+                    .debug_selector(|| "detail-repository".into()),
+            );
             if let Some(url) = github_url(
                 repo.url.as_deref(),
                 repo.owner.as_deref(),
@@ -96,6 +99,7 @@ impl SkillDetailView {
             card = card
                 .child(
                     div()
+                        .debug_selector(|| "detail-tags".into())
                         .text_role(TextRole::Meta)
                         .child(t(central::topFilterTagsLabel)),
                 )
@@ -147,6 +151,62 @@ impl SkillDetailView {
                             .filter_map(|(label, value)| Some(field(t(label), value?.clone(), cx))),
                     ),
             );
+        }
+        if !skill.is_central || skill.is_read_only {
+            return card;
+        }
+        let services = cx.global::<DetailServices>();
+        let Some(library) = services
+            .central
+            .read(cx)
+            .library()
+            .filter(|lib| lib.target == services.target.read(cx).state().active().id)
+        else {
+            return card;
+        };
+        let repositories = library
+            .repositories
+            .iter()
+            .map(|entry| &entry.repository)
+            .filter(|repo| {
+                !repo.is_unknown
+                    && skill
+                        .repository
+                        .as_ref()
+                        .is_none_or(|current| current.id != repo.id)
+            })
+            .map(|repo| (repo.name.clone(), Change::Repository(repo.id.clone())));
+        let tags = library
+            .tags
+            .iter()
+            .filter(|tag| !skill.tags.iter().any(|current| current.id == tag.id))
+            .map(|tag| (tag.name.clone(), Change::Tag(tag.id.clone())));
+        for (id, label, options) in [
+            (
+                "detail-assign-repo",
+                central::assignRepository,
+                repositories.collect::<Vec<_>>(),
+            ),
+            (
+                "detail-assign-tag",
+                central::assignTag,
+                tags.collect::<Vec<_>>(),
+            ),
+        ] {
+            if options.is_empty() {
+                continue;
+            }
+            let model = self.model.clone();
+            let select = Select::new(id, t(label))
+                .placeholder(t(label))
+                .options(options.iter().map(|(name, _)| name.clone().into()))
+                .disabled(model.read(cx).feedback.is_submitting())
+                .on_change(move |index, window, cx| {
+                    model.update(cx, |model, cx| {
+                        model.change(options[index].1.clone(), window, cx)
+                    })
+                });
+            card = card.child(div().debug_selector(move || id.into()).child(select));
         }
         card
     }

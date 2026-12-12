@@ -103,6 +103,27 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
             )
             .await
             .unwrap();
+            skillport_core::operations::central_metadata::create_skill_tag(
+                &state,
+                "Viewer tag".into(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            skillport_core::operations::central_metadata::create_or_update_skill_repository(
+                &state,
+                None,
+                "Viewer tools".into(),
+                Some("github".into()),
+                Some("sample".into()),
+                Some("view-tools".into()),
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
             // CLI-authored cache rows are visible without any provider call.
             use skillport_core::cli_api::{CliContext, NoteInput};
             let cli = CliContext::new(state.db.clone(), state.secrets.clone());
@@ -170,6 +191,17 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
     assert!(cx.debug_bounds("detail-paths").is_none());
     shown(cx, "detail-collections");
     shown(cx, "detail-projects");
+    cx.simulate_resize(gpui::size(gpui::px(1300.), gpui::px(1080.)));
+    shown(cx, "detail-assign-tag");
+    let tag = cx.debug_bounds("detail-assign-tag").unwrap().center();
+    click(cx, tag.x, tag.y);
+    press(cx, "home enter");
+    shown(cx, "detail-tags");
+    shown(cx, "detail-assign-repo");
+    let repository = cx.debug_bounds("detail-assign-repo").unwrap().center();
+    click(cx, repository.x, repository.y);
+    press(cx, "home enter");
+    shown(cx, "detail-repository");
     let tabs = cx.debug_bounds("skill-tabs").unwrap();
     click(cx, tabs.left() + gpui::px(32.), tabs.center().y);
     press(cx, "right");

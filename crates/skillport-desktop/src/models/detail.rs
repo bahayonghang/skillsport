@@ -63,12 +63,20 @@ pub enum DetailState {
     Failed(IpcError),
 }
 
+#[derive(Clone)]
+pub(crate) enum Change {
+    Install(String),
+    Remove(String),
+    Repository(String),
+    Tag(String),
+}
+
 pub struct SkillDetailModel {
     key: SkillKey,
     state: DetailState,
     load: Option<Task<()>>,
     file_action: Option<Task<()>>,
-    installation: Option<Task<()>>,
+    change: Option<Task<()>>,
     pub feedback: crate::ui::ActionFeedback,
     explanation: explanation::Explanation,
     explanation_task: Option<Task<()>>,
@@ -83,7 +91,7 @@ impl SkillDetailModel {
                 state: DetailState::Loading,
                 load: None,
                 file_action: None,
-                installation: None,
+                change: None,
                 feedback: Default::default(),
                 explanation: Default::default(),
                 explanation_task: None,
@@ -100,61 +108,77 @@ impl SkillDetailModel {
         &self.state
     }
 
-    pub fn set_installed(
+    pub(crate) fn change(
         &mut self,
-        agent: String,
-        install: bool,
+        change: Change,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
-        use skillport_core::operations::linker;
+        use skillport_core::operations::{central_metadata, linker};
         let DetailState::Ready(detail) = &self.state else {
             return;
         };
         let services = cx.global::<DetailServices>().clone();
         let agents = services.platforms.read(cx).agents();
-        if detail.skill.is_read_only
-            || agent == "central"
-            || detail.skill.is_central
-                && agents
-                    .iter()
-                    .find(|item| item.id == agent)
-                    .is_some_and(|item| {
-                        crate::views::skill_installations::shared_root(agents, item)
-                    })
-            || !self.feedback.begin()
-        {
+        let allowed = match &change {
+            Change::Install(agent) | Change::Remove(agent) => {
+                agent != "central"
+                    && !(detail.skill.is_central
+                        && agents
+                            .iter()
+                            .find(|item| item.id == *agent)
+                            .is_some_and(|item| {
+                                crate::views::skill_installations::shared_root(agents, item)
+                            }))
+            }
+            Change::Repository(_) | Change::Tag(_) => detail.skill.is_central,
+        };
+        if !allowed || detail.skill.is_read_only || !self.feedback.begin() {
             return;
         }
+        let remove = matches!(change, Change::Remove(_));
+        let platforms_changed = remove || matches!(change, Change::Install(_));
         let id = detail.skill.id.clone();
-        let row = (agent == "claude-code" && detail.skill.source_kind.as_deref() == Some("user"))
-            .then(|| detail.skill.row_id.clone());
+        let row = (matches!(&change, Change::Remove(agent) if agent == "claude-code")
+            && detail.skill.source_kind.as_deref() == Some("user"))
+        .then(|| detail.skill.row_id.clone());
+        let target = services.target.read(cx).state().active().id.clone();
         let core = services.core.clone();
         let operation = spawn_core(cx, async move {
             let state = core.get().await.map_err(state_error)?;
-            if install {
-                linker::install_skill_to_agent(&state, id, agent, None)
+            super::central::library::check_target(&state, &target).await?;
+            match change {
+                Change::Install(agent) => linker::install_skill_to_agent(&state, id, agent, None)
                     .await
-                    .map(|_| ())
-            } else {
-                linker::uninstall_skill_from_agent(&state, id, agent, row).await
+                    .map(|_| ()),
+                Change::Remove(agent) => {
+                    linker::uninstall_skill_from_agent(&state, id, agent, row).await
+                }
+                Change::Tag(tag) => {
+                    central_metadata::assign_skill_tags(&state, vec![id], vec![tag]).await
+                }
+                Change::Repository(repo) => {
+                    central_metadata::assign_skills_to_repository(&state, repo, vec![id]).await
+                }
             }
         });
-        self.installation = Some(cx.spawn_in(window, async move |this, cx| {
+        self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = operation.await.unwrap_or_else(|_| Err(task_error()));
             let _ = this.update_in(cx, |model, window, cx| {
                 match result {
                     Ok(()) => {
                         model.feedback.succeed();
-                        if !install {
+                        if remove {
                             crate::ui::close_dialog("remove-install", window, cx);
                         }
                         services
                             .central
                             .update(cx, |central, cx| central.reload(cx));
-                        services
-                            .platforms
-                            .update(cx, |platforms, cx| platforms.reload(cx));
+                        if platforms_changed {
+                            services
+                                .platforms
+                                .update(cx, |platforms, cx| platforms.reload(cx));
+                        }
                         model.reload(cx);
                     }
                     Err(error) => crate::ui::report_failure(

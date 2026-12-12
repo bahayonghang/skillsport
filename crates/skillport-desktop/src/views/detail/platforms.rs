@@ -84,7 +84,7 @@ impl SkillDetailView {
                                     t(strings::uninstallPlatformConfirm),
                                     move |window, cx| {
                                         model.update(cx, |model, cx| {
-                                            model.set_installed(agent.clone(), false, window, cx)
+                                            model.change(Change::Remove(agent.clone()), window, cx)
                                         });
                                     },
                                 )
@@ -134,7 +134,7 @@ impl SkillDetailView {
                     .disabled(feedback.is_submitting())
                     .on_change(move |index, window, cx| {
                         model.update(cx, |model, cx| {
-                            model.set_installed(ids[index].clone(), true, window, cx)
+                            model.change(Change::Install(ids[index].clone()), window, cx)
                         })
                     }),
             );
