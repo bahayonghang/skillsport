@@ -1,0 +1,408 @@
+//! The shared lifecycle for Central actions. The dialog owns the preview,
+//! the Central entity owns writes and survives a route or target change.
+use super::*;
+use crate::models::central::management::{Change, Finished, Report};
+use crate::ui::{Checkbox, TextInput, Toast};
+use crate::views::central::actions::{Delete, Install, Uninstall};
+use gpui::{Div, FocusHandle};
+use skillport_core::services::central_skills::BatchDeleteCentralSkillPreviewResult;
+use std::{cell::Cell, rc::Rc};
+
+mod clear;
+mod delete;
+mod install;
+mod tasks;
+
+const WINDOW: &str = "central-manage";
+
+impl CentralPage {
+    pub(super) fn bulk(&self, cx: &Context<Self>) -> Div {
+        let selected = self.list.read(cx).selection().len();
+        let button = |tag: &'static str, label: SharedString, action| {
+            div().debug_selector(move || tag.into()).child(
+                Button::new(tag, label)
+                    .disabled(self.projecting.is_some() || self.central.read(cx).mutating())
+                    .on_click(
+                        cx.listener(move |this, _, w, cx| this.open_manage(action, None, w, cx)),
+                    ),
+            )
+        };
+        line()
+            .flex_wrap()
+            .px(spacing::PAGE)
+            .py(spacing::XS)
+            .flex_shrink_0()
+            .child(button(
+                "central-bulk-install",
+                count(c::batchInstallSelected, selected),
+                CentralAction::InstallTo,
+            ))
+            .child(button(
+                "central-bulk-uninstall",
+                t(c::uninstallFromPlatforms),
+                CentralAction::UninstallFromPlatforms,
+            ))
+            .child(button(
+                "central-bulk-delete",
+                count(c::batchDeleteSelected, selected),
+                CentralAction::Delete,
+            ))
+            .child(
+                Button::new("clear-selection", t(c::clearSelection))
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.list.update(cx, |list, cx| list.clear_selection(cx))
+                    })),
+            )
+    }
+
+    pub(super) fn open_manage(
+        &self,
+        action: CentralAction,
+        key: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let bulk = key.is_none();
+        let ids = key
+            .map(|k| vec![k])
+            .unwrap_or_else(|| self.list.read(cx).selected_keys());
+        let Some(library) = self.library.clone() else {
+            return;
+        };
+        if ids.is_empty()
+            || self.projecting.is_some()
+            || self.central.read(cx).mutating()
+            || self.target.read(cx).state().switching().is_some()
+        {
+            return;
+        }
+        let selected: HashSet<_> = ids.iter().map(|id| id.as_ref()).collect();
+        let rows: Vec<_> = library
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| selected.contains(r.skill.id.as_str()).then_some(i))
+            .collect();
+        if rows.len() != ids.len() {
+            return;
+        }
+        let target = self.target.read(cx).state().active();
+        let (title, form) = match action {
+            CentralAction::Delete => (
+                if rows.len() == 1 {
+                    t_with(
+                        c::deleteSkillLabel,
+                        &[("name", &library.rows[rows[0]].skill.name)],
+                    )
+                } else {
+                    count(c::batchDeleteTitle, rows.len())
+                },
+                Form::Delete(Delete::default(), None),
+            ),
+            CentralAction::UninstallFromPlatforms => (
+                t(c::batchUninstallTitle),
+                Form::Uninstall(Uninstall::new(rows.iter().map(|&i| &library.rows[i].skill))),
+            ),
+            CentralAction::InstallTo => {
+                let title = if rows.len() == 1 {
+                    t_with(
+                        keys::installDialog::title,
+                        &[("name", &library.rows[rows[0]].skill.name)],
+                    )
+                } else {
+                    t(c::batchInstallTitle)
+                };
+                (title, Form::Install(Install::new(target)))
+            }
+            _ => return,
+        };
+        let cancel = cx.focus_handle().tab_stop(true);
+        let locked = Rc::new(Cell::new(false));
+        let input = ui::input_state(
+            t(if target.kind == TargetKind::Local {
+                c::batchInstallProjectPathPlaceholder
+            } else {
+                c::batchInstallRemoteProjectPathPlaceholder
+            }),
+            window,
+            cx,
+        );
+        let body = cx.new(|cx: &mut Context<Manage>| {
+            cx.observe_in(&self.target, window, |m, target, window, cx| {
+                if target.read(cx).state().active().id != m.library.target {
+                    m.locked.set(false);
+                    crate::shell::settings::close_platform_drawer(window, cx);
+                    ui::close_dialog(WINDOW, window, cx);
+                }
+            })
+            .detach();
+            cx.observe(&self.platforms, |m, _, cx| {
+                m.refresh(cx);
+                cx.notify()
+            })
+            .detach();
+            cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify())
+                .detach();
+            cx.subscribe_in(&self.central, window, |m, _, event: &Finished, w, cx| {
+                m.finish(event, w, cx)
+            })
+            .detach();
+            let mut dialog = Manage {
+                library,
+                rows,
+                form,
+                selection: bulk.then(|| self.list.clone()),
+                central: self.central.clone(),
+                platforms: self.platforms.clone(),
+                input,
+                cancel: cancel.clone(),
+                locked: locked.clone(),
+                error: None,
+                report: None,
+                preview: None,
+            };
+            dialog.refresh(cx);
+            if matches!(dialog.form, Form::Delete(..)) {
+                dialog.preview_delete(window, cx);
+            }
+            dialog
+        });
+        Dialog::new(WINDOW, title)
+            .width(crate::theme::tokens::palette::PALETTE_W)
+            .body(body)
+            .lock_while(locked)
+            .open(window, cx);
+        cancel.focus(window, cx);
+    }
+}
+
+enum Form {
+    Install(Install),
+    Uninstall(Uninstall),
+    Delete(Delete, Option<BatchDeleteCentralSkillPreviewResult>),
+}
+
+struct Manage {
+    library: Arc<Library>,
+    rows: Vec<usize>,
+    selection: Option<Entity<CardList<CentralCard>>>,
+    form: Form,
+    central: Entity<CentralModel>,
+    platforms: Entity<PlatformModel>,
+    input: Entity<InputState>,
+    cancel: FocusHandle,
+    locked: Rc<Cell<bool>>,
+    error: Option<SharedString>,
+    report: Option<Report>,
+    preview: Option<Task<()>>,
+}
+
+fn line() -> Div {
+    div().flex().items_center().gap(spacing::SM)
+}
+fn stack() -> Div {
+    div().flex().flex_col().w_full().gap(spacing::MD)
+}
+fn note(label: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_color(theme::tokens(cx).muted)
+        .text_role(TextRole::Meta)
+        .child(label.into())
+}
+fn count(key: i18n::Key, value: usize) -> SharedString {
+    t_with(key, &[("count", &value.to_string())])
+}
+
+impl Manage {
+    fn refresh(&mut self, cx: &App) {
+        if let Form::Install(form) = &mut self.form {
+            let m = self.platforms.read(cx);
+            let single = (self.rows.len() == 1).then(|| &self.library.rows[self.rows[0]].skill);
+            form.refresh(m.agents(), m.visibility(), single);
+        }
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .map(|&i| self.library.rows[i].skill.id.clone())
+            .collect()
+    }
+
+    fn submit(&mut self, change: Change, cx: &mut Context<Self>) {
+        if self.locked.get() {
+            return;
+        }
+        self.error = None;
+        self.report = None;
+        let started = self
+            .central
+            .update(cx, |m, cx| m.change(change, &self.library.target, cx));
+        self.locked.set(started);
+        if !started {
+            self.error = Some(t(keys::shell::operationFailed));
+        }
+        cx.notify();
+    }
+
+    fn finish(&mut self, event: &Finished, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.locked.replace(false) {
+            return;
+        }
+        match &event.result {
+            Err(e) => {
+                let message = i18n::format_backend_error(e);
+                Toast::error(message.clone()).push(w, cx);
+                self.error = Some(message);
+            }
+            Ok(report) => {
+                if let Some(list) = &self.selection {
+                    let mut failed: Vec<_> = report
+                        .failed
+                        .iter()
+                        .map(|(id, _, _)| SharedString::from(id.clone()))
+                        .collect();
+                    if let Form::Delete(_, Some(preview)) = &self.form {
+                        failed.extend(
+                            preview
+                                .failed
+                                .iter()
+                                .map(|r| SharedString::from(r.skill_id.clone())),
+                        );
+                    }
+                    list.update(cx, |l, cx| l.retain_selection(&failed, cx));
+                }
+                let message = match &self.form {
+                    Form::Delete(_, _) => {
+                        if report.failed.is_empty() {
+                            count(c::batchDeleteSuccess, report.succeeded)
+                        } else {
+                            t_with(
+                                c::batchDeletePartialError,
+                                &[
+                                    ("succeeded", &report.succeeded.to_string()),
+                                    ("failed", &report.failed.len().to_string()),
+                                ],
+                            )
+                        }
+                    }
+                    Form::Uninstall(_) => t_with(
+                        if report.failed.is_empty() {
+                            c::batchUninstallSuccess
+                        } else {
+                            c::batchUninstallPartial
+                        },
+                        &[
+                            ("succeeded", &report.succeeded.to_string()),
+                            ("skipped", &report.skipped.to_string()),
+                            ("failed", &report.failed.len().to_string()),
+                        ],
+                    ),
+                    Form::Install(_) => t_with(
+                        if report.failed.is_empty() {
+                            c::batchInstallSkippedToast
+                        } else {
+                            c::batchInstallPartialToast
+                        },
+                        &[
+                            ("succeededCount", &report.succeeded.to_string()),
+                            ("skippedCount", &report.skipped.to_string()),
+                            ("failedCount", &report.failed.len().to_string()),
+                        ],
+                    ),
+                };
+                if report.failed.is_empty() {
+                    ui::close_dialog(WINDOW, w, cx);
+                    Toast::success(message).push(w, cx);
+                    return;
+                }
+                self.report = Some(report.clone());
+                self.error = Some(message);
+            }
+        }
+        cx.notify();
+    }
+
+    fn footer(&self, cx: &mut Context<Self>) -> Div {
+        let busy = self.locked.get();
+        let close = Button::new("central-cancel", t(keys::common::cancel))
+            .track_focus(&self.cancel)
+            .disabled(busy)
+            .on_click(|_, w, cx| ui::close_dialog(WINDOW, w, cx));
+        let confirm = match &self.form {
+            Form::Delete(_, preview) => Button::new("delete", t(c::confirmBatchDelete))
+                .destructive()
+                .disabled(
+                    preview.as_ref().is_none_or(|p| p.previews.is_empty()) || self.report.is_some(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.delete(false, cx))),
+            Form::Uninstall(plan) => {
+                Button::new("uninstall", count(c::confirmBatchUninstall, plan.count()))
+                    .destructive()
+                    .disabled(plan.count() == 0 || self.report.is_some())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Form::Uninstall(plan) = &this.form {
+                            this.submit(Change::Uninstall(plan.clone()), cx)
+                        }
+                    }))
+            }
+            Form::Install(form) => {
+                let selected = form.selected().count();
+                Button::new(
+                    "install",
+                    t_with(
+                        c::batchInstallConfirm,
+                        &[
+                            ("skillCount", &self.rows.len().to_string()),
+                            ("platformCount", &selected.to_string()),
+                        ],
+                    ),
+                )
+                .primary()
+                .disabled(selected == 0)
+                .on_click(cx.listener(|this, _, _, cx| this.install(cx)))
+            }
+        };
+        line()
+            .justify_end()
+            .flex_wrap()
+            .child(close)
+            .children(self.force_button(cx))
+            .child(
+                div()
+                    .debug_selector(|| "central-confirm".into())
+                    .child(confirm.loading(busy)),
+            )
+    }
+}
+
+impl Render for Manage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut content = match &self.form {
+            Form::Install(form) => self.render_install(form, cx),
+            Form::Delete(form, preview) => self.render_delete(form, preview.as_ref(), cx),
+            Form::Uninstall(plan) => self.render_uninstall(plan, cx),
+        };
+        if let Some(error) = self.error.clone() {
+            content = content.child(div().text_color(theme::tokens(cx).danger).child(error));
+        }
+        if let Some(report) = &self.report {
+            for (skill, agent, e) in report.failed.iter().take(10) {
+                content = content.child(note(
+                    format!("{skill}  {agent}  {}", i18n::format_backend_error(e)),
+                    cx,
+                ));
+            }
+        }
+        stack()
+            .child(
+                div()
+                    .id("central-choices")
+                    .overflow_y_scroll()
+                    .max_h(window.viewport_size().height - size::PAGE_HEADER * 3.0 - spacing::XXL)
+                    .child(content),
+            )
+            .child(self.footer(cx))
+    }
+}

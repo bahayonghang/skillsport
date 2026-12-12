@@ -168,7 +168,7 @@ fn rank(id: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-fn is_global_member(id: &str) -> bool {
+pub(crate) fn is_global_member(id: &str) -> bool {
     UNIVERSAL_REGISTRY
         .iter()
         .any(|m| m.id == id && m.global_group)

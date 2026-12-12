@@ -13,6 +13,10 @@ use crate::db::DbPool;
 use crate::services::central_updates::CentralUpdateSnapshotCache;
 use crate::{secrets, services, targets};
 
+tokio::task_local! {
+    static EXPECTED_TARGET: String;
+}
+
 /// Application state shared across desktop commands.
 pub struct AppState {
     pub db: DbPool,
@@ -66,9 +70,21 @@ impl AppState {
         }
     }
 
+    /// Bind a foreground selection to operations polled in this future. Check
+    /// every resolution, including each agent in a multi-operation uninstall.
+    /// Spawned tasks do not inherit this scope. Operations must freeze the
+    /// context before handing work to a background task.
+    pub async fn for_target<T>(
+        expected: &str,
+        operation: impl std::future::Future<Output = T>,
+    ) -> T {
+        EXPECTED_TARGET.scope(expected.to_owned(), operation).await
+    }
+
     pub async fn resolve_target_context(&self) -> Result<targets::TargetContext, String> {
+        let expected = EXPECTED_TARGET.try_with(Clone::clone).ok();
         self.targets
-            .resolve_active_context(&self.db)
+            .resolve_expected_context(&self.db, expected.as_deref())
             .await
             .map_err(|e| e.to_string())
     }
@@ -131,6 +147,22 @@ impl AiTagJobRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn target_bound_operation_rejects_a_different_resolution_without_leaking_to_other_futures(
+    ) {
+        use crate::operations::skills::preview_delete_central_skills;
+        let state = crate::test_support::app_state(crate::test_support::mem_pool().await);
+        let preview = || preview_delete_central_skills(&state, vec!["sample".to_owned()]);
+        let (stale, local, unbound) = tokio::join!(
+            AppState::for_target("wsl-test", preview()),
+            AppState::for_target("local", preview()),
+            preview()
+        );
+        assert!(stale.is_err());
+        assert!(local.is_ok());
+        assert!(unbound.is_ok());
+    }
 
     #[test]
     fn ai_tag_job_registry_poisoning_returns_controlled_fallbacks() {

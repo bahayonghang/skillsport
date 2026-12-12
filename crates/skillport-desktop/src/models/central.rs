@@ -3,9 +3,11 @@
 //! Full active-target snapshots back the page and a stable summary index
 //! backs the global palette. Both advance with the same generation.
 
+pub mod clear;
 pub mod progress;
 
 pub mod library;
+pub mod management;
 
 use std::sync::Arc;
 
@@ -133,7 +135,10 @@ pub struct CentralModel {
     core: Option<CoreState>,
     library: Option<Arc<Library>>,
     editing: bool,
+    mutating: bool,
+    target_epoch: u64,
     progress: progress::Progress,
+    events: Arc<dyn skillport_core::events::EventSink>,
     progress_pending: bool,
     list: CentralList,
     source: CentralSource,
@@ -188,7 +193,10 @@ impl CentralModel {
             core: None,
             library: None,
             editing: false,
+            mutating: false,
+            target_epoch: 0,
             progress: progress::Progress::default(),
+            events: Arc::new(skillport_core::events::NoopEventSink),
             progress_pending: false,
             list: CentralList::default(),
             source,
@@ -225,14 +233,17 @@ impl CentralModel {
         use skillport_core::events::CoreEvent;
         use skillport_core::services::ai_tagging::AiTagProgressStatus;
 
-        let previous = (self.progress(), self.active_job());
+        let previous = self.progress.clone();
         self.progress.receive(event);
+        if self.progress == previous {
+            return;
+        }
         if matches!(event, CoreEvent::SkillUpdateProgress(p) if p.status=="completed")
             || matches!(event, CoreEvent::AiTagProgress(p) if p.status==AiTagProgressStatus::Completed)
         {
             cx.emit(SummaryChanged);
         }
-        if self.progress_pending || (self.progress(), self.active_job()) == previous {
+        if self.progress_pending {
             return;
         }
         let Some(window) = cx.windows().into_iter().next() else {
@@ -255,6 +266,8 @@ impl CentralModel {
 
     /// A target change invalidates even the fallback rows of a failed refresh.
     pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
+        self.target_epoch += 1;
+        self.mutating = false;
         self.list.state = CentralListState::Loading;
         self.list.skills = None;
         self.library = None;

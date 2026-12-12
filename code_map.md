@@ -51,6 +51,10 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   startup and scripted Central scenarios, `shell/dashboard/` for the panels,
   `models/dashboard.rs` for their independent reads and `ui/chart.rs` for
   the activity plot. [Dashboard data contract](.trellis/spec/desktop/dashboard-data-contract.md).
+- GPUI Central card and bulk actions live under `crates/skillport-desktop/src/`.
+  See `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
+  in `shell/settings/platforms.rs` and `models/central/{management,clear,progress}.rs`.
+  `tests/central_management.rs` mounts the shell with isolated installation roots.
 - GPUI skill details live under `crates/skillport-desktop/src/`. Global search opens
   `Route::Skill`, and Central card names and Enter open `views::detail::open_drawer`.
   Both use `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`,

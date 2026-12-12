@@ -23,7 +23,7 @@ pub struct Library {
     pub groups: Vec<TagGroup>,
 }
 
-pub(crate) async fn check_target(state: &AppState, expected: &str) -> IpcResult<()> {
+async fn check_target(state: &AppState, expected: &str) -> IpcResult<()> {
     if targets::get_active_target(state).await?.id != expected {
         return Err(IpcError::new("internal.unexpected", "Target changed", true));
     }
@@ -93,7 +93,10 @@ pub enum Edit {
 
 impl Edit {
     pub async fn apply(self, state: &AppState, target: &str) -> IpcResult<()> {
-        check_target(state, target).await?;
+        AppState::for_target(target, self.write(state)).await
+    }
+
+    async fn write(self, state: &AppState) -> IpcResult<()> {
         match self {
             Self::Save(name, query) => {
                 saved_views::create_saved_view(

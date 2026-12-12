@@ -12,11 +12,26 @@ use gpui::{App, AppContext as _, Context, Entity};
 use skillport_core::ipc_error::IpcError;
 use skillport_core::services::agents::{CustomAgentConfig, UpdateCustomAgentConfig};
 
-use super::{run, Done, SettingsDataSource};
+use super::{Done, SettingsDataSource};
 use crate::models::platforms::PlatformModel;
 use crate::views::platform_targets::CategoryVisibility;
 
 pub const VISIBILITY_KEY: &str = "platform_category_visibility";
+
+// A short-lived drawer can close before the write returns. Keep this
+// model until the shared platform list receives the refresh.
+fn run<T: Send + 'static>(
+    cx: &mut Context<PlatformSettingsModel>,
+    work: crate::models::core_future::CoreFuture<T>,
+    done: impl FnOnce(&mut PlatformSettingsModel, Result<T, IpcError>, &mut Context<PlatformSettingsModel>)
+        + 'static,
+) {
+    let model = cx.entity();
+    super::run(cx, work, move |m, r, cx| {
+        done(m, r, cx);
+        drop(model);
+    })
+}
 
 pub struct PlatformSettingsModel {
     source: Arc<dyn SettingsDataSource>,

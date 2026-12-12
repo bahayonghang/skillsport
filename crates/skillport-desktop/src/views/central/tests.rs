@@ -27,6 +27,152 @@ fn skill(name: &str) -> SkillWithLinks {
     .unwrap()
 }
 
+#[test]
+fn uninstall_groups_real_links_once_per_skill_and_skips_its_own_shared_roots() {
+    let mut first = skill("first");
+    first.linked_agents = ["claude-code", "codex", "codex", "central"]
+        .map(String::from)
+        .into();
+    first.shared_root_agents = vec!["claude-code".into()];
+    let mut second = skill("second");
+    second.linked_agents = vec!["claude-code".into()];
+    let mut third = second.clone();
+    third.id = "third".into();
+    third.shared_root_agents = vec!["claude-code".into()];
+    let empty = skill("empty");
+    let plan = actions::Uninstall::new([&first, &second, &first, &third, &empty]);
+    assert_eq!(plan.groups.len(), 2);
+    assert_eq!(plan.count(), 2);
+    assert_eq!(plan.groups["codex"][0].skill_id, "first");
+    assert_eq!(plan.groups["codex"][0].row_id, None);
+    assert_eq!(plan.groups["claude-code"][0].skill_id, "second");
+    assert_eq!(plan.shared.len(), 2);
+    assert_eq!(plan.only_shared, ["third"]);
+    assert_eq!(plan.no_installs, ["empty"]);
+}
+
+#[test]
+fn install_choices_follow_the_visible_targets_project_capability_and_remote_policy() {
+    use crate::views::platform_targets::CategoryVisibility;
+    let mut s = skill("demo");
+    s.shared_root_agents = vec!["cursor".into()];
+    s.linked_agents = vec!["claude-code".into()];
+    let mut target = crate::models::target::local_target();
+    target.kind = skillport_core::targets::TargetKind::Wsl;
+    let agents = [
+        "central",
+        "codex",
+        "cursor",
+        "claude-code",
+        "custom",
+        "hidden",
+    ]
+    .map(|id| skillport_core::services::agents::AgentWithStatus {
+        id: id.into(),
+        display_name: id.into(),
+        category: "coding".into(),
+        global_skills_dir: format!("/opt/{id}"),
+        project_skills_dir: (id == "claude-code").then(|| ".claude/skills".into()),
+        icon_name: None,
+        is_builtin: true,
+        is_detected: true,
+        is_enabled: id != "hidden",
+    });
+    let mut form = actions::Install::new(&target);
+    form.refresh(&agents, CategoryVisibility::default(), Some(&s));
+    assert_eq!(form.destinations.len(), 3);
+    assert!(form
+        .destinations
+        .iter()
+        .any(|d| d.linked && d.id == "claude-code"));
+    let plan = form.request("").unwrap();
+    assert_eq!(plan.agents, ["claude-code", "custom"]);
+    assert!(!plan.symlink);
+    form.project = true;
+    assert!(form.request(" ").is_none());
+    assert!(form.request("C:/example").is_none());
+    let project = form.request(" /src/app ").unwrap();
+    assert_eq!(project.project.as_deref(), Some("/src/app"));
+    assert_eq!(project.agents, ["codex", "claude-code"]);
+    form.excluded.extend(project.agents);
+    assert!(form.request("/src/app").is_none());
+}
+
+#[test]
+fn delete_intersects_optional_copies_per_skill_and_only_forces_eligible_recovery() {
+    use skillport_core::services::central_skills::DeleteCentralSkillPreview;
+    let preview = |name: &str, agent: &str, eligible: bool| -> DeleteCentralSkillPreview {
+        serde_json::from_value(serde_json::json!({
+            "skill_id":name,"skill_name":name,"central_path":"/skill",
+            "copy_installations":[{"skill_id":name,"agent_id":agent,"installed_path":"/copy","link_type":"copy","installed_at":""}],
+            "auto_removed_agent_ids":["auto"],
+            "pending_recovery":{"operation_id":"private","operation_kind":"install","phase":"blocked","force_delete_eligible":eligible,"blocker_codes":[]}
+        })).unwrap()
+    };
+    let previews = [
+        preview("one", "codex", true),
+        preview("two", "claude-code", false),
+    ];
+    let mut form = actions::Delete::default();
+    assert!(form
+        .requests(&previews, false)
+        .iter()
+        .all(|item| item.remove_agent_ids.is_empty() && !item.force));
+    form.copies.extend(["claude-code".into(), "auto".into()]);
+    assert!(form
+        .requests(&previews, true)
+        .iter()
+        .all(|item| !item.force));
+    form.armed = true;
+    let forced = form.requests(&previews, true);
+    assert!(forced[0].force && forced[0].remove_agent_ids.is_empty());
+    assert!(!forced[1].force);
+    assert_eq!(forced[1].remove_agent_ids, ["claude-code"]);
+}
+
+#[test]
+fn clear_confirmation_scopes_copies_and_wildcards_and_handles_recovery_only() {
+    use skillport_core::services::central_skills::ClearCentralPreview;
+    let mut p:ClearCentralPreview = serde_json::from_value(serde_json::json!({
+        "previewId":"preview1", "targetKind":"local", "centralRoot":"/central", "skillIds":[],
+        "skillPreviewFailed":[], "agentSummaries":[
+            {"agentId":"copies","linkCount":0,"copyCount":1,"orphanLinkCount":0},
+            {"agentId":"links","linkCount":1,"copyCount":0,"orphanLinkCount":0}
+        ],
+        "projectLinks":[{"key":"project", "path":"/project", "ownerKind":"project","ownerId":"p","dangling":false}],
+        "orphanLinks":[], "untrackedCentralEntries":[], "projectLinkCount":1,
+        "orphanLinkCount":8, "untrackedCentralEntryCount":3, "skippedUnmanagedCount":0,
+        "pendingRecoveryCount":0, "sweepWarnings":[], "truncated":true
+    })).unwrap();
+    let mut form = actions::Clear::default();
+    assert!(form.request(&p, "", "").is_none());
+    assert!(form.request(&p, "clear", "clear central").is_none());
+    assert_eq!(form.residue(&p), 12);
+    assert!(form
+        .request(&p, " CLEAR CENTRAL ", "clear central")
+        .unwrap()
+        .remove_copy_agent_ids
+        .is_empty());
+    form.copies
+        .extend(["copies".into(), "links".into(), "elsewhere".into()]);
+    form.include[2] = false;
+    let request = form.request(&p, "确认", "确认").unwrap();
+    assert_eq!(request.preview_id, "preview1");
+    assert_eq!(request.remove_copy_agent_ids, ["copies"]);
+    assert_eq!(request.project_link_keys, ["project"]);
+    assert_eq!(request.orphan_link_keys, ["*"]);
+    assert!(request.untracked_entry_keys.is_empty());
+    form.include = [false; 3];
+    assert!(form.request(&p, "确认", "确认").is_none());
+    p.pending_recovery_count = 1;
+    assert!(form.request(&p, "确认", "确认").is_some());
+    p.skill_ids.push("demo".into());
+    assert_eq!(
+        form.request(&p, "确认", "确认").unwrap().skill_ids,
+        ["demo"]
+    );
+}
+
 fn sample() -> Vec<Row> {
     let mut alpha = skill("skill10");
     alpha.repository = Some(repo("one", "B"));

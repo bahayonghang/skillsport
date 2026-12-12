@@ -135,6 +135,9 @@ pub enum TargetsError {
     #[error("Active target '{0}' no longer exists. Switch back to Local.")]
     ActiveTargetMissing(String),
 
+    #[error("The active target changed. Refresh and try again.")]
+    ActiveTargetChanged,
+
     #[error("Local target cannot be deleted.")]
     LocalTargetUndeletable,
 

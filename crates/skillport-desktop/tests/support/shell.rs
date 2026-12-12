@@ -345,6 +345,9 @@ pub struct ShellOptions {
     pub dashboard: Option<Arc<dyn skillport_desktop::models::dashboard::DashboardSource>>,
     pub start: Route,
     pub pending_import: Option<skillport_core::services::deep_link::ImportIntent>,
+    /// Use the already seeded pool. Reopening would reset built-in installation roots.
+    pub central_core: Option<skillport_desktop::core_state::CoreState>,
+    pub central_events: Option<Arc<dyn skillport_core::events::EventSink>>,
     pub updates: Vec<Result<Option<Release>, UpdateError>>,
     pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
@@ -366,6 +369,8 @@ impl Default for ShellOptions {
             updates: Vec::new(),
             platforms: Platforms::default(),
             central_db: None,
+            central_core: None,
+            central_events: None,
             early_migration: None,
             projects_open: None,
             startup: StartupStatus::Ready,
@@ -438,6 +443,10 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let central = cx.new(|cx| {
+                if let Some(core) = options.central_core {
+                    let model=CentralModel::production(core,cx);
+                    return if let Some(sink)=options.central_events {model.with_events(sink)}else{model};
+                }
                 if let Some(path) = options.central_db {
                     return CentralModel::production(skillport_desktop::core_state::CoreState::new(path), cx);
                 }
