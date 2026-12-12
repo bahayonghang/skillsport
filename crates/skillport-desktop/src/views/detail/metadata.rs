@@ -4,6 +4,47 @@ use crate::{
     ui::{with_tooltip, Badge},
 };
 
+/// A repository name should never turn into a file or application link.
+fn github_url(explicit: Option<&str>, owner: Option<&str>, repo: Option<&str>) -> Option<String> {
+    let (owner, repo) = match explicit.map(str::trim).filter(|url| !url.is_empty()) {
+        Some(url) => url
+            .strip_prefix("https://github.com/")?
+            .trim_end_matches('/')
+            .split_once('/')?,
+        None => (owner?.trim(), repo?.trim()),
+    };
+    for part in [owner, repo] {
+        if matches!(part, "" | "." | "..")
+            || !part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        {
+            return None;
+        }
+    }
+    Some(format!("https://github.com/{owner}/{repo}"))
+}
+
+#[test]
+fn repository_link_prefers_a_verified_https_repository_or_builds_it_from_parts() {
+    assert_eq!(
+        github_url(None, Some(" sample "), Some("view-tools")).as_deref(),
+        Some("https://github.com/sample/view-tools")
+    );
+    assert_eq!(
+        github_url(Some("https://github.com/team/rust/"), None, None).as_deref(),
+        Some("https://github.com/team/rust")
+    );
+    for url in [
+        "file:///app",
+        "https://github.com.example/team/repo",
+        "https://github.com/team/../../outside",
+    ] {
+        assert!(github_url(Some(url), None, None).is_none());
+    }
+    assert!(github_url(None, Some("team"), Some("..")).is_none());
+}
+
 pub(super) fn link_label(link_type: &str) -> SharedString {
     t(if link_type == "symlink" {
         platform::sourceSymlinkLabel
@@ -36,6 +77,17 @@ impl SkillDetailView {
                 _ => repo.name.clone(),
             };
             card = card.child(field(t(strings::repository), name, cx));
+            if let Some(url) = github_url(
+                repo.url.as_deref(),
+                repo.owner.as_deref(),
+                repo.repo.as_deref(),
+            ) {
+                card = card.child(
+                    Button::new("detail-github", t(strings::openGithubRepo))
+                        .ghost()
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                );
+            }
         }
         if let Some(path) = &skill.source_path {
             card = card.child(field(t(strings::repositoryPath), path.clone(), cx));
