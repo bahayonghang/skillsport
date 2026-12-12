@@ -143,7 +143,7 @@ impl AppShell {
             cx.subscribe_in(
                 &deps.startup,
                 window,
-                |_, startup, _: &StartupEvent, window, cx| migration_toast(&startup, window, cx),
+                |_, startup, _: &StartupEvent, window, cx| migration_toast(startup, window, cx),
             ),
             cx.subscribe(&deps.data_watch, |this, _, _: &DataChanged, cx| {
                 this.central.update(cx, |model, cx| model.reload(cx));
