@@ -47,6 +47,10 @@ pub struct Scenario {
     pub idle_window: Duration,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cards: Option<CardsLayout>,
+    /// `--perf-search`: instead of the scroll/idle timeline, type a fixed
+    /// query script into the command palette (W1-08), then write and quit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub search: bool,
 }
 
 impl Default for Scenario {
@@ -57,6 +61,7 @@ impl Default for Scenario {
             idle_warmup: Duration::from_secs(5),
             idle_window: Duration::from_secs(60),
             cards: None,
+            search: false,
         }
     }
 }

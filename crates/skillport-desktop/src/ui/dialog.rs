@@ -98,6 +98,7 @@ pub struct Dialog {
     body: Option<AnyView>,
     actions: Vec<DialogAction>,
     alert: bool,
+    width: Option<Pixels>,
     pub(crate) on_close: Option<WindowHandler>,
 }
 
@@ -112,8 +113,16 @@ impl Dialog {
             body: None,
             actions: Vec::new(),
             alert: false,
+            width: None,
             on_close: None,
         }
+    }
+
+    /// Surface width (a `tokens` size) instead of the default dialog /
+    /// sheet width; the command palette is wider than a dialog.
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = Some(width);
+        self
     }
 
     /// A right-edge sheet / drawer.
@@ -253,7 +262,7 @@ pub(crate) fn render_modal(
 
     let surface = match dialog.kind {
         ModalKind::Dialog => surface
-            .w(size::DIALOG_W)
+            .w(dialog.width.unwrap_or(size::DIALOG_W))
             .gap(spacing::LG)
             .p(spacing::XL)
             .border_1()
@@ -268,7 +277,7 @@ pub(crate) fn render_modal(
             let layer = cx.entity();
             surface
                 .h_full()
-                .w(size::SHEET_W)
+                .w(dialog.width.unwrap_or(size::SHEET_W))
                 .border_l_1()
                 .shadow_none()
                 .child(

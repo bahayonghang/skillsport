@@ -22,11 +22,34 @@ pub enum CentralListState {
     Failed(String),
 }
 
+/// What global search needs of one Central skill (W1-08).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CentralSkillSummary {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+impl CentralSkillSummary {
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        description: Option<impl Into<String>>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            description: description.map(Into::into),
+        }
+    }
+}
+
 /// Load bookkeeping: every load gets a generation, and only the result of the
 /// newest load is applied, so a slow stale load can never overwrite a newer one.
 #[derive(Debug)]
 pub struct CentralList {
     state: CentralListState,
+    skills: Option<Arc<[CentralSkillSummary]>>,
     generation: u64,
 }
 
@@ -34,6 +57,7 @@ impl Default for CentralList {
     fn default() -> Self {
         Self {
             state: CentralListState::Loading,
+            skills: None,
             generation: 0,
         }
     }
@@ -42,6 +66,11 @@ impl Default for CentralList {
 impl CentralList {
     pub fn state(&self) -> &CentralListState {
         &self.state
+    }
+
+    /// The loaded skills (the same `Arc` until the next successful load).
+    pub fn skills(&self) -> Option<&Arc<[CentralSkillSummary]>> {
+        self.skills.as_ref()
     }
 
     /// Start a load and return its generation. A refresh keeps the rows that
@@ -56,21 +85,29 @@ impl CentralList {
 
     /// Apply a finished load. Returns `false` (and changes nothing) for a stale
     /// generation.
-    pub fn finish_load(&mut self, generation: u64, result: Result<Vec<String>, String>) -> bool {
+    pub fn finish_load(
+        &mut self,
+        generation: u64,
+        result: Result<Vec<CentralSkillSummary>, String>,
+    ) -> bool {
         if generation != self.generation {
             return false;
         }
         self.state = match result {
-            Ok(names) => CentralListState::Loaded(names.into()),
+            Ok(skills) => {
+                let names: Arc<[String]> = skills.iter().map(|skill| skill.name.clone()).collect();
+                self.skills = Some(skills.into());
+                CentralListState::Loaded(names)
+            }
             Err(message) => CentralListState::Failed(message),
         };
         true
     }
 }
 
-type LoadFuture = Pin<Box<dyn Future<Output = Result<Vec<String>, String>> + Send>>;
+type LoadFuture = Pin<Box<dyn Future<Output = Result<Vec<CentralSkillSummary>, String>> + Send>>;
 
-/// Produces Central skill names. Runs on the core runtime.
+/// Produces the Central skills. Runs on the core runtime.
 pub type CentralSource = Arc<dyn Fn() -> LoadFuture + Send + Sync>;
 
 /// The real source: the shared [`CoreState`] (opened once, migrations and
@@ -88,7 +125,14 @@ pub fn core_source(core: CoreState) -> CentralSource {
             })
             .await
             .map_err(|error| error.message)?;
-            Ok(skills.into_iter().map(|skill| skill.name).collect())
+            Ok(skills
+                .into_iter()
+                .map(|skill| CentralSkillSummary {
+                    id: skill.id,
+                    name: skill.name,
+                    description: skill.description,
+                })
+                .collect())
         })
     })
 }
@@ -113,6 +157,11 @@ impl CentralModel {
 
     pub fn state(&self) -> &CentralListState {
         self.list.state()
+    }
+
+    /// The loaded skills for global search; `None` before the first load.
+    pub fn skills(&self) -> Option<&Arc<[CentralSkillSummary]>> {
+        self.list.skills()
     }
 
     /// Start a load. Replacing the previous task aborts its core work.

@@ -19,6 +19,8 @@
 //! wait 5 s, count idle frames for 60 s, write the report and quit.
 //! `--perf-manual` records until the window closes instead. `--perf-cards
 //! list|grid` draws the Central rows as `SkillCard`s (W2-01) for the run.
+//! `--perf-search` replaces the scroll/idle timeline with a typed query
+//! script in the command palette (W1-08), then writes the report and quits.
 //!
 //! How a page adds markers: see `skillport-gpui-notes/w0-07.md` and
 //! `docs/specs/2.0-gpui/perf-baseline.md`.
@@ -86,6 +88,20 @@ pub fn enabled() -> bool {
 /// `None` (the W0 names list, and always without `--perf-report`).
 pub fn cards() -> Option<CardsLayout> {
     state()?.args.scenario.cards
+}
+
+/// `--perf-search` in the scripted mode: the shell types the query script
+/// into the command palette once Central is indexed (W1-08).
+pub fn search_script() -> bool {
+    state().is_some_and(|state| {
+        state.args.scenario.search && state.args.scenario.mode == ScenarioMode::Script
+    })
+}
+
+/// End a scripted run: write the report and quit.
+pub fn finish_run(cx: &mut gpui::App) {
+    write_report();
+    cx.quit();
 }
 
 fn state() -> Option<&'static PerfState> {

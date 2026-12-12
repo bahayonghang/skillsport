@@ -16,7 +16,7 @@ use skillport_desktop::i18n::Language;
 use skillport_desktop::models::appearance::{
     AppearanceDeps, AppearanceModel, AppearanceStore, StoreFuture, StoredAppearance,
 };
-use skillport_desktop::models::central::CentralModel;
+use skillport_desktop::models::central::{CentralModel, CentralSkillSummary};
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
 use skillport_desktop::models::import_intent::ImportIntentModel;
@@ -308,6 +308,8 @@ pub struct Harness {
     pub marker: Arc<Marker>,
     /// How many times the Central list was read.
     pub central_loads: Arc<AtomicUsize>,
+    /// While `Some`, Central loads fail with this message.
+    pub central_error: Arc<Mutex<Option<String>>>,
 }
 
 /// What [`mount_shell_with`] varies.
@@ -319,6 +321,8 @@ pub struct ShellOptions {
     pub onboarding_completed: bool,
     /// What the host reports (material capability).
     pub system: SystemSettings,
+    /// Central loads fail with this message (until the test clears it).
+    pub central_error: Option<String>,
 }
 
 impl Default for ShellOptions {
@@ -328,6 +332,7 @@ impl Default for ShellOptions {
             startup: StartupStatus::Ready,
             onboarding_completed: true,
             system: SystemSettings::WINDOWS_11_DEFAULTS,
+            central_error: None,
         }
     }
 }
@@ -365,6 +370,7 @@ pub fn mount_shell_with(
     let startup_source = Arc::new(ScriptedStartup::new(options.startup.clone()));
     let marker = Arc::new(Marker::default());
     let central_loads = Arc::new(AtomicUsize::new(0));
+    let central_error = Arc::new(Mutex::new(options.central_error.clone()));
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
     let applied_languages: Rc<std::cell::RefCell<Vec<Language>>> = Rc::default();
@@ -383,16 +389,26 @@ pub fn mount_shell_with(
                 },
                 cx,
             );
-            shell::bind_keys(cx);
             let target = TargetModel::create(Arc::new(Targets::default()), cx);
             let platform_model = PlatformModel::create(platform_source.clone(), cx);
             let projects = ProjectsModel::create(Arc::new(Projects), cx);
             let loads = central_loads.clone();
+            let failing = central_error.clone();
             let central = cx.new(|cx| {
                 CentralModel::new(
                     Arc::new(move || {
                         loads.fetch_add(1, Ordering::SeqCst);
-                        Box::pin(async { Ok(vec!["alpha-skill".to_string()]) })
+                        let error = failing.lock().unwrap().clone();
+                        Box::pin(async move {
+                            match error {
+                                Some(error) => Err(error),
+                                None => Ok(vec![CentralSkillSummary::new(
+                                    "alpha-skill",
+                                    "alpha-skill",
+                                    Some("Reviews pull requests"),
+                                )]),
+                            }
+                        })
                     }),
                     cx,
                 )
@@ -451,6 +467,9 @@ pub fn mount_shell_with(
         .borrow_mut()
         .take()
         .expect("appearance installed");
+    // After `mount` (which runs `gpui_kit::init`): the palette field's keys
+    // must come after the library's `Input` keys, as in the app.
+    vcx.update(|_, cx| shell::bind_keys(cx));
     vcx.simulate_resize(size(gpui::px(WIDE.0), gpui::px(WIDE.1)));
     let harness = Harness {
         view,
@@ -471,6 +490,7 @@ pub fn mount_shell_with(
         startup_source,
         marker,
         central_loads,
+        central_error,
     };
     settle(vcx, |cx| {
         let settings =

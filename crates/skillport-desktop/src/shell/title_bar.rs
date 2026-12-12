@@ -1,5 +1,6 @@
 //! 40 px self-drawn title bar (DESIGN.md "App Shell"): sidebar toggle
-//! (`Ctrl+B`), app identity, target switcher, free drag space, light / dark
+//! (`Ctrl+B`), app identity, target switcher, the centred command palette
+//! trigger (`Ctrl+K`, W1-08) between free drag spaces, light / dark
 //! toggle and the 46 x 32 px caption buttons with a drag strip under them.
 //!
 //! Never wrap this in `.cached(..)`: GPUI's `reuse_prepaint` / `reuse_paint`
@@ -16,15 +17,16 @@ use gpui::{
     Styled as _, Window, WindowControlArea,
 };
 
+use super::shortcuts::{format_combo, ShortcutPlatform};
 use super::target_switcher::TargetSwitcher;
 use crate::i18n::{keys, t};
 use crate::models::appearance::ThemePreference;
 use crate::models::settings::SettingsModel;
 use crate::models::target::TargetModel;
 use crate::theme;
-use crate::theme::tokens::{size, spacing, Mode};
+use crate::theme::tokens::{palette as geo, size, spacing, Mode};
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use crate::ui::{Icon, IconButton, IconName};
+use crate::ui::{Button, Icon, IconButton, IconName, Keycaps};
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -32,6 +34,7 @@ type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub struct TitleBar {
     sidebar_expanded: bool,
     on_toggle_sidebar: Option<Handler>,
+    on_search: Option<Handler>,
     target: Option<Entity<TargetModel>>,
 }
 
@@ -44,6 +47,7 @@ impl TitleBar {
         Self {
             sidebar_expanded,
             on_toggle_sidebar: Some(Rc::new(on_toggle_sidebar)),
+            on_search: None,
             target: Some(target),
         }
     }
@@ -53,9 +57,56 @@ impl TitleBar {
         Self {
             sidebar_expanded: false,
             on_toggle_sidebar: None,
+            on_search: None,
             target: None,
         }
     }
+
+    /// The centred search trigger (`Ctrl+K`, W1-08) opening the command
+    /// palette.
+    pub fn on_search(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_search = Some(Rc::new(handler));
+        self
+    }
+}
+
+/// The field-like command palette trigger: icon and `muted` hint (DESIGN.md
+/// "App Shell"), `Ctrl K` caps at the right edge.
+fn search_trigger(on_search: Handler, cx: &App) -> impl IntoElement {
+    let caps = format_combo("ctrl-k", ShortcutPlatform::current());
+    let hint = gpui::div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(spacing::SM)
+        .min_w_0()
+        .overflow_hidden()
+        .text_color(theme::tokens(cx).muted)
+        .child(Icon::new(IconName::Search).size(size::ICON))
+        .child(
+            gpui::div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(t(keys::palette::trigger)),
+        );
+    gpui::div()
+        .debug_selector(|| "title-search".into())
+        .flex()
+        .min_w_0()
+        .w(geo::TRIGGER_W)
+        .child(
+            Button::new("title-search", "")
+                .accessible_name(t(keys::palette::trigger))
+                .leading(hint)
+                .trailing(Keycaps::new(caps.tokens))
+                .full_width()
+                .on_click(move |event, window, cx| on_search(event, window, cx)),
+        )
 }
 
 fn caption(
@@ -163,6 +214,21 @@ impl RenderOnce for TitleBar {
                 drag_area("title-bar-drag")
                     .flex_1()
                     .min_w(size::TITLE_DRAG_MIN_W),
+            )
+            // Free drag space stays on both sides of the trigger.
+            .children(
+                self.on_search
+                    .map(|on_search| {
+                        [
+                            search_trigger(on_search, cx).into_any_element(),
+                            drag_area("title-bar-drag-end")
+                                .flex_1()
+                                .min_w(size::TITLE_DRAG_MIN_W)
+                                .into_any_element(),
+                        ]
+                    })
+                    .into_iter()
+                    .flatten(),
             )
             .child(
                 gpui::div().flex_shrink_0().pr(spacing::XS).child(
