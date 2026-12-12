@@ -77,10 +77,15 @@ and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS host
 
 ## Desktop Build
 
-Build the native 2.0 app from the root. For a local test, use a disposable home with
-fixture data. Close the app before leaving the test environment. This PowerShell
-example starts a clean instance in a separate process and leaves the parent
-environment untouched. Keep tests away from personal libraries and credentials.
+Build the native 2.0 app from the root. This PowerShell example redirects home
+directories and `--data-dir` for a child process so you can test with a disposable
+library. Close the app before leaving the test environment.
+
+**Windows Credential Manager remains shared across processes in the same account.**
+The app still uses `SystemSecretStore`. Opening integration settings can query existing
+credentials, and saving or clearing a token can change the user's entries. Avoid these
+actions on a personal account. For credential tests, inject a mock `SecretStore` or
+run the app under a separate Windows account with test credentials.
 
 ```powershell
 cargo build -p skillport-desktop --locked
