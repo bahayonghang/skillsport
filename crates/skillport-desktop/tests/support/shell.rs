@@ -275,7 +275,7 @@ pub struct Harness {
     /// How many times the Central list was read.
     pub central_loads: Arc<AtomicUsize>,
     /// While `Some`, Central loads fail with this message.
-    pub central_error: Arc<Mutex<Option<String>>>,
+    pub central_error: Arc<Mutex<Option<&'static str>>>,
 }
 
 /// What [`mount_shell_with`] varies.
@@ -288,7 +288,7 @@ pub struct ShellOptions {
     /// onboarding out of tests that are not about it.
     pub onboarding_completed: bool,
     /// Central loads fail with this message (until the test clears it).
-    pub central_error: Option<String>,
+    pub central_error: Option<&'static str>,
 }
 
 impl Default for ShellOptions {
@@ -337,7 +337,7 @@ pub fn mount_shell_with(
     let startup_source = Arc::new(ScriptedStartup::new(options.startup.clone()));
     let marker = Arc::new(Marker::default());
     let central_loads = Arc::new(AtomicUsize::new(0));
-    let central_error = Arc::new(Mutex::new(options.central_error.clone()));
+    let central_error = Arc::new(Mutex::new(options.central_error));
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
     let wait_for_projects = options.projects_open.is_none();
@@ -361,10 +361,14 @@ pub fn mount_shell_with(
                 CentralModel::new(
                     Arc::new(move || {
                         loads.fetch_add(1, Ordering::SeqCst);
-                        let error = failing.lock().unwrap().clone();
+                        let error = *failing.lock().unwrap();
                         Box::pin(async move {
                             match error {
-                                Some(error) => Err(error),
+                                Some(error) => Err(skillport_core::ipc_error::IpcError::new(
+                                    "internal.unexpected",
+                                    error,
+                                    true,
+                                )),
                                 None => Ok(vec![CentralSkillSummary::new(
                                     "alpha-skill",
                                     "alpha-skill",

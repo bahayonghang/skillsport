@@ -19,7 +19,7 @@ use super::nav_entries::route_title;
 use super::onboarding::ShowOnboarding;
 use super::palette::{CentralCommand, CentralPaletteInput, PaletteAction};
 use super::route::Route;
-use crate::i18n::{keys, t, t_with};
+use crate::i18n::{format_backend_error, keys, t, t_with};
 use crate::models::central::{CentralListState, CentralModel};
 use crate::perf::{self, CardsLayout};
 use crate::theme;
@@ -170,7 +170,10 @@ impl CentralPage {
                 let central = self.central.clone();
                 EmptyState::new(
                     "central-error",
-                    t_with(keys::central::refreshError, &[("error", error.as_str())]),
+                    t_with(
+                        keys::central::refreshError,
+                        &[("error", format_backend_error(&error).as_ref())],
+                    ),
                 )
                 .error(true)
                 .action(

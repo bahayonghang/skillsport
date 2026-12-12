@@ -32,7 +32,7 @@ pub use corpus::{action_docs, page_docs, platform_docs, project_docs, skill_docs
 
 use super::route::Route;
 use super::search::{search, Corpus, GroupResult, SearchDoc, SearchGroup, SearchHit};
-use crate::i18n::{keys, t};
+use crate::i18n::{format_backend_error, keys, t};
 use crate::models::central::{CentralListState, CentralModel};
 use crate::models::platforms::PlatformModel;
 use crate::models::projects::ProjectsModel;
@@ -245,8 +245,8 @@ impl CommandPalette {
     pub fn skills_status(&self, cx: &App) -> SkillsStatus {
         match self.central.read(cx).state() {
             CentralListState::Loading if self.skills.is_empty() => SkillsStatus::Loading,
-            CentralListState::Failed(message) if self.skills.is_empty() => {
-                SkillsStatus::Failed(message.clone())
+            CentralListState::Failed(error) if self.skills.is_empty() => {
+                SkillsStatus::Failed(format_backend_error(error).to_string())
             }
             _ => SkillsStatus::Ready,
         }

@@ -3,13 +3,13 @@
 //! W0 keeps only names. The state machine ([`CentralList`]) is pure so it can
 //! be tested without GPUI; the entity wires it to the bridge.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use gpui::{Context, Task};
+use skillport_core::ipc_error::IpcError;
 use skillport_core::operations::skills::get_central_skills;
 
+use super::core_future::{state_error, task_error, CoreFuture};
 use crate::bridge::spawn_core;
 use crate::core_state::CoreState;
 
@@ -18,7 +18,7 @@ use crate::core_state::CoreState;
 pub enum CentralListState {
     Loading,
     Loaded(Arc<[String]>),
-    Failed(String),
+    Failed(IpcError),
 }
 
 /// What global search needs of one Central skill (W1-08).
@@ -87,7 +87,7 @@ impl CentralList {
     pub fn finish_load(
         &mut self,
         generation: u64,
-        result: Result<Vec<CentralSkillSummary>, String>,
+        result: Result<Vec<CentralSkillSummary>, IpcError>,
     ) -> bool {
         if generation != self.generation {
             return false;
@@ -104,10 +104,8 @@ impl CentralList {
     }
 }
 
-type LoadFuture = Pin<Box<dyn Future<Output = Result<Vec<CentralSkillSummary>, String>> + Send>>;
-
 /// Produces the Central skills. Runs on the core runtime.
-pub type CentralSource = Arc<dyn Fn() -> LoadFuture + Send + Sync>;
+pub type CentralSource = Arc<dyn Fn() -> CoreFuture<Vec<CentralSkillSummary>> + Send + Sync>;
 
 /// The real source: the shared [`CoreState`] (opened once, migrations and
 /// seeding exactly as 1.x does at startup); reads the list through the
@@ -116,10 +114,8 @@ pub fn core_source(core: CoreState) -> CentralSource {
     Arc::new(move || {
         let core = core.clone();
         Box::pin(async move {
-            let state = core.get().await?;
-            let skills = get_central_skills(&state)
-                .await
-                .map_err(|error| error.message)?;
+            let state = core.get().await.map_err(state_error)?;
+            let skills = get_central_skills(&state).await?;
             Ok(skills
                 .into_iter()
                 .map(|skill| CentralSkillSummary {
@@ -171,10 +167,7 @@ impl CentralModel {
         let generation = self.list.begin_load();
         let load = spawn_core(cx, (self.source)());
         self.load_task = Some(cx.spawn(async move |this, cx| {
-            let result = match load.await {
-                Ok(result) => result,
-                Err(error) => Err(error.to_string()),
-            };
+            let result = load.await.unwrap_or_else(|_| Err(task_error()));
             let _ = this.update(cx, |model, cx| {
                 if model.list.finish_load(generation, result) {
                     cx.notify();

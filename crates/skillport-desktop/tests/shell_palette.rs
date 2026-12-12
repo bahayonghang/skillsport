@@ -451,7 +451,7 @@ fn a_failed_target_load_drops_previous_skills_from_the_open_palette(cx: &mut Tes
     type_text(cx, "alpha-skill");
     assert_eq!(highlighted(&palette, cx).0, SearchGroup::Skills);
 
-    *harness.central_error.lock().unwrap() = Some("load failed".into());
+    *harness.central_error.lock().unwrap() = Some("load failed");
     harness
         .target
         .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
@@ -473,7 +473,7 @@ fn a_failed_central_load_shows_an_error_with_retry(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell_with(
         cx,
         ShellOptions {
-            central_error: Some("database is locked".into()),
+            central_error: Some("database is locked"),
             ..ShellOptions::default()
         },
     );
@@ -487,6 +487,11 @@ fn a_failed_central_load_shows_an_error_with_retry(cx: &mut TestAppContext) {
     press(cx, "ctrl-k");
     assert!(shown(cx, "palette-skills-error"));
     // Pages and commands still search while skills are unavailable.
+    let active = palette(&harness, cx);
+    assert_eq!(
+        cx.update(|_, cx| active.read(cx).skills_status(cx)),
+        palette::SkillsStatus::Failed("The operation failed. See runtime logs for details.".into())
+    );
     type_text(cx, "settings");
     let palette = palette(&harness, cx);
     assert_eq!(highlighted(&palette, cx).0, SearchGroup::Pages);

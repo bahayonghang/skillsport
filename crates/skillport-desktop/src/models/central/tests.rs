@@ -3,8 +3,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AppContext as _, Entity, TestAppContext};
+use skillport_core::ipc_error::IpcError;
 
 use super::{CentralList, CentralListState, CentralModel, CentralSkillSummary, CentralSource};
+
+fn failure() -> IpcError {
+    IpcError::new("internal.unexpected", "The operation failed.", true)
+}
 
 fn names(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| item.to_string()).collect()
@@ -36,7 +41,7 @@ fn a_load_keeps_the_skill_summaries_for_search() {
     );
     // A failed refresh keeps the last skills (the shown rows stay too).
     let generation = list.begin_load();
-    list.finish_load(generation, Err("boom".into()));
+    list.finish_load(generation, Err(failure()));
     assert!(list
         .skills()
         .is_some_and(|kept| std::sync::Arc::ptr_eq(kept, &loaded)));
@@ -58,8 +63,8 @@ fn starts_loading_and_applies_a_successful_load() {
 fn a_failed_load_shows_the_error() {
     let mut list = CentralList::default();
     let generation = list.begin_load();
-    assert!(list.finish_load(generation, Err("db locked".to_string())));
-    assert_eq!(list.state(), &CentralListState::Failed("db locked".into()));
+    assert!(list.finish_load(generation, Err(failure())));
+    assert_eq!(list.state(), &CentralListState::Failed(failure()));
 }
 
 #[test]
@@ -88,7 +93,7 @@ fn a_refresh_keeps_rows_but_a_retry_after_failure_shows_loading() {
 
     let mut failed = CentralList::default();
     let generation = failed.begin_load();
-    failed.finish_load(generation, Err("boom".into()));
+    failed.finish_load(generation, Err(failure()));
     failed.begin_load();
     assert_eq!(failed.state(), &CentralListState::Loading);
 }
@@ -137,12 +142,12 @@ fn model_loads_names_through_the_bridge(cx: &mut TestAppContext) {
 #[gpui::test]
 fn model_reports_a_failing_source(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let source: CentralSource = Arc::new(|| Box::pin(async { Err("no database".to_string()) }));
+    let source: CentralSource = Arc::new(|| Box::pin(async { Err(failure()) }));
     let model = cx.new(|cx| CentralModel::new(source, cx));
 
     assert_eq!(
         wait_for_loaded(&model, cx),
-        CentralListState::Failed("no database".into())
+        CentralListState::Failed(failure())
     );
 }
 
