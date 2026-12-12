@@ -21,6 +21,86 @@ use support::ui::{bounds, click, press, redraw};
 
 const COLLAPSED: &str = "settings_sections_collapsed_v2";
 
+#[gpui::test]
+fn update_hint_jumps_to_the_release_and_recheck_removes_stale_metadata(cx: &mut TestAppContext) {
+    use skillport_desktop::updater::{Delivery, Release, UpdateError};
+    let release = Release {
+        version: "2.10.0".into(),
+        notes: Some("Bug fixes".into()),
+        pub_date: Some("2026-12-01T10:00:00Z".into()),
+        delivery: Delivery::DownloadPage,
+    };
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            updates: vec![Ok(Some(release)), Err(UpdateError::Network), Ok(None)],
+            ..Default::default()
+        },
+    );
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    wait(cx, "title-update");
+    click_on(cx, "title-update");
+    assert_eq!(category(&harness, cx), Category::About);
+    assert_eq!(highlighted(&harness, cx), Some("about-updates"));
+    assert!(shown(cx, "settings-update-notes"));
+    // The release date belongs on the same line as the version on a wide page.
+    assert!(bounds(cx, "update-offer").size.height < px(30.));
+    assert!(shown(cx, "settings-open-releases"));
+    assert!(!shown(cx, "settings-install-update"));
+    click_on(cx, "settings-open-releases");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/bahayonghang/skillsport/releases")
+    );
+    click_on(cx, "settings-check-update");
+    wait(cx, "settings-update-error");
+    assert!(!shown(cx, "title-update"));
+    assert!(!shown(cx, "settings-update-notes"));
+    click_on(cx, "settings-check-update");
+    wait(cx, "settings-update-current");
+    assert!(!shown(cx, "settings-update-error"));
+}
+
+#[gpui::test]
+fn windows_update_action_displays_a_signature_failure_and_keeps_settings_open(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::updater::{Delivery, Release};
+    let release = Release {
+        version: "2.10.0".into(),
+        notes: None,
+        pub_date: None,
+        delivery: Delivery::Windows(
+            serde_json::from_str(r#"{"url":"mock","signature":"mock"}"#).unwrap(),
+        ),
+    };
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            updates: vec![Ok(Some(release))],
+            ..Default::default()
+        },
+    );
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    wait(cx, "title-update");
+    click_on(cx, "title-update");
+    click_on(cx, "settings-install-update");
+    wait(cx, "settings-update-error");
+    assert!(!shown(cx, "settings-install-update"));
+    assert_eq!(category(&harness, cx), Category::About);
+    assert!(cx.opened_url().is_none());
+}
+
+fn wait(cx: &mut VisualTestContext, selector: &'static str) {
+    for _ in 0..400 {
+        if shown(cx, selector) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("missing {selector}");
+}
+
 fn open(harness: &Harness, cx: &mut VisualTestContext) {
     harness
         .view
