@@ -135,9 +135,13 @@
 
 ## Settings（1.x 约 7,340 行）— W2-17
 
-- [ ] 两栏布局与实时搜索（1.x `SettingsSideNav` + 设置结构约定）
-- [ ] 外观：主题、材质（`backdrop`）、字体（系统 / 自定义 / 回退 / 缩放）、语言
-- [ ] 平台：自定义平台、平台可见性、扫描目录（`CustomPlatformsSettingsSection`、`PlatformVisibilitySettingsSection`、`ScanDirectoriesSettingsSection`、`AddDirectoryDialog`、`PlatformDialog`）
-- [ ] 远程目标：SSH / WSL、同步（`RemoteTargetsSettingsSection`、`LocalRemoteSyncDialog`、`RemoteTargetSyncButton`）
-- [ ] AI provider、GitHub PAT（`SecretValueInput`，凭据只经 `SecretStore`）
-- [ ] Central 更新检查模式、关于与更新（updater）
+- [x] 两栏布局与实时搜索（1.x `SettingsSideNav` + 设置结构约定）
+- [x] 外观：主题、材质（`backdrop`）、字体（系统 / 自定义 / 回退 / 缩放）、语言
+- [x] 平台：自定义平台、平台可见性、扫描目录（`CustomPlatformsSettingsSection`、`PlatformVisibilitySettingsSection`、`ScanDirectoriesSettingsSection`、`AddDirectoryDialog`、`PlatformDialog`）
+- [x] 远程目标：SSH / WSL、同步（`RemoteTargetsSettingsSection`、`LocalRemoteSyncDialog`、`RemoteTargetSyncButton`）
+- [x] AI provider、GitHub PAT（`SecretValueInput`，凭据只经 `SecretStore`）
+- [x] Central 更新检查模式、关于与更新（版本、数据目录、仓库与发布页入口、再次打开引导）
+
+W2-17 的设置目录、搜索与表单规则在 `views/settings/`，页面在 `shell/settings/`，核心服务接入在
+`models/settings_data/`。交互回归见 `tests/shell_settings.rs`。关于页的更新入口打开发布页。
+自动检查、下载进度、签名验证与安装由 W3-03（#121，spec §7.3）接入。
