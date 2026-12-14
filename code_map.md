@@ -12,7 +12,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 | `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
 | `packaging/windows/` | Vendored tauri-bundler 2.11.0 NSIS / WiX templates, SkillPort hooks, release and smoke identities | `nsis/installer.nsi`, `wix/main.wxs`, `installer-hooks.nsh`, `skillport.json`, `README.md`; built by `scripts/release/build-windows-artifacts.mjs` |
 | `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
-| `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs`, `perf/measure-presentmon.ps1` (PresentMon idle / startup, private working set; see `docs/specs/2.0-gpui/perf-baseline.md`) |
+| `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs`, `perf/windows_check.py` (Windows performance, UIA, DWM), `perf/measure-presentmon.ps1`, `perf/offline_upgrade.py` (disposable upgrade lab) |
 | `packaging/macos/`, `packaging/linux/` | cargo-packager configs, Info.plist URL scheme, desktop entry, AppStream metainfo (W3-02) | `cargo-packager.json`, `Info.plist`, `skillport.desktop`; built by `scripts/release/build-unix-artifacts.mjs` |
 | `.github/workflows/` | CI, docs, and desktop release workflows | `just-ci`, `release`, `docs` |
 | `docs/` | User, architecture, and agent-facing documentation | `docs/agents/`, `docs/architecture/` |
