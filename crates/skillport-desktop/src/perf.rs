@@ -27,6 +27,7 @@
 
 pub mod args;
 mod clock;
+pub(crate) mod fixture;
 mod probe;
 mod recorder;
 pub mod report;
@@ -63,6 +64,9 @@ pub fn install_from_process() -> Result<bool, PerfArgsError> {
     let Some(mut args) = args::parse(std::env::args_os().skip(1))? else {
         return Ok(false);
     };
+    if args.fixture {
+        fixture::validate_process()?;
+    }
     if let Ok(absolute) = std::path::absolute(&args.report) {
         args.report = absolute;
     }
@@ -82,6 +86,10 @@ pub fn install_from_process() -> Result<bool, PerfArgsError> {
 
 pub fn enabled() -> bool {
     STATE.get().is_some()
+}
+
+pub(crate) fn fixture_enabled() -> bool {
+    state().is_some_and(|state| state.args.fixture)
 }
 
 pub(crate) fn scenario() -> Option<Scenario> {

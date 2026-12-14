@@ -94,11 +94,12 @@ impl CoreStartup {
         events: Arc<dyn EventSink>,
     ) -> Arc<Self> {
         let coordinator = Arc::new(StartupCoordinator::new(db_path));
-        let host = Arc::new(DesktopStartupHost::new(
-            core,
-            events,
-            Arc::new(SystemSecretStore::default()),
-        ));
+        let secrets: Arc<dyn SecretStore> = if crate::perf::fixture_enabled() {
+            Arc::new(crate::perf::fixture::NoSecrets)
+        } else {
+            Arc::new(SystemSecretStore::default())
+        };
+        let host = Arc::new(DesktopStartupHost::new(core, events, secrets));
         let initial = runtime::spawn({
             let coordinator = coordinator.clone();
             let host = host.clone();

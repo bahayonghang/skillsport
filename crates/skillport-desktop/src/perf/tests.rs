@@ -36,6 +36,23 @@ fn nearest_rank_percentiles() {
 }
 
 #[test]
+fn fixture_launch_cannot_silently_fall_back_to_normal_startup() {
+    assert_eq!(
+        parse(["--perf-fixture".into()]),
+        Err(PerfArgsError::MissingReport)
+    );
+    assert!(
+        parse([
+            "--perf-report".into(),
+            "report.json".into(),
+            "--perf-fixture".into()
+        ])
+        .is_err(),
+        "must supply an explicit data directory"
+    );
+}
+
+#[test]
 fn startup_and_list_interactive_come_from_the_first_frames() {
     let mut recorder = PerfRecorder::default();
     recorder.main_entered(ms(40)); // loader time before `main`

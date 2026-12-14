@@ -7,6 +7,7 @@ use std::time::Duration;
 use super::recorder::{CardsLayout, Scenario, ScenarioMode};
 
 pub const REPORT_FLAG: &str = "--perf-report";
+pub const FIXTURE_FLAG: &str = "--perf-fixture";
 pub const MANUAL_FLAG: &str = "--perf-manual";
 pub const SCROLL_SECS_FLAG: &str = "--perf-scroll-secs";
 pub const IDLE_SECS_FLAG: &str = "--perf-idle-secs";
@@ -17,6 +18,7 @@ pub const SEARCH_FLAG: &str = "--perf-search";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerfArgs {
+    pub fixture: bool,
     /// JSON report path; the Markdown summary goes next to it.
     pub report: PathBuf,
     pub scenario: Scenario,
@@ -24,6 +26,8 @@ pub struct PerfArgs {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PerfArgsError {
+    #[error("--perf-fixture requires an explicit --data-dir under a generated fixture home")]
+    MissingFixture,
     #[error("{0} needs a value")]
     MissingValue(&'static str),
     #[error("{0} needs a whole number of seconds")]
@@ -37,9 +41,12 @@ pub enum PerfArgsError {
 /// Pure parse of the process arguments (without argv[0]). `Ok(None)`: no perf
 /// flag at all, so the recorder is never installed.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<PerfArgs>, PerfArgsError> {
+    let args: Vec<_> = args.into_iter().collect();
+    let fixture = args.iter().any(|arg| arg == FIXTURE_FLAG);
+    let data_dir = crate::data_dir::requested_override(args.iter().cloned(), None);
     let mut report = None;
     let mut scenario = Scenario::default();
-    let mut any_flag = false;
+    let mut any_flag = fixture;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str() else { continue };
@@ -74,7 +81,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<PerfArgs
         any_flag = true;
     }
     match report {
-        Some(report) => Ok(Some(PerfArgs { report, scenario })),
+        Some(_) if fixture && data_dir.is_none() => Err(PerfArgsError::MissingFixture),
+        Some(report) => Ok(Some(PerfArgs {
+            report,
+            scenario,
+            fixture,
+        })),
         None if any_flag => Err(PerfArgsError::MissingReport),
         None => Ok(None),
     }
