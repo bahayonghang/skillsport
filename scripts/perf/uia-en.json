@@ -1,0 +1,13 @@
+{
+  "sidebar": ["Group", "Main navigation"],
+  "nav-dashboard": ["Hyperlink", "Dashboard"],
+  "nav-central": ["Hyperlink", "Central Skills"],
+  "nav-collections": ["Hyperlink", "Collections"],
+  "nav-marketplace": ["Hyperlink", "Marketplace"],
+  "nav-skills-cli": ["Hyperlink", "Skills CLI global"],
+  "nav-obsidian": ["Hyperlink", "Obsidian Vaults"],
+  "nav-rules": ["Hyperlink", "Rules"],
+  "nav-usage": ["Hyperlink", "Skill Usage"],
+  "nav-logs": ["Hyperlink", "Operation Logs"],
+  "nav-settings": ["Hyperlink", "Settings"]
+}

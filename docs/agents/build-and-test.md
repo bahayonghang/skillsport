@@ -75,6 +75,46 @@ and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS host
   covers idle presents, start-up and memory. Steps and the 1.x baseline live in
   `docs/specs/2.0-gpui/perf-baseline.md`.
 
+## Windows pre-release check (#91 and #123)
+
+Run from the repository root on Windows 11 x64 with Python 3.11+, psutil, Windows
+PowerShell 5.1 and PresentMon 2.x console. Use a fresh output path outside the checkout
+for each command. The script never changes display, accessibility or power settings.
+
+```powershell
+cargo build --release --locked -p skillport-core --example perf_fixture
+cargo build --release --locked -p skillport-desktop --bins
+python -B -m unittest discover -s scripts/perf
+python -B scripts/perf/windows_check.py --phase all --out D:/lab/125 --presentmon D:/tools/PresentMon.exe --foreground
+python -B scripts/perf/windows_check.py --phase visual --out D:/lab/150 --foreground
+```
+
+1. Use 125% scaling, AC power, high performance, a warm disk and no competing load.
+   Keep the pointer away from the window. Supply `--nsis <file>` only for a matching
+   candidate. `--phase prepare` builds the fixtures alone. `--phase perf` skips screenshots.
+   See `docs/specs/2.0-gpui/perf-baseline.md` for 1.x steps and budget definitions.
+2. The runner creates fresh fixture homes, redirects child profile and temporary
+   directories, passes `--data-dir`, and uses `--perf-fixture` with `--perf-report`.
+   The desktop checks the manifest before startup and uses a store with no credentials.
+   Normal and legacy launches do not have this protection. Never point it at user data.
+3. Review `environment.json`, `datasets.json`, `rounds.json`, per-round reports,
+   PresentMon CSV and private working sets. One warm-up precedes five measured runs.
+   The process tree needs startup presents to establish idle coverage. A missing trace
+   leaves the metric unverified. Use an authorized ETW account if needed.
+4. Visual checks capture light and dark solid windows without requesting activation.
+   `--foreground` also raises the two Mica windows. Leave them unobstructed.
+   Review PNGs at native resolution for text, layout and focus. Each JSON records
+   UIA nodes, actual window DPI, motion, contrast and DWM attributes. Compare the
+   navigation IDs, roles and names against `scripts/perf/uia-en.json`.
+5. After the 125% pass, select 150% and repeat the visual command. Also inspect
+   reduced motion and high contrast once each using separate output paths. Confirm
+   readable focus and solid fallback in high contrast. Restore original settings.
+   Keep all reports together. Each report lists gaps for that run only.
+
+`report.md` and `summary.json` distinguish measurements from human acceptance.
+Exit 0 means requested probes recorded, 1 indicates a failed check and 2 indicates
+incomplete measurements or invalid arguments. Review outstanding items even on exit 0.
+
 ## Desktop Build
 
 Build the native 2.0 app from the root. This PowerShell example redirects home

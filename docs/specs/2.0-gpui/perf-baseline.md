@@ -2,7 +2,7 @@
 
 本文记录 [spec](./spec.md) §8 的 1.x 基线，以及 2.0 侧的测量方法。工单：W0-07（#91，ready-for-human）。
 
-> 状态：**工具已交付，1.x 基线待维护者在真实硬件上测量。** 下表所有数值位都是「待维护者测量」，不得填入估算值。
+> 状态：**1.x 安装版与同机正式对照待验收。** 第 2.1 节单列 #123 本机诊断，不用推算结果填正式基线。
 
 ## 1. 测量环境（维护者填写）
 
@@ -33,6 +33,23 @@
 | NSIS 安装包体积 | ≤ 25 MB | — | 待维护者测量 | 1.x 发布资产 `SkillPort_<版本>_x64-setup.exe` 的字节数 | 待测 | CI 产物大小检查 |
 
 W2-03 的 Windows build 26300 本机样本来自 125 % 缩放的独立桌面，窗口 1200 × 800 逻辑像素，release、暖盘、种子 `20261209`。5k 默认列表和 10k 搜索测于 `b9538ee7`，10k 默认列表测于 `2cb69bdf`，其间只调整了展开的筛选侧栏图标和选择折叠项的行为。各保留连续 5 次结果，后台编译可能与部分搜索和滚动样本重叠。参考机、1.x 和 PresentMon 对照仍待 #91、#123 验证。
+
+### 2.1 #123 本机诊断
+
+Windows 11 build 26300、Core Ultra 9 275HX、63.5 GiB、RTX 5090 Laptop，2560 × 1440、125%，窗口 1200 × 800 逻辑像素。接电，平衡电源方案，系统动画关闭，独立 Windows 桌面。基于 `f241e470` 加本地测量改动的 release，暖盘，PresentMon 2.6.1，种子 `20261209`。预热 1 轮后保留连续 5 轮。**未达到参考机验收条件。**
+
+| 项目 | 中位数 | 说明 |
+| --- | ---: | --- |
+| 进程至 PresentMon 首条记录 | 354.84 ms | 332.34–394.84 ms，3/5 超过 350 ms，检查失败 |
+| 应用内首帧 | 318.14 ms | 295.18–358.31 ms，2/5 超过 350 ms |
+| 5k 列表可交互 | 75.42 ms | 74.87–76.41 ms |
+| 5k 空闲 | 0 帧 | 启动约 10 s 后观测 60 s，5 次上界均为 0 |
+| 5k 私有工作集 | 56.4 MB | 56.0–56.5 MB |
+| 10k 滚动 10 s | 3.56 ms | 每轮 299–300 个 CPU 帧样本的 p95 |
+| 10k 搜索 | 42.30 ms | 每轮 71 个样本的 p95 |
+| 同一 GPUI 二进制的 NSIS 冒烟包 | 23,092,743 字节 | 测试身份、未签名，低于 25,000,000 字节 |
+
+每轮 CSV 首条 DXGI 记录已有非零 `msBetweenPresents`（34.59–36.75 ms）。按该间隔回推上一帧约 318.61 ms（中位数），仅作诊断。检查仍按首条可观测记录判定。正式复核时保留 CSV 和应用内记录，核实首个 present 的时间边界。正式包大小须按签名后的实际候选重新核对。
 
 ## 3. 工具
 
@@ -88,37 +105,21 @@ skillport-desktop --data-dir <fixture>/home/.skillsmanage --perf-report <dir>/ru
 4. PresentMon：从 GameTechDev/PresentMon 的 GitHub Releases 下载控制台版 `PresentMon-<版本>-x64.exe`，放到 PATH、`%LOCALAPPDATA%\Programs\PresentMon\` 或用 `-PresentMonPath` 指定。脚本不会下载它。在**管理员** PowerShell 中运行脚本。
 5. 每项测 1 次预热（丢弃）+ 5 次正式，取中位数。空闲测量期间不要移动鼠标到窗口上，不要切换焦点。
 
-### 4.1 让 1.x 读取 fixture（维护者选择一种方式；本工单的 agent 没有执行任何一种）
+### 4.1 隔离运行 1.x
 
-1.x 没有 `--data-dir`。它按 `USERPROFILE`（再回退 `HOMEDRIVE`+`HOMEPATH`、`HOME`）找家目录，app data 为 `<家目录>/.skillsmanage`。
+在同一台参考机的全新 Windows 测试账户中安装待测 1.x Release，使用空白 WebView2 配置、空凭据库和合成数据。1.x 没有 `--data-dir`，改 `USERPROFILE` 和 `HOME` 可以重定向技能库，但 WebView2 已知文件夹、系统凭据和协议注册仍属于当前账户。不要在日常账户运行、替换真实目录，或用 #124 的改版安装包填正式发布资产大小。
 
-**方式 A：环境变量指向假家目录（推荐先试）**
+先按 [Windows 发布前检查](../../agents/build-and-test.md#windows-pre-release-check-91-and-123) 准备 Python、PresentMon、release 数据生成器。以测试账户启动录屏（≥120 fps），仅录测试画面。以下路径替换为实测版本和全新输出目录。
 
-1. 先完整备份真实数据：复制 `%USERPROFILE%\.skillsmanage` 到别处并记录文件数、总字节数与 SHA-256 清单；记录 `db.sqlite*` 的修改时间。
-2. 另外备份 `%LOCALAPPDATA%\com.bahayonghang.skillport`（WebView2 用户数据，含 localStorage 中的界面偏好）：WebView2 数据目录按系统已知文件夹解析，**不受** `USERPROFILE` 影响，1.x 会和真实使用共享它。
-3. 在一个新的 PowerShell 窗口中：
+```powershell
+python -B scripts/perf/windows_check.py --phase legacy --out D:/lab/legacy --legacy-exe D:/lab/installed/skillport.exe --presentmon D:/tools/PresentMon.exe --disposable-account --record-inputs
+python -B scripts/perf/windows_check.py --phase legacy --out D:/lab/legacy --summarize-legacy --nsis D:/lab/official/SkillPort_1.1.4_x64-setup.exe
+```
 
-   ```powershell
-   $env:USERPROFILE = 'D:\perf\fixture-5k\home'; $env:HOME = $env:USERPROFILE
-   & "$env:LOCALAPPDATA\SkillPort\skillport.exe"   # 以实际安装路径为准
-   ```
-
-   或用脚本的 `-IsolatedHome D:\perf\fixture-5k\home`（startup 模式）。
-4. 验证隔离生效后再开始计数：1.x 列表应显示 5000 个 fixture 技能；`D:\perf\fixture-5k\home\.skillsmanage\db.sqlite-wal` 出现或更新；真实 `%USERPROFILE%\.skillsmanage\db.sqlite*` 修改时间不变。任何一条不成立就停止并恢复备份。
-5. 结束后关闭 1.x，再次核对真实目录的清单与修改时间。
-
-已知差异：Windows 凭据管理器按 Windows 用户共享（fixture 库中没有 PAT 或 AI 密钥，正常不会读写）；`HKCU\Software\Classes\skillport` 的自检只会写入同一 exe 路径。
-
-**方式 B：临时替换真实目录**
-
-1. 退出 1.x；把 `%USERPROFILE%\.skillsmanage` **重命名**为 `.skillsmanage.real-<日期>`（不要删除），另做一份完整备份与 SHA-256 清单。
-2. 把 `D:\perf\fixture-5k\home\.skillsmanage` 复制为 `%USERPROFILE%\.skillsmanage`（Central 路径仍指向 fixture 原位置，可用）。
-3. 测量。注意：此方式下 1.x 会扫描真实的 agent 目录（如 `~/.claude/skills`），把真实平台技能也写入替换后的库，数据集不再纯净；并且结束前任何崩溃都会让真实目录处于被替换状态。
-4. 结束后退出 1.x，删除替换进来的目录，把 `.skillsmanage.real-<日期>` 改回原名，核对清单。
-
-**方式 C：单独的 Windows 用户或虚拟机**
-
-在新的本地用户（或同配置的虚拟机）中安装 1.x，在该用户会话里生成 fixture 并用方式 A 或 B 的步骤指向它。最干净，但机器配置必须与 2.0 测量一致才能对比。
+1. 第一条命令生成两套数据并启动 5k 场景。预热轮完成引导。每轮从 Dashboard 立即进 Central，确认 5,000 行，在启动后 5 秒内完成操作，此后保持静止。如未满足就重测。录下从窗口首帧到列表首屏出现的帧数，保留手动导航因素说明。脚本从进程启动约 10 秒后观察 60 秒，计入 WebView2 子进程，最后取 private working set。
+2. 10k 阶段每轮进入 Central，按提示回车，在 3 秒倒计时后连续滚动 10 秒。随后记录至少 10 次按键到结果变化的帧数。完成后回车。首轮预热，另测 5 轮。
+3. 在 `observations.json` 按轮补齐 `fps`、`list_frames` 和 `search_frames` 数组。确认 `scroll_p95_ms` 来自对应 PresentMon 记录。第二条命令按最近秩计算每轮 p95，汇总后 5 轮中位数。缺样、本机条件不符或非正式安装包须在报告注明，不得签收。
+4. 将 1.x 与同机 GPUI 的 `environment.json`、`datasets.json`、`summary.json` 及原始报告对应到上表。显示、签收、安装包来源由维护者确认。
 
 ### 4.2 1.x 各行
 
