@@ -83,6 +83,13 @@ describe.skipIf(process.platform !== "win32")("PresentMon CSV analysis", { timeo
     expect(result.first).toBeNull();
   });
 
+  it("reads the 2.6 console MsUntilDisplayed column and filters by process", () => {
+    const result = idle(path.join(fixtures, "synthetic-v26-idle.csv"), [4242]);
+    expect(result.presents.displayed_v1).toBe(1);
+    expect(result.presents.dxgi_present).toBe(1);
+    expect(result.intervals.p95_ms).toBe(95);
+  });
+
   it("converts a QPC first present to milliseconds after process creation", () => {
     expect(ps("ConvertTo-StartupMs -FirstPresentQpc 1000100 -CreationQpc 1000000 -Frequency 10000")).toBe(10);
   });

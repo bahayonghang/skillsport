@@ -91,16 +91,20 @@ function Get-PresentMonFlags {
     param([string] $Exe)
     $major = 0
     try { $major = [int]((Get-Item -LiteralPath $Exe).VersionInfo.FileMajorPart) } catch { }
+    # The portable console can ship without a PE version resource.
+    if (!$major -and [IO.Path]::GetFileName($Exe) -match '^PresentMon-(\d+)\.') {
+        $major = [int]$Matches[1]
+    }
     if ($major -ge 2) { return @{ Prefix = '--'; Extra = @('--v1_metrics') } }
     return @{ Prefix = '-'; Extra = @() }
 }
 
 function Get-ProcessTree {
     param([int[]] $Roots)
-    $all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name)
     $ids = [System.Collections.Generic.HashSet[int]]::new()
     foreach ($root in $Roots) { [void]$ids.Add($root) }
     if ($IncludeChildren) {
+        $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId)
         do {
             $added = $false
             foreach ($p in $all) {
@@ -139,7 +143,7 @@ function Invoke-Capture {
     param([string] $Exe, [string] $Csv, [string[]] $Options, [int] $TimeoutSeconds)
     $flags = Get-PresentMonFlags -Exe $Exe
     $p = $flags.Prefix
-    $argv = @("${p}output_file", "`"$Csv`"", "${p}stop_existing_session", "${p}no_console_stats",
+    $argv = @("${p}output_file", "`"$Csv`"", "${p}session_name", "SkillPort-$([guid]::NewGuid())", "${p}no_console_stats",
         "${p}terminate_after_timed") + $flags.Extra + ($Options | ForEach-Object { $_ -replace '^--', $p })
     $proc = Start-Process -FilePath $Exe -ArgumentList $argv -PassThru -WindowStyle Hidden
     return @{ Process = $proc; Timeout = $TimeoutSeconds }
@@ -147,8 +151,8 @@ function Invoke-Capture {
 
 function Get-WorkingSetPrivate {
     param([int[]] $Ids)
-    $rows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process |
-        Where-Object { $Ids -contains [int]$_.IDProcess })
+    $filter = ($Ids | ForEach-Object { "IDProcess=$_" }) -join ' OR '
+    $rows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $filter)
     $rows | ForEach-Object {
         [pscustomobject]@{ pid = [int]$_.IDProcess; name = $_.Name; private_ws_mb = [math]::Round($_.WorkingSetPrivate / 1MB, 1) }
     }
@@ -187,10 +191,14 @@ switch ($Mode) {
             $roots = Resolve-Targets
             New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
             $csv = Join-Path $OutDir ("presentmon-idle-{0}.csv" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            $options = @('--delay', "$WarmupSeconds", '--timed', "$WindowSeconds")
+            $names = Get-Process -Id (Get-ProcessTree -Roots $roots) |
+                Select-Object -ExpandProperty ProcessName -Unique
+            foreach ($name in $names) { $options += @('--process_name', "$name.exe") }
             $capture = Invoke-Capture -Exe $exe -Csv $csv -TimeoutSeconds ($WarmupSeconds + $WindowSeconds + 30) `
-                -Options @('--delay', "$WarmupSeconds", '--timed', "$WindowSeconds")
+                -Options $options
             if (-not $capture.Process.WaitForExit(1000 * $capture.Timeout)) { $capture.Process.Kill() }
-            # Children can appear during the window (WebView2); take the tree now.
+            # Filter the captured names by the current tree, including new WebView2 children.
             $ids = Get-ProcessTree -Roots $roots
         }
         $data = Import-PresentMonCsv -Path $csv -ProcessIds $ids

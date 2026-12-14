@@ -8,7 +8,7 @@
 #   v1 (PresentMon 1.x, or 2.x with --v1_metrics):
 #     Runtime, Dropped (1 = not displayed), msBetweenPresents, QPCTime (with -qpc_time)
 #   v2 (PresentMon 2.x default):
-#     PresentRuntime, DisplayedTime ("NA" = not displayed), MsBetweenPresents,
+#     PresentRuntime, DisplayedTime or MsUntilDisplayed ("NA" = not displayed), MsBetweenPresents,
 #     CPUStartQPC (with --qpc_time)
 # Lines starting with '#' are skipped (PresentMon never writes them; the
 # synthetic fixtures use one to label themselves).
@@ -29,7 +29,7 @@ function Import-PresentMonCsv {
     $rows = @($lines | ConvertFrom-Csv)
     $columns = @(($lines | Select-Object -First 1).Split(',') | ForEach-Object { $_.Trim('"') })
     $format = if ($columns -contains 'Dropped') { 'v1' }
-              elseif ($columns -contains 'DisplayedTime') { 'v2' }
+              elseif ($columns -contains 'DisplayedTime' -or $columns -contains 'MsUntilDisplayed') { 'v2' }
               else { throw "Unrecognised PresentMon CSV header in ${Path}: $($columns -join ',')" }
     if ($ProcessIds.Count -gt 0) {
         $rows = @($rows | Where-Object { $ProcessIds -contains [int]$_.ProcessID })
@@ -40,7 +40,11 @@ function Import-PresentMonCsv {
 function Test-PresentDisplayed {
     param([Parameter(Mandatory)] $Row, [Parameter(Mandatory)] [string] $Format)
     if ($Format -eq 'v1') { return ([string]$Row.Dropped).Trim() -eq '0' }
-    $shown = ([string]$Row.DisplayedTime).Trim()
+    $shown = if ($Row.PSObject.Properties.Name -contains 'DisplayedTime') {
+        ([string]$Row.DisplayedTime).Trim()
+    } else {
+        ([string]$Row.MsUntilDisplayed).Trim()
+    }
     return $shown -ne '' -and $shown -ne 'NA'
 }
 
