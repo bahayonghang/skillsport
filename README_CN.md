@@ -200,6 +200,7 @@ just audit
 
 - `just doctor` 只诊断工具，不安装软件。`just version-check` 只读检查版本元数据。
 - `just check` 用于快速检查。`just ci` 运行通用检查、1.x 构建、文档、Clippy 和锁定依赖的 Rust 测试。两个命令都会在本地同步版本元数据。`just audit` 检查依赖。
+- `just gpui-dev`、`just gpui-build` 和 `just gpui-install` 面向 **2.0 GPUI 原生桌面**（独立构建桌面与 CLI 以避免 Cargo 特性合并，按平台输出安装包到 `outputs/`，并在 Windows 上以 passive 模式运行 NSIS 安装器；按需可传 `-- --smoke` 或 `-- --only nsis,msi,zip`）。
 - `just dev`、`just build` 和 `just install` 仍面向 **1.x 兼容壳**。最后一条命令会在 Windows 上运行安装程序。
 
 GitHub 会为指向 `dev` 或 `main` 的 PR 并行运行 `common`、Windows Rust、Linux Rust、macOS Rust 和供应链 lane；稳定的 `just-ci` 检查只有在全部 required lane 成功时才通过。直接手动触发还会运行跨平台 smoke package；桌面发布 workflow 则在冻结 SHA 上复用同一质量门禁，并独立负责正式发布打包。

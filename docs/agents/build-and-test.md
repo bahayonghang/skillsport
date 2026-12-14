@@ -158,6 +158,7 @@ reference hardware, UIA, PresentMon, DPI, motion and high contrast separately in
 ## 1.x compatibility and packaging
 
 - `just help` lists the public recipes. `just` with no arguments still runs `sync-version`.
+- `just gpui-dev`, `just gpui-build`, and `just gpui-install` drive the **2.0 GPUI desktop** through `scripts/build/gpui.mjs`: `gpui-dev` runs `cargo run -p skillport-desktop --bin skillport-desktop --locked` (forwarding optional arguments after `--`), `gpui-build` builds `skillport-desktop` and `skillport-cli` separately, packages the current platform (Windows NSIS by default via `build-windows-artifacts.mjs`; supports `-- --smoke`, `-- --identity <path>`, and `-- --only nsis,msi,zip`), and copies artifacts into `outputs/`, and `gpui-install` builds and passively runs the matching Windows GPUI NSIS installer (`/P`, supporting `-- --smoke` and `-- --skip-build`; falls back to `just gpui-build` on macOS).
 - `just dev` starts Tauri development mode after checking that installed Tauri npm packages match the lockfile and Cargo.lock major.minor.
 - `just build` runs the platform bundle and copies the newest Windows NSIS installer into
   `outputs/`. It fails before the Tauri CLI when `node_modules` is behind `pnpm-lock.yaml`.

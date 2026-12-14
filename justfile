@@ -89,6 +89,25 @@ dev:
     pnpm tauri dev
 
 # ========================================================================
+# 步骤5.1：GPUI 原生桌面开发、构建与安装
+# ========================================================================
+# 目标：
+# 1) 独立运行/构建 GPUI 桌面与配套 CLI，避免与 1.x Tauri 发生 Cargo feature unification
+# 2) 按当前平台复用 scripts/release/ 打包管线并复制安装包到 outputs/
+# 3) Windows 上以 passive 模式运行 GPUI NSIS 安装器，macOS 上转为构建
+# 启动 GPUI 原生桌面开发应用
+gpui-dev *args:
+    node scripts/build/gpui.mjs dev {{args}}
+
+# 构建当前平台 GPUI 安装包并复制到 outputs/
+gpui-build *args: sync-version
+    node scripts/build/gpui.mjs build {{args}}
+
+# 构建并安装 GPUI 桌面应用
+gpui-install *args: sync-version
+    node scripts/build/gpui.mjs install {{args}}
+
+# ========================================================================
 # 步骤6：本地预览文档站
 # ========================================================================
 # 目标：

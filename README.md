@@ -200,6 +200,7 @@ To try a development build, use the [isolated launch instructions](docs/agents/b
 
 - `just doctor` diagnoses tools without installing anything. `just version-check` checks version metadata without writing.
 - `just check` runs quick checks. `just ci` runs common checks, the 1.x build, documentation, Clippy and locked Rust tests. Both recipes synchronize version metadata locally. `just audit` checks dependencies.
+- `just gpui-dev`, `just gpui-build` and `just gpui-install` target the **2.0 native GPUI desktop** (building desktop and CLI separately to avoid Cargo feature unification, copying platform packages to `outputs/`, and running the Windows NSIS installer passively; pass `-- --smoke` or `-- --only nsis,msi,zip` as needed).
 - `just dev`, `just build` and `just install` still target the **1.x compatibility shell**. The last command runs an installer on Windows.
 
 GitHub runs independent `common`, Windows Rust, Linux Rust, macOS Rust, and supply-chain lanes for pull requests targeting `dev` or `main`. The stable `just-ci` check reports success only when every required lane succeeds. Direct manual dispatches also run cross-platform smoke packages; the desktop release workflow calls the same frozen-SHA quality gate and owns formal release packaging.
