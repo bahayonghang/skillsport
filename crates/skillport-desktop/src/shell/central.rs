@@ -437,7 +437,16 @@ impl CentralPage {
     fn command(&mut self, command: CentralCommand, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             CentralCommand::PreviewClearCentral => self.preview_clear(window, cx),
-            CentralCommand::Refresh => self.central.update(cx, |model, cx| model.reload(cx)),
+            CentralCommand::Refresh => {
+                let target = self.current_target.clone();
+                let rescanned = gate(self.target.read(cx).state()) == Gate::Live
+                    && self
+                        .platforms
+                        .update(cx, |model, cx| model.rescan_for(Some(target), cx));
+                if !rescanned {
+                    self.central.update(cx, |model, cx| model.reload(cx));
+                }
+            }
             CentralCommand::GroupBy(mode) => {
                 self.view.group = mode;
                 self.project(false, cx);

@@ -89,12 +89,20 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
         assert!(options.files && !options.multiple);
         Some(vec![path.clone()])
     });
+    let snapshots_before_zip = h
+        .platform_source
+        .snapshots
+        .load(std::sync::atomic::Ordering::SeqCst);
     tap(cx, "zip-confirm");
     settle(cx, |cx| {
         h.central
             .read(cx)
             .library()
             .is_some_and(|l| l.rows.iter().any(|r| r.skill.id == "demo"))
+            && h.platform_source
+                .snapshots
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > snapshots_before_zip
     });
     assert!(paths::central_skills_dir().join("demo/SKILL.md").exists());
     press(cx, "escape");
@@ -143,8 +151,18 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
         b"retain"
     );
     tap(cx, "bundle-overwrite");
+    let snapshots_before_bundle = h
+        .platform_source
+        .snapshots
+        .load(std::sync::atomic::Ordering::SeqCst);
     tap(cx, "bundle-apply");
     tap(cx, "bundle-receipt");
+    settle(cx, |_| {
+        h.platform_source
+            .snapshots
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > snapshots_before_bundle
+    });
     assert!(std::fs::read_to_string(next.join("demo/SKILL.md"))
         .unwrap()
         .contains("Example"));

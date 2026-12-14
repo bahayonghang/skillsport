@@ -252,7 +252,10 @@ impl Panel {
                 cx,
             )
         });
-        self.wait(work, w, cx, |p, result, _, _| {
+        self.wait(work, w, cx, |p, result, _, cx| {
+            if result.resolution != Choice::Skip {
+                p.platforms.update(cx, |m, cx| m.reload(cx));
+            }
             let label = if result.resolution == Choice::Skip {
                 c::localArchiveWizard::resolutionSkip
             } else {

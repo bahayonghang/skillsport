@@ -76,15 +76,15 @@ impl CentralPage {
                 .action(self.more(cx));
         }
         header.action(
-            IconButton::new(
-                "central-refresh",
-                IconName::RefreshCw,
-                t(keys::common::refresh),
-            )
-            .on_click(
-                cx.listener(|this, _, window, cx| {
+            div().debug_selector(|| "central-refresh".into()).child(
+                IconButton::new(
+                    "central-refresh",
+                    IconName::RefreshCw,
+                    t(keys::common::refresh),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
                     this.command(CentralCommand::Refresh, window, cx)
-                }),
+                })),
             ),
         )
     }

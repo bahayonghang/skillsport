@@ -196,16 +196,17 @@ impl PlatformModel {
 
     /// Scan again and refresh the counts, keeping what is shown.
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
-        self.rescan_for(None, cx);
+        let _ = self.rescan_for(None, cx);
     }
 
-    pub(crate) fn rescan_for(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+    pub(crate) fn rescan_for(&mut self, target: Option<String>, cx: &mut Context<Self>) -> bool {
         if self.refreshing || self.phase == PlatformPhase::Loading {
-            return;
+            return false;
         }
         self.generation += 1;
         self.run(false, target, cx);
         cx.notify();
+        true
     }
 
     fn run(&mut self, first: bool, target: Option<String>, cx: &mut Context<Self>) {

@@ -387,16 +387,24 @@ fn the_central_refresh_command_reloads_central(cx: &mut TestAppContext) {
     let before = harness
         .central_loads
         .load(std::sync::atomic::Ordering::SeqCst);
+    let scans_before = harness
+        .platform_source
+        .scans
+        .load(std::sync::atomic::Ordering::SeqCst);
     press(cx, "ctrl-k");
     type_text(cx, "refresh central");
     press(cx, "enter");
-    redraw(cx);
-    assert_eq!(
+    settle(cx, |_| {
         harness
             .central_loads
-            .load(std::sync::atomic::Ordering::SeqCst),
-        before + 1
-    );
+            .load(std::sync::atomic::Ordering::SeqCst)
+            == before + 1
+            && harness
+                .platform_source
+                .scans
+                .load(std::sync::atomic::Ordering::SeqCst)
+                == scans_before + 1
+    });
 }
 
 #[gpui::test]

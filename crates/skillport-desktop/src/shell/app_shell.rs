@@ -258,6 +258,12 @@ impl AppShell {
                 }
             }),
             cx.observe(&deps.platforms, |_, _, cx| cx.notify()),
+            cx.subscribe(
+                &deps.platforms,
+                |this, _, _: &crate::models::platforms::Scanned, cx| {
+                    this.central.update(cx, |model, cx| model.reload(cx));
+                },
+            ),
             cx.observe(&deps.projects, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &deps.projects,

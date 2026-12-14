@@ -163,6 +163,7 @@ fn agent(id: &str, name: &str) -> AgentWithStatus {
 /// Claude Code (5), Codex (3) and Cursor (0) folded into Universal, Kiro (0).
 pub struct Platforms {
     pub snapshots: AtomicUsize,
+    pub scans: AtomicUsize,
     /// While `false`, snapshots wait (the first-load skeleton).
     pub open: Arc<Mutex<bool>>,
 }
@@ -171,6 +172,7 @@ impl Default for Platforms {
     fn default() -> Self {
         Self {
             snapshots: AtomicUsize::new(0),
+            scans: AtomicUsize::new(0),
             open: Arc::new(Mutex::new(true)),
         }
     }
@@ -210,6 +212,7 @@ impl PlatformSource for Platforms {
     }
 
     fn scan(&self) -> CoreFuture<()> {
+        self.scans.fetch_add(1, Ordering::SeqCst);
         Box::pin(async { Ok(()) })
     }
 }
@@ -395,6 +398,7 @@ pub struct ShellOptions {
     pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
+    pub platform_source: Option<Arc<dyn PlatformSource>>,
     pub project_source: Option<Arc<dyn ProjectsSource>>,
     pub projects_open: Option<Arc<Mutex<bool>>>,
     pub startup: StartupStatus,
@@ -412,6 +416,7 @@ impl Default for ShellOptions {
         Self {
             updates: Vec::new(),
             platforms: Platforms::default(),
+            platform_source: None,
             central_db: None,
             central_core: None,
             central_events: None,
@@ -493,7 +498,12 @@ pub fn mount_shell_with(
                 cx,
             );
             let target = TargetModel::create(Arc::new(Targets::default()), cx);
-            let platform_model = PlatformModel::create(platform_source.clone(), cx);
+            let platform_model = PlatformModel::create(
+                options
+                    .platform_source
+                    .unwrap_or_else(|| platform_source.clone()),
+                cx,
+            );
             let projects = ProjectsModel::create(options.project_source.unwrap_or_else(||Arc::new(Projects(options.projects_open))), cx);
             let loads = central_loads.clone();
             let failing = central_error.clone();
@@ -683,7 +693,9 @@ pub fn mount_shell_with(
         }
         let target = harness.target.read(cx).state().is_resolved();
         let projects = !wait_for_projects || !harness.projects.read(cx).projects().is_empty();
-        let platforms = !wait_for_platforms || harness.platforms.read(cx).central_count().is_some();
+        let platforms = !wait_for_platforms
+            || (harness.platforms.read(cx).central_count().is_some()
+                && !harness.platforms.read(cx).is_refreshing());
         let baseline = harness.data_watch.read(cx).baseline().last().is_some();
         settings && startup.is_ready() && target && projects && platforms && baseline
     });

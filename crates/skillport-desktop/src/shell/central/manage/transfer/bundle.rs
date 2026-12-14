@@ -107,6 +107,9 @@ impl Panel {
                 };
             }
             Receipt::Imported(r) => {
+                if !r.imported.is_empty() || !r.overwritten.is_empty() || !r.renamed.is_empty() {
+                    p.platforms.update(cx, |m, cx| m.reload(cx));
+                }
                 if let Bundle::Review { result, .. } = p.state() {
                     *result = Some(Box::new(r));
                 }
