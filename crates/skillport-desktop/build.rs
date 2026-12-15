@@ -1,6 +1,6 @@
 //! Typed i18n keys from the shared locale files (spec D20, ticket W1-05).
 //!
-//! Reads `src/i18n/locales/{en,zh}.json` (the single source until W3-08) and
+//! Reads `crates/skillport-desktop/assets/locales/{en,zh}.json` and
 //! writes `$OUT_DIR/i18n_catalog.rs`: string tables plus one `Key` /
 //! `PluralKey` constant per English key, in modules that mirror the JSON
 //! nesting (`central.toolbarMore` -> `keys::central::toolbarMore`). A key
@@ -30,7 +30,7 @@ use serde_json::Value;
 #[path = "build-support/windows_resources.rs"]
 mod windows_resources;
 
-const LOCALES_DIR: &str = "../../src/i18n/locales";
+const LOCALES_DIR: &str = "assets/locales";
 const FIXTURE_DIR: &str = "tests/fixtures/i18n";
 
 fn main() {

@@ -10,7 +10,7 @@
   "publisher": "bahayonghang",
   "category": "DeveloperTool",
   "licenseFile": "../../LICENSE",
-  "icons": ["../../src-tauri/icons/icon.icns"],
+  "icons": ["../icons/icon.icns"],
   "formats": ["app", "dmg"],
   "binaries": [{ "path": "skillport", "main": true }, { "path": "skillport-cli" }],
   "macos": {

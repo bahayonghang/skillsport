@@ -9,7 +9,7 @@
   "longDescription": "Isolated identity for local installer smoke runs; never released.",
   "copyright": "",
   "licenseFile": "LICENSE",
-  "icon": "src-tauri/icons/icon.ico",
+  "icon": "packaging/icons/icon.ico",
   "deepLinkSchemes": ["skillport-smoke"],
   "allowDowngrades": false,
   "nsis": {

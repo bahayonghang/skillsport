@@ -9,7 +9,7 @@
   "longDescription": "Manage, discover, and install AI agent skills across local platforms from a SkillPort desktop app.",
   "copyright": "",
   "licenseFile": "LICENSE",
-  "icon": "src-tauri/icons/icon.ico",
+  "icon": "packaging/icons/icon.ico",
   "deepLinkSchemes": ["skillport"],
   "allowDowngrades": false,
   "nsis": {

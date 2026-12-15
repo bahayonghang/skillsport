@@ -12,7 +12,7 @@ from the tauri-bundler templates 1.x used, so 2.0 replaces an installed 1.x in p
 | `wix/` | Vendored tauri-bundler 2.11.0 WiX template (`main.wxs`, `default-locale-strings.xml`, `languages.json`) |
 | `installer-hooks.nsh` | SkillPort NSIS hooks: delete the 1.x WebView2 data and the 1.x `release-signature-verifier.exe` on install / upgrade |
 | `wix-fragments/legacy-webview-cleanup.wxs` | The same cleanup for the MSI (`util:RemoveFolderEx`) |
-| `skillport.json` | Release identity: the 1.x values (`src-tauri/tauri.conf.json`) |
+| `skillport.json` | Release identity: canonical 2.0 values matching 1.x (spec §6.3) |
 | `smoke-identity.json` | Test identity for local install runs; shares no machine-state name with the release |
 
 ## Vendored templates
@@ -116,8 +116,8 @@ remain separate checks (#124, #126).
 must equal `skillport.json` exactly. Any other identity must differ in every machine-state name
 (product name → install dir, uninstall key, shortcuts; identifier → AUMID and the WebView2 data
 dir; deep-link schemes; MSI upgrade code; artifact prefix), otherwise the build refuses it.
-`src/test/scripts/windowsPackaging.test.ts` checks `skillport.json` against
-`src-tauri/tauri.conf.json` while that file exists; spec §6.3 records the values.
+`scripts/tests/scripts/windowsPackaging.test.mjs` verifies `skillport.json`, `windows_resources.rs`,
+and packaging contracts against the canonical identity values recorded in spec §6.3.
 
 Only build-and-install the release identity on a disposable machine: it overwrites or upgrades an
 installed SkillPort. Local install runs use `smoke-identity.json` through
@@ -139,6 +139,5 @@ change for the installed scheme. It reports unexpected changes without deleting 
 shell icon for shortcuts, the uninstall entry and `skillport://`), and a static VC runtime with a
 dynamic UCRT, so neither the installers nor the ZIP need `vcruntime140.dll`.
 
-While `src-tauri` still has its own `skillport` bin, the desktop bin is `skillport-desktop`; the
-packaging step installs it as `skillport.exe` (spec §6.1). W3-08 renames the bin and moves the
-icon out of `src-tauri/icons/`.
+`crates/skillport-desktop` compiles directly to the `skillport` binary (`skillport.exe` on Windows)
+and embeds its icon from `packaging/icons/icon.ico`.

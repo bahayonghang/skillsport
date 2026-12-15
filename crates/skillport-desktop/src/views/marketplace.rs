@@ -35,7 +35,7 @@ pub struct Repository {
 
 pub fn catalog() -> &'static Catalog {
     static DATA: LazyLock<Catalog> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../../../../src/data/marketplace.json"))
+        serde_json::from_str(include_str!("../../assets/marketplace.json"))
             .expect("bundled Marketplace data")
     });
     &DATA

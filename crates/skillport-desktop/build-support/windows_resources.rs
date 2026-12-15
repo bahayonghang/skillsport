@@ -16,8 +16,8 @@
 //!   `tauri-build` default (`staticVCRuntime`): the portable ZIP and the
 //!   installers do not ship or require `vcruntime140.dll`.
 //!
-//! Identity values mirror `packaging/windows/skillport.json`; the vitest
-//! `src/test/scripts/windowsPackaging.test.ts` checks that they agree.
+//! Identity values mirror `packaging/windows/skillport.json`; the script test
+//! `scripts/tests/scripts/windowsPackaging.test.mjs` checks that they agree.
 
 use std::env;
 use std::fs;
@@ -26,8 +26,8 @@ use std::path::PathBuf;
 const PRODUCT_NAME: &str = "SkillPort";
 const COMPANY_NAME: &str = "bahayonghang";
 const ORIGINAL_FILENAME: &str = "skillport.exe";
-/// The 1.x icon; W3-08 moves it out of `src-tauri/` together with this path.
-const ICON_PATH: &str = "../../src-tauri/icons/icon.ico";
+/// App icon shared across packaging configs under `packaging/icons/`.
+const ICON_PATH: &str = "../../packaging/icons/icon.ico";
 
 pub fn embed() {
     println!("cargo:rerun-if-changed=build-support/windows_resources.rs");

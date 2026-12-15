@@ -1,0 +1,5 @@
+# PresentMon 2.6.1 console, relevant columns only
+Application,ProcessID,PresentRuntime,MsUntilDisplayed,MsBetweenPresents
+fixture.exe,4242,DXGI,NA,95
+fixture.exe,4242,Other,10.6,91
+fixture.exe,4250,DXGI,10,2
