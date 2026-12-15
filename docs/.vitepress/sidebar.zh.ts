@@ -50,7 +50,6 @@ export const sidebarZh: DefaultTheme.SidebarMulti = {
     {
       text: '参考',
       items: [
-        { text: '1.x IPC 命令字典', link: '/zh/architecture/ipc-commands' },
         { text: '数据模型', link: '/zh/architecture/data-model' },
       ],
     },

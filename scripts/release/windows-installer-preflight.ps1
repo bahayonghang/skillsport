@@ -31,21 +31,34 @@ function Invoke-MsiQuery {
     [Parameter(Mandatory)][string]$Query
   )
   $view = $Database.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $Database, @($Query))
-  [void]$view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
-  $rows = [System.Collections.Generic.List[string[]]]::new()
-  while ($true) {
-    $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
-    if ($null -eq $record) {
-      break
+  try {
+    [void]$view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
+    $rows = [System.Collections.Generic.List[string[]]]::new()
+    while ($true) {
+      $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
+      if ($null -eq $record) {
+        break
+      }
+      try {
+        $columnCount = [int]$record.GetType().InvokeMember("FieldCount", "GetProperty", $null, $record, $null)
+        $row = [string[]]::new($columnCount)
+        for ($index = 1; $index -le $columnCount; $index += 1) {
+          $row[$index - 1] = [string]$record.GetType().InvokeMember("StringData", "GetProperty", $null, $record, $index)
+        }
+        $rows.Add($row)
+      }
+      finally {
+        [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($record)
+      }
     }
-    $columnCount = [int]$record.GetType().InvokeMember("FieldCount", "GetProperty", $null, $record, $null)
-    $row = [string[]]::new($columnCount)
-    for ($index = 1; $index -le $columnCount; $index += 1) {
-      $row[$index - 1] = [string]$record.GetType().InvokeMember("StringData", "GetProperty", $null, $record, $index)
-    }
-    $rows.Add($row)
+    return $rows.ToArray()
   }
-  return $rows.ToArray()
+  finally {
+    if ($null -ne $view) {
+      try { [void]$view.GetType().InvokeMember("Close", "InvokeMethod", $null, $view, $null) } catch {}
+      [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+    }
+  }
 }
 
 function Get-MsiMetadata {
@@ -86,9 +99,14 @@ function Get-MsiMetadata {
   }
   finally {
     if ($null -ne $database) {
-      [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($database)
+      [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
     }
-    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
+    if ($null -ne $installer) {
+      [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
+    }
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+    [GC]::Collect()
   }
 }
 

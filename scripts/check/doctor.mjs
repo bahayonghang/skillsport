@@ -190,20 +190,6 @@ function checkTarget(options) {
   };
 }
 
-function checkTauri(options) {
-  const binaryName = options.platform === "win32" ? "tauri.cmd" : "tauri";
-  const path = join(options.cwd, "node_modules", ".bin", binaryName);
-  const present = options.fileExists(path);
-  return {
-    id: "tauri-cli",
-    label: "Tauri CLI",
-    status: present ? "ok" : "missing",
-    expected: "installed",
-    actual: present ? "installed" : "not installed",
-    hint: present ? undefined : "run pnpm install",
-  };
-}
-
 export function collectDoctorChecks({
   platform = process.platform,
   cwd = repoRoot,
@@ -264,7 +250,7 @@ export function collectDoctorChecks({
   ];
 
   if (platform === "win32") {
-    checks.push(checkTarget(options), checkTauri(options));
+    checks.push(checkTarget(options));
   }
 
   return checks;

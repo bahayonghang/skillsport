@@ -16,7 +16,7 @@ Resolve one `TargetContext` before starting target-scoped work. It binds the act
 
 ## Operations
 
-GPUI models call `skillport_core::operations` through the bridge. `OperationRunner` applies the registry policies. The 1.x `src-tauri/src/commands/` adapters convert Tauri inputs before invoking the same operations.
+GPUI models call `skillport_core::operations` through the bridge. `OperationRunner` applies the registry policies.
 
 | File | Domain |
 | --- | --- |
@@ -37,7 +37,7 @@ GPUI models call `skillport_core::operations` through the bridge. `OperationRunn
 | `marketplace.rs` | Registries + cache + AI explanation |
 | `portable_bundle.rs` | Portable `.skillport` bundle export, import preview and apply |
 
-See the [1.x IPC dictionary](./ipc-commands.md) for the compatibility adapters.
+See `crates/skillport-core/src/ipc_registry.rs` for the operation policy table.
 
 ## Services Layer
 

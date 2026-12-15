@@ -25,7 +25,7 @@ signing and `latest.json` stay in sync.
 2. Run `node scripts/check/sync-version.mjs`.
 3. Verify the version fields in:
    - `package.json`
-   - `src-tauri/tauri.conf.json`
+   - `Cargo.toml` and `Cargo.lock`
    - `Cargo.toml` (`[workspace.package] version`)
    - `Cargo.lock`
 4. Add release notes at `release-notes/<version>.md`, or a series fallback at

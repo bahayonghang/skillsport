@@ -15,7 +15,7 @@
 
 ## 命令策略与关联追踪
 
-`crates/skillport-core/src/ipc_registry.rs` 为每个已注册操作定义策略。`OperationRunner` 对 GPUI 任务桥和 1.x 适配器应用这些策略。[1.x 命令字典](./ipc-commands.md)记录兼容映射。通过关联 ID 对照操作与运行时记录。
+`crates/skillport-core/src/ipc_registry.rs` 为每个已注册操作定义策略。`OperationRunner` 对 GPUI 任务桥和 CLI 应用这些策略。通过关联 ID 对照操作与运行时记录。
 
 ## 为什么 Operation Log 使用 SQLite
 

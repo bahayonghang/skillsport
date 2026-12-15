@@ -32,10 +32,8 @@ python ./.trellis/scripts/task.py create "<title>" --base-branch dev
 - After 2.0.0 is published, publish any further 1.x release with `latest` disabled so the
   updater endpoint (`releases/latest/download/latest.json`) keeps pointing at 2.x.
 - Maintenance ends three months after the 2.0.0 release; then the branch stays read-only.
-- On `dev`, `release-context.mjs` refuses to publish a 2.x tag while the Tauri shell
-  (`src-tauri/tauri.conf.json` or its Cargo manifest) still exists. GPUI rehearsal is
-  allowed on an exact main SHA. Both paths validate desktop and CLI versions against
-  the locked workspace, package metadata and any compatibility config.
+- On `dev` and `main`, `release-context.mjs` validates `skillport-desktop` and `skillport-cli`
+  versions against `package.json` and the locked Cargo workspace for both rehearsal and publish.
 
 ## GPUI packaging and cutover
 

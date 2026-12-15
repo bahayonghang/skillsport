@@ -18,11 +18,10 @@ export function parseReleaseTag(tag) {
   return { tag: normalized, version: normalized.slice(1) };
 }
 
-export function validateVersionSet({ tag, packageVersion, tauriVersion, cargoVersion, hasTauriShell = true }) {
+export function validateVersionSet({ tag, packageVersion, cargoVersion }) {
   const context = parseReleaseTag(tag);
   for (const [label, actual] of [
     ["package.json", packageVersion],
-    ...(hasTauriShell ? [["src-tauri/tauri.conf.json", tauriVersion]] : []),
     ["Cargo workspace (Cargo.toml/Cargo.lock)", cargoVersion],
   ]) {
     if (actual !== context.version) {
@@ -30,18 +29,6 @@ export function validateVersionSet({ tag, packageVersion, tauriVersion, cargoVer
     }
   }
   return context;
-}
-
-// SkillPort 2.x ships from the GPUI desktop crate (docs/specs/2.0-gpui/spec.md).
-// The GPUI packagers can rehearse before the cutover. Only W3-08 may lift
-// the publication block while the 1.x shell is still in the workspace.
-export function assertReleasableShell({ version, hasTauriShell }) {
-  const major = Number.parseInt(String(version ?? "").split(".")[0], 10);
-  if (hasTauriShell && Number.isInteger(major) && major >= 2) {
-    throw new Error(
-      `SkillPort ${version} must ship from the GPUI desktop crate; the Tauri shell (src-tauri/tauri.conf.json) may only publish 1.x releases. See docs/specs/2.0-gpui/spec.md.`,
-    );
-  }
 }
 
 function isTimeoutError(error) {
@@ -106,10 +93,7 @@ export function resolveRehearsalRef({ sha, cwd = process.cwd(), exec = run }) {
 export function cargoWorkspaceVersion(metadata) {
   const members = new Set(metadata.workspace_members ?? []);
   const packages = (metadata.packages ?? []).filter((candidate) => members.has(candidate.id));
-  const required = Number.parseInt(packages[0]?.version, 10) >= 2
-    ? ["skillport-desktop", "skillport-cli"]
-    : ["skillport"];
-  for (const name of required) {
+  for (const name of ["skillport-desktop", "skillport-cli"]) {
     if (!packages.some((candidate) => candidate.name === name)) {
       throw new Error(`Cargo metadata does not contain the ${name} package.`);
     }
@@ -136,22 +120,17 @@ export function readCargoWorkspaceVersion({ cwd, exec }) {
 function validateCheckout({ tag, cwd, exec }) {
   const packageJson = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
   const cargoVersion = readCargoWorkspaceVersion({ cwd, exec });
-  const config = path.join(cwd, "src-tauri", "tauri.conf.json");
-  const hasTauriShell = fs.existsSync(config) || fs.existsSync(path.join(cwd, "src-tauri", "Cargo.toml"));
   const context = validateVersionSet({
     tag: tag ?? `v${cargoVersion}`,
     packageVersion: packageJson.version,
-    hasTauriShell,
-    tauriVersion: hasTauriShell ? JSON.parse(fs.readFileSync(config, "utf8")).version : undefined,
     cargoVersion,
   });
-  return { context: { ...context, releaseName: `SkillPort v${context.version}` }, hasTauriShell };
+  return { context: { ...context, releaseName: `SkillPort v${context.version}` } };
 }
 
 export function resolveReleaseContext({ tag, cwd = process.cwd(), exec = run }) {
   const release = resolveReleaseTag({ tag, cwd, exec });
-  const { context, hasTauriShell } = validateCheckout({ tag: release.tag, cwd, exec });
-  assertReleasableShell({ version: context.version, hasTauriShell });
+  const { context } = validateCheckout({ tag: release.tag, cwd, exec });
   return { ...context, sha: release.sha };
 }
 

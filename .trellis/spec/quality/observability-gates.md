@@ -2,12 +2,9 @@
 
 ## Executable source of truth
 
-- `crates/skillport-core/src/ipc_registry.rs` owns command membership and exactly one `operation`, `runtime-only` or `excluded` policy.
+- `crates/skillport-core/src/ipc_registry.rs` owns operation membership and exactly one `operation`, `runtime-only` or `excluded` policy.
 - Contract tests compare sets and unique membership. They must not freeze hand-maintained command totals.
-- Every fallible 1.x production command uses a named IPC boundary; excluded commands still name the boundary so their typed
-  exclusion reason is selected deliberately.
-- `pnpm docs:ipc` derives the command/action, policy, category, phase, lifecycle/reason and audit-evidence matrix from the
-  registry. `pnpm docs:ipc:check` is read-only and fails on drift.
+- Every fallible production operation uses a named error boundary; excluded actions still name the boundary so their typed exclusion reason is selected deliberately.
 
 ## Evidence layers
 

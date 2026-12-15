@@ -27,7 +27,7 @@ import { writePortableZip } from "./portable-zip.mjs";
 import { windowsReleaseAssetNames } from "./release-artifacts.mjs";
 import { loadIdentity, REPO_ROOT } from "./windows-identity.mjs";
 
-export const DEFAULT_BINARY = path.join(REPO_ROOT, "target", "release", "skillport-desktop.exe");
+export const DEFAULT_BINARY = path.join(REPO_ROOT, "target", "release", "skillport.exe");
 export const DEFAULT_CLI_BINARY = path.join(REPO_ROOT, "target", "release", "skillport-cli.exe");
 export const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "target", "release", "bundle", "windows");
 const KINDS = ["nsis", "msi", "zip"];

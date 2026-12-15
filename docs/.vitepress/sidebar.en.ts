@@ -50,7 +50,6 @@ export const sidebarEn: DefaultTheme.SidebarMulti = {
     {
       text: 'Reference',
       items: [
-        { text: '1.x IPC commands', link: '/architecture/ipc-commands' },
         { text: 'Data Model', link: '/architecture/data-model' },
       ],
     },

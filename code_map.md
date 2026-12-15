@@ -6,28 +6,22 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 
 | Path | Role | Search anchors |
 |---|---|---|
-| `crates/skillport-desktop/` | 2.0 Rust + GPUI desktop | [Desktop routes](#desktop-routes), [desktop contracts](.trellis/spec/desktop/index.md) |
-| `src/` | Shared build inputs and 1.x React renderer | `src/i18n/locales/`, `src/data/marketplace.json`, `src/stores/` |
+| `crates/skillport-desktop/` | 2.0 Rust + GPUI desktop (`skillport` binary) and bundled locales/catalog assets | [Desktop routes](#desktop-routes), `assets/locales/`, `assets/marketplace.json`, [desktop contracts](.trellis/spec/desktop/index.md) |
 | `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `operations/`, `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`), `examples/perf_fixture/` (5k / 10k perf fixture generator, W0-07) |
 | `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
-| `packaging/windows/` | Vendored tauri-bundler 2.11.0 NSIS / WiX templates, SkillPort hooks, release and smoke identities | `nsis/installer.nsi`, `wix/main.wxs`, `installer-hooks.nsh`, `skillport.json`, `README.md`; built by `scripts/release/build-windows-artifacts.mjs` |
-| `src-tauri/src/` | Tauri 1.x shell | `commands/`, `event_bridge.rs`, `ipc_registry.rs`, `lib.rs` |
-| `scripts/` | Version, CI, docs, build, and release helpers | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/build.mjs`, `perf/windows_check.py` (Windows performance, UIA, DWM), `perf/measure-presentmon.ps1`, `perf/offline_upgrade.py` (disposable upgrade lab) |
-| `packaging/macos/`, `packaging/linux/` | cargo-packager configs, Info.plist URL scheme, desktop entry, AppStream metainfo (W3-02) | `cargo-packager.json`, `Info.plist`, `skillport.desktop`; built by `scripts/release/build-unix-artifacts.mjs` |
+| `crates/skillport-release-verifier/` | Standalone updater signature verifier | `src/main.rs` |
+| `packaging/` | Shared icons (`packaging/icons/`), vendored Windows NSIS/WiX templates & identities, macOS/Linux cargo-packager configs | `icons/`, `windows/skillport.json`, `macos/cargo-packager.json`, `linux/cargo-packager.json` |
+| `scripts/` | Version, CI, docs, GPUI build, perf, release helpers, and Node 26 contract tests | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/gpui.mjs`, `perf/windows_check.py`, `release/`, `tests/` |
 | `.github/workflows/` | CI, docs, and desktop release workflows | `just-ci`, `release`, `docs` |
 | `docs/` | User, architecture, and agent-facing documentation | `docs/agents/`, `docs/architecture/` |
 | `.trellis/` | Contracts, research and journals | `.trellis/spec/`, `.trellis/research/` |
 
 ## Backend Routes
 
-- `crates/skillport-core/src/operations/` holds one function per registered command: target resolution,
-  Operation Log context and success summary, reviewed failure, error boundary and the service call. Both
-  shells call it; GPUI must not rebuild these per-operation definitions.
-- `src-tauri/src/commands/` is the thin 1.x IPC shell: argument translation (`State`/`AppHandle` to `&AppState`
-  and `Arc<dyn EventSink>`) and one call into `skillport_core::operations` (ipcCommandCoverage "thin
-  adapters" test). Only window-bound commands (`set_window_material`) own logic there. Domain behavior
-  belongs in `crates/skillport-core/src/services/` and repositories; operations never call `sqlx` or `db::`
-  repository functions (`rustBoundaryContract.test.ts`).
+- `crates/skillport-core/src/operations/` holds one function per registered operation: target resolution,
+  Operation Log context and success summary, reviewed failure, error boundary and the service call. The GPUI
+  desktop shell calls it via `bridge.rs`. Domain behavior belongs in `crates/skillport-core/src/services/`
+  and repositories (`scripts/tests/contracts/rustBoundaryContract.test.mjs`).
 - `crates/skillport-core/src/operation_runner.rs` (`OperationRunner`, `state.operations()`) is the single
   entry for external operations: registry policy lookup, Operation Log lifecycle, the error boundary
   (`OperationRunner::boundary`, `ipc_boundary!`), `run_reviewed` and the canonical active-target shape
@@ -45,7 +39,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 ## Desktop Routes
 
 The following paths are relative to `crates/skillport-desktop/src/` unless qualified.
-The binary remains `skillport-desktop` until #126. Windows packaging installs `skillport.exe`.
+The desktop package produces the `skillport` binary (`skillport.exe` on Windows).
 
 | Start here | Follow through |
 |---|---|
@@ -116,20 +110,13 @@ The binary remains `skillport-desktop` until #126. Windows packaging installs `s
 - The GPUI app updater lives under `crates/skillport-desktop/src/updater/`. The title bar
   and `shell/settings/updates.rs` share `models/app_update.rs`. See `tests/shell_settings.rs`
   and [the isolated NSIS rehearsal](packaging/windows/README.md#app-updates).
-- `src/i18n/` contains English and Chinese user-visible strings; `src/i18n/locales/{en,zh}.json`
-  is also the source for the 2.0 desktop typed keys (`crates/skillport-desktop/build.rs`).
-
-## 1.x compatibility only
-
-- `src/stores/` contains domain Zustand stores and their Tauri IPC adapters.
-- `/rules` uses `src/pages/RulesView.tsx`, `src/components/rules/` and `src/stores/rulesStore.ts`.
-- `src/components/skill/UnifiedSkillCard.tsx` is the 1.x card implementation.
-- `src/test/` contains Vitest setup, fixtures, and renderer tests.
+- `crates/skillport-desktop/assets/locales/{en,zh}.json` contains English and Chinese user-visible strings
+  and feeds typed keys generated by `crates/skillport-desktop/build.rs`.
+- `crates/skillport-desktop/assets/marketplace.json` bundles the offline recommended & publisher catalog.
 
 ## Search Workflow
 
 1. Start with `rg --files` and this map to identify the owning layer.
-2. Search the symbol or persisted field across models, operations, services, repositories, adapters and tests
+2. Search the symbol or persisted field across models, operations, services, repositories, and tests
    before changing it.
-3. For generated docs, run `pnpm docs:gen` for the core schema and `pnpm docs:ipc` for 1.x
-   command changes. Never hand-edit `_generated/`.
+3. For generated docs, run `pnpm docs:gen` after `crates/skillport-core/src/db/schema/` changes. Never hand-edit `_generated/`.

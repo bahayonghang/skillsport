@@ -22,5 +22,3 @@
 - [技能使用](usage.md) 规定目标、排名、热力图与解除链接。
 - [操作日志与诊断](operation-logs.md) 规定日志查询、关联、导出、清理和目标恢复。
 - [设置和外观](settings-structure.md) 规定分类、搜索、偏好、字体与材质。
-
-[1.x 兼容规则](compatibility.md) 仅适用于尚未移除的兼容壳。

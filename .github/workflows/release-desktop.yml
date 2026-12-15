@@ -212,7 +212,7 @@ jobs:
       - name: Prepare desktop signing catalog
         shell: pwsh
         run: |
-          (Resolve-Path -LiteralPath target/release/skillport-desktop.exe -Relative) | Set-Content artifact-signing-files.txt
+          (Resolve-Path -LiteralPath target/release/skillport.exe -Relative) | Set-Content artifact-signing-files.txt
 
       - name: Sign the GPUI executable with Azure Artifact Signing
         if: ${{ steps.azure-config.outputs.configured == 'true' }}
@@ -233,7 +233,7 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
-        run: node scripts/release/build-windows-artifacts.mjs --binary target/release/skillport-desktop.exe --cli-binary target/release/skillport-cli.exe --version $env:RELEASE_VERSION --out release-assets
+        run: node scripts/release/build-windows-artifacts.mjs --binary target/release/skillport.exe --cli-binary target/release/skillport-cli.exe --version $env:RELEASE_VERSION --out release-assets
 
       - name: Prepare installer signing catalog
         shell: pwsh

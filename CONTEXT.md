@@ -12,7 +12,7 @@ SkillPort 2.0 是一个本地优先的 GPUI 原生桌面应用，用来在一个
 
 ### SkillPort
 
-2.0 的 `skillport-desktop` 使用 Rust、GPUI 和 gpui-kit。它与 `skillport-cli` 共享 `skillport-core` 的服务、操作边界与 SQLite 存储。React、Zustand 和 Tauri v2 只用于切换前的 1.x 兼容壳。
+2.0 的 `skillport-desktop` 使用 Rust、GPUI 和 gpui-kit（产出 `skillport` 可执行文件）。它与 `skillport-cli` 共享 `skillport-core` 的服务、操作边界与 SQLite 存储。1.x 维护线独立保留在 `release/1.x` 分支。
 
 ### Skill
 
@@ -100,7 +100,7 @@ Operation Log 不用于承载前后端异常栈、IPC 失败、tracing 诊断或
 
 ### Runtime Log
 
-SkillPort 的运行时诊断日志。记录 Rust tracing 事件。1.x 兼容壳另有前端 `error` / `unhandledrejection`、显式 `frontend.runtime` 事件和 IPC 失败等可诊断事件。
+SkillPort 的运行时诊断日志。记录 Rust tracing 事件和运行时错误上下文。
 
 Runtime Log 是有界本地文件日志，不是 `operation_logs` 表。文件名固定为 `skillport-YYYY-MM-DD.log`，默认保留 14 天；读取、导出和前端写入都必须做敏感字段 redaction。
 
@@ -143,15 +143,15 @@ GPUI 界面使用的系统字体或自定义字体，由 `SettingsModel` 保存�
 
 ### 桌面状态访问
 
-GPUI 页面观察领域 `Entity`，模型借助 `bridge` 调用 core 操作，回到前台线程提交状态。控件统一从 `ui` 层取用。1.x 兼容组件继续通过 `src/stores/` 访问 IPC。
+GPUI 页面观察领域 `Entity`，模型借助 `bridge` 调用 core 操作，回到前台线程提交状态。控件统一从 `ui` 层取用。
 
 ### 技能卡片
 
-2.0 使用 `ui::SkillCard` 的显式场景和 `CardList`。`UnifiedSkillCard` 仅用于 1.x。
+2.0 使用 `ui::SkillCard` 的显式场景和 `CardList`。
 
 ### Windows-first build
 
-优先验收 Windows x64 的 GPUI NSIS、MSI 和 ZIP。1.x 兼容壳的 Tauri bundle 单独验证，详见 [构建与测试](docs/agents/build-and-test.md)。
+优先验收 Windows x64 的 GPUI NSIS、MSI 和 ZIP，详见 [构建与测试](docs/agents/build-and-test.md)。
 
 ## 不要重复建议的方向
 

@@ -8,7 +8,7 @@ param(
   [string]$Config = "release-updater-config.json"
 )
 $ErrorActionPreference = "Stop"
-$desktop = Join-Path $BinaryDir "skillport-desktop.exe"
+$desktop = Join-Path $BinaryDir "skillport.exe"
 $cli = Join-Path $BinaryDir "skillport-cli.exe"
 
 function Get-Digest([string]$Path) {

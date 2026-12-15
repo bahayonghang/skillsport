@@ -507,6 +507,7 @@ function Invoke-InstallerCase {
   if (-not (Test-Path -LiteralPath $ArtifactPath)) {
     throw "Installer artifact was not found."
   }
+  $ArtifactPath = (Resolve-Path -LiteralPath $ArtifactPath).Path
 
   # NSIS only honours an absolute `/D=` path with backslashes (it falls back to
   # the default install dir otherwise), and the registry checks compare paths.

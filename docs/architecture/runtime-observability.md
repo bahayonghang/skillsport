@@ -15,7 +15,7 @@ These layers meet in the Observability Console UI, but they do not share storage
 
 ## Command policy and correlation
 
-`crates/skillport-core/src/ipc_registry.rs` assigns each registered operation its policy. `OperationRunner` applies the policy for the GPUI task bridge and 1.x adapters. The [1.x command dictionary](./ipc-commands.md) documents the compatibility mapping. Match the operation and runtime evidence by correlation ID.
+`crates/skillport-core/src/ipc_registry.rs` assigns each registered operation its policy. `OperationRunner` applies the policy for the GPUI task bridge and CLI. Match the operation and runtime evidence by correlation ID.
 
 ## Why SQLite for Operation Log
 

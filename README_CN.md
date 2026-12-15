@@ -211,11 +211,10 @@ GitHub 会为指向 `dev` 或 `main` 的 PR 并行运行 `common`、Windows Rust
 
 ## 项目结构
 
-- `crates/skillport-desktop/` — GPUI 外壳、领域模型、控件、主题和更新器。
+- `crates/skillport-desktop/` — GPUI 外壳、领域模型、控件、主题、更新器以及内置语言与市场目录资源。
 - `crates/skillport-core/` — 操作、服务、数据库和目标管理。
 - `crates/skillport-cli/` — 配套 CLI。
-- `packaging/` 和 `scripts/release/` — 各平台打包和发布验证。
-- `src/` 和 `src-tauri/` — 1.x 兼容代码，以及语言文件、市场目录和图标等共享输入。详见[代码地图](code_map.md)。
+- `packaging/` 和 `scripts/release/` — 共享图标、各平台打包和发布验证。详见[代码地图](code_map.md)。
 
 ## 数据库
 
@@ -248,7 +247,7 @@ pnpm docs:build
 pnpm docs:preview
 ```
 
-`pnpm docs:gen` 只更新数据库 schema 表，`pnpm docs:ipc` 单独更新 1.x 命令字典。提交 `docs/architecture/_generated/` 下的生成物变更。`pnpm docs:dev` 会先刷新两份文件再启动服务。`pnpm docs:build` 运行 `pnpm docs:gen:check` 和 `pnpm docs:ipc:check`，不会改写已跟踪文件。
+`pnpm docs:gen` 用于刷新数据库 schema 表。提交 `docs/architecture/_generated/` 下的生成物变更。`pnpm docs:dev` 会先刷新 schema 表再启动服务。`pnpm docs:build` 运行 `pnpm docs:gen:check`，不会改写已跟踪文件。
 
 英文入口为 `/`，中文镜像为 `/zh/`。构建产物输出到仓库根的 `dist-docs/`。公开 release 会把该产物部署到 GitHub Pages；维护者也可以从 canonical `main` 手动触发 Docs workflow 进行迁移或恢复。workflow 只部署这一份构建产物，随后验证公开页面确实属于 SkillPort。
 

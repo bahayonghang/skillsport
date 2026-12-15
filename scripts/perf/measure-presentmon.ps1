@@ -26,7 +26,7 @@
   -InputCsv analyses an existing capture instead of recording (idle mode).
 
 .EXAMPLE
-  .\measure-presentmon.ps1 -Mode idle -ProcessName skillport-desktop -OutDir D:\perf\run1
+  .\measure-presentmon.ps1 -Mode idle -ProcessName skillport -OutDir D:\perf\run1
 .EXAMPLE
   .\measure-presentmon.ps1 -Mode memory -ProcessName skillport -IncludeChildren -OutDir D:\perf\1x
 .EXAMPLE

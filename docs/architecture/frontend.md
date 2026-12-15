@@ -16,4 +16,4 @@ Pages use `src/ui/` and `src/theme/`. `SkillCard` uses typed scenarios and `Card
 
 ## Theming and i18n
 
-`AppearanceModel` and `SettingsModel` own [appearance and language](../guide/i18n-and-themes.md). `build.rs` generates typed keys from the repository's shared English and Chinese locale files. Code maps stable core error codes to safe localized text. The [IPC dictionary](./ipc-commands.md) covers only the 1.x renderer.
+`AppearanceModel` and `SettingsModel` own [appearance and language](../guide/i18n-and-themes.md). `build.rs` generates typed keys from `crates/skillport-desktop/assets/locales/{en,zh}.json`. Code maps stable core error codes to safe localized text.

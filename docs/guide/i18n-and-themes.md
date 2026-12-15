@@ -10,4 +10,4 @@ Open **Settings → Appearance**. Choose English or Simplified Chinese. If no la
 
 ## Translation files
 
-The GPUI build reads `src/i18n/locales/en.json` and `src/i18n/locales/zh.json` and generates typed keys. Keep keys, interpolation variables and plurals consistent. See [GPUI desktop](../architecture/frontend.md).
+The GPUI build reads `crates/skillport-desktop/assets/locales/en.json` and `crates/skillport-desktop/assets/locales/zh.json` and generates typed keys. Keep keys, interpolation variables and plurals consistent. See [GPUI desktop](../architecture/frontend.md).

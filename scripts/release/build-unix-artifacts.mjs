@@ -37,9 +37,8 @@ export const REPO_ROOT = path.resolve(SCRIPT_DIR, "..", "..");
 
 export const TOOL_VERSIONS = Object.freeze({ cargoPackager: "0.11.8", cargoGenerateRpm: "0.21.1" });
 
-/** The desktop bin keeps its interim name until W3-08; the packages install it as `skillport`. */
 const BINARIES = Object.freeze([
-  { source: "skillport-desktop", name: "skillport" },
+  { source: "skillport", name: "skillport" },
   { source: "skillport-cli", name: "skillport-cli" },
 ]);
 

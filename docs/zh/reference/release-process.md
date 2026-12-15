@@ -24,7 +24,7 @@ SkillPort 桌面发布由 `.github/workflows/release-desktop.yml` 中的
 2. 运行 `node scripts/check/sync-version.mjs`。
 3. 核对以下版本字段：
    - `package.json`
-   - `src-tauri/tauri.conf.json`
+   - `Cargo.toml` 与 `Cargo.lock`
    - `Cargo.toml` (`[workspace.package] version`)
    - `Cargo.lock`
 4. 增加 `release-notes/<version>.md`，或提供

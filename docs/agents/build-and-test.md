@@ -9,7 +9,7 @@ does not declare a pnpm version; hosted setup requests `latest`.
 dependencies explicitly with `pnpm install --frozen-lockfile` before running checks.
 
 For GPUI on Windows install MSVC C++ tools, Windows SDK and CMake.
-Node and pnpm drive VitePress, checks, release scripts and the 1.x compatibility renderer.
+Node and pnpm drive VitePress, checks, contract tests and release scripts.
 
 ## Read-only review entry
 
@@ -25,8 +25,8 @@ switch PATH, and do not rewrite version metadata.
 
 A successful `just doctor` result reports the installed pnpm version. Doctor does not query the
 registry or verify that the installed version is the latest release. Direct CLI such as
-`node node_modules/vitest/vitest.mjs` is **direct** evidence only; the direct command is
-not a substitute for canonical `pnpm exec` or `just ci`.
+`node --test scripts/tests/scripts/runCi.test.mjs` is **direct** evidence only; the direct command is
+not a substitute for canonical `pnpm test` or `just ci`.
 
 For the full local completion gate use `just ci`. Its version sync can modify tracked metadata.
 
@@ -37,31 +37,27 @@ For the full local completion gate use `just ci`. Its version sync can modify tr
   sets `pnpm_config_pm_on_fail=ignore`. Doctor never installs packages, switches a toolchain,
   modifies PATH, or prints credentials.
 - `just check` runs the quick CI lane after synchronizing version metadata locally.
-- `just version-check` verifies package, 1.x Tauri and Cargo versions without changing files.
+- `just version-check` verifies package and Cargo workspace versions without changing files.
 
 ## Rust platform lane
 
-The `rust-platform` lane runs `clippy` → `clippy-desktop` → `test` → `test-desktop`.
-Both Clippy and the tests use separate locked Cargo invocations for the 1.x packages
-and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS hosted
+The `rust-platform` lane runs `clippy` → `test` across the single Cargo workspace
+(`cargo clippy --workspace --all-targets --locked -- -D warnings` and
+`cargo test --workspace --locked`). See `scripts/check/run-ci.mjs`. Linux and macOS hosted
 `rust-platform` runners remain **UNVERIFIED**.
 
 ## Required Gates
 
-- `just ci` is the repository completion gate. It runs common checks, 1.x renderer validation/build,
-  documentation checks, Rust formatting/IPC checks, current-platform Clippy and locked Rust tests.
+- `just ci` is the repository completion gate. It runs common checks, script/workflow contract
+  tests, documentation checks/build, Rust formatting/entrypoint checks, current-platform Clippy
+  and locked Rust tests.
 - `just audit` checks dependency advisories.
-- Changes to the 1.x renderer normally require `pnpm typecheck` and `pnpm lint`; interaction/state changes
-  also require the focused Vitest tests.
 - Rust changes normally require, from the repository root (one Cargo workspace:
-  `crates/skillport-core`, `crates/skillport-cli`, `crates/skillport-desktop`, `src-tauri`),
+  `crates/skillport-core`, `crates/skillport-cli`, `crates/skillport-desktop`,
+  `crates/skillport-release-verifier`),
   `cargo fmt --all -- --check`,
-  `cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings`,
-  `cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings`,
-  `cargo test --workspace --exclude skillport-desktop --locked`, and
-  `cargo test -p skillport-desktop --locked`. Never select the 1.x packages and
-  `skillport-desktop` in one Cargo invocation: gpui-pre enables serde_json `preserve_order`
-  and Cargo would unify it into the 1.x test build (see `.trellis/spec/quality/ci-quality-gate.md`).
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`, and
+  `cargo test --workspace --locked`.
 - 2.0 desktop style changes run `cargo test -p skillport-desktop --locked`, which includes the
   `DESIGN.md` drift test, the four-chain contrast gate and `tests/style_guard.rs` (colour, text
   size, font family, raw `px(`, library menu / tooltip bans, and gpui-component / gpui-base
@@ -70,7 +66,7 @@ and the GPUI desktop crate. See `scripts/check/run-ci.mjs`. Linux and macOS host
 - Debug builds of `skillport-desktop` accept `--gallery` (component gallery; flags in
   `src/gallery/mod.rs`). It opens no database; still pass an isolated `--data-dir`.
 - Performance (spec §8): `cargo run -p skillport-core --example perf_fixture -- --count <n> --out <dir>`
-  builds an isolated 5k / 10k dataset; `skillport-desktop --data-dir <dir>/home/.skillsmanage
+  builds an isolated 5k / 10k dataset; `skillport --data-dir <dir>/home/.skillsmanage
   --perf-report <file>.json` writes the in-app timing report; `scripts/perf/measure-presentmon.ps1`
   covers idle presents, start-up and memory. Steps and the 1.x baseline live in
   `docs/specs/2.0-gpui/perf-baseline.md`.
@@ -138,7 +134,7 @@ $envs = @{
     LOCALAPPDATA = $fixture.FullName
 }
 $data = Join-Path $fixture.FullName '.skillsmanage'
-Start-Process target/debug/skillport-desktop.exe -Environment $envs -ArgumentList "--data-dir `"$data`"" -Wait
+Start-Process target/debug/skillport.exe -Environment $envs -ArgumentList "--data-dir `"$data`"" -Wait
 ```
 
 Use PowerShell 7.4+ for `-Environment`. The explicit data directory skips production
@@ -149,27 +145,25 @@ reference hardware, UIA, PresentMon, DPI, motion and high contrast separately in
 ## Generated documentation
 
 - Schema in `crates/skillport-core/src/db/schema/` → `pnpm docs:gen` → `data-model.md`.
-- 1.x commands and registry → `pnpm docs:ipc` → `ipc-commands.md`. Also run `pnpm ipc:codegen`
-  for TypeScript bindings. Commit changed output in `docs/architecture/_generated/`.
-- `pnpm docs:build` checks both files without writing them (`pnpm docs:gen:check`,
-  `pnpm docs:ipc:check`), then builds VitePress. CI runs those checks once in the quick
-  lane before the common lane builds the site.
+  Commit changed output in `docs/architecture/_generated/`.
+- `pnpm docs:build` checks the generated schema file without writing it (`pnpm docs:gen:check`),
+  then builds VitePress. CI runs `docs:gen:check` once in the quick lane before the common lane
+  builds the site.
 
-## 1.x compatibility and packaging
+## Packaging and `just` recipes
 
 - `just help` lists the public recipes. `just` with no arguments still runs `sync-version`.
-- `just gpui-dev`, `just gpui-build`, and `just gpui-install` drive the **2.0 GPUI desktop** through `scripts/build/gpui.mjs`: `gpui-dev` runs `cargo run -p skillport-desktop --bin skillport-desktop --locked` (forwarding optional arguments after `--`), `gpui-build` builds `skillport-desktop` and `skillport-cli` separately, packages the current platform (Windows NSIS by default via `build-windows-artifacts.mjs`; supports `-- --smoke`, `-- --identity <path>`, and `-- --only nsis,msi,zip`), and copies artifacts into `outputs/`, and `gpui-install` builds and passively runs the matching Windows GPUI NSIS installer (`/P`, supporting `-- --smoke` and `-- --skip-build`; falls back to `just gpui-build` on macOS).
-- `just dev` starts Tauri development mode after checking that installed Tauri npm packages match the lockfile and Cargo.lock major.minor.
-- `just build` runs the platform bundle and copies the newest Windows NSIS installer into
-  `outputs/`. It fails before the Tauri CLI when `node_modules` is behind `pnpm-lock.yaml`.
-- `just install` builds first, then runs the newest Windows installer passively.
-- Packaging changes require a successful `pnpm tauri build` and confirmation that the installer
-  artifact exists. A frontend-only build is insufficient.
-- That build checks the 1.x compatibility shell. GPUI release rehearsal separately builds
-  `cargo build -p skillport-desktop --release --locked` and
-  `cargo build -p skillport-cli --release --locked`, then uses
-  `scripts/release/build-windows-artifacts.mjs` or `scripts/release/build-unix-artifacts.mjs`.
-  See [Git and release](git-and-release.md) for Windows verification.
+- `just dev`, `just build`, and `just install` (plus compatible aliases `just gpui-dev`,
+  `just gpui-build`, and `just gpui-install`) drive the **2.0 GPUI desktop** through
+  `scripts/build/gpui.mjs`: `dev` runs `cargo run -p skillport-desktop --bin skillport --locked`
+  (forwarding optional arguments after `--`), `build` builds `skillport-desktop` and
+  `skillport-cli` separately, packages the current platform (Windows NSIS by default via
+  `build-windows-artifacts.mjs`; supports `-- --smoke`, `-- --identity <path>`, and
+  `-- --only nsis,msi,zip`), and copies artifacts into `outputs/`, and `install` builds and
+  passively runs the matching Windows GPUI NSIS installer (`/P`, supporting `-- --smoke` and
+  `-- --skip-build`; falls back to build on macOS).
+- Packaging changes require a successful `just build` / `just gpui-build` and confirmation that
+  the installer artifact exists. See [Git and release](git-and-release.md) for Windows verification.
 
 `just check`, `just ci`, and `just build` synchronize version metadata locally; CI workflows use
 the read-only review entry above and fail on drift instead of rewriting tracked files.

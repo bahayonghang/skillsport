@@ -76,7 +76,7 @@ $proc = Get-Process -Id $ProcessId
 $h = $proc.MainWindowHandle
 if (!$h -or $h -eq [IntPtr]::Zero) { throw 'No window' }
 if ($Mode -eq 'close') { [void]$proc.CloseMainWindow(); exit }
-if ($proc.ProcessName -ne 'skillport-desktop') { throw 'Unexpected process' }
+if ($proc.ProcessName -ne 'skillport') { throw 'Unexpected process' }
 if ($Mode -eq 'solid') {
     # HWND_BOTTOM, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE
     if (![WindowProbe]::SetWindowPos($h,[IntPtr]1,0,0,0,0,0x13)) { throw 'Window positioning failed' }

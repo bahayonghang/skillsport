@@ -16,11 +16,11 @@ Live session loading for Claude, Codex, and OMP has not been run here and remain
 | Static files / imports / gitignore exceptions | Tracked paths, `@AGENTS.md` import, hook file bytes, skill text | That a session loaded them |
 | CLI `--version` / `--help` / `codex features list` | Binary present; flag and feature names | Agent registry, hook firing, provider/model |
 | `grok inspect --json` | Inspected projectRoot, instruction paths, hook/skill/agent lists, trust flags | Hook execution, provider availability, a passing session |
-| Python / Vitest / `docs:gen:check` / `docs:ipc:check` | Named tests and read-only docs checks on this machine | Hosted Linux/macOS runners, native GPUI, 1.x WebView, installer |
+| Python / `node --test` / `docs:gen:check` | Named tests and read-only docs checks on this machine | Hosted Linux/macOS runners, native GPUI, installer |
 | Five-tool live session | Only after an authorized real session | Must not be inferred from help text or inspect |
 
 A documentation or contract-test PASS is not a Windows installer, Authenticode, or product
-release result. A frontend-only build does not establish packaging acceptance.
+release result. A compile-only build does not establish packaging or release acceptance.
 
 ## Model routing (prompt convention)
 

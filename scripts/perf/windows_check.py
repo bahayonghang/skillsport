@@ -19,7 +19,7 @@ import lab_metrics
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RELEASE = ROOT / "target/release"
-DESKTOP = RELEASE / "skillport-desktop.exe"
+DESKTOP = RELEASE / "skillport.exe"
 GENERATOR = RELEASE / "examples/perf_fixture.exe"
 BUDGETS = dict(first_present_ms=350, first_paint_ms=350, interactive_ms=800,
                idle_frames_upper=1, private_ws_mb=200, scroll_ms=8, search_ms=50)

@@ -16,7 +16,7 @@ SkillPort 2.0 is a native Rust desktop application. The GPUI app and local CLI s
 | `crates/skillport-desktop` | [GPUI desktop](./frontend.md), native integration and updates |
 | `crates/skillport-core` | [Operations and services](./backend.md), persistence and target identity |
 | `crates/skillport-cli` | [Local CLI](../reference/skillport-cli.md) |
-| `src/` and `src-tauri/` | Shared inputs and [1.x compatibility IPC](./ipc-commands.md) |
+| `packaging/` | Shared icons and Windows/macOS/Linux packaging definitions |
 
 ## Canonical data path
 

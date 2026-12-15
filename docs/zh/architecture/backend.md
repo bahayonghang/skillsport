@@ -16,7 +16,7 @@
 
 ## 操作
 
-GPUI 模型通过任务桥调用 `skillport_core::operations`，`OperationRunner` 应用注册表策略。1.x 的 `src-tauri/src/commands/` 适配器转换 Tauri 输入后调用同一组操作。
+GPUI 模型通过任务桥调用 `skillport_core::operations`，`OperationRunner` 应用注册表策略。
 
 | 文件 | 域 |
 | --- | --- |
@@ -37,7 +37,7 @@ GPUI 模型通过任务桥调用 `skillport_core::operations`，`OperationRunner
 | `marketplace.rs` | 源 + 缓存 + AI 解释 |
 | `portable_bundle.rs` | `.skillport` 便携包导出、导入预览与执行 |
 
-兼容适配器见 [1.x IPC 字典](./ipc-commands.md)。
+操作策略表见 `crates/skillport-core/src/ipc_registry.rs`。
 
 ## Services 层
 

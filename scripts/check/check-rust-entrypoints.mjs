@@ -1,17 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveRepoRoot } from "../lib/repo-root.mjs";
 
-const expectedDefaultRun = "skillport";
-const expectedBins = ["skillport", "skillport-cli", "release-signature-verifier"];
-const BUNDLE_CLI_FEATURE = "bundle-cli";
 // D1: the domain core and the CLI never depend on a UI shell.
 const SHELL_FREE_PACKAGES = ["skillport-core", "skillport-cli"];
 const FORBIDDEN_PREFIXES = ["tauri", "gpui"];
 const DESKTOP_PACKAGE = "skillport-desktop";
-const DESKTOP_BIN = "skillport-desktop";
+const DESKTOP_BIN = "skillport";
+const CLI_PACKAGE = "skillport-cli";
+const CLI_BIN = "skillport-cli";
+const VERIFIER_PACKAGE = "skillport-release-verifier";
+const VERIFIER_BIN = "skillport-release-verifier";
 
 /** Every forbidden package reachable from `rootNames`, as `root -> package`. */
 export function findForbiddenDependencies(metadata, rootNames, forbiddenPrefixes) {
@@ -45,48 +45,19 @@ function binTargets(cargoPackage) {
   return cargoPackage.targets.filter(({ kind }) => kind.includes("bin"));
 }
 
-export function checkRustEntrypoints({ metadata, tauriConfig }) {
+export function checkRustEntrypoints({ metadata }) {
   const issues = [];
-  const skillportPackage = metadata.packages.find(({ name }) => name === "skillport");
-  if (!skillportPackage) {
-    return ["Cargo package 'skillport' was not found."];
+
+  const cliPackage = metadata.packages.find(({ name }) => name === CLI_PACKAGE);
+  const cliBins = cliPackage ? binTargets(cliPackage).map(({ name }) => name) : [];
+  if (!cliPackage || cliBins.length !== 1 || cliBins[0] !== CLI_BIN) {
+    issues.push(`Cargo package '${CLI_PACKAGE}' must provide the ${CLI_BIN} bin.`);
   }
 
-  if (skillportPackage.default_run !== expectedDefaultRun) {
-    issues.push(
-      `Expected default-run '${expectedDefaultRun}', got '${skillportPackage.default_run ?? "unset"}'.`,
-    );
-  }
-
-  const bins = binTargets(skillportPackage);
-  const binaryNames = bins.map(({ name }) => name);
-  const missingBins = expectedBins.filter((name) => !binaryNames.includes(name));
-  const unexpectedBins = binaryNames.filter((name) => !expectedBins.includes(name));
-  if (missingBins.length > 0) {
-    issues.push(`Missing binary target(s): ${missingBins.join(", ")}.`);
-  }
-  if (unexpectedBins.length > 0) {
-    issues.push(
-      `Unexpected binary target(s) would be included in desktop bundles: ${unexpectedBins.join(", ")}.`,
-    );
-  }
-
-  // The CLI lives in crates/skillport-cli. Tauri bundles only this package's
-  // bins, so a feature-gated shim keeps the CLI in 1.x installers without a
-  // second `skillport-cli` output in ordinary workspace builds.
-  const cliShim = bins.find(({ name }) => name === "skillport-cli");
-  if (cliShim && !(cliShim["required-features"] ?? []).includes(BUNDLE_CLI_FEATURE)) {
-    issues.push(`The skillport package's skillport-cli bin must require the ${BUNDLE_CLI_FEATURE} feature.`);
-  }
-  if (!(tauriConfig.build?.features ?? []).includes(BUNDLE_CLI_FEATURE)) {
-    issues.push(
-      `tauri.conf.json build.features must include ${BUNDLE_CLI_FEATURE} so installers ship skillport-cli.`,
-    );
-  }
-
-  const cliPackage = metadata.packages.find(({ name }) => name === "skillport-cli");
-  if (!cliPackage || !binTargets(cliPackage).some(({ name }) => name === "skillport-cli")) {
-    issues.push("Cargo package 'skillport-cli' must provide the skillport-cli bin.");
+  const verifierPackage = metadata.packages.find(({ name }) => name === VERIFIER_PACKAGE);
+  const verifierBins = verifierPackage ? binTargets(verifierPackage).map(({ name }) => name) : [];
+  if (!verifierPackage || verifierBins.length !== 1 || verifierBins[0] !== VERIFIER_BIN) {
+    issues.push(`Cargo package '${VERIFIER_PACKAGE}' must provide the ${VERIFIER_BIN} bin.`);
   }
 
   const forbidden = findForbiddenDependencies(metadata, SHELL_FREE_PACKAGES, FORBIDDEN_PREFIXES);
@@ -100,20 +71,19 @@ export function checkRustEntrypoints({ metadata, tauriConfig }) {
 }
 
 /**
- * The 2.0 GPUI shell (W0-06). While src-tauri still owns the `skillport` bin,
- * the desktop bin is `skillport-desktop` so the two never overwrite each other
- * in the shared target dir; packaging renames it. W3-08 moves `skillport` over
- * when the Tauri shell is deleted. Every gpui* dependency is pinned exactly
- * (spec D28) because pre-1.0 GPUI breaks between patch releases.
+ * The 2.0 GPUI shell owns the `skillport` binary. Every gpui* dependency is
+ * pinned exactly (spec D27) because pre-1.0 GPUI breaks between patch releases.
  */
 export function checkDesktopPackage(metadata) {
   const desktop = metadata.packages.find(({ name }) => name === DESKTOP_PACKAGE);
-  if (!desktop) return [];
+  if (!desktop) {
+    return [`Cargo package '${DESKTOP_PACKAGE}' was not found.`];
+  }
   const issues = [];
   const bins = binTargets(desktop).map(({ name }) => name);
   if (bins.length !== 1 || bins[0] !== DESKTOP_BIN) {
     issues.push(
-      `Cargo package '${DESKTOP_PACKAGE}' must provide exactly the ${DESKTOP_BIN} bin until W3-08, got: ${bins.join(", ") || "none"}.`,
+      `Cargo package '${DESKTOP_PACKAGE}' must provide exactly the ${DESKTOP_BIN} bin, got: ${bins.join(", ") || "none"}.`,
     );
   }
   const loosePins = (desktop.dependencies ?? [])
@@ -155,16 +125,15 @@ if (isDirectExecution()) {
     const repoRoot = resolveRepoRoot(import.meta.url);
     const issues = checkRustEntrypoints({
       metadata: readCargoMetadata(repoRoot),
-      tauriConfig: JSON.parse(readFileSync(join(repoRoot, "src-tauri", "tauri.conf.json"), "utf8")),
     });
     if (issues.length > 0) {
       for (const issue of issues) console.error(`[entrypointcheck] ${issue}`);
       process.exitCode = 1;
     } else {
       console.log(
-        `[entrypointcheck] Passed. default-run=${expectedDefaultRun}; bins=${expectedBins.join(", ")}; `
+        `[entrypointcheck] Passed. bins=${DESKTOP_BIN}, ${CLI_BIN}, ${VERIFIER_BIN}; `
           + `${SHELL_FREE_PACKAGES.join(", ")} free of ${FORBIDDEN_PREFIXES.map((prefix) => `${prefix}*`).join("/")}; `
-          + `${DESKTOP_PACKAGE} bin=${DESKTOP_BIN}, gpui* pinned exactly.`,
+          + `${DESKTOP_PACKAGE} gpui* pinned exactly.`,
       );
     }
   } catch (error) {

@@ -17,7 +17,7 @@
 | `just audit` | 检查依赖 |
 | `just docs` | 刷新文档并启动 VitePress |
 | `pnpm docs:gen` | 只刷新 schema 表 |
-| `pnpm docs:ipc` | 只刷新 1.x 命令字典 |
+| `pnpm docs:gen` | 刷新生成的 SQLite schema 表 |
 | `pnpm docs:build` | 只读校验生成物，再构建 `dist-docs/` |
 | `just help` | 列出配方 |
 

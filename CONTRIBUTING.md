@@ -49,8 +49,8 @@ just audit
 `just check` is the quick static/generated-artifact lane for development
 feedback. It does not replace the complete `just ci` and `just audit` gates.
 `just ci` runs the platform-independent common lane (read-only version and
-generated-artifact checks, frontend validation/build, documentation, and Rust
-entrypoint/format/IPC contracts) in parallel with the current platform's
+generated-artifact checks, script/workflow contract tests, documentation, and Rust
+entrypoint/format contracts) in parallel with the current platform's
 all-target Clippy and locked Rust tests. Local recipes synchronize version metadata. `just audit` checks production pnpm
 high/critical advisories and Cargo vulnerabilities against the exact,
 time-bounded exceptions in `security/dependency-audit-exceptions.json`.
@@ -64,17 +64,15 @@ direct-manual or release-workflow concern. CI is triggered by pull requests to
 `dev` or `main`, not ordinary pushes.
 
 For `crates/skillport-core/src/db/schema/` changes run `pnpm docs:gen`.
-For 1.x Tauri commands run `pnpm ipc:codegen` and `pnpm docs:ipc`.
-Review and commit generated changes. `pnpm docs:build` runs both read-only checks
-(`docs:gen:check` and `docs:ipc:check`) before building VitePress.
+Review and commit generated changes. `pnpm docs:build` runs the read-only check
+(`docs:gen:check`) before building VitePress.
 
-- Keep production source files under `src/`, `src-tauri/src/`, and `crates/*/src/` at or below 800 lines.
+- Keep production source files under `crates/*/src/` at or below 800 lines.
 - `pnpm sizecheck` enforces the 800-line limit uniformly; no production file has a per-file allowlist bypass.
 - GPUI views observe domain models and use `crate::ui` controls. See [desktop rules](.trellis/spec/desktop/index.md).
-- In the 1.x shell, components must not call Tauri `invoke()` directly. Route IPC through stores or service-layer helpers so UI code stays testable and platform boundaries remain explicit.
 
 If your change touches UI behavior, include screenshots or a short screen recording in the pull request.
-If your change touches packaging or release automation, verify the [Windows GPUI artifacts](packaging/windows/README.md). Also verify the Windows `pnpm tauri build` bundle while maintaining the 1.x shell.
+If your change touches packaging or release automation, verify the [Windows GPUI artifacts](packaging/windows/README.md).
 For Windows releases, updater `.sig` and Authenticode are separate checks. Rehearse an exact `origin/main` commit SHA before a tag-bound publish; do not treat an updater signature as evidence that the installer is Authenticode-signed.
 
 ## Branch and merge model

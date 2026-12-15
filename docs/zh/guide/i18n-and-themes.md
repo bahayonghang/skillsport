@@ -10,4 +10,4 @@
 
 ## 翻译文件
 
-GPUI 构建时读取 `src/i18n/locales/en.json` 和 `src/i18n/locales/zh.json` 并生成类型化键。键、插值变量和复数形式需保持一致。详见 [GPUI 桌面](../architecture/frontend.md)。
+GPUI 构建时读取 `crates/skillport-desktop/assets/locales/en.json` 和 `crates/skillport-desktop/assets/locales/zh.json` 并生成类型化键。键、插值变量和复数形式需保持一致。详见 [GPUI 桌面](../architecture/frontend.md)。

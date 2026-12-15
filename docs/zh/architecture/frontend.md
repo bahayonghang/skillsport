@@ -16,4 +16,4 @@
 
 ## 主题和语言
 
-`AppearanceModel` 和 `SettingsModel` 管理[外观和语言](../guide/i18n-and-themes.md)。`build.rs` 从仓库共享的英文与中文语言文件生成类型化键。核心错误码映射为安全的本地化文案。[IPC 字典](./ipc-commands.md)仅供 1.x 渲染器使用。
+`AppearanceModel` 和 `SettingsModel` 管理[外观和语言](../guide/i18n-and-themes.md)。`build.rs` 从 `crates/skillport-desktop/assets/locales/{en,zh}.json` 生成类型化键。核心错误码映射为安全的本地化文案。

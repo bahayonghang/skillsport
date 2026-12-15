@@ -211,11 +211,10 @@ GitHub runs independent `common`, Windows Rust, Linux Rust, macOS Rust, and supp
 
 ## Project Structure
 
-- `crates/skillport-desktop/` — GPUI shell, domain models, controls, themes and updater.
+- `crates/skillport-desktop/` — GPUI shell, domain models, controls, themes, updater, and bundled locales/catalog assets.
 - `crates/skillport-core/` — operations, services, database and target handling.
 - `crates/skillport-cli/` — companion CLI.
-- `packaging/` and `scripts/release/` — platform packages and release verification.
-- `src/` and `src-tauri/` — 1.x compatibility code and shared inputs including locales, marketplace catalog and icons. See [the code map](code_map.md).
+- `packaging/` and `scripts/release/` — shared icons, platform packages and release verification. See [the code map](code_map.md).
 
 ## Database
 
@@ -248,7 +247,7 @@ pnpm docs:build
 pnpm docs:preview
 ```
 
-Run `pnpm docs:gen` for schema changes only and `pnpm docs:ipc` for the 1.x command dictionary. Commit generated changes in `docs/architecture/_generated/`. `pnpm docs:dev` regenerates both files before serving. `pnpm docs:build` runs `pnpm docs:gen:check` and `pnpm docs:ipc:check` without rewriting tracked files.
+Run `pnpm docs:gen` for database schema changes. Commit generated changes in `docs/architecture/_generated/`. `pnpm docs:dev` regenerates the schema table before serving. `pnpm docs:build` runs `pnpm docs:gen:check` without rewriting tracked files.
 
 The English entry point is `/`, and the Chinese mirror is `/zh/`. Build output is written to `dist-docs/` at the repository root. Published releases deploy that artifact to GitHub Pages; maintainers can also dispatch the Docs workflow from canonical `main` for migration or recovery. The workflow deploys the single build artifact and then verifies the public SkillPort page.
 

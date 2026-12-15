@@ -16,7 +16,7 @@ SkillPort 2.0 是原生 Rust 桌面应用。GPUI 应用和本机 CLI 共享不�
 | `crates/skillport-desktop` | [GPUI 桌面](./frontend.md)、原生集成与更新 |
 | `crates/skillport-core` | [操作与服务](./backend.md)、持久化和目标身份 |
 | `crates/skillport-cli` | [本机 CLI](../reference/skillport-cli.md) |
-| `src/` 与 `src-tauri/` | 共享输入与 [1.x 兼容 IPC](./ipc-commands.md) |
+| `packaging/` | 共享图标与 Windows/macOS/Linux 打包定义 |
 
 ## 数据路径
 

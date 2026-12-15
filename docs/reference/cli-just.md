@@ -17,7 +17,7 @@ Run from the repository root after `pnpm install --frozen-lockfile`.
 | `just audit` | Check dependencies |
 | `just docs` | Regenerate docs and start VitePress |
 | `pnpm docs:gen` | Refresh only the schema table |
-| `pnpm docs:ipc` | Refresh only the 1.x command dictionary |
+| `pnpm docs:gen` | Refresh the generated SQLite schema table |
 | `pnpm docs:build` | Check generated files read-only and build `dist-docs/` |
 | `just help` | List recipes |
 

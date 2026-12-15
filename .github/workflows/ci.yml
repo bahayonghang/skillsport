@@ -57,22 +57,6 @@ jobs:
           workspaces: |
             . -> target
 
-      - name: Install Linux system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            libssl-dev \
-            libgtk-3-dev \
-            libxdo-dev \
-            librsvg2-dev \
-            libayatana-appindicator3-dev \
-            pkg-config
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
-            || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          sudo apt-get install -y --no-install-recommends libsoup-3.0-dev \
-            || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -141,21 +125,12 @@ jobs:
       - name: Install Linux system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            libssl-dev \
-            libgtk-3-dev \
-            libxdo-dev \
-            librsvg2-dev \
-            libayatana-appindicator3-dev \
-            pkg-config
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
-            || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          sudo apt-get install -y --no-install-recommends libsoup-3.0-dev \
-            || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
           # GPUI desktop shell (crates/skillport-desktop): xkbcommon, fontconfig,
           # freetype and wayland/x11 headers for gpui-pre-linux.
           sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libssl-dev \
+            pkg-config \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
             libwayland-dev \
@@ -342,9 +317,16 @@ jobs:
         shell: pwsh
         run: node scripts/check/sync-version.mjs --check
 
+      - name: Prepare verified NSIS and WiX toolsets
+        shell: pwsh
+        run: ./scripts/release/prepare-windows-toolchain.ps1
+
       - name: Build Windows MSI smoke package
         shell: pwsh
-        run: pnpm tauri build --target x86_64-pc-windows-msvc --bundles msi --no-sign --ci
+        run: |
+          cargo build -p skillport-desktop --release --locked
+          cargo build -p skillport-cli --release --locked
+          node scripts/release/build-windows-artifacts.mjs --identity packaging/windows/smoke-identity.json --only msi
 
   linux-package:
     name: Linux ${{ matrix.asset-arch }} smoke packages
@@ -401,18 +383,16 @@ jobs:
             file \
             libfuse2 \
             libssl-dev \
-            libgtk-3-dev \
-            libxdo-dev \
-            librsvg2-dev \
-            libayatana-appindicator3-dev \
             pkg-config \
             rpm \
             wget \
-            xdg-utils
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
-            || sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          sudo apt-get install -y --no-install-recommends libsoup-3.0-dev \
-            || sudo apt-get install -y --no-install-recommends libsoup2.4-dev
+            xdg-utils \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-xcb-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -421,12 +401,17 @@ jobs:
         run: node scripts/check/sync-version.mjs --check
 
       - name: Build Linux smoke packages
-        run: pnpm tauri build --bundles deb,rpm,appimage --no-sign --ci
+        run: |
+          cargo install --locked cargo-packager --version 0.11.8
+          cargo install --locked cargo-generate-rpm --version 0.21.1
+          cargo build -p skillport-desktop --release --locked
+          cargo build -p skillport-cli --release --locked
+          node scripts/release/build-unix-artifacts.mjs --platform linux --arch "${{ matrix.asset-arch }}"
 
   macos-package:
     name: macOS universal smoke packages
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -465,19 +450,11 @@ jobs:
       - name: Check version metadata
         run: node scripts/check/sync-version.mjs --check
 
-      - name: Build universal sidecars
-        run: |
-          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target aarch64-apple-darwin
-          cargo build -p skillport-cli -p skillport --release --bin skillport-cli --bin release-signature-verifier --locked --target x86_64-apple-darwin
-          mkdir -p target/universal-apple-darwin/release
-          lipo -create \
-            target/aarch64-apple-darwin/release/skillport-cli \
-            target/x86_64-apple-darwin/release/skillport-cli \
-            -output target/universal-apple-darwin/release/skillport-cli
-          lipo -create \
-            target/aarch64-apple-darwin/release/release-signature-verifier \
-            target/x86_64-apple-darwin/release/release-signature-verifier \
-            -output target/universal-apple-darwin/release/release-signature-verifier
-
       - name: Build macOS universal app+dmg smoke packages
-        run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg --no-sign --ci
+        run: |
+          cargo install --locked cargo-packager --version 0.11.8
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build -p skillport-desktop --release --locked --target "$target"
+            cargo build -p skillport-cli --release --locked --target "$target"
+          done
+          node scripts/release/build-unix-artifacts.mjs --platform macos

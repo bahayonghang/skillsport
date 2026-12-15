@@ -64,8 +64,7 @@ Desktop release:
 
 Generated documentation:
   pnpm docs:gen       -> write the core schema table
-  pnpm docs:ipc       -> write the 1.x IPC dictionary
-  pnpm docs:build     -> docs:gen:check -> docs:ipc:check -> VitePress build
+  pnpm docs:build     -> docs:gen:check -> VitePress build
 
 Production Pages:
   trigger: release.published or workflow_dispatch from canonical main
@@ -75,44 +74,27 @@ Production Pages:
 The orchestrator owns explicit reusable lanes:
 
 ```text
-quick: version:check -> docs:gen:check -> docs:ipc:check -> typecheck -> lint -> capabilitycheck
-       -> sizecheck -> entrypointcheck -> fmt --check
-common: quick -> ipc:codegen:check -> test -> build -> docs:site:build
-rust-platform: clippy (1.x packages) -> clippy-desktop -> test (1.x packages) -> test-desktop
-               1.x packages = `--workspace --exclude skillport-desktop`; desktop = `-p skillport-desktop`;
-               every step `--locked`, clippy steps `--all-targets -- -D warnings`
+quick: version:check -> docs:gen:check -> sizecheck -> entrypointcheck -> fmt --check
+common: quick -> test -> docs:site:build
+rust-platform: clippy -> test
+               single workspace `--workspace --locked`, clippy `--all-targets -- -D warnings`
 all/default: common + rust-platform in parallel
 ```
 
-### Cargo feature-unification contract (GPUI vs 1.x)
+### Cargo feature-ordering note
 
-`gpui-pre` (pulled only by `crates/skillport-desktop`) enables serde_json `preserve_order`.
-Cargo unifies features across every package selected in one invocation, so a
-`cargo test --workspace` would build skillport-core, skillport-cli and src-tauri with
-insertion-ordered JSON maps while the shipped 1.x Tauri and CLI binaries (built per package)
-sort map keys. Rules:
-
-- No Rust gate may select the 1.x packages (core, cli, src-tauri) and `skillport-desktop` in
-  one Cargo invocation. 1.x gates use `--workspace --exclude skillport-desktop`; the desktop
-  crate runs in its own `-p skillport-desktop` invocation (its own feature set is the one it
-  ships with).
-- Proof: `cargo tree --workspace --exclude skillport-desktop -e features -i serde_json` shows
-  no `preserve_order`; `cargo tree -p skillport-desktop -e features -i serde_json` shows it.
-- Guards: `runCi.test.ts` ("never builds the 1.x packages and the GPUI desktop crate in one
-  Cargo invocation") checks every cargo step; the Rust tests
-  `serde_json_maps_keep_the_sorted_key_order_of_the_shipped_binar*` in skillport-core and
-  src-tauri fail when `preserve_order` leaks into a 1.x test build.
-- Desktop-side code (and core code reached from the desktop) must not rely on serde_json map
-  key order for hashes, signatures or byte contracts; sort explicitly.
+`gpui-pre` (pulled by `crates/skillport-desktop`) enables `serde_json/preserve_order`.
+Desktop-side code (and core code reached from the desktop) must not rely on `serde_json` map
+key order for hashes, signatures or byte contracts; sort explicitly. Release builds still compile
+`skillport-desktop` and `skillport-cli` separately.
 
 The first failing local lane aborts its running sibling and terminates the
 spawned command tree. Windows uses `taskkill /t /f`; Linux and macOS run each
 step in an isolated process group and signal that group, so `pnpm`, Cargo, and
 their descendants do not continue after the aggregate command has failed.
 
-`pnpm sizecheck` enforces the 800-line limit uniformly across production source
-files. The generated IPC contract artifact `src/lib/ipc/generatedCommandMap.ts`
-is excluded because it is machine-written and must not be hand-split. There are
+`pnpm sizecheck` enforces the 800-line limit uniformly across Rust production source
+files under `crates/*/src/`. There are
 no frozen baseline exceptions or per-file allowlist bypasses for hand-written
 production source.
 
@@ -140,23 +122,25 @@ dependencies. Dependency installation remains an explicit `pnpm install --frozen
 
 ### Generated documentation and Pages contract
 
-- `pnpm docs:gen` only writes the schema from `crates/skillport-core/src/db/schema/`. Until cutover, `pnpm docs:ipc` writes the separate 1.x dictionary from commands and registry policies. Both outputs live under `docs/architecture/_generated/`.
-- `pnpm docs:gen:check` and `pnpm docs:ipc:check` compare bytes in memory and fail with the stale path and matching repair command. Generated output contains no wall-clock date and is fixed to LF in `.gitattributes`.
-- `pnpm docs:build` runs the read-only check before `pnpm docs:site:build`. The CI quick steps own that check once, then the common lane invokes `docs:site:build`, so routine pull requests validate both drift and site bundling without repeating generated-document validation.
+- `pnpm docs:gen` writes the schema table from `crates/skillport-core/src/db/schema/` under `docs/architecture/_generated/data-model.md`.
+- `pnpm docs:gen:check` compares bytes in memory and fails with the stale path and matching repair command. Generated output contains no wall-clock date and is fixed to LF in `.gitattributes`.
+- `pnpm docs:build` runs `pnpm docs:gen:check` before `pnpm docs:site:build`. The CI quick steps own that check once, then the common lane invokes `docs:site:build`, so routine pull requests validate both drift and site bundling without repeating generated-document validation.
 - `.github/workflows/docs.yml` retains `release.published` and accepts manual dispatch only from canonical `main`. The build job uploads one official Pages artifact; deploy neither checks out nor installs nor rebuilds.
 - Only the deploy job receives `pages: write` and `id-token: write`, and it binds the `github-pages` environment. Production Pages concurrency does not cancel a deployment already in progress.
 - Smoke consumes `deploy-pages`' `page_url`, requires the exact repository HTTPS Pages URL, retries for bounded CDN propagation, and fails unless the response is HTTP 200 with the SkillPort page identity.
 
 ### Repository scripts layout contract
 
-- `scripts/` root contains only `build/`, `check/`, `docs/`, `release/`, and `lib/`. Business entry files live in those four groups. `lib/` holds shared helpers only.
-- `build/` owns desktop bundle, Windows install, Vite dev server, and icon rebuild hints.
-- `check/` owns CI lanes, doctor, version sync, sequential Vitest, and `check-*` gates.
-- `docs/` owns IPC dictionary and schema table generators plus `generated-doc-file.mjs`.
-- `release/` owns updater metadata, release body, artifact inventory, context freeze, draft state, preflight, and signing state.
+- `scripts/` root contains only `build/`, `check/`, `docs/`, `lib/`, `perf/`, `release/`, and `tests/`. Business entry files live in those classified groups. `lib/` holds shared helpers only.
+- `build/` owns GPUI dev/build/install orchestration (`gpui.mjs`) and icon rebuild hints.
+- `check/` owns CI lanes, doctor, version sync, and `check-*` gates.
+- `docs/` owns schema table generation plus `generated-doc-file.mjs`.
+- `perf/` owns Windows performance, visual acceptance, and offline upgrade scripts.
+- `release/` owns updater metadata, release body, artifact inventory, context freeze, draft state, preflight, signing state, and platform packagers.
+- `tests/` owns Node 26 `node --test` script and workflow contract tests.
 - A script that needs the repository root calls `resolveRepoRoot(import.meta.url)` from `scripts/lib/repo-root.mjs`. That helper walks parents until `package.json.name === "skillport"`. Python helpers walk the same way. Do not use a fixed `dirname` count.
-- Do not leave re-export shims at old `scripts/<file>.mjs` paths. Move the file, then update `package.json`, `justfile`, GitHub Actions `run:` lines, `src/test/scripts/`, contract tests, Usage strings, and this spec in the same change.
-- `developerExperienceContract.test.ts` asserts the five root directories. A new script in the wrong folder, or a leftover file at `scripts/` root, fails that test.
+- Do not leave re-export shims at old `scripts/<file>.mjs` paths. Move the file, then update `package.json`, `justfile`, GitHub Actions `run:` lines, `scripts/tests/`, contract tests, Usage strings, and this spec in the same change.
+- `developerExperienceContract.test.mjs` asserts the classified root directories. A new script in the wrong folder, or a leftover file at `scripts/` root, fails that test.
 
 ### Event contract
 
@@ -176,9 +160,8 @@ universal, Linux x64, and optional Linux arm64 release matrix.
 - Publish validates the explicit `v<semver>` tag and peels it to a commit on
   `origin/main`; manual rehearsal instead requires an exact 40-character
   `rehearsal_ref` SHA on `origin/main`. Checkout the frozen commit, then require
-  `package.json`, any compatibility `tauri.conf.json`, Cargo metadata, and
-  `Cargo.lock` to agree. GPUI 2.x requires desktop and CLI workspace members.
-  The Tauri shell blocks 2.x publication but allows GPUI rehearsal.
+  `package.json`, Cargo metadata, and `Cargo.lock` to agree. GPUI 2.x requires
+  `skillport-desktop` and `skillport-cli` workspace members.
 - Every reusable CI/build checkout uses the frozen SHA. Manual dispatch must use
   the `main` workflow definition; a selected branch is never a release context.
 - Required platform builds finish before a draft is created. Optional Linux
@@ -484,84 +467,34 @@ Correct: node scripts/check/run-ci.mjs
 
 ### 1. Scope / Trigger
 
-- 修改 Rust command 签名/Serde 字段、runtime registry、generated batch、IPC map 或 codegen 依赖时适用。
+- 修改 Rust workspace 入口 binary、操作注册表或 `gpui*` 精确版本锁定时适用。
 
 ### 2. Signatures
 
 ```text
-pnpm ipc:codegen       -> generate src/lib/ipc/generatedCommandMap.ts
-pnpm ipc:codegen:check -> temporary generation + byte comparison + rename-drift probe
-SkillUpdateState.status -> Rust/SQLx/Serde/Specta SkillUpdateStatus
-cargo metadata bins     -> skillport, skillport-cli, release-signature-verifier
+cargo metadata bins     -> skillport-desktop: skillport, skillport-cli: skillport-cli, skillport-release-verifier: skillport-release-verifier
 ```
-
-`ipc-codegen` feature 精确固定 `tauri-specta/specta = 2.0.0-rc.25` 与
-`specta-typescript/specta-serde = 0.0.12`，正常 runtime/release 不启用该 feature。
 
 ### 3. Contracts
 
-- runtime、generated、frontend、typed、allowlist、backend-only 与 fallible/infallible membership 由
-  `ipcCommandCoverage.test.ts` 从权威 registry/map 计算；generated 必须是 runtime 子集，集合必须无重叠或缺口。
-- generator 使用 structured Specta metadata 和 Serde phases；不得以 source regex 证明类型一致性。
-- 对 codegen checker 按字节比较的受控生成文本，必须在 `.gitattributes` 中按路径固定 `text eol=lf`；不得依赖开发者本机的 `core.autocrlf` 设置维持 artifact parity。
-- generated type 必须来自 Rust 字段的真实类型。持久化字段不得用 Specta-only override
-  收窄：例如 SQLite `TEXT` 状态必须在 Rust 中使用实现 SQLx 文本编解码的 enum，Serde、
-  Specta 与 SQLx 共享同一组 rename；既有合法值可回读，未知值 fail closed。
-- application Cargo package 不得增加 feature-gated 独立 codegen bin。Tauri bundler 会从
-  Cargo metadata 收集 package 的全部 bin，即使 `required-features` 未启用也可能继续查找
-  未生成的 executable。codegen 复用 `skillport --ipc-codegen` tool mode；
-  `entrypointcheck` 将 package bin 固定为上述三项。
-- 唯一例外是 `skillport-cli` shim：CLI 实现在 `crates/skillport-cli`，application package
-  只保留 `required-features = ["bundle-cli"]` 的 shim bin，避免 workspace 构建出现同名输出；
-  `src-tauri/tauri.conf.json` 的 `build.features` 必须包含 `bundle-cli`，让每次 Tauri
-  dev/build 都生成该 bin。`entrypointcheck` 同时校验 shim 的 feature 门控与 tauri.conf，
-  并拒绝 `skillport-core` / `skillport-cli` 依赖图中出现任何 `tauri*` / `gpui*` crate。
+- `entrypointcheck` 校验：
+  - `skillport-desktop` 仅提供 `skillport` bin，且全部 `gpui*` 依赖为精确锁定（`=x.y.z`）。
+  - `skillport-cli` 仅提供 `skillport-cli` bin。
+  - `skillport-release-verifier` 仅提供 `skillport-release-verifier` bin。
+  - `skillport-core` 与 `skillport-cli` 依赖图中不得出现任何 `tauri*` / `gpui*` crate。
+- 对受控生成文本（如 `docs/architecture/_generated/data-model.md`），必须在 `.gitattributes` 中按路径固定 `text eol=lf`；不得依赖开发者本机的 `core.autocrlf` 设置维持 artifact parity。
 
 ### 4. Validation & Error Matrix
 
 | Drift | Required failure |
 | --- | --- |
-| Rust arg/Serde field rename without artifact | byte check |
-| generated name absent from runtime/caller | parity test |
-| untyped string overload or generated/handwritten overlap | coverage/typecheck |
-| artifact contains runtime import/callable invoke/unknown | artifact contract test |
-| raw string command rejection returns | fallibility boundary test |
-| Specta output narrower than the Rust/SQLx persisted field | typecheck or persisted-value compatibility test |
-| SQLite contains an unknown persisted enum value | typed row decode fails; do not widen generated output to `string` |
-| application package gains an unexpected Cargo bin | `entrypointcheck` fails before release build |
-| feature-gated codegen bin is absent during Tauri bundle | Windows bundle failure; consolidate it into `skillport` tool mode |
-| `bundle-cli` missing from tauri.conf `build.features` or the shim loses its gate | `entrypointcheck` fails |
+| `skillport-desktop` bin set drifts or `gpui*` uses caret/tilde req | `entrypointcheck` fails |
 | `skillport-core` / `skillport-cli` reaches a `tauri*` / `gpui*` crate | `entrypointcheck` fails |
+| SQLite contains an unknown persisted enum value | typed row decode fails |
 
-### 5. Good / Base / Bad Cases
+### 5. Tests Required
 
-- Good: regenerate once, check twice, commit Rust source and deterministic artifact together.
-- Good: a persisted status enum derives SQLx/Serde/Specta from one Rust definition and all historical
-  text values decode to the generated TypeScript union.
-- Base: every frontend-invoked command is in the generated or handwritten typed map; `invoke` has no string overload.
-- Bad: hand-edit generated output, use a Specta-only type override over `String`, float RC
-  dependencies, parse names as proof of result types, or add a feature-gated bin to the application package.
-
-### 6. Tests Required
-
-- `pnpm ipc:codegen:check`.
-- `pnpm entrypointcheck`; assert Cargo metadata exposes exactly the three approved bins.
-- `pnpm exec vitest run src/test/contracts/ipcCommandCoverage.test.ts`.
-- Persisted enum compatibility test: raw-insert every historical SQLite text value, decode the typed
-  row, and assert an unknown value returns an error.
-- `cargo clippy --workspace --exclude skillport-desktop --all-targets --locked -- -D warnings`,
-  `cargo clippy -p skillport-desktop --all-targets --locked -- -D warnings`,
-  `cargo test --workspace --exclude skillport-desktop --locked`, and
-  `cargo test -p skillport-desktop --locked` (never one invocation for both; see the
-  Cargo feature-unification contract).
-- Final `just ci`; Windows packaging changes also require `pnpm tauri build` and bundle inventory check.
-
-### 7. Wrong vs Correct
-
-```text
-Wrong: edit generatedCommandMap.ts or add a Specta-only override until typecheck passes.
-Correct: fix the authoritative Rust/SQLx/Serde type or the real caller, run pnpm ipc:codegen, then prove --check is clean.
-
-Wrong: add src/bin/ipc-codegen.rs with required-features inside the Tauri application package.
-Correct: dispatch --ipc-codegen from the existing skillport bin and keep entrypointcheck plus a real Windows bundle gate.
-```
+- `pnpm entrypointcheck`.
+- `pnpm test` (`node --test "scripts/tests/**/*.test.mjs"`).
+- `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`.
+- Final `just ci`; Windows packaging changes also require `just gpui-build` and artifact inventory check.

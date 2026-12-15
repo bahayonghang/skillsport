@@ -29,8 +29,7 @@ Managed by mini-trellis. Edits outside this block are preserved.
 # AGENTS.md
 
 SkillPort 2.0 is a native Rust desktop app built with GPUI. Windows x64 is the primary
-delivery target. Run Cargo, `pnpm` and `just` from the repository root. The 1.x React
-and Tauri compatibility shell stays buildable until the maintainer cutover (#126).
+delivery target. Run Cargo, `pnpm` and `just` from the repository root.
 
 The local toolchain pins Node 26 and Rust 1.100.0. Prefer the latest stable pnpm; the repository
 does not pin a pnpm version. The standard local entry points are `just doctor`, `just check`, `just ci`, and `just audit`.
@@ -50,24 +49,20 @@ does not pin a pnpm version. The standard local entry points are `just doctor`, 
 
 ## Durable Project Rules
 
-- Treat the Windows x64 GPUI installers as a first-class acceptance surface. Preserve the
-  1.x Tauri bundle while the compatibility shell exists. A frontend-only build
-  does not establish a packaging or release result.
+- Treat the Windows x64 GPUI installers as a first-class acceptance surface. A compile-only or
+  docs-only build does not establish a packaging or release result.
 - In `crates/skillport-desktop` keep domain state in GPUI `Entity` models. Views observe models.
   Use the task bridge and `skillport-core` operations for domain work. Never call services
   directly from a view. Use `crate::ui` controls, `crate::theme` tokens and `SkillCard` scenarios.
 - Route visible text through the typed desktop i18n layer generated from
-  `src/i18n/locales/{en,zh}.json`. Keep both locales and both READMEs aligned.
-- In the 1.x renderer only, use domain Zustand stores, no direct component `invoke()` calls,
-  and `UnifiedSkillCard`. See [compatibility rules](.trellis/spec/desktop/compatibility.md).
+  `crates/skillport-desktop/assets/locales/{en,zh}.json`. Keep both locales and both READMEs aligned.
 - Put shared Central behavior in the Rust service/repository boundary. Preserve persisted `uid`
   semantics, use the existing Central mutation lock and `ensure_centralized` path, and retain
   target-only skills during Central migration.
 - Keep credentials behind `SecretStore`; do not place PATs, API keys, passwords, or private keys
   in SQLite, logs, errors, telemetry, or portable exports.
-- Run `pnpm docs:gen` after changes to `crates/skillport-core/src/db/schema/`. For 1.x
-  commands run `pnpm ipc:codegen` and `pnpm docs:ipc`. Commit generated files separately.
-  Keep `docs:gen:check`, `docs:ipc:check` and `docs:build` read-only on tracked files.
+- Run `pnpm docs:gen` after changes to `crates/skillport-core/src/db/schema/`. Commit generated
+  files separately. Keep `docs:gen:check` and `docs:build` read-only on tracked files.
 - For Windows updater delivery, preserve the Authenticode -> updater signature -> metadata order
   and keep NSIS, `.sig`, `latest.json`, MSI, and ZIP artifacts consistent. See the release guide.
 

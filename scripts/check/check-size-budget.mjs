@@ -5,13 +5,11 @@ import { resolveRepoRoot } from "../lib/repo-root.mjs";
 const repoRoot = resolveRepoRoot(import.meta.url);
 const MAX_LINES = 800;
 const SOURCE_ROOTS = [
-  "src",
-  "src-tauri/src",
   "crates/skillport-core/src",
   "crates/skillport-cli/src",
   "crates/skillport-desktop/src",
 ];
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".rs"]);
+const SOURCE_EXTENSIONS = new Set([".rs"]);
 
 function normalizePath(path) {
   return path.replace(/\\/g, "/");
@@ -33,14 +31,7 @@ function countLines(filePath) {
 function isIgnoredSourceFile(relativePath) {
   const normalized = normalizePath(relativePath);
   return (
-    normalized.startsWith("src/test/") ||
-    normalized.startsWith("src/data/") ||
-    normalized.startsWith("src/i18n/locales/") ||
-    normalized === "src/index.css" ||
-    // Machine-generated IPC contract; must not be hand-split to satisfy the budget.
-    normalized === "src/lib/ipc/generatedCommandMap.ts" ||
     normalized.includes("/__tests__/") ||
-    /\.(test|spec)\.(js|jsx|ts|tsx)$/.test(normalized) ||
     normalized.endsWith("/tests.rs")
   );
 }
