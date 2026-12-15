@@ -190,33 +190,14 @@ fn monograms() {
     assert_eq!(monogram("项目"), "项目");
 }
 
-/// The desktop registry must match the 1.x renderer registry until W3-08
-/// deletes the renderer (one registration point per contract).
 #[test]
-fn registry_matches_the_1x_renderer_registry() {
-    let source = include_str!("../../../../../src/lib/platformRegistry.ts");
-    let parsed: Vec<(String, bool, Option<u8>)> = source
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with("{ id: \""))
-        .map(|line| {
-            let field = |name: &str| {
-                line.split(&format!("{name}: "))
-                    .nth(1)
-                    .map(|rest| rest.split([',', ' ', '}']).next().unwrap_or("").to_string())
-            };
-            let id = field("id").unwrap().trim_matches('"').to_string();
-            let global = field("globalGroup").unwrap() == "true";
-            let pref = field("installPreference").map(|p| p.parse().unwrap());
-            (id, global, pref)
-        })
-        .collect();
-    let ours: Vec<(String, bool, Option<u8>)> = UNIVERSAL_REGISTRY
-        .iter()
-        .map(|m| (m.id.to_string(), m.global_group, m.install_preference))
-        .collect();
-    assert!(!parsed.is_empty(), "parsed no registry entries");
-    assert_eq!(ours, parsed);
+fn universal_registry_entries_are_unique_and_non_empty() {
+    assert!(!UNIVERSAL_REGISTRY.is_empty());
+    let mut seen = std::collections::HashSet::new();
+    for entry in UNIVERSAL_REGISTRY {
+        assert!(!entry.id.is_empty());
+        assert!(seen.insert(entry.id), "duplicate registry id {}", entry.id);
+    }
 }
 
 #[test]

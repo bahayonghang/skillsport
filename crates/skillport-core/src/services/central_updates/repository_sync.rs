@@ -71,7 +71,6 @@ pub struct CentralRepositorySyncSummary {
     pub skipped_remote_added: usize,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralRepositorySyncFailure {
@@ -94,7 +93,6 @@ pub struct CentralRepositorySyncPreview {
 /// Central repository sync confirms additions through its own verified
 /// inventory snapshot, not through a renderer preview token. It therefore
 /// carries no `previewId` and must never fabricate one.
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralRepositoryAddedSkillSelection {
@@ -102,7 +100,6 @@ pub struct CentralRepositoryAddedSkillSelection {
     pub selections: Vec<GitHubSkillImportSelection>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralRepositoryAdditionSkipRequest {
@@ -112,7 +109,6 @@ pub struct CentralRepositoryAdditionSkipRequest {
     pub skill_name: String,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralRepositoryAdditionUnskipRequest {
@@ -126,7 +122,6 @@ pub(crate) struct CentralRemoteAddedCollection {
     pub skipped_remote_added: Vec<CentralRemoteAddedSkill>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralRepositorySyncDecisions {
@@ -139,7 +134,6 @@ pub struct CentralRepositorySyncDecisions {
     pub unskip_additions: Vec<CentralRepositoryAdditionUnskipRequest>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralRepositorySyncApplyResult {

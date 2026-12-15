@@ -89,8 +89,8 @@ mod tests {
     #[test]
     fn every_key_exists_in_both_locales() {
         for source in [
-            include_str!("../../../../src/i18n/locales/en.json"),
-            include_str!("../../../../src/i18n/locales/zh.json"),
+            include_str!("../../assets/locales/en.json"),
+            include_str!("../../assets/locales/zh.json"),
         ] {
             let catalog: serde_json::Value = serde_json::from_str(source).expect("locale JSON");
             for key in KEYS {

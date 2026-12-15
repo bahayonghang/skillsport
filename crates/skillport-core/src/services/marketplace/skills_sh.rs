@@ -16,7 +16,6 @@ use super::error::MarketplaceError;
 #[path = "skills_sh_tests.rs"]
 mod tests;
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct SkillsShSkill {
     pub id: String,
@@ -27,7 +26,6 @@ pub struct SkillsShSkill {
     pub stars: Option<u32>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct SkillsShFileEntry {
     pub name: String,

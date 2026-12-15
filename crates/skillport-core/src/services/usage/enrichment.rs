@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::db::{NewSkillUsageMetadata, Skill};
 use crate::services::resource_budget::ResourceBudget;
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UsageSkillMatchStatus {

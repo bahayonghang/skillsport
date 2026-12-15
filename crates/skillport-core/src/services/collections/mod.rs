@@ -12,7 +12,6 @@ pub use error::CollectionsError;
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 /// A Collection with its member skills included.
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CollectionDetail {
     pub id: String,

@@ -10,12 +10,8 @@ edition.workspace = true
 name = "skillport_desktop"
 path = "src/lib.rs"
 
-# The 1.x Tauri package (src-tauri) still owns the `skillport` bin, so the
-# desktop bin is `skillport-desktop` until the W3-08 cut-over deletes the Tauri
-# shell. Packaging installs it as `skillport.exe` (spec §6.1); see
-# packaging/windows/README.md.
 [[bin]]
-name = "skillport-desktop"
+name = "skillport"
 path = "src/main.rs"
 
 [dependencies]
@@ -62,10 +58,8 @@ windows-sys = { workspace = true, features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
-# build.rs turns src/i18n/locales/{en,zh}.json into typed keys (spec D20), embeds
-# the exe VERSIONINFO and icon and links the VC runtime statically, as tauri-build
-# did for the 1.x exe (W3-01). embed-resource and static_vcruntime are already in
-# Cargo.lock through gpui-pre and tauri-build.
+# build.rs turns assets/locales/{en,zh}.json into typed keys (spec D20), embeds
+# the exe VERSIONINFO and icon and links the VC runtime statically (W3-01).
 [build-dependencies]
 embed-resource = "3.0.8"
 serde_json.workspace = true

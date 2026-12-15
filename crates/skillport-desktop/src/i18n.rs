@@ -1,6 +1,6 @@
 //! User-visible text from the shared locale files (spec D20).
 //!
-//! `build.rs` turns `src/i18n/locales/{en,zh}.json` into string tables and one
+//! `build.rs` turns `crates/skillport-desktop/assets/locales/{en,zh}.json` into string tables and one
 //! typed constant per English key under [`keys`], so a misspelt key does not
 //! compile:
 //!

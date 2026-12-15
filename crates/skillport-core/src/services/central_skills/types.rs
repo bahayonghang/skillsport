@@ -63,7 +63,6 @@ pub struct CentralSkillsPage {
 /// the skill detail IPC response. This is the frontend-facing version of
 /// `db::SkillInstallation` — `created_at` from the DB is exposed as
 /// `installed_at` for clarity.
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkillInstallationDetail {
     pub skill_id: String,
@@ -121,7 +120,6 @@ pub struct DirectoryTreeEntry {
     pub children: Vec<DirectoryTreeEntry>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteCentralSkillResult {
     pub removed_central_path: String,
@@ -129,7 +127,6 @@ pub struct DeleteCentralSkillResult {
     pub retained_agent_ids: Vec<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteCentralSkillPreview {
     pub skill_id: String,
@@ -141,7 +138,6 @@ pub struct DeleteCentralSkillPreview {
     pub pending_recovery: Option<PendingDeleteRecoveryPreview>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FailedCentralSkillDelete {
     pub skill_id: String,
@@ -152,7 +148,6 @@ pub struct FailedCentralSkillDelete {
     #[serde(default)]
     pub error_category: Option<String>,
     #[serde(serialize_with = "serialize_public_delete_error")]
-    #[cfg_attr(feature = "ipc-codegen", specta(type = String))]
     pub error: String,
 }
 
@@ -189,14 +184,12 @@ where
     serializer.serialize_str("This Central skill could not be deleted.")
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchDeleteCentralSkillPreviewResult {
     pub previews: Vec<DeleteCentralSkillPreview>,
     pub failed: Vec<FailedCentralSkillDelete>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchDeleteCentralSkillRequest {
     pub skill_id: String,
@@ -205,7 +198,6 @@ pub struct BatchDeleteCentralSkillRequest {
     pub force: bool,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchDeleteCentralSkillSuccess {
     pub skill_id: String,
@@ -214,7 +206,6 @@ pub struct BatchDeleteCentralSkillSuccess {
     pub retained_agent_ids: Vec<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchDeleteCentralSkillResult {
     pub succeeded: Vec<BatchDeleteCentralSkillSuccess>,
@@ -228,14 +219,12 @@ pub struct ResetUnknownSourceSkillsPreview {
     pub preview: BatchDeleteCentralSkillPreviewResult,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteSkillRepositoryPreview {
     pub repository: SkillRepositoryWithStats,
     pub delete_preview: BatchDeleteCentralSkillPreviewResult,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteSkillRepositoryResult {
     pub repository: SkillRepository,

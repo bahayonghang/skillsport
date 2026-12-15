@@ -12,8 +12,6 @@ path = "src/lib.rs"
 
 [features]
 default = []
-# Derives `specta::Type` on DTOs for the 1.x IPC TypeScript generator.
-ipc-codegen = ["dep:specta", "dep:specta-typescript"]
 # Exposes `test_support` fixtures to dependent crates' unit tests.
 test-support = []
 
@@ -43,8 +41,6 @@ urlencoding.workspace = true
 tempfile.workspace = true
 fs2.workspace = true
 zip.workspace = true
-specta = { workspace = true, optional = true }
-specta-typescript = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

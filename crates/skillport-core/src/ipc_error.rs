@@ -12,7 +12,6 @@ const INTERNAL_MESSAGE: &str = "The operation failed. See runtime logs for detai
 /// Stable error envelope serialized across the Tauri command boundary.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 pub struct IpcError {
     pub code: String,
     pub message: String,

@@ -1,7 +1,5 @@
-// Runtime command registration is declared once here and consumed by both
-// the desktop shell's handler (`runtime_command_handler!` in src-tauri) and
-// compile-time parity inventories. Command paths are plain tokens resolved
-// where the shell expands the macro; this crate only reads names and policies.
+// Runtime operation policy table shared by OperationRunner, the GPUI desktop
+// bridge, and skillport-cli. Command names and policies are declared once here.
 
 #[macro_export]
 #[doc(hidden)]

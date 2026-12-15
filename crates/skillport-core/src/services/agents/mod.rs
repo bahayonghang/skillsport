@@ -16,7 +16,6 @@ pub use error::AgentsError;
 
 /// An agent enriched with a live `is_detected` flag derived from the file
 /// system at query time, rather than from the last scan run.
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentWithStatus {
     pub id: String,

@@ -1,8 +1,7 @@
 //! `skillport-cli`: Clap parsing, human/JSON rendering and process exit codes
 //! for the Local SkillPort library. Commands call `skillport_core::cli_api`.
 //!
-//! The `skillport-cli` binary in this crate and the 1.x desktop bundle's
-//! `skillport-cli` shim (src-tauri, feature `bundle-cli`) both call [`run`].
+//! The `skillport-cli` binary in this crate calls [`run`].
 
 use std::process::ExitCode;
 

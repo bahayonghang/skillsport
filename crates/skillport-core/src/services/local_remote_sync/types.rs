@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalRemoteSyncPreviewRequest {
@@ -10,7 +9,6 @@ pub struct LocalRemoteSyncPreviewRequest {
     pub repo_path: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalRemoteSyncApplyRequest {
@@ -19,7 +17,6 @@ pub struct LocalRemoteSyncApplyRequest {
     pub repo_path: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LocalRemoteSyncItemStatus {
@@ -29,7 +26,6 @@ pub enum LocalRemoteSyncItemStatus {
     Error,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LocalRemoteSyncItemKind {
@@ -37,7 +33,6 @@ pub enum LocalRemoteSyncItemKind {
     Skill,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalRemoteSyncItemPreview {
@@ -46,9 +41,7 @@ pub struct LocalRemoteSyncItemPreview {
     pub kind: LocalRemoteSyncItemKind,
     pub local_path: String,
     pub remote_path: String,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = specta_typescript::Number))]
     pub file_count: usize,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = specta_typescript::Number))]
     pub byte_count: u64,
     pub local_hash: String,
     pub remote_hash: Option<String>,
@@ -57,7 +50,6 @@ pub struct LocalRemoteSyncItemPreview {
     pub error: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalRemoteSyncPreview {
@@ -67,13 +59,10 @@ pub struct LocalRemoteSyncPreview {
     pub skills_root: String,
     pub repo: LocalRemoteSyncItemPreview,
     pub skills: Vec<LocalRemoteSyncItemPreview>,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = specta_typescript::Number))]
     pub total_file_count: usize,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = specta_typescript::Number))]
     pub total_byte_count: u64,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalRemoteSyncFailure {
@@ -83,7 +72,6 @@ pub struct LocalRemoteSyncFailure {
     pub error: String,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalRemoteSyncApplyResult {

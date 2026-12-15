@@ -30,12 +30,9 @@ use crate::AppState;
 ///
 /// Serde emits a bare number. Specta cannot export `i64` without losing
 /// precision, so the field is typed as a TypeScript `number`.
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(transparent)]
-pub struct DataChangeMarker(
-    #[cfg_attr(feature = "ipc-codegen", specta(type = specta_typescript::Number))] pub i64,
-);
+pub struct DataChangeMarker(pub i64);
 
 fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
     ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))

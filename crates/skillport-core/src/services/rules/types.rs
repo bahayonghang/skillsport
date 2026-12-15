@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum RuleTool {
     #[serde(rename = "claude-code")]
@@ -19,7 +18,6 @@ impl RuleTool {
     }
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleTargetState {
@@ -33,7 +31,6 @@ pub enum RuleTargetState {
     RecoveryRequired,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleTargetInfo {
@@ -43,7 +40,6 @@ pub struct RuleTargetInfo {
     pub error_code: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleTargetStatus {
@@ -54,7 +50,6 @@ pub struct RuleTargetStatus {
     pub error_code: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleCompatibility {
@@ -62,7 +57,6 @@ pub enum RuleCompatibility {
     Unsupported,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleSummary {
@@ -75,7 +69,6 @@ pub struct RuleSummary {
     pub targets: Vec<RuleTargetStatus>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleDetail {
@@ -90,7 +83,6 @@ pub struct RuleDetail {
     pub source: String,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RulesSnapshot {
@@ -100,7 +92,6 @@ pub struct RulesSnapshot {
     pub recovery_operations: Vec<RuleRecoveryOperation>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleSourceFingerprint {
@@ -108,7 +99,6 @@ pub struct RuleSourceFingerprint {
     pub fingerprint: String,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleImportStatus {
@@ -120,7 +110,6 @@ pub enum RuleImportStatus {
     Imported,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleImportPreviewEntry {
@@ -131,14 +120,12 @@ pub struct RuleImportPreviewEntry {
     pub error_code: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RulesImportPreview {
     pub entries: Vec<RuleImportPreviewEntry>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleImportEntry {
@@ -146,7 +133,6 @@ pub struct RuleImportEntry {
     pub source_fingerprints: Vec<RuleSourceFingerprint>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleImportResultEntry {
@@ -155,7 +141,6 @@ pub struct RuleImportResultEntry {
     pub error_code: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RulesImportResult {
@@ -163,7 +148,6 @@ pub struct RulesImportResult {
     pub operation_id: String,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleOperationKind {
@@ -172,7 +156,6 @@ pub enum RuleOperationKind {
     Delete,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleRecoveryOperation {
@@ -184,7 +167,6 @@ pub struct RuleRecoveryOperation {
     pub backup_path: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleMutationResult {

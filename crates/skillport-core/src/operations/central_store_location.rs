@@ -18,14 +18,12 @@ use crate::services::central_store_location::{
 };
 use crate::AppState;
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralStoreLocationPreviewRequest {
     pub target_path: String,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CentralStoreLocationApplyRequest {

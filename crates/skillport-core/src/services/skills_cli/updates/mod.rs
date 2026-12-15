@@ -37,7 +37,6 @@ use crate::events::{CoreEvent, EventSink};
 pub const UPDATE_LOCK_OPERATION: &str = "Skills CLI update apply";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum SkillsCliUpdateStatus {
     NotChecked,
@@ -52,7 +51,6 @@ pub enum SkillsCliUpdateStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliUpdateBlocker {
     pub code: String,
@@ -60,7 +58,6 @@ pub struct SkillsCliUpdateBlocker {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliUpdateSkillRow {
     pub skill_name: String,
@@ -82,7 +79,6 @@ pub struct SkillsCliUpdateSkillRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliUpdateRepositoryRow {
     pub repository_key: String,
@@ -97,7 +93,6 @@ pub struct SkillsCliUpdateRepositoryRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliPendingRecovery {
     pub operation_id: String,
@@ -106,7 +101,6 @@ pub struct SkillsCliPendingRecovery {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliUpdateInventory {
     pub skills: Vec<SkillsCliUpdateSkillRow>,
@@ -117,7 +111,6 @@ pub struct SkillsCliUpdateInventory {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliUpdateProgress {
     pub job_id: String,
@@ -131,7 +124,6 @@ pub struct SkillsCliUpdateProgress {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliApplySelection {
     pub skill_name: String,
@@ -143,7 +135,6 @@ pub struct SkillsCliApplySelection {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliApplyUpdateRequest {
     pub job_id: String,
@@ -152,7 +143,6 @@ pub struct SkillsCliApplyUpdateRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliApplyResult {
     pub applied_skill_names: Vec<String>,
@@ -160,7 +150,6 @@ pub struct SkillsCliApplyResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliApplyRecoveryResult {
     pub operation_id: String,

@@ -213,15 +213,12 @@ pub fn write_report() -> Option<PathBuf> {
     })();
     match result {
         Ok(()) => {
-            eprintln!(
-                "skillport-desktop: perf report written to {}",
-                path.display()
-            );
+            eprintln!("skillport: perf report written to {}", path.display());
             eprintln!("{summary}");
             Some(path)
         }
         Err(error) => {
-            eprintln!("skillport-desktop: could not write the perf report: {error}");
+            eprintln!("skillport: could not write the perf report: {error}");
             None
         }
     }

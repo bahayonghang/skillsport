@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn every_startup_key_is_translated() {
         let zh: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../src/i18n/locales/zh.json")).unwrap();
+            serde_json::from_str(include_str!("../../assets/locales/zh.json")).unwrap();
         for key in [
             "startup.recoveryTitle",
             "startup.fatalTitle",

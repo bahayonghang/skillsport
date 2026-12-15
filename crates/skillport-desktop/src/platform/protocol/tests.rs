@@ -221,8 +221,7 @@ mod registry {
 
     #[test]
     fn an_existing_other_installation_is_left_alone() {
-        let scheme =
-            IsolatedScheme::new(PathBuf::from(r"C:\dev\target\debug\skillport-desktop.exe"));
+        let scheme = IsolatedScheme::new(PathBuf::from(r"C:\dev\target\debug\skillport.exe"));
         let installed =
             ProtocolRegistration::new(scheme.0.scheme(), "com.example.test", this_exe());
         registry::write(&installed).expect("plant the installed registration");

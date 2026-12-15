@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use super::error::AiProviderError;
 
 /// One present `skill_explanations` row. `model` is null when the column is null.
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillExplanation {

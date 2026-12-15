@@ -3,7 +3,6 @@
 
 use serde::{Deserialize, Serialize};
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDto {
@@ -16,7 +15,6 @@ pub struct ProjectDto {
     pub skill_count: u32,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSkillDto {
@@ -37,7 +35,6 @@ pub struct ProjectSkillDto {
 
 /// 反向视图：一个 skill 装在哪些项目下、走哪个 agent、用哪种 link_type。
 /// 用于中央 skill 详情页 sidebar 显示「装在哪些项目」。
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectUsingSkillDto {

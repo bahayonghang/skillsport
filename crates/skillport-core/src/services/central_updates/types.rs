@@ -210,7 +210,6 @@ pub(crate) struct UpdateCounters {
     pub(crate) skipped: usize,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum UnsupportedSkillReasonCode {

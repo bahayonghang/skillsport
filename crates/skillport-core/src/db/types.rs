@@ -13,7 +13,6 @@ use sqlx::{FromRow, SqlitePool};
 /// Connection pool alias —— 整个 crate 内统一以 `DbPool` 引用 SQLite 池。
 pub type DbPool = SqlitePool;
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
@@ -164,7 +163,6 @@ impl std::str::FromStr for LinkType {
 
 // ─── Skill / Installation / Observation ──────────────────────────────────────
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Skill {
     pub id: String,
@@ -228,7 +226,6 @@ pub struct Agent {
 
 // ─── Collection ──────────────────────────────────────────────────────────────
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Collection {
     pub id: String,
@@ -240,7 +237,6 @@ pub struct Collection {
 
 // ─── Repository ──────────────────────────────────────────────────────────────
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct SkillRepository {
     pub id: String,
@@ -263,14 +259,11 @@ pub struct SkillRepository {
     pub last_synced_commit_sha: Option<String>,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkillRepositoryWithStats {
     #[serde(flatten)]
     pub repository: SkillRepository,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = i32))]
     pub skill_count: i64,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = i32))]
     pub unknown_skill_count: i64,
 }
 
@@ -355,7 +348,6 @@ pub struct SkillUpdateInventoryEntry {
 
 // ─── Update State ────────────────────────────────────────────────────────────
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct SkillUpdateState {
     pub skill_id: String,
@@ -374,7 +366,6 @@ pub struct SkillUpdateState {
 
 // ─── Tags ────────────────────────────────────────────────────────────────────
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct SkillTag {
     pub id: String,
@@ -410,7 +401,6 @@ pub struct SkillTagLink {
     pub added_at: String,
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkillAiTagReview {
     pub skill_id: String,
@@ -434,10 +424,8 @@ pub struct PendingAiTagReviewInput {
 
 // ─── Scan Directory ──────────────────────────────────────────────────────────
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct ScanDirectory {
-    #[cfg_attr(feature = "ipc-codegen", specta(type = i32))]
     pub id: i64,
     pub path: String,
     pub label: Option<String>,
@@ -549,7 +537,6 @@ pub struct Project {
 }
 
 /// 项目下某个 agent 目录中登记的 skill 安装。
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct ProjectSkillInstallation {
     pub project_id: String,

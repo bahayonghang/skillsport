@@ -37,7 +37,6 @@ impl AiApiKeyMigrationFailureReason {
     }
 }
 
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiApiKeyState {

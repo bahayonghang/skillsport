@@ -52,7 +52,7 @@ fn chord(source: &'static str) -> Keystroke {
 }
 
 pub fn start(skill_count: usize, window: &mut Window, cx: &mut Context<AppShell>) {
-    eprintln!("skillport-desktop: --perf-search over {skill_count} skills");
+    eprintln!("skillport: --perf-search over {skill_count} skills");
     cx.spawn_in(window, async move |shell, cx| {
         let executor = cx.background_executor().clone();
         let timer = move |duration| executor.timer(duration);
@@ -77,7 +77,7 @@ pub fn start(skill_count: usize, window: &mut Window, cx: &mut Context<AppShell>
                 timer(SETTLE).await;
             }
         } else {
-            eprintln!("skillport-desktop: --perf-search could not open the palette");
+            eprintln!("skillport: --perf-search could not open the palette");
         }
         cx.update(|_, cx| perf::finish_run(cx)).ok();
     })

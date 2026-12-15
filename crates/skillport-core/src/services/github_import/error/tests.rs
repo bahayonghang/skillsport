@@ -89,10 +89,12 @@ mod ipc_error_code_tests {
 
     #[test]
     fn apply_path_codes_align_across_ipc_public_message_and_i18n() {
-        let en =
-            locale_github_import_keys(include_str!("../../../../../../src/i18n/locales/en.json"));
-        let zh =
-            locale_github_import_keys(include_str!("../../../../../../src/i18n/locales/zh.json"));
+        let en = locale_github_import_keys(include_str!(
+            "../../../../../skillport-desktop/assets/locales/en.json"
+        ));
+        let zh = locale_github_import_keys(include_str!(
+            "../../../../../skillport-desktop/assets/locales/zh.json"
+        ));
         let seeds = "token=secret https://example.invalid C:/Users/private";
         let cases = [
             (

@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 /// Probe ledger status. Unsupported and unverified both fail closed.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum CapabilitySupport {
     VerifiedSupported,
@@ -13,7 +12,6 @@ pub enum CapabilitySupport {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsCliUpdateCapabilityPlan {
     pub npm_spec: String,

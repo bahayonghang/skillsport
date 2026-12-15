@@ -540,7 +540,6 @@ async fn build_overview_on(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct UsagePageSnapshot {
     pub overview: aggregate::UsageOverview,
@@ -743,16 +742,13 @@ pub fn rows_to_skill_calls(rows: Vec<SkillCallRow>) -> Vec<SkillCall> {
 }
 
 /// `skill_call_providers` 行 + 是否最近扫描过的派生标记。
-#[cfg_attr(feature = "ipc-codegen", derive(specta::Type))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderHealth {
     pub provider_id: String,
     pub display_name: String,
     pub available: bool,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = i32))]
     pub call_count: i64,
-    #[cfg_attr(feature = "ipc-codegen", specta(type = i32))]
     pub scanned_at_ms: i64,
 }
 
