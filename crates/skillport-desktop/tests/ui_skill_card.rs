@@ -138,18 +138,12 @@ fn platform_selection_skips_plugins_and_read_only_rows(cx: &mut TestAppContext) 
     press(cx, "home down space down space");
     assert!(selected(cx).is_empty());
     let plugin = get(cx, "skill-card-plugin".into());
-    click_with(
-        cx,
-        plugin,
-        Modifiers {
-            control: true,
-            ..Default::default()
-        },
-    );
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    click_with(cx, plugin, secondary);
     assert!(selected(cx).is_empty());
     press(cx, "home space shift-end");
     assert_eq!(selected(cx), ["user", "last"]);
-    press(cx, "escape ctrl-a");
+    press(cx, "escape secondary-a");
     assert_eq!(selected(cx), ["user", "last"]);
     list.update(cx, |list, cx| {
         let mut changed = rows();
@@ -184,7 +178,7 @@ fn grouped_cards_share_selection_across_tags_and_repack_after_collapse(cx: &mut 
     focus(cx, &handle);
     press(cx, "right right down enter");
     assert_eq!(events(&view, cx).last().unwrap(), "k2:Detail");
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     assert_eq!(selected(&view, cx), ["k0", "k1", "k2"]);
     let header = get(cx, "skill-group-one".into());
     click_with(cx, header, Modifiers::default());
@@ -322,7 +316,7 @@ fn keyboard_moves_selects_and_opens(cx: &mut TestAppContext) {
         ["k6", "k7"],
         "a new range starts at the active card"
     );
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     assert_eq!(selected(&view, cx).len(), 8);
     press(cx, "home enter");
     assert_eq!(

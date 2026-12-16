@@ -90,7 +90,7 @@ fn folder_picker_cancel_add_rename_and_remove_with_files_kept(cx: &mut TestAppCo
     });
     tap(cx, "project-rename");
     tap(cx, "project-new-name");
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     cx.simulate_input("  Spring  ");
     tap(cx, "project-confirm");
     settle(cx, |cx| {

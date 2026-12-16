@@ -36,9 +36,11 @@ async fn editor_rejects_blank_names_and_wrong_targets_and_persists_normalized_ed
 async fn seed(dir: &tempfile::TempDir) -> (CoreState, String) {
     let core = CoreState::new(dir.path().join("db.sqlite"));
     let state = core.get().await.unwrap();
+    let central = dir.path().join("central");
+    skillport_core::test_support::set_agent_dir(&state.db, "central", &central).await;
     skillport_core::test_support::seed_central_skill(
         &state.db,
-        &dir.path().join("alpha"),
+        &central.join("alpha"),
         "alpha",
         "Example",
     )

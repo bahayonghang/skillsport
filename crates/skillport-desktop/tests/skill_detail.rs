@@ -48,7 +48,7 @@ fn source_remains_selectable_read_only_and_follows_document_changes(cx: &mut Tes
         shown(cx, "source");
         let source = cx.debug_bounds("source").unwrap().center();
         click(cx, source.x, source.y);
-        press(cx, "ctrl-a backspace ctrl-a ctrl-c");
+        press(cx, "secondary-a backspace secondary-a secondary-c");
         assert_eq!(
             cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
                 .as_deref(),

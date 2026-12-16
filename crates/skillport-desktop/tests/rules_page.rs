@@ -179,7 +179,7 @@ fn keyboard_save_conflict_retains_dirty_decision_and_body(cx: &mut TestAppContex
         },
     );
     tap(cx, "rules-editor");
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     cx.simulate_input("x");
     wait(cx, "rules-dirty");
     press(cx, "ctrl-s");
@@ -289,7 +289,7 @@ fn hidden_route_target_round_trip_masks_editor_and_restores_local_draft(cx: &mut
         },
     );
     tap(cx, "rules-editor");
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     cx.simulate_input("draft");
     wait(cx, "rules-dirty");
     h.view

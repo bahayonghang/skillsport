@@ -214,9 +214,24 @@ pub fn symlink_target_path(from_dir: &Path, to_path: &Path) -> PathBuf {
         if from_prefix != to_prefix {
             return to_path.to_path_buf();
         }
+        make_relative_path(from_dir, to_path)
     }
 
-    make_relative_path(from_dir, to_path)
+    #[cfg(unix)]
+    {
+        // POSIX resolves relative symlinks against the physical directory
+        // containing the link. Canonicalizing existing prefixes ensures
+        // symlinked ancestors (e.g. macOS `/var` -> `/private/var`) compute
+        // the real `..` depth instead of creating a dangling symlink.
+        let from_dir = crate::paths::canonicalize_path_with_missing(from_dir);
+        let to_path = crate::paths::canonicalize_path_with_missing(to_path);
+        make_relative_path(&from_dir, &to_path)
+    }
+
+    #[cfg(not(any(windows, unix)))]
+    {
+        make_relative_path(from_dir, to_path)
+    }
 }
 
 // ─── Recursive Directory Copy ─────────────────────────────────────────────────
@@ -390,5 +405,30 @@ mod tests {
             InstallationError::CopyEntryBudgetExceeded { .. }
         ));
         assert!(err.to_string().contains("exceeds 2 entries"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_target_path_resolves_symlinked_ancestor_depth() {
+        let temp = TempDir::new().unwrap();
+        let physical_parent = temp.path().join("private/var/folders/agent");
+        let alias_root = temp.path().join("var");
+        let central_skill = temp.path().join("users/demo/alpha");
+        std::fs::create_dir_all(&physical_parent).unwrap();
+        std::fs::create_dir_all(&central_skill).unwrap();
+        std::fs::write(central_skill.join("SKILL.md"), "# alpha").unwrap();
+        std::os::unix::fs::symlink(temp.path().join("private/var"), &alias_root).unwrap();
+
+        let alias_agent = alias_root.join("folders/agent");
+        let target = symlink_target_path(&alias_agent, &central_skill);
+        let link = alias_agent.join("alpha");
+        create_symlink(&target, &link).unwrap();
+
+        assert!(
+            link.join("SKILL.md").exists(),
+            "relative target {:?} from {:?} should resolve through symlinked ancestor",
+            target,
+            alias_agent
+        );
     }
 }

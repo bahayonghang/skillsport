@@ -167,7 +167,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     wait(cx, "skill-card-plugin");
     assert!(cx.debug_bounds("skill-card-user").is_none());
     tap(cx, "platform-search");
-    press(cx, "ctrl-a backspace");
+    press(cx, "secondary-a backspace");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(60));
     wait(cx, "skill-card-user");

@@ -76,7 +76,7 @@ fn search_and_palette_control_the_retained_central_page(cx: &mut TestAppContext)
     cx.simulate_input("?");
     wait_for(cx, "central-no-match");
     assert!(modal_ids(cx).is_empty(), "typing ? must not open shortcuts");
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     cx.simulate_input("has:no-tag reviews");
     wait_for(cx, "skill-card-alpha-skill");
     press(cx, "ctrl-k");

@@ -249,7 +249,9 @@ async fn partial_project_install_and_raw_uninstall_refresh_central_reverse_looku
     let tmp = tempfile::tempdir().unwrap();
     let core = CoreState::new(tmp.path().join("db.sqlite"));
     let state = core.get().await.unwrap();
-    let canonical = tmp.path().join("central/grow");
+    let central = tmp.path().join("central");
+    skillport_core::test_support::set_agent_dir(&state.db, "central", &central).await;
+    let canonical = central.join("grow");
     seed_central_skill(&state.db, &canonical, "grow", "Garden").await;
     let path = tmp.path().join("workspace");
     std::fs::create_dir(&path).unwrap();

@@ -64,7 +64,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-left", NavigateBack, Some(CONTEXT)),
         KeyBinding::new("alt-right", NavigateForward, Some(CONTEXT)),
         KeyBinding::new("ctrl-k", ToggleCommandPalette, Some(CONTEXT)),
+        // Override gpui-base's macOS Emacs `ctrl-k` (`DeleteToEndOfLine`) inside `Input`.
+        KeyBinding::new("ctrl-k", ToggleCommandPalette, Some("AppShell > Input")),
         KeyBinding::new("ctrl-k", ToggleCommandPalette, Some(PALETTE)),
+        KeyBinding::new("ctrl-k", ToggleCommandPalette, Some(PALETTE_INPUT)),
         KeyBinding::new("?", ToggleShortcutsOutsideText, Some(CONTEXT)),
         KeyBinding::new("?", ToggleShortcuts, Some(SHEET)),
         KeyBinding::new("ctrl-/", ToggleShortcuts, Some(CONTEXT)),

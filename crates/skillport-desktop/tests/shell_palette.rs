@@ -239,14 +239,14 @@ fn typing_filters_every_group_and_ranks_label_matches_first(cx: &mut TestAppCont
         ]
     );
     // Descriptions are searched too.
-    cx.simulate_keystrokes("ctrl-a backspace");
+    press(cx, "secondary-a backspace");
     type_text(cx, "pull requests");
     assert_eq!(
         hits(&palette, cx),
         [(SearchGroup::Skills, "alpha-skill".to_string())]
     );
 
-    cx.simulate_keystrokes("ctrl-a backspace");
+    press(cx, "secondary-a backspace");
     type_text(cx, "zzz-nothing");
     assert!(hits(&palette, cx).is_empty());
     assert!(shown(cx, "palette-empty"));
