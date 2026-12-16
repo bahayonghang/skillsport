@@ -22,7 +22,10 @@ pub mod search;
 pub mod targets;
 
 pub use catalog::{entries, entry, Category, Entry};
-pub use layout::{centered_offset, control_wraps, LABEL_MIN_W};
+pub use layout::{
+    card_columns, centered_offset, control_wraps, detail_width, is_narrow_page, is_wide_detail,
+    platform_switch_columns, rail_width, LABEL_MIN_W,
+};
 pub use search::{search, Hit};
 
 #[cfg(test)]

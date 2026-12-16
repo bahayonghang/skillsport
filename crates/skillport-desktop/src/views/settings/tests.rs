@@ -3,7 +3,10 @@ use std::collections::HashSet;
 use skillport_core::services::settings::policy::is_settings_section_id;
 
 use super::catalog::expander;
-use super::{centered_offset, control_wraps, entries, entry, search, Category};
+use super::{
+    card_columns, centered_offset, control_wraps, detail_width, entries, entry, is_narrow_page,
+    is_wide_detail, platform_switch_columns, rail_width, search, Category,
+};
 
 // ---- categories (1.x settingsPages.ts / SettingsView.test.tsx) -----------
 
@@ -184,4 +187,49 @@ fn a_matched_row_is_centred_and_the_offset_clamped() {
     assert_eq!(centered_offset(100., 400., 150., 48., 0., 1000.), 0.);
     // Near the end: clamped to the maximum.
     assert_eq!(centered_offset(100., 400., 900., 48., 0., 300.), -300.);
+}
+
+#[test]
+fn narrow_rail_collapses_at_or_below_760_px() {
+    assert!(is_narrow_page(600.));
+    assert!(is_narrow_page(760.));
+    assert!(!is_narrow_page(761.));
+    assert_eq!(rail_width(760.), 52.);
+    assert_eq!(rail_width(761.), 232.);
+}
+
+#[test]
+fn detail_width_subtracts_rail_and_caps_at_1280_px() {
+    // 760 px page collapses rail to 52 px -> 708 px detail (narrow).
+    assert_eq!(detail_width(760.), 708.);
+    assert!(!is_wide_detail(detail_width(760.)));
+    assert_eq!(card_columns(detail_width(760.)), 1);
+
+    // 1280 px window with 232 px app sidebar -> 1048 px settings page -> 816 px detail.
+    assert_eq!(detail_width(1048.), 816.);
+    assert!(!is_wide_detail(detail_width(1048.)));
+    assert_eq!(card_columns(detail_width(1048.)), 1);
+
+    // Exact wide threshold: 1080 + 232 = 1312 px settings page -> 1080 px detail.
+    assert_eq!(detail_width(1311.), 1079.);
+    assert!(!is_wide_detail(detail_width(1311.)));
+    assert_eq!(detail_width(1312.), 1080.);
+    assert!(is_wide_detail(detail_width(1312.)));
+    assert_eq!(card_columns(detail_width(1312.)), 2);
+
+    // 1920 px window (1688 px page) and 2560 px window (2328 px page) cap at 1280 px.
+    assert_eq!(detail_width(1688.), 1280.);
+    assert_eq!(detail_width(2328.), 1280.);
+    assert!(is_wide_detail(detail_width(1688.)));
+    assert_eq!(card_columns(detail_width(2328.)), 2);
+}
+
+#[test]
+fn platform_switch_columns_scale_from_narrow_to_wide() {
+    assert_eq!(platform_switch_columns(480.), 1);
+    assert_eq!(platform_switch_columns(708.), 1);
+    assert_eq!(platform_switch_columns(816.), 2);
+    assert_eq!(platform_switch_columns(1079.), 2);
+    assert_eq!(platform_switch_columns(1080.), 3);
+    assert_eq!(platform_switch_columns(1280.), 3);
 }

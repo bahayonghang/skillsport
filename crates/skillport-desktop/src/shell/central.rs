@@ -76,6 +76,7 @@ pub struct CentralPage {
     input: Entity<InputState>,
     repo_input: Entity<InputState>,
     library: Option<Arc<Library>>,
+    toggling_version: u64,
     view: View,
     results: Projection,
     projecting: Option<Task<()>>,
@@ -232,6 +233,17 @@ impl CentralPage {
                     if let CardListEvent::Action { key, action } = event {
                         this.open_manage(*action, Some(key.clone()), window, cx);
                     }
+                    if let CardListEvent::PlatformToggle { key, platform_id } = event {
+                        let target = this.current_target.clone();
+                        this.central.update(cx, |model, cx| {
+                            model.toggle_platform(
+                                key.to_string(),
+                                platform_id.to_string(),
+                                &target,
+                                cx,
+                            );
+                        });
+                    }
                     if let CardListEvent::PresentationChanged(p) = event {
                         this.view.presentation = *p;
                         this.settings.update(cx, |settings, cx| {
@@ -253,6 +265,25 @@ impl CentralPage {
                 }
                 cx.notify();
             }),
+            cx.subscribe_in(
+                &central,
+                window,
+                |this,
+                 _,
+                 event: &crate::models::central::management::PlatformToggled,
+                 window,
+                 cx| {
+                    match &event.result {
+                        Ok(()) => {
+                            this.platforms.update(cx, |model, cx| model.reload(cx));
+                        }
+                        Err(error) => {
+                            ui::Toast::error(i18n::format_backend_error(error)).push(window, cx);
+                        }
+                    }
+                    cx.notify();
+                },
+            ),
         ];
         let current_target = target.read(cx).state().active().id.clone();
         let mut page = Self {
@@ -267,6 +298,7 @@ impl CentralPage {
             input,
             repo_input,
             library: None,
+            toggling_version: 0,
             view,
             results: Projection::default(),
             projecting: None,
@@ -308,6 +340,7 @@ impl CentralPage {
     fn sync(&mut self, cx: &mut Context<Self>) {
         let model = self.central.read(cx);
         let target = self.target.read(cx).state();
+        let toggling_version = model.toggling_version();
         let active = model
             .library()
             .filter(|library| {
@@ -317,14 +350,21 @@ impl CentralPage {
             })
             .cloned();
         match (self.library.as_ref(), active) {
-            (Some(old), Some(next)) if Arc::ptr_eq(old, &next) => {}
+            (Some(old), Some(next)) if Arc::ptr_eq(old, &next) => {
+                if self.toggling_version != toggling_version {
+                    self.toggling_version = toggling_version;
+                    self.project(false, cx);
+                }
+            }
             (_, Some(next)) => {
                 self.library = Some(next);
+                self.toggling_version = toggling_version;
                 self.project(false, cx);
             }
             (_, None) => {
                 self.generation += 1;
                 self.library = None;
+                self.toggling_version = toggling_version;
                 self.projecting = None;
                 self.results = Projection::default();
                 self.list.update(cx, |list, cx| {
@@ -385,13 +425,30 @@ impl CentralPage {
         self.generation += 1;
         let generation = self.generation;
         let view = self.view.clone();
-        let names: HashMap<_, _> = self
-            .platforms
-            .read(cx)
+        let platform_model = self.platforms.read(cx);
+        let names: HashMap<_, _> = platform_model
             .agents()
             .iter()
             .map(|a| (a.id.clone(), a.display_name.clone()))
             .collect();
+        let universal_label = t(keys::platformTargets::universalShortLabel).to_string();
+        let destinations: Vec<_> = crate::views::platform_targets::install_destinations(
+            platform_model.agents(),
+            platform_model.visibility(),
+            &[],
+        )
+        .into_iter()
+        .map(|(id, label)| cards::PlatformToggleTarget {
+            id: id.to_owned(),
+            icon_id: label
+                .is_none()
+                .then(|| crate::views::platform_targets::UNIVERSAL_TARGET_ID.to_owned()),
+            name: label
+                .map(str::to_owned)
+                .unwrap_or_else(|| universal_label.clone()),
+        })
+        .collect();
+        let toggling = self.central.read(cx).active_toggles();
         let timer = debounce.then(|| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(25))
@@ -400,7 +457,7 @@ impl CentralPage {
             if let Some(timer) = timer {
                 timer.await;
             }
-            cards::prepare(&library, &view, &names)
+            cards::prepare(&library, &view, &names, &destinations, &toggling)
         });
         self.projecting = Some(cx.spawn(async move |this, cx| {
             let (results, cards) = prepare.await;

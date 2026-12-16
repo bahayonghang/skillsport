@@ -17,6 +17,7 @@ mod dialog;
 mod document;
 mod empty;
 mod feedback;
+mod font_picker;
 mod icon;
 mod input;
 mod kbd;
@@ -24,11 +25,14 @@ mod layer;
 mod menu;
 mod nav;
 mod page_header;
+mod platform_icon;
 mod progress;
 mod segmented;
 mod select;
 mod setting_card;
 pub mod skill_card;
+mod smooth_scroll;
+mod stat_tile;
 mod state;
 mod status;
 mod toast;
@@ -44,6 +48,7 @@ pub use document::{
 };
 pub use empty::EmptyState;
 pub use feedback::{report_failure, ActionFeedback};
+pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRow};
 pub use icon::{AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
@@ -53,10 +58,16 @@ pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
 pub use page_header::{
     command_tier, CommandBar, CommandItem, CommandTier, CommandWidths, PageHeader,
 };
+pub use platform_icon::{
+    resolve_asset as resolve_platform_asset, PlatformAsset, PlatformAssetKind, PlatformIcon,
+    PlatformIconFrame, PlatformIconState, PLATFORM_ASSETS,
+};
 pub use progress::{skeleton_rows, ProgressBar, Skeleton, Spinner};
 pub use segmented::{key_target, ChangeHandler, Segmented};
 pub use select::Select;
 pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow};
+pub use smooth_scroll::{smooth_scroll, SmoothScroll, SmoothScrollController, SmoothScrollPhysics};
+pub use stat_tile::{StatTile, StatTileTone, StatTileValue};
 pub use state::keyed_focus;
 pub use state::{focus_visible, ring, Preview};
 pub use status::{Badge, StatusChip, Tone};
@@ -68,5 +79,6 @@ pub use virtual_list::{virtual_list, FixedRows, VirtualListScrollHandle};
 /// Key bindings and the overlay layer. Call once per application.
 pub fn init(cx: &mut gpui::App) {
     menu::bind_keys(cx);
+    font_picker::bind_keys(cx);
     layer::init(cx);
 }

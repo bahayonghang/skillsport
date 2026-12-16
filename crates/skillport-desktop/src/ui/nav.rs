@@ -15,6 +15,7 @@ use gpui::{
 };
 
 use super::icon::{Glyph, Icon};
+use super::platform_icon::PlatformIcon;
 use super::progress::Spinner;
 use super::state;
 use super::tooltip::flat_tooltip;
@@ -29,7 +30,9 @@ type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub enum NavIcon {
     /// A unique line icon (fixed entries).
     Glyph(Glyph),
-    /// Up to two letters on a `tile-bg` square (platforms, projects).
+    /// A real platform brand icon (PNG or monochrome SVG).
+    Platform(SharedString),
+    /// Up to two letters on a `tile-bg` square (projects).
     Monogram(SharedString),
 }
 
@@ -114,6 +117,10 @@ fn icon_slot(icon: NavIcon, fg: Tint, cx: &App) -> AnyElement {
         NavIcon::Glyph(glyph) => Icon::new(glyph)
             .size(size::NAV_ICON)
             .text_color(fg)
+            .into_any_element(),
+        NavIcon::Platform(agent_id) => PlatformIcon::new(agent_id)
+            .size(size::NAV_ICON)
+            .color(fg)
             .into_any_element(),
         NavIcon::Monogram(letters) => {
             let tokens = theme::tokens(cx);

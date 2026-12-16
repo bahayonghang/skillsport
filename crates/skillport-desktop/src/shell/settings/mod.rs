@@ -1,6 +1,7 @@
-//! The Settings page (W2-17): a 232 px category rail with the live search
-//! and a 980 px scrolling detail column of setting cards and whole-row
-//! expanders (`DESIGN.md` "Layout", `desktop-shell-settings.md` §2–3).
+//! The Settings page (W2-17, `#133`): a 232 px category rail with live search
+//! and an adaptive centered scrolling detail column (up to 1280 px wide, with
+//! balanced multi-column layouts at `>= 1080 px`) of setting cards and
+//! whole-row expanders (`DESIGN.md` "Layout", `desktop-shell-settings.md` §2–3).
 //!
 //! - Categories and the searchable entries come from `views::settings`.
 //! - Expander state is `settings_sections_collapsed_v2` (default: open).
@@ -53,9 +54,12 @@ use crate::theme;
 use crate::theme::tokens::{settings as geo, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::ui::{search_input, Glyph, InputEvent, InputState, NavIcon, NavRow, PageHeader};
-use crate::views::settings::{centered_offset, entry, search, Category, Entry, Hit};
+use crate::views::settings::{
+    centered_offset, detail_width, entry, is_narrow_page, is_wide_detail, search, Category, Entry,
+    Hit,
+};
 
-pub use fonts::{FontCatalog, InstalledFonts};
+pub use fonts::{FontCatalog, FontField, InstalledFonts};
 
 /// How long a search jump keeps its highlight.
 pub const HIGHLIGHT: Duration = Duration::from_millis(1800);
@@ -413,7 +417,17 @@ impl SettingsPage {
     fn narrow(&self) -> bool {
         self.page_width
             .get()
-            .is_some_and(|width| width < geo::NARROW_PAGE)
+            .is_some_and(|width| is_narrow_page(f32::from(width)))
+    }
+
+    pub(super) fn detail_width(&self) -> f32 {
+        self.page_width
+            .get()
+            .map_or(0., |width| detail_width(f32::from(width)))
+    }
+
+    pub(super) fn is_wide(&self) -> bool {
+        is_wide_detail(self.detail_width())
     }
 
     fn render_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -483,7 +497,7 @@ impl SettingsPage {
 
     fn render_category(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match self.category {
-            Category::Appearance => appearance::render(self, window, cx),
+            Category::Appearance => appearance::render(self, cx),
             Category::About => about::render(self, cx),
             Category::SkillSources => sources::render(self, cx),
             Category::Integrations => integrations::render(self, cx),
@@ -599,8 +613,11 @@ impl Render for SettingsPage {
             t(self.category.title())
         };
         let mut column = gpui::div()
+            .id("settings-detail-column")
+            .debug_selector(|| "settings-detail-column".into())
             .flex()
             .flex_col()
+            .mx_auto()
             .w_full()
             .max_w(geo::DETAIL_MAX_W)
             .gap(geo::CARD_GAP)

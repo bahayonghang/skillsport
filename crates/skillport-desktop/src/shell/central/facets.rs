@@ -373,6 +373,7 @@ impl CentralPage {
     }
 
     pub(super) fn facets(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
+        let tokens = theme::tokens(cx);
         let mut items = vec![];
         let pinned = self.settings.read(cx).central_sidebar_pinned();
         let toggle = Button::new(
@@ -413,37 +414,61 @@ impl CentralPage {
             }
             cx.notify();
         }));
-        items.push(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .flex_shrink_0()
-                .child(
-                    div()
-                        .debug_selector(|| "central-pin-facets".into())
-                        .child(toggle),
-                )
-                .child(all)
-                .into_any_element(),
-        );
         self.views(lib, &mut items, cx);
         self.tags(lib, &mut items, cx);
         self.repositories(lib, &mut items, cx);
-        div()
-            .id("central-facets")
-            .debug_selector(|| "central-facets".into())
-            .w(size::SIDEBAR_W)
-            .flex_shrink_0()
-            .h_full()
+        let header = div()
             .flex()
-            .flex_col()
-            .overflow_y_scroll()
+            .items_center()
+            .justify_between()
+            .gap(spacing::XS)
+            .flex_shrink_0()
             .px(spacing::SM)
             .py(spacing::XS)
-            .border_r_1()
-            .border_color(theme::tokens(cx).divider)
-            .children(items)
+            .border_b_1()
+            .border_color(tokens.divider)
+            .child(
+                div()
+                    .debug_selector(|| "central-pin-facets".into())
+                    .child(toggle),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "facet-collapse-all".into())
+                    .child(all),
+            );
+        div()
+            .flex_shrink_0()
+            .h_full()
+            .pl(spacing::MD)
+            .py(spacing::SM)
+            .child(
+                div()
+                    .id("central-facets")
+                    .debug_selector(|| "central-facets".into())
+                    .w(size::SIDEBAR_W)
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .rounded(crate::theme::tokens::radius::CARD)
+                    .bg(tokens.card_bg)
+                    .border_1()
+                    .border_color(tokens.border)
+                    .overflow_hidden()
+                    .child(header)
+                    .child(
+                        div()
+                            .id("central-facets-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .overflow_y_scroll()
+                            .px(spacing::SM)
+                            .py(spacing::SM)
+                            .children(items),
+                    ),
+            )
             .into_any_element()
     }
 }

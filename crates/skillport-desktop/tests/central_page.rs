@@ -138,3 +138,54 @@ fn tag_groups_and_views_reach_the_active_store_from_real_modal_submits(cx: &mut 
     });
     assert!(modal_ids(cx).is_empty());
 }
+
+#[gpui::test]
+fn facet_container_collapse_all_and_header_hierarchy(cx: &mut TestAppContext) {
+    use support::ui::bounds;
+    let (_h, cx) = mount_shell(cx, Platforms::default());
+    wait_for(cx, "skill-card-alpha-skill");
+
+    // Header & toolbar expose Add Skill CTA, More menu, Refresh and Update Center command.
+    for id in [
+        "central-add",
+        "central-more",
+        "central-refresh",
+        "central-commands-updates",
+    ] {
+        wait_for(cx, id);
+    }
+    tap(cx, "central-commands-updates");
+    redraw(cx);
+    assert_eq!(modal_ids(cx), ["central-updates"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // Facet sidebar renders inside a rounded container with pin + collapse-all controls.
+    tap(cx, "central-facets-toggle");
+    wait_for(cx, "central-facets");
+    wait_for(cx, "central-pin-facets");
+    wait_for(cx, "facet-collapse-all");
+    wait_for(cx, "central-facet-all");
+
+    let facets = bounds(cx, "central-facets");
+    let pin = bounds(cx, "central-pin-facets");
+    let collapse = bounds(cx, "facet-collapse-all");
+    assert!(
+        pin.left() >= facets.left() && pin.right() <= facets.right(),
+        "pin inside facets container: facets={facets:?}, pin={pin:?}"
+    );
+    assert!(
+        collapse.left() >= facets.left() && collapse.right() <= facets.right(),
+        "collapse-all inside facets container: facets={facets:?}, collapse={collapse:?}"
+    );
+
+    // Collapse all groups hides Smart views rows; clicking again expands them back.
+    tap(cx, "facet-collapse-all");
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("central-facet-all").is_none(),
+        "collapse-all must hide smart view rows"
+    );
+    tap(cx, "facet-collapse-all");
+    wait_for(cx, "central-facet-all");
+}

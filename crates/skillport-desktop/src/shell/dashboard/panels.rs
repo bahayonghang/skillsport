@@ -1,5 +1,7 @@
 use super::*;
 use crate::i18n::keys::dashboard::{activity, queue, readiness, topTags};
+use crate::theme::tokens::Tint;
+use crate::ui::{StatTile, StatTileTone, StatTileValue};
 
 #[test]
 fn inventory_descriptions_include_zero_large_counts_and_source_shares() {
@@ -12,7 +14,6 @@ fn inventory_descriptions_include_zero_large_counts_and_source_shares() {
 }
 
 pub(super) enum Meter {
-    Percent,
     Count,
     Share,
 }
@@ -20,11 +21,7 @@ pub(super) enum Meter {
 impl Meter {
     fn describe(&self, label: &str, n: usize, max: usize) -> (String, SharedString) {
         use keys::skillsCli::census;
-        let value = if matches!(self, Self::Percent) {
-            format!("{n}%")
-        } else {
-            n.to_string()
-        };
+        let value = n.to_string();
         let title = if matches!(self, Self::Share) {
             let share = (100. * n as f64 / max.max(1) as f64).round();
             t_with(
@@ -52,6 +49,18 @@ pub(super) fn meter(
     meter: Meter,
     cx: &App,
 ) -> gpui::Stateful<Div> {
+    meter_with_fill(id, label, n, max, meter, theme::tokens(cx).accent, cx)
+}
+
+pub(super) fn meter_with_fill(
+    id: impl Into<gpui::ElementId>,
+    label: SharedString,
+    n: usize,
+    max: usize,
+    meter: Meter,
+    fill: Tint,
+    cx: &App,
+) -> gpui::Stateful<Div> {
     let (value, title) = meter.describe(&label, n, max);
     row()
         .id(id)
@@ -70,68 +79,195 @@ pub(super) fn meter(
                     div().overflow_hidden().text_ellipsis().child(label),
                 )),
         )
-        .child(track(n, max, cx))
-        .child(div().min_w(size::CONTROL_H).text_right().child(value))
+        .child(rail(n, max, fill, cx))
+        .child(
+            div()
+                .min_w(geo::COUNT_MIN_W)
+                .text_right()
+                .semibold()
+                .child(value),
+        )
 }
 
-pub(super) fn track(n: usize, max: usize, cx: &App) -> Div {
+pub(super) fn rail(n: usize, max: usize, fill: Tint, cx: &App) -> Div {
     let tokens = theme::tokens(cx);
     div()
         .flex_1()
-        .h(size::PROGRESS_H)
+        .h(geo::RAIL_H)
         .rounded(radius::PILL)
         .overflow_hidden()
         .bg(tokens.pressed.over(tokens.chart_canvas()))
         .child(
             div()
                 .h_full()
+                .rounded(radius::PILL)
                 .w(gpui::relative(n as f32 / max.max(1) as f32))
-                .bg(tokens.accent),
+                .bg(fill),
         )
 }
 
+pub(super) fn track(n: usize, max: usize, cx: &App) -> Div {
+    rail(n, max, theme::tokens(cx).accent, cx)
+}
+
+fn factor_rail(
+    index: usize,
+    label: SharedString,
+    percent_value: u32,
+    percent_text: SharedString,
+    cx: &App,
+) -> gpui::Stateful<Div> {
+    let tokens = theme::tokens(cx);
+    let aria = t_with(
+        keys::skillsCli::census::barTitle,
+        &[("label", &label), ("count", &percent_text)],
+    );
+    stack()
+        .id(("factor", index))
+        .role(Role::Image)
+        .aria_label(aria)
+        .gap(spacing::XS)
+        .child(
+            row()
+                .justify_between()
+                .child(
+                    muted(label, cx)
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis(),
+                )
+                .child(
+                    div()
+                        .text_role(TextRole::Meta)
+                        .semibold()
+                        .text_color(tokens.ink)
+                        .child(percent_text),
+                ),
+        )
+        .child(rail(percent_value as usize, 100, tokens.accent, cx))
+}
+
 impl DashboardPage {
-    pub(super) fn queue(&self, view: &Overview, cx: &Context<Self>) -> Div {
-        let mut entries = Vec::new();
-        for (queue, count) in view.queues {
-            let (id, label, description) = match queue {
-                Queue::Updates => ("dashboard-updates", queue::updates, queue::updatesDesc),
-                Queue::Review => ("dashboard-review", queue::aiReviews, queue::aiReviewsDesc),
-                Queue::Uncategorized => (
-                    "dashboard-uncategorized",
-                    queue::uncategorized,
-                    queue::uncategorizedDesc,
-                ),
-                Queue::Unassigned => (
-                    "dashboard-unassigned",
-                    queue::unassigned,
-                    queue::unassignedDesc,
-                ),
-            };
-            let page = cx.entity();
-            let text = t(label);
-            let button = Button::new(id, text.clone())
-                .full_width()
-                .accessible_name(format!("{text}, {count}"))
-                .trailing(ui::Badge::count(count))
-                .on_click(move |_, _, cx| page.update(cx, |_, cx| cx.emit(Action::Queue(queue))));
-            let hint = t(description);
-            entries.push(
+    pub(super) fn queue(
+        &self,
+        data: &DashboardModel,
+        cache: &DashboardRenderCache,
+        cx: &Context<Self>,
+    ) -> Div {
+        let tile_value = |pick: fn(&cache::CachedSummary) -> SharedString| -> StatTileValue {
+            if let Some(summary) = cache.summary.as_ref() {
+                StatTileValue::Ready(pick(summary))
+            } else if data.summary.failed() {
+                StatTileValue::Unavailable
+            } else {
+                StatTileValue::Loading
+            }
+        };
+
+        let specs: [(
+            &'static str,
+            crate::i18n::Key,
+            crate::i18n::Key,
+            StatTileTone,
+            Glyph,
+            StatTileValue,
+            Action,
+        ); 6] = [
+            (
+                "dashboard-queue-central",
+                queue::centralTotal,
+                queue::centralTotalDesc,
+                StatTileTone::Accent,
+                Glyph::Library,
+                tile_value(|s| s.central_count.clone()),
+                Action::Navigate(Route::Central),
+            ),
+            (
+                "dashboard-updates",
+                queue::updates,
+                queue::updatesDesc,
+                StatTileTone::Secondary,
+                Glyph::Download,
+                tile_value(|s| s.queue_counts[0].clone()),
+                Action::Queue(Queue::Updates),
+            ),
+            (
+                "dashboard-review",
+                queue::aiReviews,
+                queue::aiReviewsDesc,
+                StatTileTone::Secondary,
+                Glyph::Sparkles,
+                tile_value(|s| s.queue_counts[1].clone()),
+                Action::Queue(Queue::Review),
+            ),
+            (
+                "dashboard-uncategorized",
+                queue::uncategorized,
+                queue::uncategorizedDesc,
+                StatTileTone::Neutral,
+                Glyph::Tags,
+                tile_value(|s| s.queue_counts[2].clone()),
+                Action::Queue(Queue::Uncategorized),
+            ),
+            (
+                "dashboard-unassigned",
+                queue::unassigned,
+                queue::unassignedDesc,
+                StatTileTone::Neutral,
+                Glyph::CircleQuestionMark,
+                tile_value(|s| s.queue_counts[3].clone()),
+                Action::Queue(Queue::Unassigned),
+            ),
+            (
+                "dashboard-queue-sources",
+                queue::sources,
+                queue::sourcesDesc,
+                StatTileTone::Neutral,
+                Glyph::GitBranch,
+                tile_value(|s| s.sources_count.clone()),
+                Action::Navigate(Route::Central),
+            ),
+        ];
+
+        let mut tiles: Vec<AnyElement> = specs
+            .into_iter()
+            .map(|(id, label_key, desc_key, tone, icon, value, action)| {
+                let page = cx.entity();
+                let desc = t(desc_key);
+                StatTile::new(id, t(label_key), value)
+                    .tone(tone)
+                    .icon(icon)
+                    .hint(desc.clone())
+                    .hover_tooltip(desc)
+                    .grid_cell()
+                    .debug_selector(id)
+                    .on_click(move |_, _, cx| {
+                        page.update(cx, |_, cx| cx.emit(action.clone()));
+                    })
+                    .into_any_element()
+            })
+            .collect();
+
+        let cols = self.queue_cols.max(1);
+        let mut grid = stack().gap(spacing::MD);
+        while !tiles.is_empty() {
+            let take = cols.min(tiles.len());
+            grid = grid.child(
                 div()
-                    .flex_1()
+                    .flex()
+                    .flex_row()
+                    .items_stretch()
                     .min_w_0()
-                    .debug_selector(move || id.into())
-                    .child(ui::with_tooltip(
-                        SharedString::from(format!("{id}-hint")),
-                        hint,
-                        button,
-                    )),
+                    .gap(spacing::MD)
+                    .children(tiles.drain(..take)),
             );
         }
-        let mut panel = card(cx).child(title(t(k::workQueues)));
-        let columns = if self.wide { 4 } else { 2 };
-        while !entries.is_empty() {
-            panel = panel.child(row().children(entries.drain(..columns)));
+
+        let mut body = panel_body().child(grid);
+        if data.summary.failed() {
+            body = body.child(self.notice(&data.summary, Section::Summary, cx));
         }
         if let Some((done, total)) = self.job {
             let label = t_with(
@@ -141,131 +277,269 @@ impl DashboardPage {
                     ("total", &total.to_string()),
                 ],
             );
-            panel = panel.child(
-                row()
-                    .debug_selector(move || format!("dashboard-job-{done}-{total}"))
-                    .child(t(k::activeJobs))
-                    .child(div().flex_1().child(ui::ProgressBar::new(
-                        "dashboard-job",
-                        done as f32 / total.max(1) as f32,
-                        label.clone(),
-                    )))
-                    .child(label),
+            body = body.child(
+                panel_well(cx).child(
+                    row()
+                        .debug_selector(move || format!("dashboard-job-{done}-{total}"))
+                        .child(div().semibold().child(t(k::activeJobs)))
+                        .child(div().flex_1().child(ui::ProgressBar::new(
+                            "dashboard-job",
+                            done as f32 / total.max(1) as f32,
+                            label.clone(),
+                        )))
+                        .child(muted(label, cx)),
+                ),
             );
         }
-        panel
+
+        panel_card(cx)
+            .debug_selector(|| "dashboard-work-queues".into())
+            .child(panel_header(
+                t(k::workQueues),
+                Some(t(k::workQueuesDesc)),
+                None,
+                cx,
+            ))
+            .child(body)
     }
 
-    pub(super) fn health(&self, view: &Overview, cx: &App) -> Div {
+    pub(super) fn health(
+        &self,
+        data: &DashboardModel,
+        cache: &DashboardRenderCache,
+        cx: &App,
+    ) -> Div {
         use readiness::factors as f;
-        let (tone, status) = match view.status() {
-            Health::Ready => (Tone::Success, readiness::status::ready),
-            Health::Review => (Tone::Warning, readiness::status::review),
-            Health::Triage => (Tone::Danger, readiness::status::triage),
+        let view = data.summary.data();
+        let (chip_tone, chip_label) = match view {
+            Some(v) => match v.status() {
+                Health::Ready => (Tone::Success, readiness::status::ready),
+                Health::Review => (Tone::Warning, readiness::status::review),
+                Health::Triage => (Tone::Danger, readiness::status::triage),
+            },
+            None if data.summary.failed() => (Tone::Danger, k::scanState::error),
+            None => (Tone::Neutral, k::scanState::loading),
         };
-        let score = view.score;
-        card(cx)
-            .child(
-                row()
-                    .justify_between()
-                    .child(title(t(readiness::label)))
-                    .child(StatusChip::new(tone, t(status))),
-            )
-            .child(
-                row()
-                    .debug_selector(move || format!("dashboard-readiness-{score}"))
-                    .child(div().text_role(TextRole::Display).child(score.to_string()))
-                    .child(muted(t(readiness::scoreHint), cx)),
-            )
-            .children(
-                [f::categorized, f::described, f::sourced, f::installHealth]
-                    .into_iter()
-                    .zip(view.factors)
-                    .enumerate()
-                    .map(|(i, (key, n))| {
-                        meter(("factor", i), t(key), n as usize, 100, Meter::Percent, cx)
-                    }),
-            )
+        let status_chip = Some(StatusChip::new(chip_tone, t(chip_label)).into_any_element());
+
+        let panel = panel_card(cx)
+            .debug_selector(|| "dashboard-readiness-panel".into())
+            .child(panel_header(
+                t(readiness::label),
+                Some(t(readiness::description)),
+                status_chip,
+                cx,
+            ));
+
+        let factor_keys = [f::categorized, f::described, f::sourced, f::installHealth];
+        let (score_tile, factors, failed_notice) =
+            if let (Some(view), Some(summary)) = (view, cache.summary.as_ref()) {
+                let score = view.score;
+                let mut tile = StatTile::new(
+                    "dashboard-readiness-tile",
+                    t(readiness::scoreLabel),
+                    StatTileValue::Ready(summary.score_text.clone()),
+                )
+                .tone(StatTileTone::Accent)
+                .icon(Glyph::Gauge)
+                .hint(t(readiness::scoreHint))
+                .hover_tooltip(summary.score_aria.clone())
+                .debug_selector(format!("dashboard-readiness-{score}"));
+                tile = if self.readiness_inline {
+                    tile.w(geo::READINESS_SCORE_W)
+                } else {
+                    tile.grid_cell()
+                };
+                let rows = stack()
+                    .id("dashboard-readiness-factors")
+                    .debug_selector(|| "dashboard-readiness-factors".into())
+                    .role(Role::Group)
+                    .aria_label(t(f::ariaLabel))
+                    .flex_1()
+                    .min_w_0()
+                    .gap(spacing::SM)
+                    .children(factor_keys.into_iter().enumerate().map(|(i, key)| {
+                        factor_rail(
+                            i,
+                            t(key),
+                            view.factors[i],
+                            summary.factor_percents[i].clone(),
+                            cx,
+                        )
+                    }));
+                (tile, rows, None)
+            } else {
+                let value = if data.summary.failed() {
+                    StatTileValue::Unavailable
+                } else {
+                    StatTileValue::Loading
+                };
+                let mut tile =
+                    StatTile::new("dashboard-readiness-tile", t(readiness::scoreLabel), value)
+                        .tone(StatTileTone::Accent)
+                        .icon(Glyph::Gauge)
+                        .hint(t(readiness::scoreHint));
+                tile = if self.readiness_inline {
+                    tile.w(geo::READINESS_SCORE_W)
+                } else {
+                    tile.grid_cell()
+                };
+                let placeholder = SharedString::from(StatTileValue::UNAVAILABLE_TEXT);
+                let rows = stack()
+                    .id("dashboard-readiness-factors")
+                    .debug_selector(|| "dashboard-readiness-factors".into())
+                    .role(Role::Group)
+                    .aria_label(t(f::ariaLabel))
+                    .flex_1()
+                    .min_w_0()
+                    .gap(spacing::SM)
+                    .children(
+                        factor_keys
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, key)| factor_rail(i, t(key), 0, placeholder.clone(), cx)),
+                    );
+                let notice = data
+                    .summary
+                    .failed()
+                    .then(|| self.notice(&data.summary, Section::Summary, cx));
+                (tile, rows, notice)
+            };
+
+        let content = if self.readiness_inline {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .min_w_0()
+                .gap(spacing::LG)
+                .child(score_tile)
+                .child(factors)
+        } else {
+            stack().gap(spacing::MD).child(score_tile).child(factors)
+        };
+
+        panel.child(panel_body().child(content).children(failed_notice))
     }
 
     pub(super) fn tags(&self, data: &DashboardModel, cx: &App) -> Div {
-        let panel = card(cx).child(title(t(topTags::title)));
+        let tokens = theme::tokens(cx);
+        let panel = panel_card(cx)
+            .debug_selector(|| "dashboard-tags-panel".into())
+            .child(panel_header(
+                t(topTags::title),
+                Some(t(topTags::description)),
+                None,
+                cx,
+            ));
         let Some(tags) = data.tags.data() else {
-            return panel.child(self.notice(&data.tags, Section::Tags, cx));
+            return panel.child(panel_body().child(self.notice(&data.tags, Section::Tags, cx)));
         };
         if tags.is_empty() {
-            return panel.child(muted(t(topTags::empty), cx));
+            return panel
+                .child(panel_body().child(panel_well(cx).child(muted(t(topTags::empty), cx))));
         }
         let max = tags.iter().map(|tag| tag.count).max().unwrap_or_default() as usize;
-        panel.children(tags.iter().map(|tag| {
+        panel.child(panel_body().children(tags.iter().map(|tag| {
             let id = format!("dashboard-tag-{}", tag.id);
-            meter(
+            meter_with_fill(
                 SharedString::from(id.clone()),
                 tag.name.clone().into(),
                 tag.count as usize,
                 max,
                 Meter::Count,
+                tokens.secondary,
                 cx,
             )
             .debug_selector(move || id)
-        }))
+        })))
     }
 
-    pub(super) fn activity(&self, data: &DashboardModel, cx: &Context<Self>) -> Div {
-        let panel = card(cx).child(
-            row()
-                .justify_between()
-                .child(title(t(activity::title)))
-                .child(action(
+    pub(super) fn activity(
+        &self,
+        data: &DashboardModel,
+        cache: &DashboardRenderCache,
+        scrolling: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let tokens = theme::tokens(cx);
+        let panel = panel_card(cx)
+            .debug_selector(|| "dashboard-activity-panel".into())
+            .child(panel_header(
+                t(activity::title),
+                Some(t(activity::description)),
+                Some(header_link(
                     "dashboard-activity-logs",
                     t(activity::logs),
                     Action::Navigate(Route::OperationLogs),
                     cx,
                 )),
-        );
-        let Some(days) = data.daily.data() else {
-            return panel.child(self.notice(&data.daily, Section::Activity, cx));
+                cx,
+            ));
+        if data.daily.data().is_none() {
+            return panel.child(panel_body().child(self.notice(
+                &data.daily,
+                Section::Activity,
+                cx,
+            )));
+        }
+        let Some(cached) = cache.activity.as_ref() else {
+            return panel
+                .child(panel_body().child(panel_well(cx).child(muted(t(activity::empty), cx))));
         };
-        let (Some(first), Some(last)) = (days.first(), days.last()) else {
-            return panel.child(muted(t(activity::empty), cx));
-        };
-        let today = chrono::Local::now().date_naive().to_string();
-        let total = days
-            .iter()
-            .map(|day| u64::from(day.count))
-            .sum::<u64>()
-            .to_string();
-        let description = t_with(
-            activity::chartAria,
-            &[("total", &total), ("days", &days.len().to_string())],
-        );
-        let points = days
-            .iter()
-            .map(|day| {
-                let label = t_with(
-                    activity::barTitle,
-                    &[("date", &day.date), ("count", &day.count.to_string())],
-                );
-                (day.date.clone(), day.count, label)
-            })
-            .collect();
-        let last_label = if last.date == today {
-            format!("{} · {}", t(keys::logs::groups::today), last.count)
-        } else {
-            last.date.clone()
-        };
-        panel
-            .child(row().child(total).child(muted(t(activity::ops), cx)))
-            .child(
-                div()
-                    .debug_selector(|| "dashboard-activity-plot".into())
-                    .child(ui::activity_chart(points, description, cx)),
-            )
-            .child(
-                row()
-                    .justify_between()
-                    .child(muted(first.date.clone(), cx))
-                    .child(muted(last_label, cx)),
-            )
+        panel.child(
+            panel_body()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_baseline()
+                        .justify_between()
+                        .gap(spacing::MD)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_baseline()
+                                .gap(spacing::SM)
+                                .child(
+                                    div()
+                                        .debug_selector(|| "dashboard-activity-total".into())
+                                        .text_role(TextRole::Display)
+                                        .text_color(tokens.ink)
+                                        .child(cached.total.clone()),
+                                )
+                                .child(muted(t(activity::ops), cx)),
+                        )
+                        .child(
+                            muted(cached.date_range.clone(), cx)
+                                .debug_selector(|| "dashboard-activity-range".into()),
+                        ),
+                )
+                .child(
+                    div()
+                        .rounded(radius::WELL)
+                        .bg(tokens.chart_canvas())
+                        .border_1()
+                        .border_color(tokens.border)
+                        .p(spacing::SM)
+                        .child(
+                            div()
+                                .debug_selector(|| "dashboard-activity-plot".into())
+                                .child(ui::activity_chart(
+                                    cached.points.clone(),
+                                    cached.accessibility.clone(),
+                                    !scrolling,
+                                    cx,
+                                )),
+                        ),
+                )
+                .child(
+                    row()
+                        .justify_between()
+                        .child(muted(cached.first_date.clone(), cx))
+                        .child(muted(cached.last_label.clone(), cx)),
+                ),
+        )
     }
 }

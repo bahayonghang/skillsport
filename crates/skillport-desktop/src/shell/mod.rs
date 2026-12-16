@@ -4,7 +4,7 @@
 pub mod app_shell;
 pub mod central;
 pub(crate) mod collections;
-mod dashboard;
+pub mod dashboard;
 pub mod import_notice;
 pub mod layout;
 mod logs;

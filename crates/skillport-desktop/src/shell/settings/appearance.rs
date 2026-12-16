@@ -4,12 +4,14 @@
 //! choice applies at once through `AppearanceModel` / `SettingsModel`.
 
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _,
 };
 
 use super::fonts::FontField;
+use super::shared::card_pair;
 use super::SettingsPage;
-use crate::i18n::{keys, t, Language};
+use crate::i18n::{keys, t, t_with, Language};
 use crate::models::appearance::ThemePreference;
 use crate::models::settings::SettingsModel;
 use crate::platform::material::{Backdrop, BackdropPreference, OpaqueReason};
@@ -17,7 +19,7 @@ use crate::theme;
 use crate::theme::tokens::{settings as geo, spacing};
 use crate::theme::typography::{FontScale, TextRole, TypographyExt as _};
 use crate::ui::{
-    Button, Glyph, Segmented, Select, SettingCard, SettingExpander, SettingRow, TextInput,
+    Button, FontPicker, Glyph, Segmented, Select, SettingCard, SettingExpander, SettingRow,
 };
 use crate::views::settings::catalog::expander;
 
@@ -89,11 +91,8 @@ pub fn scale_steps(current: FontScale) -> Vec<FontScale> {
     steps
 }
 
-pub(super) fn render(
-    page: &mut SettingsPage,
-    window: &mut Window,
-    cx: &mut Context<SettingsPage>,
-) -> Vec<AnyElement> {
+pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<AnyElement> {
+    let wide = page.is_wide();
     let appearance = page.appearance.clone();
     let (stored, resolved, mica) = {
         let model = appearance.read(cx);
@@ -101,7 +100,7 @@ pub(super) fn render(
     };
 
     // Theme
-    let theme = SettingCard::new("theme", t(k::themeTitle))
+    let mut theme = SettingCard::new("theme", t(k::themeTitle))
         .icon(Glyph::SunMoon)
         .description(t(k::themeDesc))
         .control(
@@ -112,6 +111,9 @@ pub(super) fn render(
             geo::CONTROL_SEGMENTED_W,
         )
         .highlighted(page.is_highlighted("theme"));
+    if wide {
+        theme = theme.fill_height();
+    }
 
     // Window material
     let options = backdrop_options(mica);
@@ -169,7 +171,7 @@ pub(super) fn render(
     let language = page.settings.read(cx).language();
     let languages = [Language::Zh, Language::En];
     let settings = page.settings.clone();
-    let language_card = SettingCard::new("language", t(k::languageTitle))
+    let mut language_card = SettingCard::new("language", t(k::languageTitle))
         .icon(Glyph::Languages)
         .description(t(k::languageDesc))
         .control(
@@ -184,6 +186,9 @@ pub(super) fn render(
             geo::CONTROL_SELECT_W,
         )
         .highlighted(page.is_highlighted("language"));
+    if wide {
+        language_card = language_card.fill_height();
+    }
 
     // Text size
     let current = page.settings.read(cx).font().scale;
@@ -223,92 +228,226 @@ pub(super) fn render(
     .highlighted(page.is_highlighted(expander::TYPOGRAPHY))
     .on_toggle(page.toggle_handler(expander::TYPOGRAPHY));
     if typography_open {
-        page.ensure_font_inputs(window, cx);
-        typography = typography
-            .row(font_row(page, FontField::Family, cx))
-            .row(font_row(page, FontField::Fallback, cx))
-            .row(specimen(cx));
+        page.ensure_font_catalog(cx);
+        if wide {
+            let tokens = theme::tokens(cx);
+            let left = gpui::div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(font_row(page, FontField::Family, true, cx))
+                .child(font_row(page, FontField::Fallback, false, cx));
+            let right = gpui::div()
+                .flex()
+                .flex_col()
+                .w(geo::PREVIEW_PANE_W)
+                .flex_shrink_0()
+                .border_l_1()
+                .border_color(tokens.divider)
+                .child(specimen(true, cx));
+            typography = typography.row(
+                gpui::div()
+                    .debug_selector(|| "settings-typography-wide".into())
+                    .flex()
+                    .flex_row()
+                    .items_stretch()
+                    .w_full()
+                    .border_t_1()
+                    .border_color(tokens.divider)
+                    .child(left)
+                    .child(right),
+            );
+        } else {
+            typography = typography
+                .row(font_row(page, FontField::Family, false, cx))
+                .row(font_row(page, FontField::Fallback, false, cx))
+                .row(specimen(false, cx));
+        }
     }
 
-    vec![
-        page.anchor("theme", theme),
-        material.into_any_element(),
-        page.anchor("language", language_card),
-        page.anchor("font-scale", scale),
-        typography.into_any_element(),
-    ]
-    .into_iter()
-    .map(|element| element.into_any_element())
-    .collect()
+    if wide {
+        vec![gpui::div()
+            .debug_selector(|| "settings-appearance-grid".into())
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap(geo::GRID_GAP)
+            .child(card_pair(
+                page.anchor("theme", theme),
+                page.anchor("language", language_card),
+                true,
+            ))
+            .child(card_pair(
+                page.anchor("font-scale", scale),
+                material.into_any_element(),
+                false,
+            ))
+            .child(typography)
+            .into_any_element()]
+    } else {
+        vec![
+            page.anchor("theme", theme),
+            material.into_any_element(),
+            page.anchor("language", language_card),
+            page.anchor("font-scale", scale),
+            typography.into_any_element(),
+        ]
+        .into_iter()
+        .map(|element| element.into_any_element())
+        .collect()
+    }
 }
 
-fn font_row(page: &SettingsPage, field: FontField, cx: &mut Context<SettingsPage>) -> AnyElement {
-    let (id, title, description) = match field {
-        FontField::Family => ("font-family", k::fontFamily, k::fontFamilyDesc),
-        FontField::Fallback => ("font-fallback", k::fallbackFamily, k::fallbackFamilyDesc),
+fn font_row(
+    page: &SettingsPage,
+    field: FontField,
+    no_top_border: bool,
+    cx: &mut Context<SettingsPage>,
+) -> AnyElement {
+    let (id, title, description, system_label_key, reset_label_key) = match field {
+        FontField::Family => (
+            "font-family",
+            k::fontFamily,
+            k::fontFamilyDesc,
+            k::fontSystemDefault,
+            k::fontReset,
+        ),
+        FontField::Fallback => (
+            "font-fallback",
+            k::fallbackFamily,
+            k::fallbackFamilyDesc,
+            k::fontFallbackNone,
+            k::fontFallbackReset,
+        ),
     };
-    let Some(input) = page.fonts.input(field).cloned() else {
-        return gpui::Empty.into_any_element();
+    let current = {
+        let font = page.settings.read(cx).font();
+        match field {
+            FontField::Family => font.family.clone(),
+            FontField::Fallback => font.fallback.clone(),
+        }
     };
-    let (note, invalid) = page.fonts.note(field);
+    let feedback = page.fonts.feedback(field).clone();
+    let entries = page.fonts.installed.entries();
     let entity = cx.entity();
     let reset_entity = entity.clone();
     let tokens = theme::tokens(cx);
     let field_id = SharedString::from(format!("settings-{id}"));
+    let reset_selector = format!("{field_id}-reset");
+
     let control = gpui::div()
         .flex()
         .flex_row()
         .items_center()
         .gap(spacing::SM)
         .child(
-            gpui::div().w(geo::CONTROL_SELECT_W).child(
-                TextInput::new(field_id.clone(), &input)
-                    .label(t(title))
-                    .error(invalid.then(|| note.clone()).flatten()),
+            FontPicker::new(field_id.clone(), t(title))
+                .debug_id(field_id.clone())
+                .entries(entries)
+                .selected(current.clone())
+                .system_label(t(system_label_key))
+                .search_placeholder(t(k::fontPickerSearch))
+                .on_select(move |choice, _, cx| {
+                    entity.update(cx, |page, cx| page.select_font(field, choice, cx));
+                }),
+        )
+        .child(
+            gpui::div().debug_selector(move || reset_selector).child(
+                Button::new(
+                    SharedString::from(format!("{field_id}-reset")),
+                    t(reset_label_key),
+                )
+                .ghost()
+                .disabled(current.is_none())
+                .on_click(move |_, _, cx| {
+                    reset_entity.update(cx, |page, cx| page.reset_font(field, cx));
+                }),
             ),
-        )
-        .child(
-            Button::new(
-                SharedString::from(format!("{field_id}-apply")),
-                t(k::fontApply),
-            )
-            .on_click(move |_, window, cx| {
-                entity.update(cx, |page, cx| page.apply_font(field, window, cx));
-            }),
-        )
-        .child(
-            Button::new(
-                SharedString::from(format!("{field_id}-reset")),
-                t(k::fontReset),
-            )
-            .ghost()
-            .on_click(move |_, window, cx| {
-                reset_entity.update(cx, |page, cx| page.reset_font(field, window, cx));
-            }),
         );
+
     let mut row = SettingRow::new(id, t(title))
         .description(t(description))
-        .control(control, geo::CONTROL_FIELD_W + geo::CONTROL_BUTTON_W)
+        .control(control, geo::FONT_PICKER_CONTROL_W)
         .highlighted(page.is_highlighted(id));
-    if let Some(note) = note.filter(|_| !invalid) {
-        row = row.body(
-            gpui::div()
-                .text_role(TextRole::Meta)
-                .text_color(tokens.warning_text)
-                .child(note),
-        );
+    if no_top_border {
+        row = row.no_top_border();
+    }
+
+    if let Some(note) = feedback.note {
+        let color = if feedback.invalid {
+            tokens.danger
+        } else {
+            tokens.warning_text
+        };
+        let note_selector = if feedback.invalid {
+            format!("{field_id}-error")
+        } else {
+            format!("{field_id}-warning")
+        };
+        let mut body = gpui::div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(spacing::SM)
+            .child(
+                gpui::div()
+                    .debug_selector(move || note_selector)
+                    .text_role(TextRole::Meta)
+                    .text_color(color)
+                    .child(note),
+            );
+        if let Some(suggested) = feedback.suggested.filter(|_| !feedback.invalid) {
+            let apply_entity = cx.entity();
+            let apply_selector = format!("{field_id}-apply-suggested");
+            let button_label = t_with(k::fontUseSuggested, &[("name", suggested.as_str())]);
+            body = body.child(
+                gpui::div().debug_selector(move || apply_selector).child(
+                    Button::new(
+                        SharedString::from(format!("{field_id}-apply-suggested")),
+                        button_label,
+                    )
+                    .ghost()
+                    .on_click(move |_, _, cx| {
+                        let canonical = suggested.clone();
+                        apply_entity.update(cx, |page, cx| {
+                            page.select_font(field, Some(canonical), cx);
+                        });
+                    }),
+                ),
+            );
+        }
+        row = row.body(body);
     }
     page.anchor(id, row)
 }
 
-fn specimen(cx: &mut Context<SettingsPage>) -> AnyElement {
+fn specimen(side_pane: bool, cx: &mut Context<SettingsPage>) -> AnyElement {
     let tokens = theme::tokens(cx);
-    SettingRow::new("font-specimen", t(k::specimenTitle))
-        .body(
-            gpui::div()
-                .text_role(TextRole::Title)
-                .text_color(tokens.ink)
-                .child(t(k::specimen)),
-        )
-        .into_any_element()
+    let mut row = SettingRow::new("font-specimen", t(k::specimenTitle)).body(
+        gpui::div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .gap(spacing::XS)
+            .child(
+                gpui::div()
+                    .debug_selector(|| "settings-font-specimen-ui".into())
+                    .text_role(TextRole::Title)
+                    .text_color(tokens.ink)
+                    .child(t(k::specimen)),
+            )
+            .child(
+                gpui::div()
+                    .debug_selector(|| "settings-font-specimen-code".into())
+                    .text_role(TextRole::Code)
+                    .text_color(tokens.muted)
+                    .child(t(k::specimenCode)),
+            ),
+    );
+    if side_pane {
+        row = row.no_top_border().compact_indent().fill_height();
+    }
+    row.into_any_element()
 }

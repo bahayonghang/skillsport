@@ -8,6 +8,7 @@ use gpui::{AnyElement, App, ClickEvent, ElementId, IntoElement, RenderOnce, Shar
 use super::layout::Presentation;
 use super::model::CardModel;
 use super::render::{self, Parts};
+use super::render_grid;
 use super::scenario::{Scenario, SelectableScenario};
 use super::selection::BarJoin;
 use crate::i18n;
@@ -40,6 +41,7 @@ impl<S: Scenario> SkillCard<S> {
                 checked: None,
                 on_toggle: None,
                 on_action: None,
+                on_platform_toggle: None,
                 on_click: None,
                 on_hover: None,
                 bar: BarJoin::None,
@@ -73,6 +75,15 @@ impl<S: Scenario> SkillCard<S> {
         handler: impl Fn(S::Action, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.parts.on_action = Some(Rc::new(handler));
+        self
+    }
+
+    /// Toggles a skill on one platform from the grid footer.
+    pub fn on_platform_toggle(
+        mut self,
+        handler: impl Fn(SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.parts.on_platform_toggle = Some(Rc::new(handler));
         self
     }
 
@@ -151,10 +162,10 @@ impl<S: SelectableScenario> SkillCard<S> {
 }
 
 impl<S: Scenario> RenderOnce for SkillCard<S> {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let element: AnyElement = match self.presentation {
             Presentation::List => render::list_row(self.parts, cx),
-            Presentation::Grid => render::grid_card(self.parts, cx),
+            Presentation::Grid => render_grid::grid_card(self.parts, window, cx),
         };
         element
     }

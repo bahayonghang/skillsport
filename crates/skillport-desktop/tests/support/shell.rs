@@ -30,6 +30,7 @@ use skillport_desktop::models::settings::{
 };
 use skillport_desktop::models::startup::{StartupFuture, StartupModel, StartupSource};
 use skillport_desktop::models::target::{local_target, TargetModel, TargetSource};
+use skillport_desktop::platform::fonts::build_font_entries;
 use skillport_desktop::platform::{SystemOverrides, SystemSettings};
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::shell::settings::{FontCatalog, SettingsPageDeps};
@@ -93,9 +94,34 @@ impl AppearanceStore for AppearanceMemory {
     }
 }
 
-/// The installed families the Settings font fields check against.
+/// The installed families the Settings font pickers check against.
 pub fn font_catalog() -> FontCatalog {
-    Arc::new(|| Some(vec!["Segoe UI".to_string(), "Cascadia Code".to_string()]))
+    let aliases = HashMap::from([
+        (
+            "microsoft yahei".into(),
+            vec![
+                ("en-US".into(), "Microsoft YaHei".into()),
+                ("zh-CN".into(), "微软雅黑".into()),
+            ],
+        ),
+        (
+            "simsun".into(),
+            vec![
+                ("en-US".into(), "SimSun".into()),
+                ("zh-CN".into(), "宋体".into()),
+            ],
+        ),
+    ]);
+    FontCatalog::from_entries(build_font_entries(
+        vec![
+            "Cascadia Code".into(),
+            "Microsoft YaHei".into(),
+            "Segoe UI".into(),
+            "SimSun".into(),
+        ],
+        &aliases,
+        true,
+    ))
 }
 
 fn wsl_target(active: bool) -> TargetSummary {
@@ -409,6 +435,10 @@ pub struct ShellOptions {
     pub system: SystemSettings,
     /// Central loads fail with this message (until the test clears it).
     pub central_error: Option<&'static str>,
+    /// Override the installed font catalog for Settings › Appearance › Fonts.
+    pub fonts: Option<FontCatalog>,
+    /// Extra persisted settings pre-seeded before `SettingsModel` loads.
+    pub stored_settings: HashMap<String, String>,
 }
 
 impl Default for ShellOptions {
@@ -435,6 +465,8 @@ impl Default for ShellOptions {
             skills_cli: None,
             start: Route::Central,
             pending_import: None,
+            fonts: None,
+            stored_settings: HashMap::new(),
         }
     }
 }
@@ -463,6 +495,7 @@ pub fn mount_shell_with(
 ) -> (Harness, &mut VisualTestContext) {
     cx.executor().allow_parking();
     let mut store = MemoryStore::default();
+    store.stored.extend(options.stored_settings);
     store.stored.insert(
         "onboarding_completed_v2".into(),
         options.onboarding_completed.to_string(),
@@ -629,7 +662,7 @@ pub fn mount_shell_with(
             updates,
             auto_check,
             data_dir: std::env::temp_dir().join("skillport-shell-test"),
-            fonts: font_catalog(),
+            fonts: options.fonts.unwrap_or_else(font_catalog),
             core: settings_core.clone(),
             platforms: platform_model.clone(),
             target: target.clone(),

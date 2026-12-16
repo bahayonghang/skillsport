@@ -7,6 +7,7 @@ use gpui::{size, Pixels, SharedString, Size};
 
 use super::{nav_target, Nav, Presentation};
 use crate::theme::tokens::skill_card as geo;
+use crate::theme::typography::FontScale;
 
 pub struct CardGroup<S> {
     pub key: SharedString,
@@ -59,7 +60,13 @@ impl Layout {
         }
     }
 
-    pub fn repack(&mut self, count: usize, presentation: Presentation, columns: usize) {
+    pub fn repack(
+        &mut self,
+        count: usize,
+        presentation: Presentation,
+        columns: usize,
+        font_scale: FontScale,
+    ) {
         self.lines.clear();
         self.source.clear();
         self.row_of.clear();
@@ -81,7 +88,7 @@ impl Layout {
                 let end = (start + columns).min(range.end);
                 self.row_of.resize(end, self.lines.len());
                 self.lines.push(Line::Cards(start..end));
-                sizes.push(size(Pixels::ZERO, presentation.row_height()));
+                sizes.push(size(Pixels::ZERO, presentation.row_height_at(font_scale)));
             }
         }
         self.sizes = Rc::new(sizes);

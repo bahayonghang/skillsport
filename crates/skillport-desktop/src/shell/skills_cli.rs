@@ -173,7 +173,7 @@ impl Page {
                             s.set_presentation(ListPage::SkillsCli, *mode, cx)
                         }),
                     CardListEvent::Action { key, action } => page.card(key, *action, w, cx),
-                    CardListEvent::SelectionChanged => {}
+                    CardListEvent::PlatformToggle { .. } | CardListEvent::SelectionChanged => {}
                 }
                 cx.notify();
             },

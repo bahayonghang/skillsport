@@ -38,7 +38,10 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub use args::{PerfArgs, PerfArgsError};
-pub use probe::{drive_autoscroll, frame_probe, install, list_rendered, wheel_listener};
+pub use probe::{
+    autoscroll_active, dashboard_rendered, drive_autoscroll, frame_probe, install, list_rendered,
+    wheel_listener,
+};
 pub use recorder::{CardsLayout, Scenario, ScenarioMode};
 
 use recorder::PerfRecorder;
@@ -107,6 +110,14 @@ pub fn cards() -> Option<CardsLayout> {
 pub fn search_script() -> bool {
     state().is_some_and(|state| {
         state.args.scenario.search && state.args.scenario.mode == ScenarioMode::Script
+    })
+}
+
+/// `--perf-dashboard` in the scripted mode: start on Dashboard and drive the
+/// scroll + idle timeline against the Dashboard scroll container.
+pub fn dashboard_script() -> bool {
+    state().is_some_and(|state| {
+        state.args.scenario.dashboard && state.args.scenario.mode == ScenarioMode::Script
     })
 }
 

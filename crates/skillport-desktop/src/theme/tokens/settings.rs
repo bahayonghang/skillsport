@@ -1,19 +1,32 @@
 //! Settings page geometry. Sources: `DESIGN.md` "Layout" (232 px category
-//! rail, 980 px detail column, 64 px setting cards) and
-//! `desktop-shell-settings.md` §2–3 (16 / 12 px card padding, 18 px leading
-//! icon, 56 px child indent, 48 px child rows, 52 px narrow rail). The gaps
-//! and control widths are this ticket's choice on the 4 px grid.
+//! rail, 64 px setting cards) and `desktop-shell-settings.md` §2–3 (16 / 12 px
+//! card padding, 18 px leading icon, 56 px child indent, 48 px child rows,
+//! 52 px narrow rail). Detail column widens to 1280 px centered on wide
+//! viewports (`#133`) with 2-column / side-by-side breakpoints at 1080 px.
 
 use gpui::{px, Pixels};
 
+/// Plain logical-pixel breakpoints shared with `views::settings::layout`.
+pub const NAV_W_PX: f32 = 232.;
+pub const NAV_RAIL_W_PX: f32 = 52.;
+pub const NARROW_PAGE_PX: f32 = 760.;
+pub const DETAIL_MAX_W_PX: f32 = 1280.;
+pub const WIDE_DETAIL_PX: f32 = 1080.;
+
 /// Category rail width.
-pub const NAV_W: Pixels = px(232.);
+pub const NAV_W: Pixels = px(NAV_W_PX);
 /// Narrow-pane icon strip (`desktop-shell-settings.md`: 52–56 px).
-pub const NAV_RAIL_W: Pixels = px(52.);
-/// Below this page width the rail collapses to the icon strip.
-pub const NARROW_PAGE: Pixels = px(760.);
-/// Detail column max width.
-pub const DETAIL_MAX_W: Pixels = px(980.);
+pub const NAV_RAIL_W: Pixels = px(NAV_RAIL_W_PX);
+/// At or below this page width the rail collapses to the icon strip.
+pub const NARROW_PAGE: Pixels = px(NARROW_PAGE_PX);
+/// Detail column max width on wide viewports (centered inside the scroll pane).
+pub const DETAIL_MAX_W: Pixels = px(DETAIL_MAX_W_PX);
+/// Detail width at or above which balanced multi-column layouts activate.
+pub const WIDE_DETAIL: Pixels = px(WIDE_DETAIL_PX);
+/// Gap between grid columns and side-by-side panes in wide settings layouts.
+pub const GRID_GAP: Pixels = px(12.);
+/// Width of the side-by-side live typography specimen pane on wide viewports.
+pub const PREVIEW_PANE_W: Pixels = px(320.);
 /// Setting card / expander header minimum height.
 pub const CARD_MIN_H: Pixels = px(64.);
 /// Card horizontal padding.
@@ -42,3 +55,11 @@ pub const CONTROL_FIELD_W: Pixels = px(360.);
 pub const CONTROL_BUTTON_W: Pixels = px(140.);
 /// Search results flyout max height.
 pub const RESULTS_MAX_H: Pixels = px(320.);
+/// Searchable font picker trigger width.
+pub const FONT_PICKER_W: Pixels = px(260.);
+/// Searchable font picker flyout width.
+pub const FONT_PICKER_FLYOUT_W: Pixels = px(320.);
+/// Searchable font picker virtualized list max height (8 rows of `size::NAV_ROW`).
+pub const FONT_PICKER_LIST_MAX_H: Pixels = px(256.);
+/// Width reserved for the font picker plus its one-click reset button.
+pub const FONT_PICKER_CONTROL_W: Pixels = px(420.);

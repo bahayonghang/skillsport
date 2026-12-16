@@ -3,17 +3,23 @@
 //! `centralSkillCardStatus`). The renderer reads only [`CardModel`]; it never
 //! branches on the scenario.
 
+mod chips;
+pub use chips::{
+    install_dots, path_basename, placement_status, platform_origin, platform_source_chip,
+    project_chips, rank_chip, repo_color_index, unique_projects, update_chip, usage_chip,
+    UNKNOWN_REPO_COLOR,
+};
+
 use gpui::SharedString;
 
 use super::scenario::{
-    CardCore, CentralAction, CentralCard, CollectionAction, CollectionCard, InstallOrigin,
-    LifetimeUsage, LinkType, LinkedProject, MarketplaceAction, MarketplaceCard, Placement,
-    PlacementState, PlatformAction, PlatformCard, PlatformRef, ProjectAction, ProjectCard,
-    ProjectOrigin, Scenario, SkillsCliAction, SkillsCliCard, SourceKind, UpdateState, UpdateStatus,
-    VaultAction, VaultCard,
+    CardCore, CentralAction, CentralCard, CollectionAction, CollectionCard, MarketplaceAction,
+    MarketplaceCard, PlacementState, PlatformAction, PlatformCard, PlatformRef, PlatformToggle,
+    ProjectAction, ProjectCard, ProjectOrigin, Scenario, SkillsCliAction, SkillsCliCard,
+    SourceKind, UpdateStatus, VaultAction, VaultCard,
 };
 use crate::i18n::{catalog, keys, Key, Language};
-use crate::ui::{IconName, Tone};
+use crate::ui::{IconName, PlatformIconState, Tone};
 
 /// The glyphs a card uses, by meaning. `IconName` is neither `Copy` nor
 /// comparable, so the model names glyphs here and the renderer maps them.
@@ -66,8 +72,10 @@ impl CardGlyph {
 
 /// Install dots drawn before the count replaces them (`DESIGN.md`).
 pub const MAX_DOTS: usize = 6;
-/// Tags drawn before "+N" (`DESIGN.md`).
+/// Tags drawn before "+N" in List view (`DESIGN.md`).
 pub const MAX_TAGS: usize = 2;
+/// Tags drawn before "+N" in Grid view.
+pub const MAX_GRID_TAGS: usize = 3;
 /// Platform icons in the grid footer before "+N".
 pub const MAX_PLATFORM_ICONS: usize = 6;
 
@@ -83,7 +91,7 @@ pub struct Chip {
 }
 
 impl Chip {
-    fn new(tone: Tone, label: impl Into<SharedString>, icon: Option<CardGlyph>) -> Self {
+    pub(super) fn new(tone: Tone, label: impl Into<SharedString>, icon: Option<CardGlyph>) -> Self {
         Self {
             tone,
             label: label.into(),
@@ -93,12 +101,12 @@ impl Chip {
         }
     }
 
-    fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+    pub(super) fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
         self
     }
 
-    fn mono(mut self) -> Self {
+    pub(super) fn mono(mut self) -> Self {
         self.mono = true;
         self
     }
@@ -163,13 +171,19 @@ pub struct CardModel<A> {
     pub key: SharedString,
     pub name: SharedString,
     pub summary: Option<Summary>,
-    /// Right after the name (list) / in the header (grid).
+    /// Right after the name (list) / in the footer (grid).
     pub source: Option<Chip>,
+    /// Optional repository color dot bucket for the grid footer.
+    pub source_dot: Option<usize>,
     /// Further meta chips (read-only, usage, projects, rank).
     pub chips: Vec<Chip>,
     pub status: Option<Chip>,
     pub tags: Vec<SharedString>,
+    /// Optional quick `+` add-tag action in the grid tag row.
+    pub add_tag: Option<A>,
     pub platforms: Vec<PlatformRef>,
+    /// Interactive platform toggles in the grid footer (Central).
+    pub platform_toggles: Vec<PlatformToggle>,
     /// Action buttons, the primary one first. The primary one is always
     /// shown; the rest appear on hover / focus / selection.
     pub actions: Vec<ActionSpec<A>>,
@@ -186,10 +200,13 @@ impl<A> CardModel<A> {
             name: core.name.clone(),
             summary: summary(core),
             source: None,
+            source_dot: None,
             chips: Vec::new(),
             status: None,
             tags: Vec::new(),
+            add_tag: None,
             platforms: Vec::new(),
+            platform_toggles: Vec::new(),
             actions: Vec::new(),
             detail: None,
             selectable: false,
@@ -204,6 +221,11 @@ impl<A> CardModel<A> {
     pub fn set_busy(&mut self) {
         for action in &mut self.actions {
             action.enabled = false;
+        }
+        for toggle in &mut self.platform_toggles {
+            if toggle.state != PlatformIconState::Locked {
+                toggle.state = PlatformIconState::Busy;
+            }
         }
     }
 }
@@ -240,234 +262,6 @@ pub fn visible<T>(items: &[T], max: usize) -> (&[T], usize) {
     (&items[..shown], items.len() - shown)
 }
 
-pub fn install_dots(count: usize) -> Dots {
-    match count {
-        0 => Dots::None,
-        n if n <= MAX_DOTS => Dots::Dots(n),
-        n => Dots::Count(n),
-    }
-}
-
-/// Status chip for a Central update state (`DESIGN.md` "状态与徽章": updatable
-/// and remote changes amber, failure rose). `None` when up to date or never
-/// checked.
-pub fn update_chip(update: &UpdateState, language: Language) -> Option<Chip> {
-    let tr = |key| catalog().t(language, key);
-    let (tone, key, icon) = match update.status {
-        UpdateStatus::UpToDate | UpdateStatus::NotChecked => return None,
-        UpdateStatus::UpdateAvailable => (
-            Tone::Warning,
-            keys::central::updateStatus::update_available,
-            CardGlyph::ArrowDown,
-        ),
-        UpdateStatus::RemoteMissing => (
-            Tone::Warning,
-            keys::central::updateStatus::remote_missing,
-            CardGlyph::TriangleAlert,
-        ),
-        UpdateStatus::Error => (
-            Tone::Danger,
-            keys::central::updateStatus::error,
-            CardGlyph::CircleX,
-        ),
-        UpdateStatus::Checking => (
-            Tone::Info,
-            keys::central::updateStatus::checking,
-            CardGlyph::Info,
-        ),
-        UpdateStatus::Unsupported => (
-            Tone::Neutral,
-            keys::central::updateStatus::unsupported,
-            CardGlyph::Info,
-        ),
-        UpdateStatus::Cancelled => (
-            Tone::Neutral,
-            keys::central::updateStatus::cancelled,
-            CardGlyph::Info,
-        ),
-    };
-    let chip = Chip::new(tone, tr(key), Some(icon));
-    Some(match &update.error {
-        Some(error) => chip.tooltip(error.clone()),
-        None => chip,
-    })
-}
-
-/// The install origin of a platform row: the backend's `install_origin` when
-/// present, else symlink -> Central, anything else -> standalone
-/// (`platform-origin-classification.md`; a Skills CLI junction is not Central).
-pub fn platform_origin(origin: Option<InstallOrigin>, link_type: LinkType) -> InstallOrigin {
-    origin.unwrap_or(match link_type {
-        LinkType::Symlink => InstallOrigin::Central,
-        LinkType::Copy | LinkType::Native => InstallOrigin::Standalone,
-    })
-}
-
-/// Source chip of a platform row. A plugin source replaces the origin and the
-/// read-only chip (1.x merges them into one chip).
-pub fn platform_source_chip(card: &PlatformCard, language: Language) -> Chip {
-    let tr = |key| catalog().t(language, key);
-    if card.source_kind == SourceKind::Plugin {
-        return Chip::new(
-            Tone::Info,
-            tr(keys::platform::originPlugin),
-            Some(CardGlyph::Plugin),
-        );
-    }
-    let link = match card.link_type {
-        LinkType::Symlink => keys::platform::sourceSymlinkLabel,
-        LinkType::Copy | LinkType::Native => keys::platform::sourceCopyLabel,
-    };
-    let (tone, key, icon) = match platform_origin(card.install_origin, card.link_type) {
-        InstallOrigin::Central => (
-            Tone::Info,
-            keys::platform::sourceCentral,
-            CardGlyph::Central,
-        ),
-        InstallOrigin::SkillsCli => (
-            Tone::Secondary,
-            keys::platform::sourceSkillsCli,
-            CardGlyph::SkillsCli,
-        ),
-        InstallOrigin::Standalone => (
-            Tone::Neutral,
-            keys::platform::sourceStandalone,
-            CardGlyph::FolderOpen,
-        ),
-    };
-    let label = tr(key);
-    let tooltip = format!("{label} — {}", tr(link));
-    Chip::new(tone, label, Some(icon)).tooltip(tooltip)
-}
-
-/// "N× · 30d" usage chip; `None` for 0 or unknown.
-pub fn usage_chip(calls: Option<u32>, language: Language) -> Option<Chip> {
-    let calls = calls.filter(|calls| *calls > 0)?;
-    let count = calls.to_string();
-    let c = catalog();
-    let label = format!(
-        "{} · {}",
-        c.t_with(
-            language,
-            keys::skillUsage::badge::countShort,
-            &[("count", &count)]
-        ),
-        c.t_with(
-            language,
-            keys::skillUsage::badge::periodShort,
-            &[("days", "30")]
-        ),
-    );
-    let tooltip = c.t_with(
-        language,
-        keys::skillUsage::badge::tooltip,
-        &[("count", &count), ("days", "30")],
-    );
-    Some(Chip::new(Tone::Neutral, label, None).tooltip(tooltip))
-}
-
-/// Lifetime rank chip: `#N · count`, or "No record" when the rank is missing
-/// or below 1.
-pub fn rank_chip(usage: LifetimeUsage, language: Language) -> Chip {
-    let c = catalog();
-    match usage.rank.filter(|rank| *rank >= 1) {
-        Some(rank) => {
-            let (rank, count) = (rank.to_string(), usage.count.to_string());
-            let args = [("rank", rank.as_str()), ("count", count.as_str())];
-            Chip::new(Tone::Neutral, format!("#{rank} · {count}"), None).tooltip(c.t_with(
-                language,
-                keys::platform::usageRank::tooltip,
-                &args,
-            ))
-        }
-        None => Chip::new(
-            Tone::Neutral,
-            c.t(language, keys::platform::usageRank::noRecord),
-            None,
-        )
-        .tooltip(c.t(language, keys::platform::usageRank::tooltipNoRecord)),
-    }
-}
-
-/// Projects without duplicate ids, in order.
-pub fn unique_projects(projects: &[LinkedProject]) -> Vec<&LinkedProject> {
-    let mut seen = std::collections::HashSet::new();
-    projects
-        .iter()
-        .filter(|project| seen.insert(project.project_id.clone()))
-        .collect()
-}
-
-/// The last path segment (either separator), or `None` for a path of only
-/// separators.
-pub fn path_basename(path: &str) -> Option<&str> {
-    path.split(['/', '\\']).rfind(|segment| !segment.is_empty())
-}
-
-/// Linked-project chips: the basename (generic "Project" when empty), the
-/// full path as the tooltip.
-pub fn project_chips(projects: &[LinkedProject], language: Language) -> Vec<Chip> {
-    let fallback = catalog().t(language, keys::central::linkedProjectFallback);
-    unique_projects(projects)
-        .into_iter()
-        .map(|project| {
-            let name = path_basename(&project.path)
-                .map(|name| SharedString::from(name.to_string()))
-                .unwrap_or_else(|| fallback.clone());
-            Chip::new(Tone::Neutral, name, Some(CardGlyph::Folder)).tooltip(project.path.clone())
-        })
-        .collect()
-}
-
-/// Skills CLI status when no placement is a managed link: the most severe
-/// placement state (1.x `denseRowStatus`); "Not linked" when there are none.
-pub fn placement_status(placements: &[Placement]) -> Option<PlacementState> {
-    use PlacementState::*;
-    if placements.iter().any(|p| p.state == ManagedLink) {
-        return None;
-    }
-    if !placements.is_empty() && placements.iter().all(|p| p.state == Unavailable) {
-        return Some(Unavailable);
-    }
-    let mut status = None;
-    for placement in placements {
-        match placement.state {
-            Conflict => return Some(Conflict),
-            DirectCopy => status = Some(DirectCopy),
-            Missing if matches!(status, None | Some(Unavailable)) => status = Some(Missing),
-            Unavailable if status.is_none() => status = Some(Unavailable),
-            _ => {}
-        }
-    }
-    Some(status.unwrap_or(Missing))
-}
-
-fn placement_chip(state: PlacementState, language: Language) -> Chip {
-    let (tone, key, icon) = match state {
-        PlacementState::DirectCopy => (
-            Tone::Warning,
-            keys::skillsCli::placement::copy,
-            CardGlyph::TriangleAlert,
-        ),
-        PlacementState::Conflict => (
-            Tone::Danger,
-            keys::skillsCli::placement::conflict,
-            CardGlyph::CircleX,
-        ),
-        PlacementState::Unavailable => (
-            Tone::Warning,
-            keys::skillsCli::placement::unavailable,
-            CardGlyph::TriangleAlert,
-        ),
-        PlacementState::Missing | PlacementState::ManagedLink => (
-            Tone::Info,
-            keys::skillsCli::placement::missing,
-            CardGlyph::Info,
-        ),
-    };
-    Chip::new(tone, catalog().t(language, key), Some(icon))
-}
-
 fn named(language: Language, key: Key, name: &str) -> SharedString {
     catalog().t_with(language, key, &[("name", name)])
 }
@@ -484,12 +278,17 @@ impl Scenario for CentralCard {
         let mut model = CardModel::new(&self.core);
         model.selectable = true;
         model.detail = Some(CentralAction::Detail);
+        model.add_tag = Some(CentralAction::Tags);
         model.tags = self.tags.clone();
         model.platforms = self.installed.clone();
+        model.platform_toggles = self.platform_toggles.clone();
         model.source = self
             .repository
             .as_ref()
             .map(|repo| Chip::new(Tone::Neutral, repo.clone(), None).mono());
+        model.source_dot = self
+            .repository_color
+            .or_else(|| self.repository.as_ref().map(|repo| repo_color_index(repo)));
         model.status = self
             .update
             .as_ref()
@@ -729,7 +528,8 @@ impl Scenario for SkillsCliCard {
             .filter(|p| p.state == PlacementState::ManagedLink)
             .map(|p| p.platform.clone())
             .collect();
-        let placement = placement_status(&self.placements).map(|s| placement_chip(s, language));
+        let placement =
+            placement_status(&self.placements).map(|s| chips::placement_chip(s, language));
         if self.update_available {
             model.status = Some(Chip::new(
                 Tone::Warning,

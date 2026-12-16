@@ -113,13 +113,12 @@ fn content(
     } else {
         Pixels::ZERO
     };
+    let text_scale =
+        (f32::from(TextRole::Body.scaled_size()) / f32::from(TextRole::Body.size())).max(1.0);
+    let effective_control_w = f32::from(control_width) * text_scale;
     let wraps = control.is_some()
         && width.is_some_and(|width| {
-            control_wraps(
-                f32::from(width),
-                f32::from(leading),
-                f32::from(control_width),
-            )
+            control_wraps(f32::from(width), f32::from(leading), effective_control_w)
         });
     let icon = icon.map(|glyph| {
         gpui::div()
@@ -171,6 +170,7 @@ pub struct SettingCard {
     control: Option<AnyElement>,
     control_width: Pixels,
     highlighted: bool,
+    fill_height: bool,
 }
 
 impl SettingCard {
@@ -184,6 +184,7 @@ impl SettingCard {
             control: None,
             control_width: geo::CONTROL_SELECT_W,
             highlighted: false,
+            fill_height: false,
         }
     }
 
@@ -206,6 +207,12 @@ impl SettingCard {
 
     pub fn highlighted(mut self, highlighted: bool) -> Self {
         self.highlighted = highlighted;
+        self
+    }
+
+    /// Stretch to match a peer card's height inside a multi-column row.
+    pub fn fill_height(mut self) -> Self {
+        self.fill_height = true;
         self
     }
 }
@@ -244,25 +251,29 @@ impl RenderOnce for SettingCard {
         let tokens = theme::tokens(cx);
         let (probe, width) = measured_width(&self.id, window, cx);
         let inner = width.map(|width| width - geo::CARD_PAD_X * 2.);
-        card_frame(&self.id, self.title.clone(), self.highlighted, &tokens).child(
-            gpui::div()
-                .relative()
-                .flex()
-                .items_center()
-                .min_h(geo::CARD_MIN_H)
-                .px(geo::CARD_PAD_X)
-                .py(geo::CARD_PAD_Y)
-                .child(width_probe(probe))
-                .child(content(
-                    &self.id,
-                    self.icon,
-                    self.title,
-                    self.description,
-                    self.control.map(|c| (c, self.control_width)),
-                    inner,
-                    &tokens,
-                )),
-        )
+        let mut frame = card_frame(&self.id, self.title.clone(), self.highlighted, &tokens);
+        let mut body = gpui::div()
+            .relative()
+            .flex()
+            .items_center()
+            .min_h(geo::CARD_MIN_H)
+            .px(geo::CARD_PAD_X)
+            .py(geo::CARD_PAD_Y)
+            .child(width_probe(probe))
+            .child(content(
+                &self.id,
+                self.icon,
+                self.title,
+                self.description,
+                self.control.map(|c| (c, self.control_width)),
+                inner,
+                &tokens,
+            ));
+        if self.fill_height {
+            frame = frame.flex_1();
+            body = body.flex_1();
+        }
+        frame.child(body)
     }
 }
 
@@ -276,6 +287,9 @@ pub struct SettingRow {
     control_width: Pixels,
     body: Option<AnyElement>,
     highlighted: bool,
+    top_border: bool,
+    compact_indent: bool,
+    fill_height: bool,
 }
 
 impl SettingRow {
@@ -288,6 +302,9 @@ impl SettingRow {
             control_width: geo::CONTROL_SELECT_W,
             body: None,
             highlighted: false,
+            top_border: true,
+            compact_indent: false,
+            fill_height: false,
         }
     }
 
@@ -312,13 +329,37 @@ impl SettingRow {
         self.highlighted = highlighted;
         self
     }
+
+    /// Omit the leading top divider (when an enclosing wide row already draws it).
+    pub fn no_top_border(mut self) -> Self {
+        self.top_border = false;
+        self
+    }
+
+    /// Use standard card horizontal padding instead of expander child indent
+    /// (for right-hand cells or side-by-side preview panes).
+    pub fn compact_indent(mut self) -> Self {
+        self.compact_indent = true;
+        self
+    }
+
+    /// Stretch vertically to match a peer row inside a wide multi-column split.
+    pub fn fill_height(mut self) -> Self {
+        self.fill_height = true;
+        self
+    }
 }
 
 impl RenderOnce for SettingRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
         let (probe, width) = measured_width(&self.id, window, cx);
-        let inner = width.map(|width| width - geo::CHILD_INDENT - geo::CARD_PAD_X);
+        let left_pad = if self.compact_indent {
+            geo::CARD_PAD_X
+        } else {
+            geo::CHILD_INDENT
+        };
+        let inner = width.map(|width| width - left_pad - geo::CARD_PAD_X);
         let selector = selector(&self.id);
         let mut row = gpui::div()
             .id(SharedString::from(selector.clone()))
@@ -331,12 +372,11 @@ impl RenderOnce for SettingRow {
             .justify_center()
             .gap(spacing::SM)
             .w_full()
+            .min_w_0()
             .min_h(geo::CHILD_MIN_H)
-            .pl(geo::CHILD_INDENT)
+            .pl(left_pad)
             .pr(geo::CARD_PAD_X)
             .py(spacing::SM)
-            .border_t_1()
-            .border_color(tokens.divider)
             .child(width_probe(probe))
             .child(content(
                 &self.id,
@@ -348,6 +388,12 @@ impl RenderOnce for SettingRow {
                 &tokens,
             ))
             .children(self.body);
+        if self.top_border {
+            row = row.border_t_1().border_color(tokens.divider);
+        }
+        if self.fill_height {
+            row = row.flex_1();
+        }
         if self.highlighted {
             row = row.bg(tokens.selection).shadow(state::ring(tokens.accent));
         }

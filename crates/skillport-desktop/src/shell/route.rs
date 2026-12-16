@@ -51,12 +51,13 @@ impl NavGroup {
 }
 
 impl Route {
-    /// The scripted timeline needs Central's list-rendered signal. A manual
+    /// The scripted timeline needs Central's list-rendered signal, unless
+    /// `--perf-dashboard` targets the Dashboard scroll/idle timeline. A manual
     /// report with no explicit card layout measures ordinary startup.
     pub(crate) fn startup(scenario: Option<crate::perf::Scenario>) -> Self {
-        if scenario
-            .is_some_and(|s| s.mode == crate::perf::ScenarioMode::Script || s.cards.is_some())
-        {
+        if scenario.is_some_and(|s| {
+            !s.dashboard && (s.mode == crate::perf::ScenarioMode::Script || s.cards.is_some())
+        }) {
             Self::Central
         } else {
             Self::Dashboard

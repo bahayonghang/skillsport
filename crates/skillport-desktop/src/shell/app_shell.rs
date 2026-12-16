@@ -432,6 +432,11 @@ impl AppShell {
         self.layout
     }
 
+    /// The Dashboard page view (kept across navigation).
+    pub fn dashboard_page(&self) -> &Entity<super::dashboard::DashboardPage> {
+        &self.pages.dashboard
+    }
+
     /// The Settings page view (kept across navigation).
     pub fn settings_page(&self) -> &Entity<SettingsPage> {
         &self.pages.settings

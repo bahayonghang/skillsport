@@ -13,8 +13,9 @@ use gpui::{
     TestAppContext, VisualTestContext, Window,
 };
 use skillport_desktop::ui::skill_card::{
-    CardCore, CardList, CardListEvent, CentralCard, PlatformRef, Presentation,
+    CardCore, CardList, CardListEvent, CentralCard, PlatformRef, PlatformToggle, Presentation,
 };
+use skillport_desktop::ui::PlatformIconState;
 use support::ui::{focus, is_focused, mount, press, redraw};
 
 struct Harness {
@@ -56,6 +57,9 @@ fn harness(
         let subscription = cx.subscribe(&list, move |_, _, event, _| {
             sink.borrow_mut().push(match event {
                 CardListEvent::Action { key, action } => format!("{key}:{action:?}"),
+                CardListEvent::PlatformToggle { key, platform_id } => {
+                    format!("{key}:platform:{platform_id}")
+                }
                 CardListEvent::SelectionChanged => "selection".into(),
                 CardListEvent::PresentationChanged(p) => format!("presentation:{p:?}"),
             });
@@ -332,20 +336,26 @@ fn grid_navigation_follows_columns(cx: &mut TestAppContext) {
     redraw(cx);
     let first = get(cx, "skill-card-k0".into());
     assert!(
-        first.size.width >= gpui::px(260.),
-        "cards keep the 260 px minimum"
+        first.size.width >= gpui::px(320.),
+        "cards keep the 320 px minimum, got {:?}",
+        first.size.width
+    );
+    assert!(
+        first.size.height >= gpui::px(216.) && first.size.height <= gpui::px(240.),
+        "grid card height at 100% scale should be 216-240 px, got {:?}",
+        first.size.height
     );
     let same_row = (0..8)
         .take_while(|i| get(cx, format!("skill-card-k{i}")).top() == first.top())
         .count();
     assert!(
-        same_row >= 2,
-        "the test window fits several columns, got {same_row}"
+        (2..=4).contains(&same_row),
+        "the test window fits 2-4 columns, got {same_row}"
     );
 
     let handle = list_focus(&view, cx);
     focus(cx, &handle);
-    press(cx, "right down");
+    press(cx, "right right down");
     let list = list(&view, cx);
     let expected = if same_row > 1 { 1 + same_row } else { 1 };
     assert_eq!(
@@ -361,4 +371,118 @@ fn grid_navigation_follows_columns(cx: &mut TestAppContext) {
 
 fn revealed_grid(cx: &mut VisualTestContext, key: &str) -> bool {
     find(cx, format!("skill-card-action-{key}-1")).is_some()
+}
+
+#[gpui::test]
+fn grid_card_four_band_layout_and_inline_interactions(cx: &mut TestAppContext) {
+    let (view, cx) = harness(cx, Presentation::Grid);
+    let list = list(&view, cx);
+    let mut card = CentralCard::new(
+        CardCore::new("k0", "comprehensive-code-review").description(
+            "Reviews pull requests across multiple files and suggests concrete improvements.",
+        ),
+    );
+    card.tags = vec!["review".into(), "git".into()];
+    card.repository = Some("anthropics/skills".into());
+    card.platform_toggles = vec![
+        PlatformToggle::new(
+            PlatformRef::new("claude-code", "Claude Code"),
+            PlatformIconState::Installed,
+        ),
+        PlatformToggle::new(
+            PlatformRef::new("codex", "Codex"),
+            PlatformIconState::Uninstalled,
+        ),
+        PlatformToggle::new(
+            PlatformRef::new("cursor", "Cursor"),
+            PlatformIconState::Locked,
+        ),
+        PlatformToggle::new(PlatformRef::new("kiro", "Kiro"), PlatformIconState::Busy),
+    ];
+    list.update(cx, |list, cx| list.set_cards(vec![card], cx));
+    redraw(cx);
+
+    let name = get(cx, "skill-card-name-k0".into());
+    let summary = get(cx, "skill-card-summary-k0".into());
+    let add_tag = get(cx, "skill-card-add-tag-k0".into());
+    let source = get(cx, "skill-card-source-k0".into());
+    let claude = get(cx, "skill-card-platform-k0-claude-code".into());
+    let codex = get(cx, "skill-card-platform-k0-codex".into());
+    let cursor = get(cx, "skill-card-platform-k0-cursor".into());
+    let kiro = get(cx, "skill-card-platform-k0-kiro".into());
+
+    assert!(
+        name.size.width >= gpui::px(120.),
+        "title must not be squeezed by source chip: {name:?}"
+    );
+    assert!(
+        summary.top() >= name.bottom(),
+        "band 2 below band 1: name={name:?}, summary={summary:?}"
+    );
+    assert!(
+        add_tag.top() >= summary.bottom(),
+        "band 3 below band 2: summary={summary:?}, add_tag={add_tag:?}"
+    );
+    assert!(
+        source.top() > add_tag.bottom(),
+        "band 4 footer below band 3: add_tag={add_tag:?}, source={source:?}"
+    );
+    assert!(
+        claude.top() > add_tag.bottom() && claude.left() >= source.right(),
+        "platform toggles sit on right side of band 4 footer: source={source:?}, claude={claude:?}"
+    );
+
+    click_with(cx, add_tag, Modifiers::default());
+    assert_eq!(events(&view, cx), ["k0:Tags"]);
+    assert!(selected(&view, cx).is_empty());
+
+    click_with(cx, claude, Modifiers::default());
+    click_with(cx, codex, Modifiers::default());
+    click_with(cx, cursor, Modifiers::default());
+    click_with(cx, kiro, Modifiers::default());
+    assert_eq!(
+        events(&view, cx),
+        ["k0:Tags", "k0:platform:claude-code", "k0:platform:codex",],
+        "locked and busy platform buttons must not emit toggle events"
+    );
+    assert!(selected(&view, cx).is_empty());
+}
+
+#[gpui::test]
+fn grid_card_add_tag_button_stays_inside_320px_card_with_long_tags_and_meta_chips(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = harness(cx, Presentation::Grid);
+    // Shrink viewport so a single Grid card sits right at its 320 px minimum width.
+    cx.simulate_resize(gpui::size(gpui::px(352.), gpui::px(420.)));
+    let list = list(&view, cx);
+    let mut card = CentralCard::new(
+        CardCore::new("k-narrow", "extremely-long-skill-name-for-narrow-grid-card")
+            .description("Verifies that the quick add-tag button is never clipped at 320 px."),
+    );
+    card.tags = vec![
+        "very-long-tag-one".into(),
+        "very-long-tag-two".into(),
+        "very-long-tag-three".into(),
+    ];
+    card.usage_30d = Some(42);
+    card.linked_projects = vec![skillport_desktop::ui::skill_card::LinkedProject {
+        project_id: "proj-1".into(),
+        path: "/workspace/super-long-project-folder".into(),
+    }];
+    list.update(cx, |list, cx| list.set_cards(vec![card], cx));
+    redraw(cx);
+
+    let card_bounds = get(cx, "skill-card-k-narrow".into());
+    let add_tag = get(cx, "skill-card-add-tag-k-narrow".into());
+    assert!(
+        f32::from(add_tag.size.width) > 0.0,
+        "add-tag button must have non-zero width: {add_tag:?}"
+    );
+    assert!(
+        add_tag.right() <= card_bounds.right(),
+        "add-tag button {:?} must stay strictly inside card right edge {:?}",
+        add_tag.right(),
+        card_bounds.right()
+    );
 }

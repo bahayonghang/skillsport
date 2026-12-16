@@ -34,70 +34,117 @@ fn log_badge(raw: &str) -> StatusChip {
 }
 
 impl DashboardPage {
-    pub(super) fn logs(&self, data: &DashboardModel, cx: &Context<Self>) -> Div {
-        let mut panel = card(cx).child(
-            row()
-                .justify_between()
-                .child(title(t(k::recentLogs)))
-                .child(action(
+    pub(super) fn logs(
+        &self,
+        data: &DashboardModel,
+        cache: &DashboardRenderCache,
+        cx: &Context<Self>,
+    ) -> Div {
+        let tokens = theme::tokens(cx);
+        let panel = panel_card(cx)
+            .debug_selector(|| "dashboard-logs-panel".into())
+            .child(panel_header(
+                t(k::recentLogs),
+                cache.logs_desc.clone(),
+                Some(header_link(
                     "dashboard-all-logs",
                     t(k::viewAllLogs),
                     Action::Navigate(Route::OperationLogs),
                     cx,
                 )),
-        );
-        let Some(logs) = data.logs.data() else {
-            return panel.child(self.notice(&data.logs, Section::Logs, cx));
-        };
-        if logs.entries.is_empty() {
-            return panel.child(muted(t(k::noRecentLogs), cx));
+                cx,
+            ));
+        if data.logs.data().is_none() {
+            return panel.child(panel_body().child(self.notice(&data.logs, Section::Logs, cx)));
         }
-        panel = panel.child(muted(
-            t_with(k::recentLogsDesc, &[("count", &logs.total.to_string())]),
-            cx,
-        ));
-        panel.children(logs.entries.iter().map(|log| {
-            let target = log.target_label.as_ref().unwrap_or(&log.target_kind);
-            let id = format!("dashboard-log-{}", log.id);
-            row()
-                .debug_selector(move || id)
-                .child(
+        if cache.log_rows.is_empty() {
+            return panel
+                .child(panel_body().child(panel_well(cx).child(muted(t(k::noRecentLogs), cx))));
+        }
+        let list = panel_well(cx).p_0().gap_0().overflow_hidden().children(
+            cache.log_rows.iter().enumerate().map(|(index, log)| {
+                let selector = log.id.clone();
+                let mut item = row()
+                    .debug_selector(move || selector.to_string())
+                    .px(spacing::MD)
+                    .py(spacing::SM)
+                    .gap(spacing::MD);
+                if index > 0 {
+                    item = item.border_t_1().border_color(tokens.divider);
+                }
+                item.child(
                     stack()
                         .gap(spacing::XS)
                         .flex_1()
+                        .min_w_0()
                         .child(
                             div()
+                                .semibold()
+                                .text_color(tokens.ink)
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .child(log.summary.clone()),
                         )
                         .child(
-                            muted(format!("{} · {target}", log.action), cx)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis(),
+                            row()
+                                .gap(spacing::SM)
+                                .child(
+                                    div()
+                                        .text_role(TextRole::Code)
+                                        .text_color(tokens.muted)
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .child(log.action.clone()),
+                                )
+                                .child(muted("·", cx))
+                                .child(
+                                    muted(log.target_name.clone(), cx)
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .text_ellipsis(),
+                                ),
                         ),
                 )
                 .child(log_badge(&log.status))
-                .child(muted(timestamp(&log.created_at, "%H:%M"), cx))
-        }))
+                .child(
+                    muted(log.time.clone(), cx)
+                        .min_w(geo::TIME_MIN_W)
+                        .text_right(),
+                )
+            }),
+        );
+        panel.child(panel_body().child(list))
     }
 
-    pub(super) fn census(&self, panel: &Panel<Census>, cx: &App) -> Div {
-        let shell = card(cx)
+    pub(super) fn census(&self, panel: &Panel<Census>, cx: &Context<Self>) -> Div {
+        let shell = panel_card(cx)
             .debug_selector(|| "dashboard-census".into())
-            .child(title(t(keys::skillsCli::dashboardHeading)));
+            .child(panel_header(
+                t(keys::skillsCli::dashboardHeading),
+                Some(t(keys::skillsCli::subtitle)),
+                Some(header_link(
+                    "dashboard-census-open",
+                    t(keys::sidebar::skillsCli),
+                    Action::Navigate(Route::SkillsCli),
+                    cx,
+                )),
+                cx,
+            ));
         let Some(census) = panel.data() else {
-            return shell.child(self.notice(panel, Section::Census, cx));
+            return shell.child(panel_body().child(self.notice(panel, Section::Census, cx)));
         };
         if census.installed == 0 {
-            return shell.child(muted(t(census::empty), cx));
+            return shell
+                .child(panel_body().child(panel_well(cx).child(muted(t(census::empty), cx))));
         }
         let (metrics, sources, platforms) = inventory_metrics(census, cx);
-        shell
-            .child(metrics)
-            .child(self.pair(sources, div().min_w_0().child(platforms)))
+        shell.child(
+            panel_body()
+                .child(metrics)
+                .child(self.pair_equal(sources, div().min_w_0().child(platforms))),
+        )
     }
 }
 
@@ -105,12 +152,13 @@ pub(in crate::shell) fn inventory_metrics(
     census: &Census,
     cx: &App,
 ) -> (impl IntoElement, Div, impl IntoElement) {
+    let tokens = theme::tokens(cx);
     let metrics = row()
         .id("inventory-kpis")
         .role(Role::Group)
         .aria_label(t(census::kpiAria))
         .flex_wrap()
-        .gap(spacing::XL)
+        .gap(spacing::MD)
         .children(
             [
                 (census::kpiInstalled, census.installed),
@@ -119,13 +167,21 @@ pub(in crate::shell) fn inventory_metrics(
             ]
             .into_iter()
             .map(|(key, value)| {
-                row()
+                panel_well(cx)
+                    .flex_1()
+                    .gap(spacing::XS)
                     .child(muted(t(key), cx))
-                    .child(div().text_role(TextRole::Title).child(value.to_string()))
+                    .child(
+                        div()
+                            .text_role(TextRole::Display)
+                            .text_color(tokens.ink)
+                            .child(value.to_string()),
+                    )
             }),
         );
-    let sources = stack()
+    let sources = panel_well(cx)
         .debug_selector(|| "cli-source-stats".into())
+        .gap(spacing::SM)
         .child(title(t(census::sourceHeading)))
         .children(
             census
@@ -149,7 +205,7 @@ pub(in crate::shell) fn inventory_metrics(
         .map(|(_, count)| *count)
         .max()
         .unwrap_or(1);
-    let platforms = stack()
+    let platforms = panel_well(cx)
         .debug_selector(|| "cli-platform-stats".into())
         .id("inventory-platforms")
         .role(Role::Group)
@@ -157,6 +213,7 @@ pub(in crate::shell) fn inventory_metrics(
             census::platformAria,
             &[("count", &census.platforms.len().to_string())],
         ))
+        .gap(spacing::SM)
         .child(title(t(census::platformHeading)))
         .children(
             census

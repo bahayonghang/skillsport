@@ -3,7 +3,7 @@ use super::SettingsPage;
 use crate::i18n::{format_backend_error, keys, t, Key};
 use crate::theme::{
     self,
-    tokens::spacing,
+    tokens::{settings as geo, spacing},
     typography::{TextRole, TypographyExt as _},
 };
 use crate::ui::{Button, Dialog, DialogAction, InputState, SettingExpander, SettingRow, TextInput};
@@ -126,4 +126,122 @@ pub(super) fn field(id: &'static str, title: Key, input: &Entity<InputState>) ->
     stack()
         .child(gpui::div().text_role(TextRole::Meta).child(t(title)))
         .child(TextInput::new(id, input).label(t(title)))
+}
+
+/// Two equal-width cards placed side-by-side on wide viewports (`>= 1080 px`).
+pub(super) fn card_pair(left: AnyElement, right: AnyElement, stretch: bool) -> AnyElement {
+    let row = gpui::div()
+        .flex()
+        .flex_row()
+        .w_full()
+        .gap(geo::GRID_GAP)
+        .child(gpui::div().flex().flex_col().flex_1().min_w_0().child(left))
+        .child(
+            gpui::div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(right),
+        );
+    if stretch {
+        row.items_stretch().into_any_element()
+    } else {
+        row.items_start().into_any_element()
+    }
+}
+
+/// Two [`SettingRow`]s placed side-by-side inside a [`SettingExpander`] with a
+/// 1 px hairline divider between columns (no nested cards).
+pub(super) fn row_pair(left: AnyElement, right: AnyElement, cx: &App) -> AnyElement {
+    let tokens = theme::tokens(cx);
+    gpui::div()
+        .flex()
+        .flex_row()
+        .items_stretch()
+        .w_full()
+        .border_t_1()
+        .border_color(tokens.divider)
+        .child(gpui::div().flex().flex_col().flex_1().min_w_0().child(left))
+        .child(
+            gpui::div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .border_l_1()
+                .border_color(tokens.divider)
+                .child(right),
+        )
+        .into_any_element()
+}
+
+/// Arrange a sequence of expander rows into balanced 2-column pairs when
+/// `wide`, keeping any lone trailing row full-width.
+pub(super) fn layout_expander_rows(rows: Vec<SettingRow>, wide: bool, cx: &App) -> Vec<AnyElement> {
+    if !wide || rows.len() < 2 {
+        return rows
+            .into_iter()
+            .map(IntoElement::into_any_element)
+            .collect();
+    }
+    let mut out = Vec::with_capacity(rows.len().div_ceil(2));
+    let mut iter = rows.into_iter();
+    while let Some(first) = iter.next() {
+        if let Some(second) = iter.next() {
+            out.push(row_pair(
+                first.no_top_border().fill_height().into_any_element(),
+                second
+                    .no_top_border()
+                    .compact_indent()
+                    .fill_height()
+                    .into_any_element(),
+                cx,
+            ));
+        } else {
+            out.push(first.into_any_element());
+        }
+    }
+    out
+}
+
+/// Arrange switch/action items into `cols` equal-width columns (or a clean
+/// vertical single-column stack when `cols <= 1`).
+pub(super) fn switch_grid(items: Vec<AnyElement>, cols: usize) -> AnyElement {
+    let cols = cols.max(1);
+    if cols == 1 {
+        return gpui::div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_w_0()
+            .gap(spacing::XS)
+            .children(items)
+            .into_any_element();
+    }
+    let mut container = gpui::div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w_0()
+        .gap(spacing::SM);
+    let mut iter = items.into_iter().peekable();
+    while iter.peek().is_some() {
+        let mut row = gpui::div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .min_w_0()
+            .gap(geo::GRID_GAP);
+        for _ in 0..cols {
+            let cell = match iter.next() {
+                Some(item) => gpui::div().flex_1().min_w_0().child(item),
+                None => gpui::div().flex_1().min_w_0(),
+            };
+            row = row.child(cell);
+        }
+        container = container.child(row);
+    }
+    container.into_any_element()
 }

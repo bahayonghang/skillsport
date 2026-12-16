@@ -16,6 +16,7 @@ mod layout;
 mod list;
 mod model;
 mod render;
+mod render_grid;
 mod scenario;
 mod selection;
 
@@ -24,16 +25,16 @@ pub use groups::CardGroup;
 pub use layout::{grid_columns, grid_rows, row_items, row_of, Presentation};
 pub use list::{presentation_toggle, CardList, CardListEvent, SKELETON_COUNT};
 pub use model::{
-    install_dots, path_basename, placement_status, platform_origin, summary, unique_projects,
-    visible, ActionSpec, CardGlyph, CardModel, Chip, Dots, Summary, MAX_DOTS, MAX_PLATFORM_ICONS,
-    MAX_TAGS,
+    install_dots, path_basename, placement_status, platform_origin, repo_color_index, summary,
+    unique_projects, visible, ActionSpec, CardGlyph, CardModel, Chip, Dots, Summary, MAX_DOTS,
+    MAX_GRID_TAGS, MAX_PLATFORM_ICONS, MAX_TAGS, UNKNOWN_REPO_COLOR,
 };
-pub use render::{ActionHandler, HoverHandler};
+pub use render::{ActionHandler, HoverHandler, PlatformToggleHandler};
 pub use scenario::{
     CardCore, CentralAction, CentralCard, CollectionAction, CollectionCard, InstallOrigin,
     LifetimeUsage, LinkType, LinkedProject, MarketplaceAction, MarketplaceCard, Placement,
-    PlacementState, PlatformAction, PlatformCard, PlatformRef, ProjectAction, ProjectCard,
-    ProjectOrigin, Scenario, SelectableScenario, SkillsCliAction, SkillsCliCard, SourceKind,
-    UpdateState, UpdateStatus, VaultAction, VaultCard,
+    PlacementState, PlatformAction, PlatformCard, PlatformRef, PlatformToggle, ProjectAction,
+    ProjectCard, ProjectOrigin, Scenario, SelectableScenario, SkillsCliAction, SkillsCliCard,
+    SourceKind, UpdateState, UpdateStatus, VaultAction, VaultCard,
 };
 pub use selection::{bar_join, nav_target, BarJoin, Nav, Selection};

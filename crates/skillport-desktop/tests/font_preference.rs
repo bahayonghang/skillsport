@@ -2,15 +2,24 @@
 //! gpui-kit theme (spec D12). Its own test binary: the font set is
 //! process-wide, so no other test may observe the scaled values.
 
+mod support;
+
+use std::sync::Mutex;
+
 use gpui::{px, SharedString, TestAppContext};
 use gpui_component::Theme;
 use skillport_desktop::platform::material::Backdrop;
 use skillport_desktop::theme::tokens::Mode;
 use skillport_desktop::theme::typography::{self, FontPreference, FontScale, TextRole};
 use skillport_desktop::theme::{self};
+use skillport_desktop::ui::skill_card::{CardCore, CardList, CentralCard, Presentation};
+use support::ui::{bounds, mount, redraw};
+
+static FONT_LOCK: Mutex<()> = Mutex::new(());
 
 #[gpui::test]
 fn the_preference_rescales_the_ramp_and_the_kit_rem_and_reverts(cx: &mut TestAppContext) {
+    let _guard = FONT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     cx.update(|cx| {
         gpui_kit::init(cx);
         theme::init(Backdrop::Opaque, Mode::Light, cx);
@@ -57,4 +66,69 @@ fn the_preference_rescales_the_ramp_and_the_kit_rem_and_reverts(cx: &mut TestApp
             "Segoe UI Variable Text"
         );
     });
+}
+
+#[gpui::test]
+fn skill_card_grid_repacks_virtual_rows_when_font_scale_changes(cx: &mut TestAppContext) {
+    let _guard = FONT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let cards: Vec<CentralCard> = (0..8)
+        .map(|i| {
+            CentralCard::new(
+                CardCore::new(format!("k{i}"), format!("skill-{i}"))
+                    .description("A multi-line description to verify vertical packing at 150%."),
+            )
+        })
+        .collect();
+    let (_view, cx) = mount(cx, move |_, cx| {
+        let mut list = CardList::new("scale-grid", Presentation::Grid, cx).selectable();
+        list.set_cards(cards, cx);
+        list
+    });
+    redraw(cx);
+    let base_first = bounds(cx, "skill-card-k0");
+    let cols = (0..8)
+        .take_while(|i| {
+            let selector: &'static str = Box::leak(format!("skill-card-k{i}").into_boxed_str());
+            bounds(cx, selector).top() == base_first.top()
+        })
+        .count();
+    let second_selector: &'static str = Box::leak(format!("skill-card-k{cols}").into_boxed_str());
+    let base_second = bounds(cx, second_selector);
+    let base_pitch = base_second.top() - base_first.top();
+
+    cx.update(|_, cx| {
+        theme::set_font_preference(
+            FontPreference {
+                scale: FontScale::from_percent(150).unwrap(),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    redraw(cx);
+    let large_first = bounds(cx, "skill-card-k0");
+    let large_second = bounds(cx, second_selector);
+    let large_pitch = large_second.top() - large_first.top();
+
+    cx.update(|_, cx| {
+        theme::set_font_preference(FontPreference::default(), cx);
+    });
+    redraw(cx);
+
+    assert!(
+        large_first.size.height > base_first.size.height,
+        "150% card height {:?} should exceed 100% {:?}",
+        large_first.size.height,
+        base_first.size.height
+    );
+    assert!(
+        large_pitch > base_pitch,
+        "virtual row pitch at 150% {:?} should repack above 100% {:?}",
+        large_pitch,
+        base_pitch
+    );
+    assert!(
+        large_second.top() >= large_first.bottom(),
+        "scaled grid cards must not overlap vertically: row0={large_first:?}, row1={large_second:?}"
+    );
 }
