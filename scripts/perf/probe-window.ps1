@@ -7,6 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System;
@@ -151,5 +152,4 @@ try {
     $result.pixels = $colors.Count
     $bmp.Save($OutputFile,[Drawing.Imaging.ImageFormat]::Png)
 } finally { $g.Dispose(); $bmp.Dispose() }
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $result | ConvertTo-Json -Depth 5 -Compress
