@@ -10,22 +10,12 @@ const isWindows = process.platform === "win32";
 const quickSteps = [
   { name: "version", command: "pnpm", args: ["version:check"] },
   { name: "docs-generated", command: "pnpm", args: ["docs:gen:check"] },
-  { name: "typecheck", command: "pnpm", args: ["typecheck"] },
-  { name: "lint", command: "pnpm", args: ["lint"] },
-  { name: "capability", command: "pnpm", args: ["capabilitycheck"] },
   { name: "size", command: "pnpm", args: ["sizecheck"] },
   { name: "entrypoints", command: "pnpm", args: ["entrypointcheck"] },
   {
     name: "fmt",
     command: "cargo",
-    args: [
-      "fmt",
-      "--manifest-path",
-      "src-tauri/Cargo.toml",
-      "--all",
-      "--",
-      "--check",
-    ],
+    args: ["fmt", "--all", "--", "--check"],
   },
 ];
 
@@ -33,9 +23,7 @@ export const CI_LANES = {
   quick: quickSteps,
   common: [
     ...quickSteps,
-    { name: "ipc-codegen", command: "pnpm", args: ["ipc:codegen:check"] },
     { name: "test", command: "pnpm", args: ["test"] },
-    { name: "build", command: "pnpm", args: ["build"] },
     { name: "docs", command: "pnpm", args: ["docs:site:build"] },
   ],
   "rust-platform": [
@@ -44,8 +32,7 @@ export const CI_LANES = {
       command: "cargo",
       args: [
         "clippy",
-        "--manifest-path",
-        "src-tauri/Cargo.toml",
+        "--workspace",
         "--all-targets",
         "--locked",
         "--",
@@ -56,7 +43,7 @@ export const CI_LANES = {
     {
       name: "test",
       command: "cargo",
-      args: ["test", "--manifest-path", "src-tauri/Cargo.toml", "--locked"],
+      args: ["test", "--workspace", "--locked"],
     },
   ],
 };

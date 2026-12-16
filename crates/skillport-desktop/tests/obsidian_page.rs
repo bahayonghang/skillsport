@@ -1,0 +1,147 @@
+//! Navigation, local search, document reading and both imports through AppShell.
+mod support;
+use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use skillport_core::services::obsidian::{ObsidianSkill, ObsidianVault};
+use skillport_desktop::{
+    models::{
+        core_future::CoreFuture,
+        obsidian::{Destination, Reply, Request, Skills, Source},
+    },
+    shell::route::Route,
+};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use support::{
+    shell::{mount_shell_with, ShellOptions},
+    ui::{click, press, redraw},
+};
+
+#[derive(Default)]
+struct Inventory {
+    copied: AtomicBool,
+    central: AtomicBool,
+}
+struct Vaults(Arc<Inventory>);
+impl Source for Vaults {
+    fn run(&self, r: Request) -> CoreFuture<Reply> {
+        let inventory = self.0.clone();
+        Box::pin(async move {
+            Ok(match r {
+                Request::Vaults => Reply::Vaults(
+                    ["a", "b"]
+                        .map(|id| ObsidianVault {
+                            id: id.into(),
+                            name: id.into(),
+                            skill_count: 1,
+                            path: format!("/notes/{id}"),
+                        })
+                        .to_vec(),
+                ),
+                Request::Skills(id) => Reply::Skills(Skills {
+                    rows: vec![ObsidianSkill {
+                        id: format!("{id}-lint"),
+                        name: "Lint".into(),
+                        description: Some("Review code".into()),
+                        file_path: format!("/notes/{id}/.skills/lint/SKILL.md"),
+                        dir_path: format!("/notes/{id}/.skills/lint"),
+                        platform_id: "obsidian".into(),
+                        platform_name: "Obsidian".into(),
+                        project_path: format!("/notes/{id}"),
+                        project_name: id,
+                        is_already_central: inventory.central.load(Ordering::Acquire),
+                    }],
+                    summaries: Default::default(),
+                }),
+                Request::Read(key) if key.id == "b-lint" => Reply::Document("# Reviewer".into()),
+                Request::Import(key, Destination::Central) if key.id == "b-lint" => {
+                    inventory.central.store(true, Ordering::Release);
+                    Reply::Imported
+                }
+                Request::Import(
+                    key,
+                    Destination::Platform {
+                        agent,
+                        symlink: false,
+                    },
+                ) if agent == "kiro" && key.id == "b-lint" => {
+                    inventory.copied.store(true, Ordering::Release);
+                    Reply::Imported
+                }
+                _ => panic!("unexpected source action"),
+            })
+        })
+    }
+}
+
+fn wait(cx: &mut VisualTestContext, tag: &'static str) {
+    for _ in 0..300 {
+        redraw(cx);
+        if cx.debug_bounds(tag).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("Missing: {tag}");
+}
+fn tap(cx: &mut VisualTestContext, tag: &'static str) {
+    wait(cx, tag);
+    let p = cx.debug_bounds(tag).unwrap().center();
+    click(cx, p.x, p.y);
+}
+
+#[gpui::test]
+fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
+    let result = Arc::new(Inventory::default());
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            obsidian: Some(Arc::new(Vaults(result.clone()))),
+            ..Default::default()
+        },
+    );
+    tap(cx, "nav-obsidian");
+    wait(cx, "skill-card-a-lint");
+    tap(cx, "vault-b");
+    wait(cx, "skill-card-b-lint");
+    assert_eq!(
+        h.view.read_with(cx, |s, _| s.route().clone()),
+        Route::Vault("b".into())
+    );
+    tap(cx, "vault-search");
+    cx.simulate_input("missing");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    tap(cx, "vault-clear");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    tap(cx, "skill-card-name-b-lint");
+    wait(cx, "vault-markdown");
+    press(cx, "escape");
+    wait(cx, "skill-card-b-lint");
+    let pos = cx.debug_bounds("skill-card-b-lint").unwrap().center();
+    cx.simulate_mouse_move(pos, None, Modifiers::default());
+    tap(cx, "skill-card-action-b-lint-1");
+    tap(cx, "vault-platform-kiro");
+    tap(cx, "vault-copy");
+    tap(cx, "vault-install");
+    support::shell::settle(cx, |_| result.copied.load(Ordering::Acquire));
+    for _ in 0..200 {
+        redraw(cx);
+        if support::ui::modal_ids(cx).is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(support::ui::modal_ids(cx).is_empty());
+    tap(cx, "skill-card-action-b-lint-0");
+    support::shell::settle(cx, |_| result.central.load(Ordering::Acquire));
+    wait(cx, "skill-card-b-lint");
+    press(cx, "alt-left");
+    assert_eq!(
+        h.view.read_with(cx, |s, _| s.route().clone()),
+        Route::Obsidian
+    );
+    wait(cx, "skill-card-a-lint");
+}

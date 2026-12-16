@@ -6,12 +6,6 @@ verifyDepsBeforeRun: false
 
 allowBuilds:
   esbuild: true
-  better-sqlite3: true
-  "@tailwindcss/oxide": true
-  msw: false
-
-minimumReleaseAgeExclude:
-  - shadcn@4.15.0
 
 overrides:
   "@vue/server-renderer": 3.5.42

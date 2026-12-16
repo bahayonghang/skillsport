@@ -1,0 +1,21 @@
+{
+  "greeting": {
+    "hello": "Hello, {{name}}!",
+    "spaced": "Hi {{ name }} and {{name}} again",
+    "onlyEnglish": "English only"
+  },
+  "files": {
+    "count_zero": "No files",
+    "count_one": "{{count}} file",
+    "count_other": "{{count}} files",
+    "archived_one": "{{count}} archived file",
+    "archived_other": "{{count}} archived files"
+  },
+  "rules": {
+    "tools": {
+      "claude-code": "Claude Code",
+      "match": "Match"
+    }
+  },
+  "items": "{{count}} item(s) in {{place}}"
+}

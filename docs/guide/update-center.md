@@ -11,7 +11,7 @@ Update Center is the single entry for refreshing remote state, applying upgrades
 
 ## Open the dialog
 
-Click **Update Center** in the Central Skills toolbar at the top of `/central`. The legacy *Check for updates* button still works during the transition and both routes write to the same central library, but the new dialog covers every flow in one screen.
+Open **Update Center** in the Central Skills toolbar.
 
 PlatformView's **Scan duplicates** button now also routes here, opening directly on the *Platform duplicates* tab. You no longer need to keep a separate dialog for that case.
 
@@ -89,14 +89,9 @@ Force mirror is destructive and never runs from startup, passive refresh, or nor
 
 ## What's behind the scenes
 
-- Tauri commands: `refresh_skill_update_inventory`, `apply_skill_update_decisions`, `clear_skill_update_inventory`, `get_skill_update_inventory`, `force_update_central_skills`, `force_mirror_central_repositories`, `scan_platform_duplicate_skills`.
+- Core operations in `crates/skillport-core/src/operations/skill_update_inventory.rs` handle inventory requests.
 - DB tables: `skill_update_inventory_runs`, `skill_update_inventory_entries`, and compatibility table `skill_repository_pending_additions`. New column: `skill_repositories.last_synced_at`.
 - New backend enum `SkillUpdateStatus` replaces the previous status string constants.
-- The legacy `check_central_skill_updates`, `check_central_repository_sync`, and `apply_central_repository_sync` commands still exist for backward compatibility and will be removed after a minor release.
-
-## Migrating from the legacy "Check for updates"
-
-Both entries remain functional. Keep using the legacy button if you depend on it; the new Update Center covers the same checks plus the *Added*, *Removed*, and *Platform duplicates* flows that used to live in separate dialogs. The legacy button will be retired once feedback on Update Center stabilizes.
 
 ## Where to go next
 

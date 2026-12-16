@@ -1,0 +1,334 @@
+//! Skill Usage 子系统的 Tauri IPC 入口。
+//!
+//! 对应前端 src/stores/usageStore.ts 的 invoke 调用。所有命令都按
+//! P1 阶段固定走 `Scope::Local`；P2 接 active target 后由
+//! `services::usage::Scope::Remote` 替换。
+//!
+//! 命令一览：
+//! - `usage_refresh(force)` —— 触发扫描；5 分钟缓存内 force=false 直接命中缓存；
+//!   本地 target 缓存过期时立即返回缓存页（`scanning=true`）并后台重扫，
+//!   完成后 emit `usage://scan-completed`（payload = target id）
+//! - `usage_get_overview(top_skills_limit)` —— KPI + Top skills + 16w 热力图
+//! - `usage_get_recent(limit)` —— 最近 N 条调用，给 RecentCallsFeed
+//! - `usage_get_providers()` —— Provider 健康表（含 stub）
+//! - `usage_get_skill_counts(skills, days)` —— 给 PlatformView/CentralSkillsView
+//!   注入「近 N 天 K 次」徽章用，批量 name → count
+//! - `usage_get_skill_usage_stats(skills, days)` —— 全历史（或近 N 天）
+//!   name → `{ count, lastUsedMs }`；`days = None` 为全部已记录历史
+//! - `usage_resolve_skill_id(name)` —— 名称匹配中央库 skill_id，给柱图点击跳详情
+//! - `usage_get_skill_detail(skill)` —— 单技能详情（按项目分布 + 16w 稀疏图）
+//! - `usage_get_unused_skills(source, threshold_days)` —— 从未使用/长期未用
+//!   报表（Central 库 + 平台安装双维度，只读派生）
+
+use crate::OperationRunner;
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+
+use crate::events::EventSink;
+use crate::ipc_error::{public_message_for_code, IpcError, REVIEWED_IPC_ERROR_CODES};
+use crate::observability::{
+    OperationContext, OperationDefinition, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
+};
+use crate::services::usage::refresh_page::{
+    self, active_usage_target, refresh_usage, scope_info_for_target,
+    usage_refresh_operation_result, SkillUsageStat, UsageRefreshResult, UsageScopeInfo,
+};
+use crate::services::usage::{
+    self,
+    aggregate::{RecentSkillCall, SkillUsageDetail, UnusedSkillsReport, UsageOverview},
+    ProviderHealth,
+};
+use crate::targets::ActiveTarget;
+use crate::AppState;
+use std::sync::Arc;
+
+fn usage_operation_target(target: &ActiveTarget) -> OperationTarget {
+    OperationTarget::for_active(target)
+}
+
+fn usage_refresh_failure(
+    definition: OperationDefinition,
+    error: impl Into<IpcError>,
+) -> ReviewedFailure {
+    let error = error.into();
+    let code = REVIEWED_IPC_ERROR_CODES
+        .iter()
+        .copied()
+        .find(|code| *code == error.safe_code())
+        .unwrap_or("internal.unexpected");
+    let message = public_message_for_code(code)
+        .unwrap_or("The operation failed. See runtime logs for details.");
+    ReviewedFailure::new(ReviewedDiagnostic::new(
+        code,
+        definition.category().as_str(),
+        definition.default_phase(),
+        message,
+        error.retryable,
+    ))
+}
+
+/// `usage_refresh(force)` —— 触发扫描。
+///
+/// 本地 target 的感知延迟优化：存在过期缓存时立即返回缓存页
+/// （`scanning=true`）并 spawn 后台重扫，完成后 emit
+/// `usage://scan-completed`；首次扫描（无任何缓存）与 force 强刷维持阻塞。
+/// Remote target 的乐观缓存路径不变。
+pub async fn usage_refresh(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    force: bool,
+    source: Option<String>,
+) -> crate::ipc_error::IpcResult<UsageRefreshResult> {
+    crate::ipc_boundary!(
+        "usage_refresh",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            let definition = OperationRunner::definition("usage_refresh");
+            let context = OperationContext::new(usage_operation_target(&target.active));
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    context,
+                    move |result| usage_refresh_operation_result(result, force),
+                    || async {
+                        let events = Arc::clone(&events);
+                        refresh_usage(&state.db, &events, force, source.as_deref(), target)
+                            .await
+                            .map_err(|error| usage_refresh_failure(definition, error))
+                    },
+                )
+                .await
+        }
+        .await
+    )
+}
+
+pub async fn usage_get_page(
+    state: &AppState,
+    source: Option<String>,
+) -> crate::ipc_error::IpcResult<usage::UsagePageSnapshot> {
+    crate::ipc_boundary!(
+        "usage_get_page",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            usage::build_page(&state.db, &target.target_id, source.as_deref())
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+pub async fn usage_get_overview(
+    state: &AppState,
+    top_skills_limit: Option<usize>,
+    source: Option<String>,
+) -> crate::ipc_error::IpcResult<UsageOverview> {
+    crate::ipc_boundary!(
+        "usage_get_overview",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            let limit = top_skills_limit.unwrap_or(0);
+            usage::build_overview(&state.db, &target.target_id, source.as_deref(), limit)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+pub async fn usage_get_recent(
+    state: &AppState,
+    limit: Option<i64>,
+    source: Option<String>,
+) -> crate::ipc_error::IpcResult<Vec<RecentSkillCall>> {
+    crate::ipc_boundary!(
+        "usage_get_recent",
+        async move {
+            let n = limit.unwrap_or(20).max(1);
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            usage::list_recent_usage(&state.db, &target.target_id, source.as_deref(), n)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+pub async fn usage_get_providers(
+    state: &AppState,
+) -> crate::ipc_error::IpcResult<Vec<ProviderHealth>> {
+    crate::ipc_boundary!(
+        "usage_get_providers",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            usage::list_provider_health(&state.db, &target.target_id)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+pub async fn usage_get_skill_detail(
+    state: &AppState,
+    skill: String,
+    source: Option<String>,
+) -> crate::ipc_error::IpcResult<SkillUsageDetail> {
+    crate::ipc_boundary!(
+        "usage_get_skill_detail",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            usage::build_skill_detail(&state.db, &target.target_id, &skill, source.as_deref())
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+/// 给 PlatformView / CentralSkillsView 的 skill 卡片注入 "近 N 天 K 次" 徽章。
+/// 返回 `{ skill_name → count }` 的 map。空请求返回空 map。
+pub async fn usage_get_skill_counts(
+    state: &AppState,
+    skills: Vec<String>,
+    days: u32,
+) -> crate::ipc_error::IpcResult<HashMap<String, i64>> {
+    crate::ipc_boundary!(
+        "usage_get_skill_counts",
+        async move {
+            if skills.is_empty() {
+                return Ok::<_, String>(HashMap::new());
+            }
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            refresh_page::skill_counts(&state.db, &target.target_id, &skills, days)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+/// 给 PlatformView 排序 / 名次注入全历史（或近 N 天）次数与最近使用时间。
+/// 返回 `{ skill_name → { count, lastUsedMs } }`。空请求返回空 map。
+/// `days = None` 表示全部已记录历史；禁止调用方把 `0` 当成全历史。
+pub async fn usage_get_skill_usage_stats(
+    state: &AppState,
+    skills: Vec<String>,
+    days: Option<u32>,
+) -> crate::ipc_error::IpcResult<HashMap<String, SkillUsageStat>> {
+    crate::ipc_boundary!(
+        "usage_get_skill_usage_stats",
+        async move {
+            if skills.is_empty() {
+                return Ok::<_, String>(HashMap::new());
+            }
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            refresh_page::skill_usage_stats(&state.db, &target.target_id, &skills, days)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+/// 名字匹配中央库 skill_id —— 给 SkillBarChart 点击跳 `/skill/:id`。
+/// 大小写不敏感，agent 无关；优先返回 `is_central=1` 的记录。匹配不到返回 None。
+pub async fn usage_resolve_skill_id(
+    state: &AppState,
+    skill_name: String,
+) -> crate::ipc_error::IpcResult<Option<String>> {
+    crate::ipc_boundary!(
+        "usage_resolve_skill_id",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            usage::resolve_skill_id(&state.db, &target.target_id, &skill_name)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+/// 从未使用 / 长期未用报表：Central 库（`skills.is_central=1`）+ 平台安装
+/// （`agent_skill_observations`）两个维度。只读派生，不改 `skill_calls` 语义。
+///
+/// usage 事实沿用本模块既有口径——always-local 池按 `target_id` 隔离；技能库
+/// 侧用 `TargetRegistry::db_for_target` 从同一个已解析 target 派生缓存池
+/// （local 时与 `state.db` 相同），不引入 AppState 迁移期 ambient helper。
+pub async fn usage_get_unused_skills(
+    state: &AppState,
+    source: Option<String>,
+    threshold_days: Option<u32>,
+) -> crate::ipc_error::IpcResult<UnusedSkillsReport> {
+    crate::ipc_boundary!(
+        "usage_get_unused_skills",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            let skills_db = state
+                .targets
+                .db_for_target(&state.db, &target.active)
+                .await
+                .map_err(|e| e.to_string())?;
+            usage::build_unused_report(
+                &state.db,
+                &skills_db,
+                &target.target_id,
+                source.as_deref(),
+                threshold_days.unwrap_or(usage::DEFAULT_UNUSED_THRESHOLD_DAYS),
+            )
+            .await
+            .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
+/// 给 UI 显示「上次扫描时间」用的格式化辅助。time-ago 由前端 i18n 处理，
+/// 这里只把 ms 透传出去，避免后端引入 locale 状态。
+#[allow(dead_code)]
+fn ms_to_iso(ms: i64) -> String {
+    DateTime::<Utc>::from_timestamp_millis(ms)
+        .unwrap_or_default()
+        .to_rfc3339()
+}
+
+pub async fn usage_get_scope_info(state: &AppState) -> crate::ipc_error::IpcResult<UsageScopeInfo> {
+    crate::ipc_boundary!(
+        "usage_get_scope_info",
+        async move {
+            let target = active_usage_target(&state.targets, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            // 只读 getter 不做 SSH/WSL 建连；显式 refresh 返回权威 reachability。
+            Ok::<_, String>(scope_info_for_target(&target, None))
+        }
+        .await
+    )
+}
+
+#[cfg(test)]
+#[path = "usage_tests.rs"]
+mod tests;

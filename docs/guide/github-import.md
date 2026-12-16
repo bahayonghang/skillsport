@@ -18,7 +18,7 @@ The preview is read-only — nothing is written until you confirm.
 
 ## Authentication
 
-- **GitHub PAT (recommended)**: stored locally in the settings table. Adds 5,000 requests/hour and works on private repos.
+- **GitHub PAT** — protected by `SecretStore`. Private repositories require the appropriate read permission.
 - **Anonymous fallback**: used when no PAT is configured. Limited to 60 requests/hour and public repos. The wizard automatically retries on rate-limit errors.
 
 The PAT is never sent anywhere except `api.github.com`. Add or remove it in Settings → GitHub PAT.

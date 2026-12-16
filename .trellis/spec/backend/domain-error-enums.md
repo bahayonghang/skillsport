@@ -12,7 +12,7 @@
 ```
 db/repos/*        →  Result<T, sqlx::Error>（直接透传；repos 内非 sqlx 的业务校验/防御错误用 sqlx::Error::InvalidArgument(消息) 承载，Display 为 "{0}" 保文案逐字不变）
 services/<domain> →  Result<T, <Domain>Error>（thiserror 枚举，一域一枚举）
-commands/*        →  IpcResult<T> = Result<T, IpcError>（Tauri IPC 边界；内部 impl/helper 可暂用 String，但不得直接成为 command 返回类型）
+operations/* (core) →  IpcResult<T> = Result<T, IpcError>（操作边界；Tauri commands 为薄适配并原样返回；内部 helper 可暂用 String，但不得直接成为操作返回类型）
 ```
 
 错误枚举骨架（`services/<domain>/error.rs`，`mod.rs` 中 `mod error; pub use error::XxxError;`）：
@@ -82,7 +82,7 @@ pub enum XxxError {
 
 - 错误断言用 `err.to_string().contains(...)` 或 `matches!`，不得依赖错误类型为 String。
 - 迁移/改动错误类型时不得删除或弱化既有用例；断言调整逐条在 PR 列明。
-- 验收 grep（排除 tests 与 commands/）：`grep -rn "Result<.*, String>" src-tauri/src/services/<domain> | grep -v tests` 应 0 命中。
+- 验收 grep（排除 tests 与 commands/）：`grep -rn "Result<.*, String>" crates/skillport-core/src/services/<domain> | grep -v tests` 应 0 命中。
 
 ## 7. Wrong vs Correct
 

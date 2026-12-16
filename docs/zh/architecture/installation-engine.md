@@ -37,7 +37,7 @@ services/installation/
 | `copy` | 未开启开发者模式的 Windows；跨文件系统的 SSH 主机；只读位置的 Discover 导入。 |
 | `auto` | 优先 symlink，权限错误时回退 copy。Discover 默认。 |
 
-UI 把 `method` 透传到 IPC，每个服务路径在写 DB 前会校验落盘形态与 `installation::types::InstallMethod` 一致。
+调用方选择 `method`，服务在写入元数据前验证实际安装结果。
 
 ## 批量安装
 

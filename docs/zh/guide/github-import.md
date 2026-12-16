@@ -18,7 +18,7 @@ GitHub 导入是一个向导，用于从任意指定的 GitHub 仓库拉取 skil
 
 ## 鉴权
 
-- **GitHub PAT（推荐）**：保存在本地 settings 表。配额 5000 次/小时，并支持私有仓库。
+- **GitHub PAT** — 由 `SecretStore` 保护。私有仓库需要相应的读取权限。
 - **匿名兜底**：未配置 PAT 时使用。配额 60 次/小时，仅支持公开仓库。向导在 rate limit 错误下自动重试。
 
 PAT 只发送到 `api.github.com`。在 Settings → GitHub PAT 中增删。

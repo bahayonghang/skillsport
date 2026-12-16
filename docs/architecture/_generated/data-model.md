@@ -3,7 +3,7 @@
 
 > Schema modules: 13　·　Tables: 36
 
-## `src-tauri/src/db/schema/collections.rs`
+## `crates/skillport-core/src/db/schema/collections.rs`
 
 ### `collections`
 
@@ -26,7 +26,7 @@
 Indexes:
 - `idx_collection_skills_skill_id` on `(skill_id)` non-unique
 
-## `src-tauri/src/db/schema/core.rs`
+## `crates/skillport-core/src/db/schema/core.rs`
 
 ### `skills`
 
@@ -102,7 +102,7 @@ Indexes:
 | `is_builtin` | `BOOLEAN` | no | `1` | — |
 | `is_enabled` | `BOOLEAN` | no | `1` | — |
 
-## `src-tauri/src/db/schema/discovery.rs`
+## `crates/skillport-core/src/db/schema/discovery.rs`
 
 ### `scan_directories`
 
@@ -115,7 +115,7 @@ Indexes:
 | `is_builtin` | `BOOLEAN` | no | `0` | — |
 | `added_at` | `TEXT` | no | — | — |
 
-## `src-tauri/src/db/schema/marketplace.rs`
+## `crates/skillport-core/src/db/schema/marketplace.rs`
 
 ### `skill_registries`
 
@@ -161,11 +161,11 @@ Indexes:
 | `created_at` | `TEXT` | no | `(datetime('now'))` | — |
 | `updated_at` | `TEXT` | no | `(datetime('now'))` | — |
 
-## `src-tauri/src/db/schema/metadata.rs`
+## `crates/skillport-core/src/db/schema/metadata.rs`
 
 ### `skill_repositories`
 
-Additional DDL: `src-tauri/src/db/migrations/versions/v11.rs:9`
+Additional DDL: `crates/skillport-core/src/db/migrations/versions/v11.rs:9`
 
 | Column | Type | Nullable | Default | PK |
 | --- | --- | --- | --- | --- |
@@ -185,7 +185,7 @@ Additional DDL: `src-tauri/src/db/migrations/versions/v11.rs:9`
 
 ### `skill_repository_members`
 
-Additional DDL: `src-tauri/src/db/migrations/versions/v4.rs:16`, `src-tauri/src/db/migrations/versions/v4.rs:19`
+Additional DDL: `crates/skillport-core/src/db/migrations/versions/v4.rs:16`, `crates/skillport-core/src/db/migrations/versions/v4.rs:19`
 
 | Column | Type | Nullable | Default | PK |
 | --- | --- | --- | --- | --- |
@@ -296,7 +296,7 @@ Indexes:
 
 ### `skill_repository_pending_additions`
 
-Additional DDL: `src-tauri/src/db/migrations/versions/v6.rs:13`, `src-tauri/src/db/migrations/versions/v6.rs:19`
+Additional DDL: `crates/skillport-core/src/db/migrations/versions/v6.rs:13`, `crates/skillport-core/src/db/migrations/versions/v6.rs:19`
 
 | Column | Type | Nullable | Default | PK |
 | --- | --- | --- | --- | --- |
@@ -356,7 +356,7 @@ Indexes:
 - `idx_skill_update_inventory_entries_skill` on `(skill_id, bucket)` non-unique
 - `idx_skill_update_inventory_entries_repo` on `(repository_id, bucket)` non-unique
 
-## `src-tauri/src/db/schema/projects.rs`
+## `crates/skillport-core/src/db/schema/projects.rs`
 
 ### `projects`
 
@@ -388,7 +388,7 @@ Indexes:
 Indexes:
 - `idx_psi_project` on `(project_id)` non-unique
 
-## `src-tauri/src/db/schema/saved_views.rs`
+## `crates/skillport-core/src/db/schema/saved_views.rs`
 
 ### `skill_saved_views`
 
@@ -406,7 +406,7 @@ Indexes:
 Indexes:
 - `idx_skill_saved_views_order` on `(sort_order)` non-unique
 
-## `src-tauri/src/db/schema/settings.rs`
+## `crates/skillport-core/src/db/schema/settings.rs`
 
 ### `settings`
 
@@ -445,7 +445,7 @@ Indexes:
 - `idx_operation_logs_category` on `(category)` non-unique
 - `idx_operation_logs_batch_id` on `(batch_id)` non-unique
 
-## `src-tauri/src/db/schema/usage.rs`
+## `crates/skillport-core/src/db/schema/usage.rs`
 
 ### `skill_calls`
 
@@ -480,7 +480,7 @@ Indexes:
 
 ### `skill_call_scan_state`
 
-Additional DDL: `src-tauri/src/db/migrations/versions/v8.rs:12`
+Additional DDL: `crates/skillport-core/src/db/migrations/versions/v8.rs:12`
 
 | Column | Type | Nullable | Default | PK |
 | --- | --- | --- | --- | --- |
@@ -503,7 +503,7 @@ Additional DDL: `src-tauri/src/db/migrations/versions/v8.rs:12`
 Indexes:
 - `idx_skill_usage_metadata_resolved` on `(target_id, resolved_skill_id)` non-unique
 
-## `src-tauri/src/db/migrations/versions/v3.rs`
+## `crates/skillport-core/src/db/migrations/versions/v3.rs`
 
 ### `fs_db_operations`
 
@@ -531,11 +531,11 @@ Indexes:
 - `idx_fs_db_operations_batch_skill` on `(batch_id, skill_id)` non-unique
 - `idx_fs_db_operations_one_active_skill` on `(target_id, skill_id)` unique where `phase NOT IN ('completed', 'rolled_back')`
 
-## `src-tauri/src/db/migrations/versions/v5.rs`
+## `crates/skillport-core/src/db/migrations/versions/v5.rs`
 
 ### `skill_call_file_cache`
 
-Additional DDL: `src-tauri/src/db/migrations/versions/v8.rs:9`, `src-tauri/src/db/migrations/versions/v8.rs:10`, `src-tauri/src/db/migrations/versions/v8.rs:11`
+Additional DDL: `crates/skillport-core/src/db/migrations/versions/v8.rs:9`, `crates/skillport-core/src/db/migrations/versions/v8.rs:10`, `crates/skillport-core/src/db/migrations/versions/v8.rs:11`
 
 | Column | Type | Nullable | Default | PK |
 | --- | --- | --- | --- | --- |
@@ -552,7 +552,7 @@ Additional DDL: `src-tauri/src/db/migrations/versions/v8.rs:9`, `src-tauri/src/d
 Indexes:
 - `idx_usage_file_key` on `(target_id, provider, file_key)` unique
 
-## `src-tauri/src/db/migrations/versions/v7.rs`
+## `crates/skillport-core/src/db/migrations/versions/v7.rs`
 
 ### `skills_cli_update_repositories`
 
@@ -618,7 +618,7 @@ Indexes:
 - `idx_skills_cli_update_operations_one_active` on `(singleton)` unique where `phase NOT IN ('completed', 'rolled_back')`
 - `idx_skills_cli_update_operations_phase_updated` on `(phase, updated_at)` non-unique
 
-## `src-tauri/src/db/migrations/versions/v8.rs`
+## `crates/skillport-core/src/db/migrations/versions/v8.rs`
 
 ### `skill_call_candidates`
 

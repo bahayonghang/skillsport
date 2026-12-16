@@ -4,7 +4,7 @@ layout: home
 hero:
   name: SkillPort
   text: 一个桌面应用统管 AI Agent Skills
-  tagline: 用中央技能库统一管理，安装到 27+ 平台，并从 Marketplace 或 GitHub 同步。
+  tagline: SkillPort 2.0 使用 GPUI 原生桌面。用中央技能库统一管理，安装到 27+ 平台，并从 Marketplace 或 GitHub 同步。
   actions:
     - theme: brand
       text: 开始使用
@@ -26,7 +26,7 @@ features:
   - title: Collections 与 Discover
     details: 把 skills 编入集合做批量安装；扫描本地项目导入项目级 skill 库。
   - title: 中英双语 + 主题
-    details: 中英界面、浅色 / 深色玻璃两套主题、Windows 11 Mica 窗口材质，自带新手引导。无任何遥测。
+    details: 支持中英文，主题可跟随系统或选择浅色、深色。支持 Windows 11 Mica 和不透明背景。
   - title: 本地优先，隐私友好
-    details: 元数据、设置和 AI 解释缓存全部在本地 SQLite 数据库；只有显式操作才会发起网络请求。
+    details: 元数据、设置和 AI 解释缓存全部在本地 SQLite 数据库。启用后会在启动时检查更新，下载需用户确认。
 ---

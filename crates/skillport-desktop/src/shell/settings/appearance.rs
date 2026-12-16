@@ -1,0 +1,314 @@
+//! Appearance: theme, window material (options by system capability, with
+//! the reason when the window is forced opaque), language, text size and
+//! fonts (`DESIGN.md` "Theme & Material Settings"; spec D12, D13). Every
+//! choice applies at once through `AppearanceModel` / `SettingsModel`.
+
+use gpui::{
+    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+};
+
+use super::fonts::FontField;
+use super::SettingsPage;
+use crate::i18n::{keys, t, Language};
+use crate::models::appearance::ThemePreference;
+use crate::models::settings::SettingsModel;
+use crate::platform::material::{Backdrop, BackdropPreference, OpaqueReason};
+use crate::theme;
+use crate::theme::tokens::{settings as geo, spacing};
+use crate::theme::typography::{FontScale, TextRole, TypographyExt as _};
+use crate::ui::{
+    Button, Glyph, Segmented, Select, SettingCard, SettingExpander, SettingRow, TextInput,
+};
+use crate::views::settings::catalog::expander;
+
+use keys::settingsPage::appearance as k;
+
+/// Text-size steps offered (spec D12: 80 %..150 %).
+pub const SCALE_STEPS: [u16; 8] = [80, 90, 100, 110, 120, 130, 140, 150];
+
+const THEMES: [ThemePreference; 3] = [
+    ThemePreference::System,
+    ThemePreference::Light,
+    ThemePreference::Dark,
+];
+
+/// The material choices the host can show (DESIGN.md: Mica options only on
+/// Windows 11 build >= 22621).
+pub fn backdrop_options(mica_supported: bool) -> Vec<BackdropPreference> {
+    if mica_supported {
+        vec![
+            BackdropPreference::Mica,
+            BackdropPreference::MicaAlt,
+            BackdropPreference::Solid,
+        ]
+    } else {
+        vec![BackdropPreference::Solid]
+    }
+}
+
+fn backdrop_label(choice: BackdropPreference) -> SharedString {
+    t(match choice {
+        BackdropPreference::Mica => k::materialMica,
+        BackdropPreference::MicaAlt => k::materialMicaAlt,
+        BackdropPreference::Solid => k::materialSolid,
+    })
+}
+
+/// "In use" text: the material showing, then why it is opaque.
+pub fn material_status(backdrop: Backdrop, reason: Option<OpaqueReason>) -> SharedString {
+    let in_use = t(match backdrop {
+        Backdrop::Mica => k::materialInUseMica,
+        Backdrop::MicaAlt => k::materialInUseMicaAlt,
+        Backdrop::Opaque => k::materialInUseSolid,
+    });
+    let reason = reason.map(|reason| {
+        t(match reason {
+            OpaqueReason::HighContrast => k::opaqueHighContrast,
+            OpaqueReason::InAppSolid => k::opaqueInAppSolid,
+            OpaqueReason::TransparencyOff => k::opaqueTransparencyOff,
+            OpaqueReason::UnsupportedBuild => k::opaqueUnsupportedBuild,
+            OpaqueReason::NonWindows => k::opaqueNonWindows,
+        })
+    });
+    match reason {
+        Some(reason) => SharedString::from(format!("{in_use} {reason}")),
+        None => in_use,
+    }
+}
+
+/// The scale steps plus a stored off-grid value (1.x `0.875`).
+pub fn scale_steps(current: FontScale) -> Vec<FontScale> {
+    let mut steps: Vec<FontScale> = SCALE_STEPS
+        .iter()
+        .filter_map(|percent| FontScale::from_percent(*percent))
+        .collect();
+    if !steps.contains(&current) {
+        steps.push(current);
+        steps.sort_by_key(|scale| scale.permille());
+    }
+    steps
+}
+
+pub(super) fn render(
+    page: &mut SettingsPage,
+    window: &mut Window,
+    cx: &mut Context<SettingsPage>,
+) -> Vec<AnyElement> {
+    let appearance = page.appearance.clone();
+    let (stored, resolved, mica) = {
+        let model = appearance.read(cx);
+        (model.stored(), model.resolved(), model.mica_supported())
+    };
+
+    // Theme
+    let theme = SettingCard::new("theme", t(k::themeTitle))
+        .icon(Glyph::SunMoon)
+        .description(t(k::themeDesc))
+        .control(
+            Segmented::new("settings-theme", t(k::themeTitle))
+                .items([t(k::themeSystem), t(k::themeLight), t(k::themeDark)])
+                .selected(THEMES.iter().position(|v| *v == stored.theme).unwrap_or(0))
+                .on_change(|index, _, cx| SettingsModel::set_theme(THEMES[index], cx)),
+            geo::CONTROL_SEGMENTED_W,
+        )
+        .highlighted(page.is_highlighted("theme"));
+
+    // Window material
+    let options = backdrop_options(mica);
+    let selected = options.iter().position(|o| *o == stored.backdrop);
+    let material_open = page.expander_open(expander::MATERIAL, cx);
+    let title = t(k::materialTitle);
+    let model = appearance.clone();
+    let choices = options.clone();
+    let material = SettingExpander::new(
+        expander::MATERIAL,
+        title.clone(),
+        page.toggle_label(&title, material_open),
+        material_open,
+    )
+    .icon(Glyph::AppWindow)
+    .description(t(k::materialDesc))
+    .summary(backdrop_label(
+        selected.map_or(BackdropPreference::Solid, |i| options[i]),
+    ))
+    .highlighted(page.is_highlighted(expander::MATERIAL))
+    .on_toggle(page.toggle_handler(expander::MATERIAL))
+    .row(
+        page.anchor(
+            "backdrop",
+            SettingRow::new("backdrop", t(k::materialChoice))
+                .description(t(k::materialChoiceDesc))
+                .control(
+                    Select::new("settings-backdrop", t(k::materialChoice))
+                        .options(options.iter().map(|o| backdrop_label(*o)))
+                        .selected(selected.or(Some(0)))
+                        .disabled(options.len() < 2)
+                        .on_change(move |index, _, cx| {
+                            let choice = choices[index];
+                            model.update(cx, |model, cx| model.set_backdrop(choice, cx));
+                        }),
+                    geo::CONTROL_SELECT_W,
+                )
+                .highlighted(page.is_highlighted("backdrop")),
+        ),
+    )
+    .row(
+        page.anchor(
+            "backdrop-status",
+            SettingRow::new("backdrop-status", t(k::materialStatus))
+                .description(material_status(
+                    resolved.material.backdrop,
+                    resolved.material.opaque_reason,
+                ))
+                .highlighted(page.is_highlighted("backdrop-status")),
+        ),
+    );
+
+    // Language (1.x offers the two languages; until one is chosen the system
+    // language applies).
+    let language = page.settings.read(cx).language();
+    let languages = [Language::Zh, Language::En];
+    let settings = page.settings.clone();
+    let language_card = SettingCard::new("language", t(k::languageTitle))
+        .icon(Glyph::Languages)
+        .description(t(k::languageDesc))
+        .control(
+            Segmented::new("settings-language", t(k::languageTitle))
+                .items([t(keys::settings::chinese), t(keys::settings::english)])
+                .selected(languages.iter().position(|l| *l == language).unwrap_or(1))
+                .on_change(move |index, _, cx| {
+                    settings.update(cx, |settings, cx| {
+                        settings.set_language(languages[index], cx)
+                    })
+                }),
+            geo::CONTROL_SELECT_W,
+        )
+        .highlighted(page.is_highlighted("language"));
+
+    // Text size
+    let current = page.settings.read(cx).font().scale;
+    let steps = scale_steps(current);
+    let settings = page.settings.clone();
+    let chosen = steps.clone();
+    let scale = SettingCard::new("font-scale", t(k::scaleTitle))
+        .icon(Glyph::ALargeSmall)
+        .description(t(k::scaleDesc))
+        .control(
+            Select::new("settings-font-scale", t(k::scaleTitle))
+                .options(
+                    steps
+                        .iter()
+                        .map(|s| SharedString::from(format!("{}%", s.percent()))),
+                )
+                .selected(steps.iter().position(|s| *s == current))
+                .on_change(move |index, _, cx| {
+                    let scale = chosen[index];
+                    settings.update(cx, |settings, cx| settings.set_font_scale(scale, cx))
+                }),
+            geo::CONTROL_SELECT_W,
+        )
+        .highlighted(page.is_highlighted("font-scale"));
+
+    // Fonts
+    let typography_open = page.expander_open(expander::TYPOGRAPHY, cx);
+    let title = t(k::typographyTitle);
+    let mut typography = SettingExpander::new(
+        expander::TYPOGRAPHY,
+        title.clone(),
+        page.toggle_label(&title, typography_open),
+        typography_open,
+    )
+    .icon(Glyph::Type)
+    .description(t(k::typographyDesc))
+    .highlighted(page.is_highlighted(expander::TYPOGRAPHY))
+    .on_toggle(page.toggle_handler(expander::TYPOGRAPHY));
+    if typography_open {
+        page.ensure_font_inputs(window, cx);
+        typography = typography
+            .row(font_row(page, FontField::Family, cx))
+            .row(font_row(page, FontField::Fallback, cx))
+            .row(specimen(cx));
+    }
+
+    vec![
+        page.anchor("theme", theme),
+        material.into_any_element(),
+        page.anchor("language", language_card),
+        page.anchor("font-scale", scale),
+        typography.into_any_element(),
+    ]
+    .into_iter()
+    .map(|element| element.into_any_element())
+    .collect()
+}
+
+fn font_row(page: &SettingsPage, field: FontField, cx: &mut Context<SettingsPage>) -> AnyElement {
+    let (id, title, description) = match field {
+        FontField::Family => ("font-family", k::fontFamily, k::fontFamilyDesc),
+        FontField::Fallback => ("font-fallback", k::fallbackFamily, k::fallbackFamilyDesc),
+    };
+    let Some(input) = page.fonts.input(field).cloned() else {
+        return gpui::Empty.into_any_element();
+    };
+    let (note, invalid) = page.fonts.note(field);
+    let entity = cx.entity();
+    let reset_entity = entity.clone();
+    let tokens = theme::tokens(cx);
+    let field_id = SharedString::from(format!("settings-{id}"));
+    let control = gpui::div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(spacing::SM)
+        .child(
+            gpui::div().w(geo::CONTROL_SELECT_W).child(
+                TextInput::new(field_id.clone(), &input)
+                    .label(t(title))
+                    .error(invalid.then(|| note.clone()).flatten()),
+            ),
+        )
+        .child(
+            Button::new(
+                SharedString::from(format!("{field_id}-apply")),
+                t(k::fontApply),
+            )
+            .on_click(move |_, window, cx| {
+                entity.update(cx, |page, cx| page.apply_font(field, window, cx));
+            }),
+        )
+        .child(
+            Button::new(
+                SharedString::from(format!("{field_id}-reset")),
+                t(k::fontReset),
+            )
+            .ghost()
+            .on_click(move |_, window, cx| {
+                reset_entity.update(cx, |page, cx| page.reset_font(field, window, cx));
+            }),
+        );
+    let mut row = SettingRow::new(id, t(title))
+        .description(t(description))
+        .control(control, geo::CONTROL_FIELD_W + geo::CONTROL_BUTTON_W)
+        .highlighted(page.is_highlighted(id));
+    if let Some(note) = note.filter(|_| !invalid) {
+        row = row.body(
+            gpui::div()
+                .text_role(TextRole::Meta)
+                .text_color(tokens.warning_text)
+                .child(note),
+        );
+    }
+    page.anchor(id, row)
+}
+
+fn specimen(cx: &mut Context<SettingsPage>) -> AnyElement {
+    let tokens = theme::tokens(cx);
+    SettingRow::new("font-specimen", t(k::specimenTitle))
+        .body(
+            gpui::div()
+                .text_role(TextRole::Title)
+                .text_color(tokens.ink)
+                .child(t(k::specimen)),
+        )
+        .into_any_element()
+}

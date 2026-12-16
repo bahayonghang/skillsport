@@ -11,7 +11,7 @@
 
 ## 打开方式
 
-在 `/central` 顶栏点 **更新中心**。过渡期内旧的 **检查更新** 按钮仍然可用，两条路径写入的是同一个中央库，但新 dialog 在一个屏幕里覆盖了所有流程。
+从中央技能库工具栏打开「更新中心」。
 
 PlatformView 的 **扫描重复** 按钮也会跳到这里，并直接定位到 **平台冗余** Tab，不需要再单独维护那一个 dialog。
 
@@ -89,14 +89,9 @@ scope 在 session 内保持。刷新按钮旁会显示当前 scope，避免“�
 
 ## 幕后变化
 
-- Tauri 命令：`refresh_skill_update_inventory`、`apply_skill_update_decisions`、`clear_skill_update_inventory`、`get_skill_update_inventory`、`force_update_central_skills`、`force_mirror_central_repositories`、`scan_platform_duplicate_skills`。
+- 清单请求由 `crates/skillport-core/src/operations/skill_update_inventory.rs` 下的核心操作处理。
 - DB 表：`skill_update_inventory_runs`、`skill_update_inventory_entries`，以及兼容保留的 `skill_repository_pending_additions`。新增字段：`skill_repositories.last_synced_at`。
 - 后端 `SkillUpdateStatus` enum 取代原来的字符串常量。
-- 旧的 `check_central_skill_updates`、`check_central_repository_sync`、`apply_central_repository_sync` 命令仍保留兼容性，会在下一个 minor release 之后删除。
-
-## 从旧版“检查更新”迁移
-
-新旧入口都可用。如果现有工作流依赖旧按钮就继续用；更新中心覆盖了同样的检查，并把原本散落在三个 dialog 里的 **远端新增**、**远端删除**、**平台冗余** 一起收进来。等更新中心的反馈稳定后，旧按钮会被下线。
 
 ## 下一步
 

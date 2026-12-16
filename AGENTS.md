@@ -28,17 +28,17 @@ Managed by mini-trellis. Edits outside this block are preserved.
 
 # AGENTS.md
 
-SkillPort is a React + TypeScript + Tauri desktop application fork whose primary local delivery
-target is a stable Windows installer. Use `pnpm` and `just` from the repository root.
+SkillPort 2.0 is a native Rust desktop app built with GPUI. Windows x64 is the primary
+delivery target. Run Cargo, `pnpm` and `just` from the repository root.
 
-The local toolchain pins Node 26 and Rust 1.98.0. Prefer the latest stable pnpm; the repository
+The local toolchain pins Node 26 and Rust 1.100.0. Prefer the latest stable pnpm; the repository
 does not pin a pnpm version. The standard local entry points are `just doctor`, `just check`, `just ci`, and `just audit`.
 
 ## Start Here
 
 - Use [`code_map.md`](code_map.md) for repository navigation and search anchors.
-- Read the relevant `.trellis/spec/<layer>/index.md` before editing backend, frontend, or quality
-  code; follow the project Trellis workflow for multi-step work.
+- Read the relevant `.trellis/spec/<layer>/index.md` before editing backend, desktop or quality
+  code. Start with [desktop](.trellis/spec/desktop/index.md) for UI work.
 - Read [`docs/agents/build-and-test.md`](docs/agents/build-and-test.md) for commands and gates.
 - Read [`docs/agents/git-and-release.md`](docs/agents/git-and-release.md) for branch, PR, and
   release operations.
@@ -49,20 +49,20 @@ does not pin a pnpm version. The standard local entry points are `just doctor`, 
 
 ## Durable Project Rules
 
-- Treat the Windows x64 Tauri bundle as a first-class acceptance surface. A frontend-only build
-  does not establish a packaging or release result.
-- Route all user-visible text through `src/i18n/` and keep `README.md` / `README_CN.md` aligned
-  when public wording changes.
-- Keep component state in the domain Zustand stores; components do not call Tauri `invoke()`
-  directly. Reuse `UnifiedSkillCard` for skill-card scenarios.
+- Treat the Windows x64 GPUI installers as a first-class acceptance surface. A compile-only or
+  docs-only build does not establish a packaging or release result.
+- In `crates/skillport-desktop` keep domain state in GPUI `Entity` models. Views observe models.
+  Use the task bridge and `skillport-core` operations for domain work. Never call services
+  directly from a view. Use `crate::ui` controls, `crate::theme` tokens and `SkillCard` scenarios.
+- Route visible text through the typed desktop i18n layer generated from
+  `crates/skillport-desktop/assets/locales/{en,zh}.json`. Keep both locales and both READMEs aligned.
 - Put shared Central behavior in the Rust service/repository boundary. Preserve persisted `uid`
   semantics, use the existing Central mutation lock and `ensure_centralized` path, and retain
   target-only skills during Central migration.
 - Keep credentials behind `SecretStore`; do not place PATs, API keys, passwords, or private keys
   in SQLite, logs, errors, telemetry, or portable exports.
-- Treat generated architecture documents as build outputs: after changing Tauri commands or
-  `src-tauri/src/db/schema/`, run `pnpm docs:gen` and include the generated files; keep
-  `docs:gen:check` and `docs:build` read-only.
+- Run `pnpm docs:gen` after changes to `crates/skillport-core/src/db/schema/`. Commit generated
+  files separately. Keep `docs:gen:check` and `docs:build` read-only on tracked files.
 - For Windows updater delivery, preserve the Authenticode -> updater signature -> metadata order
   and keep NSIS, `.sig`, `latest.json`, MSI, and ZIP artifacts consistent. See the release guide.
 
@@ -76,4 +76,3 @@ Only `main` requires a pull request. `dev` accepts direct pushes once `just ci` 
 a task PR into `dev` is optional and uses squash merge. Promotion to `main` uses a merge commit,
 after which `dev` is fast-forwarded to the promotion merge SHA; see the Git and release guide for
 the full remote-write and read-back rules.
-

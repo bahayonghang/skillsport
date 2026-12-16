@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SkillPort
+Comment=AI Agent Skills Manager
+Exec=skillport %u
+Icon=skillport
+Terminal=false
+Categories=Development;Utility;
+Keywords=AI;Agent;Skills;Developer;
+MimeType=x-scheme-handler/skillport;
+StartupNotify=true
+StartupWMClass=com.bahayonghang.skillport

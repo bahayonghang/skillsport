@@ -7,16 +7,14 @@ Apply this contract inside async commands and services when work recursively tra
 ## 2. Signatures
 
 ```rust
-pub async fn run_blocking_fs<T, F>(label: &'static str, task: F) -> Result<T, FsUtilError>;
-
-pub async fn run_blocking_fs_with<T, E, F, M>(
+pub async fn run_blocking_fs_with<T, E, F>(
     label: &'static str,
     task: F,
-    map_join_error: M,
+    join_error: fn(&'static str, String) -> E,
 ) -> Result<T, E>;
 ```
 
-`src-tauri/src/fs_util.rs` is the single implementation; `services/installation/fs_util.rs` is only a compatibility re-export.
+`crates/skillport-core/src/fs_util.rs` is the single implementation; `services/installation/fs_util.rs` is only a compatibility re-export. The closure runs on the core runtime's blocking pool via `crate::runtime::spawn_blocking` ([core-runtime-bridge.md](./core-runtime-bridge.md)), so the wrapper works from any executor.
 
 ## 3. Contracts
 
@@ -33,7 +31,7 @@ pub async fn run_blocking_fs_with<T, E, F, M>(
 | --- | --- |
 | Closure returns success | Resume async side with returned summary |
 | Closure returns domain error | Preserve the typed error and original behavior |
-| Tokio blocking task cannot join | Map to the domain's `TaskJoin` variant |
+| Blocking task panics, is cancelled, or the core runtime is shut down | Map to the domain's `TaskJoin` variant |
 | Recursive copy partially creates a new target then fails | Apply the domain's existing partial-target cleanup; do not broaden deletion |
 | Mutation guard cannot be acquired | Do not run the blocking unit without a lock |
 | Progress is required | Emit before/after await or sample bounded cumulative data from async code, never from a captured `AppHandle` |

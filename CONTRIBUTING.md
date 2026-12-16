@@ -16,22 +16,23 @@ Thanks for your interest in improving `skills-manage`.
 |------|-------|
 | Node.js | Node 26, pinned by `.node-version` and `package.json` |
 | pnpm | Latest stable pnpm; no repository version pin |
-| Rust | Rust 1.98.0 with `rustfmt` and `clippy`, pinned by `rust-toolchain.toml` |
-| Tauri prerequisites | Install the system dependencies listed in the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) guide |
+| Rust | Rust 1.100.0 with `rustfmt` and `clippy`, pinned by `rust-toolchain.toml` |
+| Windows GPUI | Visual Studio C++ tools (MSVC), Windows SDK and CMake |
+| 1.x compatibility only | Install the system dependencies listed in the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) guide |
 
 ### Clone and run
 
 ```bash
 git clone <your-fork-url>
 cd skills-manage
-pnpm install
-pnpm tauri dev
+pnpm install --frozen-lockfile
+cargo build -p skillport-desktop --locked
 ```
 
-The Vite dev server runs on port `24200` during local development.
+Use [the isolated GPUI launch instructions](docs/agents/build-and-test.md#desktop-build) to run the app. Only the 1.x compatibility shell uses Vite on port `24200`.
 
 After installing dependencies, run `just doctor` to inspect the local toolchain
-and Windows Tauri prerequisites. The command is read-only: it does not install
+and Windows 1.x prerequisites. The command is read-only: it does not install
 packages, switch Rust, modify PATH, or print credentials.
 
 ## Validation before opening a pull request
@@ -48,11 +49,9 @@ just audit
 `just check` is the quick static/generated-artifact lane for development
 feedback. It does not replace the complete `just ci` and `just audit` gates.
 `just ci` runs the platform-independent common lane (read-only version and
-generated-artifact checks, frontend validation/build, documentation, and Rust
-entrypoint/format/IPC contracts) in parallel with the current platform's
-all-target Clippy and locked Rust tests. It fails on version drift without
-changing tracked files; use `just sync-version` only when you intend to update
-version metadata. `just audit` checks production pnpm
+generated-artifact checks, script/workflow contract tests, documentation, and Rust
+entrypoint/format contracts) in parallel with the current platform's
+all-target Clippy and locked Rust tests. Local recipes synchronize version metadata. `just audit` checks production pnpm
 high/critical advisories and Cargo vulnerabilities against the exact,
 time-bounded exceptions in `security/dependency-audit-exceptions.json`.
 
@@ -64,24 +63,16 @@ routine pull requests do not build installers, and package smoke remains a
 direct-manual or release-workflow concern. CI is triggered by pull requests to
 `dev` or `main`, not ordinary pushes.
 
-When a change affects Tauri commands or `src-tauri/src/db/schema/`, refresh and
-commit the generated documentation explicitly:
+For `crates/skillport-core/src/db/schema/` changes run `pnpm docs:gen`.
+Review and commit generated changes. `pnpm docs:build` runs the read-only check
+(`docs:gen:check`) before building VitePress.
 
-```bash
-pnpm docs:gen
-pnpm docs:gen:check
-pnpm docs:build
-```
-
-The last two commands never update tracked files. A drift failure must be fixed
-with `pnpm docs:gen`, then reviewed and committed with its authoritative source.
-
-- Keep production source files under `src/` and `src-tauri/src/` at or below 800 lines.
+- Keep production source files under `crates/*/src/` at or below 800 lines.
 - `pnpm sizecheck` enforces the 800-line limit uniformly; no production file has a per-file allowlist bypass.
-- Components must not call Tauri `invoke()` directly. Route IPC through stores or service-layer helpers so UI code stays testable and platform boundaries remain explicit.
+- GPUI views observe domain models and use `crate::ui` controls. See [desktop rules](.trellis/spec/desktop/index.md).
 
 If your change touches UI behavior, include screenshots or a short screen recording in the pull request.
-If your change touches packaging or release automation, also run `pnpm tauri build` on Windows and confirm the expected bundle exists.
+If your change touches packaging or release automation, verify the [Windows GPUI artifacts](packaging/windows/README.md).
 For Windows releases, updater `.sig` and Authenticode are separate checks. Rehearse an exact `origin/main` commit SHA before a tag-bound publish; do not treat an updater signature as evidence that the installer is Authenticode-signed.
 
 ## Branch and merge model

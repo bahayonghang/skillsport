@@ -18,6 +18,7 @@
 - 读取整个 skill 目录只能用 `CentralFs::read_skill_tree`（`central_updates/fs/skill_tree.rs`），与哈希的取舍规则保持一致。
 - 标签分组 / 标签在 manifest 中重新编号为 `g1..` / `t1..`；只导出非内置的 registries。
 - `origin` 只记录 `targetKind`；不导出 SSH/WSL 标签、主机、用户、绝对路径或任何凭据。
+- 导出不读取 SecretStore。来源注册表 URL 和保存视图的查询命中共享凭据检测规则时拒绝导出。技能普通文件保持原始内容，分享前须自行检查其中的秘密信息。
 
 ## Export
 
@@ -71,4 +72,4 @@
 ## Quality Check
 
 - `cargo test --lib -- portable_bundle skill_tree central_updates`
-- `pnpm ipc:codegen`、`pnpm docs:gen`，确认生成产物已提交。
+- 修改 1.x 命令运行 `pnpm ipc:codegen`、`pnpm docs:ipc`，修改数据库 schema 运行 `pnpm docs:gen`，确认生成产物已提交。

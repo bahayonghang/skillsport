@@ -1,4 +1,6 @@
-# IPC and Capability Inventory
+# 1.x IPC and Capability Inventory
+
+This inventory describes the 1.x compatibility WebView only. For the native 2.0 boundary, see [GPUI desktop](../architecture/frontend.md).
 
 The main WebView has no direct filesystem permission and no saved-secret plaintext command. User-selected portability paths cross typed IPC into the portable-bundle service, and Marketplace preview installs reuse the Marketplace or GitHub import service boundary.
 

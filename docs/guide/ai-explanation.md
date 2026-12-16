@@ -25,14 +25,14 @@ You can re-run the explanation at any time. Re-running invalidates the cache and
 | OpenRouter | `openrouter.ai/api/v1` | Proxy for many models with one key. |
 | Custom | configurable | Any OpenAI-compatible endpoint. |
 
-The provider list lives in `src/data/aiProviders.ts` and is updated with each release. Both China-region and international endpoints are pre-filled where applicable.
+The desktop provider configuration lives in `crates/skillport-desktop/src/views/settings/ai.rs`.
 
 ## Configuration
 
 Settings → AI exposes:
 
 - **Provider** — picks one of the entries above.
-- **API key** — stored locally in the SQLite settings table; not encrypted at rest.
+- **API key** — protected through `SecretStore` outside SQLite.
 - **Model** — provider-specific model name (for example `claude-haiku-4-5`, `glm-4.5-flash`).
 - **API base URL** — override when you front the provider with a proxy.
 - **Temperature** and other prompt parameters where applicable.

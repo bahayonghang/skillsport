@@ -1,70 +1,30 @@
-# CLI: just commands
+# Build and test commands
 
-The repository ships a `justfile` for repeatable development and packaging tasks. `just` is required: <https://just.systems>.
+Run from the repository root after `pnpm install --frozen-lockfile`.
 
-## Recipes
-
-| Recipe | What it does |
+| Command | Purpose |
 | --- | --- |
-| `just sync-version` | Reads `package.json` and writes the version into `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock`. Idempotent. |
-| `just ci` | Runs frontend `typecheck` → `lint` → `sizecheck` → `test` → production `build` in parallel with Rust entrypoint contract → `fmt --check` → all-target Clippy → locked tests. The full local gate. |
-| `just dev` | Starts the Tauri development app (`pnpm tauri dev`). |
-| `just build` | Builds the desktop app for the current platform and copies the bundle to `outputs/`. |
-| `just install` | On Windows, builds the NSIS installer, copies it to `outputs/`, and runs it in passive mode. On macOS, prints a reminder and runs `just build` instead. |
-| `just help` | Lists the public recipes. Running `just` with no arguments still runs the first recipe, `sync-version`. |
+| `cargo build -p skillport-desktop --locked` | Build the native GPUI desktop |
+| `cargo test -p skillport-desktop --locked` | Check desktop state, interactions, design and localization |
+| `cargo build -p skillport-cli --locked` | Build the companion CLI separately |
+| `just doctor` | Read-only tool diagnostics |
+| `just gpui-dev` | Launch the native GPUI desktop in debug mode (pass app flags after `--`, e.g. `-- --gallery`) |
+| `just gpui-build` | Sync versions, build the native GPUI package (Windows NSIS by default; supports `-- --smoke`, `-- --only nsis,msi,zip`), and copy it to `outputs/` |
+| `just gpui-install` | Sync versions, build and passively install the GPUI NSIS package on Windows (supports `-- --smoke`, `-- --skip-build`; falls back to `just gpui-build` on macOS) |
+| `just version-check` / `just sync-version` | Check or write version metadata |
+| `just check` | Sync versions and run quick checks |
+| `just ci` | Sync versions and run common and platform checks |
+| `just audit` | Check dependencies |
+| `just docs` | Regenerate docs and start VitePress |
+| `pnpm docs:gen` | Refresh only the schema table |
+| `pnpm docs:gen` | Refresh the generated SQLite schema table |
+| `pnpm docs:build` | Check generated files read-only and build `dist-docs/` |
+| `just help` | List recipes |
 
-## Implementation
+## Compatibility commands
 
-Most recipes are thin wrappers around Node scripts under `scripts/`; `just install` adds platform routing before invoking the build or install path:
+`just gpui-dev`, `just gpui-build` and `just gpui-install` target the **2.0 native GPUI desktop**, while `just dev`, `just build` and `just install` still drive the **1.x Tauri shell**. On Windows both install recipes run an NSIS installer passively. For isolated data/credential runs and full release workflows see the [isolated run instructions](../agents/build-and-test.md) and the [release guide](./release-process.md).
 
-```text
-just sync-version  →  node scripts/check/sync-version.mjs
-just ci            →  node scripts/check/run-ci.mjs
-just build         →  node scripts/build/build.mjs
-just install       →  macOS: just build; Windows: node scripts/build/install.mjs after just build
-just help           →  just --list
-```
+## CI
 
-Reading the `justfile` plus the referenced Node scripts is the fastest way to learn what each recipe will do on your OS.
-
-## Local Gate
-
-```text
-[just ci] ──► sync-version ──► scripts/check/run-ci.mjs
-                                 │
-                                 ├─ web:  pnpm typecheck
-                                 │        pnpm lint
-                                 │        pnpm sizecheck
-                                 │        pnpm test
-                                 │        pnpm build
-                                 │
-                                 └─ rust: pnpm entrypointcheck
-                                          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-                                          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-                                          cargo test --manifest-path src-tauri/Cargo.toml --locked
-```
-
-The two chains run concurrently; either chain failing stops the sibling chain and fails the gate. `just ci` is what the CI workflow runs to gate PRs. Run it before pushing.
-
-## GitHub Actions
-
-The stable `just-ci` check runs for pull requests targeting `main`, pushes to `main` or `dev`, manual dispatches, and published releases. Windows, Linux, and macOS smoke-package jobs are intentionally limited to manual dispatches and published releases so routine pull requests get fast feedback without paying the full packaging cost.
-
-## Outputs
-
-`outputs/` is gitignored. `just build` populates it deterministically. Examples:
-
-```text
-outputs/
-├── SkillPort_0.10.0_x64-setup.exe       (Windows, NSIS)
-├── SkillPort_0.10.0_x64.msi             (Windows, MSI)
-├── SkillPort_0.10.0_x64.zip             (Windows portable)
-├── SkillPort_0.10.0_universal.dmg       (macOS)
-├── skillport_0.10.0_amd64.deb           (Linux Debian)
-├── skillport-0.10.0-1.x86_64.rpm        (Linux RPM)
-└── skillport_0.10.0_amd64.AppImage      (Linux AppImage)
-```
-
-`just build` only produces artifacts for the running platform.
-
-Last reviewed: 2026-05-31
+PRs targeting `dev` or `main` run hosted checks. Ordinary pushes rely on local CI. The common lane covers documentation and the compatibility renderer. The platform lane runs Clippy and locked tests for core, CLI and the 1.x shell separately from desktop to avoid Cargo feature unification.

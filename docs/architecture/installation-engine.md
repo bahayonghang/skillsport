@@ -37,7 +37,7 @@ The contract is uniform: every entry point first guarantees a Central source, th
 | `copy` | Windows users without Developer Mode; SSH hosts where symlinks span FS boundaries; Discover imports from read-only locations. |
 | `auto` | Try symlink first; fall back to copy on permission errors. Used by Discover. |
 
-The choice flows in from the IPC layer (UI sends `method`), but every service path validates that the resulting on-disk file is consistent with `installation::types::InstallMethod` before the DB row is written.
+The caller chooses `method`. The service validates the actual installation before writing metadata.
 
 ## Batch Install
 

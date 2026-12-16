@@ -1,5 +1,11 @@
 # Backend Specs
 
+The shared domain lives in `crates/skillport-core`. For 2.0 start with the
+[GPUI desktop contracts](../desktop/index.md) and [core bridge](core-runtime-bridge.md).
+References below to Tauri commands, WebViews, renderer stores and `invoke` apply to
+1.x adapters only. Keep the shared service, target, persistence and privacy contracts
+in force for GPUI and the CLI.
+
 ## Guidelines
 
 - [Backend Layer Boundaries](./layer-boundaries.md)
@@ -9,6 +15,7 @@
 - [Central Project Install Visibility Contract](./central-project-install-visibility.md)
 - [Best-Effort 写入约定](./best-effort-writes.md)
 - [重 IO 的 spawn_blocking 约定](./spawn-blocking-io.md)
+- [Core Runtime And Desktop Task Bridge Contract](./core-runtime-bridge.md)
 - [域错误枚举约定（thiserror）](./domain-error-enums.md)
 - [Redaction Policy（敏感字段脱敏约定）](./redaction-policy.md)
 - [Rust 测试 fixture 约定（test_support）](./test-support.md)

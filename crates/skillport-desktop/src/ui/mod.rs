@@ -1,0 +1,72 @@
+//! The project component layer (spec D4). Pages and the shell build UI only
+//! from this module and `theme`; they never import gpui-component (the style
+//! guard's `library-import` rule).
+//!
+//! Every component reads `theme::tokens(cx)` and `TextRole`s, takes an
+//! explicit id when it is interactive, exposes a role and an accessible name,
+//! and draws the 2 px inset `accent` ring only for keyboard focus. Flyouts
+//! (menu, select, tooltip, toast) are opaque with a 1 px border and no
+//! shadow; only the modal dialog keeps a shadow, over the opaque scrim.
+//!
+//! Call [`init`] once after `theme::init` and before the first window opens:
+//! it binds the menu / modal keys and registers the overlay layer.
+
+mod button;
+mod chart;
+mod dialog;
+mod document;
+mod empty;
+mod feedback;
+mod icon;
+mod input;
+mod kbd;
+mod layer;
+mod menu;
+mod nav;
+mod page_header;
+mod progress;
+mod segmented;
+mod select;
+mod setting_card;
+pub mod skill_card;
+mod state;
+mod status;
+mod toast;
+mod toggle;
+mod tooltip;
+mod virtual_list;
+
+pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
+pub use chart::activity_chart;
+pub use dialog::{close_dialog, Dialog, DialogAction};
+pub use document::{
+    body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
+};
+pub use empty::EmptyState;
+pub use feedback::{report_failure, ActionFeedback};
+pub use icon::{AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
+pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
+pub use kbd::Keycaps;
+pub use layer::{OverlayLayer, MAX_TOASTS};
+pub use menu::{initial_highlight, step_highlight, Menu, MenuAction, MenuItem};
+pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
+pub use page_header::{
+    command_tier, CommandBar, CommandItem, CommandTier, CommandWidths, PageHeader,
+};
+pub use progress::{skeleton_rows, ProgressBar, Skeleton, Spinner};
+pub use segmented::{key_target, ChangeHandler, Segmented};
+pub use select::Select;
+pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow};
+pub use state::keyed_focus;
+pub use state::{focus_visible, ring, Preview};
+pub use status::{Badge, StatusChip, Tone};
+pub use toast::{Toast, ToastKind};
+pub use toggle::{Checkbox, Radio, Switch, ToggleHandler};
+pub use tooltip::{flat_tooltip, with_tooltip};
+pub use virtual_list::{virtual_list, FixedRows, VirtualListScrollHandle};
+
+/// Key bindings and the overlay layer. Call once per application.
+pub fn init(cx: &mut gpui::App) {
+    menu::bind_keys(cx);
+    layer::init(cx);
+}

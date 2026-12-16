@@ -1,10 +1,17 @@
 # Windows updater staging 演练手册
 
-本手册独立于公开 release。它验证从上一稳定 Windows NSIS 安装包升级到 `Release Desktop` 构建候选版本的过程；未公开候选版本绝不能借用公开 `latest` channel。
+## 离线核验候选产物
+
+在 `main` 的工作流中选择手动 `rehearsal`，指定已合入 `origin/main` 的 40 位
+`rehearsal_ref`，勾选默认关闭的 `run_updater_staging_smoke`。汇总完成后，
+新的 Windows runner 从本次运行下载 `validated-desktop-release` 和
+`windows-signing-evidence`。冻结提交中的工具重新计算 `SHA256SUMS`、核对
+`latest.json` 的两个 Windows 平台项并独立验证最终 NSIS 签名。此任务不接收
+feed URL，不访问更新端点，也不执行升级。保留冻结 SHA、验证摘要、签名证据和校验清单。
 
 ## 审批门禁
 
-启用 `run_updater_staging_smoke` 前，必须单独批准 staging feed URL、隔离 Windows runner/environment、凭据、候选 SHA、上一稳定版本和回滚目标。workflow 默认关闭，并拒绝 `github.com` feed。本手册不授权创建 tag、GitHub Release、Azure 资源、secret 或 environment。
+真实的旧版到候选版升级由维护者单独验收（#124）。开始前必须单独批准非公开 HTTPS staging feed、隔离 Windows runner、凭据、候选 SHA、上一稳定版本和回滚目标。未公开候选版本禁止借用公开 `latest` 通道。本手册不授权创建 tag、GitHub Release、Azure 资源、secret 或 environment。
 
 ## 输入与证据
 

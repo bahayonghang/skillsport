@@ -18,12 +18,11 @@ export function parseReleaseTag(tag) {
   return { tag: normalized, version: normalized.slice(1) };
 }
 
-export function validateVersionSet({ tag, packageVersion, tauriVersion, cargoVersion }) {
+export function validateVersionSet({ tag, packageVersion, cargoVersion }) {
   const context = parseReleaseTag(tag);
   for (const [label, actual] of [
     ["package.json", packageVersion],
-    ["src-tauri/tauri.conf.json", tauriVersion],
-    ["src-tauri/Cargo.toml/Cargo.lock", cargoVersion],
+    ["Cargo workspace (Cargo.toml/Cargo.lock)", cargoVersion],
   ]) {
     if (actual !== context.version) {
       throw new Error(`${label} version mismatch: expected ${context.version}, got ${actual ?? "<missing>"}.`);
@@ -89,55 +88,56 @@ export function resolveRehearsalRef({ sha, cwd = process.cwd(), exec = run }) {
   return { sha: resolved };
 }
 
-export function resolveReleaseContext({ tag, cwd = process.cwd(), exec = run }) {
-  const releaseTag = resolveReleaseTag({ tag, cwd, exec });
-  const { version } = releaseTag;
-  const packageJson = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
-  const tauriConfig = JSON.parse(fs.readFileSync(path.join(cwd, "src-tauri", "tauri.conf.json"), "utf8"));
+// Every workspace member inherits `[workspace.package] version`; the release
+// version is the shared value, and members that disagree are a release blocker.
+export function cargoWorkspaceVersion(metadata) {
+  const members = new Set(metadata.workspace_members ?? []);
+  const packages = (metadata.packages ?? []).filter((candidate) => members.has(candidate.id));
+  for (const name of ["skillport-desktop", "skillport-cli"]) {
+    if (!packages.some((candidate) => candidate.name === name)) {
+      throw new Error(`Cargo metadata does not contain the ${name} package.`);
+    }
+  }
+  const versions = new Set(packages.map((candidate) => candidate.version));
+  if (versions.size !== 1) {
+    const listed = packages.map((candidate) => `${candidate.name}@${candidate.version}`).join(", ");
+    throw new Error(`Cargo workspace members disagree on version: ${listed}.`);
+  }
+  return packages[0].version;
+}
 
+export function readCargoWorkspaceVersion({ cwd, exec }) {
   const metadata = JSON.parse(
     exec(
       "cargo",
-      ["metadata", "--manifest-path", "src-tauri/Cargo.toml", "--locked", "--no-deps", "--format-version", "1"],
+      ["metadata", "--manifest-path", "Cargo.toml", "--locked", "--no-deps", "--format-version", "1"],
       cwd,
     ),
   );
-  const cargoPackage = metadata.packages.find((candidate) => candidate.name === "skillport");
-  if (!cargoPackage) {
-    throw new Error("Cargo metadata does not contain the skillport package.");
-  }
+  return cargoWorkspaceVersion(metadata);
+}
 
-  validateVersionSet({
-    tag: releaseTag.tag,
+function validateCheckout({ tag, cwd, exec }) {
+  const packageJson = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
+  const cargoVersion = readCargoWorkspaceVersion({ cwd, exec });
+  const context = validateVersionSet({
+    tag: tag ?? `v${cargoVersion}`,
     packageVersion: packageJson.version,
-    tauriVersion: tauriConfig.version,
-    cargoVersion: cargoPackage.version,
+    cargoVersion,
   });
+  return { context: { ...context, releaseName: `SkillPort v${context.version}` } };
+}
 
-  return { ...releaseTag, releaseName: `SkillPort v${version}` };
+export function resolveReleaseContext({ tag, cwd = process.cwd(), exec = run }) {
+  const release = resolveReleaseTag({ tag, cwd, exec });
+  const { context } = validateCheckout({ tag: release.tag, cwd, exec });
+  return { ...context, sha: release.sha };
 }
 
 export function resolveRehearsalContext({ sha, cwd = process.cwd(), exec = run }) {
   const rehearsal = resolveRehearsalRef({ sha, cwd, exec });
-  const packageJson = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
-  const tauriConfig = JSON.parse(fs.readFileSync(path.join(cwd, "src-tauri", "tauri.conf.json"), "utf8"));
-  const metadata = JSON.parse(
-    exec(
-      "cargo",
-      ["metadata", "--manifest-path", "src-tauri/Cargo.toml", "--locked", "--no-deps", "--format-version", "1"],
-      cwd,
-    ),
-  );
-  const cargoPackage = metadata.packages.find((candidate) => candidate.name === "skillport");
-  if (!cargoPackage) throw new Error("Cargo metadata does not contain the skillport package.");
-  const tag = `v${packageJson.version}`;
-  validateVersionSet({
-    tag,
-    packageVersion: packageJson.version,
-    tauriVersion: tauriConfig.version,
-    cargoVersion: cargoPackage.version,
-  });
-  return { tag, version: packageJson.version, sha: rehearsal.sha, releaseName: `SkillPort v${packageJson.version}` };
+  const { context } = validateCheckout({ cwd, exec });
+  return { ...context, sha: rehearsal.sha };
 }
 
 export function writeGitHubOutputs(context, outputPath) {

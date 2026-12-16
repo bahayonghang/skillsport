@@ -7,7 +7,7 @@ import { sidebarZh } from './sidebar.zh'
 // SkillPort docs site config.
 // srcDir defaults to the directory passed on CLI: `vitepress dev docs`.
 // outDir is relative to srcDir, so it lands at <repo>/dist-docs and never
-// collides with the Tauri/Vite app bundle in <repo>/dist.
+// collides with the 1.x Tauri/Vite app bundle in <repo>/dist.
 export default defineConfig({
   title: 'SkillPort',
   description: 'Manage AI agent skills across platforms.',
@@ -23,6 +23,10 @@ export default defineConfig({
     'research-report.md',
     'vitepress-plan.md',
     'codex-handoffs/**',
+    // Internal 2.0 migration specs and archived design contracts link to repo
+    // files outside docs/, so they stay out of the public site.
+    'specs/**',
+    'design/**',
   ],
   themeConfig: {
     socialLinks: [

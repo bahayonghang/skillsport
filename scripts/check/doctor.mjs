@@ -8,7 +8,7 @@ const repoRoot = resolveRepoRoot(import.meta.url);
 
 export const TOOLCHAIN = Object.freeze({
   nodeMajor: 26,
-  rust: "1.98.0",
+  rust: "1.100.0",
 });
 
 const secretNamePattern = /(token|secret|password|passwd|api[_-]?key|private[_-]?key|credential)/i;
@@ -190,20 +190,6 @@ function checkTarget(options) {
   };
 }
 
-function checkTauri(options) {
-  const binaryName = options.platform === "win32" ? "tauri.cmd" : "tauri";
-  const path = join(options.cwd, "node_modules", ".bin", binaryName);
-  const present = options.fileExists(path);
-  return {
-    id: "tauri-cli",
-    label: "Tauri CLI",
-    status: present ? "ok" : "missing",
-    expected: "installed",
-    actual: present ? "installed" : "not installed",
-    hint: present ? undefined : "run pnpm install",
-  };
-}
-
 export function collectDoctorChecks({
   platform = process.platform,
   cwd = repoRoot,
@@ -236,7 +222,7 @@ export function collectDoctorChecks({
       args: ["--version"],
       expected: TOOLCHAIN.rust,
       mode: "exact",
-      hint: "install or select Rust 1.98.0 with rustup",
+      hint: "install or select Rust 1.100.0 with rustup",
     }, options),
     checkVersion({
       id: "cargo",
@@ -245,7 +231,7 @@ export function collectDoctorChecks({
       args: ["--version"],
       expected: TOOLCHAIN.rust,
       mode: "exact",
-      hint: "install or select Rust 1.98.0 with rustup",
+      hint: "install or select Rust 1.100.0 with rustup",
     }, options),
     checkPresence({
       id: "just",
@@ -264,7 +250,7 @@ export function collectDoctorChecks({
   ];
 
   if (platform === "win32") {
-    checks.push(checkTarget(options), checkTauri(options));
+    checks.push(checkTarget(options));
   }
 
   return checks;

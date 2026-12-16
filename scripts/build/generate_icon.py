@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Describe how to rebuild SkillPort platform icons.
 
-The tracked master is `src-tauri/icons/icon-source.png` (Skill Distribution).
-The browser favicon uses the generated `32x32.png` from the same set.
+The tracked master is `packaging/icons/icon-source.png` (Skill Distribution).
 This script does not draw a new icon and does not overwrite that file.
 
-Rebuild platform sizes with:
-
-    pnpm tauri icon src-tauri/icons/icon-source.png --ios-color "#d9f0e8"
+Regenerate platform icons (`icon.ico`, `icon.icns`, `32x32.png`, `128x128.png`,
+`128x128@2x.png`, `icon.png`) under `packaging/icons/` from that master.
 """
 
 from __future__ import annotations
@@ -37,7 +35,7 @@ def resolve_repo_root(start: Path) -> Path:
 
 
 ROOT = resolve_repo_root(Path(__file__))
-MASTER = ROOT / "src-tauri" / "icons" / "icon-source.png"
+MASTER = ROOT / "packaging" / "icons" / "icon-source.png"
 
 
 def main() -> int:
@@ -46,8 +44,8 @@ def main() -> int:
         return 1
     print(f"Tracked icon master: {MASTER.relative_to(ROOT)}")
     print(
-        'Rebuild platform icons with: '
-        'pnpm tauri icon src-tauri/icons/icon-source.png --ios-color "#d9f0e8"'
+        "Regenerate platform icons into packaging/icons/ from "
+        "packaging/icons/icon-source.png."
     )
     return 0
 

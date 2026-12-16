@@ -1,0 +1,429 @@
+//! Usage view projections. No GPUI state, clock or I/O.
+
+/// One sort per snapshot. Interaction only reads an already classified cell.
+pub fn heat_levels(counts: &[i64]) -> Vec<usize> {
+    let mut positive: Vec<_> = counts.iter().copied().filter(|n| *n > 0).collect();
+    positive.sort_unstable();
+    if positive.len() < 5 {
+        let max = positive.last().copied().unwrap_or(1) as f64;
+        return counts
+            .iter()
+            .map(|&n| (n as f64 / max * 5.).ceil() as usize)
+            .collect();
+    }
+    let cuts = [0.25, 0.5, 0.75, 0.9].map(|p| {
+        let i = (positive.len() - 1) as f64 * p;
+        let a = positive[i.floor() as usize];
+        let b = positive[i.ceil() as usize];
+        a as f64 + (b - a) as f64 * i.fract()
+    });
+    counts
+        .iter()
+        .map(|&n| {
+            if n <= 0 {
+                0
+            } else {
+                1 + cuts.partition_point(|c| *c < n as f64)
+            }
+        })
+        .collect()
+}
+
+use skillport_core::services::usage::{
+    aggregate::{RecentSkillCall, SkillUsageSummary},
+    UsageSkillMatchStatus,
+};
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Installed,
+    Unlinked,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sort {
+    #[default]
+    Count,
+    Recent,
+    Name,
+}
+
+pub fn ranking(rows: &[SkillUsageSummary], filter: Filter, sort: Sort) -> Vec<usize> {
+    let mut ranks: Vec<_> = (0..rows.len())
+        .filter(|&i| {
+            let installed = rows[i].match_status == UsageSkillMatchStatus::Matched;
+            match filter {
+                Filter::All => true,
+                Filter::Installed => installed,
+                Filter::Unlinked => !installed,
+            }
+        })
+        .collect();
+    ranks.sort_unstable_by(|&a, &b| {
+        let (a, b) = (&rows[a], &rows[b]);
+        let name = || a.skill.cmp(&b.skill);
+        let recent = || b.last_used_ms.cmp(&a.last_used_ms).then_with(name);
+        match sort {
+            Sort::Count => b.count.cmp(&a.count).then_with(recent),
+            Sort::Recent => recent(),
+            Sort::Name => name(),
+        }
+    });
+    ranks
+}
+
+pub fn project_name(path: &str) -> &str {
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+}
+
+/// Avoid putting session IDs or project paths in element identifiers.
+pub fn recent_keys(calls: &[RecentSkillCall]) -> Vec<u64> {
+    let mut seen = HashMap::new();
+    calls
+        .iter()
+        .map(|call| {
+            let fact = (
+                &call.skill,
+                call.timestamp_ms,
+                &call.project,
+                &call.session_id,
+                &call.source,
+            );
+            let ordinal = seen.entry(fact).or_insert(0usize);
+            let mut hash = DefaultHasher::new();
+            (fact, *ordinal).hash(&mut hash);
+            *ordinal += 1;
+            hash.finish()
+        })
+        .collect()
+}
+
+use skillport_core::services::usage::aggregate::{
+    UnusedSkillEntry, UnusedSkillOrigin, UnusedSkillStatus, UnusedSkillsReport,
+};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lock {
+    Pending,
+    Shared,
+    ReadOnly,
+    Kind,
+    NoRow,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Install {
+    pub skill: String,
+    pub agent: String,
+    pub row: Option<String>,
+}
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub id: Install,
+    pub disabled: Option<Lock>,
+}
+
+pub fn targets(item: &UnusedSkillEntry) -> Vec<Target> {
+    match item.origin {
+        UnusedSkillOrigin::Central => item
+            .agents
+            .iter()
+            .map(|a| Target {
+                id: Install {
+                    skill: item.skill_id.clone().unwrap_or_default(),
+                    agent: a.agent_id.clone(),
+                    row: None,
+                },
+                disabled: if a.has_pending_recovery {
+                    Some(Lock::Pending)
+                } else if a.agent_id == "central" || a.link_type == "native" {
+                    Some(Lock::Shared)
+                } else if item.skill_id.is_none() {
+                    Some(Lock::NoRow)
+                } else {
+                    None
+                },
+            })
+            .collect(),
+        UnusedSkillOrigin::Platform => item
+            .installs
+            .iter()
+            .map(|a| Target {
+                id: Install {
+                    skill: a.skill_id.clone(),
+                    agent: a.agent_id.clone(),
+                    row: a.row_id.clone(),
+                },
+                disabled: if a.has_pending_recovery {
+                    Some(Lock::Pending)
+                } else if a.is_read_only {
+                    Some(Lock::ReadOnly)
+                } else if a.source_kind.as_deref() != Some("user") {
+                    Some(Lock::Kind)
+                } else if a.row_id.as_deref().is_none_or(str::is_empty) {
+                    Some(Lock::NoRow)
+                } else {
+                    None
+                },
+            })
+            .collect(),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UnusedSort {
+    Idle,
+    Size,
+    Name,
+}
+pub struct Unused {
+    pub days: u32,
+    pub status: Option<UnusedSkillStatus>,
+    pub sort: UnusedSort,
+}
+impl Default for Unused {
+    fn default() -> Self {
+        Self {
+            days: 90,
+            status: None,
+            sort: UnusedSort::Idle,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Projection {
+    pub count: usize,
+    pub total: usize,
+    pub rows: Vec<UnusedRow>,
+}
+pub struct UnusedRow {
+    pub index: usize,
+    pub agent: Option<String>,
+    pub status: UnusedSkillStatus,
+}
+
+impl UnusedRow {
+    pub fn entry<'a>(&self, report: &'a UnusedSkillsReport) -> &'a UnusedSkillEntry {
+        if self.agent.is_some() {
+            &report.platforms[self.index]
+        } else {
+            &report.central[self.index]
+        }
+    }
+}
+impl Unused {
+    pub fn project(&self, report: &UnusedSkillsReport, now: i64) -> Projection {
+        let mut out = Projection::default();
+        for (index, entry) in report
+            .central
+            .iter()
+            .enumerate()
+            .chain(report.platforms.iter().enumerate())
+        {
+            let status = if entry.call_count == 0 {
+                UnusedSkillStatus::NeverUsed
+            } else if let Some(last) = entry.last_used_ms {
+                if now.saturating_sub(last) < i64::from(self.days) * 86_400_000 {
+                    continue;
+                }
+                UnusedSkillStatus::Stale
+            } else {
+                entry.status
+            };
+            out.total += 1;
+            if self.status.is_some_and(|s| s != status) {
+                continue;
+            }
+            match entry.origin {
+                UnusedSkillOrigin::Central => out.rows.push(UnusedRow {
+                    index,
+                    agent: None,
+                    status,
+                }),
+                UnusedSkillOrigin::Platform => {
+                    let agents = entry
+                        .installs
+                        .iter()
+                        .map(|a| &a.agent_id)
+                        .collect::<BTreeSet<_>>();
+                    if agents.is_empty() {
+                        continue;
+                    }
+                    out.rows.extend(agents.into_iter().map(|a| UnusedRow {
+                        index,
+                        agent: Some(a.clone()),
+                        status,
+                    }));
+                }
+            }
+            out.count += 1;
+        }
+        out.rows.sort_by(|a, b| {
+            a.agent.cmp(&b.agent).then_with(|| {
+                let (a, b) = (a.entry(report), b.entry(report));
+                let idle = |e: &UnusedSkillEntry| e.last_used_ms.filter(|_| e.call_count != 0);
+                match self.sort {
+                    UnusedSort::Idle => idle(a).cmp(&idle(b)),
+                    UnusedSort::Size => b.static_byte_count.cmp(&a.static_byte_count),
+                    UnusedSort::Name => std::cmp::Ordering::Equal,
+                }
+                .then_with(|| a.name.cmp(&b.name))
+            })
+        });
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unused_is_reclassified_per_threshold_and_keeps_every_observation() {
+        use skillport_core::services::usage::aggregate::*;
+        let install = |agent: &str, kind: &str| UnusedPlatformInstall {
+            agent_id: agent.into(),
+            skill_id: "id".into(),
+            row_id: Some(format!("{agent}-{kind}")),
+            source_kind: Some(kind.into()),
+            link_type: "copy".into(),
+            is_read_only: false,
+            installed_path: String::new(),
+            has_pending_recovery: false,
+        };
+        let mut item = UnusedSkillEntry {
+            skill_id: None,
+            name: "test".into(),
+            origin: UnusedSkillOrigin::Platform,
+            agents: vec![],
+            installs: vec![
+                install("a", "user"),
+                install("a", "plugin"),
+                install("b", "user"),
+            ],
+            status: UnusedSkillStatus::Stale,
+            call_count: 1,
+            last_used_ms: Some(0),
+            static_token_estimate: None,
+            static_byte_count: None,
+            match_status: UsageSkillMatchStatus::Unmatched,
+            installed_path: None,
+        };
+        let rows = targets(&item);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].id.row.as_deref(), Some("a-user"));
+        assert_eq!(rows[1].disabled, Some(Lock::Kind));
+        assert_eq!(rows[2].id.agent, "b");
+        item.installs[0].row_id = None;
+        item.installs[1].is_read_only = true;
+        item.installs[2].has_pending_recovery = true;
+        assert_eq!(
+            targets(&item)
+                .iter()
+                .map(|t| t.disabled.unwrap())
+                .collect::<Vec<_>>(),
+            [Lock::NoRow, Lock::ReadOnly, Lock::Pending]
+        );
+        let report = UnusedSkillsReport {
+            central: vec![],
+            platforms: vec![item.clone()],
+        };
+        let now = 60 * 86_400_000i64;
+        assert_eq!(Unused::default().project(&report, now).count, 0);
+        let mut filters = Unused {
+            days: 60,
+            ..Default::default()
+        };
+        let visible = filters.project(&report, now);
+        assert_eq!(
+            (visible.total, visible.count, visible.rows.len()),
+            (1, 1, 2)
+        );
+        filters.status = Some(UnusedSkillStatus::NeverUsed);
+        assert!(filters.project(&report, now).rows.is_empty());
+        item.origin = UnusedSkillOrigin::Central;
+        item.skill_id = Some("test".into());
+        for link in ["native", "copy"] {
+            item.agents.push(UnusedAgentInstall {
+                agent_id: "a".into(),
+                installed_path: String::new(),
+                link_type: link.into(),
+                has_pending_recovery: false,
+            });
+        }
+        let rows = targets(&item);
+        assert_eq!(rows[0].disabled, Some(Lock::Shared));
+        assert_eq!(rows[1].id.row, None);
+        assert!(rows[1].disabled.is_none());
+    }
+
+    #[test]
+    fn ranking_filters_the_whole_snapshot_before_sort_and_recent_preserves_duplicates() {
+        use skillport_core::services::usage::{aggregate::*, UsageSkillMatchStatus::*};
+        let mut rows = (0..10000)
+            .map(|i| SkillUsageSummary {
+                skill: format!("skill-{i:05}"),
+                count: 1,
+                projects: 1,
+                sessions: 1,
+                last_used_ms: 1,
+                match_status: Matched,
+                resolved_skill_id: Some(i.to_string()),
+                static_token_estimate: None,
+                static_byte_count: None,
+            })
+            .collect::<Vec<_>>();
+        rows[51].last_used_ms = 2;
+        rows[9998].match_status = Ambiguous;
+        rows[9999].match_status = Unmatched;
+        rows[9999].count = 3;
+        assert_eq!(
+            &ranking(&rows, Filter::All, Sort::Count)[..3],
+            &[9999, 51, 0]
+        );
+        assert_eq!(ranking(&rows, Filter::Installed, Sort::Recent).len(), 9998);
+        assert_eq!(ranking(&rows, Filter::Installed, Sort::Recent)[0], 51);
+        assert_eq!(ranking(&rows, Filter::Unlinked, Sort::Name), [9998, 9999]);
+        let call = RecentSkillCall {
+            skill: "review".into(),
+            timestamp_ms: 1,
+            project: "D:/box/private/project/".into(),
+            session_id: "abc".into(),
+            source: "Claude".into(),
+            match_status: Unmatched,
+            resolved_skill_id: None,
+        };
+        assert_eq!(project_name(&call.project), "project");
+        assert_eq!(project_name(r"D:\box\private\project"), "project");
+        let mut other = call.clone();
+        other.source = "Codex".into();
+        let keys = recent_keys(&[call.clone(), call.clone()]);
+        assert_ne!(keys[0], keys[1]);
+        let more = recent_keys(&[other, call.clone(), call]);
+        assert_ne!(keys[0], more[0]);
+        assert_eq!(keys, more[1..]);
+    }
+
+    #[test]
+    fn heat_levels_separate_zero_handle_sparse_days_and_interpolate_ties() {
+        for (counts, expected) in [
+            (vec![0, 0, 0, 0], vec![0; 4]),
+            (vec![0, 1], vec![0, 5]),
+            (vec![1, 4, 9, 16], vec![1, 2, 3, 5]),
+            (vec![7; 6], vec![1; 6]),
+            (vec![0, 1, 2, 3, 4, 5, 100], vec![0, 1, 1, 2, 3, 4, 5]),
+            (
+                vec![1, 2, 2, 2, 3, 3, 9_007_199_254_740_991],
+                vec![1, 1, 1, 1, 3, 3, 5],
+            ),
+        ] {
+            assert_eq!(heat_levels(&counts), expected);
+        }
+    }
+}

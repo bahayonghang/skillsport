@@ -36,7 +36,7 @@
 
 ## Generated files
 
-<!-- If Rust commands or schema changed, mention `pnpm docs:gen` and the generated files reviewed. Use `N/A` otherwise. -->
+<!-- For schema changes mention `pnpm docs:gen`. For 1.x command changes mention `pnpm docs:ipc`. List generated files reviewed. Use `N/A` otherwise. -->
 
 ## Merge path
 

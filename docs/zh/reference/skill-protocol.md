@@ -51,7 +51,7 @@ agent 会读取的 markdown 正文，作为工作指令。
 
 ## 正文
 
-正文通过 `react-markdown` + GFM 渲染。代码块按语言 fence 着色。
+技能详情提供 Markdown 预览与独立的源码视图。
 
 ## 校验
 

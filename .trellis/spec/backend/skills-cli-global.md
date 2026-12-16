@@ -83,7 +83,7 @@ pub async fn skills_cli_retry_update_recovery(
 ```
 
 Frontend: only `src/stores/skillsCliStore.ts` may `invoke` these commands.
-Renderer job IDs follow `job-correlation-cancellation.md`. Reveal does not accept a path.
+Desktop job IDs follow [job correlation](../desktop/job-correlation-cancellation.md). Reveal does not accept a path.
 Export writer owns atomic persist; the renderer never receives filesystem write authority.
 `batchProgress` is the duplicate-submit lock for serial store loops (cleanup, apply-by-repo, Local per-item unlink). Do not fold that lock into `skillsCliOperationBusy`: serial `applyUpdates` clears the exclusive job between groups and would throw busy mid-batch.
 Remote link/unlink batches call `skills_cli_link_platform_batch` / `skills_cli_unlink_platform_batch` once so SSH round-trips stay `ceil(N/K)+C`. Local keeps the per-item commands.
@@ -218,7 +218,7 @@ Cleanup candidates are skills whose placements are all `unavailable`. Group `sta
 - **Origin**: Local `get_skills_by_agent` annotates `install_origin` via
   `classify_local_path_origin`. Renderer never reads the lock.
   `link_type === "symlink"` is not automatically Central
-  (`platform-origin-classification.md`). Remote placement `install_origin` is
+  ([platform origin](../desktop/platform-origin-classification.md)). Remote placement `install_origin` is
   always `None` (fail-closed); do not implement a remote guess.
 - **Selection**: candidate platforms = detected ∩ mapped. Default selected =
   those that are enabled. Empty skill or platform lists refuse add. Every seed

@@ -3,6 +3,8 @@ dist/
 build/
 out/
 target/
+# Rust source modules named `target` (e.g. models/target/tests.rs) are code, not build output.
+!/crates/*/src/**/target/
 src-tauri/target/
 /dist-docs/
 /docs/.vitepress/cache/

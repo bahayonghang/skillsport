@@ -6,8 +6,8 @@ or the `skillport-cli` compatibility boundary.
 ## Central And Persistence
 
 - Keep database schema, skill `uid` semantics, reference resolution, import/install services, and
-  Central file mutations compatible across all entry points. A fix in only a Tauri command or only
-  a CLI path is not sufficient.
+  Central file mutations compatible across all entry points. Cover GPUI, the CLI and the remaining
+  1.x command adapters.
 - Put shared behavior in Rust services/repositories, use backward-compatible migrations, and do
   not regenerate persisted `uid` values.
 - Reuse the existing Central mutation lock and installation/linker path, especially

@@ -26,7 +26,7 @@ closed `issue` and `diagnostic` enums plus `canRebuild` and `backupCreated`.
 
 ## 3. Contracts
 
-- Tauri manages `StartupCoordinator` before opening the database. Startup
+- The 1.x Tauri shell manages `StartupCoordinator` before opening the database. Startup
   commands depend on that coordinator and `AppHandle`, never `AppState`.
 - Directory creation failure becomes fatal. Pool-open failure becomes
   `database_open_failed`; preflight, migration, FK, and seed failures become
@@ -51,9 +51,31 @@ closed `issue` and `diagnostic` enums plus `canRebuild` and `backupCreated`.
   the actual current directory. Incomplete rollback is fatal and clean DB
   initialization must not run. Published recovery backups are never pruned
   automatically.
-- Cold-start and recovered-start success use the same `install_ready_state`
-  path. `AppState` is managed before ready-only secret and legacy-Central jobs
-  are spawned; the coordinator publishes `ready` only after installation.
+- Cold-start and recovered-start success use the same core path,
+  `skillport_core::services::startup::run_startup_attempt(host, coordinator,
+  backup_created)` (`services/startup/ready.rs`): pending Central operation
+  recovery, target-config recovery, one `AppState::new` installation through
+  the shell's `StartupHost::install_state` (Tauri: `app.manage`), the
+  interrupted-operation sweep, then the PAT / AI key secure-storage migrations
+  and the legacy Central migration detached on the core runtime. `AppState` is
+  installed before those jobs are spawned; the coordinator publishes `ready`
+  only after installation. The startup commands live in
+  `skillport_core::operations::startup`; the shell only supplies its host and
+  how to exit. Test: `crates/skillport-core/tests/startup_ready.rs`.
+- Retry and rebuild are AppState-free:
+  `services::startup::retry_startup_attempt(host, coordinator) -> StartupStatus`
+  and `rebuild_startup_attempt(host, coordinator) -> Result<StartupStatus,
+  RebuildUnavailable>` (`services/startup/recover.rs`) take the coordinator's
+  operation lock and need only the `StartupHost`, because no `AppState` exists
+  while start-up has failed. Test: `crates/skillport-core/tests/startup_recovery.rs`.
+- The 2.0 desktop (`crates/skillport-desktop`) starts the attempt before
+  `gpui` runs: `CoreState::pending()` plus `CoreStartup::begin`
+  (`models/startup.rs`) run `run_startup_attempt` on the core runtime, and
+  `DesktopStartupHost::install_state` installs into `CoreState`, whose `get()`
+  waits until then. The first frame shows only the shell; `StartupModel`
+  replaces the body with the recovery view (`shell/startup_view.rs`: retry,
+  rebuild only for `canRebuild`, exit) and shows the migration notice when the
+  legacy Central migration runs longer than 400 ms.
 - The renderer's Zustand startup store is the sole startup IPC owner.
   `StartupGate` mounts the normal app only for `ready`, while loading and both
   failure states still show the hidden main window after the first status call.

@@ -46,7 +46,7 @@ pool-only initialization are test-only or documented legacy-fixture seams.
   immutable history, not a second implementation. Its path must have a scoped
   `text eol=lf` Git attribute so an `autocrlf` checkout preserves its bytes.
 - Frozen tag SQL fixtures are raw-byte locked by `fixtureSha256`. Every
-  `src-tauri/tests/fixtures/db/*.sql` file must be checked out as LF through a
+  `crates/skillport-core/tests/fixtures/db/*.sql` file must be checked out as LF through a
   path-scoped `.gitattributes` rule. Do not normalize the checksum assertion or
   update the manifest for CRLF-only drift; that would weaken the immutable
   fixture contract instead of fixing checkout bytes.
@@ -163,12 +163,12 @@ repair audit, restore, and FK validation are never best effort.
 ## 6. Tests Required
 
 - Manifest/checksum-locked readable SQL fixtures for all five selected tags.
-- `git check-attr eol -- src-tauri/tests/fixtures/db/0_10_9.sql` reports `lf`;
+- `git check-attr eol -- crates/skillport-core/tests/fixtures/db/0_10_9.sql` reports `lf`;
   an autocrlf checkout of all five SQL fixtures preserves their manifest SHA-256
   digests before the focused fixture-lock test runs.
 - A locked digest for each descriptor, including migrations 3 and 4; changing
   runtime repair code alone must not change an already-released migration digest.
-- `git check-attr eol -- src-tauri/src/db/migrations/versions/v1.source.txt` and
+- `git check-attr eol -- crates/skillport-core/src/db/migrations/versions/v1.source.txt` and
   the equivalent `v2.source.txt` path report `lf`; an `autocrlf` checkout preserves
   the snapshot bytes and the locked migration-1/2 digests.
 - Fixture pre-schema assertions, six contiguous migration rows, preserved

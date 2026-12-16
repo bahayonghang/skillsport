@@ -16,11 +16,11 @@ Live session loading for Claude, Codex, and OMP has not been run here and remain
 | Static files / imports / gitignore exceptions | Tracked paths, `@AGENTS.md` import, hook file bytes, skill text | That a session loaded them |
 | CLI `--version` / `--help` / `codex features list` | Binary present; flag and feature names | Agent registry, hook firing, provider/model |
 | `grok inspect --json` | Inspected projectRoot, instruction paths, hook/skill/agent lists, trust flags | Hook execution, provider availability, a passing session |
-| Python / Vitest / `docs:gen:check` | Named tests and read-only docs checks on this machine | Hosted Linux/macOS runners, native WebView, installer |
+| Python / `node --test` / `docs:gen:check` | Named tests and read-only docs checks on this machine | Hosted Linux/macOS runners, native GPUI, installer |
 | Five-tool live session | Only after an authorized real session | Must not be inferred from help text or inspect |
 
 A documentation or contract-test PASS is not a Windows installer, Authenticode, or product
-release result. A frontend-only build does not establish packaging acceptance.
+release result. A compile-only build does not establish packaging or release acceptance.
 
 ## Model routing (prompt convention)
 
@@ -150,8 +150,9 @@ Historical pin results do not establish current gate results.
 
 `.gitignore` layered exceptions for two inject hooks and three Kimi skills. Hooks SHA256
 `e4eee1adbebb5c45bd615254fc33e56f7b29dea841b372f4fb58aba6a33c355b` (both inject files
-identical). Tracked. Required-hook absence fails closed. `rust-platform` lane is clippy →
-cargo test → trellis-python (Windows `python` / POSIX `python3`). Isolated
+identical). Tracked. Required-hook absence fails closed. At that milestone the
+`rust-platform` lane included `trellis-python`. For the current checks see
+[Build and test](build-and-test.md#rust-platform-lane). Isolated
 `trellis init --skip-existing` left hook bytes unchanged. Python 54 / 4 skip. Vitest
 `runCi` + contract 18 passed **direct**. Missing-hook fixture exit 1.
 

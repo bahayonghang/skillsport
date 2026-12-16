@@ -1,0 +1,9 @@
+# SYNTHETIC fixture, hand-written from the PresentMon 1.x README CSV column list (v1 metrics); not a real capture.
+Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,PresentMode,AllowsTearing,TimeInSeconds,QPCTime,msInPresentAPI,msUntilRenderComplete,msUntilDisplayed,Dropped,msBetweenPresents,msBetweenDisplayChange
+skillport-desktop.exe,4242,0x000001F0A0B0C0D0,DXGI,1,0,Composed: Flip,0,5.120000,1000500,0.210,1.100,16.500,0,16.700,16.700
+skillport-desktop.exe,4242,0x000001F0A0B0C0D0,DXGI,1,0,Composed: Flip,0,5.153000,1000200,0.190,1.050,0.000,1,33.400,0.000
+skillport-desktop.exe,4242,0x000001F0A0B0C0D0,DXGI,1,0,Composed: Flip,0,5.653000,1000900,0.200,1.000,0.000,1,500.000,0.000
+msedgewebview2.exe,4243,0x000001F0A0B0C0E0,D3D9,1,0,Composed: Flip,0,6.000000,1000100,0.300,2.000,16.600,0,16.600,16.600
+msedgewebview2.exe,4243,0x000001F0A0B0C0E0,D3D9,1,0,Composed: Flip,0,6.017000,1001000,0.300,2.000,16.600,0,16.700,16.600
+msedgewebview2.exe,4243,0x000001F0A0B0C0E0,D3D9,1,0,Composed: Flip,0,6.034000,1001100,0.300,2.000,16.600,0,16.700,16.600
+explorer.exe,999,0x000001F0A0B0C0F0,DXGI,1,0,Composed: Flip,0,7.000000,1000000,0.100,1.000,16.600,0,16.600,16.600

@@ -1,23 +1,20 @@
 # Settings
 
-Settings is the single panel where every configuration lives. Each section is independent; changes are persisted immediately and apply to the current target (Local or the active SSH target, where applicable).
+Use the left rail to select a category. Search by a label in either language or a setting key to jump to a row.
 
-## Sections
-
-| Section | Purpose |
-|---------|---------|
-| Scan Directories | Add or remove project paths Discover should scan. |
-| Custom Platforms | Define new platforms (id, display name, skills directory, category). |
-| Platform Visibility | Hide platforms you do not use; they still scan in the background. |
-| Remote Targets | SSH targets used by [SSH Remote](./ssh-remote). |
-| GitHub PAT | Personal access token for [Marketplace](./marketplace) and [GitHub Import](./github-import). |
-| AI | Provider and key for [AI Explanation](./ai-explanation). |
-| About | App version, database path, links to changelog and security docs. |
+| Category | Controls |
+| --- | --- |
+| Appearance | Language, theme, material and fonts |
+| Connections | SSH and WSL targets |
+| Platforms | Supported agents and custom platforms |
+| Integrations | GitHub and AI configuration |
+| Skill sources | Source registries |
+| About | Version and update checks |
 
 ## Behaviour rules
 
-- **Local-first**: every value lives in `~/.skillsmanage/db.sqlite` (or the matching per-target cache database under `~/.skillsmanage/targets/<id>/`).
-- **Atomic updates**: setting changes commit immediately; no separate "save" button. Closing the dialog does not roll anything back.
+- **Local-first** — preferences stay local. Credentials are protected separately by `SecretStore`.
+- **Saving** — appearance changes apply immediately. Follow the save and validation controls on connection and integration forms.
 - **No hidden migrations**: switching the active SSH target swaps the cache file rather than mutating the previous one.
 - **Hidden paths**: secrets (GitHub PAT, AI keys, SSH passwords) appear masked after first save and can be cleared but not re-displayed in plain text.
 
@@ -25,7 +22,7 @@ Settings is the single panel where every configuration lives. Each section is in
 
 1. Add a **GitHub PAT** if you plan to use Marketplace or GitHub Import.
 2. Configure an **AI** provider only if you want to generate explanations.
-3. Add **Scan Directories** for any project directories you care about.
+3. Add local project directories in **Projects**.
 4. Optionally hide platforms you never use under **Platform Visibility**.
 5. Add **Remote Targets** if you manage SSH-accessible machines.
 

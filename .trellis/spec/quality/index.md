@@ -1,5 +1,9 @@
 # Quality Specs
 
+See [desktop verification](../desktop/boundaries.md) for GPUI. WebView, jsdom,
+renderer and Tauri checks below apply to 1.x compatibility only. Repository
+scripts and VitePress checks cover both paths.
+
 ## Guidelines
 
 - [Repository CI Quality Gate](./ci-quality-gate.md)

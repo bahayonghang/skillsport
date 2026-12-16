@@ -80,7 +80,7 @@ applies bytes they never confirmed.
 **Good**: Make the handle required and fail closed with a coded error the UI turns
 into "look again". See
 [GitHub Import Preview Contract](../backend/github-import-preview-contract.md)
-and [GitHub Preview Snapshot Token Contract](../frontend/github-preview-snapshot-token.md).
+and [GitHub Preview Snapshot Token Contract](../desktop/marketplace.md).
 
 ---
 

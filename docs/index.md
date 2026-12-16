@@ -4,7 +4,7 @@ layout: home
 hero:
   name: SkillPort
   text: One desktop app for AI agent skills
-  tagline: Manage a Central skill library, install across 27+ platforms, and sync from Marketplace or GitHub.
+  tagline: SkillPort 2.0 uses a native GPUI desktop. Manage a Central skill library, install across 27+ platforms, and sync from Marketplace or GitHub.
   actions:
     - theme: brand
       text: Get Started
@@ -26,7 +26,7 @@ features:
   - title: Collections and Discover
     details: Group skills into collections for batch install, and scan local projects to import project-level skill libraries.
   - title: Bilingual UI and themes
-    details: English and Simplified Chinese interface, Glass Light and Glass Dark themes, Windows 11 Mica window material, and onboarding. No telemetry.
+    details: English and Simplified Chinese. Follow the system or choose light or dark. Use Windows 11 Mica or a solid background.
   - title: Local-first, privacy-aware
-    details: Metadata, settings, and AI explanation cache stay in a local SQLite database. Network calls only happen when you trigger them.
+    details: Metadata, settings, and AI explanation cache stay in a local SQLite database. When enabled, SkillPort checks for updates on startup. Downloads need confirmation.
 ---
