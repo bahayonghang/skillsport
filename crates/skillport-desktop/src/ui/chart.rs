@@ -3,9 +3,22 @@ use gpui_component::chart::BarChart;
 
 use crate::theme::{
     self,
-    tokens::{radius, size},
+    tokens::{dashboard as geo, radius, size, Tint, Tokens},
     typography::{TextRole, TypographyExt as _},
 };
+
+/// Opaque bar fill for one day in the 14-day Activity chart.
+///
+/// Active days use full emerald `accent`; zero-count days use the lowest
+/// non-zero accent tint composited onto `chart_canvas` so the baseline stub
+/// remains subtly visible across all four material chains.
+pub fn activity_bar_fill(count: u32, tokens: &Tokens) -> Tint {
+    if count > 0 {
+        tokens.accent
+    } else {
+        tokens.usage_levels()[1]
+    }
+}
 
 /// A single series of local calendar days, oldest first. Each value has
 /// a text equivalent even if a zero-height bar can't be hovered.
@@ -26,7 +39,8 @@ pub fn activity_chart(
         .interactive(interactive)
         .band(|day| day.0.clone())
         .value(|day| day.1 as f32)
-        .fill(move |_, _, _, _| Hsla::from(tokens.accent))
+        .min_length(f32::from(geo::ACTIVITY_BAR_MIN_H))
+        .fill(move |day, _, _, _| Hsla::from(activity_bar_fill(day.1, &tokens)))
         .label_axis(false)
         .grid(false)
         .padding_inner(0.25)
@@ -44,4 +58,27 @@ pub fn activity_chart(
         .h(size::ACTIVITY_PLOT_H)
         .bg(tokens.chart_canvas())
         .child(bars)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_zero_day_stub_has_visible_height_and_distinct_opaque_fill() {
+        assert!(f32::from(geo::ACTIVITY_BAR_MIN_H) >= 2.0);
+        for tokens in [
+            Tokens::light(),
+            Tokens::dark(),
+            Tokens::light().opaque(),
+            Tokens::dark().opaque(),
+        ] {
+            let zero = activity_bar_fill(0, &tokens);
+            let active = activity_bar_fill(4, &tokens);
+            assert!(zero.is_opaque(), "zero-day stub fill must stay opaque");
+            assert_eq!(active, tokens.accent);
+            assert_ne!(zero, active);
+            assert_ne!(zero, tokens.chart_canvas());
+        }
+    }
 }

@@ -63,7 +63,7 @@ impl DashboardSource for Sample {
             Ok((1..=days)
                 .map(|i| DailyOperationCount {
                     date: format!("2026-07-{i:02}"),
-                    count: i,
+                    count: if i % 4 == 0 { 0 } else { i },
                 })
                 .collect())
         })
@@ -394,4 +394,243 @@ fn dashboard_scrolls_smoothly_without_rebuilding_cache_and_invalidates_on_update
         "language switch must invalidate cache"
     );
     cx.update(|_, cx| i18n::switch_language(Language::En, cx));
+}
+
+#[gpui::test]
+fn dashboard_work_queues_render_six_equal_height_stat_tiles_across_6_3_2_breakpoints(
+    cx: &mut TestAppContext,
+) {
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Dashboard,
+            dashboard: Some(Arc::new(Sample::default())),
+            ..Default::default()
+        },
+    );
+    wait(cx, "dashboard-readiness-65");
+    wait(cx, "dashboard-queue-central");
+    wait(cx, "dashboard-queue-sources");
+
+    let tile_ids = [
+        "dashboard-queue-central",
+        "dashboard-updates",
+        "dashboard-review",
+        "dashboard-uncategorized",
+        "dashboard-unassigned",
+        "dashboard-queue-sources",
+    ];
+
+    // 1) Wide default 1200x800 (~968 px content >= 960 px): 6 columns on 1 row, equal height.
+    let panel = cx
+        .debug_bounds("dashboard-work-queues")
+        .expect("dashboard-work-queues bounds");
+    let wide_bounds: Vec<_> = tile_ids
+        .iter()
+        .map(|id| {
+            cx.debug_bounds(id)
+                .unwrap_or_else(|| panic!("missing {id}"))
+        })
+        .collect();
+    let row_y = wide_bounds[0].origin.y;
+    let row_h = wide_bounds[0].size.height;
+    for (id, b) in tile_ids.iter().zip(&wide_bounds) {
+        assert!(
+            (f32::from(b.origin.y) - f32::from(row_y)).abs() <= 1.0,
+            "6-col wide: {id} should sit on row 1 (y={:?} vs {:?})",
+            b.origin.y,
+            row_y
+        );
+        assert!(
+            (f32::from(b.size.height) - f32::from(row_h)).abs() <= 1.0,
+            "6-col wide: {id} should have equal height ({:?} vs {:?})",
+            b.size.height,
+            row_h
+        );
+        assert!(
+            f32::from(b.right()) <= f32::from(panel.right()) + 1.0,
+            "6-col wide: {id} right edge {:?} overflows panel {:?}",
+            b.right(),
+            panel.right()
+        );
+    }
+
+    // 2) Medium 1024x700 (~792 px content in 720..960 px): 3 columns across 2 rows.
+    cx.simulate_resize(gpui::size(gpui::px(1024.), gpui::px(700.)));
+    redraw(cx);
+    let med_bounds: Vec<_> = tile_ids
+        .iter()
+        .map(|id| {
+            cx.debug_bounds(id)
+                .unwrap_or_else(|| panic!("missing {id}"))
+        })
+        .collect();
+    assert_eq!(med_bounds[0].origin.y, med_bounds[1].origin.y);
+    assert_eq!(med_bounds[1].origin.y, med_bounds[2].origin.y);
+    assert!(med_bounds[3].origin.y > med_bounds[0].origin.y);
+    assert_eq!(med_bounds[3].origin.y, med_bounds[4].origin.y);
+    assert_eq!(med_bounds[4].origin.y, med_bounds[5].origin.y);
+
+    // 3) Narrow 760x480 (~708 px content < 720 px): 2 columns across 3 rows.
+    cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
+    wait(cx, "dashboard-compact-totals");
+    let narrow_bounds: Vec<_> = tile_ids
+        .iter()
+        .map(|id| {
+            cx.debug_bounds(id)
+                .unwrap_or_else(|| panic!("missing {id}"))
+        })
+        .collect();
+    assert_eq!(narrow_bounds[0].origin.y, narrow_bounds[1].origin.y);
+    assert!(narrow_bounds[2].origin.y > narrow_bounds[0].origin.y);
+    assert_eq!(narrow_bounds[2].origin.y, narrow_bounds[3].origin.y);
+    assert!(narrow_bounds[4].origin.y > narrow_bounds[2].origin.y);
+    assert_eq!(narrow_bounds[4].origin.y, narrow_bounds[5].origin.y);
+
+    // Clicking Central skills or Sources navigates to Central.
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    redraw(cx);
+    tap(cx, "dashboard-queue-central");
+    assert_eq!(
+        h.view.read_with(cx, |v, _| v.route().clone()),
+        Route::Central
+    );
+    press(cx, "alt-left");
+    wait(cx, "dashboard-queue-sources");
+    tap(cx, "dashboard-queue-sources");
+    assert_eq!(
+        h.view.read_with(cx, |v, _| v.route().clone()),
+        Route::Central
+    );
+}
+
+#[gpui::test]
+fn dashboard_readiness_platforms_asymmetry_circular_icons_and_activity_header(
+    cx: &mut TestAppContext,
+) {
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Dashboard,
+            dashboard: Some(Arc::new(Sample::default())),
+            ..Default::default()
+        },
+    );
+    wait(cx, "dashboard-readiness-65");
+    wait(cx, "dashboard-readiness-panel");
+    wait(cx, "dashboard-platforms-panel");
+
+    // 1) Unified top bar places all 3 actions on the same header row at 1200x800.
+    let central_cta = cx
+        .debug_bounds("dashboard-central")
+        .expect("dashboard-central");
+    let market_cta = cx
+        .debug_bounds("dashboard-marketplace")
+        .expect("dashboard-marketplace");
+    let migrate_cta = cx
+        .debug_bounds("dashboard-migrate")
+        .expect("dashboard-migrate");
+    assert!(
+        (f32::from(central_cta.origin.y) - f32::from(market_cta.origin.y)).abs() <= 2.0
+            && (f32::from(market_cta.origin.y) - f32::from(migrate_cta.origin.y)).abs() <= 2.0,
+        "unified top bar should align all 3 actions on one row at wide width"
+    );
+
+    // 2) Readiness : Enabled platforms uses ~1.25 : 0.85 width ratio on wide viewports.
+    let readiness = cx
+        .debug_bounds("dashboard-readiness-panel")
+        .expect("readiness panel");
+    let platforms = cx
+        .debug_bounds("dashboard-platforms-panel")
+        .expect("platforms panel");
+    assert!(
+        (f32::from(readiness.origin.y) - f32::from(platforms.origin.y)).abs() <= 1.0,
+        "Readiness and Platforms should sit side by side on wide viewport"
+    );
+    let ratio = f32::from(readiness.size.width) / f32::from(platforms.size.width);
+    assert!(
+        (1.35..=1.60).contains(&ratio),
+        "expected ~1.25:0.85 (~1.47) ratio, got {ratio:.3} ({:?} vs {:?})",
+        readiness.size.width,
+        platforms.size.width
+    );
+
+    // Readiness score tile sits left of the 4 factor rails.
+    let score_tile = cx
+        .debug_bounds("dashboard-readiness-65")
+        .expect("readiness score tile");
+    let factors = cx
+        .debug_bounds("dashboard-readiness-factors")
+        .expect("readiness factors");
+    assert!(
+        score_tile.origin.x < factors.origin.x,
+        "Readiness inset StatTile should sit left of the quality factor rails"
+    );
+
+    // Circular PlatformIcon renders inside platform row.
+    let icon = cx
+        .debug_bounds("dashboard-platform-icon-claude-code")
+        .expect("circular platform icon");
+    assert!(
+        f32::from(icon.size.width) >= 20.0
+            && (f32::from(icon.size.width) - f32::from(icon.size.height)).abs() <= 1.0,
+        "platform icon container should be circular, got {:?}",
+        icon.size
+    );
+
+    // 3) Activity panel displays total ops and date range on the same row.
+    if cx.debug_bounds("dashboard-retry-activity").is_some() {
+        tap(cx, "dashboard-retry-activity");
+    }
+    wait(cx, "dashboard-activity-plot");
+    let total = cx
+        .debug_bounds("dashboard-activity-total")
+        .expect("activity total");
+    let range = cx
+        .debug_bounds("dashboard-activity-range")
+        .expect("activity date range");
+    assert!(
+        total.origin.x < range.origin.x,
+        "activity total should sit left of date range"
+    );
+    assert!(
+        (f32::from(total.bottom()) - f32::from(range.bottom())).abs() <= 12.0,
+        "activity total and date range should share the same summary row"
+    );
+
+    // 4) Narrow viewport (760x480) stacks Readiness above Enabled platforms.
+    cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
+    wait(cx, "dashboard-compact-totals");
+    let narrow_readiness = cx
+        .debug_bounds("dashboard-readiness-panel")
+        .expect("narrow readiness panel");
+    let narrow_platforms = cx
+        .debug_bounds("dashboard-platforms-panel")
+        .expect("narrow platforms panel");
+    assert!(
+        narrow_readiness.origin.y < narrow_platforms.origin.y,
+        "narrow viewport should stack Readiness above Enabled platforms"
+    );
+    assert!(
+        (f32::from(narrow_readiness.origin.x) - f32::from(narrow_platforms.origin.x)).abs() <= 1.0,
+        "stacked panels should align horizontally"
+    );
+    let scroll_bounds = cx
+        .debug_bounds("dashboard-scroll")
+        .expect("narrow dashboard-scroll");
+    for id in [
+        "dashboard-central",
+        "dashboard-marketplace",
+        "dashboard-migrate",
+    ] {
+        let b = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        assert!(
+            f32::from(b.right()) <= f32::from(scroll_bounds.right()) + 1.0,
+            "narrow viewport: {id} right {:?} must not overflow scroll viewport {:?}",
+            b.right(),
+            scroll_bounds.right()
+        );
+    }
 }

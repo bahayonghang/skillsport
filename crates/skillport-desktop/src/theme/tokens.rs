@@ -566,6 +566,8 @@ pub mod spacing {
 /// collide with it.
 pub mod skill_card;
 
+/// Dashboard layout geometry and responsive breakpoints (UI-05).
+pub mod dashboard;
 /// Command palette, search trigger and key caps (W1-08).
 pub mod palette;
 /// Settings page geometry (`DESIGN.md` "Layout"; W2-17).

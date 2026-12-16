@@ -1045,7 +1045,9 @@
       "unassigned": "Unknown source",
       "unassignedDesc": "Attach skills to a repository source when known.",
       "centralTotal": "Central skills",
-      "sources": "Sources"
+      "centralTotalDesc": "Open the Central library to browse and manage all skills.",
+      "sources": "Sources",
+      "sourcesDesc": "Inspect connected source repositories in Central."
     },
     "activeJobs": "Active job",
     "jobProgress": "{{completed}} / {{total}} complete",

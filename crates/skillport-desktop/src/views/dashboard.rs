@@ -1,7 +1,34 @@
 //! Dashboard projections from core read models.
 
+use gpui::Pixels;
 use skillport_core::services::dashboard::DashboardCentralSummary;
 use skillport_core::services::skills_cli::SkillsCliSourceTypeBucket as Bucket;
+
+use crate::theme::tokens::dashboard as geo;
+
+/// Responsive column count for the 6-tile Dashboard Work Queues grid:
+/// - `>= 960 px` content width -> 6 columns (single row)
+/// - `720..960 px` -> 3 columns (two rows)
+/// - `< 720 px` -> 2 columns (three rows)
+pub fn queue_columns(content_width: Pixels) -> usize {
+    if content_width >= geo::QUEUE_SIX_COL_MIN_W {
+        6
+    } else if content_width >= geo::QUEUE_THREE_COL_MIN_W {
+        3
+    } else {
+        2
+    }
+}
+
+/// Whether Dashboard two-column rows render side by side (`>= 824 px`).
+pub fn is_wide_split(content_width: Pixels) -> bool {
+    content_width >= geo::SPLIT_MIN_W
+}
+
+/// Whether the Readiness inset score tile sits beside its four factor rails.
+pub fn is_readiness_inline(content_width: Pixels) -> bool {
+    content_width >= geo::READINESS_INLINE_MIN_W
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Queue {
@@ -188,5 +215,23 @@ mod tests {
         );
         assert_eq!(view.status(), Health::Review);
         assert_eq!(view.factors, [92, 0, 0, 0]);
+    }
+
+    #[test]
+    fn responsive_dashboard_breakpoints_follow_6_3_2_and_split_thresholds() {
+        use gpui::px;
+        assert_eq!(queue_columns(px(1200.0)), 6);
+        assert_eq!(queue_columns(px(968.0)), 6);
+        assert_eq!(queue_columns(px(960.0)), 6);
+        assert_eq!(queue_columns(px(959.9)), 3);
+        assert_eq!(queue_columns(px(792.0)), 3);
+        assert_eq!(queue_columns(px(720.0)), 3);
+        assert_eq!(queue_columns(px(719.9)), 2);
+        assert_eq!(queue_columns(px(708.0)), 2);
+
+        assert!(is_wide_split(px(824.0)));
+        assert!(!is_wide_split(px(823.9)));
+        assert!(is_readiness_inline(px(480.0)));
+        assert!(!is_readiness_inline(px(479.9)));
     }
 }

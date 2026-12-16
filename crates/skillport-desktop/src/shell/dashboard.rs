@@ -1,9 +1,8 @@
 use gpui::{
-    div, App, Context, Div, Entity, EventEmitter, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window,
+    div, AnyElement, App, Context, Div, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window,
 };
-use skillport_core::services::dashboard::ScanState;
 use skillport_core::targets::{TargetKind, TargetSummary};
 
 use super::route::Route;
@@ -17,23 +16,24 @@ use crate::models::dashboard::{DashboardModel, Panel, Section};
 use crate::models::platforms::{PlatformModel, PlatformPhase};
 use crate::models::target::{TargetModel, TargetState};
 use crate::perf;
-use crate::theme::tokens::{size, smooth_scroll as scroll_geo};
+use crate::theme;
+use crate::theme::tokens::{dashboard as geo, radius, size, smooth_scroll as scroll_geo, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use crate::theme::{
-    self,
-    tokens::{radius, spacing},
+use crate::ui::{
+    self, Button, Glyph, Icon, IconName, PlatformIcon, PlatformIconState, StatusChip, Tone,
 };
-use crate::ui::{self, Button, PageHeader, StatusChip, Tone};
-use crate::views::dashboard::{Health, Overview, Queue};
+use crate::views::dashboard::{is_readiness_inline, is_wide_split, queue_columns, Health, Queue};
 
 mod cache;
+mod header;
 mod history;
 pub(super) use history::inventory_metrics;
 mod panels;
 
 use cache::{CacheKey, DashboardRenderCache};
+use header::{header_link, panel_body, panel_card, panel_header, panel_well};
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     Navigate(Route),
     Queue(Queue),
@@ -49,12 +49,14 @@ pub(super) fn migration_target(state: &TargetState) -> Option<&TargetSummary> {
 
 pub struct DashboardPage {
     visible: bool,
-    data: Entity<DashboardModel>,
+    data: gpui::Entity<DashboardModel>,
     wide: bool,
+    queue_cols: usize,
+    readiness_inline: bool,
     job: Option<(usize, usize)>,
     central_failed: bool,
-    target: Entity<TargetModel>,
-    platforms: Entity<PlatformModel>,
+    target: gpui::Entity<TargetModel>,
+    platforms: gpui::Entity<PlatformModel>,
     scroll: ui::SmoothScrollController,
     platforms_rev: u64,
     target_rev: u64,
@@ -66,11 +68,11 @@ pub struct DashboardPage {
 
 impl EventEmitter<Action> for DashboardPage {}
 
-fn stack() -> Div {
+pub(super) fn stack() -> Div {
     div().flex().flex_col().min_w_0().gap(spacing::SM)
 }
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div()
         .flex()
         .flex_row()
@@ -79,18 +81,15 @@ fn row() -> Div {
         .gap(spacing::SM)
 }
 
-fn card(cx: &App) -> Div {
-    let tokens = theme::tokens(cx);
-    stack()
-        .bg(tokens.card_bg)
-        .border_1()
-        .border_color(tokens.border)
-        .rounded(radius::CARD)
-        .p(spacing::LG)
-        .gap(spacing::MD)
+fn flex_weight(mut el: Div, weight: f32) -> Div {
+    let style = el.style();
+    style.flex_grow = Some(weight);
+    style.flex_shrink = Some(1.0);
+    style.flex_basis = Some(Pixels::ZERO.into());
+    el.min_w_0()
 }
 
-fn title(text: SharedString) -> impl IntoElement {
+pub(super) fn title(text: SharedString) -> impl IntoElement {
     div()
         .id(text.clone())
         .role(Role::Heading)
@@ -98,29 +97,11 @@ fn title(text: SharedString) -> impl IntoElement {
         .child(text)
 }
 
-fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
+pub(super) fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_role(TextRole::Meta)
         .text_color(theme::tokens(cx).muted)
         .child(text.into())
-}
-
-fn action(
-    id: &'static str,
-    label: SharedString,
-    action: Action,
-    cx: &Context<DashboardPage>,
-) -> Div {
-    let page = cx.entity();
-    let primary = matches!(action, Action::Navigate(Route::Central));
-    let button = Button::new(id, label).on_click(move |_, _, cx| {
-        page.update(cx, |_, cx| cx.emit(action.clone()));
-    });
-    div().debug_selector(move || id.into()).child(if primary {
-        button.primary()
-    } else {
-        button.ghost()
-    })
 }
 
 fn timestamp(raw: &str, pattern: &str) -> String {
@@ -131,10 +112,10 @@ fn timestamp(raw: &str, pattern: &str) -> String {
 
 impl DashboardPage {
     pub(super) fn new(
-        data: Entity<DashboardModel>,
-        central: &Entity<CentralModel>,
-        target: Entity<TargetModel>,
-        platforms: Entity<PlatformModel>,
+        data: gpui::Entity<DashboardModel>,
+        central: &gpui::Entity<CentralModel>,
+        target: gpui::Entity<TargetModel>,
+        platforms: gpui::Entity<PlatformModel>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = vec![
@@ -178,6 +159,8 @@ impl DashboardPage {
             data,
             visible: false,
             wide: false,
+            queue_cols: 6,
+            readiness_inline: true,
             job: central.read(cx).active_job(),
             central_failed: matches!(central.read(cx).state(), CentralListState::Failed(_)),
             scroll: ui::SmoothScrollController::new(),
@@ -219,14 +202,24 @@ impl DashboardPage {
         self.cache_rebuilds = self.cache_rebuilds.wrapping_add(1);
     }
 
-    pub(super) fn layout(&mut self, visible: bool, width: gpui::Pixels, cx: &mut Context<Self>) {
-        let wide = width >= size::DASHBOARD_SPLIT;
+    pub(super) fn layout(&mut self, visible: bool, width: Pixels, cx: &mut Context<Self>) {
+        let wide = is_wide_split(width);
+        let queue_cols = queue_columns(width);
+        let readiness_inline = is_readiness_inline(width);
         if visible != self.visible {
             self.visible = visible;
             self.wide = wide;
+            self.queue_cols = queue_cols;
+            self.readiness_inline = readiness_inline;
             self.sync_target(cx);
-        } else if visible && self.wide != wide {
+        } else if visible
+            && (self.wide != wide
+                || self.queue_cols != queue_cols
+                || self.readiness_inline != readiness_inline)
+        {
             self.wide = wide;
+            self.queue_cols = queue_cols;
+            self.readiness_inline = readiness_inline;
             cx.notify();
         }
     }
@@ -242,21 +235,40 @@ impl DashboardPage {
         cx.notify();
     }
 
-    fn pair(&self, left: Div, right: Div) -> Div {
+    fn pair_asymmetric(&self, left: Div, right: Div) -> Div {
         if self.wide {
             div()
                 .flex()
+                .flex_row()
+                .items_stretch()
+                .min_w_0()
                 .gap(spacing::XL)
-                .child(left.flex_1())
-                .child(right.flex_1())
+                .child(flex_weight(left, geo::PRIMARY_COL_GROW))
+                .child(flex_weight(right, geo::SECONDARY_COL_GROW))
+        } else {
+            stack().gap(spacing::XL).child(left).child(right)
+        }
+    }
+
+    fn pair_equal(&self, left: Div, right: Div) -> Div {
+        if self.wide {
+            div()
+                .flex()
+                .flex_row()
+                .items_stretch()
+                .min_w_0()
+                .gap(spacing::XL)
+                .child(left.flex_1().min_w_0())
+                .child(right.flex_1().min_w_0())
         } else {
             stack().gap(spacing::XL).child(left).child(right)
         }
     }
 
     fn notice<T>(&self, panel: &Panel<T>, section: Section, cx: &App) -> Div {
+        let tokens = theme::tokens(cx);
         if !panel.failed() {
-            return muted(t(k::loading), cx);
+            return panel_well(cx).child(muted(t(k::loading), cx));
         }
         let (id, label) = match section {
             Section::Activity => ("dashboard-retry-activity", k::chartError),
@@ -266,9 +278,20 @@ impl DashboardPage {
             Section::Census => ("dashboard-retry-census", k::loadWarning),
         };
         let model = self.data.clone();
-        row()
+        div()
+            .flex()
+            .flex_row()
             .flex_wrap()
-            .child(div().text_color(theme::tokens(cx).danger).child(t(label)))
+            .items_center()
+            .justify_between()
+            .gap(spacing::SM)
+            .rounded(radius::WELL)
+            .bg(tokens.tile_surface(tokens.danger_wash))
+            .border_1()
+            .border_color(tokens.border)
+            .px(spacing::MD)
+            .py(spacing::SM)
+            .child(div().text_color(tokens.danger).child(t(label)))
             .child(
                 div()
                     .debug_selector(move || id.into())
@@ -278,62 +301,26 @@ impl DashboardPage {
             )
     }
 
-    fn status(&self, cache: &DashboardRenderCache, cx: &Context<Self>) -> Div {
-        let model = self.platforms.read(cx);
-        let target = self.target.read(cx).state();
-        let pending = !target.is_resolved() || target.switching().is_some();
-        let (tone, label) =
-            if pending || model.phase() == &PlatformPhase::Loading || model.is_refreshing() {
-                (Tone::Info, k::scanState::loading)
-            } else {
-                match model.scan_state() {
-                    ScanState::Idle => (Tone::Success, k::scanState::idle),
-                    ScanState::Refreshing => (Tone::Info, k::scanState::refreshing),
-                    ScanState::Error => (Tone::Danger, k::scanState::error),
-                }
-            };
-        row()
-            .flex_wrap()
-            .justify_between()
-            .child(
-                row()
-                    .child(StatusChip::new(tone, t(label)))
-                    .child(muted(cache.last_scan_text.clone(), cx)),
-            )
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(action(
-                        "dashboard-marketplace",
-                        t(k::hero::ctaMarketplace),
-                        Action::Navigate(Route::Marketplace),
-                        cx,
-                    ))
-                    .child(ui::with_tooltip(
-                        "dashboard-migration-hint",
-                        cache.migration_hint.clone(),
-                        action(
-                            "dashboard-migrate",
-                            t(k::hero::ctaQuickMigrate),
-                            Action::Migrate,
-                            cx,
-                        ),
-                    )),
-            )
-    }
-
-    fn agents(&self, cache: &DashboardRenderCache, cx: &Context<Self>) -> Div {
-        let panel = card(cx).child(
-            row()
-                .justify_between()
-                .child(title(cache.agents_title.clone()))
-                .child(action(
+    fn agents(
+        &self,
+        cache: &DashboardRenderCache,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let tokens = theme::tokens(cx);
+        let panel = panel_card(cx)
+            .debug_selector(|| "dashboard-platforms-panel".into())
+            .child(panel_header(
+                cache.agents_title.clone(),
+                Some(t(k::agents::description)),
+                Some(header_link(
                     "dashboard-manage",
                     t(k::agents::manage),
                     Action::Platforms,
                     cx,
                 )),
-        );
+                cx,
+            ));
         if cache.platform_rows.is_empty() {
             let model = self.platforms.read(cx);
             let key = match model.phase() {
@@ -341,44 +328,115 @@ impl DashboardPage {
                 PlatformPhase::Failed(_) => k::loadWarning,
                 PlatformPhase::Ready => keys::sidebar::noPlatforms,
             };
-            return panel.child(muted(t(key), cx));
+            return panel.child(panel_body().child(panel_well(cx).child(muted(t(key), cx))));
         }
         let max = cache.agents_max;
-        panel.child(
-            stack()
-                .gap(spacing::XS)
-                .children(cache.platform_rows.iter().map(|group| {
-                    let selector = group.id.clone();
-                    let route = group.route.clone();
-                    let page = cx.entity();
+        let rows: Vec<AnyElement> = cache
+            .platform_rows
+            .iter()
+            .enumerate()
+            .map(|(index, group)| {
+                let selector = group.id.clone();
+                let icon_selector = group.icon_selector.clone();
+                let route = group.route.clone();
+                let page = cx.entity();
+                let elem_id = gpui::ElementId::Name(group.id.clone());
+                let focus = ui::keyed_focus(&elem_id, None, window, cx);
+                let hover_bg = tokens.hover;
+                let pressed_bg = tokens.pressed;
+
+                let mut item = div()
+                    .id(elem_id)
+                    .debug_selector(move || selector.to_string())
+                    .role(Role::Button)
+                    .aria_label(group.accessible_name.clone())
+                    .cursor_pointer()
+                    .track_focus(&focus.clone().tab_stop(true))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(spacing::MD)
+                    .w_full()
+                    .min_w_0()
+                    .px(spacing::LG)
+                    .py(spacing::SM)
+                    .hover(move |s| s.bg(hover_bg))
+                    .active(move |s| s.bg(pressed_bg))
+                    .on_click(move |_, _, cx| {
+                        page.update(cx, |_, cx| cx.emit(Action::Navigate(route.clone())))
+                    });
+                if index > 0 {
+                    item = item.border_t_1().border_color(tokens.divider);
+                }
+                if ui::focus_visible(&focus, window) {
+                    item = item.shadow(ui::ring(tokens.accent));
+                }
+                item.child(
                     div()
-                        .debug_selector(move || selector.to_string())
-                        .child(ui::with_tooltip(
-                            group.id.clone(),
-                            group.hint.clone(),
-                            Button::new("open", group.name.clone())
-                                .ghost()
-                                .full_width()
-                                .accessible_name(group.accessible_name.clone())
-                                .trailing(
-                                    row()
-                                        .flex_1()
-                                        .child(panels::track(group.count, max, cx))
-                                        .child(
-                                            div()
-                                                .min_w(size::CONTROL_H)
-                                                .text_right()
-                                                .child(group.count_text.clone()),
-                                        ),
-                                )
-                                .on_click(move |_, _, cx| {
-                                    page.update(cx, |_, cx| {
-                                        cx.emit(Action::Navigate(route.clone()))
-                                    })
-                                }),
-                        ))
-                })),
-        )
+                        .flex_shrink_0()
+                        .debug_selector(move || icon_selector.to_string())
+                        .child(
+                            PlatformIcon::new(group.agent_id.clone())
+                                .size(size::PLATFORM_ICON_MD)
+                                .circle_size(size::PLATFORM_CIRCLE_MD)
+                                .circle(PlatformIconState::Neutral),
+                        ),
+                )
+                .child(
+                    stack()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(spacing::XS)
+                        .child(
+                            div()
+                                .text_role(TextRole::Body)
+                                .semibold()
+                                .text_color(tokens.ink)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(group.name.clone()),
+                        )
+                        .child(
+                            muted(group.hint.clone(), cx)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis(),
+                        ),
+                )
+                .child(
+                    row()
+                        .flex_shrink_0()
+                        .gap(spacing::SM)
+                        .child(div().w(geo::PLATFORM_BAR_W).child(panels::track(
+                            group.count,
+                            max,
+                            cx,
+                        )))
+                        .child(
+                            div()
+                                .min_w(geo::COUNT_MIN_W)
+                                .text_right()
+                                .text_role(TextRole::Body)
+                                .semibold()
+                                .text_color(tokens.ink)
+                                .child(group.count_text.clone()),
+                        ),
+                )
+                .child(
+                    Icon::new(IconName::ChevronRight)
+                        .size(size::ICON)
+                        .text_color(tokens.muted),
+                )
+                .into_any_element()
+            })
+            .collect();
+        panel.child(stack().gap_0().children(rows))
+    }
+
+    fn render_agents_section(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let cache = self.cache.as_ref().expect("dashboard render cache");
+        self.agents(cache, window, cx)
     }
 }
 
@@ -386,54 +444,58 @@ impl Render for DashboardPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scrolling = self.scroll.tick(window, cx);
         self.ensure_cache(cx);
-        let cache = self.cache.as_ref().expect("dashboard render cache");
-        let data = self.data.read(cx);
-        let mut header =
-            PageHeader::new("dashboard-header", t(keys::sidebar::dashboard)).action(action(
-                "dashboard-central",
-                t(k::hero::ctaBrowse),
-                Action::Navigate(Route::Central),
-                cx,
-            ));
+        let (
+            top_bar,
+            queue_panel,
+            readiness_panel,
+            activity_panel,
+            tags_panel,
+            logs_panel,
+            census_panel,
+        ) = {
+            let cache = self.cache.as_ref().expect("dashboard render cache");
+            let data = self.data.read(cx);
+            (
+                self.top_bar(cache, cx),
+                self.queue(data, cache, cx),
+                self.health(data, cache, cx),
+                self.activity(data, cache, scrolling, cx),
+                self.tags(data, cx),
+                self.logs(data, cache, cx),
+                data.census.as_ref().map(|c| self.census(c, cx)),
+            )
+        };
+        let agents_panel = self.render_agents_section(window, cx);
+
         let mut body = stack()
             .px(spacing::PAGE)
+            .pt(spacing::LG)
             .pb(spacing::PAGE)
-            .gap(spacing::XL)
-            .child(self.status(cache, cx));
+            .gap(spacing::LG)
+            .child(top_bar);
         if self.central_failed {
+            let tokens = theme::tokens(cx);
             body = body.child(
                 div()
-                    .text_color(theme::tokens(cx).danger)
+                    .rounded(radius::WELL)
+                    .bg(tokens.tile_surface(tokens.danger_wash))
+                    .border_1()
+                    .border_color(tokens.border)
+                    .px(spacing::MD)
+                    .py(spacing::SM)
+                    .text_color(tokens.danger)
                     .child(t(k::loadWarning)),
             );
         }
-        if let Some(view) = data.summary.data() {
-            if let Some(totals) = cache.totals_text.clone() {
-                if self.wide {
-                    header = header.subtitle(totals);
-                } else {
-                    body = body.child(
-                        muted(totals, cx).debug_selector(|| "dashboard-compact-totals".into()),
-                    );
-                }
-            }
-            body = body
-                .child(self.queue(view, cx))
-                .child(self.pair(self.health(view, cx), self.agents(cache, cx)));
-        } else {
-            body = body
-                .child(self.notice(&data.summary, Section::Summary, cx))
-                .child(self.agents(cache, cx));
-        }
         body = body
-            .child(self.pair(
-                self.activity(data, cache, scrolling, cx),
-                self.tags(data, cx),
-            ))
-            .child(self.logs(data, cache, cx));
-        if let Some(census) = &data.census {
-            body = body.child(self.census(census, cx));
+            .child(queue_panel)
+            .child(self.pair_asymmetric(readiness_panel, agents_panel))
+            .child(self.pair_asymmetric(activity_panel, tags_panel))
+            .child(logs_panel);
+        if let Some(census) = census_panel {
+            body = body.child(census);
         }
+        let data = self.data.read(cx);
         if perf::dashboard_script() && (data.summary.data().is_some() || data.summary.failed()) {
             let sections = 1
                 + usize::from(data.summary.data().is_some())
@@ -449,7 +511,6 @@ impl Render for DashboardPage {
             .gap_0()
             .text_color(theme::tokens(cx).ink)
             .text_role(TextRole::Body)
-            .child(header)
             .child(ui::smooth_scroll("dashboard-scroll", &self.scroll, body))
     }
 }

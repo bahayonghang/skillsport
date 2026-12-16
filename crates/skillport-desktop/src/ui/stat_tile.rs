@@ -81,6 +81,8 @@ pub struct StatTile {
     debug_selector: Option<SharedString>,
     focus: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
+    min_w: Option<gpui::Pixels>,
+    fixed_w: Option<gpui::Pixels>,
 }
 
 impl StatTile {
@@ -100,7 +102,23 @@ impl StatTile {
             debug_selector: None,
             focus: None,
             on_click: None,
+            min_w: Some(size::STAT_TILE_MIN_W),
+            fixed_w: None,
         }
+    }
+
+    /// Allow the tile to shrink evenly inside a fixed-column responsive grid
+    /// without overflowing narrow rows.
+    pub fn grid_cell(mut self) -> Self {
+        self.min_w = None;
+        self
+    }
+
+    /// Fix the tile to an explicit width (e.g. inset Readiness score plaque).
+    pub fn w(mut self, width: gpui::Pixels) -> Self {
+        self.fixed_w = Some(width);
+        self.min_w = None;
+        self
     }
 
     pub fn tone(mut self, tone: StatTileTone) -> Self {
@@ -121,6 +139,11 @@ impl StatTile {
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.tooltip = Some(text.into());
         self
+    }
+
+    /// Style-guard-safe alias for [`Self::tooltip`] callable from `src/shell/`.
+    pub fn hover_tooltip(self, text: impl Into<SharedString>) -> Self {
+        self.tooltip(text)
     }
 
     pub fn debug_selector(mut self, selector: impl Into<SharedString>) -> Self {
@@ -172,14 +195,20 @@ impl RenderOnce for StatTile {
             .aria_label(aria)
             .flex()
             .flex_col()
-            .flex_1()
-            .min_w(size::STAT_TILE_MIN_W)
             .gap(spacing::XS)
             .p(spacing::MD)
             .rounded(radius::WELL)
             .bg(surface)
             .border_1()
             .border_color(tokens.border);
+
+        if let Some(width) = self.fixed_w {
+            root = root.w(width).flex_shrink_0();
+        } else if let Some(min_w) = self.min_w {
+            root = root.flex_1().min_w(min_w);
+        } else {
+            root = root.flex_1().min_w_0();
+        }
 
         if let Some(selector) = self.debug_selector {
             let name = selector.to_string();
