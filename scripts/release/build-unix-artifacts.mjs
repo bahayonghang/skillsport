@@ -27,6 +27,7 @@
 //   cargo install --locked cargo-generate-rpm --version <v>   (Linux only)
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -300,8 +301,34 @@ function runCommand(command, args, options = {}) {
   return result.stdout ?? "";
 }
 
+/** Matches cargo-packager 0.11.8's Linux AppRun cache path (`dirs::cache_dir()/.cargo-packager/AppImage/AppRun-<arch>`). */
+export function linuxCachedAppRunPath(plan, { env = process.env, homeDir = os.homedir() } = {}) {
+  if (plan.platform !== "linux") return null;
+  const linuxArch = LINUX_ARCHES[plan.arch];
+  if (!linuxArch) return null;
+  const xdgCache = env.XDG_CACHE_HOME;
+  const cacheRoot =
+    xdgCache && path.isAbsolute(xdgCache)
+      ? xdgCache
+      : homeDir
+        ? path.join(homeDir, ".cache")
+        : plan.packagerConfig.outDir;
+  return path.join(cacheRoot, ".cargo-packager", "AppImage", `AppRun-${linuxArch.appImage}`);
+}
+
+function ensureAppRunExecutable(appRunPath) {
+  if (!appRunPath || !fs.existsSync(appRunPath)) return false;
+  const mode = fs.statSync(appRunPath).mode & 0o777;
+  if ((mode & 0o755) === 0o755) return false;
+  fs.chmodSync(appRunPath, mode | 0o755);
+  return true;
+}
+
 /** Execute a plan from planUnixPackaging. `run(command, args, options)` is injectable for tests. */
-export function buildUnixArtifacts(plan, { run = runCommand, repoRoot = REPO_ROOT } = {}) {
+export function buildUnixArtifacts(
+  plan,
+  { run = runCommand, repoRoot = REPO_ROOT, env = process.env, homeDir = os.homedir() } = {},
+) {
   checkToolVersion(run("cargo", ["packager", "--version"], { capture: true }), "cargo-packager", TOOL_VERSIONS.cargoPackager);
   if (plan.rpmMetadata) {
     checkToolVersion(
@@ -328,8 +355,30 @@ export function buildUnixArtifacts(plan, { run = runCommand, repoRoot = REPO_ROO
   }
   fs.mkdirSync(plan.outDir, { recursive: true });
 
+  const appRunPath = linuxCachedAppRunPath(plan, { env, homeDir });
+  ensureAppRunExecutable(appRunPath);
+
   // cargo generate-rpm resolves --package from the workspace, so commands run at the repo root.
-  for (const step of plan.commands) run(step.command, step.args, { cwd: repoRoot });
+  for (const step of plan.commands) {
+    const isLinuxPackager =
+      plan.platform === "linux" && step.command === "cargo" && step.args[0] === "packager";
+    if (!isLinuxPackager) {
+      run(step.command, step.args, { cwd: repoRoot });
+      continue;
+    }
+    try {
+      run(step.command, step.args, { cwd: repoRoot });
+    } catch (error) {
+      // cargo-packager 0.11.8 caches downloaded AppRun-<arch> with mode 0764
+      // (becoming 0744 after cp under umask 0022), which modern appimagetool
+      // rejects (requires >= 0755). Once cached, cargo-packager reuses it
+      // without overwriting permissions, so fixing it to 0755 and retrying once
+      // produces a valid AppImage without patching upstream cargo-packager.
+      if (!ensureAppRunExecutable(appRunPath)) throw error;
+      console.warn(`[unix-packaging] Fixed ${appRunPath} permissions to 0755; retrying cargo packager once.`);
+      run(step.command, step.args, { cwd: repoRoot });
+    }
+  }
   for (const output of Object.values(plan.outputs)) {
     if (!fs.existsSync(output.from)) throw new Error(`expected packager output ${output.from} is missing`);
     fs.copyFileSync(output.from, output.to);

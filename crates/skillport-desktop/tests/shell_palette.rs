@@ -483,10 +483,14 @@ fn a_failed_target_load_drops_previous_skills_from_the_open_palette(cx: &mut Tes
         .target
         .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
     settle(cx, |cx| {
-        matches!(
-            harness.central.read(cx).state(),
-            skillport_desktop::models::central::CentralListState::Failed(_)
-        )
+        harness.target.read(cx).state().active().id == "wsl-ubuntu"
+            && harness.platforms.read(cx).central_count().is_some()
+            && !harness.platforms.read(cx).is_refreshing()
+            && matches!(
+                harness.central.read(cx).state(),
+                skillport_desktop::models::central::CentralListState::Failed(_)
+            )
+            && !palette.read(cx).is_searching()
     });
     assert!(hits(&palette, cx).is_empty());
     assert!(shown(cx, "palette-skills-error"));
