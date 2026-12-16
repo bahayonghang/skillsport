@@ -575,6 +575,78 @@ describe("Unix packaging run", () => {
         expect(() => buildUnixArtifacts(plan, fakeTools(plan))).toThrow(/skillport not found; build it first/);
         expect(fs.existsSync(plan.workDir)).toBe(false);
     });
+    it("fixes cached Linux AppRun permissions to 0755 and retries cargo packager once on cold cache", () => {
+        const root = scratch();
+        const xdgCache = path.join(root, "xdg-cache");
+        const appRun = path.join(xdgCache, ".cargo-packager", "AppImage", "AppRun-x86_64");
+        const plan = planUnixPackaging({ platform: "linux", arch: "x86_64", version: "2.0.0", outDir: path.join(root, "assets"), targetDir: path.join(root, "target") });
+        seedBinaries(plan);
+        const { calls, run: baseRun } = fakeTools(plan);
+        let packagerAttempts = 0;
+        const run = (command, args, options = {}) => {
+            if (command === "cargo" && args[0] === "packager" && !args.includes("--version")) {
+                packagerAttempts += 1;
+                if (packagerAttempts === 1) {
+                    calls.push({ command, args, cwd: options.cwd });
+                    fs.mkdirSync(path.dirname(appRun), { recursive: true });
+                    fs.writeFileSync(appRun, "#!/bin/sh\n");
+                    fs.chmodSync(appRun, 0o764);
+                    throw new Error("appimagetool rejected AppRun mode 0744");
+                }
+                if (process.platform !== "win32") {
+                    expect(fs.statSync(appRun).mode & 0o755).toBe(0o755);
+                }
+            }
+            return baseRun(command, args, options);
+        };
+        const built = buildUnixArtifacts(plan, { run, env: { XDG_CACHE_HOME: xdgCache } });
+        expect(built.map((file) => path.basename(file)).sort()).toEqual([
+            "skillport_2.0.0_linux_x86_64.AppImage",
+            "skillport_2.0.0_linux_x86_64.deb",
+            "skillport_2.0.0_linux_x86_64.rpm",
+        ]);
+        expect(packagerAttempts).toBe(2);
+    });
+    it("repairs pre-cached Linux AppRun permissions before cargo packager runs", () => {
+        const root = scratch();
+        const xdgCache = path.join(root, "xdg-cache-warm");
+        const appRun = path.join(xdgCache, ".cargo-packager", "AppImage", "AppRun-x86_64");
+        fs.mkdirSync(path.dirname(appRun), { recursive: true });
+        fs.writeFileSync(appRun, "#!/bin/sh\n");
+        fs.chmodSync(appRun, 0o764);
+        const plan = planUnixPackaging({ platform: "linux", arch: "x86_64", version: "2.0.0", outDir: path.join(root, "assets"), targetDir: path.join(root, "target") });
+        seedBinaries(plan);
+        const { run: baseRun } = fakeTools(plan);
+        let packagerAttempts = 0;
+        const run = (command, args, options = {}) => {
+            if (command === "cargo" && args[0] === "packager" && !args.includes("--version")) {
+                packagerAttempts += 1;
+                if (process.platform !== "win32") {
+                    expect(fs.statSync(appRun).mode & 0o755).toBe(0o755);
+                }
+            }
+            return baseRun(command, args, options);
+        };
+        buildUnixArtifacts(plan, { run, env: { XDG_CACHE_HOME: xdgCache } });
+        expect(packagerAttempts).toBe(1);
+    });
+    it("does not retry cargo packager when an unrelated error occurs without a cached AppRun", () => {
+        const root = scratch();
+        const xdgCache = path.join(root, "xdg-cache-empty");
+        const plan = planUnixPackaging({ platform: "linux", arch: "x86_64", version: "2.0.0", outDir: path.join(root, "assets"), targetDir: path.join(root, "target") });
+        seedBinaries(plan);
+        const { run: baseRun } = fakeTools(plan);
+        let packagerAttempts = 0;
+        const run = (command, args, options = {}) => {
+            if (command === "cargo" && args[0] === "packager" && !args.includes("--version")) {
+                packagerAttempts += 1;
+                throw new Error("real packager failure");
+            }
+            return baseRun(command, args, options);
+        };
+        expect(() => buildUnixArtifacts(plan, { run, env: { XDG_CACHE_HOME: xdgCache } })).toThrow(/real packager failure/);
+        expect(packagerAttempts).toBe(1);
+    });
 });
 describe("build-unix-artifacts CLI", () => {
     const script = repoPath("scripts", "release", "build-unix-artifacts.mjs");
