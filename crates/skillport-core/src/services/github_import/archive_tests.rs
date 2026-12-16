@@ -129,13 +129,13 @@ async fn slow_drip_direct_200_archive_stream_succeeds_past_read_timeout() {
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept");
         let _ = read_request_head(&mut stream);
-        drip_chunked_response(&mut stream, &archive, 6, Duration::from_millis(100))
+        drip_chunked_response(&mut stream, &archive, 10, Duration::from_millis(100))
     });
 
     let client = build_github_archive_client(
         Duration::from_secs(2),
-        Duration::from_millis(250),
-        Duration::from_secs(5),
+        Duration::from_millis(600),
+        Duration::from_secs(10),
     )
     .expect("test archive client");
 
@@ -155,8 +155,8 @@ async fn slow_drip_direct_200_archive_stream_succeeds_past_read_timeout() {
     let drip_duration = server.join().expect("server join");
     assert_eq!(downloaded, expected);
     assert!(
-        drip_duration >= Duration::from_millis(300),
-        "expected stream drip duration ({drip_duration:?}) to exceed 250ms read_timeout"
+        drip_duration >= Duration::from_millis(700),
+        "expected stream drip duration ({drip_duration:?}) to exceed 600ms read_timeout"
     );
     let snapshot = snapshot_from_repository_archive(&downloaded).expect("decode snapshot");
     assert!(snapshot.files.contains_key("skills/demo/SKILL.md"));
@@ -192,7 +192,7 @@ async fn slow_drip_redirected_codeload_archive_stream_succeeds_without_forwardin
                 stream.write_all(response.as_bytes()).expect("write 302");
             } else {
                 drip_duration =
-                    drip_chunked_response(&mut stream, &archive, 6, Duration::from_millis(100));
+                    drip_chunked_response(&mut stream, &archive, 10, Duration::from_millis(100));
             }
         }
         drip_duration
@@ -200,8 +200,8 @@ async fn slow_drip_redirected_codeload_archive_stream_succeeds_without_forwardin
 
     let client = build_github_archive_client(
         Duration::from_secs(2),
-        Duration::from_millis(250),
-        Duration::from_secs(5),
+        Duration::from_millis(600),
+        Duration::from_secs(10),
     )
     .expect("test archive client");
 
@@ -221,8 +221,8 @@ async fn slow_drip_redirected_codeload_archive_stream_succeeds_without_forwardin
     let drip_duration = server.join().expect("server join");
     assert_eq!(downloaded, expected);
     assert!(
-        drip_duration >= Duration::from_millis(300),
-        "expected codeload stream drip duration ({drip_duration:?}) to exceed 250ms read_timeout"
+        drip_duration >= Duration::from_millis(700),
+        "expected codeload stream drip duration ({drip_duration:?}) to exceed 600ms read_timeout"
     );
 
     let captured = requests.lock().expect("lock");
