@@ -2,14 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
-## 2.0.0 - Unreleased (in development)
+## 2.0.0 - 2026-12-16
 
-SkillPort 2.0 rewrites the desktop UI in GPUI (Zed's native Rust UI framework) and moves to a native-glass look. It is in development on `dev`; 1.x continues on the `release/1.x` branch. Plan: `docs/specs/2.0-gpui/spec.md`.
+SkillPort 2.0.0 rewrites the desktop application in native Rust using GPUI and replaces the 1.x Tauri v2 + React / WebView2 shell. Full specification: `docs/specs/2.0-gpui/spec.md`; release notes: `release-notes/2.0.0.md`.
+
+### Added
+
+- Cargo workspace split into UI-independent `skillport-core` (`OperationRunner`, `EventSink`, shared tokio runtime), standalone `skillport-cli`, and native `skillport-desktop` (`skillport.exe`).
+- Native Glass design language (`DESIGN.md`): Windows 11 Mica / Mica Alt with automatic opaque fallback, emerald primary and lavender secondary accents, system typography with tabular figures, 40 px custom title bar, resizable / collapsible 232 px sidebar, and unified `SkillCard` with virtualized List (40 px) and Grid (112 px) views.
+- Full 13-route GPUI parity, global `Ctrl+K` command palette and background search, keyboard shortcuts sheet, onboarding flow, single-instance named-pipe forwarding, `skillport://` deep links, and built-in Windows NSIS updater (`latest.json` + `minisign-verify`).
+- Vendored tauri-bundler 2.11.0 NSIS / WiX packaging pipeline preserving 1.x upgrade identity and `upgradeCode` while cleaning up legacy `EBWebView` data and `release-signature-verifier.exe`; macOS universal and Linux x86_64 / arm64 `cargo-packager` / `cargo-generate-rpm` packaging.
 
 ### Changed
 
-- Version moved to 2.0.0 on `dev`. Releases from the Tauri shell are blocked for 2.x tags until the GPUI cutover.
-- New design contract in `DESIGN.md`: Windows 11 Mica / Mica Alt with an opaque fallback, emerald primary and lavender secondary accents, system fonts, 4/6/8 px radii, and no card shadows. The 1.x Light Glass contract is archived in `docs/design/DESIGN-1.x-light-glass.md`.
+- Removed the 1.x React / Tauri shell (`src/`, `src-tauri/`), frontend bundler/linter dependencies, and IPC command dictionary; converged CI and contract tests onto Rust + Node 26 native `node --test` + VitePress docs.
+- Archived the 1.x Light Glass design contract in `docs/design/DESIGN-1.x-light-glass.md` and maintained 1.x fixes on `release/1.x`.
 
 ## 1.1.1 - 2026-10-29
 
