@@ -258,18 +258,17 @@ fn acquire_lock_blocking(
 }
 
 fn is_lock_contention(error: &std::io::Error) -> bool {
-    if error.kind() == std::io::ErrorKind::WouldBlock {
-        return true;
-    }
-
     #[cfg(windows)]
     {
         // Windows reports sharing/lock violations as Uncategorized.
-        matches!(error.raw_os_error(), Some(32 | 33))
+        error.kind() == std::io::ErrorKind::WouldBlock
+            || matches!(error.raw_os_error(), Some(32 | 33))
     }
 
     #[cfg(not(windows))]
-    false
+    {
+        error.kind() == std::io::ErrorKind::WouldBlock
+    }
 }
 
 #[cfg(test)]
