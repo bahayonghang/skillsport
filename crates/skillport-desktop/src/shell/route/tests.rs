@@ -17,6 +17,21 @@ fn dashboard_is_home_except_for_central_list_benchmarks() {
         })),
         Route::Central
     );
+    assert_eq!(
+        Route::startup(Some(Scenario {
+            dashboard: true,
+            ..Scenario::default()
+        })),
+        Route::Dashboard
+    );
+    assert_eq!(
+        Route::startup(Some(Scenario {
+            dashboard: true,
+            cards: Some(CardsLayout::Grid),
+            ..manual
+        })),
+        Route::Dashboard
+    );
 }
 
 #[test]

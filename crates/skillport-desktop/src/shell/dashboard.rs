@@ -7,26 +7,31 @@ use skillport_core::services::dashboard::ScanState;
 use skillport_core::targets::{TargetKind, TargetSummary};
 
 use super::route::Route;
-use crate::models::dashboard::{DashboardModel, Panel, Section};
-use crate::theme::tokens::size;
-use crate::views::dashboard::{Health, Overview, Queue};
-mod history;
-pub(super) use history::inventory_metrics;
-mod panels;
 use crate::i18n::{
+    self,
     keys::{self, dashboard as k},
     t, t_with,
 };
 use crate::models::central::{CentralListState, CentralModel, SummaryChanged};
+use crate::models::dashboard::{DashboardModel, Panel, Section};
 use crate::models::platforms::{PlatformModel, PlatformPhase};
 use crate::models::target::{TargetModel, TargetState};
+use crate::perf;
+use crate::theme::tokens::{size, smooth_scroll as scroll_geo};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::theme::{
     self,
     tokens::{radius, spacing},
 };
 use crate::ui::{self, Button, PageHeader, StatusChip, Tone};
-use crate::views::platform_targets::{platform_groups, PlatformTarget};
+use crate::views::dashboard::{Health, Overview, Queue};
+
+mod cache;
+mod history;
+pub(super) use history::inventory_metrics;
+mod panels;
+
+use cache::{CacheKey, DashboardRenderCache};
 
 #[derive(Clone)]
 pub(super) enum Action {
@@ -42,7 +47,7 @@ pub(super) fn migration_target(state: &TargetState) -> Option<&TargetSummary> {
         .find(|t| t.kind != TargetKind::Local)
 }
 
-pub(super) struct DashboardPage {
+pub struct DashboardPage {
     visible: bool,
     data: Entity<DashboardModel>,
     wide: bool,
@@ -50,6 +55,12 @@ pub(super) struct DashboardPage {
     central_failed: bool,
     target: Entity<TargetModel>,
     platforms: Entity<PlatformModel>,
+    scroll: ui::SmoothScrollController,
+    platforms_rev: u64,
+    target_rev: u64,
+    data_rev: u64,
+    cache: Option<DashboardRenderCache>,
+    cache_rebuilds: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -148,9 +159,18 @@ impl DashboardPage {
                     cx.notify();
                 }
             }),
-            cx.observe(&target, |page, _, cx| page.sync_target(cx)),
-            cx.observe(&platforms, |_, _, cx| cx.notify()),
-            cx.observe(&data, |_, _, cx| cx.notify()),
+            cx.observe(&target, |page, _, cx| {
+                page.target_rev = page.target_rev.wrapping_add(1);
+                page.sync_target(cx);
+            }),
+            cx.observe(&platforms, |page, _, cx| {
+                page.platforms_rev = page.platforms_rev.wrapping_add(1);
+                cx.notify();
+            }),
+            cx.observe(&data, |page, _, cx| {
+                page.data_rev = page.data_rev.wrapping_add(1);
+                cx.notify();
+            }),
         ];
         Self {
             target,
@@ -160,8 +180,43 @@ impl DashboardPage {
             wide: false,
             job: central.read(cx).active_job(),
             central_failed: matches!(central.read(cx).state(), CentralListState::Failed(_)),
+            scroll: ui::SmoothScrollController::new(),
+            platforms_rev: 0,
+            target_rev: 0,
+            data_rev: 0,
+            cache: None,
+            cache_rebuilds: 0,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn cache_rebuilds(&self) -> u64 {
+        self.cache_rebuilds
+    }
+
+    pub fn scroll_controller(&self) -> &ui::SmoothScrollController {
+        &self.scroll
+    }
+
+    fn cache_key(&self) -> CacheKey {
+        CacheKey {
+            platforms_rev: self.platforms_rev,
+            target_rev: self.target_rev,
+            data_rev: self.data_rev,
+            language: i18n::language(),
+        }
+    }
+
+    fn ensure_cache(&mut self, cx: &App) {
+        let key = self.cache_key();
+        if self.cache.as_ref().is_some_and(|c| c.matches(key)) {
+            return;
+        }
+        let platforms = self.platforms.read(cx);
+        let target = self.target.read(cx).state();
+        let data = self.data.read(cx);
+        self.cache = Some(DashboardRenderCache::build(key, platforms, target, data));
+        self.cache_rebuilds = self.cache_rebuilds.wrapping_add(1);
     }
 
     pub(super) fn layout(&mut self, visible: bool, width: gpui::Pixels, cx: &mut Context<Self>) {
@@ -223,7 +278,7 @@ impl DashboardPage {
             )
     }
 
-    fn status(&self, cx: &Context<Self>) -> Div {
+    fn status(&self, cache: &DashboardRenderCache, cx: &Context<Self>) -> Div {
         let model = self.platforms.read(cx);
         let target = self.target.read(cx).state();
         let pending = !target.is_resolved() || target.switching().is_some();
@@ -237,26 +292,14 @@ impl DashboardPage {
                     ScanState::Error => (Tone::Danger, k::scanState::error),
                 }
             };
-        let time = model
-            .last_scan_at()
-            .filter(|_| !pending)
-            .map(|s| timestamp(s, "%m/%d %H:%M").into())
-            .unwrap_or_else(|| t(k::neverScanned));
-        let migration = migration_target(self.target.read(cx).state())
-            .map(|remote| {
-                t_with(
-                    k::hero::ctaQuickMigrateRemoteDesc,
-                    &[("target", &remote.label)],
-                )
-            })
-            .unwrap_or_else(|| t(k::hero::ctaQuickMigrateSetupDesc));
         row()
             .flex_wrap()
             .justify_between()
-            .child(row().child(StatusChip::new(tone, t(label))).child(muted(
-                t_with(k::statusHeader::lastScan, &[("time", &time)]),
-                cx,
-            )))
+            .child(
+                row()
+                    .child(StatusChip::new(tone, t(label)))
+                    .child(muted(cache.last_scan_text.clone(), cx)),
+            )
             .child(
                 row()
                     .flex_wrap()
@@ -268,7 +311,7 @@ impl DashboardPage {
                     ))
                     .child(ui::with_tooltip(
                         "dashboard-migration-hint",
-                        migration,
+                        cache.migration_hint.clone(),
                         action(
                             "dashboard-migrate",
                             t(k::hero::ctaQuickMigrate),
@@ -279,15 +322,11 @@ impl DashboardPage {
             )
     }
 
-    fn agents(&self, groups: &[PlatformTarget], cx: &Context<Self>) -> Div {
-        let count = groups.len().to_string();
+    fn agents(&self, cache: &DashboardRenderCache, cx: &Context<Self>) -> Div {
         let panel = card(cx).child(
             row()
                 .justify_between()
-                .child(title(t_with(
-                    k::agents::title,
-                    &[("enabled", &count), ("total", &count)],
-                )))
+                .child(title(cache.agents_title.clone()))
                 .child(action(
                     "dashboard-manage",
                     t(k::agents::manage),
@@ -295,8 +334,8 @@ impl DashboardPage {
                     cx,
                 )),
         );
-        let model = self.platforms.read(cx);
-        if groups.is_empty() {
+        if cache.platform_rows.is_empty() {
+            let model = self.platforms.read(cx);
             let key = match model.phase() {
                 PlatformPhase::Loading => k::loading,
                 PlatformPhase::Failed(_) => k::loadWarning,
@@ -304,57 +343,33 @@ impl DashboardPage {
             };
             return panel.child(muted(t(key), cx));
         }
-        let max = groups
-            .iter()
-            .filter_map(|group| group.count)
-            .max()
-            .unwrap_or(0);
+        let max = cache.agents_max;
         panel.child(
             stack()
                 .gap(spacing::XS)
-                .children(groups.iter().take(7).map(|group| {
-                    let name = group
-                        .name
-                        .clone()
-                        .map(SharedString::from)
-                        .unwrap_or_else(|| t(keys::platformTargets::universalShortLabel));
-                    let path = if group.is_universal() {
-                        group.members.join(", ")
-                    } else {
-                        model
-                            .agents()
-                            .iter()
-                            .find(|a| a.id == group.id)
-                            .map(|a| a.global_skills_dir.clone())
-                            .unwrap_or_default()
-                    };
-                    let hint = if path.is_empty() {
-                        t(k::agents::noPath)
-                    } else {
-                        path.into()
-                    };
-                    let id = SharedString::from(format!("dashboard-platform-{}", group.id));
-                    let selector = id.clone();
-                    let route = Route::Platform(group.id.clone().into());
+                .children(cache.platform_rows.iter().map(|group| {
+                    let selector = group.id.clone();
+                    let route = group.route.clone();
                     let page = cx.entity();
-                    let n = group.count.unwrap_or_default();
-                    let label = t_with(k::agents::openLabel, &[("name", &name)]);
                     div()
                         .debug_selector(move || selector.to_string())
                         .child(ui::with_tooltip(
-                            id,
-                            hint,
-                            Button::new("open", name)
+                            group.id.clone(),
+                            group.hint.clone(),
+                            Button::new("open", group.name.clone())
                                 .ghost()
                                 .full_width()
-                                .accessible_name(format!("{label}, {n}"))
+                                .accessible_name(group.accessible_name.clone())
                                 .trailing(
-                                    row().flex_1().child(panels::track(n, max, cx)).child(
-                                        div()
-                                            .min_w(size::CONTROL_H)
-                                            .text_right()
-                                            .child(n.to_string()),
-                                    ),
+                                    row()
+                                        .flex_1()
+                                        .child(panels::track(group.count, max, cx))
+                                        .child(
+                                            div()
+                                                .min_w(size::CONTROL_H)
+                                                .text_right()
+                                                .child(group.count_text.clone()),
+                                        ),
                                 )
                                 .on_click(move |_, _, cx| {
                                     page.update(cx, |_, cx| {
@@ -368,14 +383,10 @@ impl DashboardPage {
 }
 
 impl Render for DashboardPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let model = self.platforms.read(cx);
-        let target = self.target.read(cx).state();
-        let groups = if target.is_resolved() && target.switching().is_none() {
-            platform_groups(model.agents(), model.visibility(), model.counts())
-        } else {
-            Vec::new()
-        };
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scrolling = self.scroll.tick(window, cx);
+        self.ensure_cache(cx);
+        let cache = self.cache.as_ref().expect("dashboard render cache");
         let data = self.data.read(cx);
         let mut header =
             PageHeader::new("dashboard-header", t(keys::sidebar::dashboard)).action(action(
@@ -388,7 +399,7 @@ impl Render for DashboardPage {
             .px(spacing::PAGE)
             .pb(spacing::PAGE)
             .gap(spacing::XL)
-            .child(self.status(cx));
+            .child(self.status(cache, cx));
         if self.central_failed {
             body = body.child(
                 div()
@@ -397,33 +408,41 @@ impl Render for DashboardPage {
             );
         }
         if let Some(view) = data.summary.data() {
-            let totals = t_with(
-                k::statusHeader::totals,
-                &[
-                    ("central", &view.central.to_string()),
-                    ("sources", &view.sources.to_string()),
-                    ("agents", &groups.len().to_string()),
-                ],
-            );
-            if self.wide {
-                header = header.subtitle(totals);
-            } else {
-                body = body
-                    .child(muted(totals, cx).debug_selector(|| "dashboard-compact-totals".into()));
+            if let Some(totals) = cache.totals_text.clone() {
+                if self.wide {
+                    header = header.subtitle(totals);
+                } else {
+                    body = body.child(
+                        muted(totals, cx).debug_selector(|| "dashboard-compact-totals".into()),
+                    );
+                }
             }
             body = body
                 .child(self.queue(view, cx))
-                .child(self.pair(self.health(view, cx), self.agents(&groups, cx)));
+                .child(self.pair(self.health(view, cx), self.agents(cache, cx)));
         } else {
             body = body
                 .child(self.notice(&data.summary, Section::Summary, cx))
-                .child(self.agents(&groups, cx));
+                .child(self.agents(cache, cx));
         }
         body = body
-            .child(self.pair(self.activity(data, cx), self.tags(data, cx)))
-            .child(self.logs(data, cx));
+            .child(self.pair(
+                self.activity(data, cache, scrolling, cx),
+                self.tags(data, cx),
+            ))
+            .child(self.logs(data, cache, cx));
         if let Some(census) = &data.census {
             body = body.child(self.census(census, cx));
+        }
+        if perf::dashboard_script() && (data.summary.data().is_some() || data.summary.failed()) {
+            let sections = 1
+                + usize::from(data.summary.data().is_some())
+                + usize::from(data.daily.data().is_some())
+                + usize::from(data.tags.data().is_some())
+                + usize::from(data.logs.data().is_some())
+                + usize::from(data.census.is_some());
+            perf::dashboard_rendered(sections, window, cx);
+            perf::drive_autoscroll(self.scroll.handle(), scroll_geo::AUTOSCROLL_STEP, window);
         }
         stack()
             .size_full()
@@ -431,14 +450,6 @@ impl Render for DashboardPage {
             .text_color(theme::tokens(cx).ink)
             .text_role(TextRole::Body)
             .child(header)
-            .child(
-                div()
-                    .id("dashboard-scroll")
-                    .debug_selector(|| "dashboard-scroll".into())
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
-            )
+            .child(ui::smooth_scroll("dashboard-scroll", &self.scroll, body))
     }
 }

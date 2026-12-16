@@ -50,6 +50,10 @@ pub struct Scenario {
     /// query script into the command palette (W1-08), then write and quit.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub search: bool,
+    /// `--perf-dashboard`: start on Dashboard and run the scripted scroll and
+    /// idle timeline on the Dashboard page instead of Central.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dashboard: bool,
 }
 
 impl Default for Scenario {
@@ -61,6 +65,7 @@ impl Default for Scenario {
             idle_window: Duration::from_secs(60),
             cards: None,
             search: false,
+            dashboard: false,
         }
     }
 }

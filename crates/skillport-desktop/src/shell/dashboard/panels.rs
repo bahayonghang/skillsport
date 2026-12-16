@@ -211,7 +211,13 @@ impl DashboardPage {
         }))
     }
 
-    pub(super) fn activity(&self, data: &DashboardModel, cx: &Context<Self>) -> Div {
+    pub(super) fn activity(
+        &self,
+        data: &DashboardModel,
+        cache: &cache::DashboardRenderCache,
+        scrolling: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let panel = card(cx).child(
             row()
                 .justify_between()
@@ -223,49 +229,33 @@ impl DashboardPage {
                     cx,
                 )),
         );
-        let Some(days) = data.daily.data() else {
+        if data.daily.data().is_none() {
             return panel.child(self.notice(&data.daily, Section::Activity, cx));
-        };
-        let (Some(first), Some(last)) = (days.first(), days.last()) else {
+        }
+        let Some(cached) = cache.activity.as_ref() else {
             return panel.child(muted(t(activity::empty), cx));
         };
-        let today = chrono::Local::now().date_naive().to_string();
-        let total = days
-            .iter()
-            .map(|day| u64::from(day.count))
-            .sum::<u64>()
-            .to_string();
-        let description = t_with(
-            activity::chartAria,
-            &[("total", &total), ("days", &days.len().to_string())],
-        );
-        let points = days
-            .iter()
-            .map(|day| {
-                let label = t_with(
-                    activity::barTitle,
-                    &[("date", &day.date), ("count", &day.count.to_string())],
-                );
-                (day.date.clone(), day.count, label)
-            })
-            .collect();
-        let last_label = if last.date == today {
-            format!("{} · {}", t(keys::logs::groups::today), last.count)
-        } else {
-            last.date.clone()
-        };
         panel
-            .child(row().child(total).child(muted(t(activity::ops), cx)))
+            .child(
+                row()
+                    .child(cached.total.clone())
+                    .child(muted(t(activity::ops), cx)),
+            )
             .child(
                 div()
                     .debug_selector(|| "dashboard-activity-plot".into())
-                    .child(ui::activity_chart(points, description, cx)),
+                    .child(ui::activity_chart(
+                        cached.points.clone(),
+                        cached.accessibility.clone(),
+                        !scrolling,
+                        cx,
+                    )),
             )
             .child(
                 row()
                     .justify_between()
-                    .child(muted(first.date.clone(), cx))
-                    .child(muted(last_label, cx)),
+                    .child(muted(cached.first_date.clone(), cx))
+                    .child(muted(cached.last_label.clone(), cx)),
             )
     }
 }

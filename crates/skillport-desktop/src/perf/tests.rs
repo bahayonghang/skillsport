@@ -309,6 +309,26 @@ fn search_flag_scripts_the_palette_search_run() {
 }
 
 #[test]
+fn dashboard_flag_scripts_the_dashboard_scroll_and_idle_run() {
+    let plain = args(&["--perf-report", "r.json"]).unwrap().unwrap();
+    assert!(!plain.scenario.dashboard);
+    let dashboard = args(&["--perf-report", "r.json", "--perf-dashboard"])
+        .unwrap()
+        .unwrap();
+    assert!(dashboard.scenario.dashboard);
+    assert_eq!(dashboard.scenario.mode, ScenarioMode::Script);
+    let value = serde_json::to_value(dashboard.scenario).unwrap();
+    assert_eq!(value["dashboard"], true);
+    assert!(serde_json::to_value(plain.scenario).unwrap()["dashboard"].is_null());
+    assert_eq!(
+        args(&["--perf-dashboard"]),
+        Err(PerfArgsError::MissingReport)
+    );
+    // Without the recorder the scripted dashboard run never starts.
+    assert!(!super::dashboard_script());
+}
+
+#[test]
 fn perf_flags_without_a_report_or_value_are_errors() {
     assert_eq!(args(&["--perf-manual"]), Err(PerfArgsError::MissingReport));
     assert_eq!(

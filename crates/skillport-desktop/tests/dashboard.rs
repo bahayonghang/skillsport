@@ -252,3 +252,146 @@ fn dashboard_header_opens_marketplace_library_platforms_and_sync_review(cx: &mut
     );
     assert!(cx.debug_bounds("sync-dialog").is_some());
 }
+
+#[gpui::test]
+fn dashboard_scrolls_smoothly_without_rebuilding_cache_and_invalidates_on_updates(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::{
+        events::CoreEvent, services::central_updates::CentralSkillUpdateProgressPayload,
+    };
+    use skillport_desktop::i18n::{self, Language};
+    use std::time::Duration;
+
+    let sample = Arc::new(Sample::default());
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Dashboard,
+            dashboard: Some(sample.clone()),
+            ..Default::default()
+        },
+    );
+    wait(cx, "dashboard-readiness-65");
+    wait(cx, "dashboard-log-scan");
+    wait(cx, "dashboard-census");
+    if cx.debug_bounds("dashboard-retry-activity").is_some() {
+        tap(cx, "dashboard-retry-activity");
+    }
+    wait(cx, "dashboard-activity-plot");
+    // Shrink height so the dashboard content overflows vertically.
+    cx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(420.)));
+    redraw(cx);
+
+    let dashboard = h.view.read_with(cx, |v, _| v.dashboard_page().clone());
+    let viewport = cx
+        .debug_bounds("dashboard-scroll")
+        .expect("dashboard-scroll bounds");
+    assert!(
+        cx.debug_bounds("dashboard-scroll-scrollbar").is_some(),
+        "dashboard scrollbar overlay should mount"
+    );
+    assert!(
+        dashboard.read_with(cx, |p, _| p.scroll_controller().thumb_bounds().is_some()),
+        "dashboard scrollbar thumb should render when content overflows"
+    );
+
+    let baseline_rebuilds = dashboard.read_with(cx, |p, _| p.cache_rebuilds());
+    assert!(
+        baseline_rebuilds >= 1,
+        "cache should build before scrolling"
+    );
+
+    // Discrete wheel down on Dashboard.
+    cx.simulate_event(gpui::ScrollEvent {
+        position: viewport.center(),
+        delta: gpui::ScrollDelta::Lines(gpui::point(0., -3.)),
+        ..Default::default()
+    });
+    assert!(dashboard.read_with(cx, |p, _| p.scroll_controller().is_scrolling()));
+
+    cx.executor().advance_clock(Duration::from_millis(16));
+    redraw(cx);
+    let mid_y: f32 =
+        dashboard.read_with(cx, |p, _| p.scroll_controller().handle().offset().y.into());
+    assert!(
+        mid_y < 0.0 && mid_y > -120.0,
+        "expected smooth step, got {mid_y}"
+    );
+
+    let mut frames = 1;
+    while dashboard.read_with(cx, |p, _| p.scroll_controller().is_scrolling()) {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        let scheduled = cx.update(|w, cx| w.simulate_next_frame(cx));
+        assert!(scheduled > 0);
+        redraw(cx);
+        frames += 1;
+        assert!(frames < 60, "dashboard scroll did not settle");
+    }
+    assert!(frames >= 2);
+    assert_eq!(
+        dashboard.read_with(cx, |p, _| p.cache_rebuilds()),
+        baseline_rebuilds,
+        "scroll frames must not rebuild DashboardRenderCache"
+    );
+    assert_eq!(
+        cx.update(|w, cx| w.simulate_next_frame(cx)),
+        0,
+        "settled dashboard scroll must schedule zero idle frames"
+    );
+
+    // 1) Rescan invalidates cache.
+    sample.1.store(10, Ordering::SeqCst);
+    h.platforms.update(cx, |m, cx| m.rescan(cx));
+    wait(cx, "dashboard-readiness-75");
+    let after_rescan = dashboard.read_with(cx, |p, _| p.cache_rebuilds());
+    assert!(
+        after_rescan > baseline_rebuilds,
+        "rescan must invalidate cache"
+    );
+
+    // 2) Summary refresh (Central update completion) invalidates cache.
+    sample.1.store(20, Ordering::SeqCst);
+    let done = CoreEvent::SkillUpdateProgress(CentralSkillUpdateProgressPayload {
+        job_id: "job".into(),
+        phase: "checking".into(),
+        status: "completed".into(),
+        total: 1,
+        completed: 1,
+        succeeded: 1,
+        failed: 0,
+        skipped: 0,
+        skill_id: None,
+        skill_name: None,
+        error: None,
+    });
+    h.central.update(cx, |m, cx| m.on_progress(&done, cx));
+    wait(cx, "dashboard-readiness-85");
+    let after_summary = dashboard.read_with(cx, |p, _| p.cache_rebuilds());
+    assert!(
+        after_summary > after_rescan,
+        "summary refresh must invalidate cache"
+    );
+
+    // 3) Target switch invalidates cache.
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    support::shell::settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    redraw(cx);
+    let after_target = dashboard.read_with(cx, |p, _| p.cache_rebuilds());
+    assert!(
+        after_target > after_summary,
+        "target switch must invalidate cache"
+    );
+
+    // 4) Language switch invalidates cache.
+    cx.update(|_, cx| i18n::switch_language(Language::Zh, cx));
+    redraw(cx);
+    let after_lang = dashboard.read_with(cx, |p, _| p.cache_rebuilds());
+    assert!(
+        after_lang > after_target,
+        "language switch must invalidate cache"
+    );
+    cx.update(|_, cx| i18n::switch_language(Language::En, cx));
+}

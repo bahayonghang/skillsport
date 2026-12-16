@@ -53,9 +53,32 @@ pub fn wheel_listener() -> Option<impl Fn(&ScrollEvent, &mut Window, &mut App) +
 /// auto-scroll -> idle warm-up -> idle window -> write the report -> quit.
 pub fn list_rendered<V: 'static>(rows: usize, window: &mut Window, cx: &mut Context<V>) {
     let Some(state) = state() else { return };
+    if state.args.scenario.dashboard {
+        return;
+    }
+    mark_ready_and_schedule(state, rows, window, cx);
+}
+
+/// The Dashboard rendered its content sections under `--perf-dashboard`. Feeds
+/// the same scripted scroll -> idle warm-up -> idle window -> write -> quit
+/// timeline as [`list_rendered`].
+pub fn dashboard_rendered<V: 'static>(sections: usize, window: &mut Window, cx: &mut Context<V>) {
+    let Some(state) = state() else { return };
+    if !state.args.scenario.dashboard {
+        return;
+    }
+    mark_ready_and_schedule(state, sections, window, cx);
+}
+
+fn mark_ready_and_schedule<V: 'static>(
+    state: &'static super::PerfState,
+    count: usize,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) {
     let first = record(|recorder, at| {
         let first = recorder.list_ready_at().is_none();
-        recorder.list_rendered(rows);
+        recorder.list_rendered(count);
         (first, at)
     });
     let Some((true, at)) = first else { return };
@@ -73,8 +96,8 @@ pub fn list_rendered<V: 'static>(rows: usize, window: &mut Window, cx: &mut Cont
     }
     *until = Some(at + scenario.scroll);
     drop(until);
-    // Auto-scroll starts on the frame after the list-ready frame, so the
-    // first list layout is not counted as a scroll frame.
+    // Auto-scroll starts on the frame after the ready frame, so the
+    // first layout is not counted as a scroll frame.
     if !scenario.scroll.is_zero() {
         window.request_animation_frame();
     }

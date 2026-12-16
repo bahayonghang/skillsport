@@ -34,7 +34,12 @@ fn log_badge(raw: &str) -> StatusChip {
 }
 
 impl DashboardPage {
-    pub(super) fn logs(&self, data: &DashboardModel, cx: &Context<Self>) -> Div {
+    pub(super) fn logs(
+        &self,
+        data: &DashboardModel,
+        cache: &cache::DashboardRenderCache,
+        cx: &Context<Self>,
+    ) -> Div {
         let mut panel = card(cx).child(
             row()
                 .justify_between()
@@ -46,21 +51,19 @@ impl DashboardPage {
                     cx,
                 )),
         );
-        let Some(logs) = data.logs.data() else {
+        if data.logs.data().is_none() {
             return panel.child(self.notice(&data.logs, Section::Logs, cx));
-        };
-        if logs.entries.is_empty() {
+        }
+        if cache.log_rows.is_empty() {
             return panel.child(muted(t(k::noRecentLogs), cx));
         }
-        panel = panel.child(muted(
-            t_with(k::recentLogsDesc, &[("count", &logs.total.to_string())]),
-            cx,
-        ));
-        panel.children(logs.entries.iter().map(|log| {
-            let target = log.target_label.as_ref().unwrap_or(&log.target_kind);
-            let id = format!("dashboard-log-{}", log.id);
+        if let Some(desc) = cache.logs_desc.as_ref() {
+            panel = panel.child(muted(desc.clone(), cx));
+        }
+        panel.children(cache.log_rows.iter().map(|log| {
+            let selector = log.id.clone();
             row()
-                .debug_selector(move || id)
+                .debug_selector(move || selector.to_string())
                 .child(
                     stack()
                         .gap(spacing::XS)
@@ -73,14 +76,14 @@ impl DashboardPage {
                                 .child(log.summary.clone()),
                         )
                         .child(
-                            muted(format!("{} · {target}", log.action), cx)
+                            muted(log.subtitle.clone(), cx)
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis(),
                         ),
                 )
                 .child(log_badge(&log.status))
-                .child(muted(timestamp(&log.created_at, "%H:%M"), cx))
+                .child(muted(log.time.clone(), cx))
         }))
     }
 
