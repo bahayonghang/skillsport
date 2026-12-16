@@ -42,9 +42,10 @@ tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-# WinRT `UISettings.AdvancedEffectsEnabled` (system transparency, W1-03). Same
-# 0.62 line and feature gpui-pre-windows already builds, so no new crate.
-windows = { version = "0.62", features = ["UI_ViewManagement"] }
+# WinRT `UISettings.AdvancedEffectsEnabled` (system transparency, W1-03) and
+# DirectWrite family localization aliases (UI-02). Same 0.62 line gpui already
+# builds, so no new crate.
+windows = { version = "0.62", features = ["UI_ViewManagement", "Win32_Graphics_DirectWrite"] }
 windows-sys = { workspace = true, features = [
   "Wdk_System_SystemServices",
   "Win32_Graphics_Dwm",

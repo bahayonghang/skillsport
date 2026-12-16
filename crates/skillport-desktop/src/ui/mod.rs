@@ -17,6 +17,7 @@ mod dialog;
 mod document;
 mod empty;
 mod feedback;
+mod font_picker;
 mod icon;
 mod input;
 mod kbd;
@@ -47,6 +48,7 @@ pub use document::{
 };
 pub use empty::EmptyState;
 pub use feedback::{report_failure, ActionFeedback};
+pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRow};
 pub use icon::{AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
@@ -77,5 +79,6 @@ pub use virtual_list::{virtual_list, FixedRows, VirtualListScrollHandle};
 /// Key bindings and the overlay layer. Call once per application.
 pub fn init(cx: &mut gpui::App) {
     menu::bind_keys(cx);
+    font_picker::bind_keys(cx);
     layer::init(cx);
 }

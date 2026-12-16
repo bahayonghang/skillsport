@@ -42,3 +42,11 @@ pub const CONTROL_FIELD_W: Pixels = px(360.);
 pub const CONTROL_BUTTON_W: Pixels = px(140.);
 /// Search results flyout max height.
 pub const RESULTS_MAX_H: Pixels = px(320.);
+/// Searchable font picker trigger width.
+pub const FONT_PICKER_W: Pixels = px(260.);
+/// Searchable font picker flyout width.
+pub const FONT_PICKER_FLYOUT_W: Pixels = px(320.);
+/// Searchable font picker virtualized list max height (8 rows of `size::NAV_ROW`).
+pub const FONT_PICKER_LIST_MAX_H: Pixels = px(256.);
+/// Width reserved for the font picker plus its one-click reset button.
+pub const FONT_PICKER_CONTROL_W: Pixels = px(420.);

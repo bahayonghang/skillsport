@@ -2,6 +2,7 @@
 
 #[cfg(windows)]
 mod dwm;
+pub mod fonts;
 #[cfg(windows)]
 pub mod foreground;
 pub mod launch_args;

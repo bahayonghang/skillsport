@@ -477,3 +477,230 @@ fn language_and_text_size_apply_live(cx: &mut TestAppContext) {
     assert_eq!(applied, Some(110));
     assert_eq!(writes(&harness, "font_scale_v1").len(), 1);
 }
+
+#[gpui::test]
+fn font_pickers_apply_bilingual_choices_reset_and_show_upgraded_specimen(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open(&harness, cx);
+
+    // Wait for the mock font catalog to finish loading.
+    support::shell::settle(cx, |cx| {
+        !harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .installed_fonts()
+            .entries()
+            .is_empty()
+    });
+    assert!(shown(cx, "setting-font-family"));
+    assert!(shown(cx, "setting-font-fallback"));
+    assert!(shown(cx, "settings-font-specimen-ui"));
+    assert!(shown(cx, "settings-font-specimen-code"));
+
+    // Pick interface font by Chinese localized alias ("雅黑" -> "Microsoft YaHei").
+    click_on(cx, "settings-font-family");
+    assert!(shown(cx, "settings-font-family-flyout"));
+    cx.simulate_input("雅黑");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .settings
+            .read(cx)
+            .font()
+            .family
+            .as_deref()
+            .map(str::to_string)),
+        Some("Microsoft YaHei".to_string())
+    );
+    assert!(
+        !shown(cx, "settings-font-family-warning"),
+        "installed canonical GPUI family needs no warning"
+    );
+    assert_eq!(writes(&harness, "ui_font_custom_v3"), ["Microsoft YaHei"]);
+
+    // Pick fallback font by English name ("SimSun") and then clear it via one-click reset.
+    click_on(cx, "settings-font-fallback");
+    cx.simulate_input("SimSun");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .settings
+            .read(cx)
+            .font()
+            .fallback
+            .as_deref()
+            .map(str::to_string)),
+        Some("SimSun".to_string())
+    );
+
+    click_on(cx, "settings-font-fallback-reset");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness.settings.read(cx).font().fallback.clone()),
+        None
+    );
+
+    // One-click reset returns interface font to system default.
+    click_on(cx, "settings-font-family-reset");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness.settings.read(cx).font().family.clone()),
+        None
+    );
+}
+
+#[gpui::test]
+fn font_picker_validates_custom_entries_and_reconciles_legacy_gdi_names(cx: &mut TestAppContext) {
+    use skillport_desktop::shell::settings::FontField;
+    use std::collections::HashMap;
+
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            stored_settings: HashMap::from([
+                ("ui_font_v3".into(), "custom".into()),
+                ("ui_font_custom_v3".into(), "Microsoft YaHei Light".into()),
+            ]),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+    support::shell::settle(cx, |cx| {
+        !harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .installed_fonts()
+            .entries()
+            .is_empty()
+    });
+
+    // Legacy GDI weight-split name gets a non-blocking warning and one-click canonical fix.
+    assert!(shown(cx, "settings-font-family-warning"));
+    assert!(shown(cx, "settings-font-family-apply-suggested"));
+    click_on(cx, "settings-font-family-apply-suggested");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .settings
+            .read(cx)
+            .font()
+            .family
+            .as_deref()
+            .map(str::to_string)),
+        Some("Microsoft YaHei".to_string())
+    );
+    assert!(!shown(cx, "settings-font-family-warning"));
+
+    // Uninstalled custom entry is accepted with a non-blocking missing-font warning.
+    click_on(cx, "settings-font-family");
+    cx.simulate_input("Ghost Sans");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .settings
+            .read(cx)
+            .font()
+            .family
+            .as_deref()
+            .map(str::to_string)),
+        Some("Ghost Sans".to_string())
+    );
+    assert!(shown(cx, "settings-font-family-warning"));
+
+    // Invalid family name (control character / >256 bytes) is rejected without overwriting.
+    let page = cx.update(|_, cx| harness.view.read(cx).settings_page().clone());
+    page.update(cx, |page, cx| {
+        page.select_font(FontField::Family, Some("Bad\nFont".into()), cx);
+    });
+    redraw(cx);
+    assert!(shown(cx, "settings-font-family-error"));
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .settings
+            .read(cx)
+            .font()
+            .family
+            .as_deref()
+            .map(str::to_string)),
+        Some("Ghost Sans".to_string())
+    );
+}
+
+#[gpui::test]
+fn late_async_font_catalog_never_overwrites_a_user_selection(cx: &mut TestAppContext) {
+    use skillport_desktop::platform::fonts::build_font_entries;
+    use skillport_desktop::shell::settings::FontCatalog;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    let (tx, rx) = async_channel::bounded(1);
+    let delayed_catalog = FontCatalog::Custom(Arc::new(move || {
+        let rx = rx.clone();
+        Box::pin(async move { rx.recv().await.ok() })
+    }));
+
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            fonts: Some(delayed_catalog),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+
+    // Pick a font while the async catalog is still pending.
+    click_on(cx, "settings-font-family");
+    cx.simulate_input("Cascadia Code");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .settings
+            .read(cx)
+            .font()
+            .family
+            .as_deref()
+            .map(str::to_string)),
+        Some("Cascadia Code".to_string())
+    );
+
+    // Now deliver the late async catalog; user selection must remain untouched.
+    tx.send_blocking(build_font_entries(
+        vec!["Cascadia Code".into(), "Segoe UI".into()],
+        &HashMap::new(),
+        false,
+    ))
+    .unwrap();
+    support::shell::settle(cx, |cx| {
+        !harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .installed_fonts()
+            .entries()
+            .is_empty()
+    });
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .settings
+            .read(cx)
+            .font()
+            .family
+            .as_deref()
+            .map(str::to_string)),
+        Some("Cascadia Code".to_string())
+    );
+    assert!(!shown(cx, "settings-font-family-warning"));
+}

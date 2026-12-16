@@ -1,47 +1,78 @@
-//! Interface / fallback font fields (Appearance › Fonts).
+//! Interface / fallback font selection state (Appearance › Fonts, UI-02).
 //!
-//! A family is typed and applied with `Enter` or Apply; empty means the
-//! system font. `SettingsModel` validates and persists it (`ui_font_v3`
-//! family) and the type ramp switches at once. The installed families are
-//! read once in the background (`operations::fonts`, names only) so a name
-//! that is not installed gets a note instead of silently doing nothing.
+//! Production reads GPUI's `TextSystem` (`all_font_names`) on the UI thread as
+//! the authoritative selectable family list and enriches it asynchronously with
+//! Windows DirectWrite localized aliases. Late async catalog arrival updates
+//! only the available options and non-blocking warning notes; it never
+//! overwrites a font the user has already picked.
 
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
-use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
+use gpui::{App, AppContext as _, Context, SharedString, Task};
 
 use super::SettingsPage;
-use crate::i18n::{keys, t, t_with};
+use crate::i18n::{keys, t, t_with, Language};
 use crate::models::settings::SettingsModel;
-use crate::ui::{input_state, InputEvent, InputState};
+use crate::platform::fonts::{
+    build_font_entries, collect_text_system_fonts, directwrite_family_aliases,
+    reconcile_stored_font, FontEntry, StoredFontMatch,
+};
 
-/// Reads the installed font families; `None` when the platform cannot say.
-pub type FontCatalog = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
+/// Async future returned by an injected [`FontCatalog::Custom`] loader.
+pub type FontCatalogFuture = Pin<Box<dyn Future<Output = Option<Vec<FontEntry>>> + Send>>;
 
-/// The production catalog: GDI family names on Windows.
-pub fn system_catalog() -> FontCatalog {
-    Arc::new(|| {
-        let list = skillport_core::operations::fonts::installed_font_list();
-        list.available.then_some(list.families)
-    })
+/// Source of installed font entries for Settings › Appearance › Fonts.
+#[derive(Clone)]
+pub enum FontCatalog {
+    /// Production: GPUI `TextSystem` names enriched asynchronously with Windows
+    /// DirectWrite bilingual family aliases.
+    System,
+    /// Injected async loader (tests: deterministic bilingual catalogs or
+    /// channel-gated late async arrival).
+    Custom(Arc<dyn Fn() -> FontCatalogFuture + Send + Sync>),
 }
 
-/// The installed families, lower-cased.
+impl FontCatalog {
+    pub fn from_entries(entries: Vec<FontEntry>) -> Self {
+        Self::Custom(Arc::new(move || {
+            let entries = entries.clone();
+            Box::pin(async move { Some(entries) })
+        }))
+    }
+}
+
+/// The production catalog: GPUI `TextSystem` + DirectWrite bilingual aliases.
+pub fn system_catalog() -> FontCatalog {
+    FontCatalog::System
+}
+
+/// Availability state of the installed font list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum InstalledFonts {
     #[default]
     Unknown,
     Loading,
-    Known(Vec<String>),
+    Known(Arc<[FontEntry]>),
 }
 
 impl InstalledFonts {
-    /// `Some(false)` only when the list is known and lacks `family`.
-    pub fn has(&self, family: &str) -> Option<bool> {
+    /// Current selectable font entries (empty while loading or unavailable).
+    pub fn entries(&self) -> Arc<[FontEntry]> {
         match self {
-            InstalledFonts::Known(families) => {
-                let wanted = family.trim().to_lowercase();
-                Some(families.contains(&wanted))
+            InstalledFonts::Known(entries) => entries.clone(),
+            _ => Arc::from([]),
+        }
+    }
+
+    /// Reconcile `family` against the loaded catalog; `None` while loading or
+    /// when the platform returned no entries.
+    pub fn reconcile(&self, family: &str) -> Option<StoredFontMatch> {
+        match self {
+            InstalledFonts::Known(entries) if !entries.is_empty() => {
+                Some(reconcile_stored_font(family, entries))
             }
             _ => None,
         }
@@ -55,143 +86,175 @@ pub enum FontField {
     Fallback,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct FieldFeedback {
+    pub note: Option<SharedString>,
+    pub suggested: Option<String>,
+    pub invalid: bool,
+}
+
 #[derive(Default)]
 pub struct FontState {
     pub installed: InstalledFonts,
-    pub family: Option<Entity<InputState>>,
-    pub fallback: Option<Entity<InputState>>,
-    pub family_note: Option<SharedString>,
-    pub fallback_note: Option<SharedString>,
-    pub family_invalid: bool,
-    pub fallback_invalid: bool,
+    pub family_feedback: FieldFeedback,
+    pub fallback_feedback: FieldFeedback,
+    loaded_language: Option<Language>,
     task: Option<Task<()>>,
 }
 
 impl FontState {
-    pub fn input(&self, field: FontField) -> Option<&Entity<InputState>> {
+    pub fn feedback(&self, field: FontField) -> &FieldFeedback {
         match field {
-            FontField::Family => self.family.as_ref(),
-            FontField::Fallback => self.fallback.as_ref(),
+            FontField::Family => &self.family_feedback,
+            FontField::Fallback => &self.fallback_feedback,
         }
     }
 
-    pub fn note(&self, field: FontField) -> (Option<SharedString>, bool) {
+    fn feedback_mut(&mut self, field: FontField) -> &mut FieldFeedback {
         match field {
-            FontField::Family => (self.family_note.clone(), self.family_invalid),
-            FontField::Fallback => (self.fallback_note.clone(), self.fallback_invalid),
-        }
-    }
-
-    fn set_note(&mut self, field: FontField, note: Option<SharedString>, invalid: bool) {
-        match field {
-            FontField::Family => {
-                self.family_note = note;
-                self.family_invalid = invalid;
-            }
-            FontField::Fallback => {
-                self.fallback_note = note;
-                self.fallback_invalid = invalid;
-            }
+            FontField::Family => &mut self.family_feedback,
+            FontField::Fallback => &mut self.fallback_feedback,
         }
     }
 }
 
-fn stored(field: FontField, cx: &App) -> String {
-    let settings = SettingsModel::global(cx);
-    let font = settings.read(cx).font();
+fn stored_family(field: FontField, cx: &App) -> Option<SharedString> {
+    let font = SettingsModel::global(cx).read(cx).font();
     match field {
-        FontField::Family => font.family.as_ref(),
-        FontField::Fallback => font.fallback.as_ref(),
+        FontField::Family => font.family.clone(),
+        FontField::Fallback => font.fallback.clone(),
     }
-    .map(ToString::to_string)
-    .unwrap_or_default()
+}
+
+fn warning_for_stored(installed: &InstalledFonts, stored: Option<&SharedString>) -> FieldFeedback {
+    let Some(name) = stored.filter(|s| !s.trim().is_empty()) else {
+        return FieldFeedback::default();
+    };
+    match installed.reconcile(name) {
+        None | Some(StoredFontMatch::Exact(_)) => FieldFeedback::default(),
+        Some(StoredFontMatch::AliasMatch { canonical, .. })
+        | Some(StoredFontMatch::LegacyGdiOrMissing {
+            suggested: Some(canonical),
+        }) => FieldFeedback {
+            note: Some(t_with(
+                keys::settingsPage::appearance::fontLegacySuggested,
+                &[("name", name.as_ref()), ("suggested", canonical.as_str())],
+            )),
+            suggested: Some(canonical),
+            invalid: false,
+        },
+        Some(StoredFontMatch::LegacyGdiOrMissing { suggested: None }) => FieldFeedback {
+            note: Some(t_with(
+                keys::settingsPage::appearance::fontMissing,
+                &[("name", name.as_ref())],
+            )),
+            suggested: None,
+            invalid: false,
+        },
+    }
 }
 
 impl SettingsPage {
-    /// Create the two fields (once a window exists) and start reading the
-    /// installed families.
-    pub(crate) fn ensure_font_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.fonts.installed == InstalledFonts::Unknown {
-            self.fonts.installed = InstalledFonts::Loading;
-            let catalog = self.deps.fonts.clone();
-            let read = cx.background_spawn(async move { catalog() });
-            self.fonts.task = Some(cx.spawn(async move |this, cx| {
-                let families = read.await;
-                let _ = this.update(cx, |page, cx| {
-                    page.fonts.installed = match families {
-                        Some(names) => InstalledFonts::Known(
-                            names
-                                .iter()
-                                .map(|name| name.trim().to_lowercase())
-                                .collect(),
-                        ),
-                        None => InstalledFonts::Known(Vec::new()),
-                    };
-                    cx.notify();
-                });
-            }));
+    /// Current state of the installed GPUI font catalog.
+    pub fn installed_fonts(&self) -> &InstalledFonts {
+        &self.fonts.installed
+    }
+
+    /// Ensure the font catalog has been loaded (and refresh localized display
+    /// order if the UI language changed).
+    pub(crate) fn ensure_font_catalog(&mut self, cx: &mut Context<Self>) {
+        let language = self.settings.read(cx).language();
+        let needs_load = self.fonts.installed == InstalledFonts::Unknown
+            || (matches!(self.deps.fonts, FontCatalog::System)
+                && self.fonts.loaded_language != Some(language));
+        if !needs_load {
+            return;
         }
-        for field in [FontField::Family, FontField::Fallback] {
-            if self.fonts.input(field).is_some() {
-                continue;
+        self.fonts.loaded_language = Some(language);
+        let prefer_zh = language == Language::Zh;
+
+        match self.deps.fonts.clone() {
+            FontCatalog::System => {
+                let gpui_names = collect_text_system_fonts(cx);
+                let initial = Arc::from(build_font_entries(
+                    gpui_names.clone(),
+                    &HashMap::new(),
+                    prefer_zh,
+                ));
+                self.fonts.installed = InstalledFonts::Known(initial);
+                self.refresh_font_warnings(cx);
+
+                let aliases_task = cx.background_spawn(async move { directwrite_family_aliases() });
+                self.fonts.task = Some(cx.spawn(async move |this, cx| {
+                    let aliases = aliases_task.await;
+                    let entries = Arc::from(build_font_entries(gpui_names, &aliases, prefer_zh));
+                    let _ = this.update(cx, |page, cx| {
+                        page.fonts.installed = InstalledFonts::Known(entries);
+                        page.refresh_font_warnings(cx);
+                        cx.notify();
+                    });
+                }));
             }
-            let state = input_state(
-                t(keys::settingsPage::appearance::fontPlaceholder),
-                window,
-                cx,
-            );
-            let value = stored(field, cx);
-            state.update(cx, |state, cx| state.set_value(value, window, cx));
-            let subscription =
-                cx.subscribe_in(&state, window, move |page, _, event, window, cx| {
-                    if let InputEvent::PressEnter { .. } = event {
-                        page.apply_font(field, window, cx);
-                    }
-                });
-            self._subscriptions.push(subscription);
-            match field {
-                FontField::Family => self.fonts.family = Some(state),
-                FontField::Fallback => self.fonts.fallback = Some(state),
+            FontCatalog::Custom(loader) => {
+                self.fonts.installed = InstalledFonts::Loading;
+                let fut = loader();
+                self.fonts.task = Some(cx.spawn(async move |this, cx| {
+                    let entries = fut.await.unwrap_or_default();
+                    let _ = this.update(cx, |page, cx| {
+                        page.fonts.installed = InstalledFonts::Known(Arc::from(entries));
+                        page.refresh_font_warnings(cx);
+                        cx.notify();
+                    });
+                }));
             }
         }
     }
 
-    /// Apply the field's text (empty = system / no fallback).
-    pub fn apply_font(&mut self, field: FontField, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = self.fonts.input(field).cloned() else {
-            return;
-        };
-        let value = input.read(cx).value().trim().to_string();
-        let family = (!value.is_empty()).then_some(value.as_str());
+    /// Recompute non-blocking missing/legacy warnings from the current stored
+    /// values without ever overwriting user selections or active validation
+    /// errors.
+    pub(crate) fn refresh_font_warnings(&mut self, cx: &App) {
+        for field in [FontField::Family, FontField::Fallback] {
+            if self.fonts.feedback(field).invalid {
+                continue;
+            }
+            let stored = stored_family(field, cx);
+            let feedback = warning_for_stored(&self.fonts.installed, stored.as_ref());
+            *self.fonts.feedback_mut(field) = feedback;
+        }
+    }
+
+    /// Apply `family` (`None` = system default / no fallback) immediately via
+    /// `SettingsModel`.
+    pub fn select_font(
+        &mut self,
+        field: FontField,
+        family: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let trimmed = family.map(|s| s.trim().to_string());
+        let candidate = trimmed.as_deref();
         let settings = self.settings.clone();
         let accepted = settings.update(cx, |settings, cx| match field {
-            FontField::Family => settings.set_font_family(family, cx),
-            FontField::Fallback => settings.set_fallback_family(family, cx),
+            FontField::Family => settings.set_font_family(candidate, cx),
+            FontField::Fallback => settings.set_fallback_family(candidate, cx),
         });
         if !accepted {
-            let note = t(keys::settingsPage::appearance::fontInvalid);
-            self.fonts.set_note(field, Some(note), true);
+            *self.fonts.feedback_mut(field) = FieldFeedback {
+                note: Some(t(keys::settingsPage::appearance::fontInvalid)),
+                suggested: None,
+                invalid: true,
+            };
         } else {
-            let missing = family.filter(|name| self.fonts.installed.has(name) == Some(false));
-            let note = missing.map(|name| {
-                t_with(
-                    keys::settingsPage::appearance::fontMissing,
-                    &[("name", name)],
-                )
-            });
-            self.fonts.set_note(field, note, false);
-            if family.is_none() {
-                input.update(cx, |state, cx| state.set_value(String::new(), window, cx));
-            }
+            let stored = stored_family(field, cx);
+            *self.fonts.feedback_mut(field) =
+                warning_for_stored(&self.fonts.installed, stored.as_ref());
         }
         cx.notify();
     }
 
-    /// Clear the field and go back to the system font / no fallback.
-    pub fn reset_font(&mut self, field: FontField, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(input) = self.fonts.input(field).cloned() {
-            input.update(cx, |state, cx| state.set_value(String::new(), window, cx));
-        }
-        self.apply_font(field, window, cx);
+    /// Clear `field` back to the system default / no fallback.
+    pub fn reset_font(&mut self, field: FontField, cx: &mut Context<Self>) {
+        self.select_font(field, None, cx);
     }
 }

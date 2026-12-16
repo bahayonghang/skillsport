@@ -55,7 +55,7 @@ use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::ui::{search_input, Glyph, InputEvent, InputState, NavIcon, NavRow, PageHeader};
 use crate::views::settings::{centered_offset, entry, search, Category, Entry, Hit};
 
-pub use fonts::{FontCatalog, InstalledFonts};
+pub use fonts::{FontCatalog, FontField, InstalledFonts};
 
 /// How long a search jump keeps its highlight.
 pub const HIGHLIGHT: Duration = Duration::from_millis(1800);
@@ -483,7 +483,7 @@ impl SettingsPage {
 
     fn render_category(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match self.category {
-            Category::Appearance => appearance::render(self, window, cx),
+            Category::Appearance => appearance::render(self, cx),
             Category::About => about::render(self, cx),
             Category::SkillSources => sources::render(self, cx),
             Category::Integrations => integrations::render(self, cx),
