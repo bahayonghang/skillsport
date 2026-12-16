@@ -639,7 +639,7 @@ jobs:
           else
             grep -q "HTTP 404" release-error.txt || { cat release-error.txt >&2; exit 1; }
             jq -n --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" --arg name "$RELEASE_NAME" --rawfile body release-body.md \
-              '{tag_name:$tag,target_commitish:$sha,name:$name,body:$body,draft:true,prerelease:false}' > draft-request.json
+              '{tag_name:$tag,target_commitish:$sha,name:$name,body:$body,draft:true,prerelease:false,make_latest:"false"}' > draft-request.json
             gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" --input draft-request.json > release.json
           fi
           jq -r '.id' release.json | sed 's/^/release_id=/' >> "$GITHUB_OUTPUT"
@@ -671,7 +671,7 @@ jobs:
           git fetch --force origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
           TAG_SHA="$(git rev-parse "${RELEASE_TAG}^{commit}")"
           [ "$TAG_SHA" = "$RELEASE_SHA" ] || { echo "Remote tag target changed before publish." >&2; exit 1; }
-          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${{ steps.draft.outputs.release_id }}" -F draft=false > published.json
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${{ steps.draft.outputs.release_id }}" -F draft=false -f make_latest=false > published.json
       - name: Verify public release state
         run: node scripts/release/release-draft-state.mjs --release-json published.json --tag "$RELEASE_TAG" --version "$RELEASE_VERSION" --public
 
