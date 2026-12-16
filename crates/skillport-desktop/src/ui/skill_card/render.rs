@@ -17,9 +17,7 @@ use super::super::state::{self, Preview};
 use super::super::status::Tone;
 use super::super::toggle::checkbox_box;
 use super::super::tooltip::flat_tooltip;
-use super::model::{
-    install_dots, visible, ActionSpec, CardModel, Chip, Dots, Summary, MAX_PLATFORM_ICONS, MAX_TAGS,
-};
+use super::model::{install_dots, visible, ActionSpec, CardModel, Chip, Dots, Summary, MAX_TAGS};
 use super::selection::BarJoin;
 use crate::i18n::{keys, t, t_with};
 use crate::theme;
@@ -31,6 +29,8 @@ const SOURCE_SHRINK: f32 = 8.;
 
 /// Runs one of the card's actions.
 pub type ActionHandler<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
+/// Toggles a skill on one platform from the grid footer.
+pub type PlatformToggleHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
 /// Pointer entered (`true`) or left the card.
 pub type HoverHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
@@ -44,6 +44,7 @@ pub(super) struct Parts<A: 'static> {
     pub checked: Option<bool>,
     pub on_toggle: Option<ClickHandler>,
     pub on_action: Option<ActionHandler<A>>,
+    pub on_platform_toggle: Option<PlatformToggleHandler>,
     pub on_click: Option<ClickHandler>,
     pub on_hover: Option<HoverHandler>,
     pub bar: BarJoin,
@@ -57,11 +58,11 @@ pub(super) struct Parts<A: 'static> {
 }
 
 impl<A: Copy + 'static> Parts<A> {
-    fn selected(&self) -> bool {
+    pub(super) fn selected(&self) -> bool {
         self.checked == Some(true)
     }
 
-    fn hovered(&self) -> bool {
+    pub(super) fn hovered(&self) -> bool {
         self.hovered || self.preview == Preview::Hover
     }
 
@@ -74,7 +75,7 @@ impl<A: Copy + 'static> Parts<A> {
         self.hovered() || self.focus_within || self.ring() || self.selected()
     }
 
-    fn run(&self, action: A) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    pub(super) fn run(&self, action: A) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let handler = self.on_action.clone();
         move |_, window, cx| {
             cx.stop_propagation();
@@ -84,7 +85,7 @@ impl<A: Copy + 'static> Parts<A> {
         }
     }
 
-    fn root(&self, tokens: &Tokens) -> Stateful<Div> {
+    pub(super) fn root(&self, tokens: &Tokens) -> Stateful<Div> {
         let key = self.model.key.clone();
         let mut root = div()
             .id(self.id.clone())
@@ -194,96 +195,6 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
         .into_any_element()
 }
 
-/// A grid card: header (checkbox, title, source, actions + More), two-line
-/// summary, footer (platform icons, meta chips, tags, status).
-pub(super) fn grid_card<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyElement {
-    let tokens = theme::tokens(cx);
-    let model = parts.model.clone();
-    // `selection` is for window / content backgrounds only; a selected card
-    // keeps the hover wash and shows its checked box and accent edge.
-    let bg = if parts.selected() || parts.hovered() {
-        tokens.hover.over(tokens.card_bg)
-    } else {
-        tokens.card_bg
-    };
-    let edge = if parts.selected() {
-        tokens.accent
-    } else {
-        tokens.border
-    };
-    let (tags, more) = visible(&model.tags, MAX_TAGS);
-    parts
-        .root(&tokens)
-        .flex()
-        .flex_col()
-        .gap(spacing::XS)
-        .flex_1()
-        .min_w(geo::GRID_MIN_W)
-        .h(geo::GRID_H)
-        .p(geo::GRID_PAD)
-        .rounded(radius::CARD)
-        .border_1()
-        .border_color(edge)
-        .bg(bg)
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(spacing::SM)
-                .h(spacing::XL)
-                .children(checkbox(&parts, &tokens))
-                .child(name(&parts, TextRole::Title, &tokens))
-                // The name keeps priority: the source chip gives way first
-                // (a much larger shrink weight than the name's 1).
-                .children(model.source.as_ref().map(|c| {
-                    chip("source", c, &tokens)
-                        .min_w_0()
-                        .flex_shrink(SOURCE_SHRINK)
-                }))
-                .child(div().flex_1())
-                .child(grid_actions(&parts)),
-        )
-        .child(
-            div().flex_1().min_h_0().overflow_hidden().children(
-                model
-                    .summary
-                    .as_ref()
-                    .map(|s| summary(s, &tokens).line_clamp(2)),
-            ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(spacing::SM)
-                .h(size::BADGE_H)
-                .children(platform_icons(&model, &tokens))
-                // Meta chips and tags give way; the status stays whole.
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(spacing::SM)
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .children(
-                            model
-                                .chips
-                                .iter()
-                                .enumerate()
-                                .map(|(i, c)| chip(("chip", i), c, &tokens).into_any_element()),
-                        )
-                        .children(tag_chips(tags, more, &model.tags, &tokens)),
-                )
-                .children(model.status.as_ref().map(|c| chip("status", c, &tokens))),
-        )
-        .into_any_element()
-}
-
 /// The 3 px selection bar; contiguous rows join (`desktop-shell-settings.md`).
 fn bar(join: BarJoin, key: &SharedString, tokens: &Tokens) -> Option<Div> {
     let key = key.clone();
@@ -310,7 +221,7 @@ fn bar(join: BarJoin, key: &SharedString, tokens: &Tokens) -> Option<Div> {
 
 /// The row checkbox: a pointer target only. The list owns keyboard selection
 /// (Space), so the box is not a Tab stop of its own.
-fn checkbox<A: Copy + 'static>(parts: &Parts<A>, tokens: &Tokens) -> Option<AnyElement> {
+pub(super) fn checkbox<A: Copy + 'static>(parts: &Parts<A>, tokens: &Tokens) -> Option<AnyElement> {
     let checked = parts.checked?;
     let key = parts.model.key.clone();
     let mut target = div()
@@ -342,7 +253,11 @@ fn checkbox<A: Copy + 'static>(parts: &Parts<A>, tokens: &Tokens) -> Option<AnyE
 }
 
 /// The name; a link to the detail view when the scenario has one.
-fn name<A: Copy + 'static>(parts: &Parts<A>, role: TextRole, tokens: &Tokens) -> Stateful<Div> {
+pub(super) fn name<A: Copy + 'static>(
+    parts: &Parts<A>,
+    role: TextRole,
+    tokens: &Tokens,
+) -> Stateful<Div> {
     let model = &parts.model;
     let key = model.key.clone();
     let mut name = div()
@@ -390,7 +305,7 @@ fn summary(summary: &Summary, tokens: &Tokens) -> Stateful<Div> {
 }
 
 /// A wash chip with an optional glyph; truncates, the tooltip has the rest.
-fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> Stateful<Div> {
+pub(super) fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> Stateful<Div> {
     let (wash, ink) = chip.tone.colors(tokens);
     let tip = chip.tooltip.clone().unwrap_or_else(|| chip.label.clone());
     div()
@@ -421,7 +336,7 @@ fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> Stateful<Div>
 }
 
 /// Up to two tags, then "+N" naming the rest in its tooltip.
-fn tag_chips(
+pub(super) fn tag_chips(
     shown: &[SharedString],
     more: usize,
     all: &[SharedString],
@@ -462,7 +377,7 @@ fn tag_chips(
     chips
 }
 
-fn platform_names<A>(model: &CardModel<A>) -> String {
+pub(super) fn platform_names<A>(model: &CardModel<A>) -> String {
     model
         .platforms
         .iter()
@@ -498,51 +413,6 @@ fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
         }
     };
     Some(group.into_any_element())
-}
-
-/// Grid footer: one 16 px tile per platform (its initial), at most six, then
-/// "+N"; every name in the tooltip.
-fn platform_icons<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
-    if model.platforms.is_empty() {
-        return None;
-    }
-    let names = platform_names(model);
-    let tip = t_with(keys::skillCard::installedOn, &[("platforms", &names)]);
-    let (shown, more) = visible(&model.platforms, MAX_PLATFORM_ICONS);
-    let count = more.to_string();
-    Some(
-        div()
-            .id("platforms")
-            .flex()
-            .flex_row()
-            .flex_shrink_0()
-            .items_center()
-            .gap(spacing::XS)
-            .aria_label(tip.clone())
-            .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
-            .children(shown.iter().map(|platform| {
-                let initial: String = platform.name.chars().take(1).collect();
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(geo::PLATFORM_ICON)
-                    .rounded(radius::CHECK)
-                    .bg(tokens.tile_bg)
-                    .border_1()
-                    .border_color(tokens.border)
-                    .text_role(TextRole::Meta)
-                    .text_color(tokens.muted)
-                    .child(initial)
-            }))
-            .children((more > 0).then(|| {
-                div()
-                    .text_role(TextRole::Meta)
-                    .text_color(tokens.muted)
-                    .child(t_with(keys::skillCard::moreTags, &[("count", &count)]))
-            }))
-            .into_any_element(),
-    )
 }
 
 fn action_button<A: Copy + 'static>(
@@ -606,7 +476,7 @@ fn slot(key: &SharedString, index: usize, control: Option<impl IntoElement>) -> 
 }
 
 /// Grid actions: the primary one and, when revealed, "More" with the rest.
-fn grid_actions<A: Copy + 'static>(parts: &Parts<A>) -> Stateful<Div> {
+pub(super) fn grid_actions<A: Copy + 'static>(parts: &Parts<A>) -> Stateful<Div> {
     let key = parts.model.key.clone();
     let actions = &parts.model.actions;
     let more = actions.len() > 1;

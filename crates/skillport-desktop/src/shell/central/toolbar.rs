@@ -18,7 +18,7 @@ impl CentralPage {
                 let label = t_with(c::selectedCount, &[("count", &selected.to_string())]);
                 header.stacked_subtitle(format!("{label} / {count}"))
             } else {
-                header.subtitle(format!("{count} / {}", library.rows.len()))
+                header.subtitle(format!("{count} / {} · {}", library.rows.len(), t(c::path)))
             };
             let cards = self.list.clone();
             header = header
@@ -68,11 +68,11 @@ impl CentralPage {
                 })),
             ];
             header = header
-                .action(div().debug_selector(|| "central-add".into()).child(menu(
-                    "central-add",
-                    t(add::label),
-                    items,
-                )))
+                .action(
+                    div()
+                        .debug_selector(|| "central-add".into())
+                        .child(primary_menu("central-add", t(add::label), items)),
+                )
                 .action(self.more(cx));
         }
         header.action(
@@ -379,11 +379,30 @@ impl CentralPage {
             .child(self.installed_menu(lib, cx))
             .child(self.sort_menu(cx))
             .child(self.group_menu(cx));
+        let page_updates = cx.weak_entity();
+        let updates_disabled = self.central.read(cx).mutating() || self.projecting.is_some();
+        let command_bar = ui::CommandBar::new("central-commands")
+            .leading(search)
+            .item(
+                ui::CommandItem::new(
+                    "updates",
+                    t(c::updateCenter::openButton),
+                    IconName::ArrowDown,
+                    move |w, cx| {
+                        page_updates
+                            .update(cx, |p, cx| p.updates(false, w, cx))
+                            .ok();
+                    },
+                )
+                .disabled(updates_disabled),
+            );
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .child(ui::CommandBar::new("central-commands").leading(search))
+            .border_b_1()
+            .border_color(theme::tokens(cx).divider)
+            .child(command_bar)
             .child(filters)
             .children((!self.results.invalid.is_empty()).then(|| {
                 div()
@@ -403,6 +422,18 @@ fn menu(id: &'static str, label: SharedString, items: Vec<MenuItem>) -> impl Int
         id,
         Button::new(SharedString::from(format!("{id}-trigger")), label.clone())
             .ghost()
+            .trailing_icon(IconName::ChevronDown),
+        items,
+    )
+    .label(label)
+}
+
+fn primary_menu(id: &'static str, label: SharedString, items: Vec<MenuItem>) -> impl IntoElement {
+    Menu::new(
+        id,
+        Button::new(SharedString::from(format!("{id}-trigger")), label.clone())
+            .primary()
+            .icon(IconName::Plus)
             .trailing_icon(IconName::ChevronDown),
         items,
     )

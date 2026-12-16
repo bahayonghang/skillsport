@@ -387,3 +387,28 @@ fn cli_source_identifies_the_repository_when_the_relative_path_repeats_the_name(
     assert_eq!(summary.text.as_ref(), "studio/docs-tools");
     assert!(!summary.mono);
 }
+
+#[test]
+fn central_card_projects_platform_toggles_add_tag_and_copy_action() {
+    use crate::ui::PlatformIconState;
+
+    fn assert_copy<T: Copy>() {}
+    assert_copy::<CentralAction>();
+
+    let mut card = CentralCard::new(core());
+    card.repository = Some("anthropics/skills".into());
+    card.platform_toggles = vec![
+        PlatformToggle::new(platform("claude-code"), PlatformIconState::Installed),
+        PlatformToggle::new(platform("codex"), PlatformIconState::Uninstalled),
+        PlatformToggle::new(platform("cursor"), PlatformIconState::Locked),
+    ];
+    let model = card.model(EN);
+    assert_eq!(model.add_tag, Some(CentralAction::Tags));
+    assert!(model.source_dot.is_some());
+    assert_eq!(model.platform_toggles.len(), 3);
+    assert_eq!(
+        model.platform_toggles[0].state,
+        PlatformIconState::Installed
+    );
+    assert_eq!(model.platform_toggles[2].state, PlatformIconState::Locked);
+}

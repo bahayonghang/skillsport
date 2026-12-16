@@ -57,6 +57,7 @@ use gpui::SharedString;
 
 use super::model::CardModel;
 use crate::i18n::Language;
+use crate::ui::PlatformIconState;
 
 /// What every scenario shows: a stable key (the selection and element id),
 /// the name, and the description or its cached AI summary.
@@ -103,6 +104,38 @@ impl PlatformRef {
             id: id.into(),
             name: name.into(),
         }
+    }
+}
+
+/// Interactive platform toggle state rendered in the Central Grid card footer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatformToggle {
+    pub platform: PlatformRef,
+    /// Optional brand asset override (e.g., `"universal-agents"` for the Universal group).
+    pub icon_id: Option<SharedString>,
+    pub state: PlatformIconState,
+    /// Optional tooltip override (e.g., explaining why a shared-root platform is locked).
+    pub tooltip: Option<SharedString>,
+}
+
+impl PlatformToggle {
+    pub fn new(platform: PlatformRef, state: PlatformIconState) -> Self {
+        Self {
+            platform,
+            icon_id: None,
+            state,
+            tooltip: None,
+        }
+    }
+
+    pub fn icon_id(mut self, icon_id: impl Into<SharedString>) -> Self {
+        self.icon_id = Some(icon_id.into());
+        self
+    }
+
+    pub fn hint(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
+        self
     }
 }
 
@@ -184,11 +217,15 @@ pub enum SourceKind {
 pub struct CentralCard {
     pub core: CardCore,
     pub tags: Vec<SharedString>,
-    /// Platforms the skill is installed on (one dot each).
+    /// Platforms the skill is installed on (one dot each in List view).
     pub installed: Vec<PlatformRef>,
+    /// Interactive circular platform toggle states in the Grid footer.
+    pub platform_toggles: Vec<PlatformToggle>,
     pub update: Option<UpdateState>,
-    /// Source repository name (the grid header chip).
+    /// Source repository name (or unknown-source label).
     pub repository: Option<SharedString>,
+    /// Stable color bucket index for `Tokens::repo_dot_color(...)`.
+    pub repository_color: Option<usize>,
     pub linked_projects: Vec<LinkedProject>,
     /// Calls in the last 30 days; shown when above 0.
     pub usage_30d: Option<u32>,

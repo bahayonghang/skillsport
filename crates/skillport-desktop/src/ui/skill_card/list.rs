@@ -33,6 +33,7 @@ use super::selection::{bar_join, Nav, Selection};
 use crate::i18n::{self, keys, t, Language};
 use crate::perf;
 use crate::theme::tokens::{radius, skill_card as geo, spacing};
+use crate::theme::typography::{self, FontScale};
 use crate::ui::{
     skeleton_rows, virtual_list, Button, IconName, Segmented, Skeleton, VirtualListScrollHandle,
 };
@@ -45,6 +46,11 @@ pub const SKELETON_COUNT: usize = 6;
 pub enum CardListEvent<A> {
     /// Run `action` on the card keyed `key`.
     Action { key: SharedString, action: A },
+    /// Toggle a skill on `platform_id` from an inline platform button.
+    PlatformToggle {
+        key: SharedString,
+        platform_id: SharedString,
+    },
     /// The selection changed (read it with [`CardList::selection`]).
     SelectionChanged,
     /// The user switched list / grid; persist it.
@@ -74,6 +80,7 @@ pub struct CardList<S: Scenario> {
     scroll: VirtualListScrollHandle,
     layout: Layout,
     columns: usize,
+    font_scale: FontScale,
 }
 
 impl<S: Scenario> EventEmitter<CardListEvent<S::Action>> for CardList<S> {}
@@ -111,6 +118,7 @@ impl<S: Scenario> CardList<S> {
             scroll: VirtualListScrollHandle::new(),
             layout: Layout::default(),
             columns: 1,
+            font_scale: typography::fonts().scale,
         }
     }
 
@@ -201,8 +209,12 @@ impl<S: Scenario> CardList<S> {
     }
 
     fn repack(&mut self) {
-        self.layout
-            .repack(self.cards.len(), self.presentation, self.columns());
+        self.layout.repack(
+            self.cards.len(),
+            self.presentation,
+            self.columns(),
+            self.font_scale,
+        );
     }
 
     fn replace(&mut self, cx: &mut Context<Self>) {
@@ -314,6 +326,18 @@ impl<S: Scenario> CardList<S> {
         cx.emit(CardListEvent::Action {
             key: self.keys[index].clone(),
             action,
+        });
+    }
+
+    fn emit_platform_toggle(
+        &self,
+        index: usize,
+        platform_id: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(CardListEvent::PlatformToggle {
+            key: self.keys[index].clone(),
+            platform_id,
         });
     }
 
@@ -432,8 +456,8 @@ impl<S: Scenario> CardList<S> {
         let focused = self.focus.contains_focused(window, cx) && self.active == Some(index);
         let ring = focused && self.focus.is_focused(window) && window.last_input_was_keyboard();
         let view = cx.entity().downgrade();
-        let (on_action, on_click, on_hover, on_box) =
-            (view.clone(), view.clone(), view.clone(), view);
+        let (on_action, on_platform, on_click, on_hover, on_box) =
+            (view.clone(), view.clone(), view.clone(), view.clone(), view);
         let mut card = SkillCard::<S>::from_model(("card", index), model.clone())
             .available_columns(self.columns)
             .presentation(self.presentation)
@@ -443,6 +467,13 @@ impl<S: Scenario> CardList<S> {
             .on_action(move |action, _, cx| {
                 on_action
                     .update(cx, |this, cx| this.emit_action(index, action, cx))
+                    .ok();
+            })
+            .on_platform_toggle(move |platform_id, _, cx| {
+                on_platform
+                    .update(cx, |this, cx| {
+                        this.emit_platform_toggle(index, platform_id, cx)
+                    })
                     .ok();
             })
             .on_click(move |event, window, cx| {
@@ -540,7 +571,7 @@ impl<S: Scenario> CardList<S> {
                     .flex_row()
                     .gap(geo::GRID_GAP)
                     .w_full()
-                    .h(Presentation::Grid.row_height())
+                    .h(Presentation::Grid.row_height_at(self.font_scale))
                     .px(geo::GRID_PAD)
                     .pb(geo::GRID_GAP)
                     .children(items.map(|index| self.card(index, window, cx)))
@@ -572,7 +603,7 @@ impl<S: Scenario> CardList<S> {
                         .gap(spacing::SM)
                         .flex_1()
                         .min_w(geo::GRID_MIN_W)
-                        .h(geo::GRID_H)
+                        .h(geo::grid_height(self.font_scale))
                         .p(geo::GRID_PAD)
                         .rounded(radius::CARD)
                         .child(Skeleton::new(geo::DOT * 3.).w(gpui::relative(0.5)))
@@ -646,6 +677,13 @@ impl<S: Scenario> Render for CardList<S> {
             self.language = language;
             self.models.iter_mut().for_each(|model| *model = None);
         }
+        let font_scale = typography::fonts().scale;
+        if font_scale != self.font_scale {
+            self.font_scale = font_scale;
+            if self.presentation == Presentation::Grid {
+                self.repack();
+            }
+        }
         let mut root = div()
             .id(self.id.clone())
             .key_context("SkillCardList")
@@ -664,7 +702,7 @@ impl<S: Scenario> Render for CardList<S> {
         }
         let count = self.cards.len();
         let sizes = self.layout.sizes.clone();
-        let step = self.presentation.row_height();
+        let step = self.presentation.row_height_at(self.font_scale);
         if self.perf_hooks {
             perf::list_rendered(count, window, cx);
             perf::drive_autoscroll(&self.scroll, step * 3.0, window);

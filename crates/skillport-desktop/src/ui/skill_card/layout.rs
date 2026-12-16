@@ -6,6 +6,7 @@ use std::ops::Range;
 use gpui::Pixels;
 
 use crate::theme::tokens::skill_card as geo;
+use crate::theme::typography::{self, FontScale};
 
 /// How a page shows its cards. Each page remembers its own choice
 /// (`SettingsModel::presentation`).
@@ -42,21 +43,27 @@ impl Presentation {
         }
     }
 
-    /// Height of one virtual row: a list row, or a grid card plus its gap.
-    pub fn row_height(self) -> Pixels {
+    /// Height of one virtual row at `scale`: a fixed 40 px list row, or a
+    /// font-scaled grid card plus its vertical gap.
+    pub fn row_height_at(self, scale: FontScale) -> Pixels {
         match self {
             Presentation::List => geo::ROW_H,
-            Presentation::Grid => geo::GRID_H + geo::GRID_GAP,
+            Presentation::Grid => geo::grid_height(scale) + geo::GRID_GAP,
         }
+    }
+
+    /// Height of one virtual row at the current UI font scale.
+    pub fn row_height(self) -> Pixels {
+        self.row_height_at(typography::fonts().scale)
     }
 }
 
 /// Grid columns that fit `width` (the content width, padding excluded) with
-/// every card at least `GRID_MIN_W` wide; at least one.
+/// every card at least `GRID_MIN_W` wide; between 1 and `GRID_MAX_COLS`.
 pub fn grid_columns(width: Pixels) -> usize {
     let fit = (width + geo::GRID_GAP) / (geo::GRID_MIN_W + geo::GRID_GAP);
     if fit.is_finite() && fit >= 1. {
-        fit.floor() as usize
+        (fit.floor() as usize).clamp(1, geo::GRID_MAX_COLS)
     } else {
         1
     }
@@ -84,6 +91,7 @@ mod tests {
     use gpui::px;
 
     use super::*;
+    use crate::theme::typography::FontScale;
 
     #[test]
     fn presentation_round_trips() {
@@ -93,21 +101,47 @@ mod tests {
         assert_eq!(Presentation::parse("table"), None);
         assert_eq!(Presentation::default(), Presentation::List);
         assert_eq!(Presentation::List.row_height(), px(40.));
-        assert_eq!(Presentation::Grid.row_height(), px(124.));
+        assert_eq!(
+            Presentation::Grid.row_height_at(FontScale::DEFAULT),
+            px(244.)
+        );
     }
 
     #[test]
-    fn columns_keep_cards_at_least_260_wide() {
+    fn grid_row_height_scales_with_font_scale_while_list_stays_fixed() {
+        let small = FontScale::from_percent(80).unwrap();
+        let normal = FontScale::DEFAULT;
+        let large = FontScale::from_percent(150).unwrap();
+        assert_eq!(Presentation::List.row_height_at(small), px(40.));
+        assert_eq!(Presentation::List.row_height_at(normal), px(40.));
+        assert_eq!(Presentation::List.row_height_at(large), px(40.));
+        let h_small = Presentation::Grid.row_height_at(small);
+        let h_normal = Presentation::Grid.row_height_at(normal);
+        let h_large = Presentation::Grid.row_height_at(large);
+        assert!(h_small < h_normal && h_normal < h_large);
+        assert!(geo::grid_height(normal) >= px(216.) && geo::grid_height(normal) <= px(240.));
+        assert!(geo::grid_height(large) >= px(260.));
+    }
+
+    #[test]
+    fn columns_keep_cards_at_least_320_wide_and_cap_at_four() {
         assert_eq!(grid_columns(px(0.)), 1);
-        assert_eq!(grid_columns(px(259.)), 1);
-        assert_eq!(grid_columns(px(531.)), 1);
-        // 2 x 260 + 12 gap.
-        assert_eq!(grid_columns(px(532.)), 2);
-        assert_eq!(grid_columns(px(1200.)), 4);
-        for width in [300., 532., 800., 1111., 1600.] {
-            let columns = grid_columns(px(width)) as f32;
-            let card = (width - 12. * (columns - 1.)) / columns;
-            assert!(card >= 260., "{width}: {columns} columns, {card} wide");
+        assert_eq!(grid_columns(px(319.)), 1);
+        assert_eq!(grid_columns(px(659.)), 1);
+        // 2 x 320 + 20 gap.
+        assert_eq!(grid_columns(px(660.)), 2);
+        // 3 x 320 + 40 gap.
+        assert_eq!(grid_columns(px(1000.)), 3);
+        // 4 x 320 + 60 gap.
+        assert_eq!(grid_columns(px(1340.)), 4);
+        // Capped at 4 columns on ultra-wide viewports.
+        assert_eq!(grid_columns(px(2400.)), 4);
+        for width in [320., 660., 1000., 1340., 1800., 2400.] {
+            let columns = grid_columns(px(width));
+            assert!(columns <= 4, "{width}: capped at 4, got {columns}");
+            let cols = columns as f32;
+            let card = (width - 20. * (cols - 1.)) / cols;
+            assert!(card >= 320., "{width}: {cols} columns, {card} wide");
         }
     }
 

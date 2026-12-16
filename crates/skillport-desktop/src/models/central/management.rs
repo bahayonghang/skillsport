@@ -3,6 +3,7 @@
 use super::{spawn_core, state_error, task_error, CentralModel};
 use crate::views::central::actions::{InstallRequest, Uninstall};
 use crate::views::platform::Batch;
+use crate::views::platform_targets::is_global_member;
 use gpui::{App, AppContext as _, Context, EventEmitter, Task};
 use skillport_core::ipc_error::{IpcError, IpcResult};
 use skillport_core::operations::{linker, skills};
@@ -32,6 +33,15 @@ pub struct Finished {
 }
 
 impl EventEmitter<Finished> for CentralModel {}
+
+/// Published when an inline card platform toggle finishes and triggers Core read-back.
+pub struct PlatformToggled {
+    pub skill_id: String,
+    pub platform_id: String,
+    pub result: IpcResult<()>,
+}
+
+impl EventEmitter<PlatformToggled> for CentralModel {}
 
 impl CentralModel {
     pub(crate) fn platform_settings(
@@ -125,6 +135,100 @@ impl CentralModel {
                 cx.emit(Finished {
                     refresh,
                     projects,
+                    result,
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        true
+    }
+
+    /// Toggle a single Central skill on one platform through the core bridge,
+    /// refusing locked/shared-root platforms and reconciling via Core read-back.
+    pub fn toggle_platform(
+        &mut self,
+        skill_id: String,
+        platform_id: String,
+        expected: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = (skill_id.clone(), platform_id.clone());
+        if self.mutating || self.toggling.contains(&key) || self.reconciling.contains(&key) {
+            return false;
+        }
+        let Some(library) = self.library.as_ref().filter(|lib| lib.target == expected) else {
+            return false;
+        };
+        let Some(row) = library.rows.iter().find(|r| r.skill.id == skill_id) else {
+            return false;
+        };
+        let universal = is_global_member(&platform_id);
+        let matches_slot = |id: &str| id == platform_id || (universal && is_global_member(id));
+        if row
+            .skill
+            .shared_root_agents
+            .iter()
+            .any(|id| matches_slot(id))
+        {
+            return false;
+        }
+        let uninstall_agents: Vec<String> = row
+            .skill
+            .linked_agents
+            .iter()
+            .filter(|id| matches_slot(id) && !row.skill.shared_root_agents.contains(*id))
+            .cloned()
+            .collect();
+        let Some(core) = self.core.clone() else {
+            return false;
+        };
+        let target = expected.to_owned();
+        let epoch = self.target_epoch;
+        self.toggling.insert(key.clone());
+        self.toggling_version += 1;
+        cx.notify();
+
+        let task_skill = skill_id.clone();
+        let task_platform = platform_id.clone();
+        let work = spawn_core(cx, async move {
+            let state = core.get().await.map_err(state_error)?;
+            AppState::for_target(&target, async {
+                if uninstall_agents.is_empty() {
+                    linker::install_skill_to_agent(&state, task_skill, task_platform, None)
+                        .await
+                        .map(|_| ())
+                } else {
+                    for agent_id in uninstall_agents {
+                        linker::uninstall_skill_from_agent(
+                            &state,
+                            task_skill.clone(),
+                            agent_id,
+                            None,
+                        )
+                        .await?;
+                    }
+                    Ok(())
+                }
+            })
+            .await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await.unwrap_or_else(|_| Err(task_error()));
+            this.update(cx, |model, cx| {
+                if model.target_epoch != epoch {
+                    return;
+                }
+                model.toggling.remove(&key);
+                if result.is_ok() {
+                    model.reconciling.insert(key);
+                }
+                model.toggling_version += 1;
+                model.reload(cx);
+                cx.emit(PlatformToggled {
+                    skill_id,
+                    platform_id,
                     result,
                 });
                 cx.notify();

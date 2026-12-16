@@ -368,7 +368,10 @@ fn official_browse_reuses_listing_refreshes_explicitly_and_releases_every_read_o
     let first = cx
         .debug_bounds("skill-card-recommended:frontend-design")
         .unwrap();
-    assert_eq!(first.size.height, gpui::px(112.));
+    assert_eq!(
+        first.size.height,
+        skillport_desktop::theme::tokens::skill_card::GRID_H
+    );
     tap(cx, "market-official");
     tap(cx, "market-repo-0");
     wait(cx, "skill-card-github:microsoft/azure-skills:one");

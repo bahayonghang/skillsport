@@ -85,7 +85,7 @@ impl CentralPage {
         .disabled(busy);
         vec![check, center]
     }
-    fn updates(&self, check: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn updates(&self, check: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(lib) = self.library.clone() else {
             return;
         };

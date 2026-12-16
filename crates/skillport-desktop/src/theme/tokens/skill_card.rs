@@ -1,21 +1,36 @@
 //! `SkillCard` geometry. Sources: `DESIGN.md` "Skill List & Cards" (40 px
-//! rows, 112 px grid cards at least 260 px wide, 6 px install dots, 16 px
-//! platform icons, at most 6 dots / 2 tags) and `desktop-shell-settings.md`
-//! (3 px joined selection bar, 8 px outer inset). Column widths are this
-//! ticket's choice so the columns line up across rows.
+//! rows, >= 320 px grid cards up to 4 columns with 20 px gap and 16 px padding,
+//! 6 px install dots, 16 px platform icons, at most 6 dots / 2 tags) and
+//! `desktop-shell-settings.md` (3 px joined selection bar, 8 px outer inset).
 
 use gpui::{px, Pixels};
 
+use crate::theme::typography::FontScale;
+
 /// List row height (`size::LIST_ROW`).
 pub const ROW_H: Pixels = px(40.);
-/// Grid card height.
-pub const GRID_H: Pixels = px(112.);
+/// Grid card height at 100% font scale (216-240 px target range).
+pub const GRID_H: Pixels = px(224.);
+/// Non-text vertical chrome inside a grid card (padding, gaps, footer, buttons).
+const GRID_FIXED_H: f32 = 124.;
+/// Text-driven vertical portion scaled proportionally with `FontScale`.
+const GRID_SCALED_H: f32 = 100.;
 /// Smallest grid card width; columns auto-fill above it.
-pub const GRID_MIN_W: Pixels = px(260.);
+pub const GRID_MIN_W: Pixels = px(320.);
+/// Maximum grid columns even on ultra-wide viewports.
+pub const GRID_MAX_COLS: usize = 4;
 /// Gap between grid cards, both axes.
-pub const GRID_GAP: Pixels = px(12.);
+pub const GRID_GAP: Pixels = px(20.);
 /// Grid card padding.
-pub const GRID_PAD: Pixels = px(12.);
+pub const GRID_PAD: Pixels = px(16.);
+/// Grid card height adjusted for `scale` (80%-150%) so text never clips at 150%.
+pub fn grid_height(scale: FontScale) -> Pixels {
+    px((GRID_FIXED_H + GRID_SCALED_H * scale.factor()).round())
+}
+/// Repository source color dot in the grid footer.
+pub const REPO_DOT: Pixels = px(8.);
+/// Minimum height of the grid card footer band (divider + top padding + icons).
+pub const GRID_FOOTER_MIN_H: Pixels = px(32.);
 /// One install dot.
 pub const DOT: Pixels = px(6.);
 /// Gap between install dots.

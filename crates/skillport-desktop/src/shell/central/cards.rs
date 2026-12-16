@@ -1,9 +1,19 @@
 use super::*;
 use crate::ui::skill_card::{
-    CardCore, CardGroup, LinkedProject, PlatformRef, UpdateState, UpdateStatus,
+    repo_color_index, CardCore, CardGroup, LinkedProject, PlatformRef, PlatformToggle, UpdateState,
+    UpdateStatus, UNKNOWN_REPO_COLOR,
 };
+use crate::ui::PlatformIconState;
 use crate::views::central::{Row, Title};
+use crate::views::platform_targets::is_global_member;
 use skillport_core::db::SkillUpdateStatus;
+
+pub(super) struct PlatformToggleTarget {
+    pub id: String,
+    pub icon_id: Option<String>,
+    pub name: String,
+    pub universal: bool,
+}
 
 pub(super) fn title(name: &Title) -> SharedString {
     t(match name {
@@ -19,7 +29,12 @@ pub(super) fn title(name: &Title) -> SharedString {
     })
 }
 
-fn card(row: &Row, names: &HashMap<String, String>) -> CentralCard {
+fn card(
+    row: &Row,
+    names: &HashMap<String, String>,
+    destinations: &[PlatformToggleTarget],
+    toggling: &HashSet<(String, String)>,
+) -> CentralCard {
     let skill = &row.skill;
     let mut core = CardCore::new(skill.id.clone(), skill.name.clone());
     core.description = skill.description.clone().map(Into::into);
@@ -35,6 +50,43 @@ fn card(row: &Row, names: &HashMap<String, String>) -> CentralCard {
         .iter()
         .map(|id| PlatformRef::new(id.clone(), names.get(id).unwrap_or(id).clone()))
         .collect();
+    card.platform_toggles = destinations
+        .iter()
+        .map(|dest| {
+            let matches = |ids: &[String]| {
+                ids.iter()
+                    .any(|other| other == &dest.id || (dest.universal && is_global_member(other)))
+            };
+            let is_busy = toggling.contains(&(skill.id.clone(), dest.id.clone()));
+            let is_shared = matches(&skill.shared_root_agents);
+            let is_linked = matches(&skill.linked_agents);
+            let (state, tooltip) = if is_busy {
+                (PlatformIconState::Busy, None)
+            } else if is_shared {
+                (
+                    PlatformIconState::Locked,
+                    Some(SharedString::from(format!(
+                        "{} · {}",
+                        dest.name,
+                        t(keys::platformTargets::alwaysIncluded)
+                    ))),
+                )
+            } else if is_linked {
+                (PlatformIconState::Installed, None)
+            } else {
+                (PlatformIconState::Uninstalled, None)
+            };
+            let mut toggle =
+                PlatformToggle::new(PlatformRef::new(dest.id.clone(), dest.name.clone()), state);
+            if let Some(icon_id) = &dest.icon_id {
+                toggle = toggle.icon_id(icon_id.clone());
+            }
+            if let Some(tip) = tooltip {
+                toggle = toggle.hint(tip);
+            }
+            toggle
+        })
+        .collect();
     card.linked_projects = skill
         .linked_projects
         .iter()
@@ -43,13 +95,15 @@ fn card(row: &Row, names: &HashMap<String, String>) -> CentralCard {
             path: p.path.clone().into(),
         })
         .collect();
-    card.repository = skill.repository.as_ref().map(|repo| {
-        if repo.is_unknown {
-            t(c::unassignedSource)
-        } else {
-            repo.name.clone().into()
-        }
-    });
+    let (repo_label, repo_color) = match skill.repository.as_ref() {
+        Some(repo) if !repo.is_unknown => (
+            SharedString::from(repo.name.clone()),
+            repo_color_index(&repo.name),
+        ),
+        _ => (t(c::unassignedSource), UNKNOWN_REPO_COLOR),
+    };
+    card.repository = Some(repo_label);
+    card.repository_color = Some(repo_color);
     card.update = row.status.map(|state| {
         UpdateState::new(match state {
             SkillUpdateStatus::UpToDate => UpdateStatus::UpToDate,
@@ -91,6 +145,8 @@ pub(super) fn prepare(
     library: &Library,
     view: &View,
     names: &HashMap<String, String>,
+    destinations: &[PlatformToggleTarget],
+    toggling: &HashSet<(String, String)>,
 ) -> (Projection, Cards) {
     let projection = central::project(
         &library.rows,
@@ -101,7 +157,7 @@ pub(super) fn prepare(
     let cards = |indices: &[usize]| {
         indices
             .iter()
-            .map(|&i| card(&library.rows[i], names))
+            .map(|&i| card(&library.rows[i], names, destinations, toggling))
             .collect()
     };
     let layout = if view.group == GroupByMode::None {

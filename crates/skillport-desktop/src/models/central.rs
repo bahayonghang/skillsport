@@ -12,6 +12,7 @@ pub mod management;
 pub(crate) mod transfer;
 pub mod updates;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::{Context, Task};
@@ -154,6 +155,9 @@ pub struct CentralModel {
     library: Option<Arc<Library>>,
     editing: bool,
     mutating: bool,
+    toggling: HashSet<(String, String)>,
+    reconciling: HashSet<(String, String)>,
+    toggling_version: u64,
     target_epoch: u64,
     progress: progress::Progress,
     events: Arc<dyn skillport_core::events::EventSink>,
@@ -176,6 +180,18 @@ impl CentralModel {
 
     pub fn editing(&self) -> bool {
         self.editing
+    }
+
+    pub fn toggling_version(&self) -> u64 {
+        self.toggling_version
+    }
+
+    pub fn active_toggles(&self) -> HashSet<(String, String)> {
+        self.toggling
+            .iter()
+            .chain(&self.reconciling)
+            .cloned()
+            .collect()
     }
 
     pub fn edit(&mut self, edit: Edit, target: String, cx: &mut Context<Self>) {
@@ -213,6 +229,9 @@ impl CentralModel {
             library: None,
             editing: false,
             mutating: false,
+            toggling: HashSet::new(),
+            reconciling: HashSet::new(),
+            toggling_version: 0,
             target_epoch: 0,
             progress: progress::Progress::default(),
             events: Arc::new(skillport_core::events::NoopEventSink),
@@ -296,6 +315,9 @@ impl CentralModel {
         self.target_epoch += 1;
         self.tagging = Default::default();
         self.mutating = false;
+        self.toggling.clear();
+        self.reconciling.clear();
+        self.toggling_version += 1;
         self.list.state = CentralListState::Loading;
         self.list.skills = None;
         self.library = None;
@@ -328,6 +350,10 @@ impl CentralModel {
                     cx.emit(LibraryLoaded(library));
                     summaries
                 });
+                if !model.reconciling.is_empty() {
+                    model.reconciling.clear();
+                    model.toggling_version += 1;
+                }
                 if model.list.finish_load(generation, summaries) {
                     cx.notify();
                 }
