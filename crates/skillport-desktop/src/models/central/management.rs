@@ -3,7 +3,7 @@
 use super::{spawn_core, state_error, task_error, CentralModel};
 use crate::views::central::actions::{InstallRequest, Uninstall};
 use crate::views::platform::Batch;
-use crate::views::platform_targets::is_global_member;
+use crate::views::platform_targets::matches_platform_slot;
 use gpui::{App, AppContext as _, Context, EventEmitter, Task};
 use skillport_core::ipc_error::{IpcError, IpcResult};
 use skillport_core::operations::{linker, skills};
@@ -164,13 +164,11 @@ impl CentralModel {
         let Some(row) = library.rows.iter().find(|r| r.skill.id == skill_id) else {
             return false;
         };
-        let universal = is_global_member(&platform_id);
-        let matches_slot = |id: &str| id == platform_id || (universal && is_global_member(id));
         if row
             .skill
             .shared_root_agents
             .iter()
-            .any(|id| matches_slot(id))
+            .any(|id| matches_platform_slot(&platform_id, id))
         {
             return false;
         }
@@ -178,7 +176,10 @@ impl CentralModel {
             .skill
             .linked_agents
             .iter()
-            .filter(|id| matches_slot(id) && !row.skill.shared_root_agents.contains(*id))
+            .filter(|id| {
+                matches_platform_slot(&platform_id, id)
+                    && !row.skill.shared_root_agents.contains(*id)
+            })
             .cloned()
             .collect();
         let Some(core) = self.core.clone() else {

@@ -10,11 +10,24 @@ use skillport_desktop::views::dashboard::{Census, Overview};
 use skillport_desktop::views::settings::Category;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, RwLock,
 };
 use support::shell::{mount_shell, Platforms};
 use support::shell::{mount_shell_with, ShellOptions};
 use support::ui::{click, press, redraw};
+
+/// Guards process-global `i18n::CURRENT`: tests that keep English hold a read
+/// lock in parallel while the language-switching test acquires the write lock
+/// and restores English via [`RestoreLanguage`] even on panic.
+static LANG_LOCK: RwLock<()> = RwLock::new(());
+
+struct RestoreLanguage;
+
+impl Drop for RestoreLanguage {
+    fn drop(&mut self) {
+        skillport_desktop::i18n::set_language(skillport_desktop::i18n::Language::En);
+    }
+}
 
 #[derive(Default)]
 struct Sample(AtomicBool, std::sync::atomic::AtomicU32);
@@ -99,6 +112,7 @@ fn wait(cx: &mut VisualTestContext, id: &'static str) {
 fn dashboard_reloads_after_a_rescan_and_after_live_update_progress_finishes(
     cx: &mut TestAppContext,
 ) {
+    let _lang = LANG_LOCK.read().unwrap_or_else(|e| e.into_inner());
     use skillport_core::{
         events::CoreEvent, services::central_updates::CentralSkillUpdateProgressPayload,
     };
@@ -151,6 +165,7 @@ fn dashboard_reloads_after_a_rescan_and_after_live_update_progress_finishes(
 
 #[gpui::test]
 fn dashboard_keeps_the_summary_and_queues_readable_after_a_resize(cx: &mut TestAppContext) {
+    let _lang = LANG_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (_h, cx) = mount_shell_with(
         cx,
         ShellOptions {
@@ -174,6 +189,7 @@ fn dashboard_keeps_the_summary_and_queues_readable_after_a_resize(cx: &mut TestA
 fn dashboard_retries_only_activity_and_opens_filtered_results_then_all_logs(
     cx: &mut TestAppContext,
 ) {
+    let _lang = LANG_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
@@ -194,6 +210,8 @@ fn dashboard_retries_only_activity_and_opens_filtered_results_then_all_logs(
     tap(cx, "dashboard-uncategorized");
     wait(cx, "skill-card-alpha-skill");
     press(cx, "alt-left");
+    wait(cx, "dashboard-readiness-65");
+    wait(cx, "dashboard-activity-logs");
     tap(cx, "dashboard-activity-logs");
     assert_eq!(
         h.view.read_with(cx, |v, _| v.route().clone()),
@@ -213,8 +231,10 @@ fn tap(cx: &mut VisualTestContext, id: &'static str) {
 
 #[gpui::test]
 fn dashboard_header_opens_marketplace_library_platforms_and_sync_review(cx: &mut TestAppContext) {
+    let _lang = LANG_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (h, cx) = mount_shell(cx, Platforms::default());
     tap(cx, "nav-dashboard");
+    wait(cx, "dashboard-marketplace");
     tap(cx, "dashboard-marketplace");
     assert_eq!(
         h.view.read_with(cx, |v, _| v.route().clone()),
@@ -225,18 +245,21 @@ fn dashboard_header_opens_marketplace_library_platforms_and_sync_review(cx: &mut
         h.view.read_with(cx, |v, _| v.route().clone()),
         Route::Dashboard
     );
+    wait(cx, "dashboard-central");
     tap(cx, "dashboard-central");
     assert_eq!(
         h.view.read_with(cx, |v, _| v.route().clone()),
         Route::Central
     );
     press(cx, "alt-left");
+    wait(cx, "dashboard-platform-claude-code");
     tap(cx, "dashboard-platform-claude-code");
     assert_eq!(
         h.view.read_with(cx, |v, _| v.route().clone()),
         Route::Platform("claude-code".into())
     );
     press(cx, "alt-left");
+    wait(cx, "dashboard-manage");
     tap(cx, "dashboard-manage");
     assert_eq!(
         h.view
@@ -244,6 +267,7 @@ fn dashboard_header_opens_marketplace_library_platforms_and_sync_review(cx: &mut
         Category::Platforms
     );
     press(cx, "alt-left");
+    wait(cx, "dashboard-migrate");
     tap(cx, "dashboard-migrate");
     assert_eq!(
         h.view
@@ -257,6 +281,7 @@ fn dashboard_header_opens_marketplace_library_platforms_and_sync_review(cx: &mut
 fn dashboard_scrolls_smoothly_without_rebuilding_cache_and_invalidates_on_updates(
     cx: &mut TestAppContext,
 ) {
+    let lang_read = LANG_LOCK.read().unwrap_or_else(|e| e.into_inner());
     use skillport_core::{
         events::CoreEvent, services::central_updates::CentralSkillUpdateProgressPayload,
     };
@@ -386,6 +411,9 @@ fn dashboard_scrolls_smoothly_without_rebuilding_cache_and_invalidates_on_update
     );
 
     // 4) Language switch invalidates cache.
+    drop(lang_read);
+    let _lang_write = LANG_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    let _restore = RestoreLanguage;
     cx.update(|_, cx| i18n::switch_language(Language::Zh, cx));
     redraw(cx);
     let after_lang = dashboard.read_with(cx, |p, _| p.cache_rebuilds());
@@ -400,6 +428,7 @@ fn dashboard_scrolls_smoothly_without_rebuilding_cache_and_invalidates_on_update
 fn dashboard_work_queues_render_six_equal_height_stat_tiles_across_6_3_2_breakpoints(
     cx: &mut TestAppContext,
 ) {
+    let _lang = LANG_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
@@ -508,6 +537,7 @@ fn dashboard_work_queues_render_six_equal_height_stat_tiles_across_6_3_2_breakpo
 fn dashboard_readiness_platforms_asymmetry_circular_icons_and_activity_header(
     cx: &mut TestAppContext,
 ) {
+    let _lang = LANG_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (_h, cx) = mount_shell_with(
         cx,
         ShellOptions {

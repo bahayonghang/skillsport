@@ -26,7 +26,7 @@ use crate::platform::fonts::{filter_font_entries, FontEntry};
 use crate::theme;
 use crate::theme::tokens::{radius, settings as geo, size, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use view::{render_picker_row, TriggerButton};
+use view::{render_picker_row, PickerRowProps, TriggerButton};
 
 actions!(
     ui_font_picker,
@@ -443,17 +443,17 @@ impl Render for FontPickerState {
                     range
                         .map(|index| {
                             let row = &this.rows[index];
-                            render_picker_row(
-                                entity.clone(),
+                            render_picker_row(PickerRowProps {
+                                entity: entity.clone(),
                                 index,
                                 row,
-                                &this.system_label,
-                                this.is_row_selected(row),
-                                this.highlighted == Some(index),
+                                system_label: &this.system_label,
+                                is_selected: this.is_row_selected(row),
+                                is_highlighted: this.highlighted == Some(index),
                                 keyboard,
-                                row_prefix.as_ref(),
-                                &tokens,
-                            )
+                                row_prefix: row_prefix.as_ref(),
+                                tokens: &tokens,
+                            })
                         })
                         .collect()
                 },

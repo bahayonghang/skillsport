@@ -120,7 +120,7 @@ pub fn platform_source_chip(card: &PlatformCard, language: Language) -> Chip {
         ),
     };
     let label = tr(key);
-    let tooltip = format!("{label} — {}", tr(link));
+    let tooltip = format!("{label} · {}", tr(link));
     Chip::new(tone, label, Some(icon)).tooltip(tooltip)
 }
 

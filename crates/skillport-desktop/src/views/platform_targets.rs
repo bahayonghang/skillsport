@@ -174,6 +174,12 @@ pub(crate) fn is_global_member(id: &str) -> bool {
         .any(|m| m.id == id && m.global_group)
 }
 
+/// Whether `candidate` occupies the same platform toggle slot as `slot_id`:
+/// exact match, or both belong to the global Universal Agents group.
+pub(crate) fn matches_platform_slot(slot_id: &str, candidate: &str) -> bool {
+    candidate == slot_id || (is_global_member(slot_id) && is_global_member(candidate))
+}
+
 /// The sidebar list (1.x `getPlatformTargetGroups` minus `lobster`, as
 /// `Sidebar.codingAgents`): visible members of the global Universal group fold
 /// into one row placed first; the rest keep their order. `hide_empty` drops

@@ -4,6 +4,8 @@
 
 mod support;
 
+use std::sync::Mutex;
+
 use gpui::{
     Context, FocusHandle, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext,
     Window,
@@ -12,6 +14,16 @@ use skillport_desktop::i18n::{set_language, Language};
 use skillport_desktop::theme::tokens::Tokens;
 use skillport_desktop::ui::{Glyph, StatTile, StatTileTone, StatTileValue};
 use support::ui::{bounds, click, focus, is_focused, mount, press, Log};
+
+static LANG_LOCK: Mutex<()> = Mutex::new(());
+
+struct RestoreLanguage;
+
+impl Drop for RestoreLanguage {
+    fn drop(&mut self) {
+        set_language(Language::En);
+    }
+}
 
 #[test]
 fn tones_resolve_distinct_surfaces_and_stay_opaque_on_opaque_chain() {
@@ -42,6 +54,8 @@ fn tones_resolve_distinct_surfaces_and_stay_opaque_on_opaque_chain() {
 
 #[test]
 fn unavailable_display_uses_ascii_double_dash_and_localized_aria_label() {
+    let _lang = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _restore = RestoreLanguage;
     let text = StatTileValue::UNAVAILABLE_TEXT;
     assert_eq!(text, "--");
     assert_ne!(text, "0");
@@ -119,6 +133,7 @@ impl Render for StatBoard {
 fn interactive_stat_tiles_activate_by_click_and_keyboard_while_static_tiles_stay_non_focusable(
     cx: &mut TestAppContext,
 ) {
+    let _lang = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let log = Log::default();
     let recorder = log.clone();
     let (view, cx) = mount(cx, move |_, cx| StatBoard {

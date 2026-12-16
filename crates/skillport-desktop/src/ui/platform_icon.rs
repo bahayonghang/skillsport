@@ -16,7 +16,7 @@ use gpui::{
 
 use super::progress::Spinner;
 use crate::theme;
-use crate::theme::tokens::{radius, size, Tint};
+use crate::theme::tokens::{radius, size, Tint, Tokens};
 
 /// Embedded asset path for unknown / custom platforms.
 pub const FALLBACK_PATH: &str = "platforms/fallback.svg";
@@ -255,7 +255,61 @@ impl PlatformIcon {
     }
 }
 
-fn render_mark(asset: &'static PlatformAsset, mark_size: Pixels, fg: Tint, dim: f32) -> AnyElement {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CircleStyle {
+    pub bg: Tint,
+    pub border: Tint,
+    pub dashed: bool,
+    pub svg_fg: Tint,
+    pub png_dim: f32,
+}
+
+pub(crate) fn circle_style(state: PlatformIconState, tokens: &Tokens) -> CircleStyle {
+    match state {
+        PlatformIconState::Neutral => CircleStyle {
+            bg: tokens.tile_surface(tokens.tile_bg),
+            border: tokens.border,
+            dashed: false,
+            svg_fg: tokens.ink,
+            png_dim: 1.0,
+        },
+        PlatformIconState::Installed => CircleStyle {
+            bg: tokens.tile_surface(tokens.accent_wash),
+            border: tokens.accent,
+            dashed: false,
+            svg_fg: tokens.accent_text,
+            png_dim: 1.0,
+        },
+        PlatformIconState::Uninstalled => CircleStyle {
+            bg: tokens.tile_surface(tokens.hover),
+            border: tokens.border,
+            dashed: false,
+            svg_fg: tokens.muted,
+            png_dim: 0.45,
+        },
+        PlatformIconState::Locked => CircleStyle {
+            bg: tokens.tile_surface(tokens.accent_wash),
+            border: tokens.accent,
+            dashed: true,
+            svg_fg: tokens.accent_text,
+            png_dim: 1.0,
+        },
+        PlatformIconState::Busy => CircleStyle {
+            bg: tokens.tile_surface(tokens.accent_wash),
+            border: tokens.accent,
+            dashed: false,
+            svg_fg: tokens.accent_text,
+            png_dim: 1.0,
+        },
+    }
+}
+
+fn render_mark(
+    asset: &'static PlatformAsset,
+    mark_size: Pixels,
+    fg: Tint,
+    png_dim: f32,
+) -> AnyElement {
     match asset.kind {
         PlatformAssetKind::Png => {
             let mut image = gpui::img(ImageSource::Resource(Resource::Embedded(
@@ -265,22 +319,17 @@ fn render_mark(asset: &'static PlatformAsset, mark_size: Pixels, fg: Tint, dim: 
             .size(mark_size)
             .rounded(radius::CHECK)
             .object_fit(ObjectFit::Contain);
-            if dim < 1.0 {
-                image = image.opacity(dim);
+            if png_dim < 1.0 {
+                image = image.opacity(png_dim);
             }
             image.into_any_element()
         }
-        PlatformAssetKind::Svg => {
-            let mut icon = gpui::svg()
-                .path(asset.path)
-                .flex_shrink_0()
-                .size(mark_size)
-                .text_color(fg);
-            if dim < 1.0 {
-                icon = icon.opacity(dim);
-            }
-            icon.into_any_element()
-        }
+        PlatformAssetKind::Svg => gpui::svg()
+            .path(asset.path)
+            .flex_shrink_0()
+            .size(mark_size)
+            .text_color(fg)
+            .into_any_element(),
     }
 }
 
@@ -296,56 +345,27 @@ impl RenderOnce for PlatformIcon {
             }
             PlatformIconFrame::Circle(state) => {
                 let diameter = self.resolved_circle_size();
-                let (bg, border, default_fg, dim) = match state {
-                    PlatformIconState::Neutral => (
-                        tokens.tile_surface(tokens.tile_bg),
-                        tokens.border,
-                        tokens.ink,
-                        1.0,
-                    ),
-                    PlatformIconState::Installed => (
-                        tokens.tile_surface(tokens.accent_wash),
-                        tokens.accent,
-                        tokens.accent_text,
-                        1.0,
-                    ),
-                    PlatformIconState::Uninstalled => (
-                        tokens.tile_surface(tokens.hover),
-                        tokens.border,
-                        tokens.muted,
-                        0.45,
-                    ),
-                    PlatformIconState::Locked => (
-                        tokens.tile_surface(tokens.info_wash),
-                        tokens.info_text,
-                        tokens.info_text,
-                        0.75,
-                    ),
-                    PlatformIconState::Busy => (
-                        tokens.tile_surface(tokens.accent_wash),
-                        tokens.accent,
-                        tokens.accent_text,
-                        1.0,
-                    ),
-                };
-                let fg = self.color.unwrap_or(default_fg);
+                let style = circle_style(state, &tokens);
+                let fg = self.color.unwrap_or(style.svg_fg);
                 let inner = if state == PlatformIconState::Busy {
                     Spinner::new().size(self.size).color(fg).into_any_element()
                 } else {
-                    render_mark(asset, self.size, fg, dim)
+                    render_mark(asset, self.size, fg, style.png_dim)
                 };
-                gpui::div()
+                let mut circle = gpui::div()
                     .flex()
                     .flex_shrink_0()
                     .items_center()
                     .justify_center()
                     .size(diameter)
                     .rounded(radius::PILL)
-                    .bg(bg)
+                    .bg(style.bg)
                     .border_1()
-                    .border_color(border)
-                    .child(inner)
-                    .into_any_element()
+                    .border_color(style.border);
+                if style.dashed {
+                    circle = circle.border_dashed();
+                }
+                circle.child(inner).into_any_element()
             }
         }
     }

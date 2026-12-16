@@ -447,3 +447,42 @@ fn grid_card_four_band_layout_and_inline_interactions(cx: &mut TestAppContext) {
     );
     assert!(selected(&view, cx).is_empty());
 }
+
+#[gpui::test]
+fn grid_card_add_tag_button_stays_inside_320px_card_with_long_tags_and_meta_chips(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = harness(cx, Presentation::Grid);
+    // Shrink viewport so a single Grid card sits right at its 320 px minimum width.
+    cx.simulate_resize(gpui::size(gpui::px(352.), gpui::px(420.)));
+    let list = list(&view, cx);
+    let mut card = CentralCard::new(
+        CardCore::new("k-narrow", "extremely-long-skill-name-for-narrow-grid-card")
+            .description("Verifies that the quick add-tag button is never clipped at 320 px."),
+    );
+    card.tags = vec![
+        "very-long-tag-one".into(),
+        "very-long-tag-two".into(),
+        "very-long-tag-three".into(),
+    ];
+    card.usage_30d = Some(42);
+    card.linked_projects = vec![skillport_desktop::ui::skill_card::LinkedProject {
+        project_id: "proj-1".into(),
+        path: "/workspace/super-long-project-folder".into(),
+    }];
+    list.update(cx, |list, cx| list.set_cards(vec![card], cx));
+    redraw(cx);
+
+    let card_bounds = get(cx, "skill-card-k-narrow".into());
+    let add_tag = get(cx, "skill-card-add-tag-k-narrow".into());
+    assert!(
+        f32::from(add_tag.size.width) > 0.0,
+        "add-tag button must have non-zero width: {add_tag:?}"
+    );
+    assert!(
+        add_tag.right() <= card_bounds.right(),
+        "add-tag button {:?} must stay strictly inside card right edge {:?}",
+        add_tag.right(),
+        card_bounds.right()
+    );
+}

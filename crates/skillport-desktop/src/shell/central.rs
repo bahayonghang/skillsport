@@ -446,7 +446,6 @@ impl CentralPage {
             name: label
                 .map(str::to_owned)
                 .unwrap_or_else(|| universal_label.clone()),
-            universal: label.is_none(),
         })
         .collect();
         let toggling = self.central.read(cx).active_toggles();

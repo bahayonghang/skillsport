@@ -421,6 +421,19 @@ impl Tokens {
         }
     }
 
+    /// Overlay scrollbar thumb tint for idle (`active == false`) and
+    /// hovered/scrolling (`active == true`) states. Pre-composites onto
+    /// `content_bg` in opaque chains so every painted surface keeps `alpha == 1.0`.
+    pub fn scrollbar_thumb(&self, active: bool) -> Tint {
+        let alpha = if active { 0.75 } else { 0.45 };
+        let wash = Tint::rgba(self.muted.rgb_hex(), alpha);
+        if self.content_bg.is_opaque() {
+            wash.over(self.content_bg)
+        } else {
+            wash
+        }
+    }
+
     /// Deterministic repository dot colour cycling five existing semantic
     /// roles with zero extra colour literals.
     pub fn repo_dot_color(&self, index: usize) -> Tint {

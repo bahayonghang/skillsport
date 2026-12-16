@@ -7,13 +7,13 @@ use gpui::{
 };
 
 use super::{
-    resolve_asset, PlatformAssetKind, PlatformIcon, PlatformIconFrame, PlatformIconState,
-    FALLBACK_PATH, PLATFORM_ASSETS,
+    circle_style, resolve_asset, PlatformAssetKind, PlatformIcon, PlatformIconFrame,
+    PlatformIconState, FALLBACK_PATH, PLATFORM_ASSETS,
 };
 use crate::platform::material::Backdrop;
 use crate::theme::{
     self,
-    tokens::{size, Mode},
+    tokens::{size, Mode, Tokens},
 };
 use crate::ui::AppAssets;
 
@@ -118,6 +118,50 @@ fn unknown_or_custom_platform_ids_use_deterministic_fallback_svg() {
         assert_eq!(asset.path, FALLBACK_PATH, "{unknown}");
         assert_eq!(asset.kind, PlatformAssetKind::Svg);
         assert!(matches!(AppAssets.load(asset.path), Ok(Some(_))));
+    }
+}
+
+#[test]
+fn locked_circle_uses_dashed_accent_border_and_opaque_chain_stays_solid() {
+    for tokens in [
+        Tokens::light(),
+        Tokens::dark(),
+        Tokens::light().opaque(),
+        Tokens::dark().opaque(),
+    ] {
+        let locked = circle_style(PlatformIconState::Locked, &tokens);
+        assert!(locked.dashed, "Locked state must render a dashed border");
+        assert_eq!(locked.border, tokens.accent);
+        assert_eq!(locked.bg, tokens.tile_surface(tokens.accent_wash));
+        assert_eq!(locked.svg_fg, tokens.accent_text);
+        assert_eq!(locked.png_dim, 1.0);
+
+        for state in [
+            PlatformIconState::Neutral,
+            PlatformIconState::Installed,
+            PlatformIconState::Uninstalled,
+            PlatformIconState::Busy,
+        ] {
+            assert!(
+                !circle_style(state, &tokens).dashed,
+                "{state:?} must not use a dashed border"
+            );
+        }
+
+        if tokens.card_bg.is_opaque() {
+            for state in [
+                PlatformIconState::Neutral,
+                PlatformIconState::Installed,
+                PlatformIconState::Uninstalled,
+                PlatformIconState::Locked,
+                PlatformIconState::Busy,
+            ] {
+                let style = circle_style(state, &tokens);
+                assert!(style.bg.is_opaque(), "{state:?} bg must be opaque");
+                assert!(style.border.is_opaque(), "{state:?} border must be opaque");
+                assert!(style.svg_fg.is_opaque(), "{state:?} svg_fg must be opaque");
+            }
+        }
     }
 }
 

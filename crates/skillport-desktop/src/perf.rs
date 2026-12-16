@@ -39,7 +39,8 @@ use std::time::{Duration, Instant};
 
 pub use args::{PerfArgs, PerfArgsError};
 pub use probe::{
-    dashboard_rendered, drive_autoscroll, frame_probe, install, list_rendered, wheel_listener,
+    autoscroll_active, dashboard_rendered, drive_autoscroll, frame_probe, install, list_rendered,
+    wheel_listener,
 };
 pub use recorder::{CardsLayout, Scenario, ScenarioMode};
 

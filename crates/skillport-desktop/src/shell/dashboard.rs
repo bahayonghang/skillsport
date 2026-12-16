@@ -442,6 +442,25 @@ impl DashboardPage {
 
 impl Render for DashboardPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if perf::dashboard_script() {
+            let sections = {
+                let data = self.data.read(cx);
+                (data.summary.data().is_some() || data.summary.failed()).then(|| {
+                    1 + usize::from(data.summary.data().is_some())
+                        + usize::from(data.daily.data().is_some())
+                        + usize::from(data.tags.data().is_some())
+                        + usize::from(data.logs.data().is_some())
+                        + usize::from(data.census.is_some())
+                })
+            };
+            if let Some(sections) = sections {
+                let first_ready = perf::dashboard_rendered(sections, window, cx);
+                if !first_ready && perf::autoscroll_active() {
+                    self.scroll
+                        .step_autoscroll(scroll_geo::AUTOSCROLL_STEP, window, cx);
+                }
+            }
+        }
         let scrolling = self.scroll.tick(window, cx);
         self.ensure_cache(cx);
         let (
@@ -494,17 +513,6 @@ impl Render for DashboardPage {
             .child(logs_panel);
         if let Some(census) = census_panel {
             body = body.child(census);
-        }
-        let data = self.data.read(cx);
-        if perf::dashboard_script() && (data.summary.data().is_some() || data.summary.failed()) {
-            let sections = 1
-                + usize::from(data.summary.data().is_some())
-                + usize::from(data.daily.data().is_some())
-                + usize::from(data.tags.data().is_some())
-                + usize::from(data.logs.data().is_some())
-                + usize::from(data.census.is_some());
-            perf::dashboard_rendered(sections, window, cx);
-            perf::drive_autoscroll(self.scroll.handle(), scroll_geo::AUTOSCROLL_STEP, window);
         }
         stack()
             .size_full()

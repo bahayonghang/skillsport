@@ -61,13 +61,18 @@ pub fn list_rendered<V: 'static>(rows: usize, window: &mut Window, cx: &mut Cont
 
 /// The Dashboard rendered its content sections under `--perf-dashboard`. Feeds
 /// the same scripted scroll -> idle warm-up -> idle window -> write -> quit
-/// timeline as [`list_rendered`].
-pub fn dashboard_rendered<V: 'static>(sections: usize, window: &mut Window, cx: &mut Context<V>) {
-    let Some(state) = state() else { return };
+/// timeline as [`list_rendered`]. Returns `true` on the first ready frame so
+/// scripted auto-scroll starts on the following frame.
+pub fn dashboard_rendered<V: 'static>(
+    sections: usize,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> bool {
+    let Some(state) = state() else { return false };
     if !state.args.scenario.dashboard {
-        return;
+        return false;
     }
-    mark_ready_and_schedule(state, sections, window, cx);
+    mark_ready_and_schedule(state, sections, window, cx)
 }
 
 fn mark_ready_and_schedule<V: 'static>(
@@ -75,24 +80,26 @@ fn mark_ready_and_schedule<V: 'static>(
     count: usize,
     window: &mut Window,
     cx: &mut Context<V>,
-) {
+) -> bool {
     let first = record(|recorder, at| {
         let first = recorder.list_ready_at().is_none();
         recorder.list_rendered(count);
         (first, at)
     });
-    let Some((true, at)) = first else { return };
+    let Some((true, at)) = first else {
+        return false;
+    };
     let scenario = state.args.scenario;
     // `--perf-search` drives its own script (the shell's palette run).
     if scenario.mode != ScenarioMode::Script || scenario.search {
-        return;
+        return true;
     }
     let mut until = state
         .autoscroll_until
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     if until.is_some() {
-        return;
+        return true;
     }
     *until = Some(at + scenario.scroll);
     drop(until);
@@ -112,14 +119,13 @@ fn mark_ready_and_schedule<V: 'static>(
         cx.update(|cx| cx.quit());
     })
     .detach();
+    true
 }
 
-/// Scripted auto-scroll: while the scroll phase runs, move `handle` down by
-/// `step` (wrapping to the top at the end), mark a scroll input and ask for
-/// the next frame. Call from the list owner's `render`.
-pub fn drive_autoscroll(handle: &ScrollHandle, step: Pixels, window: &mut Window) {
-    let Some(state) = state() else { return };
-    let active = record(|recorder, at| {
+/// Whether a scripted perf run is currently inside its active auto-scroll phase.
+pub fn autoscroll_active() -> bool {
+    let Some(state) = state() else { return false };
+    record(|recorder, at| {
         let ready = recorder.list_ready_at().is_some_and(|ready| at > ready);
         ready
             && state
@@ -127,8 +133,14 @@ pub fn drive_autoscroll(handle: &ScrollHandle, step: Pixels, window: &mut Window
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .is_some_and(|until| at < until)
-    });
-    if active != Some(true) {
+    }) == Some(true)
+}
+
+/// Scripted auto-scroll: while the scroll phase runs, move `handle` down by
+/// `step` (wrapping to the top at the end), mark a scroll input and ask for
+/// the next frame. Call from the list owner's `render`.
+pub fn drive_autoscroll(handle: &ScrollHandle, step: Pixels, window: &mut Window) {
+    if !autoscroll_active() {
         return;
     }
     let mut offset = handle.offset();

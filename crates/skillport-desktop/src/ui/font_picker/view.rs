@@ -15,18 +15,30 @@ use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::ui::icon::{Icon, IconName};
 use crate::ui::state;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn render_picker_row(
-    entity: Entity<FontPickerState>,
-    index: usize,
-    row: &PickerRow,
-    system_label: &SharedString,
-    is_selected: bool,
-    is_highlighted: bool,
-    keyboard: bool,
-    row_prefix: Option<&SharedString>,
-    tokens: &Tokens,
-) -> gpui::Stateful<gpui::Div> {
+pub(super) struct PickerRowProps<'a> {
+    pub entity: Entity<FontPickerState>,
+    pub index: usize,
+    pub row: &'a PickerRow,
+    pub system_label: &'a SharedString,
+    pub is_selected: bool,
+    pub is_highlighted: bool,
+    pub keyboard: bool,
+    pub row_prefix: Option<&'a SharedString>,
+    pub tokens: &'a Tokens,
+}
+
+pub(super) fn render_picker_row(props: PickerRowProps<'_>) -> gpui::Stateful<gpui::Div> {
+    let PickerRowProps {
+        entity,
+        index,
+        row,
+        system_label,
+        is_selected,
+        is_highlighted,
+        keyboard,
+        row_prefix,
+        tokens,
+    } = props;
     let (primary, secondary): (SharedString, Option<SharedString>) = match row {
         PickerRow::SystemDefault => (system_label.clone(), None),
         PickerRow::Installed { family, localized } => (

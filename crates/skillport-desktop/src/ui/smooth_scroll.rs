@@ -108,6 +108,30 @@ impl SmoothScrollPhysics {
         self.current_y
     }
 
+    /// Drive physics toward an explicit `target_y` (used by scripted autoscroll).
+    pub fn set_target_y(
+        &mut self,
+        current_handle_y: f32,
+        target_y: f32,
+        max_y: f32,
+        reduce_motion: bool,
+    ) -> f32 {
+        let max_y = max_y.max(0.0);
+        if !self.active {
+            self.current_y = clamp_y(current_handle_y, max_y);
+        } else {
+            self.current_y = clamp_y(self.current_y, max_y);
+        }
+        self.target_y = clamp_y(target_y, max_y);
+        if reduce_motion || (self.target_y - self.current_y).abs() < SETTLE_EPSILON_PX {
+            self.current_y = self.target_y;
+            self.active = false;
+        } else {
+            self.active = true;
+        }
+        self.current_y
+    }
+
     /// Handle a precise pixel wheel event (`ScrollDelta::Pixels`, e.g. touchpad).
     /// Bypasses interpolation immediately with zero lag and stops active motion.
     pub fn on_wheel_pixels(&mut self, current_handle_y: f32, delta_px: f32, max_y: f32) -> f32 {
@@ -233,6 +257,63 @@ impl SmoothScrollController {
             window.request_animation_frame();
         }
         still_active
+    }
+
+    /// Advance scripted benchmark scrolling (e.g. `--perf-dashboard`) through
+    /// `SmoothScrollPhysics` so `is_scrolling()` becomes `true` during active
+    /// scripted scroll (exercising hover suppression) and settles cleanly with
+    /// zero idle frames once the scroll phase ends.
+    pub fn step_autoscroll(&self, step: Pixels, window: &mut Window, cx: &App) -> bool {
+        let max_y = f32::from(self.handle.max_offset().y).max(0.0);
+        let step_px = f32::from(step).abs();
+        if max_y <= 0.0 || step_px <= 0.0 {
+            return false;
+        }
+        let reduced = motion::reduced(cx);
+        let now = cx.background_executor().now();
+        let current_y = f32::from(self.handle.offset().y);
+        let mut wrapped_y = current_y;
+        let active = {
+            let mut state = self.state.borrow_mut();
+            if -current_y >= max_y - SETTLE_EPSILON_PX {
+                state.physics.sync(0.0, max_y);
+                wrapped_y = 0.0;
+            }
+            let was_active = state.physics.is_scrolling();
+            let base = if was_active {
+                state.physics.current_y()
+            } else {
+                wrapped_y
+            };
+            let next_target = clamp_y(base - step_px, max_y);
+            let immediate = state
+                .physics
+                .set_target_y(wrapped_y, next_target, max_y, reduced);
+            if reduced || !state.physics.is_scrolling() {
+                wrapped_y = immediate;
+                state.last_tick = None;
+                false
+            } else {
+                if !was_active || state.last_tick.is_none() {
+                    state.last_tick = Some(now);
+                }
+                true
+            }
+        };
+        if (wrapped_y - current_y).abs() > f32::EPSILON {
+            let mut offset = self.handle.offset();
+            offset.y = Pixels::from(wrapped_y);
+            self.handle.set_offset(offset);
+        }
+        if active {
+            true
+        } else {
+            if perf::enabled() {
+                perf::scroll_input();
+            }
+            window.request_animation_frame();
+            false
+        }
     }
 
     fn take_stepped_this_frame(&self) -> bool {
@@ -531,10 +612,8 @@ impl Element for SmoothScrollbar {
         };
         let thumb_color = if dragging {
             Hsla::from(tokens.control_edge)
-        } else if hovered || scrolling {
-            Hsla::from(tokens.muted).opacity(0.75)
         } else {
-            Hsla::from(tokens.muted).opacity(0.45)
+            Hsla::from(tokens.scrollbar_thumb(hovered || scrolling))
         };
 
         window.set_cursor_style(CursorStyle::default(), &bar.bar_hitbox);
@@ -633,127 +712,4 @@ impl Element for SmoothScrollbar {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn discrete_wheel_syncs_from_handle_and_damps_to_target_then_stops() {
-        let mut physics = SmoothScrollPhysics::new();
-        assert!(!physics.is_scrolling());
-        assert_eq!(physics.tick(0.016, 1000.0, false), None);
-
-        // External offset was at -100; wheel down 3 lines (-120 px) -> target -220.
-        let immediate = physics.on_wheel_lines(-100.0, -3.0, 40.0, 1000.0, false);
-        assert_eq!(immediate, -100.0);
-        assert_eq!(physics.target_y(), -220.0);
-        assert!(physics.is_scrolling());
-
-        // Step at 60 Hz until settled.
-        let mut prev = immediate;
-        let mut steps = 0;
-        while let Some(next) = physics.tick(1.0 / 60.0, 1000.0, false) {
-            assert!(next < prev, "must advance monotonically downward");
-            assert!(next >= -220.0, "must not overshoot target");
-            prev = next;
-            steps += 1;
-            assert!(steps < 60, "must settle quickly without drifting forever");
-        }
-        assert!(!physics.is_scrolling());
-        assert_eq!(physics.current_y(), -220.0);
-        assert!(
-            (5..=30).contains(&steps),
-            "expected smooth settle, got {steps}"
-        );
-        assert_eq!(physics.tick(0.016, 1000.0, false), None);
-    }
-
-    #[test]
-    fn rapid_discrete_notches_accumulate_target_without_resetting_to_handle() {
-        let mut physics = SmoothScrollPhysics::new();
-        physics.on_wheel_lines(0.0, -3.0, 40.0, 1000.0, false);
-        let after_first = physics.tick(0.016, 1000.0, false).unwrap();
-        assert!(after_first < 0.0 && after_first > -120.0);
-
-        // Second notch arrives mid-animation; handle is at `after_first`, target must add to -120 -> -240.
-        physics.on_wheel_lines(after_first, -3.0, 40.0, 1000.0, false);
-        assert_eq!(physics.target_y(), -240.0);
-        assert!(physics.is_scrolling());
-    }
-
-    #[test]
-    fn wheel_clamps_to_bounds_and_stays_idle_when_already_at_edge() {
-        let mut physics = SmoothScrollPhysics::new();
-        // Scroll up at top -> stays at 0, inactive.
-        let y = physics.on_wheel_lines(0.0, 3.0, 40.0, 500.0, false);
-        assert_eq!(y, 0.0);
-        assert!(!physics.is_scrolling());
-
-        // Overshoot bottom -> clamps to -500.
-        physics.on_wheel_lines(-450.0, -5.0, 40.0, 500.0, false);
-        assert_eq!(physics.target_y(), -500.0);
-        assert!(physics.is_scrolling());
-
-        // Already at bottom -> stays inactive.
-        physics.sync(-500.0, 500.0);
-        let y = physics.on_wheel_lines(-500.0, -3.0, 40.0, 500.0, false);
-        assert_eq!(y, -500.0);
-        assert!(!physics.is_scrolling());
-
-        // Non-scrollable content (max_y <= 0) -> stays at 0, inactive.
-        let y = physics.on_wheel_lines(0.0, -3.0, 40.0, 0.0, false);
-        assert_eq!(y, 0.0);
-        assert!(!physics.is_scrolling());
-    }
-
-    #[test]
-    fn reduce_motion_snaps_immediately_with_no_animation() {
-        let mut physics = SmoothScrollPhysics::new();
-        let y = physics.on_wheel_lines(0.0, -3.0, 40.0, 1000.0, true);
-        assert_eq!(y, -120.0);
-        assert_eq!(physics.current_y(), -120.0);
-        assert_eq!(physics.target_y(), -120.0);
-        assert!(!physics.is_scrolling());
-        assert_eq!(physics.tick(0.016, 1000.0, true), None);
-
-        // If reduce_motion turns on mid-animation, next tick snaps and stops.
-        physics.on_wheel_lines(-120.0, -3.0, 40.0, 1000.0, false);
-        assert!(physics.is_scrolling());
-        let snapped = physics.tick(0.016, 1000.0, true);
-        assert_eq!(snapped, Some(-240.0));
-        assert!(!physics.is_scrolling());
-    }
-
-    #[test]
-    fn precise_pixel_events_bypass_interpolation_and_cancel_active_motion() {
-        let mut physics = SmoothScrollPhysics::new();
-        physics.on_wheel_lines(0.0, -3.0, 40.0, 1000.0, false);
-        assert!(physics.is_scrolling());
-
-        let next = physics.on_wheel_pixels(-30.0, -18.5, 1000.0);
-        assert_eq!(next, -48.5);
-        assert_eq!(physics.current_y(), -48.5);
-        assert_eq!(physics.target_y(), -48.5);
-        assert!(!physics.is_scrolling());
-        assert_eq!(physics.tick(0.016, 1000.0, false), None);
-    }
-
-    #[test]
-    fn tick_clamps_extreme_dt_and_shrinking_max_y() {
-        let mut physics = SmoothScrollPhysics::new();
-        physics.on_wheel_lines(0.0, -10.0, 40.0, 1000.0, false);
-
-        // Huge stall dt (10s) must clamp to MAX_DT_SECS, not jump to target in 1 frame.
-        let after_stall = physics.tick(10.0, 1000.0, false).unwrap();
-        assert!(after_stall > -400.0 && after_stall < 0.0);
-        assert!(physics.is_scrolling());
-
-        // Zero/negative dt must clamp to MIN_DT_SECS and still make slight progress.
-        let after_tiny = physics.tick(0.0, 1000.0, false).unwrap();
-        assert!(after_tiny < after_stall);
-
-        // Shrinking max_y clamps target and current immediately.
-        let clamped = physics.tick(0.016, 100.0, false).unwrap();
-        assert!(clamped >= -100.0);
-        assert_eq!(physics.target_y(), -100.0);
-    }
-}
+mod tests;

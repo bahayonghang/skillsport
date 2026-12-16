@@ -162,10 +162,10 @@ impl<S: SelectableScenario> SkillCard<S> {
 }
 
 impl<S: Scenario> RenderOnce for SkillCard<S> {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let element: AnyElement = match self.presentation {
             Presentation::List => render::list_row(self.parts, cx),
-            Presentation::Grid => render_grid::grid_card(self.parts, cx),
+            Presentation::Grid => render_grid::grid_card(self.parts, window, cx),
         };
         element
     }

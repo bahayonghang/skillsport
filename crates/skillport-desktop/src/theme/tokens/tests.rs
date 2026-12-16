@@ -121,6 +121,26 @@ fn repo_dot_color_cycles_five_semantic_roles() {
 }
 
 #[test]
+fn scrollbar_thumb_stays_opaque_on_opaque_chain_and_translucent_on_mica() {
+    for mode in [super::Mode::Light, super::Mode::Dark] {
+        let mica = Tokens::for_mode(mode);
+        let idle_mica = mica.scrollbar_thumb(false);
+        let active_mica = mica.scrollbar_thumb(true);
+        assert!(!idle_mica.is_opaque());
+        assert!(!active_mica.is_opaque());
+        assert_ne!(idle_mica, active_mica);
+
+        let opaque = mica.opaque();
+        for active in [false, true] {
+            let thumb = opaque.scrollbar_thumb(active);
+            assert!(thumb.is_opaque(), "{mode:?} active={active}: {thumb}");
+            assert_eq!(gpui::Rgba::from(thumb).a, 1.0);
+        }
+        assert_ne!(opaque.scrollbar_thumb(false), opaque.scrollbar_thumb(true));
+    }
+}
+
+#[test]
 fn softer_concentric_radii_scale() {
     assert_eq!(f32::from(radius::CHECK), 4.0);
     assert_eq!(f32::from(radius::TOOLTIP), 4.0);

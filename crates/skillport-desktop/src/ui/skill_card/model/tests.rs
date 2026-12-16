@@ -193,7 +193,7 @@ fn symlink_platform_row_maps_to_the_central_chip() {
     let source = card.model(EN).source.unwrap();
     assert_eq!(source.label.as_ref(), "Central Skills");
     assert_eq!(source.tone, Tone::Info);
-    assert_eq!(source.tooltip.as_deref(), Some("Central Skills — symlink"));
+    assert_eq!(source.tooltip.as_deref(), Some("Central Skills · symlink"));
 }
 
 #[test]

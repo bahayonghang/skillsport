@@ -188,3 +188,44 @@ fn scrollbar_thumb_drag_moves_offset_directly_with_zero_idle_frames(cx: &mut Tes
     assert!(!view.read_with(cx, |v, _| v.scroll.is_scrolling()));
     assert_eq!(cx.update(|w, cx| w.simulate_next_frame(cx)), 0);
 }
+
+#[gpui::test]
+fn scripted_autoscroll_sets_is_scrolling_and_settles_to_zero_idle_frames(cx: &mut TestAppContext) {
+    let (view, cx) = mount(cx, |_, _| TallView::new(2000.));
+    cx.simulate_resize(size(px(400.), px(400.)));
+    redraw(cx);
+
+    let scroll = view.read_with(cx, |v, _| v.scroll.clone());
+    assert!(!scroll.is_scrolling());
+
+    // Drive several scripted autoscroll frames (mirroring --perf-dashboard).
+    for _ in 0..5 {
+        let active = cx.update(|w, cx| scroll.step_autoscroll(px(40.), w, cx));
+        assert!(active, "scripted autoscroll must activate smooth scrolling");
+        assert!(scroll.is_scrolling());
+        cx.executor().advance_clock(Duration::from_millis(16));
+        redraw(cx);
+    }
+    let mid_y: f32 = scroll.handle().offset().y.into();
+    assert!(
+        mid_y < 0.0,
+        "scripted autoscroll must advance offset, got {mid_y}"
+    );
+
+    // Stop feeding scripted steps; physics settles smoothly and schedules 0 idle frames.
+    let mut settle_frames = 0;
+    while scroll.is_scrolling() {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        let scheduled = cx.update(|w, cx| w.simulate_next_frame(cx));
+        assert!(scheduled > 0);
+        redraw(cx);
+        settle_frames += 1;
+        assert!(settle_frames < 60, "scripted autoscroll did not settle");
+    }
+    assert!(!scroll.is_scrolling());
+    assert_eq!(
+        cx.update(|w, cx| w.simulate_next_frame(cx)),
+        0,
+        "settled scripted autoscroll must schedule zero idle frames"
+    );
+}

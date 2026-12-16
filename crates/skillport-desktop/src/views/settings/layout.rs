@@ -1,22 +1,24 @@
 //! Setting-card geometry and adaptive wide-layout rules (`desktop-shell-settings.md`
 //! §3, `#133`), in logical pixels as plain numbers so they test without GPUI.
 
+use crate::theme::tokens::settings as tokens;
+
 /// Below this label width the trailing control moves under the label.
 pub const LABEL_MIN_W: f32 = 120.;
 /// Gap between the label stack and the trailing control.
 pub const CONTROL_GAP: f32 = 16.;
 /// At or below this settings page width the category rail collapses to 52 px.
-pub const NARROW_PAGE_W: f32 = 760.;
+pub const NARROW_PAGE_W: f32 = tokens::NARROW_PAGE_PX;
 /// Expanded category rail width.
-pub const NAV_W: f32 = 232.;
+pub const NAV_W: f32 = tokens::NAV_W_PX;
 /// Collapsed narrow icon rail width.
-pub const NAV_RAIL_W: f32 = 52.;
+pub const NAV_RAIL_W: f32 = tokens::NAV_RAIL_W_PX;
 /// Maximum centered detail column width on wide viewports.
-pub const DETAIL_MAX_W: f32 = 1280.;
+pub const DETAIL_MAX_W: f32 = tokens::DETAIL_MAX_W_PX;
 /// Detail width at or above which 2-column / side-by-side layouts activate.
-pub const WIDE_DETAIL_W: f32 = 1080.;
+pub const WIDE_DETAIL_W: f32 = tokens::WIDE_DETAIL_PX;
 /// Detail width at or above which platform switches move from 1 to 2 columns.
-pub const MEDIUM_SWITCH_DETAIL_W: f32 = 760.;
+pub const MEDIUM_SWITCH_DETAIL_W: f32 = tokens::NARROW_PAGE_PX;
 
 /// Whether the settings page collapses its left category rail to an icon strip.
 pub fn is_narrow_page(page_width: f32) -> bool {

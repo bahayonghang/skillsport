@@ -5,14 +5,13 @@ use crate::ui::skill_card::{
 };
 use crate::ui::PlatformIconState;
 use crate::views::central::{Row, Title};
-use crate::views::platform_targets::is_global_member;
+use crate::views::platform_targets::matches_platform_slot;
 use skillport_core::db::SkillUpdateStatus;
 
 pub(super) struct PlatformToggleTarget {
     pub id: String,
     pub icon_id: Option<String>,
     pub name: String,
-    pub universal: bool,
 }
 
 pub(super) fn title(name: &Title) -> SharedString {
@@ -55,34 +54,24 @@ fn card(
         .map(|dest| {
             let matches = |ids: &[String]| {
                 ids.iter()
-                    .any(|other| other == &dest.id || (dest.universal && is_global_member(other)))
+                    .any(|other| matches_platform_slot(&dest.id, other))
             };
             let is_busy = toggling.contains(&(skill.id.clone(), dest.id.clone()));
             let is_shared = matches(&skill.shared_root_agents);
             let is_linked = matches(&skill.linked_agents);
-            let (state, tooltip) = if is_busy {
-                (PlatformIconState::Busy, None)
+            let state = if is_busy {
+                PlatformIconState::Busy
             } else if is_shared {
-                (
-                    PlatformIconState::Locked,
-                    Some(SharedString::from(format!(
-                        "{} · {}",
-                        dest.name,
-                        t(keys::platformTargets::alwaysIncluded)
-                    ))),
-                )
+                PlatformIconState::Locked
             } else if is_linked {
-                (PlatformIconState::Installed, None)
+                PlatformIconState::Installed
             } else {
-                (PlatformIconState::Uninstalled, None)
+                PlatformIconState::Uninstalled
             };
             let mut toggle =
                 PlatformToggle::new(PlatformRef::new(dest.id.clone(), dest.name.clone()), state);
             if let Some(icon_id) = &dest.icon_id {
                 toggle = toggle.icon_id(icon_id.clone());
-            }
-            if let Some(tip) = tooltip {
-                toggle = toggle.hint(tip);
             }
             toggle
         })
