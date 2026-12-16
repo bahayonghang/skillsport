@@ -255,9 +255,9 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 ## Layout
 
-- Pair transparent chrome bars (`40 px` / compact `32 px` title/tab strip, `48 px` / compact `40 px` address row, `44 px` / compact `38 px` command bar) with a `232 px` two-pane Settings navigation rail collapsing to an icon strip on narrow widths and a `980 px` max-width scrolling detail column.
+- Pair transparent chrome bars (`40 px` / compact `32 px` title/tab strip, `48 px` / compact `40 px` address row, `44 px` / compact `38 px` command bar) with a `232 px` two-pane Settings navigation rail collapsing to a `52 px` icon strip on narrow widths (`<= 760 px`) and a `1280 px` max-width centered adaptive scrolling detail column (`>= 1080 px` enables balanced 2-column grids and side-by-side preview panes).
 - Full cross-stack shell, setting card wrapping, whole-row expander, live search highlight, Appearance controls, and Home Quick Setup / Quick Access specifications live in the design-atlas skill reference `references/desktop-shell-settings.md`（技能目录内，不在本仓库）。
-- **间距节奏**：页面内边距 `{spacing.page}`（24 px），区块间距 `{spacing.xl}`（24 px），卡片内边距 `{spacing.lg}`（16 px），行内元素间距 `{spacing.sm}`（8 px）；只用 4 的倍数。内容列最大宽度：列表/表格页不设上限（`min-width: 0`），设置与详情阅读区 980 px。
+- **间距节奏**：页面内边距 `{spacing.page}`（24 px），区块间距 `{spacing.xl}`（24 px），卡片内边距 `{spacing.lg}`（16 px），行内元素间距 `{spacing.sm}`（8 px）；只用 4 的倍数。内容列最大宽度：列表/表格页不设上限（`min-width: 0`），详情阅读区 980 px，设置页详情列采用居中自适应容器，上限 1280 px（详情宽 ≥ 1080 px 时启用双栏卡片与左右并排实时预览）。
 
 ## App Shell
 
@@ -284,7 +284,7 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 - **一个组件**：全应用只有一个 `SkillCard`，场景用显式 enum 声明（central / platform / project / marketplace / skills-cli / collection / obsidian），每个场景只暴露自己的合法字段与操作；两种呈现：`List`（默认）与 `Grid`。每个页面记住用户上次选择的呈现。
 - **List 行（40 px）**：`[勾选框 16] [名称 body 600 + 单行描述 meta muted，同一行，描述截断] [标签：最多 2 个 + "+N"] [平台安装点：每个已安装平台一个 6 px 圆点 + tooltip 列出平台名，超过 6 个显示数字] [状态：图标 + 文字，如「可更新」warning-text] [操作区]`。操作区默认只显示主操作的图标按钮，其余在 hover / focus-within / 选中时出现，宽度预留不跳动。行间 1 px `divider`，行 hover = `hover`，多选连续行左缘 3 px 竖条拼接（首行上圆、末行下圆、中间直角）。
-- **Grid 卡片（最小宽 320 px，最多 4 列，列间距 20 px，auto-fill）**：`card-bg` + 1 px `border` + `{rounded.card}`（12 px），无阴影；内边距 16 px，页脚带 1 px `divider` 分割线。头部：名称（`title` 15 px 600，单行截断）+ 来源标签（`meta` chip）；中部：描述最多 2 行；底部：平台图标条（16 px，最多 6 个 + "+N"）与标签。次要操作收进「更多」菜单；hover 只换底色为 `card-bg` 叠 `hover`，不位移、不放大、不加阴影。
+- **Grid 卡片（最小宽 320 px，最多 4 列，列间距 20 px，auto-fill）**：`card-bg` + 1 px `border` + `{rounded.card}`（12 px），无阴影；内边距 16 px，四段式结构：头部为勾选框 + 完整可读名称（`title` 15 px 600，单行截断，不塞来源 chip）+ 状态徽章与操作区（次要操作收进「更多」菜单）；正文为最多 3 行描述或 AI 摘要；独立标签行为单行元信息/标签 chip 与尾部快捷 `+` 加标签按钮；页脚带 1 px `divider` 分割线，左侧显示仓库颜色圆点与来源名称，右侧显示圆形 `PlatformIcon` 平台安装切换条（最多 6 个 + "+N"，始终包含目标呈虚线 `accent` 锁定态）。hover 只换底色为 `card-bg` 叠 `hover`，不位移、不放大、不加阴影。
 - **Dashboard 概览与工作队列**：顶部使用 6 格 `StatTile` 工作队列（圆角 `{rounded.well}` 8 px，语义洗底 `accent-wash` / `secondary-wash` / `tile-bg`，数值用 `Display` + `ink` + `tnum`），下方 Readiness 与 Platforms 双栏在宽屏下采用 `1.25 : 0.85` 比例。
 - **状态与徽章**：已安装 / 完成用 `accent-wash` + `accent-text`；可更新 / 冲突用 `warning-wash` + `warning-text`；错误用 `danger-wash` + `danger`；只读 / 插件来源用 `info-wash` + `info-text`；Skills CLI 来源用 `secondary-wash` + `secondary-text`。徽章高 20 px、`{rounded.check}`、`meta` 字号、必须带文字。
 - **空态 / 加载 / 错误**：列表加载用固定行高骨架；空态给一句原因 + 一个可执行动作（如「扫描平台」「从市场导入」）；错误态说明发生了什么与重试入口，不用插画占位。
