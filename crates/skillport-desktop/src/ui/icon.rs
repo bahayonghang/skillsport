@@ -11,6 +11,8 @@ use std::borrow::Cow;
 
 use gpui::{AssetSource, SharedString};
 
+use super::platform_icon;
+
 pub use gpui_component::{Icon, IconName};
 pub use gpui_kit::assets::IconName as Glyph;
 
@@ -64,20 +66,25 @@ pub const SHELL_GLYPHS: &[Glyph] = &[
     Glyph::Type,
 ];
 
-/// The application asset source: shell glyphs, then the component defaults.
+/// The application asset source: shell glyphs, platform brand icons, then
+/// the component defaults.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        match ShellGlyphs.load(path)? {
-            Some(bytes) => Ok(Some(bytes)),
-            None => gpui_kit::assets::Assets.load(path),
+        if let Some(bytes) = ShellGlyphs.load(path)? {
+            return Ok(Some(bytes));
         }
+        if let Some(bytes) = platform_icon::load_asset(path) {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
         let mut paths = ShellGlyphs.list(path)?;
+        paths.extend(platform_icon::list_assets(path));
         paths.extend(gpui_kit::assets::Assets.list(path)?);
         Ok(paths)
     }
@@ -106,5 +113,26 @@ mod tests {
             AppAssets.load(Glyph::Anchor.path().as_ref()),
             Ok(Some(_))
         ));
+    }
+
+    #[test]
+    fn platform_brand_assets_are_served_by_app_assets() {
+        let png = AppAssets
+            .load("platforms/cursor.png")
+            .expect("load cursor png")
+            .expect("cursor png present");
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+
+        let svg = AppAssets
+            .load("platforms/claude-code.svg")
+            .expect("load claude-code svg")
+            .expect("claude-code svg present");
+        assert!(std::str::from_utf8(&svg).unwrap().contains("<svg"));
+
+        let listed = AppAssets.list("platforms/").expect("list platforms");
+        assert!(listed.iter().any(|p| p.as_ref() == "platforms/cursor.png"));
+        assert!(listed
+            .iter()
+            .any(|p| p.as_ref() == "platforms/claude-code.svg"));
     }
 }

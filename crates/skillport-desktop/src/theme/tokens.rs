@@ -410,6 +410,30 @@ impl Tokens {
         self.flyout()
     }
 
+    /// Surface wash for a `StatTile` inside a card or content area.
+    /// Pre-composites `wash` onto `card_bg` when `card_bg` is opaque so the
+    /// opaque chain stays `alpha == 1.0` without double-darkening.
+    pub fn tile_surface(&self, wash: Tint) -> Tint {
+        if self.card_bg.is_opaque() {
+            wash.over(self.card_bg)
+        } else {
+            wash
+        }
+    }
+
+    /// Deterministic repository dot colour cycling five existing semantic
+    /// roles with zero extra colour literals.
+    pub fn repo_dot_color(&self, index: usize) -> Tint {
+        let palette = [
+            self.accent,
+            self.secondary,
+            self.info_text,
+            self.warning_text,
+            self.muted,
+        ];
+        palette[index % palette.len()]
+    }
+
     /// Calendar: a neutral zero and five accent intensities on the chart surface.
     pub fn usage_levels(&self) -> [Tint; 6] {
         let mut levels = [self.hover.over(self.chart_canvas()); 6];
@@ -513,10 +537,10 @@ pub mod radius {
     pub const CHECK: Pixels = px(4.);
     pub const TOOLTIP: Pixels = px(4.);
     pub const CONTROL: Pixels = px(6.);
-    pub const WELL: Pixels = px(6.);
-    pub const CARD: Pixels = px(8.);
+    pub const WELL: Pixels = px(8.);
+    pub const CARD: Pixels = px(12.);
     pub const MENU: Pixels = px(8.);
-    pub const DIALOG: Pixels = px(8.);
+    pub const DIALOG: Pixels = px(12.);
     pub const PILL: Pixels = px(999.);
 }
 
@@ -657,77 +681,23 @@ pub mod size {
     /// Command bar: width the leading element (search, filters) keeps before
     /// the commands start to degrade.
     pub const COMMAND_LEADING_MIN: Pixels = px(200.);
+
+    // `StatTile` and `PlatformIcon` geometry (2.1 UI polish).
+    /// Smallest width of a `StatTile` inside a wrap / grid work queue.
+    pub const STAT_TILE_MIN_W: Pixels = px(152.);
+    /// Fixed width of the `StatTile` loading value skeleton.
+    pub const STAT_TILE_SKELETON_W: Pixels = px(56.);
+    /// Fixed height of the `StatTile` loading value skeleton (`Display` 24 * 1.25).
+    pub const STAT_TILE_SKELETON_H: Pixels = px(30.);
+    /// Plain `PlatformIcon` sizes.
+    pub const PLATFORM_ICON_SM: Pixels = px(14.);
+    pub const PLATFORM_ICON_MD: Pixels = px(16.);
+    pub const PLATFORM_ICON_LG: Pixels = px(20.);
+    /// Circular `PlatformIcon` container sizes.
+    pub const PLATFORM_CIRCLE_SM: Pixels = px(22.);
+    pub const PLATFORM_CIRCLE_MD: Pixels = px(26.);
+    pub const PLATFORM_CIRCLE_LG: Pixels = px(32.);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Tint, Tokens};
-
-    #[test]
-    fn over_rounds_like_the_palette_generator() {
-        // card-bg rgba(255,255,255,0.75) over #F3F3F3 is exactly #FCFCFC.
-        assert_eq!(Tokens::light().flyout(), Tint::solid(0xFCFCFC));
-        // A .5 edge: 0.18 * 166 + 0.82 * 41 = 63.5 rounds up to 0x40.
-        let selection = Tint::rgba(0x62D9A6, 0.18).over(Tint::solid(0x292929));
-        assert_eq!(selection, Tint::solid(0x334940));
-    }
-
-    #[test]
-    fn over_a_translucent_ground_stays_translucent() {
-        let top = Tint::rgba(0xFFFFFF, 0.5);
-        let mixed = top.over(Tint::rgba(0x000000, 0.5));
-        assert!((mixed.alpha() - 0.75).abs() < 1e-6, "{mixed}");
-        assert_eq!(Tint::TRANSPARENT.over(Tint::TRANSPARENT), Tint::TRANSPARENT);
-    }
-
-    #[test]
-    fn filled_button_states_stay_opaque_distinct_and_readable() {
-        use crate::theme::contrast::contrast_ratio;
-        for tokens in [
-            Tokens::light(),
-            Tokens::dark(),
-            Tokens::light().opaque(),
-            Tokens::dark().opaque(),
-        ] {
-            for fill in [tokens.accent, tokens.danger] {
-                let hover = tokens.fill_hover(fill);
-                let pressed = tokens.fill_pressed(fill);
-                for state in [hover, pressed] {
-                    assert!(state.is_opaque(), "{state}");
-                    assert!(
-                        contrast_ratio(tokens.on_accent, state) >= 4.5,
-                        "on-accent over {state}"
-                    );
-                }
-                assert_ne!(hover, fill);
-                assert_ne!(pressed, hover);
-            }
-        }
-    }
-
-    #[test]
-    fn scrim_is_opaque_and_darker_than_the_window_in_every_chain() {
-        for tokens in [
-            Tokens::light(),
-            Tokens::dark(),
-            Tokens::light().opaque(),
-            Tokens::dark().opaque(),
-        ] {
-            let scrim = tokens.scrim();
-            assert!(scrim.is_opaque(), "{scrim}");
-            let sum = |tint: Tint| tint.channels().iter().map(|c| u32::from(*c)).sum::<u32>();
-            assert!(sum(scrim) < sum(tokens.window_bg), "{scrim}");
-        }
-        assert_eq!(Tokens::light().scrim().to_string(), "#A5A5A5");
-        assert_eq!(Tokens::dark().scrim().to_string(), "#121212");
-    }
-
-    #[test]
-    fn display_matches_design_md_notation() {
-        assert_eq!(Tint::solid(0x0E6B47).to_string(), "#0E6B47");
-        assert_eq!(
-            Tint::rgba(0xFFFFFF, 0.5).to_string(),
-            "rgba(255,255,255,0.50)"
-        );
-    }
-}
+mod tests;

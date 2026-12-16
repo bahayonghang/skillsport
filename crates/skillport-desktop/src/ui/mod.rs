@@ -24,11 +24,13 @@ mod layer;
 mod menu;
 mod nav;
 mod page_header;
+mod platform_icon;
 mod progress;
 mod segmented;
 mod select;
 mod setting_card;
 pub mod skill_card;
+mod stat_tile;
 mod state;
 mod status;
 mod toast;
@@ -53,10 +55,15 @@ pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
 pub use page_header::{
     command_tier, CommandBar, CommandItem, CommandTier, CommandWidths, PageHeader,
 };
+pub use platform_icon::{
+    resolve_asset as resolve_platform_asset, PlatformAsset, PlatformAssetKind, PlatformIcon,
+    PlatformIconFrame, PlatformIconState, PLATFORM_ASSETS,
+};
 pub use progress::{skeleton_rows, ProgressBar, Skeleton, Spinner};
 pub use segmented::{key_target, ChangeHandler, Segmented};
 pub use select::Select;
 pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow};
+pub use stat_tile::{StatTile, StatTileTone, StatTileValue};
 pub use state::keyed_focus;
 pub use state::{focus_visible, ring, Preview};
 pub use status::{Badge, StatusChip, Tone};

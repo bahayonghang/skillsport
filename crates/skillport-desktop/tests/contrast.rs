@@ -171,6 +171,34 @@ fn four_chains_pass_every_gate() {
             }
         }
 
+        // StatTile surfaces: ink, muted, accent-text and secondary-text on
+        // accent-wash, secondary-wash, tile-bg and hover over card-bg (>= 4.5).
+        let card_ground = ground(&tokens, Role::CardBg);
+        for wash_role in [
+            Role::AccentWash,
+            Role::SecondaryWash,
+            Role::TileBg,
+            Role::Hover,
+        ] {
+            let surface = tokens.tile_surface(tokens.get(wash_role));
+            let resolved_bg = surface.over(card_ground);
+            let bg_name = format!("stat-tile/{}/card-bg", wash_role.name());
+            for text_role in [
+                Role::Ink,
+                Role::Muted,
+                Role::AccentText,
+                Role::SecondaryText,
+            ] {
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    &bg_name,
+                    resolved_bg,
+                    TEXT_MIN,
+                );
+            }
+        }
+
         checked += gate.checked;
         failures.extend(gate.failures);
     }

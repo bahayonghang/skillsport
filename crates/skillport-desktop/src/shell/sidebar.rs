@@ -148,7 +148,7 @@ impl AppShell {
         NavRow::new(
             id.clone(),
             name.clone(),
-            NavIcon::Monogram(monogram(&name).into()),
+            NavIcon::Platform(target.id.into()),
         )
         .automation_id(id)
         .count(target.count)

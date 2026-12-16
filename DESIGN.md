@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: SkillPort 2.0 · 原生玻璃工作台 (Native Glass)
-description: "SkillPort 2.0（GPUI）的设计契约：Windows 11 Mica / Mica Alt 原生玻璃 + 不透明降级，emerald 主色与薰衣草辅助语义色，中性半透明表面、1 px 发丝线、4/6/8 px 小圆角、无卡片阴影；面向重度用户的高密度技能工作台。基于 style:native-glass，经六组 WCAG 2.2 AA 对比度门禁。"
+description: "SkillPort 2.1（GPUI）的设计契约：Windows 11 Mica / Mica Alt 原生玻璃 + 不透明降级，emerald 主色与薰衣草辅助语义色，中性半透明表面、1 px 发丝线、4/6/8/12 px 同心圆角、无卡片阴影；面向重度用户的高密度技能工作台。基于 style:native-glass，经六组 WCAG 2.2 AA 对比度门禁。"
 colors:
   window-bg: "#F3F3F3"
   content-bg: "rgba(255,255,255,0.50)"
@@ -107,10 +107,10 @@ rounded:
   check: 4px
   tooltip: 4px
   control: 6px
-  well: 6px
-  card: 8px
+  well: 8px
+  card: 12px
   menu: 8px
-  dialog: 8px
+  dialog: 12px
   pill: 999px
 spacing:
   xs: 4px
@@ -123,7 +123,7 @@ spacing:
 ---
 <!-- design-atlas: entry=style:native-glass; source=first-party; license=MIT -->
 <!-- palette: emerald; reason: explicit --palette emerald -->
-<!-- customized: SkillPort 2.0 (2026-12-08) — 追加薰衣草辅助语义色与 warning/info/danger/accent wash 扩展 token（实测对比度见「SkillPort 扩展 token」）；增加 section 20px 字号与 tooltip/well/menu/dialog 圆角别名；新增 App Shell、侧边栏、技能列表/卡片、主题与材质选项规则；OLED 纯黑延后到 2.1。替换前的 1.x Light Glass 契约见 docs/design/DESIGN-1.x-light-glass.md。 -->
+<!-- customized: SkillPort 2.1 (2026-12-16): 在 style:native-glass (emerald + 薰衣草辅助语义色、warning/info/danger/accent wash 扩展 token、section 20px 字号、App Shell/Sidebar/SkillCard/主题材质规则，OLED 纯黑延后) 基础上，引入 5 项经 1.x 验证的克制表达: (1) 柔和同心圆角阶梯 (card: 12px, well: 8px, dialog: 12px，与 control: 6px, check/tooltip: 4px, menu: 8px, pill: 999px 同心嵌套); (2) 6 格 StatTile Dashboard 工作队列; (3) 1.25 : 0.85 Readiness/Platforms 首页双栏比例; (4) Central Grid 卡片度量 (>= 320 px 最小宽、最多 4 列、20 px 间距、16 px 内边距、1 px 页脚分割线); (5) 真实平台品牌图标资产 (14 个真实应用 PNG + 单色品牌 SVG)。替换前的 1.x Light Glass 契约见 docs/design/DESIGN-1.x-light-glass.md。 -->
 
 ## Overview
 
@@ -276,7 +276,7 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
   5. **项目**（可折叠分区，分区标题本身链接到项目列表页）：置顶在前，可选排序；扫描中的项目在数量位显示加载指示
   6. 底部固定：Settings
   - 分组标题用 `meta` 字号 `muted`，组间距 12 px，不加分隔线；平台与项目分区标题可折叠（整行可点，chevron 旋转只用 transform）。
-- **导航行**：高 32 px，圆角 `{rounded.control}`，左右内边距 10 px，18 px 单色线性图标 + `body` 标签（单行截断，全名进 tooltip）+ 右侧数量（`meta`、`muted`、`tnum`，不用徽章底色）。每个入口图标唯一（Obsidian 不再复用 Central 图标）。
+- **导航行**：高 32 px，圆角 `{rounded.control}`，左右内边距 10 px，18 px 单色线性图标（平台行使用真实平台品牌图标 `PlatformIcon`，项目行使用字母徽章）+ `body` 标签（单行截断，全名进 tooltip）+ 右侧数量（`meta`、`muted`、`tnum`，不用徽章底色）。每个入口图标唯一（Obsidian 不再复用 Central 图标）。
 - **状态**：hover = `{colors.hover}`；pressed = `{colors.pressed}`；选中 = `{colors.selection}` 底 + 左缘 3 px `accent` 竖条（上下各内缩 8 px，胶囊端）+ 标签 `ink` 600 + 数量 `accent-text`；键盘焦点 = 2 px `accent` 内嵌环，即时出现、不做动画。收起态选中保留 3 px 竖条。
 - **加载**：首次扫描时平台分区显示 3 行骨架（固定 32 px 行高，不跳动）；后台刷新只在分区标题右侧显示小型旋转指示，不清空列表。
 
@@ -284,7 +284,8 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 - **一个组件**：全应用只有一个 `SkillCard`，场景用显式 enum 声明（central / platform / project / marketplace / skills-cli / collection / obsidian），每个场景只暴露自己的合法字段与操作；两种呈现：`List`（默认）与 `Grid`。每个页面记住用户上次选择的呈现。
 - **List 行（40 px）**：`[勾选框 16] [名称 body 600 + 单行描述 meta muted，同一行，描述截断] [标签：最多 2 个 + "+N"] [平台安装点：每个已安装平台一个 6 px 圆点 + tooltip 列出平台名，超过 6 个显示数字] [状态：图标 + 文字，如「可更新」warning-text] [操作区]`。操作区默认只显示主操作的图标按钮，其余在 hover / focus-within / 选中时出现，宽度预留不跳动。行间 1 px `divider`，行 hover = `hover`，多选连续行左缘 3 px 竖条拼接（首行上圆、末行下圆、中间直角）。
-- **Grid 卡片（固定 112 px 高，最小宽 260 px，auto-fill）**：`card-bg` + 1 px `border` + `{rounded.card}`，无阴影；内边距 12 px。头部：名称（`title` 15 px 600，单行截断）+ 来源标签（`meta` chip）；中部：描述最多 2 行；底部：平台图标条（16 px，最多 6 个 + "+N"）与标签。次要操作收进「更多」菜单；hover 只换底色为 `card-bg` 叠 `hover`，不位移、不放大、不加阴影。
+- **Grid 卡片（最小宽 320 px，最多 4 列，列间距 20 px，auto-fill）**：`card-bg` + 1 px `border` + `{rounded.card}`（12 px），无阴影；内边距 16 px，页脚带 1 px `divider` 分割线。头部：名称（`title` 15 px 600，单行截断）+ 来源标签（`meta` chip）；中部：描述最多 2 行；底部：平台图标条（16 px，最多 6 个 + "+N"）与标签。次要操作收进「更多」菜单；hover 只换底色为 `card-bg` 叠 `hover`，不位移、不放大、不加阴影。
+- **Dashboard 概览与工作队列**：顶部使用 6 格 `StatTile` 工作队列（圆角 `{rounded.well}` 8 px，语义洗底 `accent-wash` / `secondary-wash` / `tile-bg`，数值用 `Display` + `ink` + `tnum`），下方 Readiness 与 Platforms 双栏在宽屏下采用 `1.25 : 0.85` 比例。
 - **状态与徽章**：已安装 / 完成用 `accent-wash` + `accent-text`；可更新 / 冲突用 `warning-wash` + `warning-text`；错误用 `danger-wash` + `danger`；只读 / 插件来源用 `info-wash` + `info-text`；Skills CLI 来源用 `secondary-wash` + `secondary-text`。徽章高 20 px、`{rounded.check}`、`meta` 字号、必须带文字。
 - **空态 / 加载 / 错误**：列表加载用固定行高骨架；空态给一句原因 + 一个可执行动作（如「扫描平台」「从市场导入」）；错误态说明发生了什么与重试入口，不用插画占位。
 - **密度**：只保留 List / Grid 两种，不再提供 comfortable / compact / default 三档。
@@ -692,5 +693,5 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
   - **未验证**：浅色模式、100% / 150% DPI、高对比度、关闭透明效果、非活动窗口的平色、Windows 10。
   - **W1-03 运行时切换**（同一主机，debug 构建，隔离数据目录）：浅 / 深 × Mica / Mica Alt / 纯色无需重启，前台读回 `DWMWA_SYSTEMBACKDROP_TYPE` 依次为 2 / 4 / 1（纯色时应用写入 `DWMSBT_NONE`），`DWMWA_USE_IMMERSIVE_DARK_MODE` 与应用模式一致；纯色时标题栏一行只有一种颜色（浅 `#F3F3F3`、深 `#202020`）。固定深色时模拟系统切换（先按 GPUI 的做法写入系统值 0），应用随后写回 1，标题栏采样与切换前逐像素相同；深色系统上固定浅色读回 0。高对比度与关闭透明效果在应用内模拟（不改系统设置）后变为不透明。真实系统开关下的行为仍未验证。
 - **Mica 下的对比度**：Mica 采样壁纸，构建期无法确定背景；对比度以「Mica 参考链（合成到 `#F3F3F3` / `#202020`）+ 不透明链」两条 token 链门禁，真实壁纸下的抽样属于发布前人工检查。
-- **1.x 品牌连续性**：1.x 的薄荷→薰衣草渐变 canvas、Geist 字体与 18–20 px 圆角不再使用；薄荷识别度由 emerald 主色延续。1.x 契约原文见 `docs/design/DESIGN-1.x-light-glass.md`。
+- **1.x 品牌连续性**：1.x 的薄荷到薰衣草渐变 canvas、Geist 字体与 18-20 px 超大圆角不再使用；薄荷识别度由 emerald 主色延续，并在 2.1 中吸收柔和同心圆角（`card: 12px` / `well: 8px` / `dialog: 12px`）、6 格 `StatTile` 工作队列、`1.25 : 0.85` 首页双栏、320 px 宽松 Grid 卡片与真实平台品牌图标。1.x 契约原文见 `docs/design/DESIGN-1.x-light-glass.md`。
 - Offline HTML preview (`assets/reference/native-glass/index.html`) approximates native OS backdrop blur using browser CSS for interactive inspection only; real Windows 10, macOS 26 / 13–15, Tauri, and live **HyperGlass** GPU pipelines require host-side verification per `references/desktop-materials.md`.
