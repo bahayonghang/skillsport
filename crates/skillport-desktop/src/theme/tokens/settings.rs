@@ -1,8 +1,8 @@
 //! Settings page geometry. Sources: `DESIGN.md` "Layout" (232 px category
-//! rail, 980 px detail column, 64 px setting cards) and
-//! `desktop-shell-settings.md` §2–3 (16 / 12 px card padding, 18 px leading
-//! icon, 56 px child indent, 48 px child rows, 52 px narrow rail). The gaps
-//! and control widths are this ticket's choice on the 4 px grid.
+//! rail, 64 px setting cards) and `desktop-shell-settings.md` §2–3 (16 / 12 px
+//! card padding, 18 px leading icon, 56 px child indent, 48 px child rows,
+//! 52 px narrow rail). Detail column widens to 1280 px centered on wide
+//! viewports (`#133`) with 2-column / side-by-side breakpoints at 1080 px.
 
 use gpui::{px, Pixels};
 
@@ -10,10 +10,16 @@ use gpui::{px, Pixels};
 pub const NAV_W: Pixels = px(232.);
 /// Narrow-pane icon strip (`desktop-shell-settings.md`: 52–56 px).
 pub const NAV_RAIL_W: Pixels = px(52.);
-/// Below this page width the rail collapses to the icon strip.
+/// At or below this page width the rail collapses to the icon strip.
 pub const NARROW_PAGE: Pixels = px(760.);
-/// Detail column max width.
-pub const DETAIL_MAX_W: Pixels = px(980.);
+/// Detail column max width on wide viewports (centered inside the scroll pane).
+pub const DETAIL_MAX_W: Pixels = px(1280.);
+/// Detail width at or above which balanced multi-column layouts activate.
+pub const WIDE_DETAIL: Pixels = px(1080.);
+/// Gap between grid columns and side-by-side panes in wide settings layouts.
+pub const GRID_GAP: Pixels = px(12.);
+/// Width of the side-by-side live typography specimen pane on wide viewports.
+pub const PREVIEW_PANE_W: Pixels = px(320.);
 /// Setting card / expander header minimum height.
 pub const CARD_MIN_H: Pixels = px(64.);
 /// Card horizontal padding.

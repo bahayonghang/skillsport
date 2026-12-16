@@ -3,7 +3,7 @@
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Window,
+    ParentElement as _, Render, SharedString, Styled as _, Window,
 };
 use skillport_core::secrets::SecretStorageState;
 
@@ -13,7 +13,7 @@ use crate::i18n::{
     t, t_with, Key,
 };
 use crate::models::settings_data::{AiTest, IntegrationsModel, Load, PatTest, SecretStatus};
-use crate::theme::tokens::settings as geo;
+use crate::theme::tokens::{settings as geo, spacing};
 use crate::ui::{Button, Dialog, DialogAction, InputState, Select, SettingRow, Switch};
 use crate::views::settings::{
     ai::{self, Protocol, Region, TagPacing, PROVIDERS},
@@ -93,13 +93,10 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
                 m.set_form(form, cx);
             })
         });
-    let choice = |id, title, widget| {
-        page.item(
-            id,
-            SettingRow::new(id, t(title)).control(widget, geo::CONTROL_SELECT_W),
-        )
-    };
-    let text = |id: &'static str, title: Key, value: String, editable: bool| {
+    let wide = page.is_wide();
+    let choice_row =
+        |id, title, widget| SettingRow::new(id, t(title)).control(widget, geo::CONTROL_SELECT_W);
+    let text_row = |id: &'static str, title: Key, value: String, editable: bool| {
         let mut row = SettingRow::new(id, t(title)).description(value.clone());
         if editable {
             let source = source.clone();
@@ -112,26 +109,53 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
                 geo::CONTROL_BUTTON_W,
             );
         }
-        page.item(id, row)
+        row
     };
-    let ai = page
-        .section(AI_PROVIDER, cx)
-        .row(choice("ai-select", k::aiProviderLabel, select))
-        .row(choice("ai-region", k::aiRegionLabel, region))
-        .row(secret_row(page, true, cx))
-        .row(text("ai-model", k::aiModelLabel, form.model.clone(), true))
-        .row(text(
-            "ai-url",
-            k::aiApiUrlLabel,
-            if custom {
-                form.custom_url.clone()
-            } else {
-                form.api_url()
-            },
-            custom,
-        ))
-        .row(choice("ai-protocol", k::aiProtocolLabel, protocol))
-        .row(page.item("ai-pace", pacing(&source, cx)));
+    let select_row = choice_row("ai-select", k::aiProviderLabel, select);
+    let region_row = choice_row("ai-region", k::aiRegionLabel, region);
+    let model_row = text_row("ai-model", k::aiModelLabel, form.model.clone(), true);
+    let url_row = text_row(
+        "ai-url",
+        k::aiApiUrlLabel,
+        if custom {
+            form.custom_url.clone()
+        } else {
+            form.api_url()
+        },
+        custom,
+    );
+    let protocol_row = choice_row("ai-protocol", k::aiProtocolLabel, protocol);
+    let ai = if wide {
+        page.section(AI_PROVIDER, cx)
+            .row(row_pair(
+                page.item("ai-select", select_row.no_top_border().fill_height()),
+                page.item(
+                    "ai-region",
+                    region_row.no_top_border().compact_indent().fill_height(),
+                ),
+                cx,
+            ))
+            .row(secret_row(page, true, cx))
+            .row(row_pair(
+                page.item("ai-model", model_row.no_top_border().fill_height()),
+                page.item(
+                    "ai-protocol",
+                    protocol_row.no_top_border().compact_indent().fill_height(),
+                ),
+                cx,
+            ))
+            .row(page.item("ai-url", url_row))
+            .row(page.item("ai-pace", pacing(&source, cx)))
+    } else {
+        page.section(AI_PROVIDER, cx)
+            .row(page.item("ai-select", select_row))
+            .row(page.item("ai-region", region_row))
+            .row(secret_row(page, true, cx))
+            .row(page.item("ai-model", model_row))
+            .row(page.item("ai-url", url_row))
+            .row(page.item("ai-protocol", protocol_row))
+            .row(page.item("ai-pace", pacing(&source, cx)))
+    };
     body.push(page.anchor(AI_PROVIDER, ai));
     body
 }
@@ -145,51 +169,65 @@ fn pacing(source: &Model, cx: &App) -> SettingRow {
     let stop = source.clone();
     let choices = actions()
         .child(
-            Select::new("ai-concurrency", t(k::aiTagConcurrencyLabel))
-                .options(TagPacing::CONCURRENCY.map(|v| SharedString::from(v.to_string())))
-                .placeholder(SharedString::from(pace.concurrency.to_string()))
-                .selected(
-                    TagPacing::CONCURRENCY
-                        .iter()
-                        .position(|v| *v == pace.concurrency),
-                )
-                .disabled(busy)
-                .on_change(move |i, _, cx| {
-                    concurrency.update(cx, |m, cx| {
-                        m.set_pacing(
-                            TagPacing {
-                                concurrency: TagPacing::CONCURRENCY[i],
-                                ..m.pacing()
-                            },
-                            cx,
+            gpui::div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(spacing::SM)
+                .child(
+                    Select::new("ai-concurrency", t(k::aiTagConcurrencyLabel))
+                        .options(TagPacing::CONCURRENCY.map(|v| SharedString::from(v.to_string())))
+                        .placeholder(SharedString::from(pace.concurrency.to_string()))
+                        .selected(
+                            TagPacing::CONCURRENCY
+                                .iter()
+                                .position(|v| *v == pace.concurrency),
                         )
-                    })
-                }),
+                        .disabled(busy)
+                        .on_change(move |i, _, cx| {
+                            concurrency.update(cx, |m, cx| {
+                                m.set_pacing(
+                                    TagPacing {
+                                        concurrency: TagPacing::CONCURRENCY[i],
+                                        ..m.pacing()
+                                    },
+                                    cx,
+                                )
+                            })
+                        }),
+                )
+                .child(t(k::aiTagConcurrencyLabel)),
         )
-        .child(t(k::aiTagConcurrencyLabel))
         .child(
-            Select::new("ai-interval", t(k::aiTagIntervalLabel))
-                .options(TagPacing::INTERVALS_MS.map(|v| SharedString::from(v.to_string())))
-                .placeholder(SharedString::from(pace.interval_ms.to_string()))
-                .selected(
-                    TagPacing::INTERVALS_MS
-                        .iter()
-                        .position(|v| *v == pace.interval_ms),
-                )
-                .disabled(busy)
-                .on_change(move |i, _, cx| {
-                    interval.update(cx, |m, cx| {
-                        m.set_pacing(
-                            TagPacing {
-                                interval_ms: TagPacing::INTERVALS_MS[i],
-                                ..m.pacing()
-                            },
-                            cx,
+            gpui::div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(spacing::SM)
+                .child(
+                    Select::new("ai-interval", t(k::aiTagIntervalLabel))
+                        .options(TagPacing::INTERVALS_MS.map(|v| SharedString::from(v.to_string())))
+                        .placeholder(SharedString::from(pace.interval_ms.to_string()))
+                        .selected(
+                            TagPacing::INTERVALS_MS
+                                .iter()
+                                .position(|v| *v == pace.interval_ms),
                         )
-                    })
-                }),
+                        .disabled(busy)
+                        .on_change(move |i, _, cx| {
+                            interval.update(cx, |m, cx| {
+                                m.set_pacing(
+                                    TagPacing {
+                                        interval_ms: TagPacing::INTERVALS_MS[i],
+                                        ..m.pacing()
+                                    },
+                                    cx,
+                                )
+                            })
+                        }),
+                )
+                .child(t(k::aiTagIntervalLabel)),
         )
-        .child(t(k::aiTagIntervalLabel))
         .child(
             Switch::new("ai-stop", pace.stop_on_rate_limit)
                 .label(t(k::aiTagStopOn429Label))

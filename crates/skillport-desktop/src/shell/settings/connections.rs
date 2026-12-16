@@ -46,40 +46,54 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
                 .into_any_element(),
         );
     }
+    let wide = page.is_wide();
     let mut section = page.section(REMOTE_TARGETS, cx);
-    for (id, button, title, action, desc, kind) in [
-        (
-            "target-ssh",
-            "add-ssh",
-            k::addSshTitle,
-            k::addSsh,
-            k::addSshDescription,
-            TargetKind::Ssh,
-        ),
-        (
-            "target-wsl",
-            "add-wsl",
-            k::addWslTitle,
-            k::addWsl,
-            k::addWslDescription,
-            TargetKind::Wsl,
-        ),
-    ] {
+    let build_add = |id: &'static str, button: &'static str, title, action, desc, kind| {
         let source = source.clone();
         let add = Button::new(button, t(action))
             .on_click(move |_, w, cx| target_form::open(source.clone(), kind, None, w, cx));
-        section = section.row(page.item(
-            id,
-            SettingRow::new(id, t(title)).description(t(desc)).control(
-                gpui::div().debug_selector(move || button.into()).child(add),
-                geo::CONTROL_BUTTON_W,
+        SettingRow::new(id, t(title)).description(t(desc)).control(
+            gpui::div().debug_selector(move || button.into()).child(add),
+            geo::CONTROL_BUTTON_W,
+        )
+    };
+    let ssh_add = build_add(
+        "target-ssh",
+        "add-ssh",
+        k::addSshTitle,
+        k::addSsh,
+        k::addSshDescription,
+        TargetKind::Ssh,
+    );
+    let wsl_add = build_add(
+        "target-wsl",
+        "add-wsl",
+        k::addWslTitle,
+        k::addWsl,
+        k::addWslDescription,
+        TargetKind::Wsl,
+    );
+    if wide {
+        section = section.row(row_pair(
+            page.item("target-ssh", ssh_add.no_top_border().fill_height()),
+            page.item(
+                "target-wsl",
+                wsl_add.no_top_border().compact_indent().fill_height(),
             ),
+            cx,
         ));
+    } else {
+        section = section
+            .row(page.item("target-ssh", ssh_add))
+            .row(page.item("target-wsl", wsl_add));
     }
     let state = m.target_model().read(cx).state();
-    for target in state.targets() {
-        section = section.row(target_row(target, &source, cx));
-    }
+    let target_rows: Vec<SettingRow> = state
+        .targets()
+        .iter()
+        .map(|target| target_row(target, &source, cx))
+        .collect();
+    section = section.rows(layout_expander_rows(target_rows, wide, cx));
     let mut sync_row = SettingRow::new("target-sync", t(s::title)).description(t(s::boundary));
     let remote: Vec<_> = state
         .targets()

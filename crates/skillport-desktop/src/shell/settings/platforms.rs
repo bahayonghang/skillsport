@@ -62,6 +62,12 @@ trait Host: 'static + Sized {
     fn state(&mut self) -> &mut State;
     fn platforms(&self) -> &State;
     fn section(&self, id: &'static str, cx: &Context<Self>) -> SettingExpander;
+    fn wide(&self) -> bool {
+        false
+    }
+    fn switch_columns(&self) -> usize {
+        1
+    }
     fn item(&self, _: &'static str, row: SettingRow) -> AnyElement {
         row.into_any_element()
     }
@@ -79,6 +85,12 @@ impl Host for SettingsPage {
     }
     fn section(&self, id: &'static str, cx: &Context<Self>) -> SettingExpander {
         SettingsPage::section(self, id, cx)
+    }
+    fn wide(&self) -> bool {
+        self.is_wide()
+    }
+    fn switch_columns(&self) -> usize {
+        crate::views::settings::platform_switch_columns(self.detail_width())
     }
     fn item(&self, id: &'static str, row: SettingRow) -> AnyElement {
         SettingsPage::item(self, id, row)
@@ -197,6 +209,8 @@ fn render_panel<V: Host>(
         }
         PlatformPhase::Ready => {}
     }
+    let wide = page.wide();
+    let switch_cols = page.switch_columns();
     let source = state.model.clone();
     let add = Button::new("custom-platform-add", t(common::add))
         .on_click(move |_, w, cx| open(source.clone(), None, w, cx));
@@ -211,6 +225,7 @@ fn render_panel<V: Host>(
             ),
         ),
     );
+    let mut custom_rows = Vec::new();
     for agent in platforms
         .agents()
         .iter()
@@ -248,12 +263,13 @@ fn render_panel<V: Host>(
                 cx,
             )
         });
-        custom = custom.row(
+        custom_rows.push(
             SettingRow::new(format!("custom-{}", agent.id), agent.display_name.clone())
                 .description(agent.global_skills_dir.clone())
                 .control(actions().child(edit).child(remove), geo::CONTROL_SELECT_W),
         );
     }
+    custom = custom.rows(layout_expander_rows(custom_rows, wide, cx));
     body.push(page.anchor(CUSTOM_PLATFORMS, custom));
     let query = filter.read(cx).value();
     let searching = !query.trim().is_empty();
@@ -336,24 +352,31 @@ fn render_panel<V: Host>(
             continue;
         }
         let switches = |list: Vec<&AgentWithStatus>| {
-            actions().children(list.into_iter().map(|agent| {
-                let source = state.model.clone();
-                let id = agent.id.clone();
-                let label = t_with(
-                    k::togglePlatformVisibilityLabel,
-                    &[("name", &agent.display_name)],
-                );
-                let selector = format!("visibility-{id}");
-                gpui::div().debug_selector(move || selector).child(
-                    Switch::new(SharedString::from(id.clone()), agent.is_enabled)
-                        .label(agent.display_name.clone())
-                        .accessible_name(label)
-                        .disabled(model.is_busy(&id))
-                        .on_change(move |enabled, _, cx| {
-                            source.update(cx, |m, cx| m.set_enabled(&id, enabled, cx))
-                        }),
-                )
-            }))
+            let items: Vec<AnyElement> = list
+                .into_iter()
+                .map(|agent| {
+                    let source = state.model.clone();
+                    let id = agent.id.clone();
+                    let label = t_with(
+                        k::togglePlatformVisibilityLabel,
+                        &[("name", &agent.display_name)],
+                    );
+                    let selector = format!("visibility-{id}");
+                    gpui::div()
+                        .debug_selector(move || selector)
+                        .child(
+                            Switch::new(SharedString::from(id.clone()), agent.is_enabled)
+                                .label(agent.display_name.clone())
+                                .accessible_name(label)
+                                .disabled(model.is_busy(&id))
+                                .on_change(move |enabled, _, cx| {
+                                    source.update(cx, |m, cx| m.set_enabled(&id, enabled, cx))
+                                }),
+                        )
+                        .into_any_element()
+                })
+                .collect();
+            switch_grid(items, switch_cols)
         };
         if !group.universal.is_empty() {
             section = section.row(
