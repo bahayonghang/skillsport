@@ -27,8 +27,8 @@ SkillPort 2.0 is a native Rust and GPUI desktop app for managing AI coding agent
 - Collections for organizing skills and batch-installing them to platforms.
 - Discover scan for project-level skill libraries on local disks.
 - Marketplace browsing and GitHub repository import with authenticated requests and retry fallback.
-- Dashboard with work queues, activity and platform status. Search with `Ctrl+K` or browse virtual lists and grids.
-- System, light and dark themes. Windows 11 build 22621 or newer supports Mica and Mica Alt. A solid background is available everywhere and used when transparency is unavailable.
+- Dashboard with work queues, activity, smooth scrolling, and platform status with native brand icons. Search with `Ctrl+K` or browse virtual lists and 4-band skill cards with inline platform toggles and quick tagging.
+- System, light and dark themes, adaptive wide-screen Settings, and a searchable system font picker (with bilingual Windows DirectWrite name lookup and live specimen preview). Windows 11 build 22621 or newer supports Mica and Mica Alt. A solid background is available everywhere and used when transparency is unavailable.
 - Portable `.skillport` bundles: export the full Central library (skill files, tags, tag groups, saved views, and source registries) to one file and import it on another installation or target. Import previews every skill first, skips identical content automatically, and asks before overwriting changed skills (with a backup). Credentials are never included. Legacy JSON state exports are no longer accepted.
 - Bilingual UI, onboarding, and responsive navigation.
 - **Central Library**: structured query syntax (`tag:`, `repo:`, `owner:`, `has:source`, etc.), saved views, command palette (`Ctrl+K`), tag groups, and group-by views (none / repository / owner / tag / status).

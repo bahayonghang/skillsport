@@ -92,11 +92,13 @@ impl RenderOnce for PageHeader {
                     .id("page-title")
                     .role(Role::Heading)
                     .aria_label(self.title.clone())
+                    .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .child(
                         gpui::div()
                             .debug_selector(|| "page-header-title".into())
+                            .flex_shrink_0()
                             .text_role(TextRole::Section)
                             .whitespace_nowrap()
                             .text_ellipsis()
@@ -105,6 +107,8 @@ impl RenderOnce for PageHeader {
                     .children(self.subtitle.map(|subtitle| {
                         gpui::div()
                             .debug_selector(|| "page-header-summary".into())
+                            .min_w_0()
+                            .overflow_hidden()
                             .text_role(TextRole::Meta)
                             .text_color(tokens.muted)
                             .whitespace_nowrap()
@@ -381,7 +385,8 @@ impl RenderOnce for CommandBar {
             .flex_shrink_0()
             .items_center()
             .gap(spacing::SM)
-            .h(size::COMMAND_BAR)
+            .min_h(size::COMMAND_BAR)
+            .py(spacing::XS)
             .px(spacing::PAGE)
             .child(
                 gpui::canvas(

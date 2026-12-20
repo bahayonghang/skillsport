@@ -168,6 +168,7 @@ fn pacing(source: &Model, cx: &App) -> SettingRow {
     let interval = source.clone();
     let stop = source.clone();
     let choices = actions()
+        .gap(spacing::LG)
         .child(
             gpui::div()
                 .flex()

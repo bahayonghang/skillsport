@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui::{
     accesskit::Toggled, div, AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window,
+    IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window,
 };
 
 use super::super::button::{ClickHandler, IconButton};
@@ -154,7 +154,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                         .filter(|_| !compact || !model.selectable)
                         .map(|c| {
                             let key = model.key.clone();
-                            chip("source", c, &tokens)
+                            chip("source", c, geo::STATUS_W, &tokens)
                                 .debug_selector(move || format!("skill-card-source-{key}"))
                                 .min_w_0()
                                 .flex_shrink(SOURCE_SHRINK)
@@ -176,7 +176,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 .w(geo::TAGS_W)
                 .flex_shrink_0()
                 .overflow_hidden()
-                .children(tag_chips(tags, more, &model.tags, &tokens))
+                .children(tag_chips(tags, more, &model.tags, geo::TAG_MAX_W, &tokens))
         }))
         .children((!compact || model.status.is_none()).then(|| {
             div()
@@ -185,11 +185,15 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 .children(dots(&model, &tokens))
         }))
         .children((!compact || model.status.is_some()).then(|| {
+            let key = model.key.clone();
             div()
                 .w(geo::STATUS_W)
                 .flex_shrink_0()
                 .overflow_hidden()
-                .children(model.status.as_ref().map(|c| chip("status", c, &tokens)))
+                .children(model.status.as_ref().map(|c| {
+                    chip("status", c, geo::STATUS_W, &tokens)
+                        .debug_selector(move || format!("skill-card-status-{key}"))
+                }))
         }))
         .child(list_actions(&parts))
         .into_any_element()
@@ -305,7 +309,12 @@ fn summary(summary: &Summary, tokens: &Tokens) -> Stateful<Div> {
 }
 
 /// A wash chip with an optional glyph; truncates, the tooltip has the rest.
-pub(super) fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> Stateful<Div> {
+pub(super) fn chip(
+    id: impl Into<ElementId>,
+    chip: &Chip,
+    max_w: Pixels,
+    tokens: &Tokens,
+) -> Stateful<Div> {
     let (wash, ink) = chip.tone.colors(tokens);
     let tip = chip.tooltip.clone().unwrap_or_else(|| chip.label.clone());
     div()
@@ -315,8 +324,8 @@ pub(super) fn chip(id: impl Into<ElementId>, chip: &Chip, tokens: &Tokens) -> St
         .flex_shrink_0()
         .items_center()
         .gap(spacing::XS)
-        .h(size::BADGE_H)
-        .max_w(geo::STATUS_W)
+        .min_h(size::BADGE_H)
+        .max_w(max_w)
         .px(spacing::SM)
         .rounded(radius::CHECK)
         .bg(wash)
@@ -340,6 +349,7 @@ pub(super) fn tag_chips(
     shown: &[SharedString],
     more: usize,
     all: &[SharedString],
+    max_w: Pixels,
     tokens: &Tokens,
 ) -> Vec<AnyElement> {
     let (wash, ink) = Tone::Neutral.colors(tokens);
@@ -349,8 +359,8 @@ pub(super) fn tag_chips(
             .flex()
             .flex_shrink_0()
             .items_center()
-            .h(size::BADGE_H)
-            .max_w(geo::TAG_MAX_W)
+            .min_h(size::BADGE_H)
+            .max_w(max_w)
             .px(spacing::SM)
             .rounded(radius::CHECK)
             .bg(wash)

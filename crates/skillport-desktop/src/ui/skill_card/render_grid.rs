@@ -1,7 +1,7 @@
 //! Four-band grid card renderer (`DESIGN.md` "Skill List & Cards", UI-06):
-//! Band 1 (checkbox + readable title + status + actions),
+//! Band 1 (checkbox + uncluttered readable title + actions),
 //! Band 2 (3-line body description / AI summary),
-//! Band 3 (single-line tags + quick `+` add-tag button),
+//! Band 3 (single-line status chip, meta/tags + quick `+` add-tag button),
 //! Band 4 (1 px top divider footer with repo color dot/source + circular `PlatformIcon` toggles).
 
 use gpui::{
@@ -44,8 +44,10 @@ pub(super) fn grid_card<A: Copy + 'static>(
         tokens.border
     };
     let scale = typography::fonts().scale;
-    let show_tag_band =
-        !model.tags.is_empty() || !model.chips.is_empty() || model.add_tag.is_some();
+    let show_tag_band = model.status.is_some()
+        || !model.tags.is_empty()
+        || !model.chips.is_empty()
+        || model.add_tag.is_some();
 
     parts
         .root(&tokens)
@@ -60,15 +62,15 @@ pub(super) fn grid_card<A: Copy + 'static>(
         .border_1()
         .border_color(edge)
         .bg(bg)
-        .child(band_header(&parts, &model, &tokens))
+        .child(band_header(&parts, &tokens))
         .child(band_body(&model, &tokens))
         .children(show_tag_band.then(|| band_tags(&parts, &model, &tokens, window, cx)))
         .child(band_footer(&parts, &model, &tokens, window, cx))
         .into_any_element()
 }
 
-/// Band 1: checkbox + full readable title (no source chip) + status + actions.
-fn band_header<A: Copy + 'static>(parts: &Parts<A>, model: &CardModel<A>, tokens: &Tokens) -> Div {
+/// Band 1: checkbox + full readable title (no source/status chip competing) + actions.
+fn band_header<A: Copy + 'static>(parts: &Parts<A>, tokens: &Tokens) -> Div {
     div()
         .flex()
         .flex_row()
@@ -78,7 +80,6 @@ fn band_header<A: Copy + 'static>(parts: &Parts<A>, model: &CardModel<A>, tokens
         .min_h(geo::ACTION_SLOT)
         .children(checkbox(parts, tokens))
         .child(name(parts, TextRole::Title, tokens).flex_1())
-        .children(model.status.as_ref().map(|c| chip("status", c, tokens)))
         .child(grid_actions(parts))
 }
 
@@ -102,6 +103,8 @@ fn grid_summary(summary: &Summary, key: &SharedString, tokens: &Tokens) -> State
         .id("summary")
         .debug_selector(move || format!("skill-card-summary-{key}"))
         .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
         .text_role(if summary.mono {
             TextRole::Code
         } else {
@@ -118,7 +121,7 @@ fn grid_summary(summary: &Summary, key: &SharedString, tokens: &Tokens) -> State
     text
 }
 
-/// Band 3: single-line tag/meta chips + quick `+` add-tag button.
+/// Band 3: single-line status/tag/meta chips + quick `+` add-tag button.
 fn band_tags<A: Copy + 'static>(
     parts: &Parts<A>,
     model: &CardModel<A>,
@@ -127,6 +130,10 @@ fn band_tags<A: Copy + 'static>(
     cx: &mut App,
 ) -> Div {
     let (tags, more) = visible(&model.tags, MAX_GRID_TAGS);
+    let status_key = model.key.clone();
+    let scale = typography::fonts().scale;
+    let status_max_w = geo::status_max_w(scale);
+    let tag_max_w = geo::tag_max_w(scale);
     div()
         .flex()
         .flex_row()
@@ -145,14 +152,18 @@ fn band_tags<A: Copy + 'static>(
                 .items_center()
                 .gap(spacing::XS)
                 .overflow_hidden()
+                .children(model.status.as_ref().map(|c| {
+                    let key = status_key.clone();
+                    chip("status", c, status_max_w, tokens)
+                        .debug_selector(move || format!("skill-card-status-{key}"))
+                        .into_any_element()
+                }))
                 .children(
-                    model
-                        .chips
-                        .iter()
-                        .enumerate()
-                        .map(|(i, c)| chip(("chip", i), c, tokens).into_any_element()),
+                    model.chips.iter().enumerate().map(|(i, c)| {
+                        chip(("chip", i), c, status_max_w, tokens).into_any_element()
+                    }),
                 )
-                .children(tag_chips(tags, more, &model.tags, tokens)),
+                .children(tag_chips(tags, more, &model.tags, tag_max_w, tokens)),
         )
         .children(
             model
@@ -184,7 +195,7 @@ fn add_tag_button<A: Copy + 'static>(
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .h(size::BADGE_H)
+        .min_h(size::BADGE_H)
         .px(spacing::SM)
         .rounded(radius::CHECK)
         .border_1()
@@ -283,7 +294,8 @@ fn footer_source(
             )
             .into_any_element();
     }
-    chip("source", source, tokens)
+    let scale = typography::fonts().scale;
+    chip("source", source, geo::status_max_w(scale), tokens)
         .debug_selector(move || format!("skill-card-source-{selector_key}"))
         .min_w_0()
         .into_any_element()

@@ -49,6 +49,10 @@ pub const TAGS_W: Pixels = px(176.);
 pub const DOTS_W: Pixels = px(64.);
 /// Status column of a list row.
 pub const STATUS_W: Pixels = px(132.);
+/// Status chip max width scaled with `FontScale` so labels do not prematurely truncate at 150%.
+pub fn status_max_w(scale: FontScale) -> Pixels {
+    px((f32::from(STATUS_W) * scale.factor()).round())
+}
 /// Longest name share of the name + description line, before it truncates.
 pub const NAME_MAX_W: Pixels = px(280.);
 /// One action slot (an icon button, `size::CONTROL_H`).
@@ -57,3 +61,7 @@ pub const ACTION_SLOT: Pixels = px(32.);
 pub const ACTION_GAP: Pixels = px(4.);
 /// Tag chip text cut-off.
 pub const TAG_MAX_W: Pixels = px(96.);
+/// Tag chip max width scaled with `FontScale`.
+pub fn tag_max_w(scale: FontScale) -> Pixels {
+    px((f32::from(TAG_MAX_W) * scale.factor()).round())
+}

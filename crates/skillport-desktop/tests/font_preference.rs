@@ -132,3 +132,61 @@ fn skill_card_grid_repacks_virtual_rows_when_font_scale_changes(cx: &mut TestApp
         "scaled grid cards must not overlap vertically: row0={large_first:?}, row1={large_second:?}"
     );
 }
+
+#[gpui::test]
+fn skill_card_badges_scale_in_grid_and_stay_within_list_column_at_150_percent(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::ui::skill_card::{UpdateState, UpdateStatus};
+    let _guard = FONT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let make_card = || {
+        let mut card = CentralCard::new(
+            CardCore::new("k-150", "audit-invoice-00118")
+                .description("Verifies band 3 badges scale cleanly without regressing List."),
+        );
+        card.update = Some(UpdateState::new(UpdateStatus::UpdateAvailable));
+        card.tags = vec!["design".into(), "testing".into()];
+        card
+    };
+    let (list, cx) = mount(cx, move |_, cx| {
+        let mut list = CardList::new("scale-badges", Presentation::Grid, cx).selectable();
+        list.set_cards(vec![make_card()], cx);
+        list
+    });
+
+    cx.update(|_, cx| {
+        theme::set_font_preference(
+            FontPreference {
+                scale: FontScale::from_percent(150).unwrap(),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    redraw(cx);
+    let grid_status = cx.debug_bounds("skill-card-status-k-150");
+
+    list.update(cx, |list, cx| list.set_presentation(Presentation::List, cx));
+    redraw(cx);
+    let list_status = cx.debug_bounds("skill-card-status-k-150");
+
+    // Always restore default font preference before any assertion can panic.
+    cx.update(|_, cx| theme::set_font_preference(FontPreference::default(), cx));
+    redraw(cx);
+
+    let grid_status = grid_status.expect("grid status chip should render");
+    assert!(
+        f32::from(grid_status.size.height) > 22.0,
+        "grid status badge must grow above 20 px at 150% font scale: {grid_status:?}"
+    );
+    assert!(
+        f32::from(grid_status.size.width) > 132.0,
+        "grid status badge max width must expand above 132 px at 150% scale: {grid_status:?}"
+    );
+
+    let list_status = list_status.expect("list status chip should render");
+    assert!(
+        f32::from(list_status.size.width) <= 132.5,
+        "list status chip must stay within its 132 px column at 150% scale: {list_status:?}"
+    );
+}

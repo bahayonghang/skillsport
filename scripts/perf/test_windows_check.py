@@ -76,3 +76,57 @@ class WindowsEvidence(unittest.TestCase):
         self.assertEqual(metrics.grade([123] + [351] * 5, 350)["status"], "FAIL")
         for bad in [None, -1, float("nan"), True]:
             self.assertEqual(metrics.grade([0] * 5 + [bad], 350)["status"], "UNVERIFIED")
+
+    def test_dashboard_report_validates_scroll_and_idle_and_cannot_spoof_central(self):
+        report = dict(
+            build="release",
+            schema="skillport.perf-report.v1",
+            central_rows=6,
+            data_dir="sample",
+            scenario={"mode": "script", "dashboard": True, "scroll": 10},
+            scale_factor=1.25,
+            scroll={"samples": 600, "p95_ms": 1.8},
+            idle={"warmup_secs": 5, "window_secs": 60.0, "frames": 0},
+        )
+        got = metrics.read_run(report, "dashboard", "sample")
+        self.assertEqual(got["dashboard_scroll_ms"], 1.8)
+        self.assertEqual(got["dashboard_scroll_samples"], 600)
+        self.assertEqual(got["dashboard_idle_frames"], 0)
+        self.assertEqual(got["scale"], 1.25)
+        # Dashboard report must never be accepted as Central idle/scroll/search.
+        for central_mode in ("idle", "scroll", "search"):
+            self.assertRaises(ValueError, metrics.read_run, report, central_mode, "sample")
+        # Invalid dashboard runs must be rejected.
+        for patch in (
+            dict(build="debug"),
+            dict(central_rows=0),
+            dict(scenario={"mode": "script", "dashboard": False, "scroll": 10}),
+            dict(scenario={"mode": "script", "dashboard": True, "scroll": 3}),
+            dict(scroll={"samples": 5, "p95_ms": 1.0}),
+            dict(idle={"warmup_secs": 5, "window_secs": 30.0, "frames": 0}),
+        ):
+            self.assertRaises(ValueError, metrics.read_run, report | patch, "dashboard", "sample")
+
+    def test_central_grid_scroll_requires_grid_layout_and_10k_rows(self):
+        report = dict(
+            build="release",
+            schema="skillport.perf-report.v1",
+            central_rows=10000,
+            data_dir="sample",
+            scenario={"mode": "script", "cards": "grid", "scroll": 10},
+            scale_factor=1.25,
+            scroll={"samples": 300, "p95_ms": 3.4},
+        )
+        got = metrics.read_run(report, "scroll_grid", "sample")
+        self.assertEqual(got["scroll_grid_ms"], 3.4)
+        self.assertEqual(got["scroll_grid_samples"], 300)
+        # Grid report must not satisfy non-grid Central List/idle/search modes.
+        for non_grid in ("scroll", "idle", "search"):
+            self.assertRaises(ValueError, metrics.read_run, report, non_grid, "sample")
+        for patch in (
+            dict(central_rows=5000),
+            dict(scenario={"mode": "script", "cards": "list", "scroll": 10}),
+            dict(scenario={"mode": "script", "dashboard": True, "cards": "grid", "scroll": 10}),
+            dict(scroll={"samples": 0, "p95_ms": 0}),
+        ):
+            self.assertRaises(ValueError, metrics.read_run, report | patch, "scroll_grid", "sample")

@@ -189,3 +189,30 @@ fn facet_container_collapse_all_and_header_hierarchy(cx: &mut TestAppContext) {
     tap(cx, "facet-collapse-all");
     wait_for(cx, "central-facet-all");
 }
+
+#[gpui::test]
+fn narrow_1024px_central_toolbar_keeps_search_usable_without_overlap(cx: &mut TestAppContext) {
+    use support::ui::bounds;
+    let (_h, cx) = mount_shell(cx, Platforms::default());
+    wait_for(cx, "skill-card-alpha-skill");
+    // 1280x800 physical at 125% DPI = 1024x640 logical px with facets open.
+    cx.simulate_resize(gpui::size(gpui::px(1024.), gpui::px(640.)));
+    tap(cx, "central-facets-toggle");
+    wait_for(cx, "central-facets");
+    redraw(cx);
+
+    let search = bounds(cx, "central-search");
+    let installed = bounds(cx, "central-installed-menu");
+    assert!(
+        f32::from(search.size.width) >= 140.0,
+        "central search input must stay usable at 1024 logical px with facets open: search={search:?}"
+    );
+    let horizontally_disjoint =
+        search.right() <= installed.left() || installed.right() <= search.left();
+    let vertically_disjoint =
+        search.bottom() <= installed.top() || installed.bottom() <= search.top();
+    assert!(
+        horizontally_disjoint || vertically_disjoint,
+        "search input must not overlap Installed menu: search={search:?}, installed={installed:?}"
+    );
+}

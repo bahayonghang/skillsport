@@ -353,17 +353,22 @@ fn font_row(
                 }),
         )
         .child(
-            gpui::div().debug_selector(move || reset_selector).child(
-                Button::new(
-                    SharedString::from(format!("{field_id}-reset")),
-                    t(reset_label_key),
-                )
-                .ghost()
-                .disabled(current.is_none())
-                .on_click(move |_, _, cx| {
-                    reset_entity.update(cx, |page, cx| page.reset_font(field, cx));
-                }),
-            ),
+            gpui::div()
+                .min_w(geo::CONTROL_BUTTON_W)
+                .flex()
+                .justify_end()
+                .debug_selector(move || reset_selector)
+                .child(
+                    Button::new(
+                        SharedString::from(format!("{field_id}-reset")),
+                        t(reset_label_key),
+                    )
+                    .ghost()
+                    .disabled(current.is_none())
+                    .on_click(move |_, _, cx| {
+                        reset_entity.update(cx, |page, cx| page.reset_font(field, cx));
+                    }),
+                ),
         );
 
     let mut row = SettingRow::new(id, t(title))

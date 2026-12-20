@@ -54,11 +54,21 @@ def presents(lines, ids, created, hz, start, end):
 
 
 def read_run(report, mode, data_dir):
+    if mode not in ("idle", "scroll", "scroll_grid", "search", "dashboard"):
+        raise ValueError("unknown perf mode: " + str(mode))
     scenario = report.get("scenario") or {}
+    expected_dashboard = mode == "dashboard"
+    rows = report.get("central_rows")
+    rows_ok = (isinstance(rows, int) and not isinstance(rows, bool) and rows >= 1) if expected_dashboard else (
+        rows == (5000 if mode == "idle" else 10000)
+    )
     if (report.get("schema") != "skillport.perf-report.v1" or report.get("build") != "release"
             or report.get("data_dir") != str(data_dir)
-            or report.get("central_rows") != (5000 if mode == "idle" else 10000)
-            or scenario.get("mode") != "script" or scenario.get("search", False) != (mode == "search")):
+            or not rows_ok
+            or scenario.get("mode") != "script"
+            or scenario.get("dashboard", False) != expected_dashboard
+            or scenario.get("search", False) != (mode == "search")
+            or (mode == "scroll_grid") != (scenario.get("cards") == "grid")):
         raise ValueError("wrong report, dataset or build")
     row = {"scale": report["scale_factor"]}
     if mode == "idle":
@@ -68,10 +78,22 @@ def read_run(report, mode, data_dir):
         row.update(first_paint_ms=report.get("startup_first_frame_ms"),
                    interactive_ms=report.get("central_list_interactive_ms"),
                    app_idle_frames=idle.get("frames"))
-    else:
-        stats = report.get(mode) or {}
+    elif mode == "dashboard":
+        stats = report.get("scroll") or {}
+        idle = report.get("idle") or {}
         samples = stats.get("samples", 0)
-        if samples < 10 or (mode == "scroll" and scenario.get("scroll") != 10):
+        if samples < 10 or scenario.get("scroll") != 10:
+            raise ValueError("insufficient dashboard scroll samples")
+        if idle.get("warmup_secs") != 5 or idle.get("window_secs", 0) < 60:
+            raise ValueError("short dashboard idle report")
+        row.update(dashboard_scroll_ms=stats.get("p95_ms"),
+                   dashboard_scroll_samples=samples,
+                   dashboard_idle_frames=idle.get("frames"))
+    else:
+        key = "scroll" if mode == "scroll_grid" else mode
+        stats = report.get(key) or {}
+        samples = stats.get("samples", 0)
+        if samples < 10 or (key == "scroll" and scenario.get("scroll") != 10):
             raise ValueError("insufficient " + mode + " samples")
         row.update({mode + "_ms": stats.get("p95_ms"), mode + "_samples": samples})
     if not all(valid(x) for x in row.values()):

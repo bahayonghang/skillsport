@@ -17,7 +17,9 @@ GPUI 的首页数据契约由 `crates/skillport-desktop/src/models/dashboard.rs`
 
 ## 显示与交互
 
-- 复用 PageHeader、主题与字号令牌。宽度取扣除侧栏后的实际内容区。窄屏摘要独占一行，队列变为两列，两侧面板按阅读顺序堆叠。
-- `ui/chart.rs` 使用 gpui-component 的 `BarChart` 和不透明 `chart_canvas()`。图表提供概述及每日日期与数量，今天另有文本标注。分类比例、平台、标签与库存条形均有文字计数。
+- 复用 `PageHeader`、`ui::StatTile`、`ui::PlatformIcon` 与主题/字号令牌（`src/theme/tokens/dashboard.rs`）。宽度取扣除侧栏后的实际内容区。一体化顶部状态操作条仅保留唯一 emerald 主按钮（浏览中央技能），其余入口使用次按钮。
+- Work queues 使用 6 联大数字 `StatTile`（含 `Central skills` 与 `Sources`），内容宽度 `>= 960 px` 为 6 列、`>= 720 px` 为 3 列、更窄为 2 列。宽屏（`>= 824 px`）下 Readiness 与 Enabled platforms 按 `1.25 : 0.85`（`PRIMARY_COL_GROW` : `SECONDARY_COL_GROW`）非对称排布，窄屏按阅读顺序堆叠；Readiness 左侧为独立评分 `StatTile`（`164 px`），右侧为 4 条全宽非塌陷因子进度轨（`6 px` 高 `rail_bar`），Enabled platforms 每行展示圆形真实 `PlatformIcon`、路径副文本、内联进度条、计数与箭头。
+- `ui/chart.rs` 使用 gpui-component 的 `BarChart` 和不透明 `chart_canvas()`；Activity 面板头部展示大号总操作数与日期范围，柱形保留 `>= 3 px` 零值基线提示，图表与所有进度条均有文字计数。
+- 首页滚动统一接入 `ui::smooth_scroll`（`SmoothScrollPhysics`，离散滚轮指数阻尼 `TAU_SECS = 0.045`，精确触控板像素直通，残差 `< 0.5 px` 立即停帧以严守静置 0 帧，减动效模式瞬切）；派生视图投影与格式化时间戳缓存于 `shell::dashboard::cache::DashboardRenderCache`，仅在目标、摘要、标签、平台、活动、日志或语言变化时失效重建。`--perf-report --perf-dashboard` 提供滚动 CPU 帧时间与 60 s 空闲帧测量入口。
 - 队列通过 Central 的视图解析器设置对应筛选，清除旧选择，保留列表或网格偏好。快速迁移进入目标同步确认流程，无可用目标时进入连接设置。点击首页入口不会提交安装、同步或批量操作。
-- 回归测试见 `models/dashboard/tests.rs`、`views/dashboard.rs`、`tests/dashboard.rs` 和 `tests/shell_startup.rs`。
+- 回归测试见 `models/dashboard/tests.rs`、`views/dashboard.rs`、`tests/dashboard.rs`、`tests/ui_smooth_scroll.rs` 和 `tests/shell_startup.rs`。

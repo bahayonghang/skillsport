@@ -596,6 +596,24 @@ fn dashboard_readiness_platforms_asymmetry_circular_icons_and_activity_header(
         score_tile.origin.x < factors.origin.x,
         "Readiness inset StatTile should sit left of the quality factor rails"
     );
+    for (index, selector) in [
+        "dashboard-readiness-factor-rail-0",
+        "dashboard-readiness-factor-rail-1",
+        "dashboard-readiness-factor-rail-2",
+        "dashboard-readiness-factor-rail-3",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rail = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("readiness factor rail {index} should render"));
+        assert!(
+            f32::from(rail.size.height) >= 4.0 && f32::from(rail.size.width) >= 80.0,
+            "readiness factor rail {index} must have visible non-zero height and width, got {:?}",
+            rail.size
+        );
+    }
 
     // Circular PlatformIcon renders inside platform row.
     let icon = cx

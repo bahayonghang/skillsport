@@ -1,7 +1,8 @@
 # 设置和外观
 
-- `src/views/settings/catalog.rs` 定义左栏六类稳定 ID。`appearance` 管外观与语言，`connections` 管 SSH 和 WSL，`platforms` 管平台，`integrations` 管集成，`skill-sources` 管技能来源，`about` 管版本与更新。`src/shell/settings/` 通过 `ui::setting_card` 组织详情。窄窗允许换行。搜索覆盖中英文、设置键、卡片及折叠行，命中后展开并定位。
-- `SettingsModel` 保存语言、各页列表或网格偏好、侧栏、日志密度、折叠状态和字体。缺失或非法偏好逐项回退，晚到的初始化读取不能覆盖用户刚做的改动。语言默认跟随系统，中文以外回退英文。更新页和标题栏共享 `models/app_update.rs`。
-- 字体读写 `ui_font_v3` 和 `ui_font_fallback_v3` 及对应 `*_custom_v3`，保留 `font_scale_v1` 的 80%–150% 范围。1.x Geist、Inter、JetBrains、Serif 预设回退系统字体，Source Han Serif 回退依赖系统安装。自定义字体名需校验，回退仅补缺字。
+- `src/views/settings/catalog.rs` 定义左栏六类稳定 ID。`appearance` 管外观与语言，`connections` 管 SSH 和 WSL，`platforms` 管平台，`integrations` 管集成，`skill-sources` 管技能来源，`about` 管版本与更新。`src/shell/settings/` 通过 `ui::setting_card` 组织详情。
+- 宽屏排版契约由 `src/views/settings/layout.rs` 与 `src/theme/tokens/settings.rs` 共同定义：详情列在宽视口下居中并封顶 `1280 px`（`DETAIL_MAX_W`），中等视口流式占满，不再贴左留下死白；详情宽度 `>= 1080 px`（`WIDE_DETAIL`）时，Appearance 采用双列与右侧 `320 px` 常驻实时字体 Specimen 预览，Platforms 开关网切换为 3 列（`>= 760 px` 为 2 列、更窄为 1 列），其余同级设置卡按两列均衡排布，低于 `1080 px` 折回单列；页面宽度 `<= 760 px`（`NARROW_PAGE`）时左栏收起为 `52 px` 图标条，控件旁标签宽度不足 `120 px` 时换行。搜索覆盖中英文、设置键、卡片及折叠行，命中后自动展开折叠卡、居中滚动并给出 `1.8 s` 高亮。
+- `SettingsModel` 保存语言、各页列表或网格偏好、侧栏、日志密度、折叠状态和字体。缺失或非法偏好逐项回退，晚到的初始化或字体目录异步读取不能覆盖用户刚做的改动。语言默认跟随系统，中文以外回退英文。更新页和标题栏共享 `models/app_update.rs`。
+- 系统字体选择以 GPUI `TextSystem::all_font_names()` 为跨平台真源，Windows 额外经 DirectWrite 建立中英文双语别名索引；`ui::FontPicker`（`src/ui/font_picker.rs`）采用不透明 `flyout` 底、1 px 边框、`.shadow_none()` 与虚拟滚动列表（最高 `256 px`），支持中英文实时筛选、键盘导航、`Esc` 归还焦点与点选即刻生效。读写 `ui_font_v3` 和 `ui_font_fallback_v3` 及对应 `*_custom_v3`，保留 `font_scale_v1` 的 `0.8`–`1.5`（80%–150%）范围、自定义字体校验、缺失/旧 GDI 名称非阻断提示与一键恢复默认。1.x Geist、Inter、JetBrains、Serif 预设回退系统字体，回退仅补缺字。
 - `AppearanceModel` 管跟随系统、浅色和深色，支持 Mica、Mica Alt 与不透明。Windows 11 build 22621 以上且系统允许时可用 Mica，禁用透明、高对比度、旧 Windows 和其他平台使用不透明降级。首帧、窗口激活和设置变化时同步外观，保留用户固定的明暗选择。动效尊重减动效偏好。
-- 验证 `tests/shell_settings.rs`、`tests/font_preference.rs`、`tests/theme_mapping.rs` 和 [设计契约](../../../DESIGN.md)，升级偏好映射见 [规格 §6.2](../../../docs/specs/2.0-gpui/spec.md)。
+- 验证 `tests/shell_settings.rs`、`tests/font_preference.rs`、`tests/ui_font_picker.rs`、`tests/theme_mapping.rs` 和 [设计契约](../../../DESIGN.md)，升级偏好映射见 [2.0 规格 §6.2](../../../docs/specs/2.0-gpui/spec.md) 与 [2.1 规格](../../../docs/specs/2.1-ui-polish/spec.md)。

@@ -23,6 +23,8 @@ DESKTOP = RELEASE / "skillport.exe"
 GENERATOR = RELEASE / "examples/perf_fixture.exe"
 BUDGETS = dict(first_present_ms=350, first_paint_ms=350, interactive_ms=800,
                idle_frames_upper=1, private_ws_mb=200, scroll_ms=8, search_ms=50)
+DASHBOARD_BUDGETS = dict(dashboard_scroll_ms=8, dashboard_idle_frames=0,
+                         scroll_ms=8, scroll_grid_ms=8, search_ms=50)
 HIGH_PERFORMANCE = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
 
 
@@ -230,26 +232,35 @@ def measure_idle(out, home, pm, legacy_exe=None):
 
 def run_perf(out, homes, opts):
     legacy = opts.legacy_exe
+    dashboard_phase = opts.phase == "dashboard"
     rows = []
     if not legacy:
         for home in homes.values():
             seed(home)
+    modes = (["idle"] if legacy else
+             ["dashboard", "scroll", "scroll_grid", "search"] if dashboard_phase else
+             ["idle", "scroll", "search"])
     for index in range(opts.runs + 1):
         stage = out / ("warmup" if not index else "round-"+str(index))
         stage.mkdir()
         row = {}
-        for mode in (["idle"] if legacy else ["idle", "scroll", "search"]):
+        for mode in modes:
             print(stage.name, mode, flush=True)
             try:
                 if mode == "idle":
                     row.update(measure_idle(stage, homes[5000], opts.presentmon, legacy))
                 else:
-                    home = homes[10000]
+                    home = homes[5000] if mode == "dashboard" else homes[10000]
                     file = stage / (mode+".json")
-                    extra = ["--perf-search"] if mode == "search" else ["--perf-idle-secs", "0"]
-                    with application(DESKTOP, home, [*flags(home, file), *extra]) as child:
+                    extra = (["--perf-dashboard"] if mode == "dashboard" else
+                             ["--perf-search"] if mode == "search" else
+                             ["--perf-cards", "grid", "--perf-idle-secs", "0"] if mode == "scroll_grid" else
+                             ["--perf-idle-secs", "0"])
+                    activate = opts.foreground and (mode == "dashboard" or dashboard_phase)
+                    with application(DESKTOP, home, [*flags(home, file), *extra],
+                                     activate=activate) as child:
                         if child.wait(140):
-                            raise RuntimeError("child failed")
+                            raise RuntimeError(f"{mode} child failed")
                     run = lab_metrics.read_run(load(file), mode, home / ".skillsmanage")
                     if row.get("scale", run["scale"]) != run["scale"]:
                         raise ValueError("DPI changed")
@@ -266,13 +277,15 @@ def run_perf(out, homes, opts):
 
 def report(out, machine, rows, shots, opts):
     legacy = machine["phase"] == "legacy"
+    dashboard_phase = machine["phase"] == "dashboard"
     metrics = {}
     pending = ["Maintainer review"]
     if rows:
         if (machine["power"] != "Online" or machine["scheme"] != HIGH_PERFORMANCE
                 or machine["dpi"] != 120 or any(r.get("scale", 1.25) != 1.25 for r in rows)):
             pending.append("Reference power/DPI conditions")
-        for name, target in BUDGETS.items():
+        budgets = DASHBOARD_BUDGETS if dashboard_phase else BUDGETS
+        for name, target in budgets.items():
             if legacy and name in ("first_paint_ms", "scroll_ms"):
                 continue
             item = lab_metrics.grade([r.get(name) for r in rows], target)
@@ -281,6 +294,8 @@ def report(out, machine, rows, shots, opts):
                 if item["status"] != "UNVERIFIED":
                     item["status"] = "RECORDED"
             metrics[name] = item
+        if dashboard_phase:
+            pending.append("PresentMon ETW capture")
         if legacy and all("present_interval_ms" in r for r in rows):
             metrics["present_interval_ms"] = dict(status="REFERENCE", budget=None,
                 median=statistics.median(r["present_interval_ms"] for r in rows[1:]),
@@ -349,7 +364,7 @@ def legacy_inputs(out, homes, opts, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path, help="New output directory")
-    parser.add_argument("--phase", choices=["prepare", "visual", "perf", "all", "legacy"], default="all")
+    parser.add_argument("--phase", choices=["prepare", "visual", "perf", "dashboard", "all", "legacy"], default="all")
     parser.add_argument("--foreground", action="store_true", help="Include foreground Mica")
     parser.add_argument("--presentmon", type=Path, help="PresentMon 2.x console executable")
     parser.add_argument("--runs", type=int, choices=range(1, 6), default=5)
@@ -372,6 +387,8 @@ def main():
         return report(out, machine, rows, {}, opts)
     if opts.record_inputs and opts.phase != "legacy":
         parser.error("--record-inputs requires --phase legacy")
+    if opts.phase == "dashboard" and opts.presentmon:
+        parser.error("--phase dashboard records --perf-report metrics only; use --phase perf or all with --presentmon")
     if opts.phase == "legacy":
         if not opts.legacy_exe or not opts.disposable_account or not opts.presentmon:
             parser.error("1.x requires --legacy-exe, --presentmon and --disposable-account")
@@ -412,7 +429,7 @@ def main():
     if opts.phase == "prepare":
         return 0
     rows, shots = [], {}
-    if opts.phase in ("perf", "all", "legacy"):
+    if opts.phase in ("perf", "dashboard", "all", "legacy"):
         rows = run_perf(out, homes, opts)
         if opts.record_inputs and len(rows) == opts.runs + 1:
             legacy_inputs(out, homes, opts, rows)
