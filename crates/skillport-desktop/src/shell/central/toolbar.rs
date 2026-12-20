@@ -365,6 +365,7 @@ impl CentralPage {
         }
         let search = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing::XS)
             .w_full()
@@ -372,11 +373,16 @@ impl CentralPage {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(size::SELECT_MIN_W)
                     .debug_selector(|| "central-search".into())
                     .child(ui::search_input("central-query", &self.input)),
             )
-            .child(self.installed_menu(lib, cx))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .debug_selector(|| "central-installed-menu".into())
+                    .child(self.installed_menu(lib, cx)),
+            )
             .child(self.sort_menu(cx))
             .child(self.group_menu(cx));
         let page_updates = cx.weak_entity();

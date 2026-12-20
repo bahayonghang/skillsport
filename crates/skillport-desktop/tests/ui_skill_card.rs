@@ -486,3 +486,39 @@ fn grid_card_add_tag_button_stays_inside_320px_card_with_long_tags_and_meta_chip
         card_bounds.right()
     );
 }
+
+#[gpui::test]
+fn grid_card_status_chip_sits_in_tag_band_preserving_full_title_width(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::skill_card::{UpdateState, UpdateStatus};
+    let (view, cx) = harness(cx, Presentation::Grid);
+    cx.simulate_resize(gpui::size(gpui::px(352.), gpui::px(420.)));
+    let list = list(&view, cx);
+    let mut plain = CentralCard::new(
+        CardCore::new("k-plain", "audit-invoice-00118")
+            .description("Baseline card without update status."),
+    );
+    plain.tags = vec!["workflow".into()];
+    let mut card = CentralCard::new(
+        CardCore::new("k-upd", "audit-invoice-00118")
+            .description("Ensures update status pill does not truncate 4-column card titles."),
+    );
+    card.update = Some(UpdateState::new(UpdateStatus::UpdateAvailable));
+    card.tags = vec!["workflow".into()];
+    list.update(cx, |list, cx| list.set_cards(vec![plain, card], cx));
+    redraw(cx);
+
+    let baseline_title = get(cx, "skill-card-name-k-plain".into());
+    let title = get(cx, "skill-card-name-k-upd".into());
+    let summary = get(cx, "skill-card-summary-k-upd".into());
+    let status = get(cx, "skill-card-status-k-upd".into());
+    let add_tag = get(cx, "skill-card-add-tag-k-upd".into());
+    assert!(
+        f32::from(title.size.width) >= 170.0
+            && (f32::from(title.size.width) - f32::from(baseline_title.size.width)).abs() <= 0.5,
+        "update status must not steal width from band 1 title: plain={baseline_title:?}, with_status={title:?}, status={status:?}"
+    );
+    assert!(
+        status.top() >= summary.bottom() && (f32::from(status.top()) - f32::from(add_tag.top())).abs() <= 6.0,
+        "status chip must render in band 3 alongside tags/add-tag, not band 1: summary={summary:?}, status={status:?}, add_tag={add_tag:?}"
+    );
+}

@@ -89,11 +89,12 @@ pub(super) fn meter_with_fill(
         )
 }
 
-pub(super) fn rail(n: usize, max: usize, fill: Tint, cx: &App) -> Div {
+fn rail_bar(n: usize, max: usize, fill: Tint, cx: &App) -> Div {
     let tokens = theme::tokens(cx);
     div()
-        .flex_1()
+        .w_full()
         .h(geo::RAIL_H)
+        .flex_shrink_0()
         .rounded(radius::PILL)
         .overflow_hidden()
         .bg(tokens.pressed.over(tokens.chart_canvas()))
@@ -104,6 +105,10 @@ pub(super) fn rail(n: usize, max: usize, fill: Tint, cx: &App) -> Div {
                 .w(gpui::relative(n as f32 / max.max(1) as f32))
                 .bg(fill),
         )
+}
+
+pub(super) fn rail(n: usize, max: usize, fill: Tint, cx: &App) -> Div {
+    rail_bar(n, max, fill, cx).flex_1().min_w_0()
 }
 
 pub(super) fn track(n: usize, max: usize, cx: &App) -> Div {
@@ -146,7 +151,10 @@ fn factor_rail(
                         .child(percent_text),
                 ),
         )
-        .child(rail(percent_value as usize, 100, tokens.accent, cx))
+        .child(
+            rail_bar(percent_value as usize, 100, tokens.accent, cx)
+                .debug_selector(move || format!("dashboard-readiness-factor-rail-{index}")),
+        )
 }
 
 impl DashboardPage {
