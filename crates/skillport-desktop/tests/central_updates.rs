@@ -152,6 +152,162 @@ fn assert_in_action_bar(
     bar
 }
 
+fn assert_single_row_toolbar(cx: &mut VisualTestContext, label: &str) {
+    let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+    let toolbar = cx.debug_bounds("update-toolbar").expect("update-toolbar");
+    let scope = cx
+        .debug_bounds("update-scope")
+        .unwrap_or_else(|| panic!("{label}: missing update-scope"));
+    let mode = cx
+        .debug_bounds("update-mode")
+        .unwrap_or_else(|| panic!("{label}: missing update-mode"));
+    let refresh = cx
+        .debug_bounds("refresh-inventory")
+        .unwrap_or_else(|| panic!("{label}: missing refresh-inventory"));
+    let refreshed = cx
+        .debug_bounds("update-last-refreshed")
+        .unwrap_or_else(|| panic!("{label}: missing update-last-refreshed"));
+    let action_bar = cx
+        .debug_bounds("update-action-bar")
+        .expect("update-action-bar");
+    let clear = cx
+        .debug_bounds("clear-inventory")
+        .unwrap_or_else(|| panic!("{label}: missing clear-inventory"));
+
+    assert_inside(surface, toolbar, &format!("{label}: toolbar in surface"));
+    for (name, rect) in [
+        ("update-scope", scope),
+        ("update-mode", mode),
+        ("refresh-inventory", refresh),
+        ("update-last-refreshed", refreshed),
+    ] {
+        assert_inside(toolbar, rect, &format!("{label}: {name} in toolbar"));
+    }
+    let items = [
+        ("update-scope", scope),
+        ("update-mode", mode),
+        ("refresh-inventory", refresh),
+        ("update-last-refreshed", refreshed),
+    ];
+    for i in 0..items.len() {
+        for j in (i + 1)..items.len() {
+            assert!(
+                !rects_overlap(items[i].1, items[j].1),
+                "{label}: {} ({:?}) overlaps {} ({:?})",
+                items[i].0,
+                items[i].1,
+                items[j].0,
+                items[j].1
+            );
+        }
+    }
+    assert!(
+        (scope.origin.y - mode.origin.y).abs() <= px(1.)
+            && (scope.origin.y - refresh.origin.y).abs() <= px(1.),
+        "{label}: scope/mode/refresh must share one row: scope={scope:?}, mode={mode:?}, refresh={refresh:?}"
+    );
+    assert!(
+        refreshed.origin.y < refresh.bottom() - px(1.)
+            && refreshed.bottom() > refresh.origin.y + px(1.),
+        "{label}: update-last-refreshed must share row with controls at wide viewport: refresh={refresh:?}, refreshed={refreshed:?}"
+    );
+    assert!(
+        refresh.right() <= refreshed.origin.x + px(1.),
+        "{label}: update-last-refreshed must sit to the right of refresh: refresh={refresh:?}, refreshed={refreshed:?}"
+    );
+    assert!(
+        (toolbar.right() - refreshed.right()).abs() <= px(2.),
+        "{label}: update-last-refreshed must be right-aligned to toolbar: toolbar={toolbar:?}, refreshed={refreshed:?}"
+    );
+    assert_inside(
+        action_bar,
+        clear,
+        &format!("{label}: clear-inventory must live in update-action-bar"),
+    );
+    assert!(
+        !rects_overlap(toolbar, clear),
+        "{label}: clear-inventory ({clear:?}) must not live inside update-toolbar ({toolbar:?})"
+    );
+    if let Some(reset_btn) = cx.debug_bounds("preview-reset") {
+        assert!(
+            !rects_overlap(toolbar, reset_btn),
+            "{label}: preview-reset ({reset_btn:?}) must not live inside update-toolbar ({toolbar:?})"
+        );
+    }
+}
+
+fn assert_narrow_toolbar_wraps_refreshed(cx: &mut VisualTestContext, label: &str) {
+    let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+    let toolbar = cx.debug_bounds("update-toolbar").expect("update-toolbar");
+    let scope = cx
+        .debug_bounds("update-scope")
+        .unwrap_or_else(|| panic!("{label}: missing update-scope"));
+    let mode = cx
+        .debug_bounds("update-mode")
+        .unwrap_or_else(|| panic!("{label}: missing update-mode"));
+    let refresh = cx
+        .debug_bounds("refresh-inventory")
+        .unwrap_or_else(|| panic!("{label}: missing refresh-inventory"));
+    let refreshed = cx
+        .debug_bounds("update-last-refreshed")
+        .unwrap_or_else(|| panic!("{label}: missing update-last-refreshed"));
+
+    assert_inside(surface, toolbar, &format!("{label}: toolbar in surface"));
+    let controls = [
+        ("update-scope", scope),
+        ("update-mode", mode),
+        ("refresh-inventory", refresh),
+    ];
+    for (name, rect) in controls {
+        assert_inside(toolbar, rect, &format!("{label}: {name} in toolbar"));
+        assert!(
+            !rects_overlap(rect, refreshed),
+            "{label}: {name} ({rect:?}) overlaps update-last-refreshed ({refreshed:?})"
+        );
+    }
+    assert_inside(
+        toolbar,
+        refreshed,
+        &format!("{label}: update-last-refreshed in toolbar"),
+    );
+    for i in 0..controls.len() {
+        for j in (i + 1)..controls.len() {
+            assert!(
+                !rects_overlap(controls[i].1, controls[j].1),
+                "{label}: {} ({:?}) overlaps {} ({:?})",
+                controls[i].0,
+                controls[i].1,
+                controls[j].0,
+                controls[j].1
+            );
+        }
+    }
+    let controls_bottom = scope.bottom().max(mode.bottom()).max(refresh.bottom());
+    assert!(
+        refreshed.origin.y >= controls_bottom - px(1.),
+        "{label}: update-last-refreshed ({refreshed:?}) must wrap below toolbar controls (bottom={controls_bottom:?})"
+    );
+    let action_bar = cx
+        .debug_bounds("update-action-bar")
+        .expect("update-action-bar");
+    let clear = cx
+        .debug_bounds("clear-inventory")
+        .unwrap_or_else(|| panic!("{label}: missing clear-inventory"));
+    let apply = cx
+        .debug_bounds("apply-decisions")
+        .unwrap_or_else(|| panic!("{label}: missing apply-decisions"));
+    assert_inside(action_bar, clear, &format!("{label}: clear in action bar"));
+    assert_inside(action_bar, apply, &format!("{label}: apply in action bar"));
+    assert!(
+        !rects_overlap(toolbar, clear),
+        "{label}: clear-inventory must stay outside update-toolbar"
+    );
+    assert!(
+        !rects_overlap(clear, apply),
+        "{label}: clear-inventory ({clear:?}) overlaps apply-decisions ({apply:?})"
+    );
+}
+
 fn multi_digit_regular_review() -> skillport_desktop::views::central::updates::Review {
     use skillport_desktop::views::central::updates::Review;
     let mut review = Review::empty();
@@ -510,6 +666,25 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "update-check");
     wait(cx, "update-unsupported-alpha");
     assert!(cx.debug_bounds("update-unsupported-beta").is_none());
+    // UC-04: preview-reset appears in Unsupported bucket controls (never in update-toolbar),
+    // hides outside Unsupported, and still previews target-wide skills (reset-beta) with scope note.
+    wait(cx, "preview-reset");
+    let check_toolbar = cx.debug_bounds("update-toolbar").expect("update-toolbar");
+    let check_reset = cx.debug_bounds("preview-reset").expect("preview-reset");
+    assert!(
+        !rects_overlap(check_toolbar, check_reset)
+            && check_reset.origin.y >= check_toolbar.bottom() - px(1.),
+        "preview-reset ({check_reset:?}) must sit below update-toolbar ({check_toolbar:?})"
+    );
+    tap(cx, "update-tab-updates");
+    wait(cx, "update-tab-updates-active");
+    assert!(
+        cx.debug_bounds("preview-reset").is_none(),
+        "preview-reset must stay hidden when Updates bucket is active"
+    );
+    tap(cx, "update-tab-unsupported");
+    wait(cx, "update-tab-unsupported-active");
+    wait(cx, "preview-reset");
     tap(cx, "preview-reset");
     wait(cx, "reset-beta");
     assert_in_action_bar(
@@ -517,6 +692,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         &["cancel-reset", "confirm-reset"],
         "reset preview footer",
     );
+    wait(cx, "reset-target-scope-note");
     tap(cx, "cancel-reset");
     assert!(paths::central_skills_dir().join("beta").exists());
     // Close via header close button and verify focus returns to the same opener handle.
@@ -625,6 +801,21 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert!(
         !rects_overlap(toolbar_rect, clear_rect),
         "clear-inventory must live in footer, not toolbar: toolbar={toolbar_rect:?}, clear={clear_rect:?}"
+    );
+    // Non-RFC3339 fallback generated_at ("2026-01-02") still renders update-last-refreshed.
+    assert!(
+        cx.debug_bounds("update-last-refreshed").is_some(),
+        "fallback generated_at timestamp must still render update-last-refreshed"
+    );
+    assert!(
+        cx.debug_bounds("preview-reset").is_none(),
+        "preview-reset must not appear on the Updates bucket"
+    );
+    tap(cx, "update-tab-unsupported");
+    wait(cx, "update-tab-unsupported-active");
+    assert!(
+        cx.debug_bounds("preview-reset").is_none(),
+        "preview-reset must not appear when Unsupported bucket is empty"
     );
     tap(cx, "update-tab-orphans");
     wait(cx, "update-tab-orphans-active");
@@ -804,7 +995,51 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "update-result");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+    // UC-04: migrate reset flow to select a non-empty Unsupported bucket before clicking preview-reset.
+    let pool_for_reset = pool.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let run = db::SkillUpdateInventoryRun {
+                inventory_id: "skills:regular:alpha,beta".into(),
+                scope_kind: "skills".into(),
+                mode: "regular".into(),
+                skill_ids_json: Some(r#"["alpha","beta"]"#.into()),
+                repository_ids_json: None,
+                agent_ids_json: None,
+                cache_policy: "bypass".into(),
+                generated_at: "2026-12-21T10:49:12.618168200+00:00".into(),
+            };
+            let entry: db::SkillUpdateInventoryEntry = serde_json::from_value(serde_json::json!({
+                "inventory_id": run.inventory_id,
+                "bucket": "unsupported",
+                "entity_key": "alpha",
+                "skill_id": "alpha",
+                "cache_policy": "bypass",
+                "cache_hit": false,
+                "generated_at": run.generated_at,
+                "payload_json": serde_json::json!({
+                    "skillId": "alpha",
+                    "reasonCode": "unknown_source"
+                })
+                .to_string()
+            }))
+            .unwrap();
+            db::replace_skill_update_inventory(&pool_for_reset, &run, &[entry])
+                .await
+                .unwrap();
+        }))
+        .unwrap();
     tap(cx, "central-update-center");
+    wait(cx, "update-tab-unsupported");
+    tap(cx, "update-tab-updates");
+    wait(cx, "update-tab-updates-active");
+    assert!(
+        cx.debug_bounds("preview-reset").is_none(),
+        "preview-reset must stay hidden on Updates before switching to Unsupported"
+    );
+    tap(cx, "update-tab-unsupported");
+    wait(cx, "update-tab-unsupported-active");
+    wait(cx, "update-unsupported-alpha");
     tap(cx, "preview-reset");
     wait(cx, "reset-alpha");
     assert_in_action_bar(
@@ -812,18 +1047,27 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         &["cancel-reset", "confirm-reset"],
         "reset preview confirm footer",
     );
+    wait(cx, "reset-target-scope-note");
     tap(cx, "confirm-reset");
     wait(cx, "update-result");
     assert!(!paths::central_skills_dir().join("alpha").exists());
     press(cx, "escape");
 
     // Open::Scan (Platform cleanup scan): centered dialog, unlocked backdrop dismiss works.
+    // Even with non-empty Unsupported rows, Platform scope hides both preview-reset and clear-inventory.
     use skillport_desktop::models::central::updates::Scanned;
     use skillport_desktop::views::central::updates::Review;
     let mut review = Review::empty();
     review.data.deleted_platform_copies.push(
         serde_json::from_value(serde_json::json!({
             "agentId":"fixture","skillId":"a","skillName":"A","writablePaths":["a1","a2"]
+        }))
+        .unwrap(),
+    );
+    review.data.unsupported.push(
+        serde_json::from_value(serde_json::json!({
+            "skillId": "scan-unsup",
+            "reasonCode": "unknown_source"
         }))
         .unwrap(),
     );
@@ -839,8 +1083,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert_centered_dialog(cx, 1200., 800., "Open::Scan");
     assert!(
         cx.debug_bounds("clear-inventory").is_none(),
-        "Platform scan footer must hide clear-inventory"
+        "Platform scope must hide clear-inventory"
     );
+    tap(cx, "update-tab-unsupported");
+    wait(cx, "update-tab-unsupported-active");
+    wait(cx, "update-unsupported-scan-unsup");
+    assert!(
+        cx.debug_bounds("preview-reset").is_none(),
+        "Platform scope must hide preview-reset even when Unsupported bucket is non-empty"
+    );
+    tap(cx, "update-tab-leftovers");
+    wait(cx, "update-tab-leftovers-active");
+    wait(cx, "edit-cleanup-0");
     tap(cx, "edit-cleanup-0");
     assert_in_action_bar(cx, &["done-edit"], "cleanup edit footer");
     tap(cx, "cleanup-path-0");
@@ -870,6 +1124,13 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     // scroll position resets on tab change, and Skipped edit flow works end-to-end.
     let mut sync_review = Review::empty();
     sync_review.repository = true;
+    sync_review.data.unsupported.push(
+        serde_json::from_value(serde_json::json!({
+            "skillId": "sync-unsup",
+            "reasonCode": "unknown_source"
+        }))
+        .unwrap(),
+    );
     for idx in 0..10 {
         sync_review.data.remote_added.push(
             serde_json::from_value(serde_json::json!({
@@ -900,6 +1161,10 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         })
     });
     wait(cx, "update-tab-added-active");
+    assert!(
+        cx.debug_bounds("preview-reset").is_none(),
+        "repository-sync review must hide preview-reset"
+    );
     assert!(
         cx.debug_bounds("clear-inventory").is_none(),
         "repository-sync review must hide clear-inventory"
@@ -1119,11 +1384,13 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "update-select-upd-000");
         support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
 
-        // 1024x640 @ 100% EN & ZH: all 8 bucket tabs and count pills share one row.
+        // 1024x640 @ 100% EN & ZH: all 8 bucket tabs and count pills share one row,
+        // and toolbar controls + right-aligned last-refreshed time stay on one row.
         cx.simulate_resize(size(px(1024.), px(640.)));
         redraw(cx);
         assert_workbench_dialog_size(cx, 1024., 640., 992., 568., "multi-digit @ 1024x640 EN");
         assert_all_regular_tabs_single_row(cx, "1024x640 EN 100%");
+        assert_single_row_toolbar(cx, "1024x640 EN 100%");
 
         // Scrolling inventory list keeps toolbar, bucket tabs, and action bar fixed.
         let toolbar_before = cx.debug_bounds("update-toolbar").expect("update-toolbar");
@@ -1236,11 +1503,26 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "update-tab-updates-active");
         assert_eq!(cx.debug_bounds("modal-surface").unwrap(), surface_before);
 
-        // ZH @ 100% font scale: still single row.
+        // ZH @ 100% font scale: still single row (tabs + toolbar).
         set_language(Language::Zh);
         redraw(cx);
         redraw(cx);
         assert_all_regular_tabs_single_row(cx, "1024x640 ZH 100%");
+        assert_single_row_toolbar(cx, "1024x640 ZH 100%");
+
+        // 760x480 @ 100% ZH & EN: update-last-refreshed wraps cleanly below toolbar controls with zero overlap.
+        cx.simulate_resize(size(px(760.), px(480.)));
+        redraw(cx);
+        redraw(cx);
+        assert_narrow_toolbar_wraps_refreshed(cx, "760x480 ZH 100%");
+        set_language(Language::En);
+        redraw(cx);
+        redraw(cx);
+        assert_narrow_toolbar_wraps_refreshed(cx, "760x480 EN 100%");
+        cx.simulate_resize(size(px(1024.), px(640.)));
+        set_language(Language::Zh);
+        redraw(cx);
+        redraw(cx);
 
         // 150% font scale (ZH and EN): wrapped tabs never overlap counts or labels.
         cx.update(|_, cx| {
@@ -1267,6 +1549,65 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         assert!(modal_ids(cx).is_empty());
         cx.simulate_resize(size(px(1200.), px(800.)));
         redraw(cx);
+    }
+
+    // UC-04: repository-sync review opened from regular Central (opener.agents empty)
+    // must also hide preview-reset and clear-inventory even if unsupported rows exist.
+    {
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        tap(cx, "central-update-center");
+        wait(cx, "modal-surface");
+        let mut repo_review = Review::empty();
+        repo_review.repository = true;
+        repo_review.data.remote_added.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": "acme/repo",
+                "sourcePath": "skills/repo-add",
+                "skillId": "repo-add",
+                "skillName": "Repo Add",
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+        repo_review.data.unsupported.push(
+            serde_json::from_value(serde_json::json!({
+                "skillId": "repo-unsup",
+                "reasonCode": "unknown_source"
+            }))
+            .unwrap(),
+        );
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(std::sync::Arc::new(repo_review)),
+            })));
+        });
+        let _ = release_tx.send(());
+        wait(cx, "addition-repo-add");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+        assert!(
+            cx.debug_bounds("preview-reset").is_none(),
+            "repository sync preview must never show preview-reset"
+        );
+        assert!(
+            cx.debug_bounds("clear-inventory").is_none(),
+            "repository sync preview must never show clear-inventory"
+        );
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
     }
 
     // 2) At least 4 failure records + successfully reloaded inventory: expanding replaces
@@ -1347,6 +1688,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
                             "inventory_id": run.inventory_id,
                             "bucket": "updatable",
                             "entity_key": id,
+                            "skill_id": id,
                             "cache_policy": "bypass",
                             "cache_hit": false,
                             "generated_at": run.generated_at,
@@ -1716,7 +2058,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         cx.simulate_resize(size(px(1200.), px(800.)));
         redraw(cx);
 
-        // Clear inventory cancel & confirm paths on regular inventory.
+        // Clear inventory cancel & confirm paths on regular inventory (lives in footer, never toolbar).
         tap(cx, "central-update-center");
         wait(cx, "update-select-fail-skill-0");
         assert_in_action_bar(
@@ -1728,6 +2070,12 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
                 "apply-decisions",
             ],
             "regular inventory before clear cancel",
+        );
+        let clear_toolbar = cx.debug_bounds("update-toolbar").expect("update-toolbar");
+        let clear_btn = cx.debug_bounds("clear-inventory").expect("clear-inventory");
+        assert!(
+            !rects_overlap(clear_toolbar, clear_btn),
+            "clear-inventory must not appear inside update-toolbar"
         );
         tap(cx, "update-tab-added");
         wait(cx, "addition-fail-skill-0");
@@ -1746,6 +2094,11 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "approve-decisions");
         tap(cx, "approve-decisions");
         support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+        wait(cx, "update-inventory-list");
+        assert!(
+            cx.debug_bounds("update-select-fail-skill-0").is_none(),
+            "confirming clear-inventory must empty the loaded inventory"
+        );
         tap(cx, "update-tab-added");
         redraw(cx);
         redraw(cx);
@@ -1864,7 +2217,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "update-missing-gamma");
 
         // Wrap past footer (Tab x7 from bucket tab) -> header close button (`dialog-close`),
-        // then 4 toolbar stops (`update-scope`, `update-mode`, `refresh-inventory`, `preview-reset`)
+        // then 3 single-row toolbar stops (`update-scope`, `update-mode`, `refresh-inventory`)
         // -> back to the active bucket tab (`tab_focus`)!
         tap(cx, "update-tab-missing");
         wait(cx, "update-tab-missing-focused");
@@ -1873,9 +2226,9 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             .update(|w, cx| w.focused(cx))
             .expect("header close focus");
         assert_ne!(close_focus, tab_focus);
-        // 4 toolbar stops (scope, mode, refresh, preview-reset): 4th stop is `preview-reset`
-        // (Enter opens reset preview), and 5th Tab lands right back on `update-tab-missing-focused`!
-        press(cx, "tab tab tab tab");
+        // 3 toolbar stops (`update-scope`, `update-mode`, `refresh-inventory`), then 4th Tab
+        // lands right back on `update-tab-missing-focused`!
+        press(cx, "tab tab tab");
         assert!(
             cx.debug_bounds("update-tab-missing-focused").is_none(),
             "toolbar stops must precede bucket tabs"
@@ -1887,17 +2240,6 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             Some(tab_focus.clone()),
             "Tab order must complete full loop: header close -> toolbar -> bucket tabs -> controls -> list -> footer"
         );
-        // Verify the 4th toolbar stop after `dialog-close` is indeed `preview-reset`.
-        press(cx, "tab tab tab tab tab tab tab");
-        press(cx, "tab tab tab tab enter");
-        wait(cx, "cancel-reset");
-        assert_in_action_bar(
-            cx,
-            &["cancel-reset", "confirm-reset"],
-            "tab-opened reset footer",
-        );
-        tap(cx, "cancel-reset");
-        wait(cx, "update-missing-gamma");
 
         // Verify Tab x7 from bucket tab lands on `dialog-close` and Enter closes the modal.
         tap(cx, "update-tab-missing");
@@ -2036,6 +2378,14 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
                 "skillId": "uc03-added-root",
                 "skillName": "Added Root",
                 "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+        // Unsupported row 0: unlocks contextual `preview-reset` under Tab::Unsupported (UC-04).
+        uc03.data.unsupported.push(
+            serde_json::from_value(serde_json::json!({
+                "skillId": "uc03-unsup",
+                "reasonCode": "unknown_source"
             }))
             .unwrap(),
         );
@@ -2310,6 +2660,9 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             let _ = tokio::task::spawn_blocking(move || release_rx2.recv()).await;
         });
         held_rx2.recv().expect("sqlite connection held");
+        tap(cx, "update-tab-unsupported");
+        wait(cx, "update-tab-unsupported-active");
+        wait(cx, "preview-reset");
         tap(cx, "preview-reset");
         h.central.update(cx, |_, cx| {
             use skillport_desktop::models::central::updates::{Outcome, Updated};

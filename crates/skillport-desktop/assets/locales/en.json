@@ -2073,6 +2073,7 @@
       "unsupportedDescription": "These skills could not be checked because they do not have a supported remote source.",
       "resetUnknownSource": "Reset skills without a remote source",
       "resetUnknownSourceDesc": "Deletes Central skills that have no GitHub membership on this target so you can re-import them with provenance. Linked installs are removed. Copy installs stay unless you select them.",
+      "resetUnknownSourceScopeNote": "This reset applies to all skills without a remote source on the active target, not only the rows currently shown in the inventory.",
       "resetUnknownSourceDanger": "{{count}} Central skill(s) without a remote source will be deleted from this target.",
       "resetUnknownSourceConfirm": "Reset {{count}} skill(s)",
       "resetUnknownSourceSuccess": "Removed {{count}} skill(s) without a remote source. Re-import them from GitHub to enable update checks.",

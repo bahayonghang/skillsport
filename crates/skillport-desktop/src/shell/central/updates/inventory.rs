@@ -1,5 +1,5 @@
 use super::*;
-use crate::views::central::updates::chips_for_row;
+use crate::views::central::updates::{chips_for_row, format_last_refreshed};
 use skillport_core::services::central_updates::inventory::{
     FailedRepository, SkillRefreshScopeKind as Kind,
 };
@@ -25,6 +25,9 @@ fn failure_message(f: &FailedRepository) -> SharedString {
     }
 }
 impl Center {
+    fn is_regular_inventory(&self, review: &Review) -> bool {
+        self.opener.agents.is_empty() && !review.repository
+    }
     fn tools(&self, review: &Review, cx: &Context<Self>) -> Div {
         if let Some(agent) = self.opener.agents.first() {
             return stack()
@@ -96,35 +99,42 @@ impl Center {
                     })
                     .ok();
             });
-        let mut tools = stack()
-            .debug_selector(|| "update-toolbar".into())
-            .gap(spacing::XS)
-            .child(
-                line()
-                    .flex_wrap()
-                    .child(div().flex_1().min_w_0().child(scope))
-                    .child(div().flex_1().min_w_0().child(mode))
-                    .child(
-                        Button::new("refresh-inventory", t(u::refreshButton))
-                            .disabled(locked)
-                            .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
-                    ),
-            );
-        if !review.data.generated_at.is_empty() {
-            tools = tools.child(note(
-                t_with(u::lastRefreshedAt, &[("time", &review.data.generated_at)]),
-                cx,
+        let controls = line()
+            .flex_shrink_0()
+            .max_w_full()
+            .flex_wrap()
+            .child(tagged(
+                "update-scope",
+                scope.min_w(size::UPDATE_TOOLBAR_SELECT_MIN_W),
             ))
-        }
-        tools.child(
-            line().child(tagged(
-                "preview-reset",
-                Button::new("preview-reset", t(u::resetUnknownSource))
-                    .ghost()
+            .child(tagged(
+                "update-mode",
+                mode.min_w(size::UPDATE_TOOLBAR_SELECT_MIN_W),
+            ))
+            .child(tagged(
+                "refresh-inventory",
+                Button::new("refresh-inventory", t(u::refreshButton))
                     .disabled(locked)
-                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::PreviewReset, w, cx))),
-            )),
-        )
+                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
+            ));
+        let mut toolbar = line()
+            .debug_selector(|| "update-toolbar".into())
+            .w_full()
+            .flex_wrap()
+            .justify_between()
+            .gap_x(spacing::MD)
+            .gap_y(spacing::XS)
+            .child(controls);
+        if !review.data.generated_at.is_empty() {
+            let formatted = format_last_refreshed(&review.data.generated_at);
+            toolbar = toolbar.child(
+                note(t_with(u::lastRefreshedAt, &[("time", &formatted)]), cx)
+                    .debug_selector(|| "update-last-refreshed".into())
+                    .flex_shrink_0()
+                    .whitespace_nowrap(),
+            );
+        }
+        toolbar
     }
     fn tab_controls(&self, r: &Review, cx: &Context<Self>) -> Option<Div> {
         match self.tab {
@@ -164,6 +174,21 @@ impl Center {
                             m.run(Command::Retry(ids.clone(), mode), w, cx)
                         })),
                 )
+            }),
+            Tab::Unsupported => self.is_regular_inventory(r).then(|| {
+                line()
+                    .flex_wrap()
+                    .justify_between()
+                    .w_full()
+                    .child(note(t(u::unsupportedDescription), cx).min_w_0())
+                    .child(tagged(
+                        "preview-reset",
+                        Button::new("preview-reset", t(u::resetUnknownSource))
+                            .disabled(self.is_locked())
+                            .on_click(
+                                cx.listener(|m, _, w, cx| m.run(Command::PreviewReset, w, cx)),
+                            ),
+                    ))
             }),
             _ => None,
         }
@@ -222,20 +247,22 @@ impl Center {
                         .into_any_element(),
                 );
             }
+            let mut rendered_unsupported_desc = false;
             if len > 0 {
                 if let Some(controls) = self.tab_controls(review, cx) {
+                    rendered_unsupported_desc = self.tab == Tab::Unsupported;
                     top.push(controls.into_any_element());
                 }
             }
-        }
-        if self.tab == Tab::Unsupported {
-            top.push(
-                div()
-                    .text_role(TextRole::Meta)
-                    .text_color(theme::tokens(cx).muted)
-                    .child(t(u::unsupportedDescription))
-                    .into_any_element(),
-            );
+            if self.tab == Tab::Unsupported && !rendered_unsupported_desc {
+                top.push(
+                    div()
+                        .text_role(TextRole::Meta)
+                        .text_color(theme::tokens(cx).muted)
+                        .child(t(u::unsupportedDescription))
+                        .into_any_element(),
+                );
+            }
         }
 
         let middle = if len == 0 {

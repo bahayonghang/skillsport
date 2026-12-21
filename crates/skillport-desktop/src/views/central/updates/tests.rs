@@ -607,6 +607,14 @@ fn resolved_check_scope_unifies_priority_repo_types_modes_and_disable_guards() {
         CheckScopeLabel::AllRepositories(2).short_text(),
         "Check (2 repos)"
     );
+
+    // 10. Reset target-wide scope note is localized in both EN and ZH without em dashes.
+    for lang in [crate::i18n::Language::En, crate::i18n::Language::Zh] {
+        crate::i18n::set_language(lang);
+        let note = crate::i18n::t(c::updateCenter::resetUnknownSourceScopeNote);
+        assert!(!note.is_empty() && !note.contains('\u{2014}'), "{note}");
+    }
+    crate::i18n::set_language(crate::i18n::Language::En);
 }
 
 #[test]

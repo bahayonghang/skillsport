@@ -23,6 +23,7 @@ pub struct Select {
     label: SharedString,
     disabled: bool,
     default_open: bool,
+    min_w: Option<gpui::Pixels>,
     focus: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
 }
@@ -38,6 +39,7 @@ impl Select {
             label: label.into(),
             disabled: false,
             default_open: false,
+            min_w: None,
             focus: None,
             on_change: None,
         }
@@ -79,17 +81,23 @@ impl Select {
         self.default_open = open;
         self
     }
+
+    pub fn min_w(mut self, width: gpui::Pixels) -> Self {
+        self.min_w = Some(width);
+        self
+    }
 }
 
 impl RenderOnce for Select {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let min_w = self.min_w.unwrap_or(size::SELECT_MIN_W);
         let current = self
             .selected
             .and_then(|index| self.options.get(index).cloned())
             .unwrap_or(self.placeholder);
         let mut trigger = Button::new("select-trigger", current.clone())
             .trailing_icon(IconName::ChevronDown)
-            .min_w(size::SELECT_MIN_W)
+            .min_w(min_w)
             .accessible_name(SharedString::from(format!("{}: {current}", self.label)))
             .disabled(self.disabled);
         if let Some(focus) = self.focus.as_ref() {
@@ -115,7 +123,7 @@ impl RenderOnce for Select {
             .collect();
         Menu::new(self.id, trigger, items)
             .label(self.label)
-            .min_w(size::SELECT_MIN_W)
+            .min_w(min_w)
             .default_open(self.default_open)
             .into_any_element()
     }

@@ -48,7 +48,11 @@ impl Center {
                     .text_role(TextRole::Title)
                     .child(t(u::resetUnknownSource)),
             )
-            .child(note(t(u::resetUnknownSourceDesc), cx));
+            .child(note(t(u::resetUnknownSourceDesc), cx))
+            .child(
+                note(t(u::resetUnknownSourceScopeNote), cx)
+                    .debug_selector(|| "reset-target-scope-note".into()),
+            );
         if n == 0 {
             body = body.child(t(u::resetUnknownSourceEmpty))
         } else {

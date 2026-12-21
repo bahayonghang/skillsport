@@ -2073,6 +2073,7 @@
       "unsupportedDescription": "以下技能缺少受支持的远端来源，因此无法检查更新。",
       "resetUnknownSource": "重置无远端来源的技能",
       "resetUnknownSourceDesc": "删除当前目标上没有 GitHub 来源关系的中央技能，以便重新导入并带上来源。链接安装会自动卸除；复制安装默认保留，可在确认时勾选删除。",
+      "resetUnknownSourceScopeNote": "此重置会覆盖当前目标上全部无远端来源的技能，而不仅限于当前库存列表中可见的行。",
       "resetUnknownSourceDanger": "将从此目标删除 {{count}} 个没有远端来源的中央技能。",
       "resetUnknownSourceConfirm": "重置 {{count}} 个技能",
       "resetUnknownSourceSuccess": "已删除 {{count}} 个无远端来源的技能。请从 GitHub 重新导入后再检查更新。",
