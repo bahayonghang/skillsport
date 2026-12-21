@@ -50,7 +50,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
 | Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `ui/skill_card/` (`SkillCard` and virtual `CardList`), `gallery/` (debug `--gallery`) |
-| Central | `shell/central/` toolbar, facets and views, `views/central/` query/grouping/updates (`updates/scope.rs`), `models/central/` library and jobs |
+| Central | `shell/central/` toolbar, facets and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
@@ -91,15 +91,25 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   See `models/central/{transfer,tags}.rs` for target-scoped work,
   `views/central/portability.rs` for bundle decisions and
   `tests/central_transfers.rs` for the native picker and review flows.
-- GPUI Central updates start in `src/shell/central/updates.rs` (centered modal
-  dialog) under `crates/skillport-desktop/`, with mode cards in
+- GPUI Central updates start in `src/shell/central/updates.rs` (centered
+  `1024 x 760 px` fixed-height modal workbench via `Dialog::fixed_height()` and
+  `clamp_dialog_size` in `src/ui/dialog.rs`) under `crates/skillport-desktop/`.
+  The dialog uses a three-band layout: top fixed region (single-row toolbar with
+  localized refresh time in `updates/inventory.rs`, mode cards in
   `updates/check_form.rs`, bucket tabs in `updates/tabs.rs`, and reusable
-  `RadioCardGroup` / `CountTabStrip` primitives in `src/ui/choice.rs`. Scope
-  resolution (`src/views/central/updates/scope.rs`), tab priority and decisions
-  live in `src/views/central/updates.rs`. Target-bound commands and progress live
-  in `src/models/central/{updates,progress}.rs`. The Platform scan passes the
+  `RadioCardGroup` / `CountTabStrip` primitives in `src/ui/choice.rs`), middle
+  elastic virtual list (72 px inventory rows with single-line neutral meta chips
+  in `updates/chips.rs`; independent 56 px auxiliary rows for `updates/reset.rs`
+  and expanded failure details in `updates/progress.rs`), and a runtime-derived
+  pinned 64 px action bar in `updates/footer.rs`. Pure scope resolution
+  (`src/views/central/updates/scope.rs`), bucket chip derivation
+  (`src/views/central/updates/meta.rs`), RFC3339 local time formatting
+  (`src/views/central/updates/time.rs`), tab priority, and decisions live in
+  `src/views/central/updates.rs`. Target-bound commands and progress live in
+  `src/models/central/{updates,progress}.rs`. The Platform scan passes the
   current agent and its rows directly to the same centered dialog. See
-  `tests/central_updates.rs` and `tests/platform_page.rs`.
+  `tests/central_updates.rs`, `tests/ui_overlay.rs`, `tests/design_drift.rs`,
+  `tests/contrast.rs`, and `tests/platform_page.rs`.
 - GPUI platform pages start at `crates/skillport-desktop/src/shell/platform.rs`.
   `models/platforms/catalog.rs` scopes reads and cleanup scans to one target and agent.
   `views/platform.rs` handles source filters, grouping, sorting and usage ranks.
