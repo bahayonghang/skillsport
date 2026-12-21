@@ -124,12 +124,16 @@ impl RenderOnce for FacetSectionHeader {
         }
 
         let count_el = self.count.map(|count| {
+            let mut value = div().child(count.to_string());
+            if let Some(id) = self.automation_id.clone() {
+                value = value.debug_selector(move || format!("{id}-count-{count}"));
+            }
             let mut el = div()
                 .flex_shrink_0()
                 .text_role(TextRole::Meta)
                 .regular()
                 .text_color(tokens.muted)
-                .child(count.to_string());
+                .child(value);
             if let Some(id) = self.automation_id.clone() {
                 el = el.debug_selector(move || format!("{id}-count"));
             }

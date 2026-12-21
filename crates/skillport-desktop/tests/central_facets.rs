@@ -351,6 +351,15 @@ fn repository_tree_github_three_level_local_two_level_and_search_branches(cx: &m
             db::assign_skills_to_repository(&state.db, &unknown.id, &["delta".into()], None)
                 .await
                 .unwrap();
+            let update: db::SkillUpdateState = serde_json::from_value(serde_json::json!({
+                "skill_id": "alpha",
+                "source_type": "github",
+                "status": "update_available"
+            }))
+            .unwrap();
+            db::upsert_skill_update_state(&state.db, &update)
+                .await
+                .unwrap();
             (state, unknown.id)
         }))
         .unwrap();
@@ -383,6 +392,7 @@ fn repository_tree_github_three_level_local_two_level_and_search_branches(cx: &m
     let owner_hdr = bounds(cx, "central-facet-owner-gh:anthropics");
     let owner_label = bounds(cx, "central-facet-owner-gh:anthropics-label");
     let owner_count = bounds(cx, "central-facet-owner-gh:anthropics-count");
+    wait_for(cx, "central-facet-owner-gh:anthropics-count-2");
     let guide = bounds(cx, "central-facet-guide-gh:anthropics");
     let gh_child = bounds(cx, "central-facet-repo-gh-skills");
     wait_for(cx, "central-facet-repo-gh-skills-dot");
@@ -403,6 +413,12 @@ fn repository_tree_github_three_level_local_two_level_and_search_branches(cx: &m
         gh_child.left() > guide.right(),
         "GitHub child row must sit to the right of the 1 px tree guide"
     );
+
+    // Owner header count tracks active Smart/tag filters to match the sum of visible child counts.
+    tap(cx, "central-facet-updates");
+    wait_for(cx, "central-facet-owner-gh:anthropics-count-1");
+    tap(cx, "central-facet-all");
+    wait_for(cx, "central-facet-owner-gh:anthropics-count-2");
 
     // Collapsing owner hides its repo children; expanding restores them.
     tap(cx, "central-facet-owner-gh:anthropics");

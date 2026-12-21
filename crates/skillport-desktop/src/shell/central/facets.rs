@@ -393,6 +393,11 @@ impl CentralPage {
             }
             if !local {
                 for group in tree.iter().filter(|g| g.title != Title::Local) {
+                    let owner_count = group.filtered_count(
+                        &lib.repositories,
+                        &self.results.counts.repositories,
+                        searching,
+                    );
                     items.push(
                         self.section_header(
                             &group.key,
@@ -401,7 +406,7 @@ impl CentralPage {
                             SharedString::from(format!("central-facet-owner-{}", group.key)),
                             cx,
                         )
-                        .count(group.total)
+                        .count(owner_count)
                         .into_any_element(),
                     );
                     if self.collapsed.contains(&group.key) {

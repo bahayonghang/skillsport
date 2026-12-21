@@ -1,60 +1,17 @@
 //! Check-mode step inside the centered Update Center dialog: left-aligned
-//! structured Radio Cards, isolated default-mode preference row, and primary
-//! footer action.
+//! structured Radio Cards (`ui::RadioCardGroup`), isolated default-mode
+//! preference row, and primary footer action.
 
 use super::*;
-use crate::theme::tokens::{radius, Tint};
-use gpui::{accesskit::Toggled, KeyDownEvent};
-
-fn radio_indicator(
-    id: &'static str,
-    selected: bool,
-    disabled: bool,
-    tokens: &theme::tokens::Tokens,
-) -> Div {
-    let base = div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .size(size::CHECK)
-        .rounded(radius::PILL)
-        .border_1();
-    if selected {
-        let fill = if disabled {
-            tokens.muted
-        } else {
-            tokens.accent
-        };
-        let mut dot = div()
-            .size(size::RADIO_DOT)
-            .rounded(radius::PILL)
-            .bg(tokens.on_accent);
-        dot = dot.debug_selector(move || format!("{id}-selected"));
-        base.bg(fill).border_color(fill).child(dot)
-    } else {
-        let edge = if disabled {
-            tokens.border
-        } else {
-            tokens.control_edge
-        };
-        let indicator = base.border_color(edge).bg(Tint::TRANSPARENT);
-        if disabled {
-            indicator.debug_selector(move || format!("{id}-disabled"))
-        } else {
-            indicator
-        }
-    }
-}
+use crate::ui::{RadioCardGroup, RadioCardOption};
 
 impl Center {
-    pub(super) fn check_form(&self, window: &mut Window, cx: &Context<Self>) -> Div {
+    pub(super) fn check_form(&self, _window: &mut Window, cx: &Context<Self>) -> Div {
         let tokens = theme::tokens(cx);
         let sync = self.scope.mode == Some(SkillRefreshMode::Sync);
         let available = !self.opener.syncable.is_empty();
         let ready =
             self.preference.read(cx).load().is_ready() && !self.preference.read(cx).saving_mode();
-        let selected_idx = usize::from(sync);
 
         let mut body = stack().gap(spacing::LG).child(
             stack()
@@ -68,31 +25,7 @@ impl Center {
                 .child(note(self.scope_label(), cx).debug_selector(|| "check-form-scope".into())),
         );
 
-        let mut group = stack()
-            .id("update-mode-group")
-            .debug_selector(|| "update-mode-group".into())
-            .role(Role::RadioGroup)
-            .aria_label(t(mode::title))
-            .gap(spacing::SM);
-
-        if ready && available {
-            group = group.on_key_down(cx.listener(move |m, event: &KeyDownEvent, w, cx| {
-                if event.keystroke.modifiers.modified() {
-                    return;
-                }
-                if let Some(next) = ui::key_target(&event.keystroke.key, selected_idx, 2) {
-                    cx.stop_propagation();
-                    let value = if next == 0 {
-                        SkillRefreshMode::Regular
-                    } else {
-                        SkillRefreshMode::Sync
-                    };
-                    m.select_check_mode(value, true, w, cx);
-                }
-            }));
-        }
-
-        for (idx, (id, label, desc, value)) in [
+        let choices = [
             (
                 "update-mode-regular",
                 mode::regular::title,
@@ -109,93 +42,40 @@ impl Center {
                 },
                 SkillRefreshMode::Sync,
             ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let selected = self.scope.mode == Some(value);
-            let disabled = !ready || (value == SkillRefreshMode::Sync && !available);
-            let focus = self.check_mode_focus[idx].clone();
-            let ring = !disabled && ui::focus_visible(&focus, window);
-            let title = t(label);
-            let description = t(desc);
-
-            let (bg, border, title_fg) = if disabled {
-                (Tint::TRANSPARENT, tokens.divider, tokens.muted)
-            } else if selected {
-                (tokens.accent_wash, tokens.accent, tokens.ink)
-            } else {
-                (Tint::TRANSPARENT, tokens.border, tokens.ink)
-            };
-
-            let mut card = div()
-                .id(id)
-                .debug_selector(move || id.into())
-                .role(Role::RadioButton)
-                .aria_label(title.clone())
-                .aria_description(description.clone())
-                .aria_toggled(if selected {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .flex()
-                .flex_row()
-                .items_start()
-                .gap(spacing::MD)
-                .w_full()
-                .min_w_0()
-                .px(spacing::MD)
-                .py(spacing::MD)
-                .rounded(radius::WELL)
-                .border_1()
-                .border_color(border)
-                .bg(bg)
-                .child(
-                    div()
-                        .pt(spacing::XS)
-                        .flex_shrink_0()
-                        .child(radio_indicator(id, selected, disabled, &tokens)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(spacing::XS)
-                        .child(
-                            div()
-                                .text_role(TextRole::Body)
-                                .semibold()
-                                .text_color(title_fg)
-                                .child(title),
-                        )
-                        .child(note(description, cx)),
-                );
-
-            if !disabled {
-                let tab_stop = selected || !available;
-                card = card
-                    .track_focus(&focus.tab_stop(tab_stop))
-                    .on_click(cx.listener(move |m, _, w, cx| {
-                        m.select_check_mode(value, true, w, cx);
-                    }));
-                if !selected {
-                    let hover = tokens.hover;
-                    let pressed = tokens.pressed;
-                    card = card
-                        .hover(move |style| style.bg(hover))
-                        .active(move |style| style.bg(pressed));
+        ];
+        let options = choices
+            .into_iter()
+            .enumerate()
+            .map(|(idx, (id, label, desc, value))| {
+                let selected = self.scope.mode == Some(value);
+                let disabled = !ready || (value == SkillRefreshMode::Sync && !available);
+                RadioCardOption {
+                    id: id.into(),
+                    title: t(label),
+                    description: t(desc),
+                    selected,
+                    disabled,
+                    focus: self.check_mode_focus[idx].clone(),
+                    tab_stop: selected || !available,
                 }
-            }
-            if ring {
-                card = card.shadow(ui::ring(tokens.accent));
-            }
-            group = group.child(card);
-        }
+            })
+            .collect();
 
-        body = body.child(group);
+        let entity = cx.weak_entity();
+        body = body.child(
+            RadioCardGroup::new("update-mode-group", t(mode::title), options).on_select(
+                move |idx, move_focus, w, cx| {
+                    let value = if idx == 0 {
+                        SkillRefreshMode::Regular
+                    } else {
+                        SkillRefreshMode::Sync
+                    };
+                    entity
+                        .update(cx, |m, cx| m.select_check_mode(value, move_focus, w, cx))
+                        .ok();
+                },
+            ),
+        );
 
         if sync {
             body = body.child(note(t(mode::sync::scope), cx));

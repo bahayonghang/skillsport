@@ -40,6 +40,26 @@ impl Group {
             _ => repo_name,
         }
     }
+
+    /// Sum the currently visible child repository counts from the active filter
+    /// projection so owner headers always stay aligned with their child rows.
+    pub fn filtered_count(
+        &self,
+        repos: &[SkillRepositoryWithStats],
+        counts: &HashMap<String, usize>,
+        include_unknown: bool,
+    ) -> usize {
+        self.indices
+            .iter()
+            .filter_map(|&index| {
+                let repo = &repos[index].repository;
+                if repo.is_unknown && !include_unknown {
+                    return None;
+                }
+                Some(counts.get(&repo.id).copied().unwrap_or_default())
+            })
+            .sum()
+    }
 }
 
 /// Strip a single leading `<owner>/` prefix from `repo_name` when it matches
@@ -261,5 +281,49 @@ mod tests {
         assert_eq!(named.short_repo_name("other/prompts"), "other/prompts");
         assert_eq!(local.short_repo_name("local/prompts"), "local/prompts");
         assert_eq!(no_owner.short_repo_name("acme/prompts"), "acme/prompts");
+    }
+
+    #[test]
+    fn group_filtered_count_sums_visible_child_repository_counts() {
+        use skillport_core::db::{SkillRepository, SkillRepositoryWithStats};
+        use std::collections::HashMap;
+
+        let make = |id: &str, is_unknown: bool, skill_count: i64| SkillRepositoryWithStats {
+            repository: SkillRepository {
+                id: id.into(),
+                name: id.into(),
+                source_type: "github".into(),
+                owner: Some("acme".into()),
+                repo: Some(id.into()),
+                branch: Some("main".into()),
+                url: None,
+                pinned: false,
+                is_unknown,
+                created_at: String::new(),
+                updated_at: String::new(),
+                last_synced_at: None,
+                last_synced_commit_sha: None,
+            },
+            skill_count,
+            unknown_skill_count: 0,
+        };
+        let repos = vec![
+            make("r1", false, 5),
+            make("r2", false, 3),
+            make("r3", true, 2),
+        ];
+        let group = Group {
+            key: "gh:acme".into(),
+            title: Title::Name("acme".into()),
+            indices: vec![0, 1, 2],
+            total: 10,
+        };
+        let counts = HashMap::from([
+            ("r1".to_string(), 2usize),
+            ("r2".to_string(), 1usize),
+            ("r3".to_string(), 2usize),
+        ]);
+        assert_eq!(group.filtered_count(&repos, &counts, false), 3);
+        assert_eq!(group.filtered_count(&repos, &counts, true), 5);
     }
 }

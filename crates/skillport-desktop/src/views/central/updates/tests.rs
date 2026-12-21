@@ -445,14 +445,101 @@ fn resolved_check_scope_unifies_priority_repo_types_modes_and_disable_guards() {
     );
 
     // 8. Disable guards: empty results disables Check (not Update Center),
+    //    empty filtered Sync scopes show CurrentResults(0) / repo skill count 0 instead of
+    //    misleading repository totals, a 0-skill syncable GitHub repo stays enabled in Sync mode,
     //    selection keeps Check enabled even when filtered results are empty,
-    //    mutating/projecting/target_switching disable both.
+    //    and mutating/projecting/target_switching disable both.
     let empty_matches = resolve_check_scope(&CheckScopeInput {
         matched_skills: &[],
         ..base
     });
     assert!(empty_matches.check_disabled);
     assert!(!empty_matches.center_disabled);
+    assert_eq!(empty_matches.label, CheckScopeLabel::AllSkills(0));
+
+    let empty_filtered_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        has_non_repo_filter: true,
+        matched_skills: &[],
+        ..base
+    });
+    assert!(empty_filtered_sync.check_disabled);
+    assert!(!empty_filtered_sync.center_disabled);
+    assert_eq!(empty_filtered_sync.scope.mode, Some(Regular));
+    assert_eq!(
+        empty_filtered_sync.label,
+        CheckScopeLabel::CurrentResults(0)
+    );
+
+    let empty_unassigned_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        selected_repo: Some("unassigned"),
+        matched_skills: &[],
+        ..base
+    });
+    assert!(empty_unassigned_sync.check_disabled);
+    assert_eq!(
+        empty_unassigned_sync.label,
+        CheckScopeLabel::CurrentResults(0)
+    );
+
+    let empty_local_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        selected_repo: Some("local-1"),
+        matched_skills: &[],
+        ..base
+    });
+    assert!(empty_local_sync.check_disabled);
+    assert_eq!(
+        empty_local_sync.label,
+        CheckScopeLabel::RepositorySkills {
+            repo: "Local Pack".into(),
+            count: 0,
+        }
+    );
+
+    let zero_skill_gh_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        selected_repo: Some("gh-1"),
+        matched_skills: &[],
+        ..base
+    });
+    assert!(!zero_skill_gh_sync.check_disabled);
+    assert_eq!(zero_skill_gh_sync.scope.kind, Repositories);
+    assert_eq!(zero_skill_gh_sync.scope.mode, Some(Sync));
+    assert_eq!(
+        zero_skill_gh_sync.label,
+        CheckScopeLabel::RepositorySync {
+            repo: "acme/skills".into(),
+            count: 1,
+        }
+    );
+
+    let zero_skill_gh_regular = resolve_check_scope(&CheckScopeInput {
+        default_mode: Regular,
+        selected_repo: Some("gh-1"),
+        matched_skills: &[],
+        ..base
+    });
+    assert!(zero_skill_gh_regular.check_disabled);
+    assert_eq!(
+        zero_skill_gh_regular.label,
+        CheckScopeLabel::RepositorySkills {
+            repo: "acme/skills".into(),
+            count: 0,
+        }
+    );
+
+    let zero_skill_unfiltered_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        matched_skills: &[],
+        ..base
+    });
+    assert!(!zero_skill_unfiltered_sync.check_disabled);
+    assert_eq!(
+        zero_skill_unfiltered_sync.label,
+        CheckScopeLabel::AllRepositories(2)
+    );
 
     let selected_over_empty = resolve_check_scope(&CheckScopeInput {
         selected_skills: &selected,

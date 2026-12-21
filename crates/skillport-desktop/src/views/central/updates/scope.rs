@@ -270,7 +270,14 @@ impl Opener {
 /// from a single shared pure pipeline.
 pub fn resolve_check_scope(input: &CheckScopeInput<'_>) -> ResolvedCheckScope {
     let opener = Opener::from_input(input);
-    let scope = opener.check(input.default_mode);
+    let empty_filtered_scope =
+        opener.filtered && opener.skills.is_empty() && opener.repositories.is_empty();
+    let effective_mode = if empty_filtered_scope {
+        Regular
+    } else {
+        input.default_mode
+    };
+    let scope = opener.check(effective_mode);
     let label = opener.describe(&scope, |id| {
         input
             .repositories
@@ -281,7 +288,7 @@ pub fn resolve_check_scope(input: &CheckScopeInput<'_>) -> ResolvedCheckScope {
     });
     let busy = input.mutating || input.projecting || input.target_switching;
     let center_disabled = busy;
-    let check_disabled = busy || opener.skills.is_empty();
+    let check_disabled = busy || (opener.agents.is_empty() && label.count() == 0);
     ResolvedCheckScope {
         opener,
         scope,

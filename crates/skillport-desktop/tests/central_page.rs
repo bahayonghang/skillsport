@@ -321,14 +321,42 @@ fn header_degrades_cleanly_at_760_and_1024_across_locales_scales_and_long_repos(
     settle(cx, |cx| h.central.read(cx).library().is_some());
     wait_for(cx, "skill-card-long-repo-skill");
 
-    // Scope to the long GitHub repository via search + verify long-repo header &
-    // narrow degradation across EN/ZH and 80%/150% font scales.
+    // Select the seeded long GitHub repository in the Facet tree so the Check updates CTA
+    // genuinely resolves to `RepositorySkills` with the super-long repo name across all
+    // locale/font-scale/viewport checks below.
+    let long_repo_id = cx.update(|_, cx| {
+        h.central
+            .read(cx)
+            .library()
+            .unwrap()
+            .repositories
+            .iter()
+            .find(|r| {
+                r.repository.name
+                    == "super-long-enterprise-organization/extremely-long-central-skills-repository-name-2026"
+            })
+            .expect("seeded long GitHub repo")
+            .repository
+            .id
+            .clone()
+    });
+    let long_repo_selector: &'static str =
+        Box::leak(format!("central-facet-repo-{long_repo_id}").into_boxed_str());
+    let long_repo_active_selector: &'static str =
+        Box::leak(format!("central-facet-repo-{long_repo_id}-active").into_boxed_str());
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(960.)));
+    wait_for(cx, "central-facets");
+    tap(cx, long_repo_selector);
+    wait_for(cx, long_repo_active_selector);
+
+    // Verify long-repo header & narrow degradation across EN/ZH and 80%/150% font scales.
     for lang in [Language::En, Language::Zh] {
         h.settings.update(cx, |s, cx| s.set_language(lang, cx));
         for scale in [FontScale::MIN, FontScale::MAX] {
             h.settings.update(cx, |s, cx| s.set_font_scale(scale, cx));
 
-            // 1) 1024x640 (1280 @ 125% DPI) with Facets open: search >= 140px, zero header overlap.
+            // 1) 1024x640 (1280 @ 125% DPI) with Facets open and long GitHub repo active:
+            //    search >= 140px, zero header overlap.
             cx.simulate_resize(gpui::size(gpui::px(1024.), gpui::px(640.)));
             redraw(cx);
             redraw(cx);
@@ -374,14 +402,25 @@ fn header_degrades_cleanly_at_760_and_1024_across_locales_scales_and_long_repos(
             tap(cx, "central-facets-toggle");
             redraw(cx);
 
-            // 2) 760x480 (sidebar stays expanded at 760px) with selected stacked summary.
+            // 2) 760x480 (sidebar stays expanded at 760px): verify unselected long-repo header first,
+            //    then selected stacked summary, and clear selection before the next iteration.
             cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
             redraw(cx);
             redraw(cx);
-            if cx.debug_bounds("central-bulk-delete").is_none() {
-                tap(cx, "skill-card-select-long-repo-skill");
-                wait_for(cx, "central-bulk-delete");
-            }
+            let title_unsel = bounds(cx, "page-header-title");
+            let toggle_unsel = bounds(cx, "central-facets-toggle");
+            let check_unsel = bounds(cx, "central-check-updates");
+            let more_unsel = bounds(cx, "central-more");
+            assert!(
+                title_unsel.right() <= toggle_unsel.left()
+                    && toggle_unsel.right() <= check_unsel.left()
+                    && check_unsel.right() <= more_unsel.left()
+                    && more_unsel.right() <= gpui::px(760.),
+                "760 unselected long-repo {lang:?} {scale:?}: header overlap/overflow"
+            );
+
+            tap(cx, "skill-card-select-long-repo-skill");
+            wait_for(cx, "central-bulk-delete");
             redraw(cx);
             redraw(cx);
 
@@ -405,6 +444,14 @@ fn header_degrades_cleanly_at_760_and_1024_across_locales_scales_and_long_repos(
             assert!(
                 more.right() <= gpui::px(760.),
                 "760 {lang:?} {scale:?}: header overflowed 760px viewport: more={more:?}"
+            );
+
+            // Deselect so the next (lang, scale) iteration keeps the long-repo scope active.
+            tap(cx, "skill-card-select-long-repo-skill");
+            redraw(cx);
+            assert!(
+                cx.debug_bounds("central-bulk-delete").is_none(),
+                "760 {lang:?} {scale:?}: deselecting skill must clear bulk selection"
             );
         }
     }

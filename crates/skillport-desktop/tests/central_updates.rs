@@ -131,13 +131,16 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert!(modal_ids(cx).is_empty());
 
     // Open::Check before any GitHub repo: Sync card is disabled, Regular card selected,
-    // centered dialog closes on scrim click and restores focus to opener.
+    // centered dialog closes on scrim click and restores focus back to the Check updates opener.
     tap(cx, "skill-card-select-alpha");
     tap(cx, "central-check-updates");
     wait(cx, "update-mode-regular-selected");
     wait(cx, "update-mode-sync-disabled");
     wait(cx, "update-default");
     assert_centered_dialog(cx, 1200., 800., "Open::Check");
+    let modal_focus = cx
+        .update(|w, cx| w.focused(cx))
+        .expect("open dialog must hold focus");
     let pref_rect = cx.debug_bounds("check-default-preference").unwrap();
     let footer_rect = cx.debug_bounds("check-form-footer").unwrap();
     assert!(
@@ -148,15 +151,23 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "update-mode-sync");
     wait(cx, "update-mode-regular-selected");
     assert!(cx.debug_bounds("preview-repository").is_none());
-    // Unlocked Open::Check dismisses on backdrop click.
+    // Unlocked Open::Check dismisses on backdrop click and restores focus to the opener button.
     click_scrim_outside(cx);
     assert!(
         modal_ids(cx).is_empty(),
         "unlocked Open::Check must dismiss on backdrop click"
     );
+    let restored_opener = cx
+        .update(|w, cx| w.focused(cx))
+        .expect("scrim dismiss must restore focus to opener");
+    assert_ne!(
+        restored_opener, modal_focus,
+        "restored focus must leave the closed modal"
+    );
 
-    // Reopen Check and run Regular check.
-    tap(cx, "central-check-updates");
+    // Pressing Enter without clicking proves focus returned to `central-check-updates` itself.
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), ["central-updates"]);
     wait(cx, "update-mode-regular-selected");
     tap(cx, "update-check");
     wait(cx, "update-unsupported-alpha");
@@ -165,9 +176,14 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "reset-beta");
     tap(cx, "cancel-reset");
     assert!(paths::central_skills_dir().join("beta").exists());
-    // Close via header close button.
+    // Close via header close button and verify focus returns to the same opener handle.
     tap(cx, "dialog-close");
     assert!(modal_ids(cx).is_empty());
+    assert_eq!(
+        cx.update(|w, cx| w.focused(cx)),
+        Some(restored_opener),
+        "header close button must restore focus back to opener"
+    );
 
     // Open::Load (Update Center): verify centered dialog, all 8 regular bucket tabs
     // (no Skipped), ARIA roving arrow keys + focus tracking, and unlocked backdrop dismiss.
@@ -283,6 +299,21 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert!(
         modal_ids(cx).is_empty(),
         "unlocked Open::Load must dismiss on scrim click after commit completes"
+    );
+    // Confirm header close button and Esc also work cleanly after unlock.
+    tap(cx, "central-update-center");
+    wait(cx, "modal-surface");
+    tap(cx, "dialog-close");
+    assert!(
+        modal_ids(cx).is_empty(),
+        "header close button must dismiss cleanly after lock_while unlocks"
+    );
+    tap(cx, "central-update-center");
+    wait(cx, "modal-surface");
+    press(cx, "escape");
+    assert!(
+        modal_ids(cx).is_empty(),
+        "Esc must dismiss cleanly after lock_while unlocks"
     );
     assert!(paths::central_skills_dir().join("alpha").exists());
 

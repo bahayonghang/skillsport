@@ -352,9 +352,7 @@ fn count(key: i18n::Key, n: usize) -> SharedString {
 impl Center {
     fn set_locked(&self, locked: bool, w: &mut Window, cx: &mut App) {
         self.locked.set(locked);
-        if let Some(layer) = ui::OverlayLayer::of(w, cx) {
-            layer.update(cx, |_, cx| cx.notify());
-        }
+        ui::notify_modal_lock(w, cx);
     }
     fn reset_inventory_scroll(&mut self) {
         self.scroll.set_offset(Default::default());

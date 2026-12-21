@@ -15,6 +15,7 @@
 
 mod button;
 mod chart;
+mod choice;
 mod dialog;
 mod document;
 mod empty;
@@ -45,7 +46,11 @@ mod virtual_list;
 
 pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
 pub use chart::activity_chart;
-pub use dialog::{close_dialog, Dialog, DialogAction};
+pub use choice::{
+    ChoiceSelectHandler, CountTabItem, CountTabPillTone, CountTabStrip, RadioCardGroup,
+    RadioCardOption,
+};
+pub use dialog::{close_dialog, notify_modal_lock, Dialog, DialogAction};
 pub use document::{
     body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
 };

@@ -216,6 +216,12 @@ pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Notify the window's overlay layer after toggling a `Dialog::lock_while` flag
+/// so header close controls reflect the updated disabled state immediately.
+pub fn notify_modal_lock(window: &mut Window, cx: &mut App) {
+    with_layer(window, cx, |_, _, cx| cx.notify());
+}
+
 fn dialog_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: Hsla::from(tokens.dialog_shadow()),
