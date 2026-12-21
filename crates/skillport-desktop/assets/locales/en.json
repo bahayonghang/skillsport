@@ -2166,6 +2166,8 @@
       "repositorySource": "Repository: {{repository}}",
       "repositorySourceUnknown": "Repository: unknown",
       "sourcePath": "Source path: {{path}}",
+      "sourcePathRoot": "Repository root",
+      "sourceDetails": "Source details",
       "sourceRepositoryLabel": "Repository",
       "sourceRepositoryUnknown": "Unknown repository",
       "sourcePathLabel": "Path",

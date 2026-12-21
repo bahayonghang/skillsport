@@ -55,7 +55,7 @@ impl Center {
             let list = ui::virtual_list(
                 cx.entity(),
                 "reset-list",
-                self.rows.sizes(n),
+                self.aux_rows.sizes(n),
                 |m, range, _, cx| {
                     let Some(form) = &m.reset else {
                         return Vec::new();
@@ -74,14 +74,20 @@ impl Center {
                         .collect()
                 },
             )
-            .track_scroll(&self.review_scroll);
+            .track_scroll(&self.review_scroll)
+            .size_full();
             body = body
                 .child(
                     div()
                         .text_color(theme::tokens(cx).danger)
                         .child(count(u::resetUnknownSourceDanger, n)),
                 )
-                .child(div().h(size::PAGE_HEADER * (n.min(5) as f32)).child(list));
+                .child(
+                    div()
+                        .debug_selector(|| "reset-preview-list".into())
+                        .h(size::PAGE_HEADER * (n.min(5) as f32))
+                        .child(list),
+                );
         }
         for failed in form.data.failed.iter().take(8) {
             body = body.child(

@@ -15,6 +15,7 @@ use std::{cell::Cell, rc::Rc};
 
 mod approval;
 mod check_form;
+mod chips;
 mod cleanup;
 mod edit;
 mod footer;
@@ -229,7 +230,8 @@ impl CentralPage {
                 draft: None,
                 tab: Tab::Updates,
                 error: None,
-                rows: ui::FixedRows::new(size::PAGE_HEADER),
+                rows: ui::FixedRows::new(size::UPDATE_INVENTORY_ROW_H),
+                aux_rows: ui::FixedRows::new(size::PAGE_HEADER),
                 scroll: ui::VirtualListScrollHandle::new(),
                 review_scroll: ui::VirtualListScrollHandle::new(),
                 errors_scroll: ui::VirtualListScrollHandle::new(),
@@ -310,6 +312,7 @@ struct Center {
     tab: Tab,
     error: Option<SharedString>,
     rows: ui::FixedRows,
+    aux_rows: ui::FixedRows,
     scroll: ui::VirtualListScrollHandle,
     review_scroll: ui::VirtualListScrollHandle,
     errors_scroll: ui::VirtualListScrollHandle,

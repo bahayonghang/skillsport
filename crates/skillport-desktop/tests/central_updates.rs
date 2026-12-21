@@ -1,7 +1,8 @@
 //! One process owns the app-data override. No live network provider calls.
 mod support;
 use gpui::{
-    point, px, size, Bounds, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    point, px, size, Bounds, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext,
 };
 use skillport_core::{db, paths, runtime, test_support};
 use skillport_desktop::core_state::CoreState;
@@ -353,6 +354,26 @@ fn click_scrim_outside(cx: &mut VisualTestContext) {
     click(cx, x, y);
 }
 
+fn hover_tooltip(cx: &mut VisualTestContext, target: &'static str, expected_tip: &str) {
+    let rect = cx
+        .debug_bounds(target)
+        .unwrap_or_else(|| panic!("missing hover target {target}"));
+    cx.simulate_mouse_move(rect.center(), None, Modifiers::default());
+    redraw(cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1000));
+    redraw(cx);
+    redraw(cx);
+    let selector: &'static str = Box::leak(format!("flat-tooltip:{expected_tip}").into_boxed_str());
+    assert!(
+        cx.debug_bounds(selector).is_some(),
+        "hovering {target} must render flat tooltip with full value {expected_tip:?}"
+    );
+    // Dismiss tooltip cleanly by moving pointer to a neutral corner.
+    cx.simulate_mouse_move(point(px(2.), px(2.)), None, Modifiers::default());
+    redraw(cx);
+}
+
 #[gpui::test]
 fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     cx: &mut TestAppContext,
@@ -423,6 +444,10 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert!(
         cx.debug_bounds("clear-inventory").is_none(),
         "confirmation dialog must not show Clear inventory"
+    );
+    assert!(
+        cx.debug_bounds("update-source-0").is_none(),
+        "Open::Confirm must hide the Source details action button"
     );
     // Open::Confirm must NOT dismiss on backdrop click (explicit confirmation only).
     click_scrim_outside(cx);
@@ -752,6 +777,10 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         cx.debug_bounds("clear-inventory").is_none(),
         "bulk confirmation must not show Clear inventory"
     );
+    assert!(
+        cx.debug_bounds("update-source-0").is_none(),
+        "bulk Open::Confirm must hide the Source details action button"
+    );
     assert!(cx.debug_bounds("update-select-alpha").is_none());
     click_scrim_outside(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);
@@ -920,6 +949,15 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "update-tab-skipped-active");
     wait(cx, "update-tab-skipped-focused");
     wait(cx, "addition-skipped-one");
+    let skipped_row0 = cx.debug_bounds("update-row-0").expect("skipped row 0");
+    assert!(
+        (skipped_row0.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+        "Skipped row must be 72 px high: {skipped_row0:?}"
+    );
+    assert!(cx.debug_bounds("update-row-0-chip-repo").is_some());
+    assert!(cx.debug_bounds("update-row-0-chip-path").is_some());
+    assert!(cx.debug_bounds("update-row-0-chip-url").is_none());
+    assert!(cx.debug_bounds("update-row-0-chip-hash").is_none());
     // Exercise Skipped bucket edit regression (choose Reshow -> done).
     tap(cx, "edit-addition-0");
     tap(cx, "choose-reshow");
@@ -1390,6 +1428,11 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         assert!(
             cx.debug_bounds("update-error-4").is_some(),
             "failure details list must scroll to the last failure row"
+        );
+        let err4 = cx.debug_bounds("update-error-4").unwrap();
+        assert!(
+            (err4.size.height - token_size::PAGE_HEADER).abs() <= px(1.),
+            "failure details rows must keep 56 px auxiliary height: {err4:?}"
         );
 
         // Collapse failure details: restores inventory list cleanly.
@@ -1864,6 +1907,456 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             modal_ids(cx).is_empty(),
             "wrapping past footer must land on header close button and Enter must close modal"
         );
+    }
+
+    // 7) UC-03: 72 px inventory rows, meta chip order & omission, Source details label,
+    //    Removed unavailable preview row, 1024x640 single-line truncation + full-value
+    //    hover tooltips, and multi-row 56 px reset preview scrolling to the last item.
+    {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(9));
+        redraw(cx);
+        let known_repo_id = cx.update(|_, cx| {
+            h.central
+                .read(cx)
+                .library()
+                .unwrap()
+                .repositories
+                .iter()
+                .find(|r| r.repository.name == "acme-org/skills-pack")
+                .map(|r| r.repository.id.clone())
+                .expect("seeded acme-org/skills-pack repository")
+        });
+        let long_repo =
+            "acme-enterprise-organization-with-extremely-long-repository-name-for-truncation-01";
+        let long_path =
+            "packages/workspace/deeply/nested/category/skills/extremely-long-skill-source-path/sub";
+        let long_url = "https://github.com/acme-enterprise-organization/monorepo-skills-collection/tree/main/packages/workspace/deeply/nested/extremely-long-url";
+        let long_hash_full = "abcdef1234567890 \u{2192} 9876543210fedcba";
+
+        let mut uc03 = Review::empty();
+        uc03.data.generated_at = "2026-12-21T10:49:12Z".into();
+        // Updates row 0: all 4 chips with root path "." and full diagnostics hashes.
+        uc03.data.updatable.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": known_repo_id,
+                "state": {
+                    "skill_id": "uc03-root",
+                    "source_type": "github",
+                    "source_path": ".",
+                    "source_url": "https://github.com/acme-org/skills-pack",
+                    "status": "update_available"
+                },
+                "diagnostics": {
+                    "localHash": "abcdef1234567890",
+                    "remoteHash": "9876543210fedcba",
+                    "cachePolicy": "bypass",
+                    "cacheHit": false
+                }
+            }))
+            .unwrap(),
+        );
+        // Updates row 1: missing path, URL, hashes, and repo id -> only Repository chip renders.
+        uc03.data.updatable.push(
+            serde_json::from_value(serde_json::json!({
+                "state": {
+                    "skill_id": "uc03-sparse",
+                    "source_type": "manual",
+                    "status": "update_available"
+                }
+            }))
+            .unwrap(),
+        );
+        // Updates rows 2 & 3: long repo, long path, long URL, and hash for 1024x640 truncation.
+        for idx in 0..2 {
+            uc03.data.updatable.push(
+                serde_json::from_value(serde_json::json!({
+                    "repositoryId": long_repo,
+                    "state": {
+                        "skill_id": format!("uc03-long-{idx}"),
+                        "source_type": "github",
+                        "source_path": long_path,
+                        "source_url": long_url,
+                        "last_remote_hash": "abcdef1234567890",
+                        "latest_remote_hash": "9876543210fedcba",
+                        "status": "update_available"
+                    }
+                }))
+                .unwrap(),
+            );
+        }
+        // Removed row 0: unavailable delete preview -> notice instead of chips, buttons disabled.
+        uc03.data.remote_missing.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": known_repo_id,
+                "state": {
+                    "skill_id": "uc03-missing-unavail",
+                    "source_type": "github",
+                    "source_path": "skills/gone-unavail",
+                    "source_url": "https://github.com/acme-org/skills-pack",
+                    "last_remote_hash": "1111111aaaa",
+                    "latest_remote_hash": "2222222bbbb",
+                    "status": "remote_missing"
+                }
+            }))
+            .unwrap(),
+        );
+        // Removed row 1: available delete preview -> renders all 4 chips.
+        uc03.data.remote_missing.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": known_repo_id,
+                "state": {
+                    "skill_id": "uc03-missing-avail",
+                    "source_type": "github",
+                    "source_path": ".",
+                    "source_url": "https://github.com/acme-org/skills-pack",
+                    "last_remote_hash": "1111111aaaa",
+                    "latest_remote_hash": "2222222bbbb",
+                    "status": "remote_missing"
+                }
+            }))
+            .unwrap(),
+        );
+        uc03.previews.insert(
+            "uc03-missing-avail".into(),
+            serde_json::from_value(serde_json::json!({
+                "skill_id": "uc03-missing-avail",
+                "skill_name": "uc03-missing-avail",
+                "central_path": "/tmp/uc03-missing-avail",
+                "copy_installations": [],
+                "auto_removed_agent_ids": []
+            }))
+            .unwrap(),
+        );
+        // Added row 0: Repo + root path only.
+        uc03.data.remote_added.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": known_repo_id,
+                "sourcePath": ".",
+                "skillId": "uc03-added-root",
+                "skillName": "Added Root",
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        cx.simulate_resize(size(px(1024.), px(640.)));
+        redraw(cx);
+        tap(cx, "central-update-center");
+        wait(cx, "modal-surface");
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(std::sync::Arc::new(uc03)),
+            })));
+        });
+        let _ = release_tx.send(());
+        wait(cx, "update-select-uc03-root");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+
+        // Row 0: 72 px height, 4 chips in order (repo, path, url, hash), single line.
+        let row0 = cx.debug_bounds("update-row-0").expect("update-row-0");
+        let row1 = cx.debug_bounds("update-row-1").expect("update-row-1");
+        assert!(
+            (row0.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+            "Updates row 0 must be 72 px high: {row0:?}"
+        );
+        assert!(
+            (row1.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+            "Updates row 1 must be 72 px high: {row1:?}"
+        );
+        assert!(
+            row1.origin.y >= row0.bottom() - px(1.),
+            "adjacent rows must not overlap: row0={row0:?}, row1={row1:?}"
+        );
+        let r0_repo = cx
+            .debug_bounds("update-row-0-chip-repo")
+            .expect("row 0 repo chip");
+        let r0_path = cx
+            .debug_bounds("update-row-0-chip-path")
+            .expect("row 0 path chip");
+        let r0_url = cx
+            .debug_bounds("update-row-0-chip-url")
+            .expect("row 0 url chip");
+        let r0_hash = cx
+            .debug_bounds("update-row-0-chip-hash")
+            .expect("row 0 hash chip");
+        for (name, rect) in [
+            ("repo", r0_repo),
+            ("path", r0_path),
+            ("url", r0_url),
+            ("hash", r0_hash),
+        ] {
+            assert_inside(row0, rect, &format!("row 0 {name} chip inside row"));
+            assert!(
+                (rect.origin.y - r0_repo.origin.y).abs() <= px(1.)
+                    && (rect.bottom() - r0_repo.bottom()).abs() <= px(1.),
+                "row 0 {name} chip must sit on one line: repo={r0_repo:?}, {name}={rect:?}"
+            );
+        }
+        assert!(
+            r0_repo.right() <= r0_path.origin.x + px(0.5)
+                && r0_path.right() <= r0_url.origin.x + px(0.5)
+                && r0_url.right() <= r0_hash.origin.x + px(0.5),
+            "row 0 chips must render in Repo -> Path -> URL -> Hash order without overlap"
+        );
+        // Root path "." maps to localized "Repository root" / "仓库根目录".
+        hover_tooltip(cx, "update-row-0-chip-path", "Repository root");
+
+        // Updates row action reads "Source details" in EN and "来源详情" in ZH, and opens source-details.
+        assert!(
+            cx.debug_bounds("update-source-0-text:Source details")
+                .is_some(),
+            "Updates row action must read 'Source details' in EN"
+        );
+        set_language(Language::Zh);
+        redraw(cx);
+        redraw(cx);
+        assert!(
+            cx.debug_bounds("update-source-0-text:来源详情").is_some(),
+            "Updates row action must read '来源详情' in ZH"
+        );
+        hover_tooltip(cx, "update-row-0-chip-path", "仓库根目录");
+        set_language(Language::En);
+        redraw(cx);
+        redraw(cx);
+        tap(cx, "update-source-0");
+        wait(cx, "source-details");
+        tap(cx, "done-edit");
+        wait(cx, "update-row-0");
+
+        // Row 1 (missing path, URL, hashes): renders only Repo chip, zero empty chips.
+        assert!(cx.debug_bounds("update-row-1-chip-repo").is_some());
+        assert!(cx.debug_bounds("update-row-1-chip-path").is_none());
+        assert!(cx.debug_bounds("update-row-1-chip-url").is_none());
+        assert!(cx.debug_bounds("update-row-1-chip-hash").is_none());
+
+        // Rows 2 & 3 (long repo, long path, long URL at 1024x640): single-line truncation,
+        // 72 px row height, non-overlapping adjacent rows, shrink priority URL -> Path -> Repo,
+        // and hovering truncated chips shows the full value.
+        let row2 = cx.debug_bounds("update-row-2").expect("update-row-2");
+        let row3 = cx.debug_bounds("update-row-3").expect("update-row-3");
+        assert!(
+            (row2.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+            "long row 2 must stay 72 px high: {row2:?}"
+        );
+        assert!(
+            (row3.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+            "long row 3 must stay 72 px high: {row3:?}"
+        );
+        assert!(
+            row3.origin.y >= row2.bottom() - px(1.),
+            "long adjacent rows must not overlap: row2={row2:?}, row3={row3:?}"
+        );
+        let l_repo = cx
+            .debug_bounds("update-row-2-chip-repo")
+            .expect("long row repo chip");
+        let l_path = cx
+            .debug_bounds("update-row-2-chip-path")
+            .expect("long row path chip");
+        let l_url = cx
+            .debug_bounds("update-row-2-chip-url")
+            .expect("long row url chip");
+        let l_hash = cx
+            .debug_bounds("update-row-2-chip-hash")
+            .expect("long row hash chip");
+        for (name, rect) in [
+            ("repo", l_repo),
+            ("path", l_path),
+            ("url", l_url),
+            ("hash", l_hash),
+        ] {
+            assert!(
+                rect.size.width > px(40.),
+                "long row {name} chip must keep visible width: {rect:?}"
+            );
+            assert_inside(row2, rect, &format!("long row {name} chip inside 72px row"));
+            assert!(
+                (rect.origin.y - l_repo.origin.y).abs() <= px(1.)
+                    && (rect.bottom() - l_repo.bottom()).abs() <= px(1.),
+                "long row {name} chip must not wrap onto a second line: repo={l_repo:?}, {name}={rect:?}"
+            );
+        }
+        assert!(
+            !rects_overlap(l_repo, l_path)
+                && !rects_overlap(l_path, l_url)
+                && !rects_overlap(l_url, l_hash),
+            "long row chips must not overlap: repo={l_repo:?}, path={l_path:?}, url={l_url:?}, hash={l_hash:?}"
+        );
+        assert!(
+            l_url.size.width < l_path.size.width && l_path.size.width < l_repo.size.width,
+            "shrink priority must compress URL first, then Path, then Repo: url={:?}, path={:?}, repo={:?}",
+            l_url.size.width,
+            l_path.size.width,
+            l_repo.size.width
+        );
+        hover_tooltip(cx, "update-row-2-chip-repo", long_repo);
+        hover_tooltip(cx, "update-row-2-chip-path", long_path);
+        hover_tooltip(cx, "update-row-2-chip-url", long_url);
+        hover_tooltip(cx, "update-row-2-chip-hash", long_hash_full);
+
+        // Added bucket: Repo + Path only, 72 px height.
+        tap(cx, "update-tab-added");
+        wait(cx, "addition-uc03-added-root");
+        let added_row0 = cx.debug_bounds("update-row-0").expect("added row 0");
+        assert!(
+            (added_row0.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+            "Added row must be 72 px high: {added_row0:?}"
+        );
+        assert!(cx.debug_bounds("update-row-0-chip-repo").is_some());
+        assert!(cx.debug_bounds("update-row-0-chip-path").is_some());
+        assert!(cx.debug_bounds("update-row-0-chip-url").is_none());
+        assert!(cx.debug_bounds("update-row-0-chip-hash").is_none());
+
+        // Removed bucket: row 0 lacks delete preview -> unavailable notice, no chips,
+        // both actions disabled, row height still 72 px; row 1 has preview -> 4 chips.
+        tap(cx, "update-tab-missing");
+        wait(cx, "update-missing-uc03-missing-unavail");
+        let missing0 = cx.debug_bounds("update-row-0").expect("missing row 0");
+        let missing1 = cx.debug_bounds("update-row-1").expect("missing row 1");
+        assert!(
+            (missing0.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+            "Removed row without preview must stay 72 px high: {missing0:?}"
+        );
+        assert!(
+            (missing1.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+            "Removed row with preview must stay 72 px high: {missing1:?}"
+        );
+        assert!(
+            cx.debug_bounds("update-row-0-preview-unavailable")
+                .is_some(),
+            "Removed row without preview must display the unavailable notice"
+        );
+        for sel in [
+            "update-row-0-chip-repo",
+            "update-row-0-chip-path",
+            "update-row-0-chip-url",
+            "update-row-0-chip-hash",
+        ] {
+            assert!(
+                cx.debug_bounds(sel).is_none(),
+                "Removed row without preview must not render {sel}"
+            );
+        }
+        // Clicking both disabled buttons on row 0 must do nothing.
+        tap(cx, "update-missing-detail-0");
+        redraw(cx);
+        assert!(
+            cx.debug_bounds("done-edit").is_none(),
+            "disabled copy-installs button on unavailable Removed row must not open edit pane"
+        );
+        tap(cx, "update-missing-toggle-0");
+        redraw(cx);
+        tap(cx, "apply-decisions");
+        wait(cx, "approve-decisions");
+        assert!(
+            cx.debug_bounds("delete-review-uc03-missing-unavail")
+                .is_none(),
+            "disabled Keep/Delete button on unavailable Removed row must not schedule deletion"
+        );
+        tap(cx, "cancel-decisions");
+        wait(cx, "update-missing-uc03-missing-unavail");
+        // Row 1 (preview available) renders all 4 chips cleanly.
+        for sel in [
+            "update-row-1-chip-repo",
+            "update-row-1-chip-path",
+            "update-row-1-chip-url",
+            "update-row-1-chip-hash",
+        ] {
+            assert!(
+                cx.debug_bounds(sel).is_some(),
+                "Removed row with preview must render {sel}"
+            );
+        }
+
+        // Multi-row reset preview (>= 6 rows) uses its own 56 px sizer and scrolls to the last item.
+        let reset_previews: Vec<serde_json::Value> = (0..7)
+            .map(|i| {
+                serde_json::json!({
+                    "skill_id": format!("reset-item-{i}"),
+                    "skill_name": format!("Reset Skill {i}"),
+                    "central_path": format!("/central/reset-item-{i}"),
+                    "copy_installations": [],
+                    "auto_removed_agent_ids": []
+                })
+            })
+            .collect();
+        let reset_result: skillport_core::services::central_skills::BatchDeleteCentralSkillPreviewResult =
+            serde_json::from_value(serde_json::json!({
+                "previews": reset_previews,
+                "failed": []
+            }))
+            .unwrap();
+        let (held_tx2, held_rx2) = std::sync::mpsc::channel();
+        let (release_tx2, release_rx2) = std::sync::mpsc::channel::<()>();
+        let hold_pool2 = pool_for_uc01.clone();
+        let _hold_task2 = runtime::spawn(async move {
+            let _conn = hold_pool2.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx2.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx2.recv()).await;
+        });
+        held_rx2.recv().expect("sqlite connection held");
+        tap(cx, "preview-reset");
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: Some(std::sync::Arc::new(reset_result)),
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(std::sync::Arc::new(Review::empty())),
+            })));
+        });
+        let _ = release_tx2.send(());
+        wait(cx, "reset-reset-item-0");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+
+        let reset0 = cx.debug_bounds("reset-reset-item-0").expect("reset row 0");
+        assert!(
+            (reset0.size.height - token_size::PAGE_HEADER).abs() <= px(1.),
+            "reset preview rows must keep 56 px auxiliary height: {reset0:?}"
+        );
+        let reset_list = cx
+            .debug_bounds("reset-preview-list")
+            .expect("reset-preview-list");
+        for _ in 0..8 {
+            if cx.debug_bounds("reset-reset-item-6").is_some() {
+                break;
+            }
+            cx.simulate_event(ScrollEvent {
+                position: reset_list.center(),
+                delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-120.))),
+                ..Default::default()
+            });
+            redraw(cx);
+            redraw(cx);
+        }
+        let reset6 = cx
+            .debug_bounds("reset-reset-item-6")
+            .expect("multi-row reset preview must scroll to its last row");
+        assert!(
+            (reset6.size.height - token_size::PAGE_HEADER).abs() <= px(1.),
+            "scrolled last reset row must keep 56 px height: {reset6:?}"
+        );
+        tap(cx, "cancel-reset");
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        redraw(cx);
     }
 
     tap(cx, "central-update-center");

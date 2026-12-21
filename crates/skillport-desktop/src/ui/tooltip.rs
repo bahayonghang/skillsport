@@ -3,18 +3,33 @@
 //! this is the only place allowed to call `Tooltip::new`.
 
 use gpui::{
-    AnyView, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    AnyView, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window,
 };
 use gpui_component::tooltip::Tooltip;
 
 use crate::theme;
 use crate::theme::tokens::{radius, size};
 
+struct FlatTooltipView {
+    text: SharedString,
+    inner: AnyView,
+}
+
+impl Render for FlatTooltipView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let text = self.text.clone();
+        gpui::div()
+            .debug_selector(move || format!("flat-tooltip:{text}"))
+            .child(self.inner.clone())
+    }
+}
+
 /// Opaque `flyout`, 1 px `border`, 4 px radius, no shadow.
 pub fn flat_tooltip(text: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
     let tokens = theme::tokens(cx);
-    Tooltip::new(text)
+    let inner = Tooltip::new(text.clone())
         .bg(tokens.flyout())
         .text_color(tokens.ink)
         .border_1()
@@ -22,7 +37,8 @@ pub fn flat_tooltip(text: SharedString, window: &mut Window, cx: &mut App) -> An
         .rounded(radius::TOOLTIP)
         .max_w(size::TOOLTIP_MAX_W)
         .shadow_none()
-        .build(window, cx)
+        .build(window, cx);
+    cx.new(|_| FlatTooltipView { text, inner }).into()
 }
 
 /// Wrap `element` so hovering shows the flat tooltip. The wrapper also lets
@@ -31,7 +47,7 @@ pub fn with_tooltip(
     id: impl Into<ElementId>,
     text: SharedString,
     element: impl IntoElement,
-) -> impl IntoElement {
+) -> Stateful<gpui::Div> {
     gpui::div()
         .id(id)
         .tooltip(move |window, cx| flat_tooltip(text.clone(), window, cx))

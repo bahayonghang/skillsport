@@ -608,3 +608,346 @@ fn resolved_check_scope_unifies_priority_repo_types_modes_and_disable_guards() {
         "Check (2 repos)"
     );
 }
+
+#[test]
+fn repository_label_preserves_unknown_dangling_empty_and_named_fallbacks() {
+    use crate::i18n::Language;
+    let lookup = |id: &str| match id {
+        "repo-named" => Some("acme/skills"),
+        "repo-empty" => Some(""),
+        "repo-spaces" => Some("   "),
+        _ => None,
+    };
+    assert_eq!(
+        resolve_repository_label_in(Language::En, None, lookup),
+        "Unknown repository"
+    );
+    assert_eq!(
+        resolve_repository_label_in(Language::Zh, None, lookup),
+        "未知仓库"
+    );
+    assert_eq!(
+        resolve_repository_label_in(Language::En, Some(""), lookup),
+        "Unknown repository"
+    );
+    assert_eq!(
+        resolve_repository_label_in(Language::En, Some("dangling-repo-42"), lookup),
+        "dangling-repo-42"
+    );
+    assert_eq!(
+        resolve_repository_label_in(Language::En, Some("repo-empty"), lookup),
+        "repo-empty"
+    );
+    assert_eq!(
+        resolve_repository_label_in(Language::En, Some("repo-spaces"), lookup),
+        "repo-spaces"
+    );
+    assert_eq!(
+        resolve_repository_label_in(Language::En, Some("repo-named"), lookup),
+        "acme/skills"
+    );
+}
+
+#[test]
+fn short_hash_pair_truncates_to_seven_chars_handles_missing_sides_and_keeps_full_tooltip() {
+    assert_eq!(format_hash_pair(None, None), None);
+    assert_eq!(format_hash_pair(Some(""), Some("   ")), None);
+
+    let (display, tip) =
+        format_hash_pair(Some("abcdef1234567890"), Some("9876543210fedcba")).unwrap();
+    assert_eq!(display.as_ref(), "abcdef1 \u{2192} 9876543");
+    assert_eq!(tip.as_ref(), "abcdef1234567890 \u{2192} 9876543210fedcba");
+    assert!(!display.contains('\u{2014}'));
+
+    let (local_only, tip) = format_hash_pair(Some("123456789"), None).unwrap();
+    assert_eq!(local_only.as_ref(), "1234567 \u{2192} -");
+    assert_eq!(tip.as_ref(), "123456789 \u{2192} -");
+
+    let (remote_only, tip) = format_hash_pair(None, Some("fedcba987")).unwrap();
+    assert_eq!(remote_only.as_ref(), "- \u{2192} fedcba9");
+    assert_eq!(tip.as_ref(), "- \u{2192} fedcba987");
+
+    let (short_unicode, _) = format_hash_pair(Some("abc"), Some("αβγδεζηθ")).unwrap();
+    assert_eq!(short_unicode.as_ref(), "abc \u{2192} αβγδεζη");
+}
+
+#[test]
+fn meta_chips_derive_per_bucket_root_path_and_missing_fields_accurately() {
+    use crate::i18n::{catalog, keys::central::updateCenter as u, Language};
+
+    let lookup = |id: &str| match id {
+        "repo-1" => Some("acme/skills"),
+        "repo-empty" => Some(""),
+        _ => None,
+    };
+
+    // Bilingual i18n keys exist and contain no U+2014 em dashes.
+    for (lang, root_expected, details_expected) in [
+        (Language::En, "Repository root", "Source details"),
+        (Language::Zh, "仓库根目录", "来源详情"),
+    ] {
+        let root = catalog().t(lang, u::sourcePathRoot);
+        let details = catalog().t(lang, u::sourceDetails);
+        assert_eq!(root.as_ref(), root_expected);
+        assert_eq!(details.as_ref(), details_expected);
+        assert!(!root.contains('\u{2014}') && !details.contains('\u{2014}'));
+    }
+
+    // Shrink priority strictly degrades URL first, then Path, then Repository; Hash never shrinks.
+    assert!(MetaChipKind::Url.flex_shrink() > MetaChipKind::Path.flex_shrink());
+    assert!(MetaChipKind::Path.flex_shrink() > MetaChipKind::Repository.flex_shrink());
+    assert!(MetaChipKind::Repository.flex_shrink() > 0.0);
+    assert_eq!(MetaChipKind::Hash.flex_shrink(), 0.0);
+
+    let mut review = Review::new(inventory());
+    // Updates row 0: all four fields present, root path ".", diagnostics hashes win over state hashes.
+    review.data.updatable.push(
+        serde_json::from_value(serde_json::json!({
+            "repositoryId": "repo-1",
+            "state": {
+                "skill_id": "root-skill",
+                "source_type": "github",
+                "source_path": ".",
+                "source_url": "https://github.com/acme/skills",
+                "last_remote_hash": "0000000111",
+                "latest_remote_hash": "2222222333",
+                "status": "update_available"
+            },
+            "diagnostics": {
+                "sourceUrl": "https://github.com/acme/fallback",
+                "sourcePath": "ignored/when/state/set",
+                "localHash": "abcdef123456",
+                "remoteHash": "9876543210fe",
+                "cachePolicy": "bypass",
+                "cacheHit": false
+            }
+        }))
+        .unwrap(),
+    );
+    // Updates row 1: empty source_path -> Repository root, no diagnostics, uses state hashes.
+    review.data.updatable.push(
+        serde_json::from_value(serde_json::json!({
+            "repositoryId": "dangling-id",
+            "state": {
+                "skill_id": "empty-path-skill",
+                "source_type": "github",
+                "source_path": "",
+                "last_remote_hash": "1111111aaaa",
+                "latest_remote_hash": "2222222bbbb",
+                "status": "update_available"
+            }
+        }))
+        .unwrap(),
+    );
+    // Updates row 2: missing path, missing URL, missing hashes, missing repo id.
+    review.data.updatable.push(
+        serde_json::from_value(serde_json::json!({
+            "state": {
+                "skill_id": "minimal-skill",
+                "source_type": "manual",
+                "status": "update_available"
+            }
+        }))
+        .unwrap(),
+    );
+    // Updates row 3: regular subpath with diagnostic URL fallback.
+    review.data.updatable.push(
+        serde_json::from_value(serde_json::json!({
+            "repositoryId": "repo-empty",
+            "state": {
+                "skill_id": "subpath-skill",
+                "source_type": "github",
+                "source_path": "skills/a",
+                "status": "update_available"
+            },
+            "diagnostics": {
+                "sourceUrl": "https://github.com/acme/diag-only",
+                "cachePolicy": "use_fresh",
+                "cacheHit": true
+            }
+        }))
+        .unwrap(),
+    );
+
+    // Row 0: four chips in exact order Repository -> Path -> Url -> Hash.
+    let chips0_en = chips_for_row_in(Language::En, &review, Tab::Updates, 0, lookup);
+    assert_eq!(
+        chips0_en.iter().map(|c| c.kind).collect::<Vec<_>>(),
+        vec![
+            MetaChipKind::Repository,
+            MetaChipKind::Path,
+            MetaChipKind::Url,
+            MetaChipKind::Hash,
+        ]
+    );
+    assert_eq!(chips0_en[0].value.as_ref(), "acme/skills");
+    assert!(!chips0_en[0].mono);
+    assert_eq!(chips0_en[1].value.as_ref(), "Repository root");
+    assert!(!chips0_en[1].mono, "localized root fallback uses UI sans");
+    assert_eq!(
+        chips0_en[2].value.as_ref(),
+        "https://github.com/acme/skills"
+    );
+    assert!(chips0_en[2].mono);
+    assert_eq!(chips0_en[3].value.as_ref(), "abcdef1 \u{2192} 9876543");
+    assert_eq!(
+        chips0_en[3].tooltip.as_ref(),
+        "abcdef123456 \u{2192} 9876543210fe"
+    );
+    assert!(chips0_en[3].mono);
+
+    let chips0_zh = chips_for_row_in(Language::Zh, &review, Tab::Updates, 0, lookup);
+    assert_eq!(chips0_zh[0].label.as_ref(), "仓库");
+    assert_eq!(chips0_zh[1].label.as_ref(), "路径");
+    assert_eq!(chips0_zh[1].value.as_ref(), "仓库根目录");
+
+    // Row 1: empty string path maps to Repository root, dangling repo id stays raw, URL omitted.
+    let chips1 = chips_for_row_in(Language::En, &review, Tab::Updates, 1, lookup);
+    assert_eq!(
+        chips1.iter().map(|c| c.kind).collect::<Vec<_>>(),
+        vec![
+            MetaChipKind::Repository,
+            MetaChipKind::Path,
+            MetaChipKind::Hash
+        ]
+    );
+    assert_eq!(chips1[0].value.as_ref(), "dangling-id");
+    assert_eq!(chips1[1].value.as_ref(), "Repository root");
+    assert!(!chips1[1].mono);
+    assert_eq!(chips1[2].value.as_ref(), "1111111 \u{2192} 2222222");
+
+    // Row 2: missing path/URL/hash produce zero empty chips; only Repository ("Unknown repository").
+    let chips2 = chips_for_row_in(Language::En, &review, Tab::Updates, 2, lookup);
+    assert_eq!(chips2.len(), 1);
+    assert_eq!(chips2[0].kind, MetaChipKind::Repository);
+    assert_eq!(chips2[0].value.as_ref(), "Unknown repository");
+    assert!(!chips2[0].mono);
+
+    // Row 3: concrete path uses monospace, empty repo name falls back to raw id, diagnostic URL used.
+    let chips3 = chips_for_row_in(Language::En, &review, Tab::Updates, 3, lookup);
+    assert_eq!(
+        chips3.iter().map(|c| c.kind).collect::<Vec<_>>(),
+        vec![
+            MetaChipKind::Repository,
+            MetaChipKind::Path,
+            MetaChipKind::Url
+        ]
+    );
+    assert_eq!(chips3[0].value.as_ref(), "repo-empty");
+    assert_eq!(chips3[1].value.as_ref(), "skills/a");
+    assert!(chips3[1].mono);
+    assert_eq!(
+        chips3[2].value.as_ref(),
+        "https://github.com/acme/diag-only"
+    );
+
+    // Removed (Missing): available preview yields chips; unavailable preview yields none.
+    review.data.remote_missing.push(
+        serde_json::from_value(serde_json::json!({
+            "repositoryId": "repo-1",
+            "state": {
+                "skill_id": "gone-with-preview",
+                "source_type": "github",
+                "source_path": "skills/gone",
+                "source_url": "https://github.com/acme/skills",
+                "last_remote_hash": "aaaaaaa111",
+                "latest_remote_hash": "bbbbbbb222",
+                "status": "remote_missing"
+            }
+        }))
+        .unwrap(),
+    );
+    review.data.remote_missing.push(
+        serde_json::from_value(serde_json::json!({
+            "repositoryId": "repo-1",
+            "state": {
+                "skill_id": "gone-no-preview",
+                "source_type": "github",
+                "source_path": "skills/gone-2",
+                "source_url": "https://github.com/acme/skills",
+                "status": "remote_missing"
+            }
+        }))
+        .unwrap(),
+    );
+    review
+        .previews
+        .insert("gone-with-preview".into(), preview("gone-with-preview"));
+
+    let missing_avail = chips_for_row_in(Language::En, &review, Tab::Missing, 0, lookup);
+    assert_eq!(
+        missing_avail.iter().map(|c| c.kind).collect::<Vec<_>>(),
+        vec![
+            MetaChipKind::Repository,
+            MetaChipKind::Path,
+            MetaChipKind::Url,
+            MetaChipKind::Hash,
+        ]
+    );
+    let missing_unavail = chips_for_row_in(Language::En, &review, Tab::Missing, 1, lookup);
+    assert!(
+        missing_unavail.is_empty(),
+        "Removed row without delete preview must omit chips so unavailable notice stays visible"
+    );
+
+    // Added and Skipped show Repository and Path only, mapping "." and "" to Repository root.
+    review.data.remote_added.push(RemoteAddedSkill {
+        repository_id: "repo-1".into(),
+        source_path: ".".into(),
+        skill_id: "add-root".into(),
+        skill_name: "Add Root".into(),
+        conflict_existing_skill_id: None,
+    });
+    review.skipped.push(RemoteAddedSkill {
+        repository_id: "dangling".into(),
+        source_path: "".into(),
+        skill_id: "skip-empty".into(),
+        skill_name: "Skip Empty".into(),
+        conflict_existing_skill_id: None,
+    });
+    let added_chips = chips_for_row_in(Language::En, &review, Tab::Added, 0, lookup);
+    assert_eq!(
+        added_chips.iter().map(|c| c.kind).collect::<Vec<_>>(),
+        vec![MetaChipKind::Repository, MetaChipKind::Path]
+    );
+    assert_eq!(added_chips[0].value.as_ref(), "acme/skills");
+    assert_eq!(added_chips[1].value.as_ref(), "Repository root");
+
+    let skipped_chips = chips_for_row_in(Language::Zh, &review, Tab::Skipped, 0, lookup);
+    assert_eq!(
+        skipped_chips.iter().map(|c| c.kind).collect::<Vec<_>>(),
+        vec![MetaChipKind::Repository, MetaChipKind::Path]
+    );
+    assert_eq!(skipped_chips[0].value.as_ref(), "dangling");
+    assert_eq!(skipped_chips[1].value.as_ref(), "仓库根目录");
+
+    // Failed, Orphans, Unsupported, Duplicates, Leftovers keep existing secondary text (no chips).
+    review.data.failed_repositories.push(FailedRepository {
+        repository_id: "bad".into(),
+        error: String::new(),
+        error_code: None,
+        diagnostic_category: None,
+        retry: FailedRepositoryRetry::Retryable,
+        diagnostics: None,
+    });
+    review.data.orphans.push(OrphanSkillEntry {
+        skill_id: "orph".into(),
+        broken_path: "/broken".into(),
+    });
+    review.data.unsupported.push(UnsupportedSkill {
+        skill_id: "unsup".into(),
+        reason_code: UnsupportedSkillReasonCode::UnknownSource,
+    });
+    for tab in [
+        Tab::Failed,
+        Tab::Duplicates,
+        Tab::Leftovers,
+        Tab::Orphans,
+        Tab::Unsupported,
+    ] {
+        assert!(
+            chips_for_row_in(Language::En, &review, tab, 0, lookup).is_empty(),
+            "{tab:?} must keep existing secondary text instead of meta chips"
+        );
+    }
+}

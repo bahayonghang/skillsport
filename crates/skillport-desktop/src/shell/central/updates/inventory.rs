@@ -1,4 +1,5 @@
 use super::*;
+use crate::views::central::updates::chips_for_row;
 use skillport_core::services::central_updates::inventory::{
     FailedRepository, SkillRefreshScopeKind as Kind,
 };
@@ -306,13 +307,22 @@ impl Center {
     }
     fn row(&self, i: usize, cx: &Context<Self>) -> Div {
         let mut row = stack()
-            .h(size::PAGE_HEADER)
+            .debug_selector(move || format!("update-row-{i}"))
+            .h(size::UPDATE_INVENTORY_ROW_H)
             .justify_center()
             .gap(spacing::XS)
+            .overflow_hidden()
             .border_b_1()
             .border_color(theme::tokens(cx).divider);
         let (Some(review), Some(d)) = (&self.review, &self.draft) else {
             return row;
+        };
+        let repo_lookup = |id: &str| {
+            self.library
+                .repositories
+                .iter()
+                .find(|item| item.repository.id == id)
+                .map(|r| r.repository.name.as_str())
         };
         if matches!(self.tab, Tab::Duplicates | Tab::Leftovers) {
             return row.child(self.cleanup_row(review, d, i, cx));
@@ -325,12 +335,19 @@ impl Center {
             };
             let selector = format!("addition-{}", item.skill_id);
             let label = super::edit::choice_label(choice, self.tab == Tab::Skipped);
+            let chips = chips_for_row(review, self.tab, i, repo_lookup);
             row = row
                 .child(
                     line()
                         .justify_between()
                         .debug_selector(move || selector.clone())
-                        .child(div().flex_1().truncate().child(item.skill_name.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(item.skill_name.clone()),
+                        )
                         .child(
                             div()
                                 .debug_selector(move || format!("edit-addition-{i}"))
@@ -343,17 +360,7 @@ impl Center {
                                 ),
                         ),
                 )
-                .child(
-                    note(
-                        format!(
-                            "{}  {}",
-                            self.repo_label(Some(&item.repository_id)),
-                            item.source_path
-                        ),
-                        cx,
-                    )
-                    .truncate(),
-                );
+                .child(chips::meta_chip_strip(i, &chips, cx));
         }
         if self.tab == Tab::Missing {
             let current = &review.data.remote_missing[i];
@@ -366,42 +373,49 @@ impl Center {
             } else {
                 c::remoteMissingKeep
             });
-            let path = current.state.source_path.as_deref().unwrap_or_default();
-            let repo = self.repo_label(current.repository_id.as_deref());
+            let second_line = if available {
+                let chips = chips_for_row(review, Tab::Missing, i, repo_lookup);
+                chips::meta_chip_strip(i, &chips, cx)
+            } else {
+                note(t(c::repositorySyncDeletePreviewUnavailable), cx)
+                    .truncate()
+                    .debug_selector(move || format!("update-row-{i}-preview-unavailable"))
+            };
             row = row
                 .child(
                     line()
                         .justify_between()
                         .debug_selector(move || selector.clone())
-                        .child(div().truncate().child(id.clone()))
+                        .child(div().flex_1().min_w_0().truncate().child(id.clone()))
                         .child(
-                            Button::new(("missing-detail", i), t(c::remoteMissingCopyInstalls))
-                                .ghost()
-                                .disabled(!available)
-                                .on_click(cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx))),
+                            div()
+                                .debug_selector(move || format!("update-missing-detail-{i}"))
+                                .child(
+                                    Button::new(
+                                        ("missing-detail", i),
+                                        t(c::remoteMissingCopyInstalls),
+                                    )
+                                    .ghost()
+                                    .disabled(!available)
+                                    .on_click(cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx))),
+                                ),
                         )
                         .child(
-                            Button::new(("missing", i), label)
-                                .disabled(!available)
-                                .on_click(cx.listener(move |m, _, _, cx| {
-                                    if let Some(d) = &mut m.draft {
-                                        toggle(&mut d.delete, &id);
-                                    }
-                                    cx.notify()
-                                })),
+                            div()
+                                .debug_selector(move || format!("update-missing-toggle-{i}"))
+                                .child(
+                                    Button::new(("missing", i), label)
+                                        .disabled(!available)
+                                        .on_click(cx.listener(move |m, _, _, cx| {
+                                            if let Some(d) = &mut m.draft {
+                                                toggle(&mut d.delete, &id);
+                                            }
+                                            cx.notify()
+                                        })),
+                                ),
                         ),
                 )
-                .child(
-                    note(
-                        if available {
-                            format!("{repo}  {path}").into()
-                        } else {
-                            t(c::repositorySyncDeletePreviewUnavailable)
-                        },
-                        cx,
-                    )
-                    .truncate(),
-                );
+                .child(second_line);
         }
         if self.tab == Tab::Failed {
             let failure = &review.data.failed_repositories[i];
@@ -467,37 +481,34 @@ impl Center {
                     })
                     .ok();
                 });
-            row = row
-                .child(
-                    line()
-                        .justify_between()
+            let mut header = line().justify_between().child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .debug_selector(move || selector.clone())
+                    .child(check),
+            );
+            if !self.confirm {
+                let source_label = t(u::sourceDetails);
+                let text_tag = format!("update-source-{i}-text:{source_label}");
+                header = header.child(
+                    div()
+                        .debug_selector(move || format!("update-source-{i}"))
                         .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .debug_selector(move || selector.clone())
-                                .child(check),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(move || format!("update-source-{i}"))
-                                .child(
-                                    Button::new(("update-source", i), t(u::sourceRepositoryLabel))
-                                        .ghost()
-                                        .trailing_icon(IconName::ChevronRight)
-                                        .on_click(
-                                            cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx)),
-                                        ),
-                                ),
+                            div().debug_selector(move || text_tag.clone()).child(
+                                Button::new(("update-source", i), source_label)
+                                    .ghost()
+                                    .trailing_icon(IconName::ChevronRight)
+                                    .on_click(cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx))),
+                            ),
                         ),
-                )
-                .child(note(
-                    item.source_path
-                        .clone()
-                        .map(SharedString::from)
-                        .unwrap_or_else(|| t(c::updateConfirmSourceUnknown)),
-                    cx,
-                ));
+                );
+            }
+            let chips = chips_for_row(review, Tab::Updates, i, repo_lookup);
+            row = row
+                .child(header)
+                .child(chips::meta_chip_strip(i, &chips, cx));
         }
         if self.tab == Tab::Unsupported {
             let skill = &review.data.unsupported[i];

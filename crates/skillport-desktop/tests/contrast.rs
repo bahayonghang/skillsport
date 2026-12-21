@@ -228,6 +228,7 @@ fn four_chains_pass_every_gate() {
                 (Role::Muted, Role::AccentWash),
                 (Role::Ink, Role::TileBg),
                 (Role::Muted, Role::TileBg),
+                (Role::Ink, Role::Hover),
                 (Role::Muted, Role::Hover),
                 (Role::SecondaryText, Role::SecondaryWash),
                 (Role::WarningText, Role::WarningWash),
@@ -241,6 +242,28 @@ fn four_chains_pass_every_gate() {
                     tokens.get(text_role),
                     &label,
                     wash_bg,
+                    TEXT_MIN,
+                );
+            }
+
+            // Update Center inventory meta chips (`Tone::Neutral` = `hover` surface
+            // with `muted` label and `ink` value on `dialog_surface`): must clear
+            // WCAG 2.2 AA (>= 4.5:1) across all four chains and stay solid in opaque
+            // fallback chains so translucent layers never double-stack.
+            if tokens.is_opaque_chain() {
+                assert!(
+                    tokens.hover.is_opaque(),
+                    "{chain}: update meta chip surface must stay alpha == 1.0 in opaque chains"
+                );
+            }
+            let chip_bg = tokens.hover.over(dialog_bg);
+            let chip_label = format!("update-meta-chip/{surface_label}");
+            for text_role in [Role::Muted, Role::Ink] {
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    &chip_label,
+                    chip_bg,
                     TEXT_MIN,
                 );
             }

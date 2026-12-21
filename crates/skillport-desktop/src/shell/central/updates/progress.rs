@@ -200,7 +200,7 @@ impl Center {
 
     pub(super) fn result_errors(&mut self, cx: &mut Context<Self>) -> Div {
         let n = self.report.as_ref().map_or(0, |r| r.failures.len());
-        let sizes = self.rows.sizes(n);
+        let sizes = self.aux_rows.sizes(n);
         let list = ui::virtual_list(cx.entity(), "update-errors", sizes, |m, range, _, cx| {
             range
                 .map(|i| {

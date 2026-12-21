@@ -64,6 +64,10 @@ pub const UPDATE_DIALOG_W: Pixels = px(1024.);
 pub const UPDATE_DIALOG_MAX_H: Pixels = px(760.);
 /// Fixed bottom action bar height for Update Center (16 px padding around 32 px controls).
 pub const UPDATE_ACTION_BAR_H: Pixels = px(64.);
+/// Fixed row height for Update Center inventory rows (4px grid; skill line + meta chip line).
+pub const UPDATE_INVENTORY_ROW_H: Pixels = px(72.);
+/// Minimum width floor for a truncatable metadata chip inside an Update Center inventory row.
+pub const UPDATE_CHIP_MIN_W: Pixels = px(96.);
 /// Crisp 1 px hairline thickness (top specular rim, tree guide).
 pub const HAIRLINE: Pixels = px(1.);
 /// Recessed Central Facet secondary sidebar width (`212..=220 px`).

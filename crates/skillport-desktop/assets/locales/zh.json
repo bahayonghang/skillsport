@@ -2166,6 +2166,8 @@
       "repositorySource": "仓库：{{repository}}",
       "repositorySourceUnknown": "仓库：未知",
       "sourcePath": "源路径：{{path}}",
+      "sourcePathRoot": "仓库根目录",
+      "sourceDetails": "来源详情",
       "sourceRepositoryLabel": "仓库",
       "sourceRepositoryUnknown": "未知仓库",
       "sourcePathLabel": "路径",
