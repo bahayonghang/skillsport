@@ -1,8 +1,9 @@
-//! One process owns the app-data override. No GitHub-backed sources.
+//! One process owns the app-data override. No live network provider calls.
 mod support;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
 use skillport_core::{db, paths, runtime, test_support};
 use skillport_desktop::core_state::CoreState;
+use skillport_desktop::theme::tokens::size as token_size;
 use support::shell::{mount_shell_with, ShellOptions};
 use support::ui::{click, modal_ids, press, redraw};
 
@@ -22,6 +23,42 @@ fn tap(cx: &mut VisualTestContext, id: &'static str) {
     click(cx, p.x, p.y)
 }
 
+fn assert_centered_dialog(
+    cx: &mut VisualTestContext,
+    viewport_w: f32,
+    viewport_h: f32,
+    label: &str,
+) {
+    wait(cx, "modal-surface");
+    wait(cx, "dialog-close");
+    let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+    let left_margin = surface.origin.x;
+    let right_margin = px(viewport_w) - surface.right();
+    assert!(
+        (left_margin - right_margin).abs() <= px(2.),
+        "{label}: expected centered dialog, got left={left_margin:?}, right={right_margin:?}, bounds={surface:?}"
+    );
+    assert!(
+        left_margin > px(4.) && right_margin > px(4.),
+        "{label}: centered dialog must not hug right edge like a sheet: {surface:?}"
+    );
+    assert!(
+        surface.origin.y >= token_size::TITLE_BAR,
+        "{label}: dialog must stay below title bar: {surface:?}"
+    );
+    assert!(
+        surface.bottom() <= px(viewport_h) + px(1.),
+        "{label}: dialog must not overflow viewport bottom {viewport_h}: {surface:?}"
+    );
+}
+
+fn click_scrim_outside(cx: &mut VisualTestContext) {
+    let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+    let x = (surface.origin.x * 0.5).max(px(4.));
+    let y = token_size::TITLE_BAR + px(12.);
+    click(cx, x, y);
+}
+
 #[gpui::test]
 fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     cx: &mut TestAppContext,
@@ -31,7 +68,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     paths::set_app_data_dir_override(dir.path()).unwrap();
     let core = CoreState::pending();
     let state=cx.foreground_executor().block_test(runtime::spawn(async{
-        let state=test_support::app_state(test_support::mem_pool().await);
+        let state=test_support::app_state(test_support::mem_pool_single_conn().await);
         for agent in db::get_all_agents(&state.db).await.unwrap(){
             let root=if agent.id=="central"{paths::central_skills_dir()}else{paths::app_data_dir().join("platforms").join(&agent.id)};
             test_support::set_agent_dir(&state.db,&agent.id,&root).await;
@@ -79,15 +116,48 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     });
     tap(cx, "detail-update");
     wait(cx, "update-select-beta");
+    assert_centered_dialog(cx, 1200., 800., "detail Open::Confirm");
+    // Open::Confirm must NOT dismiss on backdrop click (explicit confirmation only).
+    click_scrim_outside(cx);
+    assert_eq!(
+        modal_ids(cx).len(),
+        2,
+        "Open::Confirm must ignore scrim clicks"
+    );
     press(cx, "escape");
     assert_eq!(modal_ids(cx).len(), 1);
     wait(cx, "detail-update");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+
+    // Open::Check before any GitHub repo: Sync card is disabled, Regular card selected,
+    // centered dialog closes on scrim click and restores focus to opener.
     tap(cx, "skill-card-select-alpha");
     tap(cx, "central-check-updates");
-    wait(cx, "update-mode-regular");
+    wait(cx, "update-mode-regular-selected");
+    wait(cx, "update-mode-sync-disabled");
     wait(cx, "update-default");
+    assert_centered_dialog(cx, 1200., 800., "Open::Check");
+    let pref_rect = cx.debug_bounds("check-default-preference").unwrap();
+    let footer_rect = cx.debug_bounds("check-form-footer").unwrap();
+    assert!(
+        pref_rect.bottom() <= footer_rect.origin.y + px(1.),
+        "default-mode preference row must sit cleanly separated above Start check footer"
+    );
+    // Clicking disabled Sync card keeps Regular selected.
+    tap(cx, "update-mode-sync");
+    wait(cx, "update-mode-regular-selected");
+    assert!(cx.debug_bounds("preview-repository").is_none());
+    // Unlocked Open::Check dismisses on backdrop click.
+    click_scrim_outside(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "unlocked Open::Check must dismiss on backdrop click"
+    );
+
+    // Reopen Check and run Regular check.
+    tap(cx, "central-check-updates");
+    wait(cx, "update-mode-regular-selected");
     tap(cx, "update-check");
     wait(cx, "update-unsupported-alpha");
     assert!(cx.debug_bounds("update-unsupported-beta").is_none());
@@ -95,11 +165,56 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "reset-beta");
     tap(cx, "cancel-reset");
     assert!(paths::central_skills_dir().join("beta").exists());
-    press(cx, "escape");
+    // Close via header close button.
+    tap(cx, "dialog-close");
     assert!(modal_ids(cx).is_empty());
+
+    // Open::Load (Update Center): verify centered dialog, all 8 regular bucket tabs
+    // (no Skipped), ARIA roving arrow keys + focus tracking, and unlocked backdrop dismiss.
     tap(cx, "skill-card-select-beta");
     tap(cx, "central-update-center");
     wait(cx, "update-select-beta");
+    assert_centered_dialog(cx, 1200., 800., "Open::Load");
+    for regular_tab in [
+        "update-tab-updates",
+        "update-tab-added",
+        "update-tab-missing",
+        "update-tab-failed",
+        "update-tab-duplicates",
+        "update-tab-leftovers",
+        "update-tab-orphans",
+        "update-tab-unsupported",
+    ] {
+        assert!(
+            cx.debug_bounds(regular_tab).is_some(),
+            "regular inventory must expose tab {regular_tab}"
+        );
+    }
+    assert!(
+        cx.debug_bounds("update-tab-skipped").is_none(),
+        "regular inventory must hide repository-sync-only Skipped tab"
+    );
+    // Roving keyboard arrow navigation across bucket tabs with live focus tracking.
+    tap(cx, "update-tab-updates");
+    wait(cx, "update-tab-updates-active");
+    wait(cx, "update-tab-updates-focused");
+    press(cx, "right");
+    wait(cx, "update-tab-added-active");
+    wait(cx, "update-tab-added-focused");
+    press(cx, "end");
+    wait(cx, "update-tab-unsupported-active");
+    wait(cx, "update-tab-unsupported-focused");
+    press(cx, "home");
+    wait(cx, "update-tab-updates-active");
+    wait(cx, "update-tab-updates-focused");
+
+    // Verify 760x480 minimum viewport clamping with zero overflow, then restore 1200x800.
+    cx.simulate_resize(size(px(760.), px(480.)));
+    redraw(cx);
+    assert_centered_dialog(cx, 760., 480., "Open::Load @ 760x480");
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    redraw(cx);
+
     tap(cx, "update-source-0");
     wait(cx, "source-details");
     tap(cx, "done-edit");
@@ -127,16 +242,64 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "cancel-decisions");
     tap(cx, "update-keep-all");
     tap(cx, "apply-decisions");
+    wait(cx, "approve-decisions");
+
+    // Deterministic lock_while test: hold the single SQLite pool connection while Apply
+    // starts so Center stays locked across scrim click, header close button, and Esc,
+    // then release the connection and confirm unlocked scrim click dismisses cleanly.
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let hold_pool = pool.clone();
+    let _hold_task = runtime::spawn(async move {
+        let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+        let _ = held_tx.send(());
+        let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+    });
+    held_rx.recv().expect("sqlite connection held");
+
     tap(cx, "approve-decisions");
-    wait(cx, "update-result");
+    tap(cx, "dialog-close");
+    assert_eq!(
+        modal_ids(cx),
+        ["central-updates"],
+        "header close button must stay blocked while lock_while is active"
+    );
+    click_scrim_outside(cx);
+    assert_eq!(
+        modal_ids(cx),
+        ["central-updates"],
+        "scrim click must stay blocked while lock_while is active"
+    );
     press(cx, "escape");
+    assert_eq!(
+        modal_ids(cx),
+        ["central-updates"],
+        "Esc must stay blocked while lock_while is active"
+    );
+
+    let _ = release_tx.send(());
+    wait(cx, "update-result");
+    click_scrim_outside(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "unlocked Open::Load must dismiss on scrim click after commit completes"
+    );
     assert!(paths::central_skills_dir().join("alpha").exists());
+
+    // Bulk Open::Confirm: centered, blocks scrim click, closes on Esc.
     tap(cx, "central-bulk-update");
     wait(cx, "update-select-beta");
+    assert_centered_dialog(cx, 1200., 800., "bulk Open::Confirm");
     assert!(cx.debug_bounds("update-select-alpha").is_none());
+    click_scrim_outside(cx);
+    assert_eq!(modal_ids(cx), ["central-updates"]);
     press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // Single-card Open::Confirm: centered, confirm applies, then Esc closes.
     tap(cx, "skill-card-action-beta-1");
     wait(cx, "update-select-beta");
+    assert_centered_dialog(cx, 1200., 800., "card Open::Confirm");
     tap(cx, "confirm-update");
     wait(cx, "update-result");
     press(cx, "escape");
@@ -149,6 +312,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert!(!paths::central_skills_dir().join("alpha").exists());
     press(cx, "escape");
 
+    // Open::Scan (Platform cleanup scan): centered dialog, unlocked backdrop dismiss works.
     use skillport_desktop::models::central::updates::Scanned;
     use skillport_desktop::views::central::updates::Review;
     let mut review = Review::empty();
@@ -161,11 +325,13 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     let target = cx.update(|_, cx| h.central.read(cx).library().unwrap().target.clone());
     h.central.update(cx, |_, cx| {
         cx.emit(Scanned {
-            target,
+            target: target.clone(),
             agent: "fixture".into(),
             review: std::sync::Arc::new(review),
         })
     });
+    wait(cx, "edit-cleanup-0");
+    assert_centered_dialog(cx, 1200., 800., "Open::Scan");
     tap(cx, "edit-cleanup-0");
     tap(cx, "cleanup-path-0");
     tap(cx, "done-edit");
@@ -179,13 +345,114 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "cleanup-select");
     tap(cx, "apply-decisions");
     wait(cx, "approve-decisions");
+    click_scrim_outside(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "unlocked Open::Scan must dismiss on scrim click"
+    );
+
+    // Repository-sync 4-bucket review: Added / Skipped / Missing / Failed only,
+    // scroll position resets on tab change, and Skipped edit flow works end-to-end.
+    let mut sync_review = Review::empty();
+    sync_review.repository = true;
+    for idx in 0..10 {
+        sync_review.data.remote_added.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": "acme-org/skills-pack",
+                "sourcePath": format!("skills/add-{idx}"),
+                "skillId": format!("add-{idx}"),
+                "skillName": format!("Added Skill {idx}"),
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+    }
+    sync_review.skipped.push(
+        serde_json::from_value(serde_json::json!({
+            "repositoryId": "acme-org/skills-pack",
+            "sourcePath": "skills/skipped-one",
+            "skillId": "skipped-one",
+            "skillName": "Skipped Skill",
+            "conflictExistingSkillId": null
+        }))
+        .unwrap(),
+    );
+    h.central.update(cx, |_, cx| {
+        cx.emit(Scanned {
+            target: target.clone(),
+            agent: "fixture".into(),
+            review: std::sync::Arc::new(sync_review),
+        })
+    });
+    wait(cx, "update-tab-added-active");
+    for sync_tab in [
+        "update-tab-added",
+        "update-tab-skipped",
+        "update-tab-missing",
+        "update-tab-failed",
+    ] {
+        assert!(
+            cx.debug_bounds(sync_tab).is_some(),
+            "repository-sync review must expose {sync_tab}"
+        );
+    }
+    for hidden_tab in [
+        "update-tab-updates",
+        "update-tab-duplicates",
+        "update-tab-leftovers",
+        "update-tab-orphans",
+        "update-tab-unsupported",
+    ] {
+        assert!(
+            cx.debug_bounds(hidden_tab).is_none(),
+            "repository-sync review must hide {hidden_tab}"
+        );
+    }
+    // Verify scroll position resets on tab change.
+    wait(cx, "addition-add-0");
+    let first_y_before = cx.debug_bounds("addition-add-0").unwrap().origin.y;
+    let list_bounds = cx.debug_bounds("update-inventory-list").unwrap();
+    cx.simulate_event(ScrollEvent {
+        position: list_bounds.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-220.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    let scrolled = cx
+        .debug_bounds("addition-add-0")
+        .is_none_or(|b| b.origin.y < first_y_before);
+    assert!(
+        scrolled,
+        "virtual inventory list must scroll before tab switch"
+    );
+    tap(cx, "update-tab-added");
+    press(cx, "right");
+    wait(cx, "update-tab-skipped-active");
+    wait(cx, "update-tab-skipped-focused");
+    wait(cx, "addition-skipped-one");
+    // Exercise Skipped bucket edit regression (choose Reshow -> done).
+    tap(cx, "edit-addition-0");
+    tap(cx, "choose-reshow");
+    tap(cx, "done-edit");
+    wait(cx, "addition-skipped-one");
+    // Navigate back to Added and confirm scroll reset to item 0 at top.
+    tap(cx, "update-tab-skipped");
+    press(cx, "left");
+    wait(cx, "update-tab-added-active");
+    wait(cx, "addition-add-0");
+    let first_y_after = cx.debug_bounds("addition-add-0").unwrap().origin.y;
+    assert_eq!(
+        first_y_after, first_y_before,
+        "switching tabs must reset virtual list scroll back to top"
+    );
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 
-    // Seed a fresh Central skill bound to a syncable GitHub repository and verify
-    // the top-right Check updates CTA reacts live when default update mode toggles
-    // between Regular (skills count) and Sync (repositories count), matching
-    // Update Center's check flow and empty-result disable guard.
+    // Seed a fresh Central skill bound to a syncable GitHub repository and verify:
+    // 1. Both Regular and Sync Radio Cards work with keyboard/mouse;
+    // 2. Saving persistent default preference does NOT overwrite the active one-off selection;
+    // 3. Reopening the dialog initializes from the new persisted default;
+    // 4. Header CTA reacts live and empty-result disable guard holds.
     cx.foreground_executor()
         .block_test(runtime::spawn(async move {
             test_support::seed_central_skill(
@@ -224,16 +491,31 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     let regular_width = cx.debug_bounds("central-check-updates").unwrap().size.width;
 
     tap(cx, "central-check-updates");
-    wait(cx, "update-mode-regular");
+    wait(cx, "update-mode-regular-selected");
     assert!(
         cx.debug_bounds("preview-repository").is_none(),
         "Regular default mode must not start in Sync mode"
     );
+    // Explicitly choose Regular Radio Card, then save persistent default = Sync:
+    // the active one-off selection must remain Regular (isolated from default preference).
+    tap(cx, "update-mode-regular");
+    wait(cx, "update-mode-regular-selected");
     tap(cx, "update-default");
     press(cx, "down");
     press(cx, "enter");
-    wait(cx, "preview-repository");
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("update-mode-regular-selected").is_some(),
+        "changing default-mode preference must not overwrite current manual selection"
+    );
+    assert!(
+        cx.debug_bounds("preview-repository").is_none(),
+        "one-off Regular selection must stay Regular after saving Sync default"
+    );
+    // Switching Radio Card to Sync exposes Sync preview immediately.
     tap(cx, "update-mode-sync");
+    wait(cx, "update-mode-sync-selected");
+    wait(cx, "preview-repository");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 
@@ -247,11 +529,17 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         "Sync mode repo-count CTA must update live: regular={regular_width:?}, sync={sync_width:?}"
     );
     tap(cx, "central-check-updates");
+    wait(cx, "update-mode-sync-selected");
     wait(cx, "preview-repository");
+    // Manual switch back to Regular stays Regular even if default dropdown is saved again.
+    tap(cx, "update-mode-regular");
+    wait(cx, "update-mode-regular-selected");
+    assert!(cx.debug_bounds("preview-repository").is_none());
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 
-    // Empty filtered results disable Check updates while keeping Update Center openable.
+    // Empty filtered results disable Check updates while keeping Update Center openable,
+    // and switching Active Target auto-closes an open Update Center dialog.
     tap(cx, "central-search");
     cx.simulate_input("no-such-skill-xyz");
     cx.executor()
@@ -266,6 +554,13 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "central-update-center");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);
-    press(cx, "escape");
-    assert!(modal_ids(cx).is_empty());
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    support::shell::settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    redraw(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "switching Active Target must auto-close the open Update Center dialog"
+    );
 }

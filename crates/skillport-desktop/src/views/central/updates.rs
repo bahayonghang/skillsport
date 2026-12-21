@@ -35,6 +35,20 @@ pub enum Tab {
     Unsupported,
 }
 
+impl Tab {
+    pub const ALL: [Tab; 9] = [
+        Self::Updates,
+        Self::Added,
+        Self::Skipped,
+        Self::Missing,
+        Self::Failed,
+        Self::Duplicates,
+        Self::Leftovers,
+        Self::Orphans,
+        Self::Unsupported,
+    ];
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     Pending,

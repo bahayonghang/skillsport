@@ -2052,6 +2052,18 @@
         "failed": "Failed ({{count}})",
         "unsupported": "Unsupported ({{count}})"
       },
+      "tabLabels": {
+        "listAria": "Update review categories",
+        "updatable": "Updates",
+        "added": "Added",
+        "skipped": "Skipped",
+        "missing": "Removed",
+        "failed": "Failed",
+        "duplicates": "Duplicates",
+        "deletedPlatformCopies": "Leftovers",
+        "orphans": "Orphans",
+        "unsupported": "Unsupported"
+      },
       "applyAll": "Apply all ({{count}})",
       "applySelected": "Apply selected ({{count}})",
       "selectionSummary": "Selected: {{updatable}} update(s), {{added}} addition(s), {{missing}} removal decision(s), {{duplicates}} duplicate path(s), {{deletedPlatformCopies}} leftover path(s)",
@@ -2279,6 +2291,8 @@
       },
       "inlineLabel": "Update mode",
       "inlineHint": "Each check opens a confirmation with the selected mode.",
+      "defaultPreferenceLabel": "Default mode for future checks",
+      "defaultPreferenceHint": "Preselects future checks without changing the mode chosen above.",
       "regular": {
         "title": "Regular check",
         "description": "Only checks whether currently installed Central skills have content updates.",

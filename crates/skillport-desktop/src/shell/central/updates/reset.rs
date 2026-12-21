@@ -114,7 +114,7 @@ impl Center {
                     Button::new("confirm-reset", count(u::resetUnknownSourceConfirm, n))
                         .disabled(n == 0)
                         .destructive()
-                        .on_click(cx.listener(|m, _, _, cx| {
+                        .on_click(cx.listener(|m, _, w, cx| {
                             if let Some(form) = &m.reset {
                                 m.run(
                                     Command::Reset {
@@ -126,6 +126,7 @@ impl Center {
                                             .collect(),
                                         agents: form.selected.iter().cloned().collect(),
                                     },
+                                    w,
                                     cx,
                                 );
                             }

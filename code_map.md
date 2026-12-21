@@ -91,12 +91,13 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   See `models/central/{transfer,tags}.rs` for target-scoped work,
   `views/central/portability.rs` for bundle decisions and
   `tests/central_transfers.rs` for the native picker and review flows.
-- GPUI Central updates start in `src/shell/central/updates.rs` under
-  `crates/skillport-desktop/`. Scope, tab priority and decisions are in
-  `src/views/central/updates.rs`. Target-bound commands and progress live in
-  `src/models/central/{updates,progress}.rs`. The Platform scan passes the
-  current agent and its rows directly to the same sheet. See
-  `tests/central_updates.rs` and `tests/platform_page.rs`.
+- GPUI Central updates start in `src/shell/central/updates.rs` (centered modal
+  dialog) under `crates/skillport-desktop/`, with mode cards in
+  `updates/check_form.rs` and bucket tabs in `updates/tabs.rs`. Scope, tab
+  priority and decisions are in `src/views/central/updates.rs`. Target-bound
+  commands and progress live in `src/models/central/{updates,progress}.rs`. The
+  Platform scan passes the current agent and its rows directly to the same
+  centered dialog. See `tests/central_updates.rs` and `tests/platform_page.rs`.
 - GPUI platform pages start at `crates/skillport-desktop/src/shell/platform.rs`.
   `models/platforms/catalog.rs` scopes reads and cleanup scans to one target and agent.
   `views/platform.rs` handles source filters, grouping, sorting and usage ranks.

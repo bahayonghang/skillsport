@@ -2052,6 +2052,18 @@
         "failed": "失败 ({{count}})",
         "unsupported": "无法检查 ({{count}})"
       },
+      "tabLabels": {
+        "listAria": "更新审阅分类",
+        "updatable": "可更新",
+        "added": "新增",
+        "skipped": "已跳过",
+        "missing": "已删除",
+        "failed": "失败",
+        "duplicates": "平台冗余",
+        "deletedPlatformCopies": "平台残留",
+        "orphans": "失链",
+        "unsupported": "无法检查"
+      },
       "applyAll": "应用全部 ({{count}})",
       "applySelected": "应用已选项 ({{count}})",
       "selectionSummary": "已选：可更新 {{updatable}} 项，远端新增 {{added}} 项，删除决策 {{missing}} 项，平台冗余路径 {{duplicates}} 条，平台残留路径 {{deletedPlatformCopies}} 条",
@@ -2279,6 +2291,8 @@
       },
       "inlineLabel": "更新模式",
       "inlineHint": "点击检查时会先确认本次使用的模式。",
+      "defaultPreferenceLabel": "后续检查默认模式",
+      "defaultPreferenceHint": "仅用于下次打开时预选，修改此处不会覆盖上方已选模式。",
       "regular": {
         "title": "常规检查",
         "description": "只检查当前已安装到中央技能库的技能内容是否可更新。",

@@ -1,4 +1,5 @@
-//! One Update Center for scoped checks, inventory and repository review.
+//! One centered Update Center dialog for scoped checks, inventory review,
+//! explicit update confirmations, and Platform cleanup scans.
 use super::*;
 use crate::i18n::keys::central::{updateCenter as u, updateCheckMode as mode};
 use crate::models::central::updates::{Command, Report, Updated};
@@ -6,20 +7,22 @@ use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
 use crate::views::central::updates::{
     resolve_check_scope, CheckRepo, CheckScopeInput, Draft, Opener, ResolvedCheckScope, Review, Tab,
 };
-use gpui::{Div, WeakEntity};
+use gpui::{Div, FocusHandle, WeakEntity};
 use skillport_core::services::central_updates::inventory::{
     MirrorPlan, SkillRefreshMode, SkillRefreshScope, UnsupportedSkillReasonCode,
 };
 use std::{cell::Cell, rc::Rc};
 
 mod approval;
+mod check_form;
 mod cleanup;
 mod edit;
 mod inventory;
 mod progress;
 mod reset;
+mod tabs;
 
-const SHEET: &str = "central-updates";
+const DIALOG: &str = "central-updates";
 pub struct SettingsLink(pub &'static str);
 impl EventEmitter<SettingsLink> for CentralPage {}
 
@@ -144,6 +147,7 @@ impl CentralPage {
     ) {
         let check = matches!(command, Open::Check);
         let confirm = matches!(command, Open::Confirm(_));
+        let dismiss_on_backdrop = !confirm;
         let preference = self.preferences.read(cx).sources.clone();
         let locked = Rc::new(Cell::new(false));
         let page = cx.weak_entity();
@@ -152,7 +156,7 @@ impl CentralPage {
             cx.observe_in(&self.target, w, |this, target, w, cx| {
                 if target.read(cx).state().active().id != this.library.target {
                     this.locked.set(false);
-                    ui::close_dialog(SHEET, w, cx);
+                    ui::close_dialog(DIALOG, w, cx);
                 }
             })
             .detach();
@@ -162,13 +166,18 @@ impl CentralPage {
             })
             .detach();
             cx.observe(&preference, |this, p, cx| {
-                if this.check && p.read(cx).load().is_ready() {
+                if this.check
+                    && p.read(cx).load().is_ready()
+                    && !this.manual_mode_selected
+                    && !this.mode_initialized
+                {
                     let mode = if p.read(cx).mode() == UpdateCheckMode::Sync {
                         SkillRefreshMode::Sync
                     } else {
                         SkillRefreshMode::Regular
                     };
                     this.scope = this.opener.check(mode);
+                    this.mode_initialized = true;
                 }
                 cx.notify()
             })
@@ -185,6 +194,11 @@ impl CentralPage {
                 }
             })
             .detach();
+            let tab_focus = Tab::ALL
+                .into_iter()
+                .map(|tab| (tab, cx.focus_handle()))
+                .collect();
+            let check_mode_focus = [cx.focus_handle(), cx.focus_handle()];
             Center {
                 reset: None,
                 mirror: None,
@@ -192,6 +206,8 @@ impl CentralPage {
                 queued: None,
                 pane: Pane::List,
                 focus: cx.focus_handle(),
+                tab_focus,
+                check_mode_focus,
                 central: self.central.clone(),
                 page,
                 library,
@@ -199,6 +215,8 @@ impl CentralPage {
                 scope,
                 local,
                 preference: preference.clone(),
+                mode_initialized: false,
+                manual_mode_selected: false,
                 busy: false,
                 expanded: false,
                 retry: Vec::new(),
@@ -216,33 +234,41 @@ impl CentralPage {
                 errors_scroll: ui::VirtualListScrollHandle::new(),
             }
         });
-        Dialog::sheet(
-            SHEET,
+        let mut dialog = Dialog::new(
+            DIALOG,
             t(if confirm {
                 c::updateConfirmTitle
             } else {
                 u::title
             }),
         )
-        .width(size::WINDOW_MIN_W.min(w.viewport_size().width))
+        .closable()
+        .width(size::UPDATE_DIALOG_W)
         .body(view.clone())
-        .lock_while(locked)
-        .open(w, cx);
+        .lock_while(locked);
+        if dismiss_on_backdrop {
+            dialog = dialog.dismiss_on_backdrop();
+        }
+        dialog.open(w, cx);
         match command {
             Open::Check => {
                 preference.update(cx, |m, cx| m.ensure_loaded(cx));
+                let ready = preference.read(cx).load().is_ready();
                 let mode = if preference.read(cx).mode() == UpdateCheckMode::Sync {
                     SkillRefreshMode::Sync
                 } else {
                     SkillRefreshMode::Regular
                 };
                 view.update(cx, |m, cx| {
-                    m.scope = m.opener.check(mode);
+                    if ready {
+                        m.scope = m.opener.check(mode);
+                        m.mode_initialized = true;
+                    }
                     cx.notify()
                 });
             }
-            Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), cx)),
-            Open::Load => view.update(cx, |m, cx| m.run(Command::Load, cx)),
+            Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), w, cx)),
+            Open::Load => view.update(cx, |m, cx| m.run(Command::Load, w, cx)),
             Open::Scan(data) => view.update(cx, |m, cx| {
                 m.present(data);
                 cx.notify()
@@ -259,7 +285,9 @@ struct Center {
     pane: Pane,
     confirm: bool,
     report: Option<Report>,
-    focus: gpui::FocusHandle,
+    focus: FocusHandle,
+    tab_focus: HashMap<Tab, FocusHandle>,
+    check_mode_focus: [FocusHandle; 2],
     central: Entity<CentralModel>,
     page: WeakEntity<CentralPage>,
     library: Arc<Library>,
@@ -267,6 +295,8 @@ struct Center {
     scope: SkillRefreshScope,
     local: bool,
     preference: Entity<SkillSourcesModel>,
+    mode_initialized: bool,
+    manual_mode_selected: bool,
     busy: bool,
     expanded: bool,
     retry: Vec<String>,
@@ -320,6 +350,50 @@ fn count(key: i18n::Key, n: usize) -> SharedString {
 }
 
 impl Center {
+    fn set_locked(&self, locked: bool, w: &mut Window, cx: &mut App) {
+        self.locked.set(locked);
+        if let Some(layer) = ui::OverlayLayer::of(w, cx) {
+            layer.update(cx, |_, cx| cx.notify());
+        }
+    }
+    fn reset_inventory_scroll(&mut self) {
+        self.scroll.set_offset(Default::default());
+        self.scroll = ui::VirtualListScrollHandle::new();
+    }
+    pub(super) fn select_tab(
+        &mut self,
+        tab: Tab,
+        move_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.reset_inventory_scroll();
+        }
+        if move_focus {
+            if let Some(handle) = self.tab_focus.get(&tab) {
+                handle.focus(w, cx);
+            }
+        }
+        cx.notify();
+    }
+    pub(super) fn select_check_mode(
+        &mut self,
+        value: SkillRefreshMode,
+        move_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.manual_mode_selected = true;
+        self.mode_initialized = true;
+        self.scope = self.opener.check(value);
+        if move_focus {
+            let idx = usize::from(value == SkillRefreshMode::Sync);
+            self.check_mode_focus[idx].focus(w, cx);
+        }
+        cx.notify();
+    }
     fn show_pane(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
         if pane != Pane::Mirror {
             self.mirror = None;
@@ -329,7 +403,7 @@ impl Center {
         cx.notify();
     }
     fn present(&mut self, r: Arc<Review>) {
-        self.scroll = ui::VirtualListScrollHandle::new();
+        self.reset_inventory_scroll();
         self.tab = r.preferred();
         self.draft = Some(Draft::new(&r, self.scope.agent_ids.as_deref(), self.local));
         self.review = Some(r);
@@ -341,7 +415,7 @@ impl Center {
             cx.notify();
         }
     }
-    fn run(&mut self, command: Command, cx: &mut Context<Self>) {
+    fn run(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -369,14 +443,14 @@ impl Center {
             model.run_update(&self.library.target, self.scope.clone(), command, cx)
         });
         self.busy = started;
-        self.locked.set(started && protect);
+        self.set_locked(started && protect, w, cx);
         if !started {
             self.error = Some(t(keys::shell::operationFailed))
         }
         cx.notify();
     }
     fn finish(&mut self, event: &Updated, w: &mut Window, cx: &mut Context<Self>) {
-        self.locked.set(false);
+        self.set_locked(false, w, cx);
         if !std::mem::take(&mut self.busy) {
             return;
         }
@@ -397,7 +471,7 @@ impl Center {
                     self.queued = Some(review.clone());
                     self.confirm = true;
                     self.check = false;
-                    self.run(Command::Confirm(outcome.before_sync.clone()), cx);
+                    self.run(Command::Confirm(outcome.before_sync.clone()), w, cx);
                     return;
                 }
             }
@@ -462,7 +536,7 @@ impl Center {
         cx.notify()
     }
     fn settings(&self, id: &'static str, w: &mut Window, cx: &mut Context<Self>) {
-        ui::close_dialog(SHEET, w, cx);
+        ui::close_dialog(DIALOG, w, cx);
         self.page.update(cx, |_, cx| cx.emit(SettingsLink(id))).ok();
     }
     fn scope_label(&self) -> SharedString {
@@ -470,112 +544,17 @@ impl Center {
             .describe(&self.scope, |id| self.repo_label(Some(id)).to_string())
             .full_text()
     }
-    fn check_form(&self, cx: &Context<Self>) -> Div {
-        let sync = self.scope.mode == Some(SkillRefreshMode::Sync);
-        let available = !self.opener.syncable.is_empty();
-        let ready =
-            self.preference.read(cx).load().is_ready() && !self.preference.read(cx).saving_mode();
-        let mut body = stack()
-            .child(div().text_role(TextRole::Title).child(t(mode::title)))
-            .child(self.scope_label());
-        for (id, label, desc, value) in [
-            (
-                "update-mode-regular",
-                mode::regular::title,
-                mode::regular::description,
-                SkillRefreshMode::Regular,
-            ),
-            (
-                "update-mode-sync",
-                mode::sync::title,
-                if available {
-                    mode::sync::description
-                } else {
-                    mode::sync::disabledNoRepository
-                },
-                SkillRefreshMode::Sync,
-            ),
-        ] {
-            let mut choice = Button::new(id, t(label))
-                .disabled(!ready || value == SkillRefreshMode::Sync && !available)
-                .on_click(cx.listener(move |m, _, _, cx| {
-                    m.scope = m.opener.check(value);
-                    cx.notify()
-                }));
-            if self.scope.mode == Some(value) {
-                choice = choice.icon(IconName::Check)
-            }
-            body = body.child(
-                stack()
-                    .child(div().debug_selector(move || id.into()).child(choice))
-                    .child(note(t(desc), cx)),
-            );
-        }
-        if sync {
-            body = body.child(note(t(mode::sync::scope), cx))
-        }
-        if sync && ready {
-            let ids = self
-                .scope
-                .repository_ids
-                .clone()
-                .unwrap_or_else(|| self.opener.syncable.clone());
-            body = body.child(tagged(
-                "preview-repository",
-                Button::new("preview-repository", t(c::repositorySyncTitle)).on_click(
-                    cx.listener(move |m, _, _, cx| m.run(Command::Repository(ids.clone()), cx)),
-                ),
-            ));
-            body = body.child(note(t(c::repositorySyncLargeDialogDesc), cx));
-        }
-        if let Load::Failed(e) = self.preference.read(cx).load() {
-            body = body.child(i18n::format_backend_error(e)).child(
-                Button::new("retry-mode", t(keys::common::retry)).on_click(
-                    cx.listener(|m, _, _, cx| m.preference.update(cx, |s, cx| s.reload(cx))),
-                ),
-            );
-        }
-        if let Some(err) = self.preference.read(cx).last_error() {
-            body = body.child(i18n::format_backend_error(err))
-        }
-        body.child(note(t(mode::note), cx))
-            .child(
-                line()
-                    .justify_between()
-                    .child(t(mode::inlineLabel))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .debug_selector(|| "update-default".into())
-                            .child(crate::shell::settings::update_mode_select(
-                                "update-default",
-                                &self.preference,
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div().debug_selector(|| "update-check".into()).child(
-                            Button::new("update-check", t(mode::confirm))
-                                .primary()
-                                .disabled(!ready)
-                                .on_click(cx.listener(|m, _, _, cx| m.run(Command::Refresh, cx))),
-                        ),
-                    ),
-            )
-            .child(note(t(mode::inlineHint), cx))
-    }
 }
 impl Render for Center {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = if self.busy {
             self.progress(cx)
         } else if self.reset.is_some() {
             self.reset_form(cx)
         } else if self.check {
-            self.check_form(cx)
+            self.check_form(window, cx)
         } else {
-            self.inventory(cx)
+            self.inventory(window, cx)
         };
         let mut root = stack().id("center").track_focus(&self.focus);
         if self.report.is_some() {

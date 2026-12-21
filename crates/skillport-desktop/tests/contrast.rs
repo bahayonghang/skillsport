@@ -224,6 +224,11 @@ fn four_chains_pass_every_gate() {
             }
             for (text_role, wash_role) in [
                 (Role::AccentText, Role::AccentWash),
+                (Role::Ink, Role::AccentWash),
+                (Role::Muted, Role::AccentWash),
+                (Role::Ink, Role::TileBg),
+                (Role::Muted, Role::TileBg),
+                (Role::Muted, Role::Hover),
                 (Role::SecondaryText, Role::SecondaryWash),
                 (Role::WarningText, Role::WarningWash),
                 (Role::InfoText, Role::InfoWash),

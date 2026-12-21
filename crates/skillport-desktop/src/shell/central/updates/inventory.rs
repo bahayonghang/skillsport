@@ -4,20 +4,6 @@ use skillport_core::services::central_updates::inventory::{
     FailedRepository, SkillRefreshScopeKind as Kind,
 };
 
-fn tab_label(t: Tab) -> (&'static str, i18n::Key) {
-    use Tab::*;
-    match t {
-        Updates => ("update-tab-updates", u::tabs::updatable),
-        Added => ("update-tab-added", u::tabs::added),
-        Skipped => ("update-tab-skipped", c::repositorySyncSkippedChip),
-        Missing => ("update-tab-missing", u::tabs::missing),
-        Failed => ("update-tab-failed", u::tabs::failed),
-        Duplicates => ("update-tab-duplicates", u::tabs::duplicates),
-        Leftovers => ("update-tab-leftovers", u::tabs::deletedPlatformCopies),
-        Unsupported => ("update-tab-unsupported", u::tabs::unsupported),
-        Orphans => ("update-tab-orphans", u::tabs::orphans),
-    }
-}
 pub(super) fn toggle(set: &mut HashSet<String>, id: &str) {
     if !set.remove(id) {
         set.insert(id.into());
@@ -65,7 +51,7 @@ impl Center {
         let scope = ui::Select::new("update-scope", t(u::scopeLabel))
             .options(options.iter().map(|(_, key)| t(*key)))
             .selected(options.iter().position(|(k, _)| *k == self.scope.kind))
-            .on_change(move |index, _, cx| {
+            .on_change(move |index, w, cx| {
                 entity
                     .update(cx, |m, cx| {
                         m.scope = m.opener.request(
@@ -73,7 +59,7 @@ impl Center {
                             m.scope.mode.unwrap_or(SkillRefreshMode::Regular),
                         );
                         m.review = None;
-                        m.run(Command::Load, cx);
+                        m.run(Command::Load, w, cx);
                     })
                     .ok();
             });
@@ -83,7 +69,7 @@ impl Center {
             .selected(Some(usize::from(
                 self.scope.mode == Some(SkillRefreshMode::Sync),
             )))
-            .on_change(move |index, _, cx| {
+            .on_change(move |index, w, cx| {
                 entity
                     .update(cx, |m, cx| {
                         m.scope.mode = Some(if index == 0 {
@@ -92,17 +78,18 @@ impl Center {
                             SkillRefreshMode::Sync
                         });
                         m.review = None;
-                        m.run(Command::Load, cx);
+                        m.run(Command::Load, w, cx);
                     })
                     .ok();
             });
         let mut tools = stack().child(
             line()
+                .flex_wrap()
                 .child(div().flex_1().min_w_0().child(scope))
                 .child(div().flex_1().min_w_0().child(mode))
                 .child(
                     Button::new("refresh-inventory", t(u::refreshButton))
-                        .on_click(cx.listener(|m, _, _, cx| m.run(Command::Refresh, cx))),
+                        .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
                 )
                 .child(
                     Button::new("clear-inventory", t(u::clearInventory))
@@ -121,31 +108,9 @@ impl Center {
                 "preview-reset",
                 Button::new("preview-reset", t(u::resetUnknownSource))
                     .ghost()
-                    .on_click(cx.listener(|m, _, _, cx| m.run(Command::PreviewReset, cx))),
+                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::PreviewReset, w, cx))),
             )),
         )
-    }
-    fn tabs(&self, r: &Review, cx: &Context<Self>) -> Div {
-        line().flex_wrap().children(r.tabs().iter().map(|&tab| {
-            let (id, key) = tab_label(tab);
-            let button = Button::new(id, count(key, r.count(tab))).on_click(cx.listener(
-                move |m, _, _, cx| {
-                    if m.tab != tab {
-                        m.scroll = ui::VirtualListScrollHandle::new();
-                    }
-                    m.tab = tab;
-                    cx.notify()
-                },
-            ));
-            tagged(
-                id,
-                if self.tab == tab {
-                    button.icon(IconName::Check)
-                } else {
-                    button.ghost()
-                },
-            )
-        }))
     }
     fn tab_controls(&self, r: &Review, cx: &Context<Self>) -> Div {
         let mut tools = line().flex_wrap();
@@ -181,8 +146,8 @@ impl Center {
                 if let Some((ids, mode)) = r.retry(None) {
                     tools = tools.child(
                         Button::new("retry-all", count(u::failed::retryAll, ids.len())).on_click(
-                            cx.listener(move |m, _, _, cx| {
-                                m.run(Command::Retry(ids.clone(), mode), cx)
+                            cx.listener(move |m, _, w, cx| {
+                                m.run(Command::Retry(ids.clone(), mode), w, cx)
                             }),
                         ),
                     );
@@ -192,7 +157,7 @@ impl Center {
         }
         tools
     }
-    pub(super) fn inventory(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if (self.confirm || !self.opener.agents.is_empty())
             && self.report.is_some()
             && self.review.is_some()
@@ -202,7 +167,7 @@ impl Center {
         let Some(review) = &self.review else {
             return stack().child(
                 Button::new("load", t(keys::common::retry))
-                    .on_click(cx.listener(|m, _, _, cx| m.run(Command::Load, cx))),
+                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::Load, w, cx))),
             );
         };
         let len = review.count(self.tab);
@@ -224,7 +189,7 @@ impl Center {
             }
             body = body
                 .child(self.tools(review, cx))
-                .child(self.tabs(review, cx));
+                .child(self.tabs(review, window, cx));
             if let Some(e) = &review.preview_error {
                 body = body.child(i18n::format_backend_error(e))
             }
@@ -252,7 +217,12 @@ impl Center {
             |m, range, _, cx| range.map(|i| m.row(i, cx)).collect(),
         )
         .track_scroll(&self.scroll);
-        body = body.child(div().h(size::PAGE_HEADER * (len.min(6) as f32)).child(list));
+        body = body.child(
+            div()
+                .debug_selector(|| "update-inventory-list".into())
+                .h(size::PAGE_HEADER * (len.min(6) as f32))
+                .child(list),
+        );
         if self.confirm {
             if self.queued.is_some() {
                 body = body.child(
@@ -270,7 +240,7 @@ impl Center {
                             Button::new("confirm-update", count(c::updateConfirmApply, n))
                                 .primary()
                                 .disabled(n == 0)
-                                .on_click(cx.listener(|m, _, _, cx| m.apply(false, cx))),
+                                .on_click(cx.listener(|m, _, w, cx| m.apply(false, w, cx))),
                         ),
                     ),
             );
@@ -297,7 +267,7 @@ impl Center {
         }
         body
     }
-    pub(super) fn apply(&mut self, cleanup_only: bool, cx: &mut Context<Self>) {
+    pub(super) fn apply(&mut self, cleanup_only: bool, w: &mut Window, cx: &mut Context<Self>) {
         if let (Some(review), Some(d)) = (&self.review, &self.draft) {
             match d.decisions(review, cleanup_only) {
                 Ok(decisions) => self.run(
@@ -306,6 +276,7 @@ impl Center {
                     } else {
                         Command::Apply(Box::new(decisions))
                     },
+                    w,
                     cx,
                 ),
                 Err(e) => {
@@ -442,7 +413,7 @@ impl Center {
                                 }),
                             )
                             .on_click(cx.listener(
-                                move |m, _, _, cx| m.run(Command::Retry(ids.clone(), mode), cx),
+                                move |m, _, w, cx| m.run(Command::Retry(ids.clone(), mode), w, cx),
                             )),
                         ),
                 );

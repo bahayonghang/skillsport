@@ -18,7 +18,7 @@ impl Center {
             actions = actions.child(tagged(
                 "force-mirror",
                 Button::new("force-mirror", t(u::forceMirrorRepositories))
-                    .on_click(cx.listener(|m, _, _, cx| m.run(Command::PreviewMirror, cx))),
+                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::PreviewMirror, w, cx))),
             ))
         }
         actions
@@ -142,22 +142,22 @@ impl Center {
                 u::actions::apply
             }),
         )
-        .on_click(cx.listener(move |m, _, _, cx| match pane {
-            Pane::Clear => m.run(Command::Clear, cx),
-            Pane::Cleanup => m.apply(true, cx),
+        .on_click(cx.listener(move |m, _, w, cx| match pane {
+            Pane::Clear => m.run(Command::Clear, w, cx),
+            Pane::Cleanup => m.apply(true, w, cx),
             Pane::Mirror => {
                 if let Some(plan) = m.mirror.take() {
-                    m.run(Command::Mirror(plan), cx)
+                    m.run(Command::Mirror(plan), w, cx)
                 }
             }
             Pane::Force => {
                 if let (Some(review), Some(d)) = (&m.review, &m.draft) {
                     if let Some(req) = d.force(review) {
-                        m.run(Command::Force(req), cx)
+                        m.run(Command::Force(req), w, cx)
                     }
                 }
             }
-            _ => m.apply(false, cx),
+            _ => m.apply(false, w, cx),
         }));
         body.child(
             line()

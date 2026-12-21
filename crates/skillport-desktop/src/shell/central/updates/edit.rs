@@ -1,5 +1,5 @@
 //! Decision editor for one virtual row. A single retained input belongs to
-//! the sheet, never to a recycled list cell.
+//! the dialog, never to a recycled list cell.
 use super::inventory::toggle;
 use super::*;
 use crate::views::central::updates::Choice;
