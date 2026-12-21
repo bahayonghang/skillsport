@@ -21,6 +21,20 @@ impl Preview {
             selected: HashSet::new(),
         }
     }
+    pub(super) fn preview_count(&self) -> usize {
+        self.data.previews.len()
+    }
+    pub(super) fn command(&self) -> Command {
+        Command::Reset {
+            skills: self
+                .data
+                .previews
+                .iter()
+                .map(|p| p.skill_id.clone())
+                .collect(),
+            agents: self.selected.iter().cloned().collect(),
+        }
+    }
 }
 impl Center {
     pub(super) fn reset_form(&mut self, cx: &mut Context<Self>) -> Div {
@@ -95,43 +109,6 @@ impl Center {
                     }),
             );
         }
-        body.child(
-            line()
-                .justify_end()
-                .child(tagged(
-                    "cancel-reset",
-                    Button::new("cancel-reset", t(keys::common::cancel)).on_click(cx.listener(
-                        |m, _, w, cx| {
-                            m.reset = None;
-                            m.error = None;
-                            m.focus.focus(w, cx);
-                            cx.notify()
-                        },
-                    )),
-                ))
-                .child(tagged(
-                    "confirm-reset",
-                    Button::new("confirm-reset", count(u::resetUnknownSourceConfirm, n))
-                        .disabled(n == 0)
-                        .destructive()
-                        .on_click(cx.listener(|m, _, w, cx| {
-                            if let Some(form) = &m.reset {
-                                m.run(
-                                    Command::Reset {
-                                        skills: form
-                                            .data
-                                            .previews
-                                            .iter()
-                                            .map(|p| p.skill_id.clone())
-                                            .collect(),
-                                        agents: form.selected.iter().cloned().collect(),
-                                    },
-                                    w,
-                                    cx,
-                                );
-                            }
-                        })),
-                )),
-        )
+        body
     }
 }

@@ -36,7 +36,7 @@ impl Center {
             body = body.child(tagged(
                 "cleanup-all",
                 Button::new("cleanup-all", count(leftovers::cleanupAll, n))
-                    .disabled(n == 0)
+                    .disabled(self.is_locked() || n == 0)
                     .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Cleanup, w, cx))),
             ));
             return stack()

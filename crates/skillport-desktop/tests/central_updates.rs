@@ -114,6 +114,43 @@ fn rects_overlap(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
         && a.bottom() > b.origin.y + px(0.5)
 }
 
+fn assert_in_action_bar(
+    cx: &mut VisualTestContext,
+    ids: &[&'static str],
+    label: &str,
+) -> Bounds<Pixels> {
+    let surface = cx
+        .debug_bounds("modal-surface")
+        .unwrap_or_else(|| panic!("{label}: missing modal-surface"));
+    let bar = cx
+        .debug_bounds("update-action-bar")
+        .unwrap_or_else(|| panic!("{label}: missing update-action-bar"));
+    assert_inside(
+        surface,
+        bar,
+        &format!("{label}: update-action-bar inside surface"),
+    );
+    let mut rects: Vec<(&str, Bounds<Pixels>)> = Vec::new();
+    for &id in ids {
+        let rect = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{label}: missing {id}"));
+        assert_inside(
+            bar,
+            rect,
+            &format!("{label}: {id} inside update-action-bar"),
+        );
+        for &(other_id, other_rect) in &rects {
+            assert!(
+                !rects_overlap(rect, other_rect),
+                "{label}: footer control {id} ({rect:?}) overlaps {other_id} ({other_rect:?})"
+            );
+        }
+        rects.push((id, rect));
+    }
+    bar
+}
+
 fn multi_digit_regular_review() -> skillport_desktop::views::central::updates::Review {
     use skillport_desktop::views::central::updates::Review;
     let mut review = Review::empty();
@@ -374,6 +411,19 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "detail-update");
     wait(cx, "update-select-beta");
     assert_centered_dialog(cx, 1200., 800., "detail Open::Confirm");
+    assert_in_action_bar(
+        cx,
+        &["toggle-selection", "confirm-update"],
+        "detail Open::Confirm footer",
+    );
+    assert!(
+        cx.debug_bounds("defer-updates").is_none(),
+        "plain detail confirmation must not show Skip"
+    );
+    assert!(
+        cx.debug_bounds("clear-inventory").is_none(),
+        "confirmation dialog must not show Clear inventory"
+    );
     // Open::Confirm must NOT dismiss on backdrop click (explicit confirmation only).
     click_scrim_outside(cx);
     assert_eq!(
@@ -400,6 +450,12 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         .expect("open dialog must hold focus");
     let pref_rect = cx.debug_bounds("check-default-preference").unwrap();
     let footer_rect = cx.debug_bounds("check-form-footer").unwrap();
+    let check_bar = assert_in_action_bar(cx, &["update-check"], "Open::Check footer");
+    assert_inside(
+        check_bar,
+        footer_rect,
+        "check-form-footer inside update-action-bar",
+    );
     assert!(
         pref_rect.bottom() <= footer_rect.origin.y + px(1.),
         "default-mode preference row must sit cleanly separated above Start check footer"
@@ -431,6 +487,11 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert!(cx.debug_bounds("update-unsupported-beta").is_none());
     tap(cx, "preview-reset");
     wait(cx, "reset-beta");
+    assert_in_action_bar(
+        cx,
+        &["cancel-reset", "confirm-reset"],
+        "reset preview footer",
+    );
     tap(cx, "cancel-reset");
     assert!(paths::central_skills_dir().join("beta").exists());
     // Close via header close button and verify focus returns to the same opener handle.
@@ -513,12 +574,33 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         list_on_updates.bottom(),
         action_bar.origin.y
     );
-    for id in ["toggle-selection", "force-update", "apply-decisions"] {
+    for id in [
+        "toggle-selection",
+        "force-update",
+        "clear-inventory",
+        "apply-decisions",
+    ] {
         let btn = cx
             .debug_bounds(id)
             .unwrap_or_else(|| panic!("missing action bar control {id}"));
         assert_inside(action_bar, btn, id);
     }
+    assert_in_action_bar(
+        cx,
+        &[
+            "toggle-selection",
+            "force-update",
+            "clear-inventory",
+            "apply-decisions",
+        ],
+        "regular inventory Updates footer",
+    );
+    let toolbar_rect = cx.debug_bounds("update-toolbar").expect("update-toolbar");
+    let clear_rect = cx.debug_bounds("clear-inventory").expect("clear-inventory");
+    assert!(
+        !rects_overlap(toolbar_rect, clear_rect),
+        "clear-inventory must live in footer, not toolbar: toolbar={toolbar_rect:?}, clear={clear_rect:?}"
+    );
     tap(cx, "update-tab-orphans");
     wait(cx, "update-tab-orphans-active");
     let surface_on_orphans = cx.debug_bounds("modal-surface").expect("modal-surface");
@@ -531,15 +613,28 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
 
     tap(cx, "update-source-0");
     wait(cx, "source-details");
+    assert_in_action_bar(cx, &["done-edit"], "source-details footer");
+    assert!(
+        cx.debug_bounds("approve-decisions").is_none()
+            && cx.debug_bounds("apply-decisions").is_none()
+            && cx.debug_bounds("confirm-update").is_none(),
+        "read-only source-details footer must expose only done-edit"
+    );
     tap(cx, "done-edit");
     assert!(cx.debug_bounds("force-mirror").is_none());
     tap(cx, "force-update");
     wait(cx, "approve-decisions");
+    assert_in_action_bar(
+        cx,
+        &["cancel-decisions", "approve-decisions"],
+        "force approval footer",
+    );
     tap(cx, "cancel-decisions");
     tap(cx, "toggle-selection");
     tap(cx, "update-tab-added");
     wait(cx, "addition-beta");
     tap(cx, "edit-addition-0");
+    assert_in_action_bar(cx, &["done-edit"], "edit addition footer");
     tap(cx, "choose-rename");
     wait(cx, "rename-field");
     tap(cx, "choose-skip");
@@ -553,10 +648,20 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "apply-decisions");
     wait(cx, "approve-decisions");
     wait(cx, "delete-review-alpha");
+    assert_in_action_bar(
+        cx,
+        &["cancel-decisions", "approve-decisions"],
+        "apply destructive approval footer",
+    );
     tap(cx, "cancel-decisions");
     tap(cx, "update-keep-all");
     tap(cx, "apply-decisions");
     wait(cx, "approve-decisions");
+    assert_in_action_bar(
+        cx,
+        &["cancel-decisions", "approve-decisions"],
+        "apply non-destructive approval footer",
+    );
 
     // Deterministic lock_while test: hold the single SQLite pool connection while Apply
     // starts so Center stays locked across scrim click, header close button, and Esc,
@@ -572,6 +677,21 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     held_rx.recv().expect("sqlite connection held");
 
     tap(cx, "approve-decisions");
+    wait(cx, "update-stop");
+    assert_in_action_bar(cx, &["update-stop"], "progress locked footer");
+    for blocked_control in [
+        "apply-decisions",
+        "force-update",
+        "force-mirror",
+        "clear-inventory",
+        "refresh-inventory",
+        "preview-reset",
+    ] {
+        assert!(
+            cx.debug_bounds(blocked_control).is_none(),
+            "mutation control {blocked_control} must not be reachable while locked in progress"
+        );
+    }
     tap(cx, "dialog-close");
     assert_eq!(
         modal_ids(cx),
@@ -615,20 +735,42 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     );
     assert!(paths::central_skills_dir().join("alpha").exists());
 
-    // Bulk Open::Confirm: centered, blocks scrim click, closes on Esc.
+    // Bulk Open::Confirm: centered, blocks scrim click, closes on Esc, no Skip button.
     tap(cx, "central-bulk-update");
     wait(cx, "update-select-beta");
     assert_centered_dialog(cx, 1200., 800., "bulk Open::Confirm");
+    assert_in_action_bar(
+        cx,
+        &["toggle-selection", "confirm-update"],
+        "bulk Open::Confirm footer",
+    );
+    assert!(
+        cx.debug_bounds("defer-updates").is_none(),
+        "bulk confirmation must not show Skip"
+    );
+    assert!(
+        cx.debug_bounds("clear-inventory").is_none(),
+        "bulk confirmation must not show Clear inventory"
+    );
     assert!(cx.debug_bounds("update-select-alpha").is_none());
     click_scrim_outside(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 
-    // Single-card Open::Confirm: centered, confirm applies, then Esc closes.
+    // Single-card Open::Confirm: centered, no Skip button, confirm applies, then Esc closes.
     tap(cx, "skill-card-action-beta-1");
     wait(cx, "update-select-beta");
     assert_centered_dialog(cx, 1200., 800., "card Open::Confirm");
+    assert_in_action_bar(
+        cx,
+        &["toggle-selection", "confirm-update"],
+        "card Open::Confirm footer",
+    );
+    assert!(
+        cx.debug_bounds("defer-updates").is_none(),
+        "single-card confirmation must not show Skip"
+    );
     tap(cx, "confirm-update");
     wait(cx, "update-result");
     press(cx, "escape");
@@ -636,6 +778,11 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "central-update-center");
     tap(cx, "preview-reset");
     wait(cx, "reset-alpha");
+    assert_in_action_bar(
+        cx,
+        &["cancel-reset", "confirm-reset"],
+        "reset preview confirm footer",
+    );
     tap(cx, "confirm-reset");
     wait(cx, "update-result");
     assert!(!paths::central_skills_dir().join("alpha").exists());
@@ -661,12 +808,22 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     });
     wait(cx, "edit-cleanup-0");
     assert_centered_dialog(cx, 1200., 800., "Open::Scan");
+    assert!(
+        cx.debug_bounds("clear-inventory").is_none(),
+        "Platform scan footer must hide clear-inventory"
+    );
     tap(cx, "edit-cleanup-0");
+    assert_in_action_bar(cx, &["done-edit"], "cleanup edit footer");
     tap(cx, "cleanup-path-0");
     tap(cx, "done-edit");
     tap(cx, "cleanup-all");
     wait(cx, "approve-decisions");
     wait(cx, "cleanup-review-1");
+    assert_in_action_bar(
+        cx,
+        &["cancel-decisions", "approve-decisions"],
+        "cleanup approval footer",
+    );
     tap(cx, "cancel-decisions");
     tap(cx, "cleanup-none");
     tap(cx, "apply-decisions");
@@ -714,6 +871,10 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         })
     });
     wait(cx, "update-tab-added-active");
+    assert!(
+        cx.debug_bounds("clear-inventory").is_none(),
+        "repository-sync review must hide clear-inventory"
+    );
     for sync_tab in [
         "update-tab-added",
         "update-tab-skipped",
@@ -934,6 +1095,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         let action_bar_before = cx
             .debug_bounds("update-action-bar")
             .expect("update-action-bar");
+        let apply_before = cx.debug_bounds("apply-decisions").expect("apply-decisions");
+        let surface_scroll = cx.debug_bounds("modal-surface").expect("modal-surface");
         let list_rect = cx
             .debug_bounds("update-inventory-list")
             .expect("update-inventory-list");
@@ -942,31 +1105,88 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             (list_rect.bottom() - action_bar_before.origin.y).abs() <= px(1.),
             "list bottom must meet action bar top on multi-digit fixture"
         );
-        cx.simulate_event(ScrollEvent {
-            position: list_rect.center(),
-            delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-360.))),
-            ..Default::default()
-        });
-        redraw(cx);
+        // Scroll to the middle of the 128-row inventory.
+        for _ in 0..8 {
+            cx.simulate_event(ScrollEvent {
+                position: list_rect.center(),
+                delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-360.))),
+                ..Default::default()
+            });
+            redraw(cx);
+        }
         redraw(cx);
         let moved = cx
             .debug_bounds("update-select-upd-000")
             .is_none_or(|b| b.origin.y < first_y_before);
-        assert!(moved, "inventory list must scroll internally");
+        assert!(moved, "inventory list must scroll internally to middle");
+        assert!(
+            cx.debug_bounds("update-select-upd-127").is_none(),
+            "middle scroll position should not yet reach the final item"
+        );
         assert_eq!(
             cx.debug_bounds("update-toolbar").unwrap(),
             toolbar_before,
-            "toolbar must stay fixed while list scrolls"
+            "toolbar must stay fixed while list scrolls to middle"
         );
         assert_eq!(
             cx.debug_bounds("update-bucket-tabs").unwrap(),
             tabs_before,
-            "bucket tabs must stay fixed while list scrolls"
+            "bucket tabs must stay fixed while list scrolls to middle"
         );
         assert_eq!(
             cx.debug_bounds("update-action-bar").unwrap(),
             action_bar_before,
-            "action bar must stay fixed while list scrolls"
+            "action bar must stay fixed while list scrolls to middle"
+        );
+        assert_eq!(
+            cx.debug_bounds("apply-decisions").unwrap(),
+            apply_before,
+            "apply-decisions must stay fixed while list scrolls to middle"
+        );
+        assert_inside(
+            surface_scroll,
+            apply_before,
+            "apply-decisions inside surface at middle",
+        );
+
+        // Scroll all the way to the bottom of the 128-row inventory.
+        for _ in 0..30 {
+            if cx.debug_bounds("update-select-upd-127").is_some() {
+                break;
+            }
+            cx.simulate_event(ScrollEvent {
+                position: list_rect.center(),
+                delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-360.))),
+                ..Default::default()
+            });
+            redraw(cx);
+        }
+        redraw(cx);
+        assert!(
+            cx.debug_bounds("update-select-upd-127").is_some(),
+            "long inventory list must scroll to the final row upd-127"
+        );
+        let list_bottom_after = cx
+            .debug_bounds("update-inventory-list")
+            .expect("update-inventory-list");
+        assert!(
+            (list_bottom_after.bottom() - action_bar_before.origin.y).abs() <= px(1.),
+            "list bottom must still meet action bar top at bottom scroll"
+        );
+        assert_eq!(
+            cx.debug_bounds("update-action-bar").unwrap(),
+            action_bar_before,
+            "action bar must stay fixed while list scrolls to bottom"
+        );
+        assert_eq!(
+            cx.debug_bounds("apply-decisions").unwrap(),
+            apply_before,
+            "apply-decisions must stay fixed while list scrolls to bottom"
+        );
+        assert_inside(
+            surface_scroll,
+            apply_before,
+            "apply-decisions inside surface at bottom",
         );
 
         // Switching buckets with different row counts leaves modal-surface bounds unchanged.
@@ -1183,6 +1403,467 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         assert!(modal_ids(cx).is_empty());
         cx.simulate_resize(size(px(1200.), px(800.)));
         redraw(cx);
+    }
+
+    // 3) UC-02: Progress stage `update-stop` inside footer is clickable while locked
+    //    (Running -> Cancelling), while close/Esc/scrim & new mutations stay blocked;
+    //    unlock restores normal inventory controls and closing.
+    {
+        use skillport_desktop::models::central::progress::{Family, Status};
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(9));
+        redraw(cx);
+        tap(cx, "central-update-center");
+        wait(cx, "update-select-fail-skill-0");
+        tap(cx, "apply-decisions");
+        wait(cx, "approve-decisions");
+
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        tap(cx, "approve-decisions");
+        wait(cx, "update-stop");
+        assert_in_action_bar(cx, &["update-stop"], "progress cancel footer while locked");
+        assert_eq!(
+            cx.update(|_, cx| h.central.read(cx).tasks().job(Family::Update).status),
+            Status::Running,
+            "running update job must start in Status::Running"
+        );
+        assert!(
+            cx.update(|_, cx| h.central.read(cx).mutating()),
+            "central model must stay mutating while commit lock is active"
+        );
+        for blocked in [
+            "apply-decisions",
+            "force-update",
+            "force-mirror",
+            "clear-inventory",
+            "refresh-inventory",
+            "preview-reset",
+        ] {
+            assert!(
+                cx.debug_bounds(blocked).is_none(),
+                "locked progress stage must hide mutation action {blocked}"
+            );
+        }
+        tap(cx, "dialog-close");
+        click_scrim_outside(cx);
+        press(cx, "escape");
+        assert_eq!(
+            modal_ids(cx),
+            ["central-updates"],
+            "header close, scrim, and Esc must stay blocked while locked"
+        );
+
+        // Clicking `update-stop` while locked transitions Running -> Cancelling.
+        tap(cx, "update-stop");
+        assert_eq!(
+            cx.update(|_, cx| h.central.read(cx).tasks().job(Family::Update).status),
+            Status::Cancelling,
+            "update-stop must remain enabled and clickable while locked"
+        );
+        assert_eq!(
+            modal_ids(cx),
+            ["central-updates"],
+            "cancelling must keep dialog open until task completes"
+        );
+
+        let _ = release_tx.send(());
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+        wait(cx, "update-result");
+        assert!(
+            cx.debug_bounds("update-stop").is_none(),
+            "update-stop must disappear once progress finishes"
+        );
+        assert_in_action_bar(
+            cx,
+            &[
+                "toggle-selection",
+                "force-update",
+                "clear-inventory",
+                "apply-decisions",
+            ],
+            "inventory footer restored after unlock",
+        );
+        tap(cx, "dialog-close");
+        assert!(
+            modal_ids(cx).is_empty(),
+            "header close must recover after unlock"
+        );
+    }
+
+    // 4) UC-02: Queued confirmation before repository sync shows `defer-updates` ("Skip")
+    //    in the fixed footer; clicking Skip restores the queued repository sync review
+    //    and its footer (with `apply-decisions` and without `clear-inventory`).
+    {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(9));
+        redraw(cx);
+        let mut queued_sync = Review::empty();
+        queued_sync.repository = true;
+        queued_sync.data.remote_added.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": "acme-org/skills-pack",
+                "sourcePath": "skills/queued-new",
+                "skillId": "queued-new",
+                "skillName": "Queued New Skill",
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+        queued_sync.skipped.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": "acme-org/skills-pack",
+                "sourcePath": "skills/queued-skip",
+                "skillId": "queued-skip",
+                "skillName": "Queued Skipped Skill",
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        tap(cx, "central-update-center");
+        wait(cx, "modal-surface");
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: vec!["fail-skill-0".into()],
+                report: None,
+                review: Ok(std::sync::Arc::new(queued_sync)),
+            })));
+        });
+        let _ = release_tx.send(());
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+        // Retry loading the confirmation review now that the earlier Load released mutating.
+        tap(cx, "load");
+        wait(cx, "update-select-fail-skill-0");
+        assert_in_action_bar(
+            cx,
+            &["toggle-selection", "defer-updates", "confirm-update"],
+            "queued confirmation footer with Skip",
+        );
+        assert!(
+            cx.debug_bounds("clear-inventory").is_none(),
+            "queued confirmation must not show Clear inventory"
+        );
+
+        // Clicking Skip resumes the queued repository sync inventory review & footer.
+        tap(cx, "defer-updates");
+        wait(cx, "addition-queued-new");
+        wait(cx, "update-tab-added-active");
+        wait(cx, "update-tab-skipped");
+        assert!(
+            cx.debug_bounds("defer-updates").is_none(),
+            "Skip must disappear after resuming queued sync review"
+        );
+        assert!(
+            cx.debug_bounds("confirm-update").is_none(),
+            "confirm-update must disappear after resuming queued sync review"
+        );
+        assert_in_action_bar(
+            cx,
+            &["apply-decisions"],
+            "resumed repository sync inventory footer",
+        );
+        assert!(
+            cx.debug_bounds("clear-inventory").is_none(),
+            "repository sync preview must hide clear-inventory even when opener.agents is empty"
+        );
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+    }
+
+    // 5) UC-02: Narrow 760x480 footer non-overlap with ALL left controls including
+    //    `force-mirror` + `clear-inventory` + `toggle-selection` + `force-update` + `apply-decisions`,
+    //    plus `clear-inventory` cancel & confirm paths on regular inventory.
+    {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(9));
+        redraw(cx);
+
+        // Select the syncable GitHub repository in Central facets so scope = Repositories
+        // and `force-mirror` is enabled alongside `clear-inventory`.
+        cx.simulate_resize(size(px(1440.), px(800.)));
+        redraw(cx);
+        let gh_repo_id = cx.update(|_, cx| {
+            h.central
+                .read(cx)
+                .library()
+                .unwrap()
+                .repositories
+                .iter()
+                .find(|r| r.repository.source_type == "github" && !r.repository.is_unknown)
+                .expect("seeded github repository")
+                .repository
+                .id
+                .clone()
+        });
+        let repo_facet_tag: &'static str =
+            Box::leak(format!("central-facet-repo-{gh_repo_id}").into_boxed_str());
+        tap(cx, repo_facet_tag);
+        redraw(cx);
+
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        tap(cx, "central-update-center");
+        wait(cx, "modal-surface");
+        let review_with_updates = std::sync::Arc::new(multi_digit_regular_review());
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(review_with_updates),
+            })));
+        });
+        let _ = release_tx.send(());
+        wait(cx, "update-select-upd-000");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+
+        cx.simulate_resize(size(px(760.), px(480.)));
+        redraw(cx);
+        redraw(cx);
+        assert_in_action_bar(
+            cx,
+            &[
+                "toggle-selection",
+                "force-update",
+                "force-mirror",
+                "clear-inventory",
+                "apply-decisions",
+            ],
+            "narrow 760x480 footer with force-mirror and clear-inventory",
+        );
+
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+        cx.simulate_resize(size(px(1440.), px(800.)));
+        redraw(cx);
+        tap(cx, "central-facet-repo-all");
+        redraw(cx);
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        redraw(cx);
+
+        // Clear inventory cancel & confirm paths on regular inventory.
+        tap(cx, "central-update-center");
+        wait(cx, "update-select-fail-skill-0");
+        assert_in_action_bar(
+            cx,
+            &[
+                "toggle-selection",
+                "force-update",
+                "clear-inventory",
+                "apply-decisions",
+            ],
+            "regular inventory before clear cancel",
+        );
+        tap(cx, "update-tab-added");
+        wait(cx, "addition-fail-skill-0");
+        // Cancel path preserves pending additions and inventory entries.
+        tap(cx, "clear-inventory");
+        wait(cx, "approve-decisions");
+        assert_in_action_bar(
+            cx,
+            &["cancel-decisions", "approve-decisions"],
+            "clear inventory confirmation footer",
+        );
+        tap(cx, "cancel-decisions");
+        wait(cx, "addition-fail-skill-0");
+        // Confirm path clears persisted inventory entries & pending additions, then reloads.
+        tap(cx, "clear-inventory");
+        wait(cx, "approve-decisions");
+        tap(cx, "approve-decisions");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+        tap(cx, "update-tab-added");
+        redraw(cx);
+        redraw(cx);
+        assert!(
+            cx.debug_bounds("addition-fail-skill-0").is_none(),
+            "confirming clear-inventory must clear persisted pending additions"
+        );
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+    }
+
+    // 6) UC-02: Keyboard Tab order across all 6 regions:
+    //    header close button -> toolbar -> bucket tabs -> per-bucket controls -> list -> footer
+    //    -> wraps back to header close button.
+    {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(9));
+        redraw(cx);
+        let mut tab_review = Review::empty();
+        tab_review.data.remote_missing.push(
+            serde_json::from_value(serde_json::json!({
+                "state": {
+                    "skill_id": "gamma",
+                    "source_type": "manual",
+                    "status": "remote_missing"
+                }
+            }))
+            .unwrap(),
+        );
+        tab_review.previews.insert(
+            "gamma".into(),
+            serde_json::from_value(serde_json::json!({
+                "skill_id": "gamma",
+                "skill_name": "Gamma",
+                "central_path": "/tmp/gamma",
+                "auto_removed_agent_ids": [],
+                "copy_installations": []
+            }))
+            .unwrap(),
+        );
+
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        tap(cx, "central-update-center");
+        wait(cx, "modal-surface");
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(std::sync::Arc::new(tab_review)),
+            })));
+        });
+        let _ = release_tx.send(());
+        wait(cx, "update-missing-gamma");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+
+        // Start on the active bucket tab (`update-tab-missing-focused`), then walk Tab
+        // step-by-step through per-bucket controls -> list -> footer -> header close -> toolbar -> bucket tab.
+        tap(cx, "update-tab-missing");
+        wait(cx, "update-tab-missing-focused");
+        let tab_focus = cx.update(|w, cx| w.focused(cx)).expect("bucket tab focus");
+
+        // Tab +1: per-bucket control #1 (`update-keep-all`), Tab +2: `update-delete-all`.
+        press(cx, "tab");
+        assert!(
+            cx.debug_bounds("update-tab-missing-focused").is_none(),
+            "Tab from bucket tab must enter per-bucket controls"
+        );
+        press(cx, "tab");
+        // Pressing Enter on `update-delete-all` marks `gamma` for deletion and enables `apply-decisions`.
+        press(cx, "enter");
+
+        // Tab +3: list row #1 (`missing-detail`), verify Enter opens source-details.
+        press(cx, "tab");
+        press(cx, "enter");
+        wait(cx, "source-details");
+        assert_in_action_bar(cx, &["done-edit"], "tab-opened source-details footer");
+        tap(cx, "done-edit");
+        wait(cx, "update-missing-gamma");
+
+        // Resume from bucket tab: Tab x2 (context controls) + Tab x2 (list controls) + Tab x1 -> footer `clear-inventory`.
+        tap(cx, "update-tab-missing");
+        wait(cx, "update-tab-missing-focused");
+        press(cx, "tab tab tab tab tab enter");
+        wait(cx, "approve-decisions");
+        assert_in_action_bar(
+            cx,
+            &["cancel-decisions", "approve-decisions"],
+            "tab-opened clear-inventory confirmation footer",
+        );
+        tap(cx, "cancel-decisions");
+        wait(cx, "update-missing-gamma");
+
+        // Next footer stop (Tab x6 from bucket tab) -> `apply-decisions`.
+        tap(cx, "update-tab-missing");
+        wait(cx, "update-tab-missing-focused");
+        press(cx, "tab tab tab tab tab tab enter");
+        wait(cx, "delete-review-gamma");
+        assert_in_action_bar(
+            cx,
+            &["cancel-decisions", "approve-decisions"],
+            "tab-opened apply-decisions approval footer",
+        );
+        tap(cx, "cancel-decisions");
+        wait(cx, "update-missing-gamma");
+
+        // Wrap past footer (Tab x7 from bucket tab) -> header close button (`dialog-close`),
+        // then 4 toolbar stops (`update-scope`, `update-mode`, `refresh-inventory`, `preview-reset`)
+        // -> back to the active bucket tab (`tab_focus`)!
+        tap(cx, "update-tab-missing");
+        wait(cx, "update-tab-missing-focused");
+        press(cx, "tab tab tab tab tab tab tab");
+        let close_focus = cx
+            .update(|w, cx| w.focused(cx))
+            .expect("header close focus");
+        assert_ne!(close_focus, tab_focus);
+        // 4 toolbar stops (scope, mode, refresh, preview-reset): 4th stop is `preview-reset`
+        // (Enter opens reset preview), and 5th Tab lands right back on `update-tab-missing-focused`!
+        press(cx, "tab tab tab tab");
+        assert!(
+            cx.debug_bounds("update-tab-missing-focused").is_none(),
+            "toolbar stops must precede bucket tabs"
+        );
+        press(cx, "tab");
+        wait(cx, "update-tab-missing-focused");
+        assert_eq!(
+            cx.update(|w, cx| w.focused(cx)),
+            Some(tab_focus.clone()),
+            "Tab order must complete full loop: header close -> toolbar -> bucket tabs -> controls -> list -> footer"
+        );
+        // Verify the 4th toolbar stop after `dialog-close` is indeed `preview-reset`.
+        press(cx, "tab tab tab tab tab tab tab");
+        press(cx, "tab tab tab tab enter");
+        wait(cx, "cancel-reset");
+        assert_in_action_bar(
+            cx,
+            &["cancel-reset", "confirm-reset"],
+            "tab-opened reset footer",
+        );
+        tap(cx, "cancel-reset");
+        wait(cx, "update-missing-gamma");
+
+        // Verify Tab x7 from bucket tab lands on `dialog-close` and Enter closes the modal.
+        tap(cx, "update-tab-missing");
+        wait(cx, "update-tab-missing-focused");
+        press(cx, "tab tab tab tab tab tab tab enter");
+        assert!(
+            modal_ids(cx).is_empty(),
+            "wrapping past footer must land on header close button and Enter must close modal"
+        );
     }
 
     tap(cx, "central-update-center");

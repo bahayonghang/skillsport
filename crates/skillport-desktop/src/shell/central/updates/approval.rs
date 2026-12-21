@@ -1,60 +1,9 @@
 use super::*;
-use crate::views::central::updates::{decision_count, mirror_request};
+use crate::views::central::updates::decision_count;
 impl Center {
-    pub(super) fn force_controls(&self, r: &Review, d: &Draft, cx: &Context<Self>) -> Div {
-        let mut actions = line();
-        if self.tab == Tab::Updates && !r.data.updatable.is_empty() {
-            let n = d.updates.len();
-            actions = actions
-                .child(self.toggle_selection(n, r.data.updatable.len(), cx))
-                .child(tagged(
-                    "force-update",
-                    Button::new("force-update", count(u::forceUpdateSelected, n))
-                        .disabled(n == 0)
-                        .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Force, w, cx))),
-                ));
-        }
-        if !r.repository && mirror_request(&self.scope).is_some() {
-            actions = actions.child(tagged(
-                "force-mirror",
-                Button::new("force-mirror", t(u::forceMirrorRepositories))
-                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::PreviewMirror, w, cx))),
-            ))
-        }
-        actions
-    }
-    pub(super) fn toggle_selection(&self, n: usize, len: usize, cx: &Context<Self>) -> Div {
-        tagged(
-            "toggle-selection",
-            Button::new(
-                "toggle-selection",
-                t(if n == len {
-                    u::deselectAll
-                } else {
-                    u::selectAll
-                }),
-            )
-            .on_click(cx.listener(move |m, _, _, cx| {
-                if let (Some(review), Some(d)) = (&m.review, &mut m.draft) {
-                    if n == len {
-                        d.updates.clear()
-                    } else {
-                        d.updates = review
-                            .data
-                            .updatable
-                            .iter()
-                            .map(|s| s.state.skill_id.clone())
-                            .collect()
-                    }
-                }
-                cx.notify()
-            })),
-        )
-    }
     pub(super) fn approval(&self, r: &Review, d: &Draft, cx: &Context<Self>) -> Div {
         let mut body = stack();
         let clear = self.pane == Pane::Clear;
-        let mut danger = true;
         let pane = self.pane;
         if clear {
             body = body.child(t(u::clearInventory))
@@ -77,7 +26,7 @@ impl Center {
             body = body.child(mirror_review(plan, &self.review_scroll, cx));
         } else if let Ok(plan) = d.decisions(r, false) {
             let deletes = plan.delete_missing.len();
-            danger = deletes > 0
+            let danger = deletes > 0
                 || !plan.remove_deleted_platform_copies.is_empty()
                 || !plan.remove_platform_duplicates.is_empty();
             body = body
@@ -134,48 +83,7 @@ impl Center {
                 body = body.child(removals(plan, &self.review_scroll, cx));
             }
         }
-        let submit = Button::new(
-            "approve-decisions",
-            t(if clear {
-                u::clearInventory
-            } else {
-                u::actions::apply
-            }),
-        )
-        .on_click(cx.listener(move |m, _, w, cx| match pane {
-            Pane::Clear => m.run(Command::Clear, w, cx),
-            Pane::Cleanup => m.apply(true, w, cx),
-            Pane::Mirror => {
-                if let Some(plan) = m.mirror.take() {
-                    m.run(Command::Mirror(plan), w, cx)
-                }
-            }
-            Pane::Force => {
-                if let (Some(review), Some(d)) = (&m.review, &m.draft) {
-                    if let Some(req) = d.force(review) {
-                        m.run(Command::Force(req), w, cx)
-                    }
-                }
-            }
-            _ => m.apply(false, w, cx),
-        }));
-        body.child(
-            line()
-                .justify_end()
-                .child(tagged(
-                    "cancel-decisions",
-                    Button::new("cancel-decisions", t(keys::common::cancel))
-                        .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::List, w, cx))),
-                ))
-                .child(tagged(
-                    "approve-decisions",
-                    if danger {
-                        submit.destructive()
-                    } else {
-                        submit.primary()
-                    },
-                )),
-        )
+        body
     }
 }
 

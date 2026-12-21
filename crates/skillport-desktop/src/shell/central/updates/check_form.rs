@@ -91,11 +91,11 @@ impl Center {
                     .gap(spacing::XS)
                     .child(tagged(
                         "preview-repository",
-                        Button::new("preview-repository", t(c::repositorySyncTitle)).on_click(
-                            cx.listener(move |m, _, w, cx| {
+                        Button::new("preview-repository", t(c::repositorySyncTitle))
+                            .disabled(self.is_locked())
+                            .on_click(cx.listener(move |m, _, w, cx| {
                                 m.run(Command::Repository(ids.clone()), w, cx)
-                            }),
-                        ),
+                            })),
                     ))
                     .child(note(t(c::repositorySyncLargeDialogDesc), cx)),
             );
@@ -153,28 +153,6 @@ impl Center {
                     )),
             );
 
-        let footer = line()
-            .debug_selector(|| "check-form-footer".into())
-            .flex_wrap()
-            .justify_between()
-            .gap(spacing::MD)
-            .w_full()
-            .pt(spacing::MD)
-            .border_t_1()
-            .border_color(tokens.divider)
-            .child(div().flex_1().min_w_0().child(note(t(mode::note), cx)))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .debug_selector(|| "update-check".into())
-                    .child(
-                        Button::new("update-check", t(mode::confirm))
-                            .primary()
-                            .disabled(!ready)
-                            .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
-                    ),
-            );
-
-        body.child(preference_row).child(footer)
+        body.child(preference_row)
     }
 }

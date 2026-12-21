@@ -17,6 +17,7 @@ mod approval;
 mod check_form;
 mod cleanup;
 mod edit;
+mod footer;
 mod inventory;
 mod progress;
 mod reset;
@@ -351,12 +352,12 @@ fn count(key: i18n::Key, n: usize) -> SharedString {
     t_with(key, &[("count", &n.to_string())])
 }
 
-/// Three-band vertical anatomy for the fixed-height Update Center dialog:
-/// fixed top strips, a flexible middle region, and an optional pinned action bar.
+/// Two-band body content for the fixed-height Update Center dialog:
+/// fixed top strips and a flexible middle region. The pinned bottom action bar
+/// is derived centrally from runtime state in `footer.rs`.
 pub(super) struct BodyFrame {
     pub(super) top: Vec<gpui::AnyElement>,
     pub(super) middle: gpui::AnyElement,
-    pub(super) action_bar: Option<gpui::AnyElement>,
 }
 
 impl BodyFrame {
@@ -375,36 +376,14 @@ impl BodyFrame {
                 .py(spacing::MD)
                 .child(content)
                 .into_any_element(),
-            action_bar: None,
         }
     }
 }
 
-pub(super) fn action_bar_shell(
-    left: impl IntoElement,
-    right: impl IntoElement,
-    cx: &App,
-) -> gpui::AnyElement {
-    div()
-        .debug_selector(|| "update-action-bar".into())
-        .flex()
-        .flex_row()
-        .flex_shrink_0()
-        .items_center()
-        .justify_between()
-        .gap(spacing::MD)
-        .h(size::UPDATE_ACTION_BAR_H)
-        .w_full()
-        .min_w_0()
-        .px(spacing::XL)
-        .border_t_1()
-        .border_color(theme::tokens(cx).divider)
-        .child(left)
-        .child(right)
-        .into_any_element()
-}
-
 impl Center {
+    pub(super) fn is_locked(&self) -> bool {
+        self.locked.get()
+    }
     fn set_locked(&self, locked: bool, w: &mut Window, cx: &mut App) {
         self.locked.set(locked);
         ui::notify_modal_lock(w, cx);
@@ -448,6 +427,9 @@ impl Center {
         cx.notify();
     }
     fn show_pane(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_locked() && pane != Pane::List {
+            return;
+        }
         if pane != Pane::Mirror {
             self.mirror = None;
         }
@@ -461,15 +443,20 @@ impl Center {
         self.draft = Some(Draft::new(&r, self.scope.agent_ids.as_deref(), self.local));
         self.review = Some(r);
     }
-    fn proceed(&mut self, cx: &mut Context<Self>) {
+    fn proceed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_locked() {
+            return;
+        }
         if let Some(review) = self.queued.take() {
             self.confirm = false;
+            self.pane = Pane::List;
             self.present(review);
+            self.focus.focus(w, cx);
             cx.notify();
         }
     }
     fn run(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy || self.is_locked() {
             return;
         }
         self.error = None;
@@ -497,7 +484,9 @@ impl Center {
         });
         self.busy = started;
         self.set_locked(started && protect, w, cx);
-        if !started {
+        if started {
+            self.focus.focus(w, cx);
+        } else {
             self.error = Some(t(keys::shell::operationFailed))
         }
         cx.notify();
@@ -539,7 +528,7 @@ impl Center {
                     })
                     .ok();
                 if self.queued.is_some() {
-                    self.proceed(cx);
+                    self.proceed(w, cx);
                     return;
                 }
             }
@@ -589,6 +578,9 @@ impl Center {
         cx.notify()
     }
     fn settings(&self, id: &'static str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_locked() {
+            return;
+        }
         ui::close_dialog(DIALOG, w, cx);
         self.page.update(cx, |_, cx| cx.emit(SettingsLink(id))).ok();
     }
@@ -652,7 +644,7 @@ impl Render for Center {
             );
         }
         root = root.child(middle);
-        if let Some(action_bar) = frame.action_bar {
+        if let Some(action_bar) = self.footer(cx) {
             root = root.child(action_bar);
         }
         root

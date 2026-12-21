@@ -1,5 +1,4 @@
 use super::*;
-use crate::views::central::updates::decision_count;
 use skillport_core::services::central_updates::inventory::{
     FailedRepository, SkillRefreshScopeKind as Kind,
 };
@@ -52,13 +51,18 @@ impl Center {
         .into_iter()
         .filter(|(k, _)| self.opener.available(*k))
         .collect::<Vec<_>>();
+        let locked = self.is_locked();
         let entity = cx.weak_entity();
         let scope = ui::Select::new("update-scope", t(u::scopeLabel))
             .options(options.iter().map(|(_, key)| t(*key)))
             .selected(options.iter().position(|(k, _)| *k == self.scope.kind))
+            .disabled(locked)
             .on_change(move |index, w, cx| {
                 entity
                     .update(cx, |m, cx| {
+                        if m.is_locked() {
+                            return;
+                        }
                         m.scope = m.opener.request(
                             options[index].0,
                             m.scope.mode.unwrap_or(SkillRefreshMode::Regular),
@@ -74,9 +78,13 @@ impl Center {
             .selected(Some(usize::from(
                 self.scope.mode == Some(SkillRefreshMode::Sync),
             )))
+            .disabled(locked)
             .on_change(move |index, w, cx| {
                 entity
                     .update(cx, |m, cx| {
+                        if m.is_locked() {
+                            return;
+                        }
                         m.scope.mode = Some(if index == 0 {
                             SkillRefreshMode::Regular
                         } else {
@@ -97,12 +105,8 @@ impl Center {
                     .child(div().flex_1().min_w_0().child(mode))
                     .child(
                         Button::new("refresh-inventory", t(u::refreshButton))
+                            .disabled(locked)
                             .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
-                    )
-                    .child(
-                        Button::new("clear-inventory", t(u::clearInventory))
-                            .ghost()
-                            .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Clear, w, cx))),
                     ),
             );
         if !review.data.generated_at.is_empty() {
@@ -116,6 +120,7 @@ impl Center {
                 "preview-reset",
                 Button::new("preview-reset", t(u::resetUnknownSource))
                     .ghost()
+                    .disabled(locked)
                     .on_click(cx.listener(|m, _, w, cx| m.run(Command::PreviewReset, w, cx))),
             )),
         )
@@ -152,11 +157,11 @@ impl Center {
             }
             Tab::Failed => r.retry(None).map(|(ids, mode)| {
                 line().flex_wrap().child(
-                    Button::new("retry-all", count(u::failed::retryAll, ids.len())).on_click(
-                        cx.listener(move |m, _, w, cx| {
+                    Button::new("retry-all", count(u::failed::retryAll, ids.len()))
+                        .disabled(self.is_locked())
+                        .on_click(cx.listener(move |m, _, w, cx| {
                             m.run(Command::Retry(ids.clone(), mode), w, cx)
-                        }),
-                    ),
+                        })),
                 )
             }),
             _ => None,
@@ -174,14 +179,15 @@ impl Center {
             return BodyFrame {
                 top: Vec::new(),
                 middle: div().flex_1().min_h_0().into_any_element(),
-                action_bar: None,
             };
         }
         let Some(review) = &self.review else {
-            return BodyFrame::scrollable(
+            return BodyFrame::scrollable(tagged(
+                "load",
                 Button::new("load", t(keys::common::retry))
+                    .disabled(self.is_locked())
                     .on_click(cx.listener(|m, _, w, cx| m.run(Command::Load, w, cx))),
-            );
+            ));
         };
         let len = review.count(self.tab);
         let Some(d) = self.draft.as_ref() else {
@@ -230,46 +236,6 @@ impl Center {
                     .into_any_element(),
             );
         }
-        let action_bar = if self.confirm {
-            let n = d.updates.len();
-            let mut left = line();
-            if self.queued.is_some() {
-                left = left.child(
-                    Button::new("defer-updates", t(u::actions::skip))
-                        .on_click(cx.listener(|m, _, _, cx| m.proceed(cx))),
-                );
-            }
-            left = left.child(self.toggle_selection(n, len, cx));
-            let right = div().debug_selector(|| "confirm-update".into()).child(
-                Button::new("confirm-update", count(c::updateConfirmApply, n))
-                    .primary()
-                    .disabled(n == 0)
-                    .on_click(cx.listener(|m, _, w, cx| m.apply(false, w, cx))),
-            );
-            Some(action_bar_shell(left, right, cx))
-        } else {
-            let left = self.force_controls(review, d, cx);
-            let decisions = d.decisions(review, false);
-            let n = decisions.as_ref().map_or(0, decision_count);
-            let mut right = line();
-            if let Err(e) = decisions {
-                right = right.child(
-                    div()
-                        .text_role(TextRole::Meta)
-                        .text_color(theme::tokens(cx).danger)
-                        .truncate()
-                        .child(t(e)),
-                );
-            }
-            right = right.child(note(count(u::selected, n), cx)).child(tagged(
-                "apply-decisions",
-                Button::new("apply-decisions", count(u::applySelected, n))
-                    .primary()
-                    .disabled(n == 0)
-                    .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Apply, w, cx))),
-            ));
-            Some(action_bar_shell(left, right, cx))
-        };
 
         let middle = if len == 0 {
             div()
@@ -314,13 +280,12 @@ impl Center {
                 .into_any_element()
         };
 
-        BodyFrame {
-            top,
-            middle,
-            action_bar,
-        }
+        BodyFrame { top, middle }
     }
     pub(super) fn apply(&mut self, cleanup_only: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_locked() {
+            return;
+        }
         if let (Some(review), Some(d)) = (&self.review, &self.draft) {
             match d.decisions(review, cleanup_only) {
                 Ok(decisions) => self.run(
@@ -465,6 +430,7 @@ impl Center {
                                     u::failed::retry
                                 }),
                             )
+                            .disabled(self.is_locked())
                             .on_click(cx.listener(
                                 move |m, _, w, cx| m.run(Command::Retry(ids.clone(), mode), w, cx),
                             )),

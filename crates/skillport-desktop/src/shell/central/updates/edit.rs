@@ -236,14 +236,7 @@ impl Center {
                     .child(self.copies(id, r, d, cx));
             }
         }
-        body.child(tagged(
-            "done-edit",
-            Button::new("done-edit", t(u::returnToList)).on_click(cx.listener(|m, _, w, cx| {
-                m.pane = Pane::List;
-                m.focus.focus(w, cx);
-                cx.notify()
-            })),
-        ))
+        body
     }
     fn copies(&self, id: &str, r: &Review, d: &Draft, cx: &Context<Self>) -> Div {
         let Some(preview) = r.previews.get(id) else {

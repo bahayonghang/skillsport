@@ -104,14 +104,7 @@ impl Center {
                     ))
                     .child(label);
             }
-            return body.child(
-                Button::new("update-stop", t(u::cancelExecution))
-                    .disabled(task.status != Status::Running)
-                    .on_click(cx.listener(|m, _, _, cx| {
-                        m.central
-                            .update(cx, |model, cx| model.cancel_job(Family::Update, cx))
-                    })),
-            );
+            return body;
         }
         if let Some(current) = self.central.read(cx).tasks().inventory() {
             if current.total > 0 {
