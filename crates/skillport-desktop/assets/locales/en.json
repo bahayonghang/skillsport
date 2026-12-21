@@ -2303,6 +2303,15 @@
       "localZipDesc": "Preview and import a .zip skill package",
       "localZipRemoteDisabled": "Not available for remote targets"
     },
+    "actions": {
+      "addSkillShort": "Add",
+      "updateCenterShort": "Updates",
+      "checkUpdatesCount": "Check ({{count}})",
+      "checkUpdatesSingleRepo": "Check (1 repo)",
+      "checkUpdatesReposCount": "Check ({{count}} repos)",
+      "switchToList": "Switch to List view",
+      "switchToGrid": "Switch to Grid view"
+    },
     "localArchiveWizard": {
       "title": "Import Local ZIP Skill",
       "description": "Preview the archive, then write it to Central after confirmation.",

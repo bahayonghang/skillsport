@@ -292,6 +292,32 @@ fn four_chains_pass_every_gate() {
             }
         }
 
+        // Source filter tabs (All / Local / Git / Manual) directly on content-bg:
+        // active uses accent-text on accent-wash/content-bg; inactive uses muted;
+        // hovered inactive uses ink on hover/content-bg.
+        let filter_ground = ground(&tokens, Role::ContentBg);
+        gate.check(
+            "accent-text",
+            tokens.accent_text,
+            "filter-tabs/active",
+            tokens.accent_wash.over(filter_ground),
+            TEXT_MIN,
+        );
+        gate.check(
+            "muted",
+            tokens.muted,
+            "filter-tabs/inactive",
+            filter_ground,
+            TEXT_MIN,
+        );
+        gate.check(
+            "ink",
+            tokens.ink,
+            "filter-tabs/hover",
+            tokens.hover.over(filter_ground),
+            TEXT_MIN,
+        );
+
         checked += gate.checked;
         failures.extend(gate.failures);
     }

@@ -110,9 +110,7 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
     let next = dir.path().join("moved");
     std::fs::create_dir(&next).unwrap();
     tap(cx, "central-more");
-    for _ in 0..3 {
-        press(cx, "down");
-    }
+    press(cx, "down");
     press(cx, "enter");
     tap(cx, "location-pick");
     cx.simulate_path_prompt_response(|options| {
@@ -130,7 +128,7 @@ fn central_transfers_require_confirmation_before_writing(cx: &mut TestAppContext
     assert!(paths::central_skills_dir().join("demo/SKILL.md").is_file());
     press(cx, "escape");
     tap(cx, "central-more");
-    for _ in 0..4 {
+    for _ in 0..2 {
         press(cx, "down");
     }
     press(cx, "enter");

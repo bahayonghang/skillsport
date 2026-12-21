@@ -1,4 +1,6 @@
 use super::*;
+use SkillRefreshMode::Regular;
+use SkillRefreshScopeKind::{All, Platform, Skills};
 #[test]
 fn selecting_shared_duplicate_paths_cannot_expand_to_other_agents_or_plugin_copies() {
     let mut data = inventory();
@@ -267,5 +269,255 @@ fn checks_prefer_selected_then_filtered_skills_and_sync_only_a_single_unmixed_re
     assert_eq!(
         scope.request(Platform, Regular).agent_ids.unwrap(),
         ["alpha"]
+    );
+}
+
+#[test]
+fn resolved_check_scope_unifies_priority_repo_types_modes_and_disable_guards() {
+    let repos = vec![
+        CheckRepo {
+            id: "gh-1".into(),
+            name: "acme/skills".into(),
+            syncable: true,
+        },
+        CheckRepo {
+            id: "gh-2".into(),
+            name: "beta/tools".into(),
+            syncable: true,
+        },
+        CheckRepo {
+            id: "local-1".into(),
+            name: "Local Pack".into(),
+            syncable: false,
+        },
+    ];
+    let matched = vec!["s1".into(), "s2".into(), "s3".into()];
+    let selected = vec!["s2".into()];
+
+    let base = CheckScopeInput {
+        default_mode: Regular,
+        selected_skills: &[],
+        matched_skills: &matched,
+        has_non_repo_filter: false,
+        selected_repo: None,
+        repositories: &repos,
+        mutating: false,
+        projecting: false,
+        target_switching: false,
+    };
+
+    // 1. Default Regular + unfiltered ("all" / None): Check all (3).
+    let all_regular = resolve_check_scope(&base);
+    assert_eq!(all_regular.scope.kind, Skills);
+    assert_eq!(all_regular.scope.mode, Some(Regular));
+    assert_eq!(all_regular.scope.skill_ids.as_deref(), Some(&matched[..]));
+    assert_eq!(all_regular.label, CheckScopeLabel::AllSkills(3));
+    assert_eq!(all_regular.label.unit(), CheckScopeUnit::Skills);
+    assert!(!all_regular.check_disabled);
+    assert!(!all_regular.center_disabled);
+
+    let all_explicit = resolve_check_scope(&CheckScopeInput {
+        selected_repo: Some("all"),
+        ..base
+    });
+    assert_eq!(all_explicit.label, CheckScopeLabel::AllSkills(3));
+
+    // 2. Selection wins over single repo and non-repo filters in Regular mode.
+    let selected_regular = resolve_check_scope(&CheckScopeInput {
+        selected_skills: &selected,
+        has_non_repo_filter: true,
+        selected_repo: Some("gh-1"),
+        ..base
+    });
+    assert_eq!(selected_regular.scope.kind, Skills);
+    assert_eq!(
+        selected_regular.scope.skill_ids.as_deref(),
+        Some(&selected[..])
+    );
+    assert_eq!(selected_regular.label, CheckScopeLabel::SelectedSkills(1));
+    assert!(!selected_regular.check_disabled);
+
+    // 3. Single unmixed GitHub repo: Regular counts skills, Sync scopes to 1 repo.
+    let gh_regular = resolve_check_scope(&CheckScopeInput {
+        selected_repo: Some("gh-1"),
+        ..base
+    });
+    assert_eq!(gh_regular.scope.kind, Skills);
+    assert_eq!(gh_regular.scope.mode, Some(Regular));
+    assert_eq!(
+        gh_regular.label,
+        CheckScopeLabel::RepositorySkills {
+            repo: "acme/skills".into(),
+            count: 3,
+        }
+    );
+    let gh_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        selected_repo: Some("gh-1"),
+        ..base
+    });
+    assert_eq!(gh_sync.scope.kind, Repositories);
+    assert_eq!(gh_sync.scope.mode, Some(Sync));
+    assert_eq!(
+        gh_sync.scope.repository_ids.as_deref(),
+        Some(&["gh-1".to_string()][..])
+    );
+    assert_eq!(
+        gh_sync.label,
+        CheckScopeLabel::RepositorySync {
+            repo: "acme/skills".into(),
+            count: 1,
+        }
+    );
+    assert_eq!(gh_sync.label.unit(), CheckScopeUnit::Repositories);
+
+    // 4. Single unmixed non-GitHub (Local) repo: Regular shows repo skill count,
+    //    Sync checks all syncable GitHub repos (never fabricating a repo sync for Local).
+    let local_regular = resolve_check_scope(&CheckScopeInput {
+        selected_repo: Some("local-1"),
+        ..base
+    });
+    assert_eq!(
+        local_regular.label,
+        CheckScopeLabel::RepositorySkills {
+            repo: "Local Pack".into(),
+            count: 3,
+        }
+    );
+    assert!(local_regular.opener.repositories.is_empty());
+
+    let local_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        selected_repo: Some("local-1"),
+        ..base
+    });
+    assert_eq!(local_sync.scope.kind, All);
+    assert_eq!(local_sync.scope.mode, Some(Sync));
+    assert_eq!(local_sync.label, CheckScopeLabel::AllRepositories(2));
+    assert_eq!(local_sync.label.unit(), CheckScopeUnit::Repositories);
+
+    // 5. Mixed filter (single GitHub repo + query/tag/installed): Regular shows current results,
+    //    Sync checks all syncable repos.
+    let mixed_regular = resolve_check_scope(&CheckScopeInput {
+        has_non_repo_filter: true,
+        selected_repo: Some("gh-1"),
+        ..base
+    });
+    assert_eq!(mixed_regular.label, CheckScopeLabel::CurrentResults(3));
+    assert!(mixed_regular.opener.repositories.is_empty());
+
+    let mixed_sync = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        has_non_repo_filter: true,
+        selected_repo: Some("gh-1"),
+        ..base
+    });
+    assert_eq!(mixed_sync.scope.kind, All);
+    assert_eq!(mixed_sync.label, CheckScopeLabel::AllRepositories(2));
+
+    // 6. Unassigned repo filter counts as filtered current results, not a repository.
+    let unassigned = resolve_check_scope(&CheckScopeInput {
+        selected_repo: Some("unassigned"),
+        ..base
+    });
+    assert_eq!(unassigned.label, CheckScopeLabel::CurrentResults(3));
+
+    // 7. Sync mode with zero syncable repos falls back to Regular mode and skill count.
+    let local_only = vec![CheckRepo {
+        id: "local-1".into(),
+        name: "Local Pack".into(),
+        syncable: false,
+    }];
+    let sync_fallback = resolve_check_scope(&CheckScopeInput {
+        default_mode: Sync,
+        selected_repo: Some("local-1"),
+        repositories: &local_only,
+        ..base
+    });
+    assert_eq!(sync_fallback.scope.mode, Some(Regular));
+    assert_eq!(sync_fallback.scope.kind, Skills);
+    assert_eq!(
+        sync_fallback.label,
+        CheckScopeLabel::RepositorySkills {
+            repo: "Local Pack".into(),
+            count: 3,
+        }
+    );
+
+    // 8. Disable guards: empty results disables Check (not Update Center),
+    //    selection keeps Check enabled even when filtered results are empty,
+    //    mutating/projecting/target_switching disable both.
+    let empty_matches = resolve_check_scope(&CheckScopeInput {
+        matched_skills: &[],
+        ..base
+    });
+    assert!(empty_matches.check_disabled);
+    assert!(!empty_matches.center_disabled);
+
+    let selected_over_empty = resolve_check_scope(&CheckScopeInput {
+        selected_skills: &selected,
+        matched_skills: &[],
+        ..base
+    });
+    assert!(!selected_over_empty.check_disabled);
+
+    for guarded in [
+        CheckScopeInput {
+            mutating: true,
+            ..base
+        },
+        CheckScopeInput {
+            projecting: true,
+            ..base
+        },
+        CheckScopeInput {
+            target_switching: true,
+            ..base
+        },
+    ] {
+        let resolved = resolve_check_scope(&guarded);
+        assert!(resolved.check_disabled);
+        assert!(resolved.center_disabled);
+    }
+
+    // 9. Bilingual formatting matches full and short copy without em dashes.
+    let samples = [
+        CheckScopeLabel::AllSkills(49),
+        CheckScopeLabel::SelectedSkills(3),
+        CheckScopeLabel::CurrentResults(12),
+        CheckScopeLabel::RepositorySkills {
+            repo: "acme/skills".into(),
+            count: 5,
+        },
+        CheckScopeLabel::RepositorySync {
+            repo: "acme/skills".into(),
+            count: 1,
+        },
+        CheckScopeLabel::AllRepositories(2),
+        CheckScopeLabel::AllRepositories(1),
+    ];
+    for lang in [crate::i18n::Language::En, crate::i18n::Language::Zh] {
+        crate::i18n::set_language(lang);
+        for label in &samples {
+            let full = label.full_text();
+            let short = label.short_text();
+            assert!(!full.is_empty() && !full.contains('\u{2014}'), "{full}");
+            assert!(!short.is_empty() && !short.contains('\u{2014}'), "{short}");
+        }
+    }
+    crate::i18n::set_language(crate::i18n::Language::En);
+    assert_eq!(CheckScopeLabel::AllSkills(49).full_text(), "Check all (49)");
+    assert_eq!(CheckScopeLabel::AllSkills(49).short_text(), "Check (49)");
+    assert_eq!(
+        CheckScopeLabel::RepositorySync {
+            repo: "acme/skills".into(),
+            count: 1,
+        }
+        .short_text(),
+        "Check (1 repo)"
+    );
+    assert_eq!(
+        CheckScopeLabel::AllRepositories(2).short_text(),
+        "Check (2 repos)"
     );
 }

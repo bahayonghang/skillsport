@@ -26,6 +26,10 @@ enum Look {
     Segmented,
     /// Text tabs with a 3 px `accent` underline (page sections).
     Tabs,
+    /// Lightweight semantic filter pills directly on the toolbar canvas
+    /// (source filters: All / Local / Git / Manual), distinct from the
+    /// neutral recessed `Segmented` view switch.
+    FilterTabs,
 }
 
 /// Focus handles of the items, kept while the control renders.
@@ -62,6 +66,14 @@ impl Segmented {
     pub fn tabs(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {
             look: Look::Tabs,
+            ..Self::new(id, label)
+        }
+    }
+
+    /// Lightweight semantic filter tabs (`All / Local / Git / Manual`).
+    pub fn filter_tabs(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            look: Look::FilterTabs,
             ..Self::new(id, label)
         }
     }
@@ -121,6 +133,7 @@ impl RenderOnce for Segmented {
         let on_change = self.on_change.clone();
         let key_handles = handles.clone();
 
+        let group_id = self.id.clone();
         let mut group = gpui::div()
             .id(self.id.clone())
             .role(Role::TabList)
@@ -143,6 +156,7 @@ impl RenderOnce for Segmented {
                 .gap(spacing::LG)
                 .border_b_1()
                 .border_color(tokens.divider),
+            Look::FilterTabs => group.h(size::CONTROL_H).gap(spacing::XS),
         };
         if !disabled {
             group = group.on_key_down(move |event: &KeyDownEvent, window, cx| {
@@ -173,12 +187,19 @@ impl RenderOnce for Segmented {
             let fg = if disabled {
                 tokens.muted
             } else if is_selected {
+                match look {
+                    Look::FilterTabs => tokens.accent_text,
+                    Look::Segmented | Look::Tabs => tokens.ink,
+                }
+            } else if look == Look::FilterTabs && hovered {
                 tokens.ink
             } else {
                 tokens.muted
             };
+            let tab_selector = format!("{group_id}-{index}");
             let mut item = gpui::div()
                 .id(index)
+                .debug_selector(move || tab_selector.clone())
                 .role(Role::Tab)
                 .aria_selected(is_selected)
                 .aria_label(label.clone())
@@ -186,7 +207,11 @@ impl RenderOnce for Segmented {
                 .items_center()
                 .justify_center()
                 .h_full()
-                .rounded(radius::CONTROL)
+                .rounded(if look == Look::FilterTabs {
+                    radius::PILL
+                } else {
+                    radius::CONTROL
+                })
                 .text_color(fg)
                 .whitespace_nowrap()
                 .child(label);
@@ -223,6 +248,23 @@ impl RenderOnce for Segmented {
                         Tint::TRANSPARENT
                     })
                     .when_hovered(hovered, tokens.ink),
+                Look::FilterTabs => {
+                    let bg = if is_selected && disabled {
+                        tokens.hover
+                    } else if is_selected {
+                        tokens.accent_wash
+                    } else if hovered {
+                        tokens.hover
+                    } else {
+                        Tint::TRANSPARENT
+                    };
+                    let edge = if is_selected && !disabled {
+                        tokens.facet_active_border()
+                    } else {
+                        Tint::TRANSPARENT
+                    };
+                    item.px(spacing::MD).bg(bg).border_1().border_color(edge)
+                }
             };
             if !disabled {
                 let hover = tokens.hover;
@@ -234,7 +276,10 @@ impl RenderOnce for Segmented {
                 item = match look {
                     Look::Segmented if !is_selected => item.hover(move |style| style.bg(hover)),
                     Look::Tabs => item.hover(move |style| style.text_color(ink)),
-                    Look::Segmented => item,
+                    Look::FilterTabs if !is_selected => {
+                        item.hover(move |style| style.bg(hover).text_color(ink))
+                    }
+                    Look::Segmented | Look::FilterTabs => item,
                 };
                 if let Some(on_change) = self.on_change.clone() {
                     item = item.on_click(move |_, window, cx| {

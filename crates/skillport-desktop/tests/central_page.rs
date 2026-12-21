@@ -145,18 +145,44 @@ fn facet_container_collapse_all_and_header_hierarchy(cx: &mut TestAppContext) {
     let (_h, cx) = mount_shell(cx, Platforms::default());
     wait_for(cx, "skill-card-alpha-skill");
 
-    // Header & toolbar expose Add Skill CTA, More menu, Refresh and Update Center command.
-    for id in [
+    // Header exposes exact 2.2 left-to-right action order and removes duplicate
+    // Update Center from the second-row search CommandBar.
+    let ordered = [
+        "central-facets-toggle",
+        "central-presentation",
         "central-add",
-        "central-more",
+        "central-update-center",
+        "central-check-updates",
         "central-refresh",
-        "central-commands-updates",
-    ] {
+        "central-more",
+    ];
+    for id in ordered {
         wait_for(cx, id);
     }
-    tap(cx, "central-commands-updates");
+    assert!(
+        cx.debug_bounds("central-commands-updates").is_none(),
+        "redundant search-row Update Center button must be removed"
+    );
+    for pair in ordered.windows(2) {
+        let left = bounds(cx, pair[0]);
+        let right = bounds(cx, pair[1]);
+        assert!(
+            left.right() <= right.left(),
+            "header action order broken: {} ({left:?}) must precede {} ({right:?})",
+            pair[0],
+            pair[1]
+        );
+    }
+    tap(cx, "central-update-center");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    tap(cx, "central-check-updates");
+    redraw(cx);
+    assert_eq!(modal_ids(cx), ["central-updates"]);
+    wait_for(cx, "update-mode-regular");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 
@@ -215,4 +241,177 @@ fn narrow_1024px_central_toolbar_keeps_search_usable_without_overlap(cx: &mut Te
         horizontally_disjoint || vertically_disjoint,
         "search input must not overlap Installed menu: search={search:?}, installed={installed:?}"
     );
+}
+
+#[gpui::test]
+fn source_filter_tabs_switch_by_pointer_and_arrow_keys(cx: &mut TestAppContext) {
+    let (_h, cx) = mount_shell(cx, Platforms::default());
+    wait_for(cx, "skill-card-alpha-skill");
+    for tab in [
+        "central-source-0",
+        "central-source-1",
+        "central-source-2",
+        "central-source-3",
+    ] {
+        wait_for(cx, tab);
+    }
+    // Click Git tab -> fixture skill has no github source, so list filters empty.
+    tap(cx, "central-source-2");
+    wait_for(cx, "central-no-match");
+    // Click All tab -> restores skill.
+    tap(cx, "central-source-0");
+    wait_for(cx, "skill-card-alpha-skill");
+    // Keyboard navigation from active All tab: Right -> Local, Right -> Git, Home -> All.
+    tap(cx, "central-source-1");
+    press(cx, "right");
+    wait_for(cx, "central-no-match");
+    press(cx, "home");
+    wait_for(cx, "skill-card-alpha-skill");
+}
+
+#[gpui::test]
+fn header_degrades_cleanly_at_760_and_1024_across_locales_scales_and_long_repos(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::{db, runtime, test_support};
+    use skillport_desktop::core_state::CoreState;
+    use skillport_desktop::i18n::Language;
+    use skillport_desktop::theme::typography::FontScale;
+    use support::shell::{mount_shell_with, settle, ShellOptions};
+    use support::ui::bounds;
+
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let core = CoreState::new(dir.path().join("central.db"));
+    let skill_dir = dir.path().join("skills/long-repo-skill");
+    cx.foreground_executor()
+        .block_test(runtime::spawn({
+            let core = core.clone();
+            async move {
+                let state = core.get().await.unwrap();
+                test_support::seed_central_skill(
+                    &state.db,
+                    &skill_dir,
+                    "long-repo-skill",
+                    "Long Repo Skill",
+                )
+                .await;
+                db::assign_github_repository_to_skill(
+                    &state.db,
+                    "super-long-enterprise-organization",
+                    "extremely-long-central-skills-repository-name-2026",
+                    "main",
+                    "https://github.com/super-long-enterprise-organization/extremely-long-central-skills-repository-name-2026",
+                    "long-repo-skill",
+                    "skills/long-repo-skill",
+                )
+                .await
+                .unwrap();
+            }
+        }))
+        .unwrap();
+
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| h.central.read(cx).library().is_some());
+    wait_for(cx, "skill-card-long-repo-skill");
+
+    // Scope to the long GitHub repository via search + verify long-repo header &
+    // narrow degradation across EN/ZH and 80%/150% font scales.
+    for lang in [Language::En, Language::Zh] {
+        h.settings.update(cx, |s, cx| s.set_language(lang, cx));
+        for scale in [FontScale::MIN, FontScale::MAX] {
+            h.settings.update(cx, |s, cx| s.set_font_scale(scale, cx));
+
+            // 1) 1024x640 (1280 @ 125% DPI) with Facets open: search >= 140px, zero header overlap.
+            cx.simulate_resize(gpui::size(gpui::px(1024.), gpui::px(640.)));
+            redraw(cx);
+            redraw(cx);
+            if cx.debug_bounds("central-facets").is_none() {
+                tap(cx, "central-facets-toggle");
+                wait_for(cx, "central-facets");
+            }
+            redraw(cx);
+            redraw(cx);
+
+            let title = bounds(cx, "page-header-title");
+            let toggle = bounds(cx, "central-facets-toggle");
+            let check = bounds(cx, "central-check-updates");
+            let more = bounds(cx, "central-more");
+            assert!(
+                title.right() <= toggle.left(),
+                "1024 {lang:?} {scale:?}: title overlapped facets toggle: title={title:?}, toggle={toggle:?}"
+            );
+            assert!(
+                toggle.right() <= check.left() && check.right() <= more.left(),
+                "1024 {lang:?} {scale:?}: header actions overlapped: toggle={toggle:?}, check={check:?}, more={more:?}"
+            );
+            assert!(
+                more.right() <= gpui::px(1024.),
+                "1024 {lang:?} {scale:?}: header overflowed viewport: more={more:?}"
+            );
+            let search = bounds(cx, "central-search");
+            let installed = bounds(cx, "central-installed-menu");
+            assert!(
+                f32::from(search.size.width) >= 140.0,
+                "1024 {lang:?} {scale:?}: search width < 140px: {search:?}"
+            );
+            let disjoint = search.right() <= installed.left()
+                || installed.right() <= search.left()
+                || search.bottom() <= installed.top()
+                || installed.bottom() <= search.top();
+            assert!(
+                disjoint,
+                "1024 {lang:?} {scale:?}: search overlapped installed menu: {search:?} {installed:?}"
+            );
+
+            // Close facets before testing 760px narrow window with expanded sidebar.
+            tap(cx, "central-facets-toggle");
+            redraw(cx);
+
+            // 2) 760x480 (sidebar stays expanded at 760px) with selected stacked summary.
+            cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
+            redraw(cx);
+            redraw(cx);
+            if cx.debug_bounds("central-bulk-delete").is_none() {
+                tap(cx, "skill-card-select-long-repo-skill");
+                wait_for(cx, "central-bulk-delete");
+            }
+            redraw(cx);
+            redraw(cx);
+
+            let title = bounds(cx, "page-header-title");
+            let summary = bounds(cx, "page-header-summary");
+            let toggle = bounds(cx, "central-facets-toggle");
+            let check = bounds(cx, "central-check-updates");
+            let more = bounds(cx, "central-more");
+            assert!(
+                summary.top() >= title.bottom(),
+                "760 {lang:?} {scale:?}: stacked summary must sit below title: title={title:?}, summary={summary:?}"
+            );
+            assert!(
+                title.right() <= toggle.left() && summary.right() <= toggle.left(),
+                "760 {lang:?} {scale:?}: heading overlapped actions: title={title:?}, summary={summary:?}, toggle={toggle:?}"
+            );
+            assert!(
+                toggle.right() <= check.left() && check.right() <= more.left(),
+                "760 {lang:?} {scale:?}: narrow actions overlapped: toggle={toggle:?}, check={check:?}, more={more:?}"
+            );
+            assert!(
+                more.right() <= gpui::px(760.),
+                "760 {lang:?} {scale:?}: header overflowed 760px viewport: more={more:?}"
+            );
+        }
+    }
+
+    // Reset global language & font scale for sibling tests.
+    h.settings
+        .update(cx, |s, cx| s.set_language(Language::En, cx));
+    h.settings
+        .update(cx, |s, cx| s.set_font_scale(FontScale::default(), cx));
 }

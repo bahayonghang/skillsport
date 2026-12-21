@@ -3,7 +3,9 @@ use super::*;
 use crate::i18n::keys::central::{updateCenter as u, updateCheckMode as mode};
 use crate::models::central::updates::{Command, Report, Updated};
 use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
-use crate::views::central::updates::{Draft, Opener, Review, Tab};
+use crate::views::central::updates::{
+    resolve_check_scope, CheckRepo, CheckScopeInput, Draft, Opener, ResolvedCheckScope, Review, Tab,
+};
 use gpui::{Div, WeakEntity};
 use skillport_core::services::central_updates::inventory::{
     MirrorPlan, SkillRefreshMode, SkillRefreshScope, UnsupportedSkillReasonCode,
@@ -71,57 +73,62 @@ impl CentralPage {
         };
         self.open_center(library, opener, Open::Confirm(ids), w, cx);
     }
-    pub(super) fn update_items(&self, cx: &Context<Self>) -> Vec<MenuItem> {
-        let busy = self.central.read(cx).mutating() || self.projecting.is_some();
-        let page = cx.weak_entity();
-        let check = MenuItem::new("check-updates", t(c::checkUpdates), move |w, cx| {
-            page.update(cx, |p, cx| p.updates(true, w, cx)).ok();
+    pub(super) fn resolve_check_scope(&self, lib: &Library, cx: &App) -> ResolvedCheckScope {
+        let default_mode = match self.preferences.read(cx).sources.read(cx).mode() {
+            UpdateCheckMode::Sync => SkillRefreshMode::Sync,
+            UpdateCheckMode::Regular => SkillRefreshMode::Regular,
+        };
+        let selected_skills: Vec<String> = self
+            .list
+            .read(cx)
+            .selected_keys()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let matched_skills: Vec<String> = self
+            .results
+            .matches
+            .iter()
+            .filter_map(|&i| lib.rows.get(i).map(|row| row.skill.id.clone()))
+            .collect();
+        let has_non_repo_filter = !self.view.q.is_empty()
+            || !self.view.tags.is_empty()
+            || self.view.installed != Installed::All;
+        let repositories: Vec<CheckRepo> = lib
+            .repositories
+            .iter()
+            .map(|item| {
+                let r = &item.repository;
+                CheckRepo {
+                    id: r.id.clone(),
+                    name: r.name.clone(),
+                    syncable: r.source_type == "github" && !r.is_unknown,
+                }
+            })
+            .collect();
+        resolve_check_scope(&CheckScopeInput {
+            default_mode,
+            selected_skills: &selected_skills,
+            matched_skills: &matched_skills,
+            has_non_repo_filter,
+            selected_repo: self.view.repo.as_deref(),
+            repositories: &repositories,
+            mutating: self.central.read(cx).mutating(),
+            projecting: self.projecting.is_some(),
+            target_switching: self.target.read(cx).state().switching().is_some(),
         })
-        .disabled(busy || self.results.matches.is_empty());
-        let page = cx.weak_entity();
-        let center = MenuItem::new("update-center", t(u::openButton), move |w, cx| {
-            page.update(cx, |p, cx| p.updates(false, w, cx)).ok();
-        })
-        .disabled(busy);
-        vec![check, center]
     }
     pub(super) fn updates(&self, check: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(lib) = self.library.clone() else {
             return;
         };
-        if self.projecting.is_some() || self.target.read(cx).state().switching().is_some() {
+        let resolved = self.resolve_check_scope(&lib, cx);
+        if resolved.center_disabled || (check && resolved.check_disabled) {
             return;
         }
-        let selected = self.list.read(cx).selected_keys();
-        let filtered = !self.view.q.is_empty()
-            || !self.view.tags.is_empty()
-            || self.view.installed != Installed::All;
-        let mut opener = Opener {
-            selected: !selected.is_empty(),
-            filtered: filtered || self.view.repo.as_deref().is_some_and(|r| r != "all"),
-            ..Default::default()
-        };
-        for repo in &lib.repositories {
-            let r = &repo.repository;
-            if r.source_type == "github" && !r.is_unknown {
-                opener.syncable.push(r.id.clone());
-                if selected.is_empty() && !filtered && self.view.repo.as_ref() == Some(&r.id) {
-                    opener.repositories.push(r.id.clone());
-                }
-            }
-        }
-        opener.skills = if selected.is_empty() {
-            self.results
-                .matches
-                .iter()
-                .map(|&i| lib.rows[i].skill.id.clone())
-                .collect()
-        } else {
-            selected.iter().map(ToString::to_string).collect()
-        };
         self.open_center(
             lib,
-            opener,
+            resolved.opener,
             if check { Open::Check } else { Open::Load },
             w,
             cx,
@@ -459,41 +466,9 @@ impl Center {
         self.page.update(cx, |_, cx| cx.emit(SettingsLink(id))).ok();
     }
     fn scope_label(&self) -> SharedString {
-        if let Some(agent) = self.opener.agents.first() {
-            return agent.clone().into();
-        }
-        if let Some(id) = self
-            .scope
-            .repository_ids
-            .as_ref()
-            .and_then(|ids| ids.first())
-        {
-            return t_with(
-                c::checkUpdatesRepositorySync,
-                &[("repo", &self.repo_label(Some(id))), ("count", "1")],
-            );
-        }
-        if self.scope.mode == Some(SkillRefreshMode::Sync) {
-            count(
-                c::checkUpdatesAllRepositories,
-                self.scope
-                    .repository_ids
-                    .as_ref()
-                    .unwrap_or(&self.opener.syncable)
-                    .len(),
-            )
-        } else {
-            count(
-                if self.opener.selected {
-                    c::checkUpdatesSelected
-                } else if self.opener.filtered {
-                    c::checkUpdatesCurrentResults
-                } else {
-                    c::checkUpdatesAll
-                },
-                self.opener.skills.len(),
-            )
-        }
+        self.opener
+            .describe(&self.scope, |id| self.repo_label(Some(id)).to_string())
+            .full_text()
     }
     fn check_form(&self, cx: &Context<Self>) -> Div {
         let sync = self.scope.mode == Some(SkillRefreshMode::Sync);
@@ -545,11 +520,12 @@ impl Center {
                 .repository_ids
                 .clone()
                 .unwrap_or_else(|| self.opener.syncable.clone());
-            body = body.child(
+            body = body.child(tagged(
+                "preview-repository",
                 Button::new("preview-repository", t(c::repositorySyncTitle)).on_click(
                     cx.listener(move |m, _, _, cx| m.run(Command::Repository(ids.clone()), cx)),
                 ),
-            );
+            ));
             body = body.child(note(t(c::repositorySyncLargeDialogDesc), cx));
         }
         if let Load::Failed(e) = self.preference.read(cx).load() {

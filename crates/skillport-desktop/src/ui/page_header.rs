@@ -18,13 +18,19 @@ use gpui::{
     Styled as _, TextRun, Window,
 };
 
-use super::button::{Button, IconButton};
-use super::icon::IconName;
+use gpui_base::A11yDisabledExt as _;
+
+use super::button::{Button, ButtonVariant, IconButton};
+use super::icon::{Glyph, Icon, IconName};
 use super::menu::{Menu, MenuItem};
+use super::state;
+use super::tooltip::flat_tooltip;
 use crate::i18n::{keys, t};
 use crate::theme;
-use crate::theme::tokens::{size, spacing};
+use crate::theme::tokens::{radius, size, spacing, Tint};
 use crate::theme::typography::{TextRole, TypographyExt as _};
+
+type ResponsiveActions = Box<dyn FnOnce(Option<Pixels>, &mut Window, &mut App) -> Vec<AnyElement>>;
 
 /// The 56 px page header.
 #[derive(IntoElement)]
@@ -34,6 +40,7 @@ pub struct PageHeader {
     subtitle: Option<SharedString>,
     stacked: bool,
     actions: Vec<AnyElement>,
+    responsive_actions: Option<ResponsiveActions>,
 }
 
 impl PageHeader {
@@ -44,6 +51,7 @@ impl PageHeader {
             subtitle: None,
             stacked: false,
             actions: Vec::new(),
+            responsive_actions: None,
         }
     }
 
@@ -63,11 +71,204 @@ impl PageHeader {
         self.actions.push(action.into_any_element());
         self
     }
+
+    /// Build right-side actions from the header's measured available width
+    /// (inner header width minus the shaped heading width and gap). Passes
+    /// `None` only on the first unmeasured frame before layout settles.
+    pub fn responsive_actions(
+        mut self,
+        build: impl FnOnce(Option<Pixels>, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
+    ) -> Self {
+        self.responsive_actions = Some(Box::new(build));
+        self
+    }
+
+    /// Shape a `Body`-role button label using the active scaled typography.
+    pub fn measure_text_width(text: &SharedString, window: &Window, cx: &App) -> Pixels {
+        shaped_width(text, TextRole::Body, window, cx)
+    }
+
+    /// Square 32 px icon-only button builder using a Lucide [`Glyph`]
+    /// (matching `ButtonVariant`, flat tooltip, accessible name, and focus ring).
+    pub fn glyph_icon_button(
+        id: impl Into<ElementId>,
+        glyph: Glyph,
+        label: impl Into<SharedString>,
+    ) -> GlyphIconButton {
+        GlyphIconButton {
+            id: id.into(),
+            glyph,
+            label: label.into(),
+            variant: ButtonVariant::Ghost,
+            disabled: false,
+            on_click: None,
+        }
+    }
+}
+
+/// Square 32 px icon-only button for Lucide [`Glyph`] actions in responsive headers.
+#[derive(IntoElement)]
+pub struct GlyphIconButton {
+    id: ElementId,
+    glyph: Glyph,
+    label: SharedString,
+    variant: ButtonVariant,
+    disabled: bool,
+    on_click: Option<super::button::ClickHandler>,
+}
+
+impl GlyphIconButton {
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for GlyphIconButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tokens = theme::tokens(cx);
+        let focus = state::keyed_focus(&self.id, None, window, cx);
+        let (bg, hover, active, fg, edge, ring_color) = match self.variant {
+            ButtonVariant::Primary => (
+                tokens.accent,
+                tokens.fill_hover(tokens.accent),
+                tokens.fill_pressed(tokens.accent),
+                tokens.on_accent,
+                None,
+                tokens.on_accent,
+            ),
+            ButtonVariant::Destructive => (
+                tokens.danger,
+                tokens.fill_hover(tokens.danger),
+                tokens.fill_pressed(tokens.danger),
+                tokens.on_accent,
+                None,
+                tokens.on_accent,
+            ),
+            ButtonVariant::Secondary => (
+                tokens.card_bg,
+                tokens.hover.over(tokens.card_bg),
+                tokens.pressed.over(tokens.card_bg),
+                tokens.ink,
+                Some(tokens.border),
+                tokens.accent,
+            ),
+            ButtonVariant::Ghost => (
+                Tint::TRANSPARENT,
+                tokens.hover,
+                tokens.pressed,
+                tokens.ink,
+                None,
+                tokens.accent,
+            ),
+        };
+        let fill = if self.disabled {
+            match self.variant {
+                ButtonVariant::Ghost => Tint::TRANSPARENT,
+                _ => tokens.hover,
+            }
+        } else {
+            bg
+        };
+        let ink = if self.disabled { tokens.muted } else { fg };
+        let show_ring = !self.disabled && state::focus_visible(&focus, window);
+        let tooltip_text = self.label.clone();
+        let mut root = gpui::div()
+            .id(self.id)
+            .role(Role::Button)
+            .aria_label(self.label)
+            .flex()
+            .flex_row()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .h(size::CONTROL_H)
+            .w(size::CONTROL_H)
+            .rounded(radius::CONTROL)
+            .bg(fill)
+            .text_color(ink)
+            .tooltip(move |window, cx| flat_tooltip(tooltip_text.clone(), window, cx))
+            .child(Icon::new(self.glyph).size(size::ICON));
+        if let Some(edge) = edge {
+            root = root.border_1().border_color(edge);
+        }
+        if !self.disabled {
+            root = root
+                .track_focus(&focus.clone().tab_stop(true))
+                .hover(move |style| style.bg(hover))
+                .active(move |style| style.bg(active));
+            if let Some(on_click) = self.on_click {
+                root = root.on_click(move |event, window, cx| on_click(event, window, cx));
+            }
+        }
+        if show_ring {
+            root = root.shadow(state::ring(ring_color));
+        }
+        root.a11y_disabled(self.disabled)
+    }
 }
 
 impl RenderOnce for PageHeader {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
+        let mut actions = self.actions;
+        let mut probe_canvas = None;
+        if let Some(build) = self.responsive_actions {
+            let measured: Entity<Measured> =
+                window.use_keyed_state(self.id.clone(), cx, |_, _| Measured(None));
+            let available = measured.read(cx).0.map(|width| {
+                let inner = (width - spacing::PAGE * 2.0).max(Pixels::ZERO);
+                let title_w = shaped_width(&self.title, TextRole::Section, window, cx);
+                let sub_w = self.subtitle.as_ref().map_or(Pixels::ZERO, |s| {
+                    shaped_width(s, TextRole::Meta, window, cx)
+                });
+                let heading_min = if self.stacked {
+                    title_w.max(sub_w)
+                } else if self.subtitle.is_some() {
+                    title_w + spacing::SM + sub_w.min(size::COMMAND_ICON_W + spacing::LG)
+                } else {
+                    title_w
+                };
+                (inner - heading_min - spacing::LG).max(Pixels::ZERO)
+            });
+            actions.extend(build(available, window, cx));
+            let probe = measured.clone();
+            probe_canvas = Some(
+                gpui::canvas(
+                    move |bounds, window, cx| {
+                        let width = bounds.size.width;
+                        let changed = probe.update(cx, |state, cx| {
+                            if state.0 != Some(width) {
+                                state.0 = Some(width);
+                                cx.notify();
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                        if changed {
+                            window.refresh();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
+        }
         let heading = if self.stacked {
             gpui::div().flex().flex_col().items_start()
         } else {
@@ -79,14 +280,17 @@ impl RenderOnce for PageHeader {
         };
         gpui::div()
             .id(self.id)
+            .relative()
             .flex()
             .flex_row()
             .flex_shrink_0()
             .items_center()
             .justify_between()
             .gap(spacing::LG)
-            .h(size::PAGE_HEADER)
+            .min_h(size::PAGE_HEADER)
+            .py(spacing::XS)
             .px(spacing::PAGE)
+            .children(probe_canvas)
             .child(
                 heading
                     .id("page-title")
@@ -123,7 +327,7 @@ impl RenderOnce for PageHeader {
                     .flex_shrink_0()
                     .items_center()
                     .gap(spacing::SM)
-                    .children(self.actions),
+                    .children(actions),
             )
     }
 }
@@ -256,8 +460,7 @@ impl CommandBar {
     }
 }
 
-fn text_width(text: &SharedString, window: &Window, cx: &App) -> Pixels {
-    let role = TextRole::Body;
+fn shaped_width(text: &SharedString, role: TextRole, window: &Window, cx: &App) -> Pixels {
     let run = TextRun {
         len: text.len(),
         font: role.font(),
@@ -270,6 +473,10 @@ fn text_width(text: &SharedString, window: &Window, cx: &App) -> Pixels {
         .text_system()
         .shape_line(text.clone(), role.scaled_size(), &[run], None)
         .width
+}
+
+fn text_width(text: &SharedString, window: &Window, cx: &App) -> Pixels {
+    shaped_width(text, TextRole::Body, window, cx)
 }
 
 /// What each tier needs, from the shaped label widths.
@@ -412,7 +619,7 @@ impl RenderOnce for CommandBar {
                     .items_center()
                     .children(self.leading),
             )
-            .child(
+            .children((!items.is_empty() || more.is_some()).then(|| {
                 gpui::div()
                     .debug_selector(move || items_selector)
                     .flex()
@@ -426,8 +633,8 @@ impl RenderOnce for CommandBar {
                             .debug_selector(move || selector)
                             .child(render_item(&bar_id, item, tier))
                     }))
-                    .children(more),
-            )
+                    .children(more)
+            }))
     }
 }
 

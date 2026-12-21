@@ -57,6 +57,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         ]).await.unwrap();
         state
     })).unwrap();
+    let pool = state.db.clone();
     assert!(core.install(state));
     let (h, cx) = mount_shell_with(
         cx,
@@ -84,9 +85,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
     tap(cx, "skill-card-select-alpha");
-    tap(cx, "central-more");
-    press(cx, "down");
-    press(cx, "enter");
+    tap(cx, "central-check-updates");
     wait(cx, "update-mode-regular");
     wait(cx, "update-default");
     tap(cx, "update-check");
@@ -99,10 +98,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
     tap(cx, "skill-card-select-beta");
-    tap(cx, "central-more");
-    press(cx, "down");
-    press(cx, "down");
-    press(cx, "enter");
+    tap(cx, "central-update-center");
     wait(cx, "update-select-beta");
     tap(cx, "update-source-0");
     wait(cx, "source-details");
@@ -145,10 +141,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "update-result");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
-    tap(cx, "central-more");
-    press(cx, "down");
-    press(cx, "down");
-    press(cx, "enter");
+    tap(cx, "central-update-center");
     tap(cx, "preview-reset");
     wait(cx, "reset-alpha");
     tap(cx, "confirm-reset");
@@ -187,4 +180,92 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     tap(cx, "apply-decisions");
     wait(cx, "approve-decisions");
     press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // Seed a fresh Central skill bound to a syncable GitHub repository and verify
+    // the top-right Check updates CTA reacts live when default update mode toggles
+    // between Regular (skills count) and Sync (repositories count), matching
+    // Update Center's check flow and empty-result disable guard.
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            test_support::seed_central_skill(
+                &pool,
+                &paths::central_skills_dir().join("gamma"),
+                "gamma",
+                "Gamma fixture",
+            )
+            .await;
+            db::assign_github_repository_to_skill(
+                &pool,
+                "acme-org",
+                "skills-pack",
+                "main",
+                "https://github.com/acme-org/skills-pack",
+                "gamma",
+                "skills/gamma",
+            )
+            .await
+            .unwrap();
+        }))
+        .unwrap();
+    h.central.update(cx, |m, cx| m.reload(cx));
+    support::shell::settle(cx, |cx| {
+        h.central.read(cx).library().is_some_and(|lib| {
+            lib.rows.iter().any(|r| r.skill.id == "gamma")
+                && lib
+                    .repositories
+                    .iter()
+                    .any(|r| r.repository.source_type == "github" && !r.repository.is_unknown)
+        })
+    });
+    wait(cx, "skill-card-gamma");
+    redraw(cx);
+    redraw(cx);
+    let regular_width = cx.debug_bounds("central-check-updates").unwrap().size.width;
+
+    tap(cx, "central-check-updates");
+    wait(cx, "update-mode-regular");
+    assert!(
+        cx.debug_bounds("preview-repository").is_none(),
+        "Regular default mode must not start in Sync mode"
+    );
+    tap(cx, "update-default");
+    press(cx, "down");
+    press(cx, "enter");
+    wait(cx, "preview-repository");
+    tap(cx, "update-mode-sync");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // Header button must update live to Sync repo-count label ("Check all repositories (1)"
+    // is visibly wider than "Check all (1)") and re-open directly in Sync mode.
+    redraw(cx);
+    redraw(cx);
+    let sync_width = cx.debug_bounds("central-check-updates").unwrap().size.width;
+    assert!(
+        sync_width > regular_width,
+        "Sync mode repo-count CTA must update live: regular={regular_width:?}, sync={sync_width:?}"
+    );
+    tap(cx, "central-check-updates");
+    wait(cx, "preview-repository");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // Empty filtered results disable Check updates while keeping Update Center openable.
+    tap(cx, "central-search");
+    cx.simulate_input("no-such-skill-xyz");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(30));
+    wait(cx, "central-no-match");
+    tap(cx, "central-check-updates");
+    redraw(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "Check updates must stay disabled on empty filtered results"
+    );
+    tap(cx, "central-update-center");
+    redraw(cx);
+    assert_eq!(modal_ids(cx), ["central-updates"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
 }

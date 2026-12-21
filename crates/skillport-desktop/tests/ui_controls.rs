@@ -20,6 +20,7 @@ struct Controls {
     checked: bool,
     on: bool,
     view: usize,
+    source: usize,
     log: Log,
 }
 
@@ -27,9 +28,15 @@ impl Render for Controls {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let log = self.log.clone();
         let entity = cx.entity();
-        let (check_view, switch_view, seg_view) = (entity.clone(), entity.clone(), entity);
-        let (check_log, switch_log, seg_log, more_log) =
-            (log.clone(), log.clone(), log.clone(), log.clone());
+        let (check_view, switch_view, seg_view, filter_view) =
+            (entity.clone(), entity.clone(), entity.clone(), entity);
+        let (check_log, switch_log, seg_log, filter_log, more_log) = (
+            log.clone(),
+            log.clone(),
+            log.clone(),
+            log.clone(),
+            log.clone(),
+        );
         gpui::div()
             .size_full()
             .flex()
@@ -92,6 +99,18 @@ impl Render for Controls {
                         });
                     }),
             )
+            .child(
+                Segmented::filter_tabs("source", "Source")
+                    .items(["All".into(), "Local".into(), "Git".into(), "Manual".into()])
+                    .selected(self.source)
+                    .on_change(move |index, _, cx| {
+                        filter_log.push(format!("source:{index}"));
+                        filter_view.update(cx, |this, cx| {
+                            this.source = index;
+                            cx.notify();
+                        });
+                    }),
+            )
     }
 }
 
@@ -109,6 +128,7 @@ fn controls(
         checked: false,
         on: false,
         view: 0,
+        source: 0,
         log: recorder,
     });
     (view, log, cx)
@@ -172,4 +192,24 @@ fn segmented_arrows_move_the_selection_with_one_tab_stop(cx: &mut TestAppContext
     // Shift-Tab leaves the group in one step, back to the switch.
     press(cx, "shift-tab");
     assert!(is_focused(cx, &switch));
+}
+
+#[gpui::test]
+fn filter_tabs_support_roving_arrow_keys_and_pointer_clicks(cx: &mut TestAppContext) {
+    let (view, log, cx) = controls(cx);
+    let switch = handle(cx, &view, |c| &c.switch);
+    focus(cx, &switch);
+
+    // Tab once to View segmented, Tab again to Source filter tabs.
+    press(cx, "tab tab right right end home left");
+    assert_eq!(
+        log.entries(),
+        ["source:1", "source:2", "source:3", "source:0", "source:3"]
+    );
+    assert_eq!(cx.update(|_, cx| view.read(cx).source), 3);
+
+    let local = support::ui::bounds(cx, "source-1").center();
+    support::ui::click(cx, local.x, local.y);
+    assert_eq!(cx.update(|_, cx| view.read(cx).source), 1);
+    assert_eq!(log.entries().last().map(String::as_str), Some("source:1"));
 }

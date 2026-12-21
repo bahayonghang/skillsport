@@ -1,8 +1,13 @@
 //! Scope and decisions shared by the check, inventory and repository dialogs.
+mod scope;
 #[cfg(test)]
 mod tests;
 use super::actions::Delete;
 use crate::i18n::{keys::central as c, Key};
+pub use scope::{
+    resolve_check_scope, CheckRepo, CheckScopeInput, CheckScopeLabel, CheckScopeUnit, Opener,
+    ResolvedCheckScope,
+};
 use skillport_core::services::central_updates::inventory::*;
 use skillport_core::services::{
     central_skills::DeleteCentralSkillPreview,
@@ -14,8 +19,8 @@ use skillport_core::services::{
 };
 use std::collections::HashMap;
 use std::collections::HashSet;
-use SkillRefreshMode::{Regular, Sync};
-use SkillRefreshScopeKind::{All, Platform, Repositories, Skills};
+use SkillRefreshMode::Sync;
+use SkillRefreshScopeKind::Repositories;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Tab {
@@ -512,60 +517,4 @@ pub fn decision_count(d: &SkillUpdateDecisions) -> usize {
             .iter()
             .map(|g| g.paths.len())
             .sum::<usize>()
-}
-
-#[derive(Default, Clone)]
-pub struct Opener {
-    pub selected: bool,
-    pub filtered: bool,
-    pub skills: Vec<String>,
-    pub repositories: Vec<String>,
-    pub syncable: Vec<String>,
-    pub agents: Vec<String>,
-}
-
-impl Opener {
-    pub fn preferred(&self) -> SkillRefreshScopeKind {
-        [Platform, Repositories, Skills, All]
-            .into_iter()
-            .find(|k| self.available(*k))
-            .unwrap_or(All)
-    }
-    pub fn available(&self, kind: SkillRefreshScopeKind) -> bool {
-        match kind {
-            All => true,
-            Platform => !self.agents.is_empty(),
-            Repositories => !self.repositories.is_empty(),
-            Skills => !self.skills.is_empty(),
-        }
-    }
-    pub fn request(
-        &self,
-        kind: SkillRefreshScopeKind,
-        mode: SkillRefreshMode,
-    ) -> SkillRefreshScope {
-        let kind = if self.available(kind) { kind } else { All };
-        SkillRefreshScope {
-            kind,
-            mode: Some(mode),
-            cache_policy: Some(SkillRefreshCachePolicy::Bypass),
-            skill_ids: (kind == Skills).then(|| self.skills.clone()),
-            repository_ids: (kind == Repositories).then(|| self.repositories.clone()),
-            agent_ids: (kind == Platform).then(|| self.agents.clone()),
-        }
-    }
-    pub fn check(&self, mode: SkillRefreshMode) -> SkillRefreshScope {
-        if mode == Sync && !self.syncable.is_empty() {
-            self.request(
-                if self.repositories.len() == 1 {
-                    Repositories
-                } else {
-                    All
-                },
-                Sync,
-            )
-        } else {
-            self.request(Skills, Regular)
-        }
-    }
 }

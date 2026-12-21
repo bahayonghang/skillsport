@@ -71,6 +71,10 @@ pub struct CentralPage {
     platforms: Entity<PlatformModel>,
     settings: Entity<SettingsModel>,
     preferences: Entity<super::settings::SettingsPage>,
+    observed_sources: Option<(
+        Entity<crate::models::settings_data::SkillSourcesModel>,
+        Subscription,
+    )>,
     language: i18n::Language,
     list: Entity<CardList<CentralCard>>,
     input: Entity<InputState>,
@@ -186,6 +190,10 @@ impl CentralPage {
                 this.target_changed(window, cx)
             }),
             cx.observe(&platforms, |this, _, cx| this.project(false, cx)),
+            cx.observe(&preferences, |this, _, cx| {
+                this.sync_sources_observer(cx);
+                cx.notify();
+            }),
             cx.observe_in(&settings, window, |this, settings, window, cx| {
                 if this.language != i18n::language() {
                     this.language = i18n::language();
@@ -289,6 +297,7 @@ impl CentralPage {
         let mut page = Self {
             intents,
             preferences,
+            observed_sources: None,
             central,
             target,
             platforms,
@@ -310,8 +319,24 @@ impl CentralPage {
             feedback: Default::default(),
             _subscriptions: subscriptions,
         };
+        page.sync_sources_observer(cx);
         page.sync(cx);
         page
+    }
+
+    fn sync_sources_observer(&mut self, cx: &mut Context<Self>) {
+        let current = self.preferences.read(cx).sources.clone();
+        let changed = self
+            .observed_sources
+            .as_ref()
+            .is_none_or(|(entity, _)| entity != &current);
+        if changed {
+            let subscription = cx.observe(&current, |_, _, cx| cx.notify());
+            self.observed_sources = Some((current.clone(), subscription));
+        }
+        if self.library.is_some() {
+            current.update(cx, |model, cx| model.ensure_loaded(cx));
+        }
     }
 
     fn target_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -359,6 +384,7 @@ impl CentralPage {
             (_, Some(next)) => {
                 self.library = Some(next);
                 self.toggling_version = toggling_version;
+                self.sync_sources_observer(cx);
                 self.project(false, cx);
             }
             (_, None) => {
