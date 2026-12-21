@@ -65,6 +65,10 @@ impl Center {
         body
     }
     pub(super) fn edit_row(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_locked() {
+            return;
+        }
+        self.expanded = false;
         self.pane = Pane::Edit(i);
         self.focus.focus(w, cx);
         if let (Some(r), Some(d)) = (&self.review, &self.draft) {

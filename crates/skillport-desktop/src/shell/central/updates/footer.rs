@@ -66,42 +66,44 @@ pub(super) fn approval_primary_kind(pane: Pane, review: &Review, draft: &Draft) 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_footer_kind(
-    busy: bool,
-    has_active_update_job: bool,
-    has_reset: bool,
-    check: bool,
-    terminal_summary: bool,
-    has_review_and_draft: bool,
-    confirm: bool,
-    active_tab_len: usize,
-    pane: Pane,
-) -> FooterKind {
-    if busy {
-        return if has_active_update_job {
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct FooterState {
+    pub busy: bool,
+    pub has_active_update_job: bool,
+    pub has_reset: bool,
+    pub check: bool,
+    pub terminal_summary: bool,
+    pub has_review_and_draft: bool,
+    pub confirm: bool,
+    pub active_tab_len: usize,
+    pub pane: Pane,
+}
+
+pub(super) fn resolve_footer_kind(state: FooterState) -> FooterKind {
+    if state.busy {
+        return if state.has_active_update_job {
             FooterKind::Progress
         } else {
             FooterKind::Hidden
         };
     }
-    if has_reset {
+    if state.has_reset {
         return FooterKind::Reset;
     }
-    if check {
+    if state.check {
         return FooterKind::Check;
     }
-    if terminal_summary || !has_review_and_draft {
+    if state.terminal_summary || !state.has_review_and_draft {
         return FooterKind::Hidden;
     }
-    if confirm {
-        return if active_tab_len > 0 {
+    if state.confirm {
+        return if state.active_tab_len > 0 {
             FooterKind::Confirm
         } else {
             FooterKind::Hidden
         };
     }
-    match pane {
+    match state.pane {
         Pane::Edit(_) => FooterKind::Edit,
         Pane::List => FooterKind::Inventory,
         Pane::Apply | Pane::Force | Pane::Mirror | Pane::Cleanup | Pane::Clear => {
@@ -110,8 +112,8 @@ pub(super) fn resolve_footer_kind(
     }
 }
 
-fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement {
-    let mut bar = div()
+fn action_bar_container(cx: &App) -> Div {
+    div()
         .debug_selector(|| "update-action-bar".into())
         .flex()
         .flex_row()
@@ -125,8 +127,12 @@ fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement
         .px(spacing::XL)
         .py(spacing::MD)
         .border_t_1()
-        .border_color(theme::tokens(cx).divider);
-    bar = if let Some(left) = left {
+        .border_color(theme::tokens(cx).divider)
+}
+
+fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement {
+    let bar = action_bar_container(cx);
+    let bar = if let Some(left) = left {
         bar.justify_between().child(left).child(right.ml_auto())
     } else {
         bar.justify_end().child(right)
@@ -137,21 +143,18 @@ fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement
 impl Center {
     pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         let task = self.central.read(cx).tasks().job(Family::Update);
-        let terminal_summary = (self.confirm || !self.opener.agents.is_empty())
-            && self.report.is_some()
-            && self.review.is_some();
         let active_tab_len = self.review.as_ref().map_or(0, |r| r.count(self.tab));
-        let kind = resolve_footer_kind(
-            self.busy,
-            task.status.active(),
-            self.reset.is_some(),
-            self.check,
-            terminal_summary,
-            self.review.is_some() && self.draft.is_some(),
-            self.confirm,
+        let kind = resolve_footer_kind(FooterState {
+            busy: self.busy,
+            has_active_update_job: task.status.active(),
+            has_reset: self.reset.is_some(),
+            check: self.check,
+            terminal_summary: self.is_terminal_summary(),
+            has_review_and_draft: self.review.is_some() && self.draft.is_some(),
+            confirm: self.confirm,
             active_tab_len,
-            self.pane,
-        );
+            pane: self.pane,
+        });
         match kind {
             FooterKind::Hidden => None,
             FooterKind::Progress => Some(self.progress_footer(task.status, cx)),
@@ -284,21 +287,7 @@ impl Center {
                             .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
                     ),
             );
-        div()
-            .debug_selector(|| "update-action-bar".into())
-            .flex()
-            .flex_row()
-            .flex_shrink_0()
-            .items_center()
-            .min_h(size::UPDATE_ACTION_BAR_H)
-            .w_full()
-            .min_w_0()
-            .px(spacing::XL)
-            .py(spacing::MD)
-            .border_t_1()
-            .border_color(theme::tokens(cx).divider)
-            .child(inner)
-            .into_any_element()
+        action_bar_container(cx).child(inner).into_any_element()
     }
 
     fn confirm_footer(&self, review: &Review, d: &Draft, cx: &Context<Self>) -> gpui::AnyElement {
@@ -560,76 +549,87 @@ mod tests {
 
     #[test]
     fn footer_state_derivation_follows_runtime_precedence_and_primary_budget() {
+        let loaded = FooterState {
+            has_review_and_draft: true,
+            active_tab_len: 2,
+            ..Default::default()
+        };
         assert_eq!(
-            resolve_footer_kind(true, true, true, true, false, true, true, 1, Pane::List),
+            resolve_footer_kind(FooterState {
+                busy: true,
+                has_active_update_job: true,
+                has_reset: true,
+                check: true,
+                confirm: true,
+                ..loaded
+            }),
             FooterKind::Progress
         );
         assert_eq!(
-            resolve_footer_kind(true, false, true, true, false, true, true, 1, Pane::List),
+            resolve_footer_kind(FooterState {
+                busy: true,
+                has_reset: true,
+                check: true,
+                confirm: true,
+                ..loaded
+            }),
             FooterKind::Hidden
         );
         assert_eq!(
-            resolve_footer_kind(false, false, true, true, false, true, true, 1, Pane::List),
+            resolve_footer_kind(FooterState {
+                has_reset: true,
+                check: true,
+                confirm: true,
+                ..loaded
+            }),
             FooterKind::Reset
         );
         assert_eq!(
-            resolve_footer_kind(false, false, false, true, false, true, true, 1, Pane::List),
+            resolve_footer_kind(FooterState {
+                check: true,
+                confirm: true,
+                ..loaded
+            }),
             FooterKind::Check
         );
         assert_eq!(
-            resolve_footer_kind(false, false, false, false, true, true, true, 1, Pane::List),
+            resolve_footer_kind(FooterState {
+                terminal_summary: true,
+                confirm: true,
+                ..loaded
+            }),
             FooterKind::Hidden
         );
         assert_eq!(
-            resolve_footer_kind(false, false, false, false, false, true, true, 0, Pane::List),
+            resolve_footer_kind(FooterState {
+                confirm: true,
+                active_tab_len: 0,
+                ..loaded
+            }),
             FooterKind::Hidden
         );
         assert_eq!(
-            resolve_footer_kind(false, false, false, false, false, true, true, 2, Pane::List),
+            resolve_footer_kind(FooterState {
+                confirm: true,
+                ..loaded
+            }),
             FooterKind::Confirm
         );
         assert_eq!(
-            resolve_footer_kind(
-                false,
-                false,
-                false,
-                false,
-                false,
-                true,
-                false,
-                2,
-                Pane::Edit(0)
-            ),
+            resolve_footer_kind(FooterState {
+                pane: Pane::Edit(0),
+                ..loaded
+            }),
             FooterKind::Edit
         );
         assert_eq!(
-            resolve_footer_kind(
-                false,
-                false,
-                false,
-                false,
-                false,
-                true,
-                false,
-                2,
-                Pane::Apply
-            ),
+            resolve_footer_kind(FooterState {
+                pane: Pane::Apply,
+                ..loaded
+            }),
             FooterKind::Approval
         );
-        assert_eq!(
-            resolve_footer_kind(
-                false,
-                false,
-                false,
-                false,
-                false,
-                true,
-                false,
-                2,
-                Pane::List
-            ),
-            FooterKind::Inventory
-        );
+        assert_eq!(resolve_footer_kind(loaded), FooterKind::Inventory);
 
         for kind in [
             FooterKind::Hidden,

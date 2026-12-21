@@ -137,7 +137,12 @@ impl Center {
     }
 
     pub(super) fn report_has_expanded_errors(&self) -> bool {
-        self.expanded && self.report.as_ref().is_some_and(|r| !r.failures.is_empty())
+        !self.busy
+            && self.reset.is_none()
+            && !self.check
+            && self.pane == Pane::List
+            && self.expanded
+            && self.report.as_ref().is_some_and(|r| !r.failures.is_empty())
     }
 
     pub(super) fn result_summary(&self, cx: &Context<Self>) -> Div {
@@ -217,7 +222,7 @@ impl Center {
                         .debug_selector(move || format!("update-error-{i}"))
                         .flex()
                         .items_center()
-                        .h(size::PAGE_HEADER)
+                        .h(size::UPDATE_AUX_ROW_H)
                         .truncate()
                         .border_b_1()
                         .border_color(theme::tokens(cx).divider)

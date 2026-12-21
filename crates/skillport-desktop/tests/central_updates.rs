@@ -1773,11 +1773,35 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         );
         let err4 = cx.debug_bounds("update-error-4").unwrap();
         assert!(
-            (err4.size.height - token_size::PAGE_HEADER).abs() <= px(1.),
+            (err4.size.height - token_size::UPDATE_AUX_ROW_H).abs() <= px(1.),
             "failure details rows must keep 56 px auxiliary height: {err4:?}"
         );
 
-        // Collapse failure details: restores inventory list cleanly.
+        // Entering an approval sub-pane while failure details are expanded must collapse
+        // the error list so the approval preview body is never overwritten, and canceling
+        // must restore the inventory list with the failure summary toggle intact.
+        tap(cx, "apply-decisions");
+        wait(cx, "approve-decisions");
+        wait(cx, "update-approval-body");
+        assert!(
+            cx.debug_bounds("update-errors-list").is_none(),
+            "expanded failure details must not overwrite the approval sub-pane body"
+        );
+        assert!(
+            cx.debug_bounds("view-update-errors").is_none(),
+            "failure details toggle must hide while reviewing an approval sub-pane"
+        );
+        tap(cx, "cancel-decisions");
+        wait(cx, "update-inventory-list");
+        wait(cx, "view-update-errors");
+        assert!(
+            cx.debug_bounds("update-errors-list").is_none(),
+            "returning from approval must keep failure details collapsed"
+        );
+
+        // Re-expand and collapse failure details directly to verify toggle round-trip.
+        tap(cx, "view-update-errors");
+        wait(cx, "update-errors-list");
         tap(cx, "view-update-errors");
         wait(cx, "update-inventory-list");
         assert!(
@@ -2680,7 +2704,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
 
         let reset0 = cx.debug_bounds("reset-reset-item-0").expect("reset row 0");
         assert!(
-            (reset0.size.height - token_size::PAGE_HEADER).abs() <= px(1.),
+            (reset0.size.height - token_size::UPDATE_AUX_ROW_H).abs() <= px(1.),
             "reset preview rows must keep 56 px auxiliary height: {reset0:?}"
         );
         let reset_list = cx
@@ -2702,7 +2726,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             .debug_bounds("reset-reset-item-6")
             .expect("multi-row reset preview must scroll to its last row");
         assert!(
-            (reset6.size.height - token_size::PAGE_HEADER).abs() <= px(1.),
+            (reset6.size.height - token_size::UPDATE_AUX_ROW_H).abs() <= px(1.),
             "scrolled last reset row must keep 56 px height: {reset6:?}"
         );
         tap(cx, "cancel-reset");

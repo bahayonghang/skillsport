@@ -70,7 +70,7 @@ impl Center {
                             let id = item.skill_id.clone();
                             stack()
                                 .debug_selector(move || format!("reset-{id}"))
-                                .h(size::PAGE_HEADER)
+                                .h(size::UPDATE_AUX_ROW_H)
                                 .gap(spacing::XS)
                                 .child(div().truncate().child(item.skill_name.clone()))
                                 .child(note(item.central_path.clone(), cx).truncate())
@@ -89,7 +89,7 @@ impl Center {
                 .child(
                     div()
                         .debug_selector(|| "reset-preview-list".into())
-                        .h(size::PAGE_HEADER * (n.min(5) as f32))
+                        .h(size::UPDATE_AUX_ROW_H * (n.min(5) as f32))
                         .child(list),
                 );
         }

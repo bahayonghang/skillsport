@@ -7,8 +7,8 @@ mod time;
 use super::actions::Delete;
 use crate::i18n::{keys::central as c, Key};
 pub use meta::{
-    chips_for_added_in, chips_for_missing_in, chips_for_row, chips_for_row_in,
-    chips_for_updatable_in, format_hash_pair, resolve_repository_label_in, MetaChip, MetaChipKind,
+    chips_for_row, chips_for_row_in, format_hash_pair, resolve_repository_label_in, MetaChip,
+    MetaChipKind,
 };
 pub use scope::{
     resolve_check_scope, CheckRepo, CheckScopeInput, CheckScopeLabel, CheckScopeUnit, Opener,

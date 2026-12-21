@@ -231,7 +231,7 @@ impl CentralPage {
                 tab: Tab::Updates,
                 error: None,
                 rows: ui::FixedRows::new(size::UPDATE_INVENTORY_ROW_H),
-                aux_rows: ui::FixedRows::new(size::PAGE_HEADER),
+                aux_rows: ui::FixedRows::new(size::UPDATE_AUX_ROW_H),
                 scroll: ui::VirtualListScrollHandle::new(),
                 review_scroll: ui::VirtualListScrollHandle::new(),
                 errors_scroll: ui::VirtualListScrollHandle::new(),
@@ -245,7 +245,6 @@ impl CentralPage {
                 u::title
             }),
         )
-        .closable()
         .fixed_height()
         .width(size::UPDATE_DIALOG_W)
         .max_height(size::UPDATE_DIALOG_MAX_H)
@@ -318,7 +317,7 @@ struct Center {
     errors_scroll: ui::VirtualListScrollHandle,
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 enum Pane {
     #[default]
     List,
@@ -387,6 +386,11 @@ impl Center {
     pub(super) fn is_locked(&self) -> bool {
         self.locked.get()
     }
+    pub(super) fn is_terminal_summary(&self) -> bool {
+        (self.confirm || !self.opener.agents.is_empty())
+            && self.report.is_some()
+            && self.review.is_some()
+    }
     fn set_locked(&self, locked: bool, w: &mut Window, cx: &mut App) {
         self.locked.set(locked);
         ui::notify_modal_lock(w, cx);
@@ -432,6 +436,9 @@ impl Center {
     fn show_pane(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_locked() && pane != Pane::List {
             return;
+        }
+        if pane != Pane::List {
+            self.expanded = false;
         }
         if pane != Pane::Mirror {
             self.mirror = None;
@@ -596,7 +603,12 @@ impl Center {
 impl Render for Center {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut top: Vec<gpui::AnyElement> = Vec::new();
-        if self.report.is_some() {
+        if self.report.is_some()
+            && !self.busy
+            && self.reset.is_none()
+            && !self.check
+            && self.pane == Pane::List
+        {
             top.push(self.result_summary(cx).into_any_element());
         }
         if let Some(err) = self.error.clone() {

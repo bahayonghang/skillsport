@@ -196,7 +196,7 @@ fn chips_for_state<'a>(
 }
 
 /// Derive chips for an `Updates` bucket entry in a specific language.
-pub fn chips_for_updatable_in<'a>(
+fn chips_for_updatable_in<'a>(
     language: Language,
     item: &UpdatableSkill,
     lookup_name: impl Fn(&str) -> Option<&'a str>,
@@ -213,7 +213,7 @@ pub fn chips_for_updatable_in<'a>(
 /// Derive chips for a `Removed` (`Tab::Missing`) entry in a specific language.
 /// Returns an empty list when its delete preview is unavailable so line 2 keeps
 /// the unavailable explanation notice.
-pub fn chips_for_missing_in<'a>(
+fn chips_for_missing_in<'a>(
     language: Language,
     item: &RemoteMissingSkill,
     preview_available: bool,
@@ -232,7 +232,7 @@ pub fn chips_for_missing_in<'a>(
 }
 
 /// Derive Repository + Path chips for an `Added` or `Skipped` entry in a specific language.
-pub fn chips_for_added_in<'a>(
+fn chips_for_added_in<'a>(
     language: Language,
     item: &RemoteAddedSkill,
     lookup_name: impl Fn(&str) -> Option<&'a str>,

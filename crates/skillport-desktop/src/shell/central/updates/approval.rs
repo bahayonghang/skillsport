@@ -2,7 +2,7 @@ use super::*;
 use crate::views::central::updates::decision_count;
 impl Center {
     pub(super) fn approval(&self, r: &Review, d: &Draft, cx: &Context<Self>) -> Div {
-        let mut body = stack();
+        let mut body = stack().debug_selector(|| "update-approval-body".into());
         let clear = self.pane == Pane::Clear;
         let pane = self.pane;
         if clear {

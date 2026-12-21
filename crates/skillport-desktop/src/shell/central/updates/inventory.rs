@@ -26,7 +26,7 @@ fn failure_message(f: &FailedRepository) -> SharedString {
 }
 impl Center {
     fn is_regular_inventory(&self, review: &Review) -> bool {
-        self.opener.agents.is_empty() && !review.repository
+        footer::can_clear_inventory(&self.opener, &self.scope, review)
     }
     fn tools(&self, review: &Review, cx: &Context<Self>) -> Div {
         if let Some(agent) = self.opener.agents.first() {
@@ -198,10 +198,7 @@ impl Center {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> BodyFrame {
-        if (self.confirm || !self.opener.agents.is_empty())
-            && self.report.is_some()
-            && self.review.is_some()
-        {
+        if self.is_terminal_summary() {
             return BodyFrame {
                 top: Vec::new(),
                 middle: div().flex_1().min_h_0().into_any_element(),

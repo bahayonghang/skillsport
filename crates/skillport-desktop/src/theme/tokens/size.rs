@@ -66,6 +66,8 @@ pub const UPDATE_DIALOG_MAX_H: Pixels = px(760.);
 pub const UPDATE_ACTION_BAR_H: Pixels = px(64.);
 /// Fixed row height for Update Center inventory rows (4px grid; skill line + meta chip line).
 pub const UPDATE_INVENTORY_ROW_H: Pixels = px(72.);
+/// Fixed row height for Update Center auxiliary lists (reset preview and expanded failure details).
+pub const UPDATE_AUX_ROW_H: Pixels = px(56.);
 /// Minimum width floor for a truncatable metadata chip inside an Update Center inventory row.
 pub const UPDATE_CHIP_MIN_W: Pixels = px(96.);
 /// Minimum width for Update Center toolbar selects so controls stay aligned at wide
