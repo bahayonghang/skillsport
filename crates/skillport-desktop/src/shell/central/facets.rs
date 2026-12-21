@@ -1,38 +1,46 @@
 use super::*;
-use crate::ui::{Glyph, NavIcon, NavRow, SectionHeader};
+use crate::theme::tokens::Tint;
+use crate::ui::skill_card::{repo_color_index, UNKNOWN_REPO_COLOR};
+use crate::ui::{
+    semantic_icons, FacetBadgeTone, FacetDivider, FacetHeaderButton, FacetIconButton, FacetLeading,
+    FacetRow, FacetSectionHeader, FacetSectionTier, FacetTreeBranch, Glyph,
+};
 use crate::views::central::{Title, SMART};
 
-fn row(
+fn facet_row(
     id: &str,
-    glyph: Glyph,
+    leading: FacetLeading,
     label: SharedString,
     count: Option<usize>,
-    selected: bool,
-) -> NavRow {
-    NavRow::new(
-        SharedString::from(format!("facet-{id}")),
-        label,
-        NavIcon::Glyph(glyph),
-    )
-    .automation_id(SharedString::from(format!("central-facet-{id}")))
-    .count(count)
-    .selected(selected)
+    active: bool,
+) -> FacetRow {
+    FacetRow::new(SharedString::from(format!("facet-{id}")), label, leading)
+        .automation_id(SharedString::from(format!("central-facet-{id}")))
+        .count(count)
+        .active(active)
 }
 
-fn pair(row: impl IntoElement, actions: AnyElement) -> AnyElement {
+fn section_block(children: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
-        .items_center()
+        .flex_col()
         .flex_shrink_0()
-        .child(div().flex_1().min_w_0().child(row))
-        .child(actions)
+        .gap(spacing::XS)
+        .children(children)
         .into_any_element()
 }
 
 impl CentralPage {
-    fn section(&self, id: &str, title: SharedString, cx: &Context<Self>) -> SectionHeader {
-        let id = id.to_string();
-        let expanded = !self.collapsed.contains(&id);
+    fn section_header(
+        &self,
+        id: &str,
+        title: SharedString,
+        tier: FacetSectionTier,
+        automation_id: SharedString,
+        cx: &Context<Self>,
+    ) -> FacetSectionHeader {
+        let key = id.to_string();
+        let expanded = !self.collapsed.contains(&key);
         let action = t_with(
             if expanded {
                 v::ownerCollapse
@@ -41,60 +49,79 @@ impl CentralPage {
             },
             &[("owner", &title)],
         );
-        SectionHeader::new(
-            SharedString::from(format!("section-{id}")),
+        FacetSectionHeader::new(
+            SharedString::from(format!("section-{key}")),
             title,
             action,
             expanded,
         )
+        .tier(tier)
+        .automation_id(automation_id)
         .on_toggle(cx.listener(move |this, _, _, cx| {
-            if !this.collapsed.remove(&id) {
-                this.collapsed.insert(id.clone());
+            if !this.collapsed.remove(&key) {
+                this.collapsed.insert(key.clone());
             }
             cx.notify();
         }))
     }
 
-    fn views(&self, lib: &Library, items: &mut Vec<AnyElement>, cx: &Context<Self>) {
-        items.push(
-            self.section("smart", t(v::smartViews), cx)
-                .into_any_element(),
-        );
+    fn smart_section(&self, cx: &Context<Self>) -> AnyElement {
+        let mut items = vec![self
+            .section_header(
+                "smart",
+                t(v::smartViews),
+                FacetSectionTier::Group,
+                "central-facet-section-smart".into(),
+                cx,
+            )
+            .into_any_element()];
         if !self.collapsed.contains("smart") {
-            let labels = [v::allSkills, v::uncategorized, v::updates, v::aiReview];
-            let glyphs = [
-                Glyph::Layers,
-                Glyph::FolderSearch,
-                Glyph::ChevronsLeftRight,
-                Glyph::Gem,
+            let specs = [
+                (v::allSkills, semantic_icons::SMART_ALL_SKILLS, None),
+                (v::uncategorized, semantic_icons::SMART_UNCATEGORIZED, None),
+                (
+                    v::updates,
+                    semantic_icons::SMART_UPDATES,
+                    Some(FacetBadgeTone::Warning),
+                ),
+                (
+                    v::aiReview,
+                    semantic_icons::SMART_AI_REVIEW,
+                    Some(FacetBadgeTone::Secondary),
+                ),
             ];
-            for (index, label) in labels.into_iter().enumerate() {
+            for (index, (label, glyph, badge_tone)) in specs.into_iter().enumerate() {
                 let key = SMART[index];
-                let selected = if index == 0 {
+                let active = if index == 0 {
                     self.view.tags.is_empty() && self.view.repo.is_none()
                 } else {
                     self.view.tags.iter().any(|tag| tag == key)
                 };
-                items.push(
-                    row(
-                        key,
-                        glyphs[index],
-                        t(label),
-                        Some(self.results.counts.smart[index]),
-                        selected,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if index == 0 {
-                            this.clear(window, cx);
-                        } else {
-                            this.view.toggle_tag(key.into());
-                            this.project(false, cx);
-                        }
-                    }))
-                    .into_any_element(),
-                );
+                let mut entry = facet_row(
+                    key,
+                    FacetLeading::Glyph(glyph),
+                    t(label),
+                    Some(self.results.counts.smart[index]),
+                    active,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if index == 0 {
+                        this.clear(window, cx);
+                    } else {
+                        this.view.toggle_tag(key.into());
+                        this.project(false, cx);
+                    }
+                }));
+                if let Some(tone) = badge_tone {
+                    entry = entry.badge_tone(tone);
+                }
+                items.push(entry.into_any_element());
             }
         }
+        section_block(items)
+    }
+
+    fn saved_section(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
         let save = IconButton::new("save-view", IconName::Plus, t(v::savedViewsSaveCurrent))
             .disabled(!self.can_save(cx))
             .on_click(cx.listener(|this, _, window, cx| {
@@ -106,57 +133,72 @@ impl CentralPage {
                     cx,
                 )
             }));
-        items.push(
-            self.section("saved", t(v::savedViews), cx)
-                .trailing(
-                    div()
-                        .debug_selector(|| "central-save-view".into())
-                        .child(save),
-                )
-                .into_any_element(),
-        );
+        let mut items = vec![self
+            .section_header(
+                "saved",
+                t(v::savedViews),
+                FacetSectionTier::Group,
+                "central-facet-section-saved".into(),
+                cx,
+            )
+            .trailing(
+                div()
+                    .debug_selector(|| "central-save-view".into())
+                    .child(save),
+            )
+            .into_any_element()];
         if !self.collapsed.contains("saved") {
             let current = self.view.encode();
             for (index, view) in lib.views.iter().enumerate() {
                 let query = view.query.clone();
-                let mut entry = row(
+                let mut entry = facet_row(
                     &view.id,
-                    Glyph::PanelsTopLeft,
+                    FacetLeading::Glyph(Glyph::PanelsTopLeft),
                     view.name.clone().into(),
                     None,
                     current == query,
-                );
-                if view.pinned {
-                    entry = entry.marker(ui::Glyph::Pin, t(v::savedViewsPin));
-                }
-                let entry = entry.on_click(cx.listener(move |this, _, window, cx| {
+                )
+                .overflow(
+                    format!("view-{}", view.id),
+                    self.manage(lib, index, false, cx),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.apply(View::parse(&query), window, cx)
                 }));
-                items.push(pair(entry, self.manage(lib, index, false, cx)));
+                if view.pinned {
+                    entry = entry.marker(Glyph::Pin, t(v::savedViewsPin));
+                }
+                items.push(entry.into_any_element());
             }
             if lib.views.is_empty() {
-                items.push(hint(t(v::savedViewsEmpty), cx));
+                items.push(hint(None, t(v::savedViewsEmpty), cx));
             }
         }
+        section_block(items)
     }
 
-    fn tags(&self, lib: &Library, items: &mut Vec<AnyElement>, cx: &Context<Self>) {
+    fn tags_section(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
         let new_group = IconButton::new("new-group", IconName::Plus, t(v::tagGroupsCreate))
             .disabled(self.central.read(cx).editing())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.command(CentralCommand::CreateTagGroup, window, cx)
             }));
-        items.push(
-            self.section("tags", t(v::tagGroups), cx)
-                .trailing(
-                    div()
-                        .debug_selector(|| "central-new-group".into())
-                        .child(new_group),
-                )
-                .into_any_element(),
-        );
+        let mut items = vec![self
+            .section_header(
+                "tags",
+                t(v::tagGroups),
+                FacetSectionTier::Group,
+                "central-facet-section-tags".into(),
+                cx,
+            )
+            .trailing(
+                div()
+                    .debug_selector(|| "central-new-group".into())
+                    .child(new_group),
+            )
+            .into_any_element()];
         if self.collapsed.contains("tags") {
-            return;
+            return section_block(items);
         }
         let mut members: HashMap<Option<&str>, Vec<_>> = HashMap::new();
         for tag in lib
@@ -177,15 +219,22 @@ impl CentralPage {
                 continue;
             }
             let section = key.unwrap_or("ungrouped");
-            let mut header = self.section(
+            let mut header = self.section_header(
                 section,
                 group
                     .map(|g| g.name.clone().into())
                     .unwrap_or_else(|| t(v::tagGroupsUngrouped)),
+                FacetSectionTier::Sub,
+                SharedString::from(format!("central-facet-tag-group-{section}")),
                 cx,
             );
-            if group.is_some() {
-                header = header.trailing(self.manage(lib, index, true, cx));
+            if let Some(group) = group {
+                let group_id = group.id.clone();
+                header = header.trailing(
+                    div()
+                        .debug_selector(move || format!("central-facet-tag-group-more-{group_id}"))
+                        .child(self.manage(lib, index, true, cx)),
+                );
             }
             items.push(header.into_any_element());
             if self.collapsed.contains(section) {
@@ -193,7 +242,7 @@ impl CentralPage {
             }
             for tag in tags {
                 let id = tag.id.clone();
-                let selected = self.view.tags.contains(&id);
+                let active = self.view.tags.contains(&id);
                 let count = self
                     .results
                     .counts
@@ -201,12 +250,12 @@ impl CentralPage {
                     .get(&id)
                     .copied()
                     .unwrap_or_default();
-                let entry = row(
+                let mut entry = facet_row(
                     &id,
-                    Glyph::Tag,
+                    FacetLeading::Glyph(Glyph::Tag),
                     tag.name.clone().into(),
                     Some(count),
-                    selected,
+                    active,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.view.toggle_tag(id.clone());
@@ -232,11 +281,13 @@ impl CentralPage {
                         cx,
                     ));
                 }
-                items.push(if options.is_empty() {
-                    entry.into_any_element()
-                } else {
-                    pair(entry, edits::more(&tag.id, &tag.name, options))
-                });
+                if !options.is_empty() {
+                    entry = entry.overflow(
+                        format!("tag-{}", tag.id),
+                        edits::more(&tag.id, &tag.name, options),
+                    );
+                }
+                items.push(entry.into_any_element());
             }
         }
         if lib.groups.is_empty()
@@ -245,57 +296,77 @@ impl CentralPage {
                 .iter()
                 .all(|tag| !central::visible_tag(tag, &self.results.counts))
         {
-            items.push(hint(t(v::tagGroupsEmpty), cx));
+            items.push(hint(None, t(v::tagGroupsEmpty), cx));
         }
+        section_block(items)
     }
 
-    fn repositories(&self, lib: &Library, items: &mut Vec<AnyElement>, cx: &Context<Self>) {
-        items.push(
-            self.section("repos", t(v::repositories), cx)
-                .into_any_element(),
-        );
+    fn repositories_section(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
+        let mut items = vec![self
+            .section_header(
+                "repos",
+                t(v::repositories),
+                FacetSectionTier::Group,
+                "central-facet-section-repos".into(),
+                cx,
+            )
+            .into_any_element()];
         if self.collapsed.contains("repos") {
-            return;
+            return section_block(items);
         }
         items.push(
             div()
                 .flex_shrink_0()
+                .pb(spacing::XS)
+                .debug_selector(|| "central-repo-input".into())
                 .child(ui::search_input("central-repo-input", &self.repo_input))
                 .into_any_element(),
         );
         let query = self.repo_input.read(cx).value();
+        let searching = !query.trim().is_empty();
         let mut tree = central::repositories(&lib.repositories, &query);
-        if query.trim().is_empty() {
-            // The unassigned filter above the tree covers the built-in
-            // repository. Avoid an empty Local heading when it is the only one.
+        if !searching {
+            // The pinned Unassigned filter covers the built-in unknown repository.
+            // Never duplicate unknown repositories inside the tree or show an empty Local heading.
             tree.retain(|group| {
                 group
                     .indices
                     .iter()
                     .any(|&i| !lib.repositories[i].repository.is_unknown)
             });
-        }
-        if tree.is_empty() && !query.trim().is_empty() {
-            items.push(hint(t(v::repositorySearchEmpty), cx));
-        }
-        for (id, label) in [
-            ("all", t(c::allRepositories)),
-            ("unassigned", t(c::unassignedSource)),
-        ] {
-            if !query.trim().is_empty() {
-                break;
+            for (id, label, leading) in [
+                (
+                    "all",
+                    t(c::allRepositories),
+                    FacetLeading::Glyph(Glyph::GitBranch),
+                ),
+                (
+                    "unassigned",
+                    t(c::unassignedSource),
+                    FacetLeading::RepoDot(UNKNOWN_REPO_COLOR),
+                ),
+            ] {
+                let count = self
+                    .results
+                    .counts
+                    .repositories
+                    .get(id)
+                    .copied()
+                    .unwrap_or_default();
+                if id == "unassigned" && count == 0 {
+                    continue;
+                }
+                items.push(
+                    self.repo_row(id, leading, label.clone(), label, count, cx)
+                        .into_any_element(),
+                );
             }
-            let count = self
-                .results
-                .counts
-                .repositories
-                .get(id)
-                .copied()
-                .unwrap_or_default();
-            if id == "unassigned" && count == 0 {
-                continue;
-            }
-            items.push(self.repo_row(id, label, count, cx).into_any_element());
+        } else if tree.is_empty() {
+            items.push(hint(
+                Some("central-repo-search-empty"),
+                t(v::repositorySearchEmpty),
+                cx,
+            ));
         }
         for (section, label, local) in [
             ("github", v::githubSection, false),
@@ -304,108 +375,173 @@ impl CentralPage {
             if !tree.iter().any(|g| (g.title == Title::Local) == local) {
                 continue;
             }
-            items.push(self.section(section, t(label), cx).into_any_element());
+            items.push(
+                div()
+                    .pt(spacing::XS)
+                    .flex_shrink_0()
+                    .child(self.section_header(
+                        section,
+                        t(label),
+                        FacetSectionTier::Sub,
+                        SharedString::from(format!("central-facet-section-{section}")),
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
             if self.collapsed.contains(section) {
                 continue;
             }
-            for group in tree.iter().filter(|g| (g.title == Title::Local) == local) {
-                if !local {
-                    let label = cards::title(&group.title);
+            if !local {
+                for group in tree.iter().filter(|g| g.title != Title::Local) {
                     items.push(
-                        self.section(&group.key, format!("{label}  {}", group.total).into(), cx)
-                            .into_any_element(),
+                        self.section_header(
+                            &group.key,
+                            cards::title(&group.title),
+                            FacetSectionTier::Owner,
+                            SharedString::from(format!("central-facet-owner-{}", group.key)),
+                            cx,
+                        )
+                        .count(group.total)
+                        .into_any_element(),
                     );
                     if self.collapsed.contains(&group.key) {
                         continue;
                     }
+                    let children = self.repo_children(lib, group, searching, cx);
+                    if !children.is_empty() {
+                        items.push(
+                            FacetTreeBranch::new(children)
+                                .with_guide(group.key.clone())
+                                .into_any_element(),
+                        );
+                    }
                 }
-                for &i in &group.indices {
-                    let repo = &lib.repositories[i].repository;
-                    if repo.is_unknown && query.trim().is_empty() {
-                        continue;
-                    }
-                    let count = self
-                        .results
-                        .counts
-                        .repositories
-                        .get(&repo.id)
-                        .copied()
-                        .unwrap_or_default();
-                    let label = if repo.is_unknown {
-                        t(c::unassignedSource)
-                    } else {
-                        repo.name.clone().into()
-                    };
-                    let mut entry = self.repo_row(&repo.id, label.clone(), count, cx);
-                    if repo.pinned {
-                        entry = entry.marker(ui::Glyph::Pin, t(v::sidebarPinRepo));
-                    }
-                    let options = vec![self.edit_item(
-                        "pin-repo",
-                        t(if repo.pinned {
-                            v::sidebarUnpinRepo
-                        } else {
-                            v::sidebarPinRepo
-                        }),
-                        Edit::PinRepository(repo.id.clone(), !repo.pinned),
-                        cx,
-                    )];
-                    items.push(pair(entry, edits::more(&repo.id, &label, options)));
+            } else {
+                let mut children = Vec::new();
+                for group in tree.iter().filter(|g| g.title == Title::Local) {
+                    children.extend(self.repo_children(lib, group, searching, cx));
+                }
+                if !children.is_empty() {
+                    items.push(FacetTreeBranch::new(children).into_any_element());
                 }
             }
         }
+        section_block(items)
     }
 
-    fn repo_row(&self, id: &str, label: SharedString, count: usize, cx: &Context<Self>) -> NavRow {
-        let selected = self.view.repo.as_deref().unwrap_or("all") == id;
-        let next = (!selected && id != "all").then(|| id.to_string());
-        row(
-            &format!("repo-{id}"),
-            Glyph::GitBranch,
-            label,
-            Some(count),
-            selected,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.view.repo = next.clone();
-            this.project(false, cx);
-        }))
+    fn repo_children(
+        &self,
+        lib: &Library,
+        group: &central::Group,
+        searching: bool,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut children = Vec::new();
+        for &i in &group.indices {
+            let repo = &lib.repositories[i].repository;
+            if repo.is_unknown && !searching {
+                continue;
+            }
+            let count = self
+                .results
+                .counts
+                .repositories
+                .get(&repo.id)
+                .copied()
+                .unwrap_or_default();
+            let (display_label, full_label, dot_index) = if repo.is_unknown {
+                let unassigned = t(c::unassignedSource);
+                (unassigned.clone(), unassigned, UNKNOWN_REPO_COLOR)
+            } else {
+                let short = group.short_repo_name(&repo.name).to_string();
+                (
+                    SharedString::from(short),
+                    SharedString::from(repo.name.clone()),
+                    repo_color_index(&repo.name),
+                )
+            };
+            let mut entry = self.repo_row(
+                &repo.id,
+                FacetLeading::RepoDot(dot_index),
+                display_label,
+                full_label.clone(),
+                count,
+                cx,
+            );
+            if repo.pinned {
+                entry = entry.marker(Glyph::Pin, t(v::sidebarPinRepo));
+            }
+            if !repo.is_unknown {
+                let options = vec![self.edit_item(
+                    "pin-repo",
+                    t(if repo.pinned {
+                        v::sidebarUnpinRepo
+                    } else {
+                        v::sidebarPinRepo
+                    }),
+                    Edit::PinRepository(repo.id.clone(), !repo.pinned),
+                    cx,
+                )];
+                entry = entry.overflow(
+                    format!("repo-{}", repo.id),
+                    edits::more(&repo.id, &full_label, options),
+                );
+            }
+            children.push(entry.into_any_element());
+        }
+        children
+    }
+
+    fn repo_row(
+        &self,
+        id: &str,
+        leading: FacetLeading,
+        label: SharedString,
+        full_label: SharedString,
+        count: usize,
+        cx: &Context<Self>,
+    ) -> FacetRow {
+        // Default unfiltered `All repositories` stays calm/neutral so active
+        // narrowing filters and specific repositories lead visually.
+        let active = id != "all" && self.view.repo.as_deref() == Some(id);
+        let next = (!active && id != "all").then(|| id.to_string());
+        facet_row(&format!("repo-{id}"), leading, label, Some(count), active)
+            .full_label(full_label)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.view.repo = next.clone();
+                this.project(false, cx);
+            }))
     }
 
     pub(super) fn facets(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
         let tokens = theme::tokens(cx);
-        let mut items = vec![];
         let pinned = self.settings.read(cx).central_sidebar_pinned();
-        let toggle = Button::new(
-            "pin-facets",
-            t(if pinned {
-                v::sidebarUnpin
-            } else {
-                v::sidebarPin
-            }),
-        )
-        .ghost()
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.settings.update(cx, |settings, cx| {
-                settings.set_central_sidebar_pinned(!pinned, cx)
-            });
-            this.facets_open = None;
-            cx.notify();
-        }));
         let collapse = self.collapsed.is_empty();
-        let all = IconButton::new(
+
+        let collapse_all = FacetHeaderButton::new(
             "facet-collapse-all",
             if collapse {
-                IconName::ChevronRight
+                semantic_icons::COLLAPSE_ALL_GROUPS
             } else {
-                IconName::ChevronDown
+                semantic_icons::EXPAND_ALL_GROUPS
             },
+            t(if collapse {
+                v::sidebarCollapseAllShort
+            } else {
+                v::sidebarExpandAllShort
+            }),
+            t(if collapse {
+                v::sidebarCollapseAllGroupsAria
+            } else {
+                v::sidebarExpandAllGroupsAria
+            }),
             t(if collapse {
                 v::sidebarCollapseAllGroups
             } else {
                 v::sidebarExpandAllGroups
             }),
         )
+        .automation_id("facet-collapse-all")
         .on_click(cx.listener(move |this, _, _, cx| {
             this.collapsed.clear();
             if collapse {
@@ -414,9 +550,30 @@ impl CentralPage {
             }
             cx.notify();
         }));
-        self.views(lib, &mut items, cx);
-        self.tags(lib, &mut items, cx);
-        self.repositories(lib, &mut items, cx);
+
+        let pin = FacetIconButton::new(
+            "pin-facets",
+            if pinned {
+                semantic_icons::UNPIN
+            } else {
+                semantic_icons::PIN
+            },
+            t(if pinned {
+                v::sidebarUnpin
+            } else {
+                v::sidebarPin
+            }),
+        )
+        .automation_id("central-pin-facets")
+        .active(pinned)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.settings.update(cx, |settings, cx| {
+                settings.set_central_sidebar_pinned(!pinned, cx)
+            });
+            this.facets_open = None;
+            cx.notify();
+        }));
+
         let header = div()
             .flex()
             .items_center()
@@ -427,57 +584,62 @@ impl CentralPage {
             .py(spacing::XS)
             .border_b_1()
             .border_color(tokens.divider)
-            .child(
-                div()
-                    .debug_selector(|| "central-pin-facets".into())
-                    .child(toggle),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "facet-collapse-all".into())
-                    .child(all),
-            );
+            .child(div().min_w_0().flex_1().child(collapse_all))
+            .child(pin);
+
+        // Sit directly on the parent `content_bg` canvas in Mica (avoiding a
+        // second translucent `content_bg` stack that would brighten to `card_bg`)
+        // and paint solid `content_bg` in opaque chains.
+        let panel_bg = if tokens.is_opaque_chain() {
+            tokens.content_bg
+        } else {
+            Tint::TRANSPARENT
+        };
+
         div()
+            .id("central-facets")
+            .debug_selector(|| "central-facets".into())
             .flex_shrink_0()
+            .w(size::FACET_PANEL_W)
             .h_full()
-            .pl(spacing::MD)
-            .py(spacing::SM)
+            .flex()
+            .flex_col()
+            .bg(panel_bg)
+            .border_r_1()
+            .border_color(tokens.divider)
+            .overflow_hidden()
+            .child(header)
             .child(
                 div()
-                    .id("central-facets")
-                    .debug_selector(|| "central-facets".into())
-                    .w(size::SIDEBAR_W)
-                    .h_full()
+                    .id("central-facets-scroll")
+                    .flex_1()
+                    .min_h_0()
                     .flex()
                     .flex_col()
-                    .rounded(crate::theme::tokens::radius::CARD)
-                    .bg(tokens.card_bg)
-                    .border_1()
-                    .border_color(tokens.border)
-                    .overflow_hidden()
-                    .child(header)
-                    .child(
-                        div()
-                            .id("central-facets-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
-                            .px(spacing::SM)
-                            .py(spacing::SM)
-                            .children(items),
-                    ),
+                    .overflow_y_scroll()
+                    .px(spacing::SM)
+                    .py(spacing::SM)
+                    .child(self.smart_section(cx))
+                    .child(FacetDivider::new().automation_id("central-facet-divider-0"))
+                    .child(self.saved_section(lib, cx))
+                    .child(FacetDivider::new().automation_id("central-facet-divider-1"))
+                    .child(self.tags_section(lib, cx))
+                    .child(FacetDivider::new().automation_id("central-facet-divider-2"))
+                    .child(self.repositories_section(lib, cx)),
             )
             .into_any_element()
     }
 }
 
-fn hint(label: SharedString, cx: &App) -> AnyElement {
-    div()
+fn hint(selector: Option<&'static str>, label: SharedString, cx: &App) -> AnyElement {
+    let mut el = div()
         .text_role(TextRole::Meta)
-        .px(spacing::ROW_X)
+        .px(spacing::SM)
+        .py(spacing::XS)
         .text_color(theme::tokens(cx).muted)
-        .child(label)
-        .into_any_element()
+        .child(label);
+    if let Some(selector) = selector {
+        el = el.debug_selector(move || selector.into());
+    }
+    el.into_any_element()
 }

@@ -28,6 +28,37 @@ pub struct Group {
     pub total: usize,
 }
 
+impl Group {
+    /// Strip a matching `owner/` prefix from a GitHub repository display name
+    /// when rendering child rows under an owner group.
+    ///
+    /// Non-matching prefixes, bare names, `Title::NoOwner`, and `Title::Local`
+    /// are returned untouched.
+    pub fn short_repo_name<'a>(&self, repo_name: &'a str) -> &'a str {
+        match &self.title {
+            Title::Name(owner) => strip_owner_prefix(repo_name, owner),
+            _ => repo_name,
+        }
+    }
+}
+
+/// Strip a single leading `<owner>/` prefix from `repo_name` when it matches
+/// `owner` (ASCII case-insensitive) and leaves a non-empty repository name.
+pub fn strip_owner_prefix<'a>(repo_name: &'a str, owner: &str) -> &'a str {
+    let owner = owner.trim();
+    if owner.is_empty() {
+        return repo_name;
+    }
+    let Some((head, tail)) = repo_name.split_once('/') else {
+        return repo_name;
+    };
+    if head.eq_ignore_ascii_case(owner) && !tail.trim().is_empty() {
+        tail
+    } else {
+        repo_name
+    }
+}
+
 #[derive(Default)]
 struct Groups {
     entries: Vec<Group>,
@@ -157,4 +188,78 @@ pub fn repositories(repos: &[SkillRepositoryWithStats], query: &str) -> Vec<Grou
         });
     }
     groups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{strip_owner_prefix, Group, Title};
+
+    #[test]
+    fn strips_only_matching_owner_prefix_with_non_empty_remainder() {
+        assert_eq!(
+            strip_owner_prefix("anthropics/skills", "anthropics"),
+            "skills"
+        );
+        assert_eq!(
+            strip_owner_prefix("Anthropics/Claude-Tools", "anthropics"),
+            "Claude-Tools"
+        );
+        assert_eq!(
+            strip_owner_prefix("anthropics/nested/repo", "anthropics"),
+            "nested/repo"
+        );
+        // Non-matching owner or partial owner prefix stays intact.
+        assert_eq!(
+            strip_owner_prefix("other/skills", "anthropics"),
+            "other/skills"
+        );
+        assert_eq!(
+            strip_owner_prefix("anthropics-extra/skills", "anthropics"),
+            "anthropics-extra/skills"
+        );
+        // Bare names, empty owner, or empty remainder after slash stay intact.
+        assert_eq!(strip_owner_prefix("skills", "anthropics"), "skills");
+        assert_eq!(
+            strip_owner_prefix("anthropics/skills", ""),
+            "anthropics/skills"
+        );
+        assert_eq!(
+            strip_owner_prefix("anthropics/skills", "   "),
+            "anthropics/skills"
+        );
+        assert_eq!(
+            strip_owner_prefix("anthropics/", "anthropics"),
+            "anthropics/"
+        );
+        assert_eq!(
+            strip_owner_prefix("anthropics/   ", "anthropics"),
+            "anthropics/   "
+        );
+    }
+
+    #[test]
+    fn group_short_repo_name_only_strips_under_named_owner_groups() {
+        let named = Group {
+            key: "gh:acme".into(),
+            title: Title::Name("acme".into()),
+            indices: vec![],
+            total: 0,
+        };
+        let local = Group {
+            key: "local".into(),
+            title: Title::Local,
+            indices: vec![],
+            total: 0,
+        };
+        let no_owner = Group {
+            key: "github-no-owner".into(),
+            title: Title::NoOwner,
+            indices: vec![],
+            total: 0,
+        };
+        assert_eq!(named.short_repo_name("acme/prompts"), "prompts");
+        assert_eq!(named.short_repo_name("other/prompts"), "other/prompts");
+        assert_eq!(local.short_repo_name("local/prompts"), "local/prompts");
+        assert_eq!(no_owner.short_repo_name("acme/prompts"), "acme/prompts");
+    }
 }

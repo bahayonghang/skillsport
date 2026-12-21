@@ -1681,6 +1681,8 @@
       "sidebarSyncNewSource": "同步新来源",
       "sidebarCollapseAllGroups": "收起全部分组",
       "sidebarExpandAllGroups": "展开全部分组",
+      "sidebarCollapseAllShort": "收起全部",
+      "sidebarExpandAllShort": "展开全部",
       "sidebarCollapseAllGroupsAria": "收起中央技能库侧栏全部分组",
       "sidebarExpandAllGroupsAria": "展开中央技能库侧栏全部分组",
       "sidebarBulkExpansionHint": "视图、标签、仓库",

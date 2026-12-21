@@ -1681,6 +1681,8 @@
       "sidebarSyncNewSource": "Sync new source",
       "sidebarCollapseAllGroups": "Collapse all groups",
       "sidebarExpandAllGroups": "Expand all groups",
+      "sidebarCollapseAllShort": "Collapse all",
+      "sidebarExpandAllShort": "Expand all",
       "sidebarCollapseAllGroupsAria": "Collapse all Central Skills sidebar groups",
       "sidebarExpandAllGroupsAria": "Expand all Central Skills sidebar groups",
       "sidebarBulkExpansionHint": "Views, tags, repos",

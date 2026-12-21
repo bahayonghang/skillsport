@@ -18,6 +18,7 @@ mod chart;
 mod dialog;
 mod document;
 mod empty;
+mod facet;
 mod feedback;
 mod font_picker;
 mod icon;
@@ -49,6 +50,10 @@ pub use document::{
     body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
 };
 pub use empty::EmptyState;
+pub use facet::{
+    FacetBadgeTone, FacetDivider, FacetHeaderButton, FacetIconButton, FacetLeading, FacetRow,
+    FacetSectionHeader, FacetSectionTier, FacetTreeBranch,
+};
 pub use feedback::{report_failure, ActionFeedback};
 pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRow};
 pub use icon::{semantic_icons, AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
