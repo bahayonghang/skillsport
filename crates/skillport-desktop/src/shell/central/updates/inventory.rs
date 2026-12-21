@@ -27,10 +27,15 @@ fn failure_message(f: &FailedRepository) -> SharedString {
 impl Center {
     fn tools(&self, review: &Review, cx: &Context<Self>) -> Div {
         if let Some(agent) = self.opener.agents.first() {
-            return stack().child(line().child(t(u::scopePlatform)).child(agent.clone()));
+            return stack()
+                .debug_selector(|| "update-toolbar".into())
+                .gap(spacing::XS)
+                .child(line().child(t(u::scopePlatform)).child(agent.clone()));
         }
         if review.repository {
             return stack()
+                .debug_selector(|| "update-toolbar".into())
+                .gap(spacing::XS)
                 .child(
                     div()
                         .text_role(TextRole::Title)
@@ -82,21 +87,24 @@ impl Center {
                     })
                     .ok();
             });
-        let mut tools = stack().child(
-            line()
-                .flex_wrap()
-                .child(div().flex_1().min_w_0().child(scope))
-                .child(div().flex_1().min_w_0().child(mode))
-                .child(
-                    Button::new("refresh-inventory", t(u::refreshButton))
-                        .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
-                )
-                .child(
-                    Button::new("clear-inventory", t(u::clearInventory))
-                        .ghost()
-                        .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Clear, w, cx))),
-                ),
-        );
+        let mut tools = stack()
+            .debug_selector(|| "update-toolbar".into())
+            .gap(spacing::XS)
+            .child(
+                line()
+                    .flex_wrap()
+                    .child(div().flex_1().min_w_0().child(scope))
+                    .child(div().flex_1().min_w_0().child(mode))
+                    .child(
+                        Button::new("refresh-inventory", t(u::refreshButton))
+                            .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
+                    )
+                    .child(
+                        Button::new("clear-inventory", t(u::clearInventory))
+                            .ghost()
+                            .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Clear, w, cx))),
+                    ),
+            );
         if !review.data.generated_at.is_empty() {
             tools = tools.child(note(
                 t_with(u::lastRefreshedAt, &[("time", &review.data.generated_at)]),
@@ -112,12 +120,11 @@ impl Center {
             )),
         )
     }
-    fn tab_controls(&self, r: &Review, cx: &Context<Self>) -> Div {
-        let mut tools = line().flex_wrap();
+    fn tab_controls(&self, r: &Review, cx: &Context<Self>) -> Option<Div> {
         match self.tab {
-            Tab::Duplicates | Tab::Leftovers => return self.cleanup_controls(r, cx),
+            Tab::Duplicates | Tab::Leftovers => Some(self.cleanup_controls(r, cx)),
             Tab::Missing => {
-                tools = tools.child(note(
+                let mut tools = line().flex_wrap().child(note(
                     count(c::remoteMissingDesc, r.data.remote_missing.len()),
                     cx,
                 ));
@@ -141,60 +148,141 @@ impl Center {
                             })),
                     ));
                 }
+                Some(tools)
             }
-            Tab::Failed => {
-                if let Some((ids, mode)) = r.retry(None) {
-                    tools = tools.child(
-                        Button::new("retry-all", count(u::failed::retryAll, ids.len())).on_click(
-                            cx.listener(move |m, _, w, cx| {
-                                m.run(Command::Retry(ids.clone(), mode), w, cx)
-                            }),
-                        ),
-                    );
-                }
-            }
-            _ => {}
+            Tab::Failed => r.retry(None).map(|(ids, mode)| {
+                line().flex_wrap().child(
+                    Button::new("retry-all", count(u::failed::retryAll, ids.len())).on_click(
+                        cx.listener(move |m, _, w, cx| {
+                            m.run(Command::Retry(ids.clone(), mode), w, cx)
+                        }),
+                    ),
+                )
+            }),
+            _ => None,
         }
-        tools
     }
-    pub(super) fn inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn inventory_frame(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> BodyFrame {
         if (self.confirm || !self.opener.agents.is_empty())
             && self.report.is_some()
             && self.review.is_some()
         {
-            return stack();
+            return BodyFrame {
+                top: Vec::new(),
+                middle: div().flex_1().min_h_0().into_any_element(),
+                action_bar: None,
+            };
         }
         let Some(review) = &self.review else {
-            return stack().child(
+            return BodyFrame::scrollable(
                 Button::new("load", t(keys::common::retry))
                     .on_click(cx.listener(|m, _, w, cx| m.run(Command::Load, w, cx))),
             );
         };
         let len = review.count(self.tab);
-        let mut body = stack();
         let Some(d) = self.draft.as_ref() else {
-            return body;
+            return BodyFrame::scrollable(stack());
         };
+        let mut top: Vec<gpui::AnyElement> = Vec::new();
         if self.confirm {
             if len == 0 {
-                return body.child(t(c::updateConfirmEmpty));
+                return BodyFrame::scrollable(t(c::updateConfirmEmpty));
             }
-            body = body.child(count(c::updateConfirmDesc, len));
+            top.push(
+                div()
+                    .child(count(c::updateConfirmDesc, len))
+                    .into_any_element(),
+            );
         } else {
             if let Pane::Edit(i) = self.pane {
-                return self.edit(i, review, d, cx);
+                return BodyFrame::scrollable(self.edit(i, review, d, cx));
             }
             if self.pane != Pane::List {
-                return self.approval(review, d, cx);
+                return BodyFrame::scrollable(self.approval(review, d, cx));
             }
-            body = body
-                .child(self.tools(review, cx))
-                .child(self.tabs(review, window, cx));
+            top.push(self.tools(review, cx).into_any_element());
+            top.push(self.tabs(review, window, cx).into_any_element());
             if let Some(e) = &review.preview_error {
-                body = body.child(i18n::format_backend_error(e))
+                top.push(
+                    div()
+                        .text_role(TextRole::Meta)
+                        .text_color(theme::tokens(cx).danger)
+                        .child(i18n::format_backend_error(e))
+                        .into_any_element(),
+                );
             }
-            if len == 0 {
-                body = body.child(note(
+            if len > 0 {
+                if let Some(controls) = self.tab_controls(review, cx) {
+                    top.push(controls.into_any_element());
+                }
+            }
+        }
+        if self.tab == Tab::Unsupported {
+            top.push(
+                div()
+                    .text_role(TextRole::Meta)
+                    .text_color(theme::tokens(cx).muted)
+                    .child(t(u::unsupportedDescription))
+                    .into_any_element(),
+            );
+        }
+        let action_bar = if self.confirm {
+            let n = d.updates.len();
+            let mut left = line();
+            if self.queued.is_some() {
+                left = left.child(
+                    Button::new("defer-updates", t(u::actions::skip))
+                        .on_click(cx.listener(|m, _, _, cx| m.proceed(cx))),
+                );
+            }
+            left = left.child(self.toggle_selection(n, len, cx));
+            let right = div().debug_selector(|| "confirm-update".into()).child(
+                Button::new("confirm-update", count(c::updateConfirmApply, n))
+                    .primary()
+                    .disabled(n == 0)
+                    .on_click(cx.listener(|m, _, w, cx| m.apply(false, w, cx))),
+            );
+            Some(action_bar_shell(left, right, cx))
+        } else {
+            let left = self.force_controls(review, d, cx);
+            let decisions = d.decisions(review, false);
+            let n = decisions.as_ref().map_or(0, decision_count);
+            let mut right = line();
+            if let Err(e) = decisions {
+                right = right.child(
+                    div()
+                        .text_role(TextRole::Meta)
+                        .text_color(theme::tokens(cx).danger)
+                        .truncate()
+                        .child(t(e)),
+                );
+            }
+            right = right.child(note(count(u::selected, n), cx)).child(tagged(
+                "apply-decisions",
+                Button::new("apply-decisions", count(u::applySelected, n))
+                    .primary()
+                    .disabled(n == 0)
+                    .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Apply, w, cx))),
+            ));
+            Some(action_bar_shell(left, right, cx))
+        };
+
+        let middle = if len == 0 {
+            div()
+                .debug_selector(|| "update-inventory-list".into())
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .px(spacing::XL)
+                .py(spacing::SM)
+                .overflow_hidden()
+                .child(note(
                     t(if self.tab == Tab::Orphans {
                         u::orphansComingSoon
                     } else {
@@ -202,70 +290,35 @@ impl Center {
                     }),
                     cx,
                 ))
-            } else {
-                body = body.child(self.tab_controls(review, cx))
-            }
-        }
-        if self.tab == Tab::Unsupported {
-            body = body.child(t(u::unsupportedDescription))
-        }
-        let sizes = self.rows.sizes(len);
-        let list = ui::virtual_list(
-            cx.entity(),
-            ("inventory", self.tab as usize),
-            sizes,
-            |m, range, _, cx| range.map(|i| m.row(i, cx)).collect(),
-        )
-        .track_scroll(&self.scroll);
-        body = body.child(
+                .into_any_element()
+        } else {
+            let sizes = self.rows.sizes(len);
+            let list = ui::virtual_list(
+                cx.entity(),
+                ("inventory", self.tab as usize),
+                sizes,
+                |m, range, _, cx| range.map(|i| m.row(i, cx)).collect(),
+            )
+            .track_scroll(&self.scroll)
+            .size_full();
             div()
                 .debug_selector(|| "update-inventory-list".into())
-                .h(size::PAGE_HEADER * (len.min(6) as f32))
-                .child(list),
-        );
-        if self.confirm {
-            if self.queued.is_some() {
-                body = body.child(
-                    Button::new("defer-updates", t(u::actions::skip))
-                        .on_click(cx.listener(|m, _, _, cx| m.proceed(cx))),
-                );
-            }
-            let n = self.draft.as_ref().map_or(0, |d| d.updates.len());
-            body = body.child(
-                line()
-                    .justify_between()
-                    .child(self.toggle_selection(n, len, cx))
-                    .child(
-                        div().debug_selector(|| "confirm-update".into()).child(
-                            Button::new("confirm-update", count(c::updateConfirmApply, n))
-                                .primary()
-                                .disabled(n == 0)
-                                .on_click(cx.listener(|m, _, w, cx| m.apply(false, w, cx))),
-                        ),
-                    ),
-            );
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .px(spacing::XL)
+                .overflow_hidden()
+                .child(list)
+                .into_any_element()
+        };
+
+        BodyFrame {
+            top,
+            middle,
+            action_bar,
         }
-        if !self.confirm {
-            body = body.child(self.force_controls(review, d, cx));
-            let decisions = d.decisions(review, false);
-            let n = decisions.as_ref().map_or(0, decision_count);
-            if let Err(e) = decisions {
-                body = body.child(div().text_color(theme::tokens(cx).danger).child(t(e)))
-            }
-            body = body.child(
-                line()
-                    .justify_between()
-                    .child(note(count(u::selected, n), cx))
-                    .child(tagged(
-                        "apply-decisions",
-                        Button::new("apply-decisions", count(u::applySelected, n))
-                            .primary()
-                            .disabled(n == 0)
-                            .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Apply, w, cx))),
-                    )),
-            );
-        }
-        body
     }
     pub(super) fn apply(&mut self, cleanup_only: bool, w: &mut Window, cx: &mut Context<Self>) {
         if let (Some(review), Some(d)) = (&self.review, &self.draft) {

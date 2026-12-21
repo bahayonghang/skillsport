@@ -50,7 +50,7 @@ pub use choice::{
     ChoiceSelectHandler, CountTabItem, CountTabPillTone, CountTabStrip, RadioCardGroup,
     RadioCardOption,
 };
-pub use dialog::{close_dialog, notify_modal_lock, Dialog, DialogAction};
+pub use dialog::{clamp_dialog_size, close_dialog, notify_modal_lock, Dialog, DialogAction};
 pub use document::{
     body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
 };

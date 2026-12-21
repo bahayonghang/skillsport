@@ -243,7 +243,9 @@ impl CentralPage {
             }),
         )
         .closable()
+        .fixed_height()
         .width(size::UPDATE_DIALOG_W)
+        .max_height(size::UPDATE_DIALOG_MAX_H)
         .body(view.clone())
         .lock_while(locked);
         if dismiss_on_backdrop {
@@ -347,6 +349,59 @@ fn note(label: impl Into<SharedString>, cx: &App) -> Div {
 }
 fn count(key: i18n::Key, n: usize) -> SharedString {
     t_with(key, &[("count", &n.to_string())])
+}
+
+/// Three-band vertical anatomy for the fixed-height Update Center dialog:
+/// fixed top strips, a flexible middle region, and an optional pinned action bar.
+pub(super) struct BodyFrame {
+    pub(super) top: Vec<gpui::AnyElement>,
+    pub(super) middle: gpui::AnyElement,
+    pub(super) action_bar: Option<gpui::AnyElement>,
+}
+
+impl BodyFrame {
+    pub(super) fn scrollable(content: impl IntoElement) -> Self {
+        Self {
+            top: Vec::new(),
+            middle: div()
+                .id("center-scroll")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .px(spacing::XL)
+                .py(spacing::MD)
+                .child(content)
+                .into_any_element(),
+            action_bar: None,
+        }
+    }
+}
+
+pub(super) fn action_bar_shell(
+    left: impl IntoElement,
+    right: impl IntoElement,
+    cx: &App,
+) -> gpui::AnyElement {
+    div()
+        .debug_selector(|| "update-action-bar".into())
+        .flex()
+        .flex_row()
+        .flex_shrink_0()
+        .items_center()
+        .justify_between()
+        .gap(spacing::MD)
+        .h(size::UPDATE_ACTION_BAR_H)
+        .w_full()
+        .min_w_0()
+        .px(spacing::XL)
+        .border_t_1()
+        .border_color(theme::tokens(cx).divider)
+        .child(left)
+        .child(right)
+        .into_any_element()
 }
 
 impl Center {
@@ -545,24 +600,61 @@ impl Center {
 }
 impl Render for Center {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = if self.busy {
-            self.progress(cx)
-        } else if self.reset.is_some() {
-            self.reset_form(cx)
-        } else if self.check {
-            self.check_form(window, cx)
-        } else {
-            self.inventory(window, cx)
-        };
-        let mut root = stack().id("center").track_focus(&self.focus);
+        let mut top: Vec<gpui::AnyElement> = Vec::new();
         if self.report.is_some() {
-            root = root.child(self.result(cx))
+            top.push(self.result_summary(cx).into_any_element());
         }
-        root.children(
-            self.error
-                .clone()
-                .map(|s| div().text_color(theme::tokens(cx).danger).child(s)),
-        )
-        .child(content)
+        if let Some(err) = self.error.clone() {
+            top.push(
+                div()
+                    .text_role(TextRole::Meta)
+                    .text_color(theme::tokens(cx).danger)
+                    .child(err)
+                    .into_any_element(),
+            );
+        }
+        let frame = if self.busy {
+            BodyFrame::scrollable(self.progress(cx))
+        } else if self.reset.is_some() {
+            BodyFrame::scrollable(self.reset_form(cx))
+        } else if self.check {
+            BodyFrame::scrollable(self.check_form(window, cx))
+        } else {
+            self.inventory_frame(window, cx)
+        };
+        top.extend(frame.top);
+        let middle = if self.report_has_expanded_errors() {
+            self.result_errors(cx).into_any_element()
+        } else {
+            frame.middle
+        };
+        let mut root = div()
+            .id("center")
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .min_h_0()
+            .track_focus(&self.focus);
+        if !top.is_empty() {
+            root = root.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .w_full()
+                    .min_w_0()
+                    .px(spacing::XL)
+                    .pt(spacing::MD)
+                    .pb(spacing::SM)
+                    .gap(spacing::SM)
+                    .children(top),
+            );
+        }
+        root = root.child(middle);
+        if let Some(action_bar) = frame.action_bar {
+            root = root.child(action_bar);
+        }
+        root
     }
 }

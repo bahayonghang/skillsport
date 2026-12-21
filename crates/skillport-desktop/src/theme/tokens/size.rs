@@ -58,8 +58,12 @@ pub const DIALOG_MIN_H: Pixels = px(180.);
 pub const DIALOG_VIEWPORT_MARGIN: Pixels = px(32.);
 /// Standard header bar height for closable centered dialogs.
 pub const DIALOG_HEADER_H: Pixels = px(52.);
-/// Wide centered modal width for Update Center (clamped to viewport).
-pub const UPDATE_DIALOG_W: Pixels = px(820.);
+/// Wide centered modal width for Update Center (1.x `sm:max-w-5xl`, clamped to viewport).
+pub const UPDATE_DIALOG_W: Pixels = px(1024.);
+/// Maximum fixed height for Update Center (4px grid, clamped to viewport).
+pub const UPDATE_DIALOG_MAX_H: Pixels = px(760.);
+/// Fixed bottom action bar height for Update Center (16 px padding around 32 px controls).
+pub const UPDATE_ACTION_BAR_H: Pixels = px(64.);
 /// Crisp 1 px hairline thickness (top specular rim, tree guide).
 pub const HAIRLINE: Pixels = px(1.);
 /// Recessed Central Facet secondary sidebar width (`212..=220 px`).

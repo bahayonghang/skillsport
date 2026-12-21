@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use gpui::{
     point, AnyElement, AnyView, App, BoxShadow, Context, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Role, SharedString,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Role, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 use gpui_base::FocusTrapElement as _;
@@ -104,6 +104,7 @@ pub struct Dialog {
     alert: bool,
     dismiss_on_backdrop: bool,
     closable: bool,
+    fixed_height: bool,
     width: Option<Pixels>,
     max_height: Option<Pixels>,
     pub(crate) on_close: Option<WindowHandler>,
@@ -126,6 +127,15 @@ impl Dialog {
         self
     }
 
+    /// Opt in to a fixed-height closable dialog (`min(max_height, available)`)
+    /// whose body region is a non-scrolling flex column so the hosted view owns
+    /// its fixed strips, flexible scroll area, and pinned action region.
+    pub fn fixed_height(mut self) -> Self {
+        self.closable = true;
+        self.fixed_height = true;
+        self
+    }
+
     /// A centred dialog. `key` identifies it for [`close_dialog`].
     pub fn new(key: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
@@ -138,6 +148,7 @@ impl Dialog {
             alert: false,
             dismiss_on_backdrop: false,
             closable: false,
+            fixed_height: false,
             width: None,
             max_height: None,
             on_close: None,
@@ -222,6 +233,20 @@ pub fn notify_modal_lock(window: &mut Window, cx: &mut App) {
     with_layer(window, cx, |_, _, cx| cx.notify());
 }
 
+/// Shared viewport clamping formula for centered dialogs.
+pub fn clamp_dialog_size(
+    viewport: Size<Pixels>,
+    width: Pixels,
+    max_height: Option<Pixels>,
+) -> Size<Pixels> {
+    let max_dialog_w = (viewport.width - size::DIALOG_VIEWPORT_MARGIN).max(size::DIALOG_MIN_W);
+    let viewport_max_h =
+        (viewport.height - size::TITLE_BAR - size::DIALOG_VIEWPORT_MARGIN).max(size::DIALOG_MIN_H);
+    let dialog_w = width.min(max_dialog_w).min(viewport.width);
+    let dialog_h = max_height.map_or(viewport_max_h, |limit| limit.min(viewport_max_h));
+    gpui::size(dialog_w, dialog_h)
+}
+
 fn dialog_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: Hsla::from(tokens.dialog_shadow()),
@@ -272,17 +297,13 @@ pub(crate) fn render_modal(
     let key = dialog.key.clone();
     let is_locked = dialog.locked.as_ref().is_some_and(|v| v.get());
     let viewport = window.viewport_size();
-    let max_dialog_w = (viewport.width - size::DIALOG_VIEWPORT_MARGIN).max(size::DIALOG_MIN_W);
-    let viewport_max_h =
-        (viewport.height - size::TITLE_BAR - size::DIALOG_VIEWPORT_MARGIN).max(size::DIALOG_MIN_H);
-    let dialog_w = dialog
-        .width
-        .unwrap_or(size::DIALOG_W)
-        .min(max_dialog_w)
-        .min(viewport.width);
-    let dialog_max_h = dialog
-        .max_height
-        .map_or(viewport_max_h, |limit| limit.min(viewport_max_h));
+    let clamped = clamp_dialog_size(
+        viewport,
+        dialog.width.unwrap_or(size::DIALOG_W),
+        dialog.max_height,
+    );
+    let dialog_w = clamped.width;
+    let dialog_max_h = clamped.height;
     let title = gpui::div()
         .min_w_0()
         .overflow_hidden()
@@ -332,7 +353,7 @@ pub(crate) fn render_modal(
                 .right_0()
                 .h(size::HAIRLINE)
                 .bg(tokens.dialog_top_highlight());
-            let base = surface
+            let mut base = surface
                 .relative()
                 .overflow_hidden()
                 .bg(tokens.dialog_surface())
@@ -342,9 +363,47 @@ pub(crate) fn render_modal(
                 .rounded(radius::DIALOG)
                 .shadow(dialog_shadow(&tokens))
                 .child(specular_top);
+            if dialog.fixed_height {
+                base = base.h(dialog_max_h);
+            }
             if dialog.closable {
                 let close_key = key.clone();
                 let layer = cx.entity();
+                let body = if dialog.fixed_height {
+                    gpui::div()
+                        .id("body")
+                        .debug_selector(|| "dialog-body".into())
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .children(
+                            text.map(|t| gpui::div().px(spacing::XL).pt(spacing::LG).child(t)),
+                        )
+                        .children(dialog.body.clone().map(|body| {
+                            gpui::div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .child(body)
+                        }))
+                } else {
+                    gpui::div()
+                        .id("body")
+                        .debug_selector(|| "dialog-body".into())
+                        .flex()
+                        .flex_col()
+                        .gap(spacing::LG)
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .p(spacing::XL)
+                        .children(text)
+                        .children(dialog.body.clone())
+                };
                 base.child(
                     gpui::div()
                         .flex()
@@ -371,20 +430,7 @@ pub(crate) fn render_modal(
                             ),
                         ),
                 )
-                .child(
-                    gpui::div()
-                        .id("body")
-                        .debug_selector(|| "dialog-body".into())
-                        .flex()
-                        .flex_col()
-                        .gap(spacing::LG)
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .p(spacing::XL)
-                        .children(text)
-                        .children(dialog.body.clone()),
-                )
+                .child(body)
                 .children(footer.map(|footer| {
                     gpui::div()
                         .flex_shrink_0()

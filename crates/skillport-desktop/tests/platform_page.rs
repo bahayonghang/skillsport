@@ -237,6 +237,11 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     tap(cx, "platform-removed");
     wait(cx, "platform-no-removed");
     assert!(modal_ids(cx).is_empty());
+    // Let earlier transfer/delete success toasts expire so the bottom-right toast stack
+    // does not occlude the pinned bottom-right action bar of the fixed-height dialog.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    redraw(cx);
     tap(cx, "platform-duplicates");
     wait(cx, "update-tab-duplicates");
     tap(cx, "edit-cleanup-0");

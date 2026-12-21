@@ -120,6 +120,10 @@ spacing:
   xl: 24px
   2xl: 32px
   page: 24px
+size:
+  update-dialog-w: 1024px
+  update-dialog-max-h: 760px
+  update-action-bar-h: 64px
 ---
 <!-- design-atlas: entry=style:native-glass; source=first-party; license=MIT -->
 <!-- palette: emerald; reason: explicit --palette emerald -->

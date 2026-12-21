@@ -6,7 +6,7 @@ mod support;
 use std::collections::BTreeSet;
 
 use gpui::FontWeight;
-use skillport_desktop::theme::tokens::{radius, spacing, Role, Tint, Tokens};
+use skillport_desktop::theme::tokens::{radius, size, spacing, Role, Tint, Tokens};
 use skillport_desktop::theme::typography::{TextRole, FONT_CHAINS};
 use support::design_md::{
     design_md, first_family, frontmatter, palette_table, parse_color, parse_px,
@@ -288,6 +288,32 @@ fn text_roles_match_the_frontmatter_typography() {
             primary,
             first_family(spec.get("fontFamily").scalar()),
             "{name} family"
+        );
+    }
+}
+
+#[test]
+fn size_tokens_match_the_frontmatter() {
+    let text = design_md();
+    let front = frontmatter(&text);
+    let sizes = [
+        ("update-dialog-w", size::UPDATE_DIALOG_W),
+        ("update-dialog-max-h", size::UPDATE_DIALOG_MAX_H),
+        ("update-action-bar-h", size::UPDATE_ACTION_BAR_H),
+    ];
+    let map = front.get("size").map();
+    assert_eq!(map.len(), sizes.len(), "size: every key is mapped");
+    for (key, value) in sizes {
+        let expected = parse_px(
+            map.get(key)
+                .unwrap_or_else(|| panic!("size.{key}"))
+                .scalar(),
+        );
+        assert_eq!(f32::from(value), expected, "size.{key}");
+        assert_eq!(
+            f32::from(value) % 4.0,
+            0.0,
+            "size.{key} ({value:?}) drifted off the 4px grid"
         );
     }
 }

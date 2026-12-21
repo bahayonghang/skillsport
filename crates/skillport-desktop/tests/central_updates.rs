@@ -1,9 +1,15 @@
 //! One process owns the app-data override. No live network provider calls.
 mod support;
-use gpui::{point, px, size, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
+use gpui::{
+    point, px, size, Bounds, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+};
 use skillport_core::{db, paths, runtime, test_support};
 use skillport_desktop::core_state::CoreState;
+use skillport_desktop::i18n::{set_language, Language};
+use skillport_desktop::theme;
 use skillport_desktop::theme::tokens::size as token_size;
+use skillport_desktop::theme::typography::{FontPreference, FontScale};
+use skillport_desktop::ui::clamp_dialog_size;
 use support::shell::{mount_shell_with, ShellOptions};
 use support::ui::{click, modal_ids, press, redraw};
 
@@ -50,6 +56,257 @@ fn assert_centered_dialog(
         surface.bottom() <= px(viewport_h) + px(1.),
         "{label}: dialog must not overflow viewport bottom {viewport_h}: {surface:?}"
     );
+}
+
+fn assert_workbench_dialog_size(
+    cx: &mut VisualTestContext,
+    viewport_w: f32,
+    viewport_h: f32,
+    expected_w: f32,
+    expected_h: f32,
+    label: &str,
+) {
+    assert_centered_dialog(cx, viewport_w, viewport_h, label);
+    let expected = clamp_dialog_size(
+        size(px(viewport_w), px(viewport_h)),
+        token_size::UPDATE_DIALOG_W,
+        Some(token_size::UPDATE_DIALOG_MAX_H),
+    );
+    assert_eq!(
+        expected.width,
+        px(expected_w),
+        "{label}: shared clamp width"
+    );
+    assert_eq!(
+        expected.height,
+        px(expected_h),
+        "{label}: shared clamp height"
+    );
+    let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+    assert!(
+        (surface.size.width - expected.width).abs() <= px(1.),
+        "{label}: expected width {:?}, got {:?}",
+        expected.width,
+        surface.size.width
+    );
+    assert!(
+        (surface.size.height - expected.height).abs() <= px(1.),
+        "{label}: expected height {:?}, got {:?}",
+        expected.height,
+        surface.size.height
+    );
+}
+
+fn assert_inside(outer: Bounds<Pixels>, inner: Bounds<Pixels>, label: &str) {
+    assert!(
+        inner.origin.x >= outer.origin.x - px(1.)
+            && inner.right() <= outer.right() + px(1.)
+            && inner.origin.y >= outer.origin.y - px(1.)
+            && inner.bottom() <= outer.bottom() + px(1.),
+        "{label}: expected {inner:?} inside {outer:?}"
+    );
+}
+
+fn rects_overlap(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
+    a.origin.x < b.right() - px(0.5)
+        && a.right() > b.origin.x + px(0.5)
+        && a.origin.y < b.bottom() - px(0.5)
+        && a.bottom() > b.origin.y + px(0.5)
+}
+
+fn multi_digit_regular_review() -> skillport_desktop::views::central::updates::Review {
+    use skillport_desktop::views::central::updates::Review;
+    let mut review = Review::empty();
+    review.data.generated_at = "2026-12-21T10:49:12.618168200+00:00".into();
+    for i in 0..128 {
+        review.data.updatable.push(
+            serde_json::from_value(serde_json::json!({
+                "state": {
+                    "skill_id": format!("upd-{i:03}"),
+                    "source_type": "manual",
+                    "status": "update_available",
+                    "source_path": format!("skills/upd-{i:03}")
+                }
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..14 {
+        review.data.remote_added.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": "acme/repo",
+                "sourcePath": format!("skills/add-{i}"),
+                "skillId": format!("add-{i}"),
+                "skillName": format!("Added {i}"),
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..11 {
+        review.data.remote_missing.push(
+            serde_json::from_value(serde_json::json!({
+                "state": {
+                    "skill_id": format!("miss-{i}"),
+                    "source_type": "manual",
+                    "status": "remote_missing"
+                }
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..10 {
+        review.data.failed_repositories.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": format!("bad-repo-{i}"),
+                "error": "timeout",
+                "retry": "retryable"
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..12 {
+        review.data.platform_duplicates.push(
+            serde_json::from_value(serde_json::json!({
+                "agentId": "fixture",
+                "skillId": format!("dup-{i}"),
+                "skillName": format!("Dup {i}"),
+                "writablePaths": [format!("dup-{i}-a")],
+                "pluginPaths": []
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..58 {
+        review.data.deleted_platform_copies.push(
+            serde_json::from_value(serde_json::json!({
+                "agentId": "fixture",
+                "skillId": format!("left-{i}"),
+                "skillName": format!("Left {i}"),
+                "writablePaths": [format!("left-{i}-a")]
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..10 {
+        review.data.orphans.push(
+            serde_json::from_value(serde_json::json!({
+                "skillId": format!("orphan-{i}"),
+                "brokenPath": format!("/broken/{i}")
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..12 {
+        review.data.unsupported.push(
+            serde_json::from_value(serde_json::json!({
+                "skillId": format!("unsup-{i}"),
+                "reasonCode": "unknown_source"
+            }))
+            .unwrap(),
+        );
+    }
+    review
+}
+
+const REGULAR_TAB_SELECTORS: [(&str, &str, &str); 8] = [
+    (
+        "update-tab-updates",
+        "update-tab-updates-label",
+        "update-tab-updates-count",
+    ),
+    (
+        "update-tab-added",
+        "update-tab-added-label",
+        "update-tab-added-count",
+    ),
+    (
+        "update-tab-missing",
+        "update-tab-missing-label",
+        "update-tab-missing-count",
+    ),
+    (
+        "update-tab-failed",
+        "update-tab-failed-label",
+        "update-tab-failed-count",
+    ),
+    (
+        "update-tab-duplicates",
+        "update-tab-duplicates-label",
+        "update-tab-duplicates-count",
+    ),
+    (
+        "update-tab-leftovers",
+        "update-tab-leftovers-label",
+        "update-tab-leftovers-count",
+    ),
+    (
+        "update-tab-orphans",
+        "update-tab-orphans-label",
+        "update-tab-orphans-count",
+    ),
+    (
+        "update-tab-unsupported",
+        "update-tab-unsupported-label",
+        "update-tab-unsupported-count",
+    ),
+];
+
+fn assert_all_regular_tabs_single_row(cx: &mut VisualTestContext, label: &str) {
+    let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+    let first = cx
+        .debug_bounds(REGULAR_TAB_SELECTORS[0].0)
+        .expect(REGULAR_TAB_SELECTORS[0].0);
+    let mut prev_right = first.origin.x - px(1.);
+    for (tab, _, pill_key) in REGULAR_TAB_SELECTORS {
+        let rect = cx
+            .debug_bounds(tab)
+            .unwrap_or_else(|| panic!("{label}: missing {tab}"));
+        let pill = cx
+            .debug_bounds(pill_key)
+            .unwrap_or_else(|| panic!("{label}: missing {pill_key}"));
+        assert_inside(surface, rect, &format!("{label}: {tab} inside surface"));
+        assert_inside(rect, pill, &format!("{label}: {pill_key} inside {tab}"));
+        assert!(
+            (rect.origin.y - first.origin.y).abs() <= px(1.),
+            "{label}: {tab} wrapped to another row: first={first:?}, tab={rect:?}"
+        );
+        assert!(
+            (rect.bottom() - first.bottom()).abs() <= px(1.),
+            "{label}: {tab} bottom misaligned: first={first:?}, tab={rect:?}"
+        );
+        assert!(
+            rect.origin.x >= prev_right - px(0.5),
+            "{label}: {tab} overlaps previous tab: prev_right={prev_right:?}, tab={rect:?}"
+        );
+        prev_right = rect.right();
+    }
+}
+
+fn assert_wrapped_tabs_do_not_overlap(cx: &mut VisualTestContext, label: &str) {
+    let mut rects = Vec::new();
+    for (tab, label_key, pill_key) in REGULAR_TAB_SELECTORS {
+        let rect = cx
+            .debug_bounds(tab)
+            .unwrap_or_else(|| panic!("{label}: missing {tab}"));
+        let label_rect = cx
+            .debug_bounds(label_key)
+            .unwrap_or_else(|| panic!("{label}: missing {label_key}"));
+        let pill_rect = cx
+            .debug_bounds(pill_key)
+            .unwrap_or_else(|| panic!("{label}: missing {pill_key}"));
+        assert!(
+            !rects_overlap(label_rect, pill_rect),
+            "{label}: {tab} label {label_rect:?} overlaps count pill {pill_rect:?}"
+        );
+        for (other_name, other_rect) in &rects {
+            assert!(
+                !rects_overlap(rect, *other_rect),
+                "{label}: {tab} ({rect:?}) overlaps {other_name} ({other_rect:?})"
+            );
+        }
+        rects.push((tab, rect));
+    }
 }
 
 fn click_scrim_outside(cx: &mut VisualTestContext) {
@@ -224,12 +481,53 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "update-tab-updates-active");
     wait(cx, "update-tab-updates-focused");
 
-    // Verify 760x480 minimum viewport clamping with zero overflow, then restore 1200x800.
-    cx.simulate_resize(size(px(760.), px(480.)));
-    redraw(cx);
-    assert_centered_dialog(cx, 760., 480., "Open::Load @ 760x480");
+    // Verify 760x480, 1024x640, and 1920x1080 workbench clamping, then restore 1200x800.
+    for (vw, vh, ew, eh, label) in [
+        (760., 480., 728., 408., "Open::Load @ 760x480"),
+        (1024., 640., 992., 568., "Open::Load @ 1024x640"),
+        (1920., 1080., 1024., 760., "Open::Load @ 1920x1080"),
+    ] {
+        cx.simulate_resize(size(px(vw), px(vh)));
+        redraw(cx);
+        assert_workbench_dialog_size(cx, vw, vh, ew, eh, label);
+    }
     cx.simulate_resize(size(px(1200.), px(800.)));
     redraw(cx);
+
+    // UC-01: Fixed surface across bucket switches + list bottom meets action bar top +
+    // post-list actions live inside the 64 px action bar.
+    let surface_on_updates = cx.debug_bounds("modal-surface").expect("modal-surface");
+    let list_on_updates = cx
+        .debug_bounds("update-inventory-list")
+        .expect("update-inventory-list");
+    let action_bar = cx
+        .debug_bounds("update-action-bar")
+        .expect("update-action-bar");
+    assert!(
+        (action_bar.size.height - token_size::UPDATE_ACTION_BAR_H).abs() <= px(1.),
+        "action bar must use UPDATE_ACTION_BAR_H: {action_bar:?}"
+    );
+    assert!(
+        (list_on_updates.bottom() - action_bar.origin.y).abs() <= px(1.),
+        "inventory list bottom ({:?}) must meet action bar top ({:?})",
+        list_on_updates.bottom(),
+        action_bar.origin.y
+    );
+    for id in ["toggle-selection", "force-update", "apply-decisions"] {
+        let btn = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing action bar control {id}"));
+        assert_inside(action_bar, btn, id);
+    }
+    tap(cx, "update-tab-orphans");
+    wait(cx, "update-tab-orphans-active");
+    let surface_on_orphans = cx.debug_bounds("modal-surface").expect("modal-surface");
+    assert_eq!(
+        surface_on_orphans, surface_on_updates,
+        "switching between populated and empty buckets must keep modal-surface bounds fixed"
+    );
+    tap(cx, "update-tab-updates");
+    wait(cx, "update-tab-updates-active");
 
     tap(cx, "update-source-0");
     wait(cx, "source-details");
@@ -484,6 +782,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     // 2. Saving persistent default preference does NOT overwrite the active one-off selection;
     // 3. Reopening the dialog initializes from the new persisted default;
     // 4. Header CTA reacts live and empty-result disable guard holds.
+    let pool_for_uc01 = pool.clone();
     cx.foreground_executor()
         .block_test(runtime::spawn(async move {
             test_support::seed_central_skill(
@@ -582,6 +881,310 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         modal_ids(cx).is_empty(),
         "Check updates must stay disabled on empty filtered results"
     );
+
+    // Clear search and test UC-01 multi-digit 8-tab single-line & 150% wrap, scrolling
+    // invariance, and 4+ failure details replacing the inventory list at 760x480.
+    tap(cx, "central-search");
+    press(cx, "secondary-a backspace");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(30));
+    wait(cx, "skill-card-gamma");
+
+    // 1) Multi-digit regular inventory (Updates 128, Leftovers 58, Unsupported 12,
+    //    other buckets two digits) injected via Open::Load while holding the DB lock.
+    {
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        tap(cx, "central-update-center");
+        wait(cx, "modal-surface");
+        let review = std::sync::Arc::new(multi_digit_regular_review());
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(review),
+            })));
+        });
+        let _ = release_tx.send(());
+        wait(cx, "update-select-upd-000");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+
+        // 1024x640 @ 100% EN & ZH: all 8 bucket tabs and count pills share one row.
+        cx.simulate_resize(size(px(1024.), px(640.)));
+        redraw(cx);
+        assert_workbench_dialog_size(cx, 1024., 640., 992., 568., "multi-digit @ 1024x640 EN");
+        assert_all_regular_tabs_single_row(cx, "1024x640 EN 100%");
+
+        // Scrolling inventory list keeps toolbar, bucket tabs, and action bar fixed.
+        let toolbar_before = cx.debug_bounds("update-toolbar").expect("update-toolbar");
+        let tabs_before = cx
+            .debug_bounds("update-bucket-tabs")
+            .expect("update-bucket-tabs");
+        let action_bar_before = cx
+            .debug_bounds("update-action-bar")
+            .expect("update-action-bar");
+        let list_rect = cx
+            .debug_bounds("update-inventory-list")
+            .expect("update-inventory-list");
+        let first_y_before = cx.debug_bounds("update-select-upd-000").unwrap().origin.y;
+        assert!(
+            (list_rect.bottom() - action_bar_before.origin.y).abs() <= px(1.),
+            "list bottom must meet action bar top on multi-digit fixture"
+        );
+        cx.simulate_event(ScrollEvent {
+            position: list_rect.center(),
+            delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-360.))),
+            ..Default::default()
+        });
+        redraw(cx);
+        redraw(cx);
+        let moved = cx
+            .debug_bounds("update-select-upd-000")
+            .is_none_or(|b| b.origin.y < first_y_before);
+        assert!(moved, "inventory list must scroll internally");
+        assert_eq!(
+            cx.debug_bounds("update-toolbar").unwrap(),
+            toolbar_before,
+            "toolbar must stay fixed while list scrolls"
+        );
+        assert_eq!(
+            cx.debug_bounds("update-bucket-tabs").unwrap(),
+            tabs_before,
+            "bucket tabs must stay fixed while list scrolls"
+        );
+        assert_eq!(
+            cx.debug_bounds("update-action-bar").unwrap(),
+            action_bar_before,
+            "action bar must stay fixed while list scrolls"
+        );
+
+        // Switching buckets with different row counts leaves modal-surface bounds unchanged.
+        let surface_before = cx.debug_bounds("modal-surface").unwrap();
+        tap(cx, "update-tab-leftovers");
+        wait(cx, "update-tab-leftovers-active");
+        assert_eq!(cx.debug_bounds("modal-surface").unwrap(), surface_before);
+        tap(cx, "update-tab-updates");
+        wait(cx, "update-tab-updates-active");
+        assert_eq!(cx.debug_bounds("modal-surface").unwrap(), surface_before);
+
+        // ZH @ 100% font scale: still single row.
+        set_language(Language::Zh);
+        redraw(cx);
+        redraw(cx);
+        assert_all_regular_tabs_single_row(cx, "1024x640 ZH 100%");
+
+        // 150% font scale (ZH and EN): wrapped tabs never overlap counts or labels.
+        cx.update(|_, cx| {
+            theme::set_font_preference(
+                FontPreference {
+                    scale: FontScale::from_percent(150).unwrap(),
+                    ..Default::default()
+                },
+                cx,
+            );
+        });
+        redraw(cx);
+        redraw(cx);
+        assert_wrapped_tabs_do_not_overlap(cx, "1024x640 ZH 150%");
+        set_language(Language::En);
+        redraw(cx);
+        redraw(cx);
+        assert_wrapped_tabs_do_not_overlap(cx, "1024x640 EN 150%");
+
+        // Restore 100% EN and 1200x800.
+        cx.update(|_, cx| theme::set_font_preference(FontPreference::default(), cx));
+        redraw(cx);
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        redraw(cx);
+    }
+
+    // 2) At least 4 failure records + successfully reloaded inventory: expanding replaces
+    //    the inventory list with scrollable failure details reaching the last item,
+    //    collapsing restores the list, and 760x480 keeps the action bar reachable.
+    {
+        let pool_fail = pool_for_uc01.clone();
+        cx.foreground_executor()
+            .block_test(runtime::spawn(async move {
+                for i in 0..5 {
+                    let id = format!("fail-skill-{i}");
+                    test_support::seed_central_skill(
+                        &pool_fail,
+                        &paths::central_skills_dir().join(&id),
+                        &id,
+                        "manual fail fixture",
+                    )
+                    .await;
+                    let state: db::SkillUpdateState = serde_json::from_value(serde_json::json!({
+                        "skill_id": id,
+                        "source_type": "manual",
+                        "status": "update_available"
+                    }))
+                    .unwrap();
+                    db::upsert_skill_update_state(&pool_fail, &state)
+                        .await
+                        .unwrap();
+                }
+            }))
+            .unwrap();
+
+        h.central.update(cx, |m, cx| m.reload(cx));
+        support::shell::settle(cx, |cx| {
+            h.central
+                .read(cx)
+                .library()
+                .is_some_and(|lib| lib.rows.iter().any(|r| r.skill.id == "fail-skill-4"))
+        });
+        let mut skill_ids: Vec<String> = cx.update(|_, cx| {
+            h.central
+                .read(cx)
+                .library()
+                .unwrap()
+                .rows
+                .iter()
+                .map(|r| r.skill.id.clone())
+                .collect()
+        });
+        skill_ids.sort();
+        skill_ids.dedup();
+        let inventory_id = format!("skills:regular:{}", skill_ids.join(","));
+        let skill_ids_json = serde_json::to_string(&skill_ids).unwrap();
+        let pool_seed = pool_for_uc01.clone();
+        cx.foreground_executor()
+            .block_test(runtime::spawn(async move {
+                let run = db::SkillUpdateInventoryRun {
+                    inventory_id: inventory_id.clone(),
+                    scope_kind: "skills".into(),
+                    mode: "regular".into(),
+                    skill_ids_json: Some(skill_ids_json),
+                    repository_ids_json: None,
+                    agent_ids_json: None,
+                    cache_policy: "bypass".into(),
+                    generated_at: "2026-12-21T10:49:12Z".into(),
+                };
+                let mut entries = Vec::new();
+                for i in 0..5 {
+                    let id = format!("fail-skill-{i}");
+                    let payload = serde_json::json!({
+                        "state": {
+                            "skill_id": id,
+                            "source_type": "manual",
+                            "status": "update_available"
+                        }
+                    });
+                    let entry: db::SkillUpdateInventoryEntry =
+                        serde_json::from_value(serde_json::json!({
+                            "inventory_id": run.inventory_id,
+                            "bucket": "updatable",
+                            "entity_key": id,
+                            "cache_policy": "bypass",
+                            "cache_hit": false,
+                            "generated_at": run.generated_at,
+                            "payload_json": payload.to_string()
+                        }))
+                        .unwrap();
+                    entries.push(entry);
+                }
+                let unknown_repo = db::get_local_unknown_repository(&pool_seed)
+                    .await
+                    .unwrap()
+                    .id;
+                for i in 0..5 {
+                    db::upsert_pending_addition(
+                        &pool_seed,
+                        &db::SkillRepositoryPendingAddition {
+                            repository_id: unknown_repo.clone(),
+                            source_path: format!("../invalid-path-{i}"),
+                            skill_id: format!("fail-skill-{i}"),
+                            skill_name: format!("Fail Add {i}"),
+                            conflict_existing_skill_id: Some(format!("fail-skill-{i}")),
+                            resolved_commit_sha: None,
+                            snapshot_digest: None,
+                            discovered_at: "2026-12-21".into(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                }
+                db::replace_skill_update_inventory(&pool_seed, &run, &entries)
+                    .await
+                    .unwrap();
+            }))
+            .unwrap();
+
+        tap(cx, "central-update-center");
+        wait(cx, "update-select-fail-skill-0");
+        cx.simulate_resize(size(px(760.), px(480.)));
+        redraw(cx);
+        tap(cx, "apply-decisions");
+        wait(cx, "approve-decisions");
+        tap(cx, "approve-decisions");
+        wait(cx, "update-result");
+        wait(cx, "view-update-errors");
+        wait(cx, "update-inventory-list");
+
+        let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+        assert_workbench_dialog_size(cx, 760., 480., 728., 408., "result+inventory @ 760x480");
+        let bar_before = cx.debug_bounds("update-action-bar").expect("action bar");
+        assert_inside(surface, bar_before, "action bar before expanding errors");
+
+        // Expand failure details: replaces inventory list and scrolls to last item (index 4).
+        tap(cx, "view-update-errors");
+        wait(cx, "update-errors-list");
+        assert!(
+            cx.debug_bounds("update-inventory-list").is_none(),
+            "expanding failure details must replace the inventory list"
+        );
+        let bar_expanded = cx.debug_bounds("update-action-bar").expect("action bar");
+        assert_inside(surface, bar_expanded, "action bar while errors expanded");
+        assert_inside(
+            bar_expanded,
+            cx.debug_bounds("apply-decisions").expect("apply-decisions"),
+            "apply-decisions reachable at 760x480 while errors expanded",
+        );
+        let err_list = cx.debug_bounds("update-errors-list").expect("errors list");
+        for _ in 0..8 {
+            if cx.debug_bounds("update-error-4").is_some() {
+                break;
+            }
+            cx.simulate_event(ScrollEvent {
+                position: err_list.center(),
+                delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-120.))),
+                ..Default::default()
+            });
+            redraw(cx);
+            redraw(cx);
+        }
+        assert!(
+            cx.debug_bounds("update-error-4").is_some(),
+            "failure details list must scroll to the last failure row"
+        );
+
+        // Collapse failure details: restores inventory list cleanly.
+        tap(cx, "view-update-errors");
+        wait(cx, "update-inventory-list");
+        assert!(
+            cx.debug_bounds("update-errors-list").is_none(),
+            "collapsing failure details must hide the error list"
+        );
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        redraw(cx);
+    }
+
     tap(cx, "central-update-center");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);

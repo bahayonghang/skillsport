@@ -334,10 +334,15 @@ impl RenderOnce for CountTabStrip {
                 pill = pill.semibold();
             }
 
-            let mut label_el = gpui::div().child(tab.label);
+            let label_selector = format!("{id}-label");
+            let mut label_el = gpui::div()
+                .debug_selector(move || label_selector.clone())
+                .child(tab.label);
             if tab.selected {
                 let active_selector = format!("{id}-active");
-                label_el = label_el.debug_selector(move || active_selector.clone());
+                label_el = gpui::div()
+                    .debug_selector(move || active_selector.clone())
+                    .child(label_el);
             }
 
             let mut item = gpui::div()
@@ -352,7 +357,7 @@ impl RenderOnce for CountTabStrip {
                 .flex_shrink_0()
                 .items_center()
                 .gap(spacing::XS)
-                .h(size::CONTROL_H)
+                .min_h(size::CONTROL_H)
                 .px(spacing::SM)
                 .rounded(radius::PILL)
                 .border_1()

@@ -8,14 +8,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    px, AppContext as _, Context, FocusHandle, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, TestAppContext, Window,
+    point, px, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, SharedString, Styled as _,
+    TestAppContext, Window,
 };
 use skillport_desktop::theme::tokens::size;
 use skillport_desktop::ui::{
-    report_failure, ActionFeedback, Button, Dialog, DialogAction, Toast, MAX_TOASTS,
+    clamp_dialog_size, report_failure, ActionFeedback, Button, Dialog, DialogAction, Toast,
+    MAX_TOASTS,
 };
-use support::ui::{bounds, click, focus, is_focused, modal_ids, mount, press, toast_messages, Log};
+use support::ui::{
+    bounds, click, focus, is_focused, modal_ids, mount, press, redraw, toast_messages, Log,
+};
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -74,6 +78,10 @@ fn escape_closes_the_dialog_and_restores_focus(cx: &mut TestAppContext) {
 
     press(cx, "enter");
     assert_eq!(modal_ids(cx), [SharedString::from("confirm")]);
+    assert!(
+        cx.debug_bounds("dialog-body").is_none(),
+        "plain Dialog::new must not create an outer scrolling dialog-body"
+    );
     assert!(!is_focused(cx, &open), "focus moved into the dialog");
 
     cx.simulate_keystrokes("escape");
@@ -189,10 +197,12 @@ struct TallBody;
 
 impl Render for TallBody {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui::div()
-            .w_full()
-            .h(px(1800.))
-            .child("tall-dialog-content")
+        gpui::div().flex_shrink_0().w_full().h(px(1800.)).child(
+            gpui::div()
+                .debug_selector(|| "tall-body-top".into())
+                .h(px(32.))
+                .child("tall-dialog-content"),
+        )
     }
 }
 
@@ -366,4 +376,178 @@ fn closable_dialog_clamps_width_and_height_to_viewport_with_scroll_body(cx: &mut
         body_rect.size.height < px(1800.) && body_rect.size.height > px(0.),
         "body scroll container must clamp tall content: {body_rect:?}"
     );
+    let top_before = bounds(cx, "tall-body-top").origin.y;
+    cx.simulate_event(ScrollEvent {
+        position: body_rect.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-300.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    redraw(cx);
+    let top_after = bounds(cx, "tall-body-top").origin.y;
+    assert!(
+        top_after < top_before,
+        "2.2 closable dialog-body must scroll outer content: before={top_before:?}, after={top_after:?}"
+    );
+}
+
+struct ShortBody;
+
+impl Render for ShortBody {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::div().size_full().flex().flex_col().child(
+            gpui::div()
+                .debug_selector(|| "fixed-body-top".into())
+                .h(px(40.))
+                .child("short-content"),
+        )
+    }
+}
+
+struct FixedHeightHarness {
+    open: FocusHandle,
+    locked: Rc<Cell<bool>>,
+    tall_body: bool,
+    log: Log,
+}
+
+impl Render for FixedHeightHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let log = self.log.clone();
+        let locked = self.locked.clone();
+        let tall_body = self.tall_body;
+        gpui::div().size_full().child(
+            Button::new("open-fixed", "Open Fixed")
+                .track_focus(&self.open)
+                .on_click(move |_, window, cx| {
+                    let body: gpui::AnyView = if tall_body {
+                        cx.new(|_| TallBody).into()
+                    } else {
+                        cx.new(|_| ShortBody).into()
+                    };
+                    Dialog::new("fixed-modal", "Workbench")
+                        .closable()
+                        .fixed_height()
+                        .dismiss_on_backdrop()
+                        .width(size::UPDATE_DIALOG_W)
+                        .max_height(size::UPDATE_DIALOG_MAX_H)
+                        .lock_while(locked.clone())
+                        .body(body)
+                        .on_close(log.recorder("closed"))
+                        .open(window, cx);
+                }),
+        )
+    }
+}
+
+#[gpui::test]
+fn fixed_height_dialog_matches_clamped_height_without_outer_body_scroll(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let locked = Rc::new(Cell::new(false));
+    let (view, cx) = mount(cx, move |_, cx| FixedHeightHarness {
+        open: cx.focus_handle(),
+        locked,
+        tall_body: false,
+        log,
+    });
+    let open = cx.update(|_, cx| view.read(cx).open.clone());
+    focus(cx, &open);
+    press(cx, "enter");
+
+    for (vw, vh, expected_w, expected_h) in [
+        (760., 480., 728., 408.),
+        (1024., 640., 992., 568.),
+        (1920., 1080., 1024., 760.),
+    ] {
+        let viewport = gpui::size(px(vw), px(vh));
+        cx.simulate_resize(viewport);
+        redraw(cx);
+        let expected = clamp_dialog_size(
+            viewport,
+            size::UPDATE_DIALOG_W,
+            Some(size::UPDATE_DIALOG_MAX_H),
+        );
+        assert_eq!(expected.width, px(expected_w));
+        assert_eq!(expected.height, px(expected_h));
+        let surface = bounds(cx, "modal-surface");
+        assert!(
+            (surface.size.width - expected.width).abs() <= px(1.),
+            "viewport {vw}x{vh} width: got {:?}, expected {:?}",
+            surface.size.width,
+            expected.width
+        );
+        assert!(
+            (surface.size.height - expected.height).abs() <= px(1.),
+            "viewport {vw}x{vh} fixed height even for short body: got {:?}, expected {:?}",
+            surface.size.height,
+            expected.height
+        );
+    }
+
+    // Reopen with a tall body and verify dialog-body does NOT scroll on its own.
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    view.update(cx, |h, cx| {
+        h.tall_body = true;
+        cx.notify();
+    });
+    cx.simulate_resize(gpui::size(px(1024.), px(640.)));
+    redraw(cx);
+    focus(cx, &open);
+    press(cx, "enter");
+
+    let surface = bounds(cx, "modal-surface");
+    assert!((surface.size.height - px(568.)).abs() <= px(1.));
+    let body_rect = bounds(cx, "dialog-body");
+    let top_before = bounds(cx, "tall-body-top").origin.y;
+    cx.simulate_event(ScrollEvent {
+        position: body_rect.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-300.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    redraw(cx);
+    let top_after = bounds(cx, "tall-body-top").origin.y;
+    assert_eq!(
+        top_after, top_before,
+        "fixed-height dialog-body must not scroll by itself"
+    );
+}
+
+#[gpui::test]
+fn fixed_height_dialog_traps_focus_honors_lock_and_restores_focus(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let locked = Rc::new(Cell::new(true));
+    let recorder = log.clone();
+    let lock_flag = locked.clone();
+    let (view, cx) = mount(cx, move |_, cx| FixedHeightHarness {
+        open: cx.focus_handle(),
+        locked: lock_flag,
+        tall_body: false,
+        log: recorder,
+    });
+    let open = cx.update(|_, cx| view.read(cx).open.clone());
+    focus(cx, &open);
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), [SharedString::from("fixed-modal")]);
+
+    // Locked: close button, scrim, and Esc all stay blocked.
+    let close_rect = bounds(cx, "dialog-close");
+    click(cx, close_rect.center().x, close_rect.center().y);
+    assert_eq!(modal_ids(cx), [SharedString::from("fixed-modal")]);
+    click(cx, px(4.), size::TITLE_BAR + px(8.));
+    assert_eq!(modal_ids(cx), [SharedString::from("fixed-modal")]);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(modal_ids(cx), [SharedString::from("fixed-modal")]);
+
+    // Focus stays trapped inside the fixed-height dialog.
+    press(cx, "tab tab tab");
+    assert!(!is_focused(cx, &open));
+
+    // Unlock: Esc closes and restores focus to opener.
+    locked.set(false);
+    cx.simulate_keystrokes("escape");
+    assert!(modal_ids(cx).is_empty());
+    assert_eq!(log.entries(), ["closed"]);
+    assert!(is_focused(cx, &open));
 }

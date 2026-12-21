@@ -143,11 +143,14 @@ impl Center {
         body
     }
 
-    pub(super) fn result(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn report_has_expanded_errors(&self) -> bool {
+        self.expanded && self.report.as_ref().is_some_and(|r| !r.failures.is_empty())
+    }
+
+    pub(super) fn result_summary(&self, cx: &Context<Self>) -> Div {
         let Some(r) = &self.report else {
             return stack();
         };
-        let mut root = stack();
         let message = t_with(
             if r.cancelled {
                 u::applyCancelled
@@ -162,12 +165,10 @@ impl Center {
                 ("failed", &r.failures.len().to_string()),
             ],
         );
-        root = root.child(
-            line()
-                .debug_selector(|| "update-result".into())
-                .child(message)
-                .child(note(count(u::progress::skipped, r.skipped), cx)),
-        );
+        let summary = line()
+            .debug_selector(|| "update-result".into())
+            .child(message)
+            .child(note(count(u::progress::skipped, r.skipped), cx));
 
         let n = r.failures.len();
         let mut actions = line();
@@ -177,6 +178,9 @@ impl Center {
                 Button::new("view-update-errors", count(labels::viewFailures, n)).on_click(
                     cx.listener(|m, _, _, cx| {
                         m.expanded = !m.expanded;
+                        if m.expanded {
+                            m.errors_scroll = ui::VirtualListScrollHandle::new();
+                        }
                         cx.notify()
                     }),
                 ),
@@ -188,39 +192,61 @@ impl Center {
                     .ghost()
                     .on_click(cx.listener(|m, _, _, cx| {
                         m.report = None;
+                        m.expanded = false;
                         cx.notify()
                     })),
             );
         }
-        root = root.child(actions);
-        if self.expanded && n > 0 {
-            let sizes = self.rows.sizes(n);
-            let list = ui::virtual_list(cx.entity(), "update-errors", sizes, |m, range, _, cx| {
-                range
-                    .map(|i| {
-                        let (label, code) = &m.report.as_ref().unwrap().failures[i];
-                        let message = code
-                            .as_deref()
-                            .map(|code| {
-                                i18n::format_backend_error(
-                                    &skillport_core::ipc_error::IpcError::from(format!("{code}:")),
-                                )
-                            })
-                            .unwrap_or_else(|| t(keys::shell::operationFailed));
-                        div()
-                            .h(size::PAGE_HEADER)
-                            .truncate()
-                            .text_color(theme::tokens(cx).danger)
-                            .child(t_with(
-                                u::failureToast,
-                                &[("identifier", label), ("error", &message)],
+        line()
+            .flex_wrap()
+            .justify_between()
+            .w_full()
+            .child(summary)
+            .child(actions)
+    }
+
+    pub(super) fn result_errors(&mut self, cx: &mut Context<Self>) -> Div {
+        let n = self.report.as_ref().map_or(0, |r| r.failures.len());
+        let sizes = self.rows.sizes(n);
+        let list = ui::virtual_list(cx.entity(), "update-errors", sizes, |m, range, _, cx| {
+            range
+                .map(|i| {
+                    let (label, code) = &m.report.as_ref().unwrap().failures[i];
+                    let message = code
+                        .as_deref()
+                        .map(|code| {
+                            i18n::format_backend_error(&skillport_core::ipc_error::IpcError::from(
+                                format!("{code}:"),
                             ))
-                    })
-                    .collect()
-            })
-            .track_scroll(&self.errors_scroll);
-            root = root.child(div().h(size::PAGE_HEADER * (n.min(4) as f32)).child(list));
-        }
-        root
+                        })
+                        .unwrap_or_else(|| t(keys::shell::operationFailed));
+                    div()
+                        .debug_selector(move || format!("update-error-{i}"))
+                        .flex()
+                        .items_center()
+                        .h(size::PAGE_HEADER)
+                        .truncate()
+                        .border_b_1()
+                        .border_color(theme::tokens(cx).divider)
+                        .text_color(theme::tokens(cx).danger)
+                        .child(t_with(
+                            u::failureToast,
+                            &[("identifier", label), ("error", &message)],
+                        ))
+                })
+                .collect()
+        })
+        .track_scroll(&self.errors_scroll)
+        .size_full();
+        div()
+            .debug_selector(|| "update-errors-list".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .px(spacing::XL)
+            .overflow_hidden()
+            .child(list)
     }
 }
