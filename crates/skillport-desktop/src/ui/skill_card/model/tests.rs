@@ -245,6 +245,15 @@ fn central_card_maps_every_field() {
     let source = model.source.as_ref().unwrap();
     assert!(source.mono);
     assert_eq!(source.label.as_ref(), "anthropics/skills");
+
+    let mut unknown = CentralCard::new(core());
+    unknown.repository = Some("Unassigned source".into());
+    unknown.repository_color = Some(UNKNOWN_REPO_COLOR);
+    let unknown_source = unknown.model(EN).source.unwrap();
+    assert!(
+        !unknown_source.mono,
+        "human fallback source label must use UI sans, not monospace (Gate 64)"
+    );
     assert_eq!(labels(&model.chips), ["4× · 30d", "site"]);
     assert_eq!(
         actions(&model),

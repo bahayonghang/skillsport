@@ -282,10 +282,15 @@ impl Scenario for CentralCard {
         model.tags = self.tags.clone();
         model.platforms = self.installed.clone();
         model.platform_toggles = self.platform_toggles.clone();
-        model.source = self
-            .repository
-            .as_ref()
-            .map(|repo| Chip::new(Tone::Neutral, repo.clone(), None).mono());
+        let unknown_source = self.repository_color == Some(UNKNOWN_REPO_COLOR);
+        model.source = self.repository.as_ref().map(|repo| {
+            let chip = Chip::new(Tone::Neutral, repo.clone(), None);
+            if unknown_source {
+                chip
+            } else {
+                chip.mono()
+            }
+        });
         model.source_dot = self
             .repository_color
             .or_else(|| self.repository.as_ref().map(|repo| repo_color_index(repo)));
