@@ -1,4 +1,4 @@
-use super::{radius, Tint, Tokens};
+use super::{radius, spacing, Tint, Tokens};
 
 #[test]
 fn over_rounds_like_the_palette_generator() {
@@ -43,20 +43,91 @@ fn filled_button_states_stay_opaque_distinct_and_readable() {
 }
 
 #[test]
-fn scrim_is_opaque_and_darker_than_the_window_in_every_chain() {
-    for tokens in [
-        Tokens::light(),
-        Tokens::dark(),
-        Tokens::light().opaque(),
-        Tokens::dark().opaque(),
+fn scrim_is_translucent_in_mica_and_opaque_in_opaque_chains() {
+    for (tokens, want_alpha, want_opaque) in [
+        (Tokens::light(), 0.32, "#A5A5A5"),
+        (Tokens::dark(), 0.45, "#121212"),
     ] {
-        let scrim = tokens.scrim();
-        assert!(scrim.is_opaque(), "{scrim}");
+        let mica_scrim = tokens.scrim();
+        assert!(
+            !mica_scrim.is_opaque(),
+            "Mica scrim must be translucent: {mica_scrim}"
+        );
+        assert!(
+            mica_scrim.alpha() > 0.0 && mica_scrim.alpha() < 1.0,
+            "{mica_scrim}"
+        );
+        assert!(
+            (mica_scrim.alpha() - want_alpha).abs() < 1e-4,
+            "{mica_scrim}"
+        );
+        assert_eq!(mica_scrim.rgb_hex(), 0x000000);
+
+        let opaque = tokens.opaque();
+        let opaque_scrim = opaque.scrim();
+        assert!(opaque_scrim.is_opaque(), "{opaque_scrim}");
         let sum = |tint: Tint| tint.channels().iter().map(|c| u32::from(*c)).sum::<u32>();
-        assert!(sum(scrim) < sum(tokens.window_bg), "{scrim}");
+        assert!(sum(opaque_scrim) < sum(opaque.window_bg), "{opaque_scrim}");
+        assert_eq!(opaque_scrim.to_string(), want_opaque);
     }
-    assert_eq!(Tokens::light().scrim().to_string(), "#A5A5A5");
-    assert_eq!(Tokens::dark().scrim().to_string(), "#121212");
+}
+
+#[test]
+fn dialog_surface_highlight_tree_guide_and_facet_badges_respect_chain_alpha() {
+    for mode in [super::Mode::Light, super::Mode::Dark] {
+        let mica = Tokens::for_mode(mode);
+        let opaque = mica.opaque();
+
+        assert!(mica.flyout().is_opaque());
+        assert!(opaque.flyout().is_opaque());
+        assert!(mica.chart_canvas().is_opaque());
+        assert!(opaque.chart_canvas().is_opaque());
+
+        let mica_dialog = mica.dialog_surface();
+        assert!(mica_dialog.alpha() > 0.0 && mica_dialog.alpha() < 1.0);
+        assert!(opaque.dialog_surface().is_opaque());
+        assert_eq!(opaque.dialog_surface(), opaque.flyout());
+
+        let mica_rim = mica.dialog_top_highlight();
+        assert!(mica_rim.alpha() > 0.0 && mica_rim.alpha() < 1.0);
+        assert!(opaque.dialog_top_highlight().is_opaque());
+
+        let mica_guide = mica.tree_guide();
+        assert!((0.20..=0.28).contains(&mica_guide.alpha()), "{mica_guide}");
+        assert!(opaque.tree_guide().is_opaque());
+        assert_eq!(opaque.tree_guide(), mica_guide.over(opaque.content_bg));
+
+        assert!(!mica.facet_active_border().is_opaque());
+        assert!(opaque.facet_active_border().is_opaque());
+
+        for tokens in [mica, opaque] {
+            for wash in [tokens.warning_wash, tokens.secondary_wash] {
+                let badge = tokens.facet_badge_surface(wash);
+                assert!(badge.is_opaque(), "Facet badge must be opaque: {badge}");
+            }
+        }
+    }
+}
+
+#[test]
+fn sidebar_spacing_snaps_to_4px_grid_with_gestalt_hierarchy() {
+    for (name, value) in [
+        ("XS", spacing::XS),
+        ("SM", spacing::SM),
+        ("MD", spacing::MD),
+        ("LG", spacing::LG),
+        ("XL", spacing::XL),
+        ("XXL", spacing::XXL),
+        ("PAGE", spacing::PAGE),
+        ("ROW_X", spacing::ROW_X),
+        ("GROUP_GAP", spacing::GROUP_GAP),
+    ] {
+        let px = f32::from(value);
+        assert_eq!(px % 4.0, 0.0, "{name} ({px}px) must be on the 4px grid");
+    }
+    assert_eq!(f32::from(spacing::ROW_X), 12.0);
+    assert_eq!(f32::from(spacing::GROUP_GAP), 16.0);
+    assert!(f32::from(spacing::GROUP_GAP) >= f32::from(spacing::XS) * 2.0);
 }
 
 #[test]

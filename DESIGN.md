@@ -123,7 +123,7 @@ spacing:
 ---
 <!-- design-atlas: entry=style:native-glass; source=first-party; license=MIT -->
 <!-- palette: emerald; reason: explicit --palette emerald -->
-<!-- customized: SkillPort 2.1 (2026-12-16): 在 style:native-glass (emerald + 薰衣草辅助语义色、warning/info/danger/accent wash 扩展 token、section 20px 字号、App Shell/Sidebar/SkillCard/主题材质规则，OLED 纯黑延后) 基础上，引入 5 项经 1.x 验证的克制表达: (1) 柔和同心圆角阶梯 (card: 12px, well: 8px, dialog: 12px，与 control: 6px, check/tooltip: 4px, menu: 8px, pill: 999px 同心嵌套); (2) 6 格 StatTile Dashboard 工作队列; (3) 1.25 : 0.85 Readiness/Platforms 首页双栏比例; (4) Central Grid 卡片度量 (>= 320 px 最小宽、最多 4 列、20 px 间距、16 px 内边距、1 px 页脚分割线); (5) 真实平台品牌图标资产 (14 个真实应用 PNG + 单色品牌 SVG)。替换前的 1.x Light Glass 契约见 docs/design/DESIGN-1.x-light-glass.md。 -->
+<!-- customized: SkillPort 2.2 (2026-12-21): 在 2.1 原生玻璃工作台基线（style:native-glass + emerald/薰衣草扩展 token + 同心圆角阶梯 + 6 格 StatTile + 1.25:0.85 双栏 + 320 px Central Grid 卡片 + 真实平台品牌图标）上，升级 2.2 中央技能页与双侧边栏契约: (1) 侧栏行水平内距规整至 4px 栅格 (12 px = spacing.md) 与格式塔组距阶梯 (组内 4 px / 组间 16 px); (2) 四区主侧栏 (Zone 2 固定主导航、Zone 3 独立滚动平台/项目、Zone 4 底部 1 px 分隔线锚定 Settings，严格 < 760 px 收起为 52 px rail) 与次级页内 Facet 侧栏层级解耦 (无 3 px 左竖条、退居次级表面、1 px 树引导线 0.24 alpha、非零待办胶囊独立预合成防暗色双叠跌破 AA); (3) 修订模态遮罩与居中玻璃模态契约: 共享 flyout / chart_canvas 恒为 alpha == 1.0，Mica 链 scrim 为真半透明暗化层 (Opaque/高对比/减透明恒 alpha == 1.0)，居中 Dialog 使用独立 dialog_surface + 1 px 顶部镜面内高光 dialog_top_highlight，支持显式启用关闭头栏与视口最大高度夹紧滚动; (4) 固化全局主侧栏、Central 页头与 Smart views 跨区域唯一语义图标清单。替换前的 1.x Light Glass 契约见 docs/design/DESIGN-1.x-light-glass.md。 -->
 
 ## Overview
 
@@ -267,18 +267,25 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 ## Sidebar
 
-- **几何**：默认 232 px，可拖拽 200–320 px（8 px 命中条，悬停/聚焦显示 2 px `accent` 线，方向键可调宽）；窗口宽度 < 760 px 或手动收起时变为 52 px 图标条，图标居中、保留可访问名称与 tooltip。宽度与展开状态持久化到设置。
-- **信息架构**（自上而下）：
-  1. **库**：Dashboard、Central Skills（数量）、Collections（数量）
-  2. **来源**：Marketplace、Skills CLI、Obsidian
-  3. **洞察**：Rules、Usage、Operation Logs
-  4. **平台**（可折叠分区）：各 agent 平台（数量；可隐藏 0 技能平台；Universal Agents 成组显示）
-  5. **项目**（可折叠分区，分区标题本身链接到项目列表页）：置顶在前，可选排序；扫描中的项目在数量位显示加载指示
-  6. 底部固定：Settings
-  - 分组标题用 `meta` 字号 `muted`，组间距 12 px，不加分隔线；平台与项目分区标题可折叠（整行可点，chevron 旋转只用 transform）。
-- **导航行**：高 32 px，圆角 `{rounded.control}`，左右内边距 10 px，18 px 单色线性图标（平台行使用真实平台品牌图标 `PlatformIcon`，项目行使用字母徽章）+ `body` 标签（单行截断，全名进 tooltip）+ 右侧数量（`meta`、`muted`、`tnum`，不用徽章底色）。每个入口图标唯一（Obsidian 不再复用 Central 图标）。
-- **状态**：hover = `{colors.hover}`；pressed = `{colors.pressed}`；选中 = `{colors.selection}` 底 + 左缘 3 px `accent` 竖条（上下各内缩 8 px，胶囊端）+ 标签 `ink` 600 + 数量 `accent-text`；键盘焦点 = 2 px `accent` 内嵌环，即时出现、不做动画。收起态选中保留 3 px 竖条。
+- **几何与收起边界**：默认 232 px，可拖拽 200–320 px（8 px 命中条，悬停/聚焦显示 2 px `accent` 线，方向键可调宽）；严格遵循 `< 760 px` 自动收起契约（`760 px` 保持展开态，`759 px` 或手动 `Ctrl+B` 收起为 `52 px` 仅图标 rail）。rail 内仅居中渲染 `32 px` 图标槽，保留可访问名称与 flat tooltip，不在图标条内挤压文字或数字。宽度与展开状态持久化到设置（窄窗临时展开不污染持久化偏好）。
+- **四区工作台架构**（自上而下，组内间距 `4 px` / `spacing.xs`，组间留白 `16 px` / `spacing.lg`，形成 4:1 格式塔层级）：
+  - **Zone 2（固定主导航区）**：在 `>= 720 px` 高度下稳固不随动态列表滚走；极矮视口或高字号缩放导致主导航超出可视高度时自适应退回整体滚动，保障全部入口可达。
+    1. **库**：Dashboard、Central Skills（数量）、Collections（数量）
+    2. **来源**：Marketplace、Skills CLI、Obsidian
+    3. **洞察**：Rules、Usage、Operation Logs
+  - **Zone 3（独立滚动动态上下文区）**：位于 `flex_1 min_h_0 overflow_y_scroll` 独立滚动容器内。
+    4. **平台**（可折叠分区）：各 agent 平台（数量；可隐藏 0 技能平台；Universal Agents 成组显示）
+    5. **项目**（可折叠分区，分区标题链接到项目列表页）：置顶在前，使用双向排序图标（`ArrowUpDown`）切换排序；扫描中的项目在数量位显示加载指示
+  - **Zone 4（底部固定锚区）**：顶部配 `1 px` `divider` 分隔线，锚定 Settings，在矮屏下不被裁切。
+  - 分组与折叠标题统一使用 sentence-case `meta` 12 px `Semibold` `muted`（不使用全大写等宽字体）；`Platforms` 与 `Projects` 的折叠展开箭头保持完全一致的对齐位置（整行或独立按钮可点，chevron 旋转只用 transform）。
+- **导航行**：高 32 px，圆角 `{rounded.control}`，左右内边距规整至 4px 栅格 `12 px`（`spacing.md`），18 px 单色线性图标（平台行使用真实平台品牌图标 `PlatformIcon`，项目行使用字母徽章）+ `body` 标签（单行截断，全名进 tooltip）+ 右侧数量（`meta`、`muted`、`tnum`，不用徽章底色）。未选中行图标柔化为 `muted` 并在悬停时提亮至 `ink`。
+- **状态**：hover = `{colors.hover}`；pressed = `{colors.pressed}`；选中 = `{colors.selection}` 底 + 全局唯一的左缘 `3 px` `accent` 竖条（上下各内缩 8 px，胶囊端）+ 标签 `ink` 600 + 图标与数量 `accent-text`；键盘焦点 = 2 px `accent` 内嵌环（`state::ring`），即时出现、不做动画。52 px rail 选中项保留 `3 px` 左缘竖条、`selection` 底色与 `accent-text` 图标强调。
 - **加载**：首次扫描时平台分区显示 3 行骨架（固定 32 px 行高，不跳动）；后台刷新只在分区标题右侧显示小型旋转指示，不清空列表。
+- **次级页内 Facet 侧边栏（Central Skills）**：
+  - **表面与焦点解耦**：退居次级工作台面板层级（`content-bg` 配右侧 `1 px` `divider`，宽约 212–220 px，默认 `216 px`），不再套用与右侧技能卡片平级的 `card-bg` 白色卡片框；所有 Facet 行**不绘制** `3 px` 左缘竖条（该指示条由全局主侧边栏独占），局部筛选激活态改用圆角柔底（`accent-wash` + 柔和强调细描边 `facet_active_border` + `accent-text` 图标与 600 字重），未激活仓库筛选时「全部仓库」保持中性克制态。
+  - **仓库树引导线**：GitHub 仓库呈三级树（`GitHub` 子标 -> `owner` 折叠行含右对齐计数 -> 缩进仓库子行配 `1 px` 竖向树引导线、剥离匹配 `owner/` 前缀的短名与同源 `repo_color_index` 确定性色点）；Local 仓库呈两级列表，不虚构 `owner`。树引导线在 Mica 链使用 `0.20–0.28` alpha（实现取 `0.24`），在 Opaque 链预合成至 `content-bg` 保持 `alpha == 1.0`。
+  - **Badge-Count Decoupling（计数与待办徽章解耦）**：被动库存总数维持右对齐无底色 `tabular-nums`；非零可操作队列（可更新 `warning-wash`/`warning-text`、AI 审阅队列 `secondary-wash`/`secondary-text`）升格为圆角语义胶囊徽章，其底色须独立预合成到 Facet 面板底色（`content-bg` over `window-bg`，四链恒为 `alpha == 1.0`），禁止与行激活洗底做透明双叠（防止暗色激活态对比度跌破 4.5:1），数量为 `0` 时退回低调灰字。
+- **跨区域唯一语义图标清单**：全局主侧栏固定入口与 Central Smart views 固定入口严禁撞车，均须登记于 `ui::SHELL_GLYPHS` 或默认图标集并受自动化单测守卫：Dashboard (`LayoutDashboard`)、Central (`Blocks`)、Collections (`Layers`)、Marketplace (`Store`)、Skills CLI (`Terminal`)、Obsidian (`Gem`)、Rules (`FileText`)、Usage (`ChartColumn`)、Operation Logs (`ScrollText`)、Settings (`Settings`)；Central Smart views 依次为 All skills (`Library`)、Uncategorized (`FolderSearch`)、Updates available (`CircleArrowUp`)、AI review queue (`Sparkles`)；高频操作映射为 Update Center (`PackageCheck`)、Check updates (`CloudDownload`)、Projects sort (`ArrowUpDown`)、Facet Collapse/Expand all (`ChevronsDownUp` / `ChevronsUpDown`)、Pin/Unpin (`Pin` / `PinOff`)。
 
 ## Skill List & Cards
 
@@ -658,7 +665,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - Keep popups, menus, and secondary windows opaque on Windows 10 (`build < 22621`).
 - Honor reduced-motion settings for **Optical Lens** glides and **Liquid Control** capsule morphs.
 - 所有颜色、字号、圆角、间距只从唯一的 Rust token / typography 模块读取；页面不直接引用 gpui-component 组件，而是经过项目自己的 `ui` 封装层。
-- 菜单、下拉、tooltip、toast 自绘：不透明 flyout 底 + 1 px 描边 + `.shadow_none()`；只有模态对话框保留阴影，并坐在不透明遮罩上。
+- 菜单、下拉、tooltip、toast 与图表画布自绘：四链恒保持不透明（`flyout` / `chart_canvas`，`alpha == 1.0`）+ 1 px 描边 + `.shadow_none()`；模态遮罩 `scrim` 在 Mica 链为真半透明暗化层（`0 < alpha < 1`，居中 `Dialog` 与保留的 `Sheet` 共用），在 Opaque / 高对比度 / 减透明链无条件预合成至 `alpha == 1.0`；居中 `Dialog` 使用独立玻璃模态面（`dialog_surface`，Mica 链高不透明度微透、Opaque 链 `alpha == 1.0`）配顶部 1 px 镜面内高光（`dialog_top_highlight`）、1 px 描边与模态阴影，并支持显式启用带关闭按钮的标准头栏与视口最大高度夹紧内部滚动。
 - 长列表（技能、日志、导入预览、用量表）一律虚拟化，行高固定，加载用同高骨架。
 - 交互控件都要有显式 `.id(...)`、角色与可访问名称；图标按钮必须有 tooltip 与可访问名称。
 

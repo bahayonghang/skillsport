@@ -3,17 +3,19 @@
 
 mod support;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    px, Context, FocusHandle, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    TestAppContext, Window,
+    px, AppContext as _, Context, FocusHandle, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, TestAppContext, Window,
 };
 use skillport_desktop::theme::tokens::size;
 use skillport_desktop::ui::{
     report_failure, ActionFeedback, Button, Dialog, DialogAction, Toast, MAX_TOASTS,
 };
-use support::ui::{click, focus, is_focused, modal_ids, mount, press, toast_messages, Log};
+use support::ui::{bounds, click, focus, is_focused, modal_ids, mount, press, toast_messages, Log};
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -173,4 +175,195 @@ fn a_failed_action_keeps_the_inline_error_and_toasts_it(cx: &mut TestAppContext)
         Some("Could not clear Central.")
     );
     assert_eq!(toast_messages(cx), ["Could not clear Central."]);
+}
+
+struct ClosableHarness {
+    open: FocusHandle,
+    locked: Rc<Cell<bool>>,
+    dismiss_on_backdrop: bool,
+    tall_body: bool,
+    log: Log,
+}
+
+struct TallBody;
+
+impl Render for TallBody {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::div()
+            .w_full()
+            .h(px(1800.))
+            .child("tall-dialog-content")
+    }
+}
+
+impl Render for ClosableHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let log = self.log.clone();
+        let locked = self.locked.clone();
+        let dismiss_on_backdrop = self.dismiss_on_backdrop;
+        let tall_body = self.tall_body;
+        gpui::div().size_full().child(
+            Button::new("open-closable", "Open Closable")
+                .track_focus(&self.open)
+                .on_click(move |_, window, cx| {
+                    let mut modal = Dialog::new("closable-modal", "Update Center")
+                        .closable()
+                        .width(size::UPDATE_DIALOG_W)
+                        .lock_while(locked.clone())
+                        .action(DialogAction::cancel())
+                        .action(
+                            DialogAction::new("apply", "Apply", log.recorder("apply")).primary(),
+                        )
+                        .on_close(log.recorder("closed"));
+                    if dismiss_on_backdrop {
+                        modal = modal.dismiss_on_backdrop();
+                    }
+                    if tall_body {
+                        let body = cx.new(|_| TallBody);
+                        modal = modal.body(body);
+                    } else {
+                        modal = modal.text("Centered glass dialog body.");
+                    }
+                    modal.open(window, cx);
+                }),
+        )
+    }
+}
+
+#[gpui::test]
+fn closable_dialog_supports_header_close_backdrop_guard_escape_and_focus_restore(
+    cx: &mut TestAppContext,
+) {
+    let log = Log::default();
+    let locked = Rc::new(Cell::new(false));
+    let recorder = log.clone();
+    let lock_flag = locked.clone();
+    let (view, cx) = mount(cx, move |_, cx| ClosableHarness {
+        open: cx.focus_handle(),
+        locked: lock_flag,
+        dismiss_on_backdrop: true,
+        tall_body: false,
+        log: recorder,
+    });
+    let open = cx.update(|_, cx| view.read(cx).open.clone());
+    focus(cx, &open);
+
+    // 1. Open and close via header close button.
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), [SharedString::from("closable-modal")]);
+    assert!(!is_focused(cx, &open));
+    let close_rect = bounds(cx, "dialog-close");
+    click(cx, close_rect.center().x, close_rect.center().y);
+    assert!(modal_ids(cx).is_empty());
+    assert_eq!(log.entries(), ["closed"]);
+    assert!(
+        is_focused(cx, &open),
+        "focus returns to opener after header close"
+    );
+
+    // 2. Clicking inside the dialog surface does NOT trigger backdrop dismiss,
+    //    while clicking the scrim outside the dialog closes and restores focus.
+    press(cx, "enter");
+    let surface_rect = bounds(cx, "modal-surface");
+    click(cx, surface_rect.center().x, surface_rect.center().y);
+    assert_eq!(
+        modal_ids(cx),
+        [SharedString::from("closable-modal")],
+        "clicking inside dialog surface must not dismiss"
+    );
+    click(cx, px(4.), size::TITLE_BAR + px(8.));
+    assert!(modal_ids(cx).is_empty());
+    assert_eq!(log.entries(), ["closed", "closed"]);
+    assert!(
+        is_focused(cx, &open),
+        "focus returns to opener after scrim dismiss"
+    );
+
+    // 3. Escape closes and restores focus.
+    press(cx, "enter");
+    cx.simulate_keystrokes("escape");
+    assert!(modal_ids(cx).is_empty());
+    assert_eq!(log.entries(), ["closed", "closed", "closed"]);
+    assert!(is_focused(cx, &open));
+}
+
+#[gpui::test]
+fn closable_dialog_honors_lock_while_and_traps_focus_cycle(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let locked = Rc::new(Cell::new(true));
+    let recorder = log.clone();
+    let lock_flag = locked.clone();
+    let (view, cx) = mount(cx, move |_, cx| ClosableHarness {
+        open: cx.focus_handle(),
+        locked: lock_flag,
+        dismiss_on_backdrop: true,
+        tall_body: false,
+        log: recorder,
+    });
+    let open = cx.update(|_, cx| view.read(cx).open.clone());
+    focus(cx, &open);
+
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), [SharedString::from("closable-modal")]);
+
+    // While locked: header close button, scrim click, and Esc must all stay blocked.
+    let close_rect = bounds(cx, "dialog-close");
+    click(cx, close_rect.center().x, close_rect.center().y);
+    assert_eq!(modal_ids(cx), [SharedString::from("closable-modal")]);
+    click(cx, px(4.), size::TITLE_BAR + px(8.));
+    assert_eq!(modal_ids(cx), [SharedString::from("closable-modal")]);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(modal_ids(cx), [SharedString::from("closable-modal")]);
+
+    // Focus stays trapped inside the dialog across repeated Tab presses.
+    press(cx, "tab tab tab tab");
+    assert!(
+        !is_focused(cx, &open),
+        "Tab must stay inside closable dialog"
+    );
+
+    // Unlock and verify header close button works and restores focus.
+    locked.set(false);
+    let close_rect = bounds(cx, "dialog-close");
+    click(cx, close_rect.center().x, close_rect.center().y);
+    assert!(modal_ids(cx).is_empty());
+    assert_eq!(log.entries(), ["closed"]);
+    assert!(is_focused(cx, &open));
+}
+
+#[gpui::test]
+fn closable_dialog_clamps_width_and_height_to_viewport_with_scroll_body(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let locked = Rc::new(Cell::new(false));
+    let recorder = log.clone();
+    let (view, cx) = mount(cx, move |_, cx| ClosableHarness {
+        open: cx.focus_handle(),
+        locked,
+        dismiss_on_backdrop: true,
+        tall_body: true,
+        log: recorder,
+    });
+    cx.update(|window, _| window.resize(gpui::size(px(760.), px(480.))));
+    let open = cx.update(|_, cx| view.read(cx).open.clone());
+    focus(cx, &open);
+
+    press(cx, "enter");
+    let surface_rect = bounds(cx, "modal-surface");
+    let body_rect = bounds(cx, "dialog-body");
+    assert!(
+        surface_rect.size.width <= px(760.) - size::DIALOG_VIEWPORT_MARGIN + px(1.),
+        "wide dialog must clamp to narrow viewport: {surface_rect:?}"
+    );
+    assert!(
+        surface_rect.origin.y >= size::TITLE_BAR,
+        "dialog must sit below title bar: {surface_rect:?}"
+    );
+    assert!(
+        surface_rect.bottom() <= px(480.),
+        "tall dialog must not overflow viewport bottom: {surface_rect:?}"
+    );
+    assert!(
+        body_rect.size.height < px(1800.) && body_rect.size.height > px(0.),
+        "body scroll container must clamp tall content: {body_rect:?}"
+    );
 }

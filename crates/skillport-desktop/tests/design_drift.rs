@@ -114,15 +114,112 @@ fn opaque_leaves_every_surface_fully_opaque() {
                 role.name()
             );
         }
+        // Shared flyout and chart_canvas remain opaque in all four chains.
         assert_eq!(opaque.flyout().alpha(), 1.0, "{name} opaque flyout");
         assert_eq!(tokens.flyout().alpha(), 1.0, "{name} Mica flyout");
+        assert_eq!(
+            opaque.chart_canvas().alpha(),
+            1.0,
+            "{name} opaque chart canvas"
+        );
         assert_eq!(
             tokens.chart_canvas().alpha(),
             1.0,
             "{name} Mica chart canvas"
         );
+
+        // Modal scrim, centered glass dialog surface, top highlight, and tree guide:
+        // translucent in Mica chains, strictly alpha == 1.0 in opaque chains.
+        assert!(
+            tokens.scrim().alpha() > 0.0 && tokens.scrim().alpha() < 1.0,
+            "{name} Mica scrim must be translucent: {}",
+            tokens.scrim()
+        );
+        assert_eq!(opaque.scrim().alpha(), 1.0, "{name} opaque scrim");
+
+        assert!(
+            tokens.dialog_surface().alpha() > 0.0 && tokens.dialog_surface().alpha() < 1.0,
+            "{name} Mica dialog_surface must be translucent: {}",
+            tokens.dialog_surface()
+        );
+        assert_eq!(
+            opaque.dialog_surface().alpha(),
+            1.0,
+            "{name} opaque dialog_surface"
+        );
+
+        assert!(
+            tokens.dialog_top_highlight().alpha() > 0.0
+                && tokens.dialog_top_highlight().alpha() < 1.0,
+            "{name} Mica dialog_top_highlight must be translucent: {}",
+            tokens.dialog_top_highlight()
+        );
+        assert_eq!(
+            opaque.dialog_top_highlight().alpha(),
+            1.0,
+            "{name} opaque dialog_top_highlight"
+        );
+
+        assert!(
+            (0.20..=0.28).contains(&tokens.tree_guide().alpha()),
+            "{name} Mica tree_guide alpha must be within 0.20..=0.28: {}",
+            tokens.tree_guide()
+        );
+        assert_eq!(opaque.tree_guide().alpha(), 1.0, "{name} opaque tree_guide");
+        assert_eq!(
+            opaque.facet_active_border().alpha(),
+            1.0,
+            "{name} opaque facet_active_border"
+        );
+
+        for wash in [
+            Role::WarningWash,
+            Role::SecondaryWash,
+            Role::AccentWash,
+            Role::InfoWash,
+            Role::DangerWash,
+        ] {
+            assert_eq!(
+                tokens.facet_badge_surface(tokens.get(wash)).alpha(),
+                1.0,
+                "{name} Mica facet_badge_surface({}) must pre-composite to alpha == 1.0",
+                wash.name()
+            );
+            assert_eq!(
+                opaque.facet_badge_surface(opaque.get(wash)).alpha(),
+                1.0,
+                "{name} opaque facet_badge_surface({})",
+                wash.name()
+            );
+        }
+
         assert_eq!(opaque.opaque(), opaque, "{name} opaque() is idempotent");
     }
+}
+
+#[test]
+fn all_spacing_tokens_follow_4px_grid() {
+    for (name, value) in [
+        ("xs", spacing::XS),
+        ("sm", spacing::SM),
+        ("md", spacing::MD),
+        ("lg", spacing::LG),
+        ("xl", spacing::XL),
+        ("2xl", spacing::XXL),
+        ("page", spacing::PAGE),
+        ("row_x", spacing::ROW_X),
+        ("group_gap", spacing::GROUP_GAP),
+    ] {
+        assert_eq!(
+            f32::from(value) % 4.0,
+            0.0,
+            "spacing.{name} ({value:?}) drifted off the 4px grid"
+        );
+    }
+    assert!(
+        f32::from(spacing::GROUP_GAP) >= 16.0 && f32::from(spacing::GROUP_GAP) <= 20.0,
+        "GROUP_GAP must be within 16..=20 px"
+    );
 }
 
 #[test]

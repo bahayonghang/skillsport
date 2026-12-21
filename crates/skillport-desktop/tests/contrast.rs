@@ -199,6 +199,99 @@ fn four_chains_pass_every_gate() {
             }
         }
 
+        // Centered glass modal dialog surface (over dimmed scrim and over window_bg):
+        // readable text, muted copy, semantic labels, and washes stay >= 4.5:1.
+        let scrim_ground = tokens.scrim().over(tokens.window_bg);
+        for (backing_name, backing) in [("scrim", scrim_ground), ("window-bg", tokens.window_bg)] {
+            let dialog_bg = tokens.dialog_surface().over(backing);
+            let surface_label = format!("dialog-surface/{backing_name}");
+            for text_role in [
+                Role::Ink,
+                Role::Muted,
+                Role::AccentText,
+                Role::SecondaryText,
+                Role::WarningText,
+                Role::InfoText,
+                Role::Danger,
+            ] {
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    &surface_label,
+                    dialog_bg,
+                    TEXT_MIN,
+                );
+            }
+            for (text_role, wash_role) in [
+                (Role::AccentText, Role::AccentWash),
+                (Role::SecondaryText, Role::SecondaryWash),
+                (Role::WarningText, Role::WarningWash),
+                (Role::InfoText, Role::InfoWash),
+                (Role::Danger, Role::DangerWash),
+            ] {
+                let wash_bg = tokens.get(wash_role).over(dialog_bg);
+                let label = format!("{}/{surface_label}", wash_role.name());
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    &label,
+                    wash_bg,
+                    TEXT_MIN,
+                );
+            }
+        }
+
+        // Global sidebar muted inactive icons and section headers on window_bg and hover.
+        for (bg_name, bg) in [
+            ("sidebar/window-bg", tokens.window_bg),
+            ("sidebar/hover", tokens.hover.over(tokens.window_bg)),
+        ] {
+            gate.check("muted", tokens.muted, bg_name, bg, TEXT_MIN);
+            gate.check("ink", tokens.ink, bg_name, bg, TEXT_MIN);
+        }
+
+        // Secondary Facet sidebar: recessed panel ground (content-bg), hover, and
+        // local-filter active wash (accent-wash), plus Badge-Count Decoupling pills
+        // (warning / secondary) across normal, hovered, and active Facet rows.
+        let facet_normal = tokens.facet_panel_ground();
+        let facet_hover = tokens.hover.over(facet_normal);
+        let facet_active = tokens.accent_wash.over(facet_normal);
+        for (row_state, row_bg) in [
+            ("facet/normal", facet_normal),
+            ("facet/hover", facet_hover),
+            ("facet/active", facet_active),
+        ] {
+            for text_role in [Role::Ink, Role::Muted, Role::AccentText] {
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    row_state,
+                    row_bg,
+                    TEXT_MIN,
+                );
+            }
+            for (text_role, wash_role) in [
+                (Role::WarningText, Role::WarningWash),
+                (Role::SecondaryText, Role::SecondaryWash),
+            ] {
+                let badge_tint = tokens.facet_badge_surface(tokens.get(wash_role));
+                assert!(
+                    badge_tint.is_opaque(),
+                    "{chain}: facet badge {} must pre-composite to alpha == 1.0",
+                    wash_role.name()
+                );
+                let resolved_badge_bg = badge_tint.over(row_bg);
+                let label = format!("facet-badge/{}/{row_state}", wash_role.name());
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    &label,
+                    resolved_badge_bg,
+                    TEXT_MIN,
+                );
+            }
+        }
+
         checked += gate.checked;
         failures.extend(gate.failures);
     }

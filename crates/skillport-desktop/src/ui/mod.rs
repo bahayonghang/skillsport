@@ -6,7 +6,9 @@
 //! explicit id when it is interactive, exposes a role and an accessible name,
 //! and draws the 2 px inset `accent` ring only for keyboard focus. Flyouts
 //! (menu, select, tooltip, toast) are opaque with a 1 px border and no
-//! shadow; only the modal dialog keeps a shadow, over the opaque scrim.
+//! shadow; only the modal dialog keeps a shadow, over a translucent dim scrim
+//! under Mica (opaque fallback in solid / high-contrast / reduced-transparency
+//! chains).
 //!
 //! Call [`init`] once after `theme::init` and before the first window opens:
 //! it binds the menu / modal keys and registers the overlay layer.
@@ -49,7 +51,7 @@ pub use document::{
 pub use empty::EmptyState;
 pub use feedback::{report_failure, ActionFeedback};
 pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRow};
-pub use icon::{AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
+pub use icon::{semantic_icons, AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
 pub use layer::{OverlayLayer, MAX_TOASTS};

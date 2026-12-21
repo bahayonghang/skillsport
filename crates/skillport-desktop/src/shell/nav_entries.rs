@@ -63,7 +63,8 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::ui::SHELL_GLYPHS;
+    use crate::ui::{semantic_icons, AppAssets, SHELL_GLYPHS};
+    use gpui::AssetSource as _;
 
     fn entries() -> Vec<Route> {
         NavGroup::ALL
@@ -102,5 +103,39 @@ mod tests {
     fn automation_ids_are_unique() {
         let ids: HashSet<_> = entries().iter().map(automation_id).collect();
         assert_eq!(ids.len(), entries().len());
+    }
+
+    #[test]
+    fn global_sidebar_and_central_smart_view_icons_are_unique_and_served() {
+        let mut all_paths = HashSet::new();
+        let fixed_entries = entries();
+        for route in &fixed_entries {
+            let path = route_glyph(route)
+                .expect("fixed global route has icon")
+                .path();
+            assert!(
+                matches!(AppAssets.load(path.as_ref()), Ok(Some(_))),
+                "global nav glyph {path} is not served"
+            );
+            assert!(
+                all_paths.insert(path.clone()),
+                "duplicate icon across global sidebar: {path}"
+            );
+        }
+        for glyph in semantic_icons::CENTRAL_SMART_GLYPHS {
+            let path = glyph.path();
+            assert!(
+                matches!(AppAssets.load(path.as_ref()), Ok(Some(_))),
+                "smart view glyph {path} is not served"
+            );
+            assert!(
+                all_paths.insert(path.clone()),
+                "cross-region icon collision between global sidebar and Central Smart views: {path}"
+            );
+        }
+        assert_eq!(
+            all_paths.len(),
+            fixed_entries.len() + semantic_icons::CENTRAL_SMART_GLYPHS.len()
+        );
     }
 }

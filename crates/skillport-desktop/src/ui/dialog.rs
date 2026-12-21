@@ -1,10 +1,14 @@
 //! Dialog and Sheet (drawer).
 //!
-//! Both are modal: an opaque `scrim` covers the page, focus moves into the
-//! surface and is trapped there (`Tab` cycles), `Esc` closes the top modal and
-//! focus returns to where it was. A dialog keeps the app's only outer shadow
-//! (`DESIGN.md` "Do"); a sheet slides from the right edge, has no shadow and
-//! also closes on a scrim click.
+//! Both are modal: a `scrim` covers the page below the title bar (translucent
+//! dim veil in Mica chains, opaque fallback in solid / high-contrast /
+//! reduced-transparency chains), focus moves into the surface and is trapped
+//! there (`Tab` cycles), `Esc` closes the top modal and focus returns to where
+//! it was. A centred dialog keeps the app's only outer shadow (`DESIGN.md`
+//! "Do") with a glass `dialog_surface` and 1 px top specular inner highlight,
+//! and supports an opt-in closable header bar with viewport-clamped scrolling;
+//! a sheet slides from the right edge, has no shadow and closes on a scrim
+//! click.
 //!
 //! The body is any view, so a page can show loading / inline errors inside an
 //! open dialog by re-rendering its own view (the 1.x async-error-feedback
@@ -99,7 +103,9 @@ pub struct Dialog {
     actions: Vec<DialogAction>,
     alert: bool,
     dismiss_on_backdrop: bool,
+    closable: bool,
     width: Option<Pixels>,
+    max_height: Option<Pixels>,
     pub(crate) on_close: Option<WindowHandler>,
     pub(crate) locked: Option<Rc<std::cell::Cell<bool>>>,
 }
@@ -108,6 +114,15 @@ impl Dialog {
     /// Opt in for read-only details. Confirmations stay explicit.
     pub fn dismiss_on_backdrop(mut self) -> Self {
         self.dismiss_on_backdrop = true;
+        self
+    }
+
+    /// Opt in to a standard header bar with a close `IconButton` and an
+    /// internally scrollable body clamped to the viewport. Default
+    /// [`Dialog::new`] omits this so confirmation dialogs keep their original
+    /// Tab order (`Cancel -> primary action`).
+    pub fn closable(mut self) -> Self {
+        self.closable = true;
         self
     }
 
@@ -122,7 +137,9 @@ impl Dialog {
             actions: Vec::new(),
             alert: false,
             dismiss_on_backdrop: false,
+            closable: false,
             width: None,
+            max_height: None,
             on_close: None,
             locked: None,
         }
@@ -132,6 +149,13 @@ impl Dialog {
     /// sheet width; the command palette is wider than a dialog.
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// Optional maximum height cap for centred dialogs (still clamped to the
+    /// available viewport below the title bar).
+    pub fn max_height(mut self, max_h: Pixels) -> Self {
+        self.max_height = Some(max_h);
         self
     }
 
@@ -234,13 +258,29 @@ fn footer(dialog: &Dialog, cx: &mut Context<OverlayLayer>) -> Option<AnyElement>
 pub(crate) fn render_modal(
     modal: &OpenModal,
     is_top: bool,
-    _: &mut Window,
+    window: &mut Window,
     cx: &mut Context<OverlayLayer>,
 ) -> AnyElement {
     let tokens = theme::tokens(cx);
     let dialog = &modal.dialog;
     let key = dialog.key.clone();
+    let is_locked = dialog.locked.as_ref().is_some_and(|v| v.get());
+    let viewport = window.viewport_size();
+    let max_dialog_w = (viewport.width - size::DIALOG_VIEWPORT_MARGIN).max(size::DIALOG_MIN_W);
+    let viewport_max_h =
+        (viewport.height - size::TITLE_BAR - size::DIALOG_VIEWPORT_MARGIN).max(size::DIALOG_MIN_H);
+    let dialog_w = dialog
+        .width
+        .unwrap_or(size::DIALOG_W)
+        .min(max_dialog_w)
+        .min(viewport.width);
+    let dialog_max_h = dialog
+        .max_height
+        .map_or(viewport_max_h, |limit| limit.min(viewport_max_h));
     let title = gpui::div()
+        .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
         .text_role(TextRole::Title)
         .text_color(tokens.ink)
         .child(dialog.title.clone());
@@ -254,6 +294,7 @@ pub(crate) fn render_modal(
 
     let mut surface = gpui::div()
         .id("surface")
+        .debug_selector(|| "modal-surface".into())
         .role(if dialog.alert {
             Role::AlertDialog
         } else {
@@ -261,9 +302,9 @@ pub(crate) fn render_modal(
         })
         .aria_label(dialog.title.clone())
         .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .flex()
         .flex_col()
-        .bg(tokens.flyout())
         .border_color(tokens.border)
         .text_role(TextRole::Body)
         .text_color(tokens.ink);
@@ -277,23 +318,92 @@ pub(crate) fn render_modal(
     }
 
     let surface = match dialog.kind {
-        ModalKind::Dialog => surface
-            .w(dialog.width.unwrap_or(size::DIALOG_W))
-            .gap(spacing::LG)
-            .p(spacing::XL)
-            .border_1()
-            .rounded(radius::DIALOG)
-            .shadow(dialog_shadow(&tokens))
-            .child(title)
-            .children(text)
-            .children(dialog.body.clone())
-            .children(footer),
+        ModalKind::Dialog => {
+            let specular_top = gpui::div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(size::HAIRLINE)
+                .bg(tokens.dialog_top_highlight());
+            let base = surface
+                .relative()
+                .overflow_hidden()
+                .bg(tokens.dialog_surface())
+                .w(dialog_w)
+                .max_h(dialog_max_h)
+                .border_1()
+                .rounded(radius::DIALOG)
+                .shadow(dialog_shadow(&tokens))
+                .child(specular_top);
+            if dialog.closable {
+                let close_key = key.clone();
+                let layer = cx.entity();
+                base.child(
+                    gpui::div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(spacing::SM)
+                        .h(size::DIALOG_HEADER_H)
+                        .flex_shrink_0()
+                        .pl(spacing::XL)
+                        .pr(spacing::MD)
+                        .border_b_1()
+                        .border_color(tokens.divider)
+                        .child(gpui::div().flex_1().min_w_0().child(title))
+                        .child(
+                            gpui::div().debug_selector(|| "dialog-close".into()).child(
+                                IconButton::new("close", IconName::Close, t(keys::common::close))
+                                    .disabled(is_locked)
+                                    .on_click(move |_, window, cx| {
+                                        layer.update(cx, |layer, cx| {
+                                            layer.close(&close_key, window, cx)
+                                        })
+                                    }),
+                            ),
+                        ),
+                )
+                .child(
+                    gpui::div()
+                        .id("body")
+                        .debug_selector(|| "dialog-body".into())
+                        .flex()
+                        .flex_col()
+                        .gap(spacing::LG)
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .p(spacing::XL)
+                        .children(text)
+                        .children(dialog.body.clone()),
+                )
+                .children(footer.map(|footer| {
+                    gpui::div()
+                        .flex_shrink_0()
+                        .px(spacing::XL)
+                        .py(spacing::LG)
+                        .border_t_1()
+                        .border_color(tokens.divider)
+                        .child(footer)
+                }))
+            } else {
+                base.gap(spacing::LG)
+                    .p(spacing::XL)
+                    .child(title)
+                    .children(text)
+                    .children(dialog.body.clone())
+                    .children(footer)
+            }
+        }
         ModalKind::Sheet => {
             let close_key = key.clone();
             let layer = cx.entity();
             surface
+                .bg(tokens.flyout())
                 .h_full()
-                .w(dialog.width.unwrap_or(size::SHEET_W))
+                .w(dialog.width.unwrap_or(size::SHEET_W).min(viewport.width))
                 .border_l_1()
                 .shadow_none()
                 .child(
@@ -311,6 +421,7 @@ pub(crate) fn render_modal(
                         .child(title)
                         .child(
                             IconButton::new("close", IconName::Close, t(keys::common::close))
+                                .disabled(is_locked)
                                 .on_click(move |_, window, cx| {
                                     layer
                                         .update(cx, |layer, cx| layer.close(&close_key, window, cx))

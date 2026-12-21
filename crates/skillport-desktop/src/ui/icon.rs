@@ -20,14 +20,19 @@ gpui_kit::assets::icon_assets!(
     ShellGlyphs,
     [
         AppWindow,
+        ArrowUpDown,
         ArrowUpRight,
         Blocks,
         Cable,
         ChartColumn,
+        ChevronsDownUp,
         ChevronsLeftRight,
+        ChevronsUpDown,
         CircleAlert,
+        CircleArrowUp,
         CircleCheck,
         CircleQuestionMark,
+        CloudDownload,
         CloudUpload,
         Download,
         FolderSearch,
@@ -38,8 +43,10 @@ gpui_kit::assets::icon_assets!(
         Languages,
         Layers,
         Library,
+        PackageCheck,
         PanelsTopLeft,
         Pin,
+        PinOff,
         ScrollText,
         Server,
         Sparkles,
@@ -55,14 +62,19 @@ gpui_kit::assets::icon_assets!(
 /// Glyphs served by [`AppAssets`] on top of the component defaults.
 pub const SHELL_GLYPHS: &[Glyph] = &[
     Glyph::AppWindow,
+    Glyph::ArrowUpDown,
     Glyph::ArrowUpRight,
     Glyph::Blocks,
     Glyph::Cable,
     Glyph::ChartColumn,
+    Glyph::ChevronsDownUp,
     Glyph::ChevronsLeftRight,
+    Glyph::ChevronsUpDown,
     Glyph::CircleAlert,
+    Glyph::CircleArrowUp,
     Glyph::CircleCheck,
     Glyph::CircleQuestionMark,
+    Glyph::CloudDownload,
     Glyph::CloudUpload,
     Glyph::Download,
     Glyph::FolderSearch,
@@ -73,8 +85,10 @@ pub const SHELL_GLYPHS: &[Glyph] = &[
     Glyph::Languages,
     Glyph::Layers,
     Glyph::Library,
+    Glyph::PackageCheck,
     Glyph::PanelsTopLeft,
     Glyph::Pin,
+    Glyph::PinOff,
     Glyph::ScrollText,
     Glyph::Server,
     Glyph::Sparkles,
@@ -85,6 +99,46 @@ pub const SHELL_GLYPHS: &[Glyph] = &[
     Glyph::Terminal,
     Glyph::Type,
 ];
+
+/// Locked semantic glyph map shared across the global sidebar, Central header,
+/// and Central Smart views (SkillPort 2.2 UI-01).
+pub mod semantic_icons {
+    use super::Glyph;
+
+    // Central Smart views: strictly unique against fixed global sidebar routes.
+    pub const SMART_ALL_SKILLS: Glyph = Glyph::Library;
+    pub const SMART_UNCATEGORIZED: Glyph = Glyph::FolderSearch;
+    pub const SMART_UPDATES: Glyph = Glyph::CircleArrowUp;
+    pub const SMART_AI_REVIEW: Glyph = Glyph::Sparkles;
+
+    /// Fixed Central Smart view glyphs in display order.
+    pub const CENTRAL_SMART_GLYPHS: [Glyph; 4] = [
+        SMART_ALL_SKILLS,
+        SMART_UNCATEGORIZED,
+        SMART_UPDATES,
+        SMART_AI_REVIEW,
+    ];
+
+    // Central header and sidebar controls.
+    pub const UPDATE_CENTER: Glyph = Glyph::PackageCheck;
+    pub const CHECK_UPDATES: Glyph = Glyph::CloudDownload;
+    pub const PROJECTS_SORT: Glyph = Glyph::ArrowUpDown;
+    pub const COLLAPSE_ALL_GROUPS: Glyph = Glyph::ChevronsDownUp;
+    pub const EXPAND_ALL_GROUPS: Glyph = Glyph::ChevronsUpDown;
+    pub const PIN: Glyph = Glyph::Pin;
+    pub const UNPIN: Glyph = Glyph::PinOff;
+
+    /// Every control glyph declared in this semantic map.
+    pub const CONTROL_GLYPHS: [Glyph; 7] = [
+        UPDATE_CENTER,
+        CHECK_UPDATES,
+        PROJECTS_SORT,
+        COLLAPSE_ALL_GROUPS,
+        EXPAND_ALL_GROUPS,
+        PIN,
+        UNPIN,
+    ];
+}
 
 /// The application asset source: shell glyphs, platform brand icons, then
 /// the component defaults.
@@ -114,7 +168,7 @@ impl AssetSource for AppAssets {
 mod tests {
     use gpui::AssetSource as _;
 
-    use super::{AppAssets, Glyph, IconName, SHELL_GLYPHS};
+    use super::{semantic_icons, AppAssets, Glyph, IconName, SHELL_GLYPHS};
     use gpui_component::IconNamed as _;
 
     #[test]
@@ -124,6 +178,16 @@ mod tests {
             assert!(
                 matches!(AppAssets.load(&path), Ok(Some(_))),
                 "{path} is not served"
+            );
+        }
+        for glyph in semantic_icons::CENTRAL_SMART_GLYPHS
+            .into_iter()
+            .chain(semantic_icons::CONTROL_GLYPHS)
+        {
+            let path = glyph.path();
+            assert!(
+                matches!(AppAssets.load(&path), Ok(Some(_))),
+                "semantic icon {path} is not served"
             );
         }
         let component = IconName::LayoutDashboard.path();
