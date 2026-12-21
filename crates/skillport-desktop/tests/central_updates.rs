@@ -2712,6 +2712,156 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         redraw(cx);
     }
 
+    // 8) UC-05: Merged final visible-row lower-bound assertions (72 px rows, single-row toolbar,
+    //    pinned 64 px footer) with >= 20 regular Updates rows:
+    //    760x480 >= 1 full row, 1024x640 >= 3 full rows, 1920x1080 >= 6 full rows.
+    {
+        const ROW_SELECTORS: [&str; 24] = [
+            "update-row-0",
+            "update-row-1",
+            "update-row-2",
+            "update-row-3",
+            "update-row-4",
+            "update-row-5",
+            "update-row-6",
+            "update-row-7",
+            "update-row-8",
+            "update-row-9",
+            "update-row-10",
+            "update-row-11",
+            "update-row-12",
+            "update-row-13",
+            "update-row-14",
+            "update-row-15",
+            "update-row-16",
+            "update-row-17",
+            "update-row-18",
+            "update-row-19",
+            "update-row-20",
+            "update-row-21",
+            "update-row-22",
+            "update-row-23",
+        ];
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(9));
+        redraw(cx);
+        let known_repo_id = cx.update(|_, cx| {
+            h.central
+                .read(cx)
+                .library()
+                .unwrap()
+                .repositories
+                .iter()
+                .find(|r| r.repository.name == "acme-org/skills-pack")
+                .map(|r| r.repository.id.clone())
+                .expect("seeded acme-org/skills-pack repository")
+        });
+        let mut uc05 = multi_digit_regular_review();
+        uc05.data.updatable.clear();
+        for i in 0..24 {
+            uc05.data.updatable.push(
+                serde_json::from_value(serde_json::json!({
+                    "repositoryId": known_repo_id,
+                    "state": {
+                        "skill_id": format!("uc05-skill-{i:02}"),
+                        "source_type": "github",
+                        "source_path": format!("skills/group-{}/uc05-skill-{i:02}", i % 4),
+                        "source_url": format!("https://github.com/acme-org/skills-pack/tree/main/skills/uc05-skill-{i:02}"),
+                        "last_remote_hash": format!("aaaa{i:02}00112233"),
+                        "latest_remote_hash": format!("bbbb{i:02}99887766"),
+                        "status": "update_available"
+                    }
+                }))
+                .unwrap(),
+            );
+        }
+
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let hold_pool = pool_for_uc01.clone();
+        let _hold_task = runtime::spawn(async move {
+            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+        });
+        held_rx.recv().expect("sqlite connection held");
+
+        tap(cx, "central-update-center");
+        wait(cx, "modal-surface");
+        h.central.update(cx, |_, cx| {
+            use skillport_desktop::models::central::updates::{Outcome, Updated};
+            cx.emit(Updated(Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(std::sync::Arc::new(uc05)),
+            })));
+        });
+        let _ = release_tx.send(());
+        wait(cx, "update-select-uc05-skill-00");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+
+        for (vw, vh, ew, eh, min_rows, wide_toolbar, label) in [
+            (760., 480., 728., 408., 1usize, false, "UC-05 @ 760x480"),
+            (1024., 640., 992., 568., 3usize, true, "UC-05 @ 1024x640"),
+            (1920., 1080., 1024., 760., 6usize, true, "UC-05 @ 1920x1080"),
+        ] {
+            cx.simulate_resize(size(px(vw), px(vh)));
+            redraw(cx);
+            redraw(cx);
+            assert_workbench_dialog_size(cx, vw, vh, ew, eh, label);
+            if wide_toolbar {
+                assert_all_regular_tabs_single_row(cx, label);
+                assert_single_row_toolbar(cx, label);
+            } else {
+                assert_narrow_toolbar_wraps_refreshed(cx, label);
+            }
+            let bar = assert_in_action_bar(
+                cx,
+                &[
+                    "toggle-selection",
+                    "force-update",
+                    "clear-inventory",
+                    "apply-decisions",
+                ],
+                label,
+            );
+            let list = cx
+                .debug_bounds("update-inventory-list")
+                .unwrap_or_else(|| panic!("{label}: missing update-inventory-list"));
+            assert!(
+                (list.bottom() - bar.origin.y).abs() <= px(1.),
+                "{label}: inventory list bottom ({:?}) must meet action bar top ({:?})",
+                list.bottom(),
+                bar.origin.y
+            );
+            let mut fully_visible = 0usize;
+            for sel in ROW_SELECTORS {
+                if let Some(row) = cx.debug_bounds(sel) {
+                    assert!(
+                        (row.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+                        "{label}: {sel} must be 72 px high: {row:?}"
+                    );
+                    if row.origin.y >= list.origin.y - px(1.)
+                        && row.bottom() <= list.bottom() + px(1.)
+                    {
+                        fully_visible += 1;
+                    }
+                }
+            }
+            assert!(
+                fully_visible >= min_rows,
+                "{label}: expected >= {min_rows} fully visible 72 px rows inside list {list:?}, measured {fully_visible}"
+            );
+        }
+
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        redraw(cx);
+    }
+
     tap(cx, "central-update-center");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);
