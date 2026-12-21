@@ -640,7 +640,8 @@ impl Render for AppShell {
         perf::frame_begin();
         perf::mark("shell-render");
         let tokens = theme::tokens(cx);
-        let window_width = window.viewport_size().width;
+        let viewport = window.viewport_size();
+        let window_width = viewport.width;
         self.layout.sync_window(window_width);
         let prefs = *self.settings.read(cx).sidebar();
         let mode = self.layout.mode(&prefs, window_width);
@@ -671,7 +672,7 @@ impl Render for AppShell {
                     .flex_row()
                     .flex_1()
                     .min_h_0()
-                    .child(self.render_sidebar(mode, width, cx))
+                    .child(self.render_sidebar(mode, width, viewport.height, cx))
                     .child(
                         gpui::div()
                             .id("content")

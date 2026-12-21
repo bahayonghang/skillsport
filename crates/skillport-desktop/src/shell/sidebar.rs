@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use super::app_shell::AppShell;
-use super::layout::SidebarMode;
+use super::layout::{scroll_layout, SidebarMode, SidebarScrollLayout};
 use super::nav_entries::{automation_id, group_title, route_glyph, route_title};
 use super::route::{NavGroup, Route};
 use crate::i18n::{format_backend_error, keys, t, t_with};
@@ -21,11 +21,23 @@ use crate::theme;
 use crate::theme::tokens::{size, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::ui::{
-    Glyph, GroupLabel, IconButton, IconName, Menu, MenuItem, NavIcon, NavRow, SectionHeader,
-    Skeleton,
+    semantic_icons, Glyph, GroupLabel, IconName, MenuItem, NavIcon, NavRow, SectionHeader, Skeleton,
 };
 use crate::views::platform_targets::{monogram, sidebar_targets, PlatformTarget};
 use crate::views::project_order::{sort_projects, ProjectSort};
+
+/// Locked bidirectional sort glyph for the Projects section trigger.
+pub(crate) fn projects_sort_glyph() -> Glyph {
+    semantic_icons::PROJECTS_SORT
+}
+
+fn group_selector(group: NavGroup) -> &'static str {
+    match group {
+        NavGroup::Library => "sidebar-group-library",
+        NavGroup::Sources => "sidebar-group-sources",
+        NavGroup::Insights => "sidebar-group-insights",
+    }
+}
 
 /// Skeleton rows while a section loads for the first time.
 const SKELETON_ROWS: usize = 3;
@@ -119,7 +131,9 @@ impl AppShell {
                             .into_any_element()
                     })
                     .collect();
+                let selector = group_selector(group);
                 gpui::div()
+                    .debug_selector(move || selector.into())
                     .flex()
                     .flex_col()
                     .gap(spacing::XS)
@@ -165,9 +179,11 @@ impl AppShell {
     ) -> AnyElement {
         let (settings, platforms) = (settings.clone(), platforms.clone());
         let label = t(keys::shell::platformOptions);
-        let menu = Menu::new(
+        let menu = SectionHeader::glyph_menu(
             "platforms-menu",
-            IconButton::new("platforms-options", IconName::Ellipsis, label.clone()),
+            "platforms-options",
+            IconName::Ellipsis.into(),
+            label,
             vec![
                 MenuItem::new(
                     "platforms-hide-empty",
@@ -186,8 +202,7 @@ impl AppShell {
                 )
                 .icon(IconName::RefreshCw),
             ],
-        )
-        .label(label);
+        );
         gpui::div()
             .debug_selector(|| "platforms-options".into())
             .child(menu)
@@ -210,6 +225,7 @@ impl AppShell {
         let settings = self.settings.clone();
         let mut section = gpui::div()
             .id("sidebar-platforms")
+            .debug_selector(|| "sidebar-platforms".into())
             .role(Role::Group)
             .aria_label(name.clone())
             .flex()
@@ -286,12 +302,13 @@ impl AppShell {
                 .checked(sort == current)
             })
             .collect();
-        let menu = Menu::new(
+        let menu = SectionHeader::glyph_menu(
             "projects-menu",
-            IconButton::new("projects-sort", IconName::SortAscending, label.clone()),
+            "projects-sort",
+            projects_sort_glyph(),
+            label,
             items,
-        )
-        .label(label);
+        );
         gpui::div()
             .debug_selector(|| "projects-sort".into())
             .child(menu)
@@ -309,6 +326,7 @@ impl AppShell {
         let settings = self.settings.clone();
         let mut section = gpui::div()
             .id("sidebar-projects")
+            .debug_selector(|| "sidebar-projects".into())
             .role(Role::Group)
             .aria_label(name.clone())
             .flex()
@@ -379,14 +397,17 @@ impl AppShell {
         &self,
         mode: SidebarMode,
         width: Pixels,
+        window_height: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let tokens = theme::tokens(cx);
         let rail = mode == SidebarMode::Rail;
         let groups = self.render_groups(rail, cx);
         let platforms = self.render_platforms(rail, cx);
         let projects = self.render_projects(rail, cx);
         let settings = self.nav_row(Route::Settings, rail, None, cx);
-        gpui::div()
+        let vertical_layout = scroll_layout(window_height, mode, TextRole::Meta.scaled_size());
+        let mut root = gpui::div()
             .id("sidebar")
             .debug_selector(|| "sidebar".into())
             .accessibility_id("sidebar")
@@ -396,32 +417,67 @@ impl AppShell {
             .flex_col()
             .flex_shrink_0()
             .h_full()
-            .w(width)
-            .child(
+            .w(width);
+        root = match vertical_layout {
+            SidebarScrollLayout::SplitZones => root
+                .child(
+                    gpui::div()
+                        .id("sidebar-primary")
+                        .debug_selector(|| "sidebar-primary".into())
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .when_rail(rail)
+                        .gap(spacing::GROUP_GAP)
+                        .py(spacing::SM)
+                        .children(groups),
+                )
+                .child(
+                    gpui::div()
+                        .id("sidebar-context")
+                        .debug_selector(|| "sidebar-context".into())
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .when_rail(rail)
+                        .gap(spacing::GROUP_GAP)
+                        .py(spacing::SM)
+                        .child(platforms)
+                        .child(projects),
+                ),
+            SidebarScrollLayout::CombinedScroll => root.child(
                 gpui::div()
                     .id("sidebar-scroll")
+                    .debug_selector(|| "sidebar-scroll".into())
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .when_rail(rail)
-                    .gap(spacing::MD)
+                    .gap(spacing::GROUP_GAP)
                     .py(spacing::SM)
                     .children(groups)
                     .child(platforms)
                     .child(projects),
-            )
-            .child(
-                gpui::div()
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .when_rail(rail)
-                    .py(spacing::SM)
-                    .child(settings),
-            )
-            .into_any_element()
+            ),
+        };
+        root.child(
+            gpui::div()
+                .id("sidebar-footer")
+                .debug_selector(|| "sidebar-footer".into())
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .border_t_1()
+                .border_color(tokens.divider)
+                .when_rail(rail)
+                .py(spacing::SM)
+                .child(settings),
+        )
+        .into_any_element()
     }
 }
 
@@ -446,3 +502,26 @@ trait SidebarStyle: gpui::Styled + Sized {
 }
 
 impl<T: gpui::Styled> SidebarStyle for T {}
+
+#[cfg(test)]
+mod tests {
+    use gpui::AssetSource as _;
+
+    use super::projects_sort_glyph;
+    use crate::ui::{semantic_icons, AppAssets, Glyph, IconName};
+
+    #[test]
+    fn projects_sort_and_platforms_options_glyphs_are_locked_and_served() {
+        assert_eq!(projects_sort_glyph(), semantic_icons::PROJECTS_SORT);
+        assert_eq!(projects_sort_glyph(), Glyph::ArrowUpDown);
+        assert!(matches!(
+            AppAssets.load(projects_sort_glyph().path().as_ref()),
+            Ok(Some(_))
+        ));
+        let ellipsis: Glyph = IconName::Ellipsis.into();
+        assert!(matches!(
+            AppAssets.load(ellipsis.path().as_ref()),
+            Ok(Some(_))
+        ));
+    }
+}

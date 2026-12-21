@@ -211,6 +211,23 @@ fn opening_detail_while_the_sidebar_is_still_loading_reads_the_arriving_project(
 #[gpui::test]
 fn failed_scan_reports_failure_and_leaves_retry_available(cx: &mut TestAppContext) {
     let (h, cx) = mount_shell(cx, Platforms::default());
+    wait(cx, "project-gamma");
+    if let (Some(ctx_bounds), Some(row_bounds)) = (
+        cx.debug_bounds("sidebar-context"),
+        cx.debug_bounds("project-gamma"),
+    ) {
+        if row_bounds.bottom() > ctx_bounds.bottom() {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: ctx_bounds.center(),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(
+                    gpui::Pixels::ZERO,
+                    ctx_bounds.bottom() - row_bounds.bottom() - gpui::px(16.),
+                )),
+                ..Default::default()
+            });
+            redraw(cx);
+        }
+    }
     tap(cx, "project-gamma");
     tap(cx, "project-rescan");
     settle(cx, |cx| h.projects.read(cx).last_error().is_some());
