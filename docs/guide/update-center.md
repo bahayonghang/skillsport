@@ -1,6 +1,6 @@
 # Update Center
 
-Update Center is the single entry for refreshing remote state, applying upgrades, removing platform duplicates, and cleaning up stale local copies. It replaces three older dialogs — *Check for updates*, *Remote missing skills*, and *Repository sync* — with one screen that aggregates every pending change into five tabs.
+Update Center is the single entry for refreshing remote state, applying upgrades, removing platform duplicates, and cleaning up stale local copies. It replaces three older dialogs — *Check for updates*, *Remote missing skills*, and *Repository sync* — with one screen that aggregates every pending change into one set of tabs.
 
 ## When to use it
 
@@ -13,13 +13,15 @@ Update Center is the single entry for refreshing remote state, applying upgrades
 
 Open **Update Center** in the Central Skills toolbar.
 
-PlatformView's **Scan duplicates** button now also routes here, opening directly on the *Platform duplicates* tab. You no longer need to keep a separate dialog for that case.
+PlatformView's **Scan duplicates** button now also routes here, opening directly on the *Duplicates* tab. You no longer need to keep a separate dialog for that case.
 
 ## Refresh and apply are separate steps
 
 Refresh is read-only. A manual refresh bypasses the in-memory GitHub snapshot cache, fetches the latest remote tree for each repository in scope, compares content hashes against your local central library and platform installs, and writes the diff into inventory tables. Nothing on disk changes during a refresh. You can refresh as often as you want without side effects.
 
-Apply runs the actual mutations against the central library and platform symlinks or copies. Selections from all five tabs are aggregated into one submit, then executed in a stable order so add / remove / update / duplicate cleanup never collide on the same skill id.
+Apply runs the actual mutations against the central library and platform symlinks or copies. Selections from all tabs are aggregated into one submit, then executed in a stable order so add / remove / update / duplicate cleanup never collide on the same skill id.
+
+While a check runs, the dialog shows how many repositories are done and the status of each one: checking, failed, or checked. You can close the dialog and the check keeps running. A notification tells you when it ends, and the next time you open Update Center it shows that result, once.
 
 This split is intentional. Browsing the inventory should never trigger a write, and a write should never be hidden behind what looks like a "refresh" button. `skill_update_states` is treated as the installed baseline after successful apply/update; refresh results live in the separate update inventory.
 
@@ -37,13 +39,13 @@ The dropdown next to the refresh button decides what gets scanned.
 
 Scope is sticky per session. The current selection is shown next to the refresh button so a narrow refresh cannot be mistaken for an empty inventory.
 
-## The five tabs
+## The tabs
 
-Each tab is a bucket of pending changes. Counts on the tab headers reflect inventory length, not the current selection.
+Each tab is a bucket of pending changes. A regular check shows eight: *Updates*, *Added*, *Removed*, *Failed*, *Duplicates*, *Leftovers*, *Orphans*, and *Unsupported*. A repository sync shows four: *Added*, *Skipped*, *Removed*, and *Failed*. Counts on the tab headers reflect inventory length, not the current selection. The note next to the apply button lists what is selected, for example "4 updates, 5 additions".
 
-### Updatable
+### Updates
 
-Skills whose remote content has changed since the last successful sync. Each row shows the affected source repository and the new last-updated timestamp. Check the rows you want to update; the apply step pulls the new SKILL.md tree and refreshes any linked platform copies that follow the central library.
+Skills whose remote content has changed since the last successful sync. Each row shows the source repository, the path in it, and the short content hash before and after the update. Hover a value to read it in full. Check the rows you want to update; the apply step pulls the new SKILL.md tree and refreshes any linked platform copies that follow the central library.
 
 ### Added
 
@@ -62,7 +64,7 @@ Skills the remote repository deleted while a local central copy remains. Each ro
 - **Keep** — detach the remote source link but retain the local files. Use this when you want to preserve work even if upstream gave up on the skill.
 - **Delete** — remove the skill from the central library and from any linked platforms.
 
-### Platform duplicates
+### Duplicates
 
 The same skill id exists as both a plugin read-only copy (for example, `~/.claude/plugins/marketplaces/...`) and a manually installed writable copy on the same agent. Pick which writable paths to remove. Read-only plugin copies are listed for context but cannot be removed from here.
 
@@ -101,4 +103,4 @@ Force mirror is destructive and never runs from startup, passive refresh, or nor
 
 ---
 
-Last reviewed: 2026-06-11
+Last reviewed: 2026-12-22
