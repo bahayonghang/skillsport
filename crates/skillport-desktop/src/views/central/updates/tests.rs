@@ -1116,3 +1116,94 @@ fn meta_chips_derive_per_bucket_root_path_and_missing_fields_accurately() {
         );
     }
 }
+
+#[test]
+fn choices_survive_the_reload_after_a_write() {
+    let update = |id: &str| -> UpdatableSkill {
+        serde_json::from_value(serde_json::json!({
+            "state":{"skill_id":id,"source_type":"github","status":"update_available"}
+        }))
+        .unwrap()
+    };
+    let conflicting = |path: &str| RemoteAddedSkill {
+        conflict_existing_skill_id: Some("existing".into()),
+        ..addition(path)
+    };
+    let free = |path: &str| RemoteAddedSkill {
+        conflict_existing_skill_id: None,
+        ..addition(path)
+    };
+    let review = |updates: &[&str], added: Vec<RemoteAddedSkill>| {
+        let mut review = Review::new(inventory());
+        review.data.updatable = updates.iter().map(|id| update(id)).collect();
+        review.data.remote_added = added;
+        review.data.remote_missing = vec![missing("gone"), missing("kept")];
+        for id in ["gone", "kept", "existing"] {
+            review.previews.insert(id.into(), preview(id));
+        }
+        review
+    };
+    let agents = ["alpha".to_owned(), "beta".to_owned()];
+    let before = review(
+        &["a", "b"],
+        vec![free("one"), free("two"), free("three"), conflicting("four")],
+    );
+    let mut old = Draft::new(&before, Some(&agents), true);
+    old.updates.remove("a");
+    old.added[0] = Choice::Skip;
+    old.added[1] = Choice::Rename("renamed".into());
+    old.added[2] = Choice::Import;
+    old.added[3] = Choice::DeleteConflict;
+    old.delete.insert("gone".into());
+    old.toggle_cleanup(&before, Tab::Leftovers, 0, "two");
+    old.toggle_cleanup(&before, Tab::Duplicates, 1, "outside");
+
+    // Items move, "three" gains a conflict, and "c" and "five" are new.
+    let after = review(
+        &["c", "b", "a"],
+        vec![
+            conflicting("four"),
+            conflicting("three"),
+            free("five"),
+            free("two"),
+            free("one"),
+        ],
+    );
+    let mut draft = Draft::new(&after, Some(&agents), true);
+    draft.keep_choices(&after, &before, old);
+    let mut updates: Vec<_> = draft.updates.iter().map(String::as_str).collect();
+    updates.sort_unstable();
+    assert_eq!(updates, ["b", "c"]);
+    assert_eq!(
+        draft.added,
+        [
+            Choice::DeleteConflict,
+            Choice::Skip,
+            Choice::Import,
+            Choice::Rename("renamed".into()),
+            Choice::Skip,
+        ]
+    );
+    assert_eq!(draft.delete, HashSet::from(["gone".to_owned()]));
+    let set = |tab, i| {
+        let mut paths: Vec<_> = draft.cleanup_selection(tab, i).unwrap().iter().collect();
+        paths.sort_unstable();
+        paths
+    };
+    assert_eq!(set(Tab::Leftovers, 0), ["three"]);
+    assert_eq!(set(Tab::Leftovers, 1), ["outside"]);
+    assert_eq!(set(Tab::Duplicates, 0), ["one"]);
+    assert!(set(Tab::Duplicates, 1).is_empty());
+
+    // Without a delete preview the deletion cannot be offered again.
+    let mut unavailable = review(&[], Vec::new());
+    unavailable.previews.clear();
+    let mut next = Draft::new(&unavailable, None, true);
+    next.keep_choices(&unavailable, &after, draft);
+    assert!(next.delete.is_empty());
+    // Paths selected before stay selected although cleanup is off by default.
+    assert_eq!(
+        next.cleanup_selection(Tab::Leftovers, 0),
+        Some(&HashSet::from(["three".to_owned()]))
+    );
+}

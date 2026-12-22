@@ -299,6 +299,55 @@ impl Draft {
         }
         draft
     }
+    /// Carry the choices of `before` over to the inventory read after a write.
+    /// Items that were not on screen before keep their defaults.
+    pub fn keep_choices(&mut self, review: &Review, before: &Review, old: Self) {
+        let offered: HashSet<&str> = before
+            .data
+            .updatable
+            .iter()
+            .map(|r| r.state.skill_id.as_str())
+            .collect();
+        self.updates
+            .retain(|id| !offered.contains(id.as_str()) || old.updates.contains(id));
+        carry_additions(
+            (&review.data.remote_added, &mut self.added),
+            (&before.data.remote_added, old.added),
+        );
+        carry_additions(
+            (&review.skipped, &mut self.skipped),
+            (&before.skipped, old.skipped),
+        );
+        self.delete = old.delete;
+        self.delete.retain(|id| {
+            let missing = &review.data.remote_missing;
+            review.previews.contains_key(id) && missing.iter().any(|m| m.state.skill_id == *id)
+        });
+        self.copies = old.copies;
+        for tab in [Tab::Duplicates, Tab::Leftovers] {
+            // Agents can share a path, so a path alone does not identify a choice.
+            let mut choices = HashMap::new();
+            for i in 0..before.count(tab) {
+                let group = before.cleanup_group(tab, i);
+                let chosen = old.cleanup.get(&(tab, i));
+                for path in group.paths {
+                    let selected = chosen.is_some_and(|set| set.contains(path));
+                    choices.insert((group.agent, path), selected);
+                }
+            }
+            for i in 0..review.count(tab) {
+                let group = review.cleanup_group(tab, i);
+                for path in group.paths {
+                    let selected = self
+                        .cleanup_selection(tab, i)
+                        .is_some_and(|set| set.contains(path));
+                    if choices.get(&(group.agent, path)) == Some(&!selected) {
+                        self.toggle_cleanup(review, tab, i, path);
+                    }
+                }
+            }
+        }
+    }
     pub fn cleanup_selection(&self, tab: Tab, i: usize) -> Option<&HashSet<String>> {
         self.cleanup.get(&(tab, i))
     }
@@ -507,6 +556,26 @@ impl Draft {
             )
             .collect();
         Ok(out)
+    }
+}
+
+/// An addition whose conflict changed needs a new decision, so it is not carried.
+fn carry_additions(
+    (items, choices): (&[RemoteAddedSkill], &mut Vec<Choice>),
+    (old_items, old_choices): (&[RemoteAddedSkill], Vec<Choice>),
+) {
+    let key = |item: &RemoteAddedSkill| {
+        (
+            item.repository_id.clone(),
+            item.source_path.clone(),
+            item.conflict_existing_skill_id.clone(),
+        )
+    };
+    let mut old: HashMap<_, _> = old_items.iter().map(key).zip(old_choices).collect();
+    for (item, choice) in items.iter().zip(choices) {
+        if let Some(previous) = old.remove(&key(item)) {
+            *choice = previous;
+        }
     }
 }
 

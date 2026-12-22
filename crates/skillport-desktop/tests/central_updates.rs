@@ -3492,6 +3492,7 @@ fn check_footer_selection_and_count_tabs(
     redraw(cx);
     cx.simulate_accessibility_activation();
     footer_summary_follows_the_selection(cx, h, pool);
+    a_write_keeps_the_choices_of_the_remaining_items(cx, h, pool);
     footer_note_truncates_before_the_primary_button_moves(cx, h, pool);
     zero_counts_have_no_pill_in_any_tab_state(cx, h, pool);
 }
@@ -3544,6 +3545,58 @@ fn footer_summary_follows_the_selection(
     switch_text_language(cx, Language::Zh);
     assert_footer_selection(cx, "未选择任何项", "应用已选项 (0)");
     switch_text_language(cx, Language::En);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+/// A failed or partial write reloads the inventory. Items the user had left out
+/// must not come back selected, or the next Apply would update them as well.
+fn a_write_keeps_the_choices_of_the_remaining_items(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    use skillport_desktop::models::central::updates::{Outcome, Report};
+    let write = |cx: &mut VisualTestContext, review, succeeded, failed: usize| {
+        tap(cx, "apply-decisions");
+        wait(cx, "approve-decisions");
+        let held = frames::Held::new(pool);
+        tap(cx, "approve-decisions");
+        let report = Report {
+            succeeded,
+            failures: (0..failed).map(|i| (format!("item-{i}"), None)).collect(),
+            ..Default::default()
+        };
+        frames::answer(
+            cx,
+            h,
+            Ok(Outcome {
+                report: Some(report),
+                ..frames::outcome(review)
+            }),
+        );
+        wait(cx, "update-result");
+        held.release(cx, h);
+    };
+    open_center_with_review(cx, h, pool, uc11_review(3, 1), "update-select-uc11-upd-0");
+    tap(cx, "update-select-uc11-upd-0");
+    tap(cx, "update-select-uc11-upd-1");
+    assert_footer_selection(cx, "1 update, 1 addition", "Apply selected (2)");
+
+    // Everything failed: the same items are offered again with the same choices.
+    write(cx, uc11_review(3, 1), 0, 2);
+    assert_footer_selection(cx, "1 update, 1 addition", "Apply selected (2)");
+
+    // The chosen items are done: the ones that were left out stay left out.
+    let mut remaining = uc11_review(3, 0);
+    remaining.data.updatable.pop();
+    write(cx, remaining, 2, 0);
+    assert_footer_selection(cx, "Nothing selected", "Apply selected (0)");
+    press(cx, "escape");
+
+    // Opening the dialog again starts from the defaults.
+    open_center_with_review(cx, h, pool, uc11_review(2, 0), "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "2 updates", "Apply selected (2)");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 }
