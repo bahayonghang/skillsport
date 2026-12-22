@@ -199,22 +199,39 @@ impl Tags {
             return;
         }
         self.error = None;
+        let central = self.central.clone();
+        let visit = self.visit.clone();
         let task = self
             .central
             .update(cx, |m, cx| m.suggest(&self.visit, self.scope.clone(), cx));
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |p, _, cx| {
-                if !p.central.read(cx).current(&p.visit) {
+            if let Err(e) = result {
+                let message = i18n::format_backend_error(&e);
+                let current = cx
+                    .update(|_, cx| central.read(cx).current(&visit))
+                    .unwrap_or(false);
+                if !current {
                     return;
                 }
-                if let Err(e) = result {
-                    p.error = Some(i18n::format_backend_error(&e));
+                if this
+                    .update_in(cx, |p, w, cx| {
+                        p.error = Some(message.clone());
+                        Toast::error(message.clone()).push(w, cx);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    let _ = cx.update(|w, cx| Toast::error(message).push(w, cx));
                 }
-                cx.notify();
-            })
-            .ok();
+                return;
+            }
+            let _ = this.update_in(cx, |p, _, cx| {
+                if p.central.read(cx).current(&p.visit) {
+                    cx.notify();
+                }
+            });
         })
         .detach();
     }

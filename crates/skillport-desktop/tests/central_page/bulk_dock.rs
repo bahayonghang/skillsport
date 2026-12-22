@@ -182,15 +182,54 @@ fn floating_dock_mounts_at_bottom_removes_top_row_and_hides_on_clear(cx: &mut Te
         );
     }
 
+    // Baseline toast bottom without any modal or dock offset.
+    let window_bottom = bounds(cx, "central-results").bottom();
     // Pushing a toast while the floating bulk dock is visible lifts the toast above the dock
     // so bottom-right dock actions (Delete / Clear) remain clickable without occlusion.
+    cx.update(|_, cx| {
+        theme::set_appearance(
+            Appearance {
+                backdrop: Backdrop::Mica,
+                mode: Mode::Dark,
+            },
+            cx,
+        )
+    });
+    redraw(cx);
     cx.update(|window, cx| skillport_desktop::ui::Toast::success("Installed").push(window, cx));
     wait_for(cx, "toast");
-    let toast = bounds(cx, "toast");
+    let toast_above_dock = bounds(cx, "toast");
     let dock_now = bounds(cx, "central-bulk-dock");
     assert!(
-        toast.bottom() <= dock_now.top() + px(0.5),
-        "toast {toast:?} must lift cleanly above central-bulk-dock {dock_now:?}"
+        toast_above_dock.bottom() <= dock_now.top() + px(0.5),
+        "toast {toast_above_dock:?} must lift cleanly above central-bulk-dock {dock_now:?}"
+    );
+
+    // Opening a Mica step-back modal (Skill Detail) hides the workspace + dock, so the toast
+    // must return to the standard bottom-right corner rather than floating over empty Mica space.
+    cx.update(|window, cx| {
+        skillport_desktop::views::detail::open_drawer(
+            skillport_desktop::models::detail::SkillKey::central("alpha-skill"),
+            window,
+            cx,
+        )
+    });
+    wait_for(cx, "modal-surface");
+    redraw(cx);
+    let toast_during_modal = bounds(cx, "toast");
+    assert!(
+        toast_during_modal.bottom() > dock_now.top()
+            && toast_during_modal.bottom() >= window_bottom - px(32.),
+        "toast {toast_during_modal:?} must reset to standard bottom-right corner while modal is open (dock top={:?}, window bottom={window_bottom:?})",
+        dock_now.top()
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    redraw(cx);
+    let toast_after_modal = bounds(cx, "toast");
+    assert!(
+        toast_after_modal.bottom() <= bounds(cx, "central-bulk-dock").top() + px(0.5),
+        "toast {toast_after_modal:?} must lift back above dock once modal closes"
     );
 
     // Clicking Clear immediately hides the floating dock (even while the toast is still visible).
@@ -206,10 +245,54 @@ fn floating_dock_mounts_at_bottom_removes_top_row_and_hides_on_clear(cx: &mut Te
 fn floating_dock_stays_in_results_and_wraps_cleanly_across_viewports_locales_and_scales(
     cx: &mut TestAppContext,
 ) {
-    let (h, cx) = mount_shell(cx, Platforms::default());
+    // Seed a skill with an available update so the worst-case 8-control dock
+    // (including conditional `central-bulk-update`) is verified across narrow viewports & 150%.
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let core = CoreState::new(dir.path().join("wrap-central.db"));
+    let skills_root = dir.path().join("skills");
+    cx.foreground_executor()
+        .block_test(runtime::spawn({
+            let core = core.clone();
+            async move {
+                let state = core.get().await.unwrap();
+                test_support::seed_central_skill(
+                    &state.db,
+                    &skills_root.join("alpha-skill"),
+                    "alpha-skill",
+                    "Alpha Skill",
+                )
+                .await;
+                let update: skillport_core::db::SkillUpdateState =
+                    serde_json::from_value(serde_json::json!({
+                        "skill_id": "alpha-skill",
+                        "source_type": "manual",
+                        "status": "update_available"
+                    }))
+                    .unwrap();
+                skillport_core::db::upsert_skill_update_state(&state.db, &update)
+                    .await
+                    .unwrap();
+            }
+        }))
+        .unwrap();
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| {
+        h.central
+            .read(cx)
+            .library()
+            .is_some_and(|lib| lib.rows.len() == 1)
+    });
     wait_for(cx, "skill-card-alpha-skill");
     tap(cx, "skill-card-select-alpha-skill");
     wait_for(cx, "central-bulk-dock");
+    wait_for(cx, "central-bulk-update");
 
     let controls = [
         "central-bulk-count",
@@ -217,6 +300,7 @@ fn floating_dock_stays_in_results_and_wraps_cleanly_across_viewports_locales_and
         "central-bulk-uninstall",
         "central-bulk-tags",
         "central-bulk-ai-suggest",
+        "central-bulk-update",
         "central-bulk-delete",
         "central-bulk-clear",
     ];
@@ -498,48 +582,75 @@ fn floating_dock_padding_blocks_click_through_with_same_coordinate_positive_cont
         "only the newly activated underlying card should be selected after positive control"
     );
 
-    // 3) Inline control under the dock's top padding strip: clicking dock padding directly over
+    // 3) Inline control under the dock's vertical padding strip: clicking dock padding directly over
     //    an underlying card's title link must NOT open detail; after dismissing the dock,
     //    clicking the exact same coordinate opens `skill-detail`.
-    let dock = bounds(cx, "central-bulk-dock");
-    let control_rects: Vec<_> = controls.iter().map(|id| bounds(cx, id)).collect();
-    let mut inline_target: Option<(gpui::Point<Pixels>, &'static str)> = None;
-    for i in 0..24 {
-        let name_sel: &'static str =
-            Box::leak(format!("skill-card-name-s-{i:02}").into_boxed_str());
-        if let Some(name_rect) = cx.debug_bounds(name_sel) {
-            let x_lo = name_rect.left().max(dock.left() + px(2.));
-            let x_hi = name_rect.right().min(dock.right() - px(2.));
-            let y = dock.top() + px(3.);
-            if x_lo < x_hi && y >= name_rect.top() && y <= name_rect.bottom() {
-                let candidate = point((x_lo + x_hi) * 0.5, y);
-                if dock.contains(&candidate)
-                    && control_rects.iter().all(|r| !r.contains(&candidate))
-                {
-                    inline_target = Some((candidate, name_sel));
-                    break;
+    let find_inline_target = |cx: &mut VisualTestContext| {
+        let dock = bounds(cx, "central-bulk-dock");
+        let control_rects: Vec<_> = controls.iter().map(|id| bounds(cx, id)).collect();
+        let pad_ys = [
+            dock.top() + px(2.),
+            dock.top() + px(4.),
+            dock.bottom() - px(4.),
+            dock.bottom() - px(2.),
+        ];
+        for i in 0..24 {
+            let name_sel: &'static str =
+                Box::leak(format!("skill-card-name-s-{i:02}").into_boxed_str());
+            if let Some(name_rect) = cx.debug_bounds(name_sel) {
+                let x_lo = name_rect.left().max(dock.left() + px(2.));
+                let x_hi = name_rect.right().min(dock.right() - px(2.));
+                if x_lo >= x_hi {
+                    continue;
+                }
+                for y in pad_ys {
+                    if y >= name_rect.top() && y <= name_rect.bottom() {
+                        let candidate = point((x_lo + x_hi) * 0.5, y);
+                        if dock.contains(&candidate)
+                            && control_rects.iter().all(|r| !r.contains(&candidate))
+                        {
+                            return Some((candidate, name_sel));
+                        }
+                    }
                 }
             }
         }
+        None
+    };
+    let mut inline_target = find_inline_target(cx);
+    if inline_target.is_none() {
+        let results_center = bounds(cx, "central-results").center();
+        for _ in 0..8 {
+            cx.simulate_event(ScrollEvent {
+                position: results_center,
+                delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-6.))),
+                ..Default::default()
+            });
+            redraw(cx);
+            inline_target = find_inline_target(cx);
+            if inline_target.is_some() {
+                break;
+            }
+        }
     }
-    if let Some((inline_pt, name_sel)) = inline_target {
-        click(cx, inline_pt.x, inline_pt.y);
-        assert!(
-            modal_ids(cx).is_empty(),
-            "clicking dock padding over {name_sel} must not trigger inline link"
-        );
-        tap(cx, "central-bulk-clear");
-        redraw(cx);
-        assert!(cx.debug_bounds("central-bulk-dock").is_none());
-        assert!(bounds(cx, name_sel).contains(&inline_pt));
-        click(cx, inline_pt.x, inline_pt.y);
-        redraw(cx);
-        assert!(
-            modal_ids(cx).iter().any(|id| id == "skill-detail"),
-            "positive control: clicking exact same coordinate after dismissing dock must activate {name_sel}"
-        );
-        press(cx, "escape");
-    }
+    let (inline_pt, name_sel) =
+        inline_target.expect("an underlying card title link must sit behind dock vertical padding");
+    click(cx, inline_pt.x, inline_pt.y);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "clicking dock padding over {name_sel} must not trigger inline link"
+    );
+    tap(cx, "central-bulk-clear");
+    redraw(cx);
+    assert!(cx.debug_bounds("central-bulk-dock").is_none());
+    assert!(bounds(cx, name_sel).contains(&inline_pt));
+    click(cx, inline_pt.x, inline_pt.y);
+    redraw(cx);
+    assert!(
+        modal_ids(cx).iter().any(|id| id == "skill-detail"),
+        "positive control: clicking exact same coordinate after dismissing dock must activate {name_sel}"
+    );
+    press(cx, "escape");
 }
 
 #[gpui::test]
@@ -846,4 +957,111 @@ fn active_ai_job_and_non_ai_mutation_enforce_dock_lock_and_progress_before_profi
     );
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn ai_suggest_failure_after_closing_categorize_drawer_still_pushes_error_toast(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::{db, operations::settings as settings_op};
+
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let skills_root = dir.path().join("skills");
+    let core = CoreState::pending();
+
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn({
+            let skills_root = skills_root.clone();
+            async move {
+                let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+                test_support::seed_central_skill(
+                    &state.db,
+                    &skills_root.join("alpha"),
+                    "alpha",
+                    "Skill Alpha",
+                )
+                .await;
+                db::set_setting(&state.db, "ai_provider", "custom")
+                    .await
+                    .unwrap();
+                db::set_setting(&state.db, "ai_model__custom", "test-model")
+                    .await
+                    .unwrap();
+                db::set_setting(
+                    &state.db,
+                    "ai_custom_base_url__custom",
+                    "http://127.0.0.1:1/v1",
+                )
+                .await
+                .unwrap();
+                db::set_setting(&state.db, "ai_protocol__custom", "openai")
+                    .await
+                    .unwrap();
+                settings_op::set_ai_api_key(&state, "sk-test-key".into(), Some("custom".into()))
+                    .await
+                    .unwrap();
+                state
+            }
+        }))
+        .unwrap();
+    let pool = state.db.clone();
+    assert!(core.install(state));
+
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| {
+        h.central
+            .read(cx)
+            .library()
+            .is_some_and(|lib| lib.rows.len() == 1)
+    });
+    wait_for(cx, "skill-card-select-alpha");
+    tap(cx, "skill-card-select-alpha");
+    tap(cx, "central-bulk-ai-suggest");
+    assert_eq!(modal_ids(cx), ["central-tags"]);
+    wait_for(cx, "suggest-tags");
+
+    // Hold the single SQLite connection so `bulk_suggest_in_job` suspends before executing,
+    // allowing us to dismiss the Categorize drawer and close the pool to produce a real `Err(IpcError)`.
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (free_tx, free_rx) = std::sync::mpsc::channel::<()>();
+    let _hold_task = runtime::spawn({
+        let pool = pool.clone();
+        async move {
+            let conn = pool.acquire().await.expect("hold sqlite connection");
+            let _ = held_tx.send(());
+            let _ = tokio::task::spawn_blocking(move || free_rx.recv()).await;
+            drop(conn);
+        }
+    });
+    held_rx.recv().expect("sqlite connection held");
+
+    tap(cx, "suggest-tags");
+    redraw(cx);
+    assert!(cx.update(|_, cx| h.central.read(cx).mutating()));
+
+    // Dismiss the Categorize drawer while the AI tagging task is in flight.
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(cx.debug_bounds("toast").is_none());
+
+    // Close the SQLite pool and release the held connection so `bulk_suggest_in_job` rejects with `Err`.
+    let _ = free_tx.send(());
+    cx.foreground_executor()
+        .block_test(runtime::spawn({
+            let pool = pool.clone();
+            async move {
+                pool.close().await;
+            }
+        }))
+        .unwrap();
+    settle(cx, |cx| !h.central.read(cx).mutating());
+    wait_for(cx, "toast");
 }

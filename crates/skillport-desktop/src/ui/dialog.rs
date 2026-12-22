@@ -441,8 +441,8 @@ pub(crate) fn render_modal(
             if dialog.fixed_height {
                 base = base.h(dialog_max_h);
             }
-            if dialog.merged_header {
-                let body = gpui::div()
+            let fixed_body = |text: Option<gpui::Div>, body: Option<AnyView>| {
+                gpui::div()
                     .id("body")
                     .debug_selector(|| "dialog-body".into())
                     .flex()
@@ -451,7 +451,7 @@ pub(crate) fn render_modal(
                     .min_h_0()
                     .overflow_hidden()
                     .children(text.map(|t| gpui::div().px(spacing::XL).pt(spacing::LG).child(t)))
-                    .children(dialog.body.clone().map(|body| {
+                    .children(body.map(|body| {
                         gpui::div()
                             .flex()
                             .flex_col()
@@ -459,8 +459,10 @@ pub(crate) fn render_modal(
                             .min_h_0()
                             .w_full()
                             .child(body)
-                    }));
-                base.child(body).children(footer.map(|footer| {
+                    }))
+            };
+            let bordered_footer = |footer: Option<AnyElement>| {
+                footer.map(|footer| {
                     gpui::div()
                         .flex_shrink_0()
                         .px(spacing::XL)
@@ -468,31 +470,16 @@ pub(crate) fn render_modal(
                         .border_t_1()
                         .border_color(tokens.divider)
                         .child(footer)
-                }))
+                })
+            };
+            if dialog.merged_header {
+                base.child(fixed_body(text, dialog.body.clone()))
+                    .children(bordered_footer(footer))
             } else if dialog.closable {
                 let close_key = key.clone();
                 let layer = cx.entity();
                 let body = if dialog.fixed_height {
-                    gpui::div()
-                        .id("body")
-                        .debug_selector(|| "dialog-body".into())
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .children(
-                            text.map(|t| gpui::div().px(spacing::XL).pt(spacing::LG).child(t)),
-                        )
-                        .children(dialog.body.clone().map(|body| {
-                            gpui::div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_h_0()
-                                .w_full()
-                                .child(body)
-                        }))
+                    fixed_body(text, dialog.body.clone())
                 } else {
                     gpui::div()
                         .id("body")
@@ -534,15 +521,7 @@ pub(crate) fn render_modal(
                         ),
                 )
                 .child(body)
-                .children(footer.map(|footer| {
-                    gpui::div()
-                        .flex_shrink_0()
-                        .px(spacing::XL)
-                        .py(spacing::LG)
-                        .border_t_1()
-                        .border_color(tokens.divider)
-                        .child(footer)
-                }))
+                .children(bordered_footer(footer))
             } else {
                 base.gap(spacing::LG)
                     .p(spacing::XL)

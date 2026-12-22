@@ -1409,15 +1409,35 @@ fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_r
 fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_projects(
     cx: &mut TestAppContext,
 ) {
+    use skillport_core::services::central_skills::DirectoryTreeEntry;
     use skillport_core::targets::{TargetKind, TargetSummary};
     use skillport_desktop::models::{
         central::management::{Finished, Report},
         core_future::CoreFuture,
-        detail::{load_projects_if_local, Detail},
+        detail::DetailFileSource,
         target::{local_target, TargetSource},
     };
-    use skillport_desktop::views::skill_document::SkillDocument;
     use std::sync::Arc;
+
+    struct RemoteStubFiles;
+    impl DetailFileSource for RemoteStubFiles {
+        fn read_file(
+            &self,
+            _: Arc<skillport_core::AppState>,
+            _: String,
+            _: SkillKey,
+        ) -> CoreFuture<String> {
+            Box::pin(async { Ok("# Remote SKILL.md".into()) })
+        }
+        fn list_tree(
+            &self,
+            _: Arc<skillport_core::AppState>,
+            _: String,
+            _: SkillKey,
+        ) -> CoreFuture<Vec<DirectoryTreeEntry>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+    }
 
     struct WslActiveTargets;
     impl TargetSource for WslActiveTargets {
@@ -1569,37 +1589,13 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
                 .library()
                 .is_some_and(|lib| lib.target == "wsl-test")
     });
-    let loader_core = core.clone();
     cx.update(|_, cx| {
-        DetailServices::install_with_loader(
+        DetailServices::install_with_file_source(
             core.clone(),
             h.platforms.clone(),
             h.central.clone(),
             h.target.clone(),
-            Arc::new(move |target: String, key: SkillKey| {
-                let core = loader_core.clone();
-                Box::pin(async move {
-                    let state = core.get().await.unwrap();
-                    skillport_core::AppState::for_target(&target, async {
-                        let skill = skillport_core::operations::skills::get_skill_detail(
-                            &state,
-                            key.skill_id.clone(),
-                            key.agent_id.clone(),
-                            key.row_id.clone(),
-                        )
-                        .await?;
-                        let projects = load_projects_if_local(&state, &skill).await;
-                        Ok(Detail {
-                            skill,
-                            document: SkillDocument::parse("# Remote SKILL.md".into()),
-                            key,
-                            files: Ok(Vec::new()),
-                            projects,
-                        })
-                    })
-                    .await
-                })
-            }),
+            Arc::new(RemoteStubFiles),
             cx,
         );
     });

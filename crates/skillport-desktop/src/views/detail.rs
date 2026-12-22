@@ -66,7 +66,7 @@ pub(crate) fn open_platform_drawer(
                     // Same-target Platform rescan observation loss closes only
                     // detail and its own confirmations without disturbing
                     // unrelated locked write dialogs.
-                    close_detail_and_confirmations(window, cx);
+                    close_for_target_switch(window, cx);
                 }
             },
         )
@@ -87,17 +87,14 @@ fn show_drawer(view: Entity<SkillDetailView>, window: &mut Window, cx: &mut App)
         .open(window, cx);
 }
 
-fn close_detail_and_confirmations(window: &mut Window, cx: &mut App) {
+/// Drop detail and its own confirmations on target switch or platform-rescan
+/// observation loss. Nested write dialogs (`central-manage` + its platform
+/// drawer/editor, `collection-picker`) observe `TargetModel` directly and own
+/// unlocking and closing themselves.
+pub(crate) fn close_for_target_switch(window: &mut Window, cx: &mut App) {
     for key in ["remove-install", "overwrite-agent-note", DRAWER] {
         close_dialog(key, window, cx);
     }
-}
-
-/// Drop detail and its own confirmations on target switch. Nested write dialogs
-/// (`central-manage` + its platform drawer/editor, `collection-picker`) observe
-/// `TargetModel` directly and own unlocking and closing themselves.
-pub(crate) fn close_for_target_switch(window: &mut Window, cx: &mut App) {
-    close_detail_and_confirmations(window, cx);
 }
 
 pub struct SkillDetailView {

@@ -114,15 +114,12 @@ impl CentralModel {
         if self.mutating {
             return Err(InstallBlockReason::Mutating);
         }
-        let live = target.is_resolved()
-            && (active.kind != skillport_core::targets::TargetKind::Ssh
-                || target.reachability()
-                    == &crate::models::target::Reachability::Reachable(active.id.clone()));
-        let library = if live && matches!(self.state(), super::CentralListState::Loaded(_)) {
-            self.library().filter(|lib| lib.target == observed_target)
-        } else {
-            None
-        };
+        let library =
+            if target.is_live() && matches!(self.state(), super::CentralListState::Loaded(_)) {
+                self.library().filter(|lib| lib.target == observed_target)
+            } else {
+                None
+            };
         let Some(library) = library else {
             return Err(InstallBlockReason::NotReady);
         };

@@ -120,6 +120,14 @@ impl TargetState {
         self.resolved
     }
 
+    /// True once the target list resolved and (for SSH) the active endpoint
+    /// passed its reachability probe.
+    pub fn is_live(&self) -> bool {
+        self.resolved
+            && (self.active.kind != TargetKind::Ssh
+                || matches!(&self.reachability, Reachability::Reachable(id) if id == &self.active.id))
+    }
+
     pub fn reachability(&self) -> &Reachability {
         &self.reachability
     }

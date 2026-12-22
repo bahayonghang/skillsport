@@ -290,7 +290,10 @@ pub(super) fn name<A: Copy + 'static>(
             .hover(move |style| style.text_color(accent))
             .on_click(move |event, window, cx| {
                 let modifiers = event.modifiers();
-                if modifiers.shift || modifiers.secondary(cx) || has_root_click {
+                if modifiers.shift || modifiers.secondary(cx) {
+                    return;
+                }
+                if !event.is_keyboard() && has_root_click {
                     return;
                 }
                 cx.stop_propagation();

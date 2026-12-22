@@ -29,14 +29,57 @@ pub struct Detail {
     pub projects: Option<IpcResult<Vec<ProjectUsingSkillDto>>>,
 }
 
-/// Optional custom detail loader (default: [`load_detail`] scoped via `AppState::for_target`).
-pub type DetailLoader = Arc<dyn Fn(String, SkillKey) -> CoreFuture<Detail> + Send + Sync>;
+/// Transport seam for reading a skill's `SKILL.md` content and directory tree.
+/// The default implementation delegates to `skillport_core::operations::skills`.
+pub trait DetailFileSource: Send + Sync + 'static {
+    fn read_file(
+        &self,
+        state: Arc<skillport_core::AppState>,
+        path: String,
+        key: SkillKey,
+    ) -> CoreFuture<String>;
+
+    fn list_tree(
+        &self,
+        state: Arc<skillport_core::AppState>,
+        path: String,
+        key: SkillKey,
+    ) -> CoreFuture<Vec<DirectoryTreeEntry>>;
+}
+
+struct CoreDetailFiles;
+
+impl DetailFileSource for CoreDetailFiles {
+    fn read_file(
+        &self,
+        state: Arc<skillport_core::AppState>,
+        path: String,
+        key: SkillKey,
+    ) -> CoreFuture<String> {
+        Box::pin(async move {
+            skills::read_file_by_path(&state, path, Some(key.skill_id), key.agent_id, key.row_id)
+                .await
+        })
+    }
+
+    fn list_tree(
+        &self,
+        state: Arc<skillport_core::AppState>,
+        path: String,
+        key: SkillKey,
+    ) -> CoreFuture<Vec<DirectoryTreeEntry>> {
+        Box::pin(async move {
+            skills::list_directory_tree(&state, path, Some(key.skill_id), key.agent_id, key.row_id)
+                .await
+        })
+    }
+}
 
 /// Shared operation dependencies. Each page or sheet owns its own cancellable model.
 #[derive(Clone)]
 pub struct DetailServices {
     core: CoreState,
-    loader: Option<DetailLoader>,
+    files: Arc<dyn DetailFileSource>,
     pub platforms: Entity<PlatformModel>,
     pub central: Entity<CentralModel>,
     pub target: Entity<TargetModel>,
@@ -52,26 +95,27 @@ impl DetailServices {
         target: Entity<TargetModel>,
         cx: &mut App,
     ) {
-        cx.set_global(Self {
+        Self::install_with_file_source(
             core,
-            loader: None,
             platforms,
             central,
             target,
-        });
+            Arc::new(CoreDetailFiles),
+            cx,
+        );
     }
 
-    pub fn install_with_loader(
+    pub fn install_with_file_source(
         core: CoreState,
         platforms: Entity<PlatformModel>,
         central: Entity<CentralModel>,
         target: Entity<TargetModel>,
-        loader: DetailLoader,
+        files: Arc<dyn DetailFileSource>,
         cx: &mut App,
     ) {
         cx.set_global(Self {
             core,
-            loader: Some(loader),
+            files,
             platforms,
             central,
             target,
@@ -277,16 +321,16 @@ impl SkillDetailModel {
             return;
         };
         let core = services.core.clone();
-        let loader = services.loader.clone();
+        let files = services.files.clone();
         let key = self.key.clone();
         self.observed_target = services.target.read(cx).state().active().id.clone();
         let target = self.observed_target.clone();
         let load = spawn_core(cx, async move {
-            if let Some(loader) = loader {
-                loader(target, key).await
-            } else {
-                skillport_core::AppState::for_target(&target, load_detail(&core, &key)).await
-            }
+            skillport_core::AppState::for_target(
+                &target,
+                load_detail_with(&core, &key, files.as_ref()),
+            )
+            .await
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = load.await.unwrap_or_else(|_| Err(task_error()));
@@ -305,6 +349,14 @@ impl SkillDetailModel {
 /// All reads pass the same skill / agent / row to the bounded core path
 /// operations. A failed tree listing need not hide a readable SKILL.md.
 pub async fn load_detail(core: &CoreState, key: &SkillKey) -> IpcResult<Detail> {
+    load_detail_with(core, key, &CoreDetailFiles).await
+}
+
+async fn load_detail_with(
+    core: &CoreState,
+    key: &SkillKey,
+    file_source: &dyn DetailFileSource,
+) -> IpcResult<Detail> {
     let state = core.get().await.map_err(state_error)?;
     let skill = skills::get_skill_detail(
         &state,
@@ -320,20 +372,8 @@ pub async fn load_detail(core: &CoreState, key: &SkillKey) -> IpcResult<Detail> 
         ..key.clone()
     };
     let (content, files, projects) = tokio::join!(
-        skills::read_file_by_path(
-            &state,
-            skill.file_path.clone(),
-            Some(key.skill_id.clone()),
-            key.agent_id.clone(),
-            key.row_id.clone()
-        ),
-        skills::list_directory_tree(
-            &state,
-            skill.dir_path.clone(),
-            Some(key.skill_id.clone()),
-            key.agent_id.clone(),
-            key.row_id.clone()
-        ),
+        file_source.read_file(state.clone(), skill.file_path.clone(), key.clone()),
+        file_source.list_tree(state.clone(), skill.dir_path.clone(), key.clone()),
         load_projects_if_local(&state, &skill)
     );
     Ok(Detail {
@@ -347,7 +387,7 @@ pub async fn load_detail(core: &CoreState, key: &SkillKey) -> IpcResult<Detail> 
 
 /// The reverse project index is local. Never join it to a similarly named
 /// skill in an SSH or WSL library.
-pub async fn load_projects_if_local(
+async fn load_projects_if_local(
     state: &skillport_core::AppState,
     skill: &SkillDetail,
 ) -> Option<IpcResult<Vec<ProjectUsingSkillDto>>> {

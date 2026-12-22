@@ -206,16 +206,17 @@ impl Render for OverlayLayer {
                 render_modal(modal, index == top, covered, window, cx)
             })
             .collect();
+        let toast_offset = if self.modals.is_empty() {
+            self.toast_bottom_offset.get()
+        } else {
+            Pixels::ZERO
+        };
         gpui::div()
             .id("ui-overlay")
             .relative()
             .size_full()
             .children(modals)
-            .children(render_toasts(
-                &self.toasts,
-                self.toast_bottom_offset.get(),
-                cx,
-            ))
+            .children(render_toasts(&self.toasts, toast_offset, cx))
     }
 }
 
