@@ -7,7 +7,8 @@ use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
 use crate::views::central::updates::{
     resolve_check_scope, CheckRepo, CheckScopeInput, Draft, Opener, ResolvedCheckScope, Review, Tab,
 };
-use gpui::{Div, FocusHandle, WeakEntity};
+use footer::{Frame, Pending};
+use gpui::{Div, FocusHandle, Pixels, WeakEntity};
 use skillport_core::services::central_updates::inventory::{
     MirrorPlan, SkillRefreshMode, SkillRefreshScope, UnsupportedSkillReasonCode,
 };
@@ -20,6 +21,7 @@ mod cleanup;
 mod edit;
 mod footer;
 mod inventory;
+mod list;
 mod progress;
 mod reset;
 mod tabs;
@@ -152,6 +154,8 @@ impl CentralPage {
         let dismiss_on_backdrop = !confirm;
         let preference = self.preferences.read(cx).sources.clone();
         let locked = Rc::new(Cell::new(false));
+        let frame = Frame::Compact;
+        let height = Rc::new(Cell::new(frame.height()));
         let page = cx.weak_entity();
         let local = self.target.read(cx).state().active().kind == TargetKind::Local;
         let view = cx.new(|cx: &mut Context<Center>| {
@@ -164,7 +168,8 @@ impl CentralPage {
             .detach();
             cx.observe(&self.central, |_, _, cx| cx.notify()).detach();
             cx.subscribe_in(&self.central, w, |this, _, event: &Updated, w, cx| {
-                this.finish(event, w, cx)
+                this.finish(event, w, cx);
+                this.sync_frame(w, cx)
             })
             .detach();
             cx.observe(&preference, |this, p, cx| {
@@ -219,7 +224,9 @@ impl CentralPage {
                 preference: preference.clone(),
                 mode_initialized: false,
                 manual_mode_selected: false,
-                busy: false,
+                pending: None,
+                frame,
+                height: height.clone(),
                 expanded: false,
                 retry: Vec::new(),
                 locked: locked.clone(),
@@ -227,6 +234,7 @@ impl CentralPage {
                 confirm,
                 report: None,
                 review: None,
+                from_check: false,
                 draft: None,
                 tab: Tab::Updates,
                 error: None,
@@ -247,7 +255,7 @@ impl CentralPage {
         )
         .fixed_height()
         .width(size::UPDATE_DIALOG_W)
-        .max_height(size::UPDATE_DIALOG_MAX_H)
+        .height_from(height)
         .body(view.clone())
         .lock_while(locked);
         if dismiss_on_backdrop {
@@ -274,7 +282,8 @@ impl CentralPage {
             Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), w, cx)),
             Open::Load => view.update(cx, |m, cx| m.run(Command::Load, w, cx)),
             Open::Scan(data) => view.update(cx, |m, cx| {
-                m.present(data);
+                m.present(data, false);
+                m.sync_frame(w, cx);
                 cx.notify()
             }),
         }
@@ -301,12 +310,18 @@ struct Center {
     preference: Entity<SkillSourcesModel>,
     mode_initialized: bool,
     manual_mode_selected: bool,
-    busy: bool,
+    /// The command whose result the dialog waits for.
+    pending: Option<Pending>,
+    frame: Frame,
+    /// Dialog height shared with the overlay layer; follows `frame`.
+    height: Rc<Cell<Pixels>>,
     expanded: bool,
     retry: Vec<String>,
     locked: Rc<Cell<bool>>,
     check: bool,
     review: Option<Arc<Review>>,
+    /// `review` is the result of a check that succeeded, not a stored inventory.
+    from_check: bool,
     draft: Option<Draft>,
     tab: Tab,
     error: Option<SharedString>,
@@ -386,6 +401,9 @@ impl Center {
     pub(super) fn is_locked(&self) -> bool {
         self.locked.get()
     }
+    pub(super) fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
     pub(super) fn is_terminal_summary(&self) -> bool {
         (self.confirm || !self.opener.agents.is_empty())
             && self.report.is_some()
@@ -447,7 +465,8 @@ impl Center {
         self.focus.focus(window, cx);
         cx.notify();
     }
-    fn present(&mut self, r: Arc<Review>) {
+    fn present(&mut self, r: Arc<Review>, from_check: bool) {
+        self.from_check = from_check;
         self.reset_inventory_scroll();
         self.tab = r.preferred();
         self.draft = Some(Draft::new(&r, self.scope.agent_ids.as_deref(), self.local));
@@ -460,13 +479,15 @@ impl Center {
         if let Some(review) = self.queued.take() {
             self.confirm = false;
             self.pane = Pane::List;
-            self.present(review);
+            // Updates found by the same check may have been skipped or failed.
+            self.present(review, false);
+            self.sync_frame(w, cx);
             self.focus.focus(w, cx);
             cx.notify();
         }
     }
     fn run(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.is_locked() {
+        if self.busy() || self.is_locked() {
             return;
         }
         self.error = None;
@@ -489,23 +510,25 @@ impl Center {
         );
         self.pane = Pane::List;
         self.mirror = None;
+        let pending = Pending::of(&command);
         let started = self.central.update(cx, |model, cx| {
             model.run_update(&self.library.target, self.scope.clone(), command, cx)
         });
-        self.busy = started;
+        self.pending = started.then_some(pending);
         self.set_locked(started && protect, w, cx);
         if started {
             self.focus.focus(w, cx);
         } else {
             self.error = Some(t(keys::shell::operationFailed))
         }
+        self.sync_frame(w, cx);
         cx.notify();
     }
     fn finish(&mut self, event: &Updated, w: &mut Window, cx: &mut Context<Self>) {
         self.set_locked(false, w, cx);
-        if !std::mem::take(&mut self.busy) {
+        let Some(finished) = self.pending.take() else {
             return;
-        }
+        };
         self.focus.focus(w, cx);
         if let Ok(outcome) = &event.0 {
             if let Some(plan) = &outcome.mirror {
@@ -572,7 +595,7 @@ impl Center {
                     };
                     message.push(w, cx)
                 }
-                self.present(review.clone());
+                self.present(review.clone(), finished == Pending::Check);
             }
             Err(e) => {
                 let message = if self.report.is_some() {
@@ -604,7 +627,7 @@ impl Render for Center {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut top: Vec<gpui::AnyElement> = Vec::new();
         if self.report.is_some()
-            && !self.busy
+            && !self.busy()
             && self.reset.is_none()
             && !self.check
             && self.pane == Pane::List
@@ -620,7 +643,7 @@ impl Render for Center {
                     .into_any_element(),
             );
         }
-        let frame = if self.busy {
+        let frame = if self.busy() {
             BodyFrame::scrollable(self.progress(cx))
         } else if self.reset.is_some() {
             BodyFrame::scrollable(self.reset_form(cx))
@@ -635,16 +658,18 @@ impl Render for Center {
         } else {
             frame.middle
         };
-        let mut root = div()
-            .id("center")
-            .size_full()
+        // Scrolls only when the strips and the smallest list no longer fit together.
+        let mut body = div()
+            .id("center-body")
+            .debug_selector(|| "center-body".into())
             .flex()
             .flex_col()
-            .min_w_0()
+            .flex_1()
+            .w_full()
             .min_h_0()
-            .track_focus(&self.focus);
+            .overflow_y_scroll();
         if !top.is_empty() {
-            root = root.child(
+            body = body.child(
                 div()
                     .flex()
                     .flex_col()
@@ -652,16 +677,21 @@ impl Render for Center {
                     .w_full()
                     .min_w_0()
                     .px(spacing::XL)
-                    .pt(spacing::MD)
+                    .pt(spacing::XS)
                     .pb(spacing::SM)
                     .gap(spacing::SM)
                     .children(top),
             );
         }
-        root = root.child(middle);
-        if let Some(action_bar) = self.footer(cx) {
-            root = root.child(action_bar);
-        }
-        root
+        div()
+            .id("center")
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .min_h_0()
+            .track_focus(&self.focus)
+            .child(body.child(middle))
+            .children(self.footer(cx))
     }
 }

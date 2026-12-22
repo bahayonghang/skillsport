@@ -246,6 +246,14 @@ impl Review {
             Unsupported => self.data.unsupported.len(),
         }
     }
+    /// Rows of the largest bucket this review shows, selected or not.
+    pub fn longest_visible(&self) -> usize {
+        self.tabs()
+            .iter()
+            .map(|&tab| self.count(tab))
+            .max()
+            .unwrap_or(0)
+    }
     pub fn preferred(&self) -> Tab {
         self.tabs()
             .iter()

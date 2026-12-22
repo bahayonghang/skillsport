@@ -1,4 +1,6 @@
 //! One process owns the app-data override. No live network provider calls.
+#[path = "central_updates/frames.rs"]
+mod frames;
 mod support;
 use gpui::{
     point, px, size, Bounds, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
@@ -59,8 +61,37 @@ fn assert_centered_dialog(
     );
 }
 
+fn assert_compact_dialog_size(
+    cx: &mut VisualTestContext,
+    viewport_w: f32,
+    viewport_h: f32,
+    expected_w: f32,
+    expected_h: f32,
+    label: &str,
+) {
+    let cap = token_size::UPDATE_DIALOG_COMPACT_H;
+    assert_dialog_size(
+        cx, cap, viewport_w, viewport_h, expected_w, expected_h, label,
+    );
+}
+
 fn assert_workbench_dialog_size(
     cx: &mut VisualTestContext,
+    viewport_w: f32,
+    viewport_h: f32,
+    expected_w: f32,
+    expected_h: f32,
+    label: &str,
+) {
+    let cap = token_size::UPDATE_DIALOG_MAX_H;
+    assert_dialog_size(
+        cx, cap, viewport_w, viewport_h, expected_w, expected_h, label,
+    );
+}
+
+fn assert_dialog_size(
+    cx: &mut VisualTestContext,
+    height_cap: Pixels,
     viewport_w: f32,
     viewport_h: f32,
     expected_w: f32,
@@ -71,7 +102,7 @@ fn assert_workbench_dialog_size(
     let expected = clamp_dialog_size(
         size(px(viewport_w), px(viewport_h)),
         token_size::UPDATE_DIALOG_W,
-        Some(token_size::UPDATE_DIALOG_MAX_H),
+        Some(height_cap),
     );
     assert_eq!(
         expected.width,
@@ -880,15 +911,16 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "update-tab-updates-active");
     wait(cx, "update-tab-updates-focused");
 
-    // Verify 760x480, 1024x640, and 1920x1080 workbench clamping, then restore 1200x800.
+    // Short buckets use the compact frame at 760x480, 1024x640, and 1920x1080 (UC-08); the
+    // workbench clamping is covered by the long inventories below. Then restore 1200x800.
     for (vw, vh, ew, eh, label) in [
         (760., 480., 728., 408., "Open::Load @ 760x480"),
-        (1024., 640., 992., 568., "Open::Load @ 1024x640"),
-        (1920., 1080., 1024., 760., "Open::Load @ 1920x1080"),
+        (1024., 640., 992., 480., "Open::Load @ 1024x640"),
+        (1920., 1080., 1024., 480., "Open::Load @ 1920x1080"),
     ] {
         cx.simulate_resize(size(px(vw), px(vh)));
         redraw(cx);
-        assert_workbench_dialog_size(cx, vw, vh, ew, eh, label);
+        assert_compact_dialog_size(cx, vw, vh, ew, eh, label);
     }
     cx.simulate_resize(size(px(1200.), px(800.)));
     redraw(cx);
@@ -3241,6 +3273,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     }
 
     check_footer_selection_and_count_tabs(cx, &h, &pool_for_uc01);
+    frames::check_frames_and_empty_states(cx, &h, &pool_for_uc01);
 
     tap(cx, "central-update-center");
     redraw(cx);

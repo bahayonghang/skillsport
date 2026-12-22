@@ -60,12 +60,17 @@ pub const DIALOG_VIEWPORT_MARGIN: Pixels = px(32.);
 pub const DIALOG_HEADER_H: Pixels = px(52.);
 /// Wide centered modal width for Update Center (1.x `sm:max-w-5xl`, clamped to viewport).
 pub const UPDATE_DIALOG_W: Pixels = px(1024.);
-/// Maximum fixed height for Update Center (4px grid, clamped to viewport).
+/// Update Center height for forms, progress, summaries and short lists (clamped to viewport).
+pub const UPDATE_DIALOG_COMPACT_H: Pixels = px(480.);
+/// Update Center height for lists of more than three rows (4px grid, clamped to viewport).
 pub const UPDATE_DIALOG_MAX_H: Pixels = px(760.);
 /// Fixed bottom action bar height for Update Center (16 px padding around 32 px controls).
 pub const UPDATE_ACTION_BAR_H: Pixels = px(64.);
 /// Fixed row height for Update Center inventory rows (4px grid; skill line + metadata line).
 pub const UPDATE_INVENTORY_ROW_H: Pixels = px(72.);
+/// Height the Update Center list region keeps on short windows: one inventory row, the
+/// surface outline and the gap below it.
+pub const UPDATE_LIST_MIN_H: Pixels = px(82.);
 /// Fixed row height for Update Center auxiliary lists (reset preview and expanded failure details).
 pub const UPDATE_AUX_ROW_H: Pixels = px(56.);
 /// Minimum width floor for a truncatable metadata segment inside an Update Center inventory row.

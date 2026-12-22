@@ -101,6 +101,134 @@ fn approval_primary_kind_preserves_destructive_vs_primary_contract() {
 }
 
 #[test]
+fn frame_follows_the_phase_and_the_longest_visible_list() {
+    use Frame::{Compact, Workbench};
+    let idle = FooterState::default();
+    let loaded = FooterState {
+        has_review_and_draft: true,
+        active_tab_len: 1,
+        ..idle
+    };
+    let check = FooterState {
+        check: true,
+        ..idle
+    };
+    let busy = |state: FooterState| FooterState {
+        busy: true,
+        ..state
+    };
+    let by_length = |state: FooterState, label: &str| {
+        for last in [Compact, Workbench] {
+            for (rows, frame) in [(0, Compact), (1, Compact), (3, Compact), (4, Workbench)] {
+                assert_eq!(
+                    resolve_frame(state, None, rows, last),
+                    frame,
+                    "{label}: {rows} rows after {last:?}"
+                );
+            }
+        }
+    };
+
+    for last in [Compact, Workbench] {
+        assert_eq!(resolve_frame(check, None, 0, last), Compact, "check form");
+        for state in [busy(check), busy(loaded), busy(idle)] {
+            for pending in [Pending::Check, Pending::Write] {
+                assert_eq!(
+                    resolve_frame(state, Some(pending), 9, last),
+                    Compact,
+                    "{pending:?} progress"
+                );
+            }
+            // A changed scope clears the review before it loads, so the state of a
+            // reload equals the first load and only the last frame tells them apart.
+            assert_eq!(
+                resolve_frame(state, Some(Pending::Preview), 0, last),
+                last,
+                "loading or preparing a preview"
+            );
+        }
+        let summary = FooterState {
+            terminal_summary: true,
+            confirm: true,
+            ..loaded
+        };
+        assert_eq!(
+            resolve_frame(summary, None, 9, last),
+            Compact,
+            "result summary"
+        );
+        assert_eq!(resolve_frame(idle, None, 0, last), Compact, "failed load");
+    }
+
+    // A failed check that kept its inventory is this same state again.
+    by_length(loaded, "inventory");
+    by_length(
+        FooterState {
+            confirm: true,
+            ..loaded
+        },
+        "confirmation",
+    );
+    by_length(
+        FooterState {
+            has_reset: true,
+            ..loaded
+        },
+        "reset preview",
+    );
+    for pane in [
+        Pane::Apply,
+        Pane::Force,
+        Pane::Mirror,
+        Pane::Cleanup,
+        Pane::Clear,
+        Pane::Edit(0),
+    ] {
+        by_length(FooterState { pane, ..loaded }, &format!("{pane:?} pane"));
+    }
+
+    assert_eq!(Compact.height(), size::UPDATE_DIALOG_COMPACT_H);
+    assert_eq!(Workbench.height(), size::UPDATE_DIALOG_MAX_H);
+}
+
+#[test]
+fn pending_commands_split_into_previews_checks_and_writes() {
+    let decisions = || {
+        Box::new(
+            Draft::new(&Review::empty(), None, true)
+                .decisions(&Review::empty(), false)
+                .unwrap(),
+        )
+    };
+    for command in [
+        Command::Load,
+        Command::Confirm(Vec::new()),
+        Command::PreviewReset,
+        Command::PreviewMirror,
+    ] {
+        assert_eq!(Pending::of(&command), Pending::Preview);
+    }
+    for command in [
+        Command::Refresh,
+        Command::Retry(Vec::new(), None),
+        Command::Repository(Vec::new()),
+    ] {
+        assert_eq!(Pending::of(&command), Pending::Check);
+    }
+    for command in [
+        Command::Apply(decisions()),
+        Command::Sync(decisions()),
+        Command::Clear,
+        Command::Reset {
+            skills: Vec::new(),
+            agents: Vec::new(),
+        },
+    ] {
+        assert_eq!(Pending::of(&command), Pending::Write);
+    }
+}
+
+#[test]
 fn footer_state_derivation_follows_runtime_precedence_and_primary_budget() {
     let loaded = FooterState {
         has_review_and_draft: true,

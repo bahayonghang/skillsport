@@ -122,6 +122,7 @@ spacing:
   page: 24px
 size:
   update-dialog-w: 1024px
+  update-dialog-compact-h: 480px
   update-dialog-max-h: 760px
   update-action-bar-h: 64px
   update-inventory-row-h: 72px
@@ -670,7 +671,8 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - Keep popups, menus, and secondary windows opaque on Windows 10 (`build < 22621`).
 - Honor reduced-motion settings for **Optical Lens** glides and **Liquid Control** capsule morphs.
 - 所有颜色、字号、圆角、间距只从唯一的 Rust token / typography 模块读取；页面不直接引用 gpui-component 组件，而是经过项目自己的 `ui` 封装层。
-- 菜单、下拉、tooltip、toast 与图表画布自绘：四链恒保持不透明（`flyout` / `chart_canvas`，`alpha == 1.0`）+ 1 px 描边 + `.shadow_none()`；模态遮罩 `scrim` 在 Mica 链为真半透明暗化层（`0 < alpha < 1`，居中 `Dialog` 与保留的 `Sheet` 共用），在 Opaque / 高对比度 / 减透明链无条件预合成至 `alpha == 1.0`；居中 `Dialog` 使用独立玻璃模态面（`dialog_surface`，Mica 链高不透明度微透、Opaque 链 `alpha == 1.0`）配顶部 1 px 镜面内高光（`dialog_top_highlight`）、1 px 描边与模态阴影，支持显式启用带关闭按钮的标准头栏、视口最大高度夹紧内部滚动（`closable()`）以及固定高度、body 自管滚动的宽工作台模式（`fixed_height()`，如更新中心 `1024 x 760 px` 夹紧弹窗、64 px 固定底栏与 72 px 虚拟库存行）。
+- 菜单、下拉、tooltip、toast 与图表画布自绘：四链恒保持不透明（`flyout` / `chart_canvas`，`alpha == 1.0`）+ 1 px 描边 + `.shadow_none()`；模态遮罩 `scrim` 在 Mica 链为真半透明暗化层（`0 < alpha < 1`，居中 `Dialog` 与保留的 `Sheet` 共用），在 Opaque / 高对比度 / 减透明链无条件预合成至 `alpha == 1.0`；居中 `Dialog` 使用独立玻璃模态面（`dialog_surface`，Mica 链高不透明度微透、Opaque 链 `alpha == 1.0`）配顶部 1 px 镜面内高光（`dialog_top_highlight`）、1 px 描边与模态阴影，支持显式启用带关闭按钮的标准头栏、视口最大高度夹紧内部滚动（`closable()`）以及固定高度、body 自管滚动的宽工作台模式（`fixed_height()`，如更新中心 1024 px 宽的夹紧弹窗、64 px 固定底栏与 72 px 虚拟库存行；托管视图可用 `height_from()` 在打开期间改变高度，更新中心据此在紧凑 480 px 与工作台 760 px 两档间切换，宽度不变）。
+- 弹窗内的列表区使用一个 `card-bg` 卡片表面（`{rounded.well}`、1 px 描边），行内只保留 `divider` 分隔线，空状态在同一表面内居中。描边取 `Tokens::surface_hairline(surface)`，按所在表面合成；共享的 `border` 按 `window-bg` 合成，在深色不透明链的弹窗上几乎看不见。
 - 长列表（技能、日志、导入预览、用量表）一律虚拟化，行高固定，加载用同高骨架。
 - 交互控件都要有显式 `.id(...)`、角色与可访问名称；图标按钮必须有 tooltip 与可访问名称。
 

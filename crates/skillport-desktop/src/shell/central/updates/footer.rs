@@ -4,12 +4,14 @@
 //! `check`, `confirm`, `queued`, active `pane`, and `review`/`draft`), never
 //! from the entry point that opened the dialog. Every pane exposes at most one
 //! primary decision action; while the commit lock is active, only `update-stop`
-//! for a running update job stays enabled.
+//! for a running update job stays enabled. The dialog height is derived from the
+//! same state, see [`resolve_frame`].
 
 mod inventory;
 
 use super::*;
 use crate::models::central::progress::{Family, Status};
+use gpui::Pixels;
 use skillport_core::services::central_updates::inventory::SkillRefreshScopeKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +115,76 @@ pub(super) fn resolve_footer_kind(state: FooterState) -> FooterKind {
     }
 }
 
+/// What the dialog is waiting for, as far as its height is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pending {
+    /// Loads an inventory or prepares a preview.
+    Preview,
+    /// Contacts the remote repositories.
+    Check,
+    Write,
+}
+
+impl Pending {
+    pub(super) fn of(command: &Command) -> Self {
+        match command {
+            Command::Load
+            | Command::Confirm(_)
+            | Command::PreviewReset
+            | Command::PreviewMirror => Self::Preview,
+            Command::Refresh | Command::Retry(..) | Command::Repository(_) => Self::Check,
+            Command::Apply(_)
+            | Command::Sync(_)
+            | Command::Force(_)
+            | Command::Mirror(_)
+            | Command::Reset { .. }
+            | Command::Clear => Self::Write,
+        }
+    }
+}
+
+/// The two dialog heights; the width never changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Frame {
+    Compact,
+    Workbench,
+}
+
+impl Frame {
+    /// The longest list that still fits the compact frame.
+    const COMPACT_ROWS: usize = 3;
+
+    pub(super) fn height(self) -> Pixels {
+        match self {
+            Self::Compact => size::UPDATE_DIALOG_COMPACT_H,
+            Self::Workbench => size::UPDATE_DIALOG_MAX_H,
+        }
+    }
+}
+
+/// `longest_list` counts the rows of the reset preview, or of the largest
+/// visible bucket of the review (0 without either). `last` is needed because
+/// changing scope or mode clears the review first, so a reload would otherwise
+/// look like the first load.
+pub(super) fn resolve_frame(
+    state: FooterState,
+    pending: Option<Pending>,
+    longest_list: usize,
+    last: Frame,
+) -> Frame {
+    match pending {
+        Some(Pending::Preview) => return last,
+        Some(Pending::Check | Pending::Write) => return Frame::Compact,
+        None => {}
+    }
+    let list_on_screen = state.has_reset || !(state.check || state.terminal_summary);
+    if list_on_screen && longest_list > Frame::COMPACT_ROWS {
+        Frame::Workbench
+    } else {
+        Frame::Compact
+    }
+}
+
 fn action_bar_container(cx: &App) -> Div {
     div()
         .debug_selector(|| "update-action-bar".into())
@@ -142,21 +214,49 @@ fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement
 }
 
 impl Center {
-    pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        let task = self.central.read(cx).tasks().job(Family::Update);
-        let active_tab_len = self.review.as_ref().map_or(0, |r| r.count(self.tab));
-        let kind = resolve_footer_kind(FooterState {
-            busy: self.busy,
-            has_active_update_job: task.status.active(),
+    fn footer_state(&self, cx: &App) -> FooterState {
+        FooterState {
+            busy: self.busy(),
+            has_active_update_job: self
+                .central
+                .read(cx)
+                .tasks()
+                .job(Family::Update)
+                .status
+                .active(),
             has_reset: self.reset.is_some(),
             check: self.check,
             terminal_summary: self.is_terminal_summary(),
             has_review_and_draft: self.review.is_some() && self.draft.is_some(),
             confirm: self.confirm,
-            active_tab_len,
+            active_tab_len: self.review.as_ref().map_or(0, |r| r.count(self.tab)),
             pane: self.pane,
-        });
-        match kind {
+        }
+    }
+
+    /// Resize the dialog after a phase started or its data arrived.
+    pub(super) fn sync_frame(&mut self, w: &mut Window, cx: &mut App) {
+        let longest_list = match (&self.reset, &self.review) {
+            (Some(form), _) => form.preview_count(),
+            (None, Some(review)) => review.longest_visible(),
+            (None, None) => 0,
+        };
+        let frame = resolve_frame(
+            self.footer_state(cx),
+            self.pending,
+            longest_list,
+            self.frame,
+        );
+        if frame != self.frame {
+            self.frame = frame;
+            self.height.set(frame.height());
+            ui::notify_modal(w, cx);
+        }
+    }
+
+    pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        let task = self.central.read(cx).tasks().job(Family::Update);
+        match resolve_footer_kind(self.footer_state(cx)) {
             FooterKind::Hidden => None,
             FooterKind::Progress => Some(self.progress_footer(task.status, cx)),
             FooterKind::Reset => self.reset.as_ref().map(|form| self.reset_footer(form, cx)),
@@ -244,6 +344,7 @@ impl Center {
                         }
                         m.reset = None;
                         m.error = None;
+                        m.sync_frame(w, cx);
                         m.focus.focus(w, cx);
                         cx.notify();
                     })),

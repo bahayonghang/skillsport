@@ -96,6 +96,36 @@ fn repository_sync_queues_available_updates_before_pending_and_remembered_skips(
     assert!(r.data.failed_repositories[0].error.is_empty());
 }
 #[test]
+fn the_longest_list_counts_only_the_buckets_a_review_shows() {
+    let mut review = Review::empty();
+    assert_eq!(review.longest_visible(), 0);
+    review.data.remote_added = vec![addition("a")];
+    review.data.remote_missing = vec![missing("m"), missing("n")];
+    assert_eq!(review.longest_visible(), 2);
+    review.skipped = ["a", "b", "c"].map(addition).into();
+    assert_eq!(
+        review.longest_visible(),
+        2,
+        "skips are hidden outside a repository review"
+    );
+    review.repository = true;
+    assert_eq!(review.longest_visible(), 3);
+    review.data.updatable = ["a", "b", "c", "d"]
+        .map(|id| UpdatableSkill {
+            state: missing(id).state,
+            repository_id: None,
+            diagnostics: None,
+        })
+        .into();
+    assert_eq!(
+        review.longest_visible(),
+        3,
+        "updates are hidden in a repository review"
+    );
+    review.repository = false;
+    assert_eq!(review.longest_visible(), 4);
+}
+#[test]
 fn unsupported_is_read_only_and_failed_retries_preserve_their_mode_and_scope() {
     let mut data = inventory();
     data.platform_duplicates.clear();

@@ -2087,6 +2087,8 @@
       },
       "clearInventory": "清空检查结果",
       "emptyAllClean": "所有内容都是最新的",
+      "emptyNoRecord": "没有检查结果记录",
+      "emptyNoRecordHint": "开始检查，以查找当前范围内的更新。",
       "tabEmpty": "该分类暂无条目",
       "unsupportedDescription": "以下技能缺少受支持的远端来源，因此无法检查更新。",
       "resetUnknownSource": "重置无远端来源的技能",

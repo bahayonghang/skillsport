@@ -2087,6 +2087,8 @@
       },
       "clearInventory": "Clear inventory",
       "emptyAllClean": "Everything is up to date",
+      "emptyNoRecord": "No recorded results",
+      "emptyNoRecordHint": "Start a check to look for updates in this scope.",
       "tabEmpty": "No entries in this category",
       "unsupportedDescription": "These skills could not be checked because they do not have a supported remote source.",
       "resetUnknownSource": "Reset skills without a remote source",

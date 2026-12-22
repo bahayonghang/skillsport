@@ -140,10 +140,11 @@ impl Center {
         match self.tab {
             Tab::Duplicates | Tab::Leftovers => Some(self.cleanup_controls(r, cx)),
             Tab::Missing => {
-                let mut tools = line().flex_wrap().child(note(
-                    count(c::remoteMissingDesc, r.data.remote_missing.len()),
-                    cx,
-                ));
+                let mut tools = line().flex_wrap().w_full().child(
+                    note(count(c::remoteMissingDesc, r.data.remote_missing.len()), cx)
+                        .flex_1()
+                        .min_w(size::UPDATE_TOOLBAR_SELECT_MIN_W),
+                );
                 for (id, label, delete) in [
                     ("update-keep-all", c::repositorySyncKeepAll, false),
                     (
@@ -263,25 +264,7 @@ impl Center {
         }
 
         let middle = if len == 0 {
-            div()
-                .debug_selector(|| "update-inventory-list".into())
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .px(spacing::XL)
-                .py(spacing::SM)
-                .overflow_hidden()
-                .child(note(
-                    t(if self.tab == Tab::Orphans {
-                        u::orphansComingSoon
-                    } else {
-                        u::tabEmpty
-                    }),
-                    cx,
-                ))
-                .into_any_element()
+            self.empty_bucket(review, cx).into_any_element()
         } else {
             let sizes = self.rows.sizes(len);
             let list = ui::virtual_list(
@@ -292,17 +275,7 @@ impl Center {
             )
             .track_scroll(&self.scroll)
             .size_full();
-            div()
-                .debug_selector(|| "update-inventory-list".into())
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .px(spacing::XL)
-                .overflow_hidden()
-                .child(list)
-                .into_any_element()
+            list::list_region("update-inventory-list", list, cx).into_any_element()
         };
 
         BodyFrame { top, middle }

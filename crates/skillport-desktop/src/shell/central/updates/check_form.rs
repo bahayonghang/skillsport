@@ -13,7 +13,7 @@ impl Center {
         let ready =
             self.preference.read(cx).load().is_ready() && !self.preference.read(cx).saving_mode();
 
-        let mut body = stack().gap(spacing::LG).child(
+        let mut body = stack().child(
             stack()
                 .gap(spacing::XS)
                 .child(
@@ -87,17 +87,24 @@ impl Center {
                 .clone()
                 .unwrap_or_else(|| self.opener.syncable.clone());
             body = body.child(
-                stack()
-                    .gap(spacing::XS)
-                    .child(tagged(
-                        "preview-repository",
-                        Button::new("preview-repository", t(c::repositorySyncTitle))
-                            .disabled(self.is_locked())
-                            .on_click(cx.listener(move |m, _, w, cx| {
-                                m.run(Command::Repository(ids.clone()), w, cx)
-                            })),
-                    ))
-                    .child(note(t(c::repositorySyncLargeDialogDesc), cx)),
+                line()
+                    .gap(spacing::MD)
+                    .child(
+                        tagged(
+                            "preview-repository",
+                            Button::new("preview-repository", t(c::repositorySyncTitle))
+                                .disabled(self.is_locked())
+                                .on_click(cx.listener(move |m, _, w, cx| {
+                                    m.run(Command::Repository(ids.clone()), w, cx)
+                                })),
+                        )
+                        .flex_shrink_0(),
+                    )
+                    .child(
+                        note(t(c::repositorySyncLargeDialogDesc), cx)
+                            .flex_1()
+                            .min_w_0(),
+                    ),
             );
         }
         if let Load::Failed(e) = self.preference.read(cx).load() {

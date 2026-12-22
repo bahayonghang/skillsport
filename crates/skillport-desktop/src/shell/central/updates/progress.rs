@@ -137,7 +137,7 @@ impl Center {
     }
 
     pub(super) fn report_has_expanded_errors(&self) -> bool {
-        !self.busy
+        !self.busy()
             && self.reset.is_none()
             && !self.check
             && self.pane == Pane::List
@@ -236,15 +236,6 @@ impl Center {
         })
         .track_scroll(&self.errors_scroll)
         .size_full();
-        div()
-            .debug_selector(|| "update-errors-list".into())
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .px(spacing::XL)
-            .overflow_hidden()
-            .child(list)
+        list::list_region("update-errors-list", list, cx)
     }
 }
