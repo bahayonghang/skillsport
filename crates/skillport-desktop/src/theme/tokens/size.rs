@@ -73,6 +73,8 @@ pub const UPDATE_INVENTORY_ROW_H: Pixels = px(72.);
 pub const UPDATE_LIST_MIN_H: Pixels = px(82.);
 /// Fixed row height for Update Center auxiliary lists (reset preview and expanded failure details).
 pub const UPDATE_AUX_ROW_H: Pixels = px(56.);
+/// Fixed row height for the repositories of a running Update Center check.
+pub const UPDATE_PROGRESS_ROW_H: Pixels = px(40.);
 /// Minimum width floor for a truncatable metadata segment inside an Update Center inventory row.
 pub const UPDATE_CHIP_MIN_W: Pixels = px(96.);
 /// Minimum width for Update Center toolbar selects so controls stay aligned at wide

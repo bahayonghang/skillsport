@@ -113,7 +113,7 @@ impl SkillDetailView {
                     &central,
                     |this, _, event: &crate::models::central::updates::Updated, cx| {
                         if event
-                            .0
+                            .result
                             .as_ref()
                             .is_ok_and(|r| r.report.as_ref().is_some_and(|p| p.succeeded > 0))
                         {

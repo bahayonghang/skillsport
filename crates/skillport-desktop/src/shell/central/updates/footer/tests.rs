@@ -256,6 +256,22 @@ fn footer_state_derivation_follows_runtime_precedence_and_primary_budget() {
         }),
         FooterKind::Hidden
     );
+    // A running check replaces the actions of the phase it started from; a write
+    // job keeps its own footer.
+    for (has_active_update_job, kind) in
+        [(false, FooterKind::Checking), (true, FooterKind::Progress)]
+    {
+        assert_eq!(
+            resolve_footer_kind(FooterState {
+                busy: true,
+                has_active_check: true,
+                has_active_update_job,
+                check: true,
+                ..loaded
+            }),
+            kind
+        );
+    }
     assert_eq!(
         resolve_footer_kind(FooterState {
             has_reset: true,
@@ -315,6 +331,7 @@ fn footer_state_derivation_follows_runtime_precedence_and_primary_budget() {
     for kind in [
         FooterKind::Hidden,
         FooterKind::Progress,
+        FooterKind::Checking,
         FooterKind::Reset,
         FooterKind::Check,
         FooterKind::Confirm,
@@ -326,4 +343,5 @@ fn footer_state_derivation_follows_runtime_precedence_and_primary_budget() {
     }
     assert_eq!(FooterKind::Edit.max_primary_actions(), 0);
     assert_eq!(FooterKind::Progress.max_primary_actions(), 0);
+    assert_eq!(FooterKind::Checking.max_primary_actions(), 0);
 }

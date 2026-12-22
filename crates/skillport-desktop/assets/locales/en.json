@@ -2308,7 +2308,17 @@
         "preparing": "Preparing repository check…",
         "checking": "Checked {{completed}} / {{total}} queryable, deduplicated remote repositories",
         "finalizing": "Finalizing check results…",
-        "activeRepositories": "Queryable remote repositories being checked",
+        "failedCount": "{{count}} failed",
+        "repositoryStatus": "{{repository}}: {{status}}",
+        "status": {
+          "checking": "Checking",
+          "completed": "Checked",
+          "failed": "Failed"
+        },
+        "continues": "The check keeps running after you close this dialog.",
+        "finished": "Update check finished. Open Update Center to review the results.",
+        "finishedWithFailures_one": "Update check finished, but {{count}} repository failed. Open Update Center for details.",
+        "finishedWithFailures_other": "Update check finished, but {{count}} repositories failed. Open Update Center for details.",
         "aria": "Update check progress: {{completed}} of {{total}} queryable, deduplicated remote repositories completed",
         "ariaPreparing": "Preparing update check"
       },

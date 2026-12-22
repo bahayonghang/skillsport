@@ -2,7 +2,7 @@
 //! surface and its empty states. Runs inside the one mounted shell of the parent.
 use super::*;
 use skillport_core::ipc_error::IpcError;
-use skillport_desktop::models::central::updates::{Confirm, Outcome, Report, Updated};
+use skillport_desktop::models::central::updates::{Confirm, Outcome, Report};
 use skillport_desktop::views::central::updates::Review;
 use support::shell::{settle, Harness};
 
@@ -18,7 +18,7 @@ const REGULAR_ROWS: [&str; 8] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Frame {
+pub(super) enum Frame {
     Compact,
     Workbench,
 }
@@ -60,14 +60,14 @@ pub(super) fn check_frames_and_empty_states(
 
 /// While the only SQLite connection is held, commands of the dialog stay
 /// pending, so a test decides when and with what they finish.
-struct Held {
+pub(super) struct Held {
     release: std::sync::mpsc::Sender<()>,
     // Dropping the handle would abort the task and free the connection.
     _task: runtime::TaskHandle<()>,
 }
 
 impl Held {
-    fn new(pool: &db::DbPool) -> Self {
+    pub(super) fn new(pool: &db::DbPool) -> Self {
         let (held_tx, held_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
         let pool = pool.clone();
@@ -83,11 +83,16 @@ impl Held {
         }
     }
 
-    /// Let the real command finish; the dialog no longer waits for it.
-    fn release(self, cx: &mut VisualTestContext, h: &Harness) {
+    /// Let the real command finish and report its own result.
+    pub(super) fn finish(self, cx: &mut VisualTestContext, h: &Harness) {
         let _ = self.release.send(());
         settle(cx, |cx| !h.central.read(cx).mutating());
         redraw(cx);
+    }
+
+    /// Let the real command finish; the dialog no longer waits for it.
+    pub(super) fn release(self, cx: &mut VisualTestContext, h: &Harness) {
+        self.finish(cx, h);
         // The dialog must ignore the late event of the real command.
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(9));
@@ -95,13 +100,13 @@ impl Held {
     }
 }
 
-fn answer(cx: &mut VisualTestContext, h: &Harness, result: Result<Outcome, IpcError>) {
-    h.central.update(cx, |_, cx| cx.emit(Updated(result)));
+pub(super) fn answer(cx: &mut VisualTestContext, h: &Harness, result: Result<Outcome, IpcError>) {
+    h.central.update(cx, |_, cx| cx.emit(updated(result)));
     redraw(cx);
     redraw(cx);
 }
 
-fn outcome(review: Review) -> Outcome {
+pub(super) fn outcome(review: Review) -> Outcome {
     Outcome {
         mirror: None,
         reset: None,
@@ -111,12 +116,12 @@ fn outcome(review: Review) -> Outcome {
     }
 }
 
-fn failure() -> IpcError {
+pub(super) fn failure() -> IpcError {
     IpcError::from("central.fixture:unreachable")
 }
 
 /// `rows` rows in every bucket that `tabs` names, with delete previews.
-fn review_with(tabs: &[&str], rows: usize) -> Review {
+pub(super) fn review_with(tabs: &[&str], rows: usize) -> Review {
     let mut source = multi_digit_regular_review();
     let mut review = Review::empty();
     review.data.generated_at = "2026-12-22T08:00:00Z".into();
@@ -169,15 +174,15 @@ fn review_with(tabs: &[&str], rows: usize) -> Review {
     review
 }
 
-fn updates(rows: usize) -> Review {
+pub(super) fn updates(rows: usize) -> Review {
     review_with(&["update-tab-updates"], rows)
 }
 
-fn open(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool, review: Review) {
+pub(super) fn open(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool, review: Review) {
     open_center_with_review(cx, h, pool, review, "update-inventory-list");
 }
 
-fn close(cx: &mut VisualTestContext) {
+pub(super) fn close(cx: &mut VisualTestContext) {
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 }
@@ -188,7 +193,7 @@ fn surface(cx: &mut VisualTestContext) -> Bounds<Pixels> {
 }
 
 /// The frame of the current phase in every supported viewport.
-fn assert_frame(cx: &mut VisualTestContext, frame: Frame, label: &str) {
+pub(super) fn assert_frame(cx: &mut VisualTestContext, frame: Frame, label: &str) {
     for (vw, vh, ew, compact, workbench) in [
         (760., 480., 728., 408., 408.),
         (1024., 640., 992., 480., 568.),
@@ -207,7 +212,7 @@ fn assert_frame(cx: &mut VisualTestContext, frame: Frame, label: &str) {
     }
 }
 
-fn wheel(cx: &mut VisualTestContext, over: Bounds<Pixels>, dy: f32) {
+pub(super) fn wheel(cx: &mut VisualTestContext, over: Bounds<Pixels>, dy: f32) {
     cx.simulate_event(ScrollEvent {
         position: over.center(),
         delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(dy))),
@@ -218,7 +223,7 @@ fn wheel(cx: &mut VisualTestContext, over: Bounds<Pixels>, dy: f32) {
 }
 
 /// `last` is fully inside `area` and the wheel moves nothing.
-fn assert_no_scroll(
+pub(super) fn assert_no_scroll(
     cx: &mut VisualTestContext,
     area: &'static str,
     last: &'static str,
@@ -677,7 +682,7 @@ fn reloads_keep_the_frame_until_data_arrives(
     close(cx);
 }
 
-fn assert_empty(cx: &mut VisualTestContext, title: &str, guides: bool, label: &str) {
+pub(super) fn assert_empty(cx: &mut VisualTestContext, title: &str, guides: bool, label: &str) {
     let selector: &'static str = Box::leak(format!("update-empty:{title}").into_boxed_str());
     redraw(cx);
     let empty = cx

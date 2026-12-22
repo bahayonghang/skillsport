@@ -261,8 +261,9 @@ fn four_chains_pass_every_gate() {
             }
 
             // Update Center list surface: `card-bg` over the dialog. It carries the names,
-            // the metadata line, reasons and failures as plain text, the empty states, and
-            // row buttons with their own fills.
+            // the metadata line, reasons and failures as plain text, the empty states,
+            // row buttons with their own fills, and the check rows: Ink names with a
+            // Muted, Danger or AccentText status.
             let list_bg = tokens.card_bg.over(dialog_bg);
             let list_label = format!("update-list/{surface_label}");
             for text_role in [

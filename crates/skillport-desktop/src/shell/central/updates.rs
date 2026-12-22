@@ -10,12 +10,15 @@ use crate::views::central::updates::{
 use footer::{Frame, Pending};
 use gpui::{Div, FocusHandle, Pixels, WeakEntity};
 use skillport_core::services::central_updates::inventory::{
-    MirrorPlan, SkillRefreshMode, SkillRefreshScope, UnsupportedSkillReasonCode,
+    MirrorPlan, SkillRefreshMode, SkillRefreshScope, SkillRefreshScopeKind,
+    UnsupportedSkillReasonCode,
 };
 use std::{cell::Cell, rc::Rc};
 
 mod approval;
+pub(in crate::shell::central) mod background;
 mod check_form;
+mod checking;
 mod chips;
 mod cleanup;
 mod edit;
@@ -32,13 +35,14 @@ impl EventEmitter<SettingsLink> for CentralPage {}
 
 enum Open {
     Check,
-    Load,
+    /// `Some` reads the result of a check that ended in the background.
+    Load(Option<SkillRefreshScope>),
     Confirm(Vec<String>),
     Scan(Arc<Review>),
 }
 impl CentralPage {
     pub(super) fn open_scan(
-        &self,
+        &mut self,
         event: &crate::models::central::updates::Scanned,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -67,7 +71,12 @@ impl CentralPage {
                 .count(),
         )
     }
-    pub(super) fn confirm_updates(&self, ids: Vec<String>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_updates(
+        &mut self,
+        ids: Vec<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(library) = self.library.clone() else {
             return;
         };
@@ -125,7 +134,7 @@ impl CentralPage {
             target_switching: self.target.read(cx).state().switching().is_some(),
         })
     }
-    pub(super) fn updates(&self, check: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn updates(&mut self, check: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(lib) = self.library.clone() else {
             return;
         };
@@ -133,22 +142,26 @@ impl CentralPage {
         if resolved.center_disabled || (check && resolved.check_disabled) {
             return;
         }
-        self.open_center(
-            lib,
-            resolved.opener,
-            if check { Open::Check } else { Open::Load },
-            w,
-            cx,
-        )
+        let (opener, command) = if check {
+            (resolved.opener, Open::Check)
+        } else {
+            match self.background.take_ready(&lib.target) {
+                Some(checked) => (checked.opener, Open::Load(Some(checked.scope))),
+                None => (resolved.opener, Open::Load(None)),
+            }
+        };
+        self.open_center(lib, opener, command, w, cx)
     }
     fn open_center(
-        &self,
+        &mut self,
         library: Arc<Library>,
         opener: Opener,
         command: Open,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A finished platform scan can replace the dialog of a running check.
+        self.background.dialog_closed();
         let check = matches!(command, Open::Check);
         let confirm = matches!(command, Open::Confirm(_));
         let dismiss_on_backdrop = !confirm;
@@ -189,9 +202,14 @@ impl CentralPage {
                 cx.notify()
             })
             .detach();
-            let scope = match command {
+            let mut checked = None;
+            let scope = match &command {
+                Open::Load(Some(scope)) => {
+                    checked = Some(background::stored_in(scope));
+                    scope.clone()
+                }
                 Open::Scan(_) => opener.request(opener.preferred(), SkillRefreshMode::Sync),
-                Open::Load => opener.request(opener.preferred(), SkillRefreshMode::Regular),
+                Open::Load(None) => opener.request(opener.preferred(), SkillRefreshMode::Regular),
                 _ => opener.check(SkillRefreshMode::Regular),
             };
             let rename = ui::input_state(t(u::renameLabel), w, cx);
@@ -235,16 +253,20 @@ impl CentralPage {
                 report: None,
                 review: None,
                 from_check: false,
+                checked,
                 draft: None,
                 tab: Tab::Updates,
                 error: None,
                 rows: ui::FixedRows::new(size::UPDATE_INVENTORY_ROW_H),
                 aux_rows: ui::FixedRows::new(size::UPDATE_AUX_ROW_H),
+                check_rows: ui::FixedRows::new(size::UPDATE_PROGRESS_ROW_H),
                 scroll: ui::VirtualListScrollHandle::new(),
                 review_scroll: ui::VirtualListScrollHandle::new(),
                 errors_scroll: ui::VirtualListScrollHandle::new(),
+                check_scroll: ui::VirtualListScrollHandle::new(),
             }
         });
+        let page = cx.weak_entity();
         let mut dialog = Dialog::new(
             DIALOG,
             t(if confirm {
@@ -258,6 +280,14 @@ impl CentralPage {
         .width(size::UPDATE_DIALOG_W)
         .height_from(height)
         .body(view.clone())
+        .on_close(move |_, cx| {
+            // The page or this view may be the one closing the dialog.
+            let page = page.clone();
+            cx.defer(move |cx| {
+                page.update(cx, |page, _| page.background.dialog_closed())
+                    .ok();
+            });
+        })
         .lock_while(locked);
         if dismiss_on_backdrop {
             dialog = dialog.dismiss_on_backdrop();
@@ -281,7 +311,7 @@ impl CentralPage {
                 });
             }
             Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), w, cx)),
-            Open::Load => view.update(cx, |m, cx| m.run(Command::Load, w, cx)),
+            Open::Load(_) => view.update(cx, |m, cx| m.run(Command::Load, w, cx)),
             Open::Scan(data) => view.update(cx, |m, cx| {
                 m.present(data, false);
                 m.sync_frame(w, cx);
@@ -321,16 +351,21 @@ struct Center {
     locked: Rc<Cell<bool>>,
     check: bool,
     review: Option<Arc<Review>>,
-    /// `review` is the result of a check that succeeded, not a stored inventory.
+    /// `review` is the result of a check that succeeded, not just a stored inventory.
     from_check: bool,
+    /// The stored inventory that the first load reads when it is the result of
+    /// a check that ended in the background.
+    checked: Option<(SkillRefreshScopeKind, Option<SkillRefreshMode>)>,
     draft: Option<Draft>,
     tab: Tab,
     error: Option<SharedString>,
     rows: ui::FixedRows,
     aux_rows: ui::FixedRows,
+    check_rows: ui::FixedRows,
     scroll: ui::VirtualListScrollHandle,
     review_scroll: ui::VirtualListScrollHandle,
     errors_scroll: ui::VirtualListScrollHandle,
+    check_scroll: ui::VirtualListScrollHandle,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -512,11 +547,23 @@ impl Center {
         self.pane = Pane::List;
         self.mirror = None;
         let pending = Pending::of(&command);
+        let check = matches!(command, Command::Refresh | Command::Retry(..));
         let started = self.central.update(cx, |model, cx| {
             model.run_update(&self.library.target, self.scope.clone(), command, cx)
         });
         self.pending = started.then_some(pending);
         self.set_locked(started && protect, w, cx);
+        if started && check {
+            self.check_scroll = ui::VirtualListScrollHandle::new();
+            let check = background::Checked {
+                target: self.library.target.clone(),
+                opener: self.opener.clone(),
+                scope: self.scope.clone(),
+            };
+            self.page
+                .update(cx, |page, _| page.background.started(check))
+                .ok();
+        }
         if started {
             self.focus.focus(w, cx);
         } else {
@@ -531,7 +578,7 @@ impl Center {
             return;
         };
         self.focus.focus(w, cx);
-        if let Ok(outcome) = &event.0 {
+        if let Ok(outcome) = &event.result {
             if let Some(plan) = &outcome.mirror {
                 self.mirror = Some(plan.clone());
                 self.show_pane(Pane::Mirror, w, cx);
@@ -567,36 +614,23 @@ impl Center {
                 }
             }
         }
-        match event.0.as_ref().and_then(|outcome| outcome.review.as_ref()) {
+        let review = event
+            .result
+            .as_ref()
+            .and_then(|outcome| outcome.review.as_ref());
+        match review {
             Ok(review) => {
                 self.check = false;
                 if !self.retry.is_empty() {
-                    let failed = self
-                        .retry
-                        .iter()
-                        .filter(|id| {
-                            review
-                                .data
-                                .failed_repositories
-                                .iter()
-                                .any(|f| &f.repository_id == *id)
-                        })
-                        .count();
-                    let succeeded = self.retry.len() - failed;
-                    let message = if failed == 0 {
-                        ui::Toast::success(count(u::failed::retrySuccess, succeeded))
-                    } else {
-                        ui::Toast::error(t_with(
-                            u::failed::retryPartial,
-                            &[
-                                ("succeeded", &succeeded.to_string()),
-                                ("failed", &failed.to_string()),
-                            ],
-                        ))
-                    };
-                    message.push(w, cx)
+                    background::retry_toast(&self.retry, review).push(w, cx)
                 }
-                self.present(review.clone(), finished == Pending::Check);
+                let checked = self.checked.take() == Some(background::stored_in(&self.scope));
+                let from_check = match finished {
+                    Pending::Check => true,
+                    Pending::Preview => checked,
+                    Pending::Write => false,
+                };
+                self.present(review.clone(), from_check);
             }
             Err(e) => {
                 let message = if self.report.is_some() {
@@ -645,7 +679,8 @@ impl Render for Center {
             );
         }
         let frame = if self.busy() {
-            BodyFrame::scrollable(self.progress(cx))
+            self.checking_frame(cx)
+                .unwrap_or_else(|| BodyFrame::scrollable(self.progress(cx)))
         } else if self.reset.is_some() {
             BodyFrame::scrollable(self.reset_form(cx))
         } else if self.check {

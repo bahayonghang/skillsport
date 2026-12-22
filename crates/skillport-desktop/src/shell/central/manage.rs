@@ -117,7 +117,7 @@ impl CentralPage {
     }
 
     pub(in crate::shell) fn install_member(
-        &self,
+        &mut self,
         key: SharedString,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -135,7 +135,7 @@ impl CentralPage {
     }
 
     pub(super) fn open_manage(
-        &self,
+        &mut self,
         action: CentralAction,
         key: Option<SharedString>,
         window: &mut Window,

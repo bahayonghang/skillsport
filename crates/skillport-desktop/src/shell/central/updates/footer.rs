@@ -25,6 +25,8 @@ pub(super) enum PrimaryKind {
 pub(super) enum FooterKind {
     Hidden,
     Progress,
+    /// A check that keeps running after the dialog closes.
+    Checking,
     Reset,
     Check,
     Confirm,
@@ -37,7 +39,7 @@ impl FooterKind {
     #[cfg(test)]
     fn max_primary_actions(self) -> usize {
         match self {
-            Self::Hidden | Self::Progress | Self::Edit => 0,
+            Self::Hidden | Self::Progress | Self::Checking | Self::Edit => 0,
             Self::Reset | Self::Check | Self::Confirm | Self::Approval | Self::Inventory => 1,
         }
     }
@@ -73,6 +75,7 @@ pub(super) fn approval_primary_kind(pane: Pane, review: &Review, draft: &Draft) 
 pub(super) struct FooterState {
     pub busy: bool,
     pub has_active_update_job: bool,
+    pub has_active_check: bool,
     pub has_reset: bool,
     pub check: bool,
     pub terminal_summary: bool,
@@ -86,6 +89,8 @@ pub(super) fn resolve_footer_kind(state: FooterState) -> FooterKind {
     if state.busy {
         return if state.has_active_update_job {
             FooterKind::Progress
+        } else if state.has_active_check {
+            FooterKind::Checking
         } else {
             FooterKind::Hidden
         };
@@ -215,15 +220,11 @@ fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement
 
 impl Center {
     fn footer_state(&self, cx: &App) -> FooterState {
+        let tasks = self.central.read(cx).tasks();
         FooterState {
             busy: self.busy(),
-            has_active_update_job: self
-                .central
-                .read(cx)
-                .tasks()
-                .job(Family::Update)
-                .status
-                .active(),
+            has_active_update_job: tasks.job(Family::Update).status.active(),
+            has_active_check: tasks.inventory().is_some(),
             has_reset: self.reset.is_some(),
             check: self.check,
             terminal_summary: self.is_terminal_summary(),
@@ -259,6 +260,7 @@ impl Center {
         match resolve_footer_kind(self.footer_state(cx)) {
             FooterKind::Hidden => None,
             FooterKind::Progress => Some(self.progress_footer(task.status, cx)),
+            FooterKind::Checking => Some(self.checking_footer(cx)),
             FooterKind::Reset => self.reset.as_ref().map(|form| self.reset_footer(form, cx)),
             FooterKind::Check => Some(self.check_footer(cx)),
             FooterKind::Confirm => {
@@ -326,6 +328,20 @@ impl Center {
                 })),
         ));
         action_bar_shell(None, right, cx)
+    }
+
+    fn checking_footer(&self, cx: &Context<Self>) -> gpui::AnyElement {
+        let left = div()
+            .debug_selector(|| "check-continues".into())
+            .flex_1()
+            .min_w_0()
+            .child(note(t(mode::progress::continues), cx));
+        let right = line().flex_shrink_0().child(tagged(
+            "close-check",
+            Button::new("close-check", t(keys::common::close))
+                .on_click(|_, w, cx| ui::close_dialog(DIALOG, w, cx)),
+        ));
+        action_bar_shell(Some(left), right, cx)
     }
 
     fn reset_footer(&self, form: &reset::Preview, cx: &Context<Self>) -> gpui::AnyElement {

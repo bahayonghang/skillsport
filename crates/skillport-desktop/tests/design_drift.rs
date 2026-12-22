@@ -302,6 +302,7 @@ fn size_tokens_match_the_frontmatter() {
         ("update-dialog-max-h", size::UPDATE_DIALOG_MAX_H),
         ("update-action-bar-h", size::UPDATE_ACTION_BAR_H),
         ("update-inventory-row-h", size::UPDATE_INVENTORY_ROW_H),
+        ("update-progress-row-h", size::UPDATE_PROGRESS_ROW_H),
     ];
     let map = front.get("size").map();
     assert_eq!(map.len(), sizes.len(), "size: every key is mapped");

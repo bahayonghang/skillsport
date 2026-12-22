@@ -75,7 +75,20 @@ pub struct Outcome {
     pub report: Option<Report>,
     pub review: IpcResult<Arc<Review>>,
 }
-pub struct Updated(pub IpcResult<Outcome>);
+/// Which command a finished event belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    Refresh,
+    /// Carries the retried repository ids.
+    Retry(Vec<String>),
+    Load,
+    Preview,
+    Write,
+}
+pub struct Updated {
+    pub kind: Kind,
+    pub result: IpcResult<Outcome>,
+}
 impl EventEmitter<Updated> for CentralModel {}
 
 impl CentralModel {
@@ -113,7 +126,8 @@ impl CentralModel {
         };
         let id = super::next_job_id("desktop-update");
         let epoch = self.target_epoch;
-        let refresh = matches!(command, Command::Refresh | Command::Retry(..));
+        let kind = command.kind();
+        let refresh = matches!(kind, Kind::Refresh | Kind::Retry(_));
         let write = matches!(
             command,
             Command::Apply(_) | Command::Sync(_) | Command::Reset { .. }
@@ -164,7 +178,7 @@ impl CentralModel {
                     model.reload(cx);
                     cx.emit(SummaryChanged);
                 }
-                cx.emit(Updated(result));
+                cx.emit(Updated { kind, result });
                 cx.notify();
             })
             .ok();
@@ -175,6 +189,22 @@ impl CentralModel {
     }
 }
 impl Command {
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Refresh => Kind::Refresh,
+            Self::Retry(ids, _) => Kind::Retry(ids.clone()),
+            Self::Load => Kind::Load,
+            Self::Confirm(_) | Self::Repository(_) | Self::PreviewReset | Self::PreviewMirror => {
+                Kind::Preview
+            }
+            Self::Force(_)
+            | Self::Mirror(_)
+            | Self::Reset { .. }
+            | Self::Sync(_)
+            | Self::Clear
+            | Self::Apply(_) => Kind::Write,
+        }
+    }
     async fn execute(
         self,
         state: &AppState,

@@ -72,13 +72,61 @@ impl Job {
     }
 }
 
+/// Declaration order is display order: running work first, then what needs attention.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RepositoryStatus {
+    Checking,
+    Failed,
+    Completed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepositoryProgress {
+    key: String,
+    pub name: String,
+    pub status: RepositoryStatus,
+}
+
+/// A running check. Repositories that have not started are only part of `total`.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct InventoryProgress {
-    id: String,
-    pub active: std::collections::BTreeMap<String, String>,
+    /// The operation id that its events carry.
+    pub id: String,
+    /// Every repository seen in this run, in the order it first appeared.
+    repositories: Vec<RepositoryProgress>,
     pub completed: usize,
     pub total: usize,
     pub finalizing: bool,
+}
+
+impl InventoryProgress {
+    /// Display order; the stable sort keeps the first appearance inside a group.
+    pub fn rows(&self) -> Vec<&RepositoryProgress> {
+        let mut rows: Vec<_> = self.repositories.iter().collect();
+        rows.sort_by_key(|row| row.status);
+        rows
+    }
+
+    pub fn failed(&self) -> usize {
+        self.repositories
+            .iter()
+            .filter(|row| row.status == RepositoryStatus::Failed)
+            .count()
+    }
+
+    /// A settled repository keeps its result. One served from the cache settles
+    /// without a start.
+    fn track(&mut self, key: &str, name: Option<&String>, status: RepositoryStatus) {
+        match self.repositories.iter_mut().find(|row| row.key == key) {
+            Some(row) if row.status == RepositoryStatus::Checking => row.status = status,
+            Some(_) => {}
+            None => self.repositories.push(RepositoryProgress {
+                key: key.to_owned(),
+                name: name.map_or(key, String::as_str).to_owned(),
+                status,
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -250,18 +298,15 @@ impl Progress {
                 };
                 current.total = p.total;
                 current.completed = current.completed.max(p.completed);
-                match (p.status, &p.repository_key, &p.repository_name) {
-                    ("repository_started", Some(key), Some(name)) => {
-                        current.active.insert(key.clone(), name.clone());
-                    }
-                    ("repository_completed" | "repository_failed", Some(key), _) => {
-                        current.active.remove(key);
-                    }
-                    ("finalizing", _, _) => {
-                        current.active.clear();
-                        current.finalizing = true;
-                    }
-                    _ => {}
+                current.finalizing = p.status == "finalizing";
+                let status = match p.status {
+                    "repository_started" => RepositoryStatus::Checking,
+                    "repository_completed" => RepositoryStatus::Completed,
+                    "repository_failed" => RepositoryStatus::Failed,
+                    _ => return,
+                };
+                if let Some(key) = &p.repository_key {
+                    current.track(key, p.repository_name.as_ref(), status);
                 }
             }
             CoreEvent::UpdateCenterJobProgress(p) if self.updates.id == p.job_id => {
@@ -416,9 +461,9 @@ mod tests {
         p.receive(&snapshot("check", "repository_started", "a", 0));
         p.receive(&snapshot("check", "repository_started", "b", 0));
         p.receive(&snapshot("other", "repository_failed", "a", 1));
-        assert_eq!(p.inventory().unwrap().active.len(), 2);
+        assert_eq!(p.inventory().unwrap().rows().len(), 2);
         p.receive(&snapshot("check", "repository_completed", "b", 1));
-        assert_eq!(p.inventory().unwrap().active["a"], "a");
+        assert_eq!(p.inventory().unwrap().rows()[0].name, "a");
         p.receive(&snapshot("check", "finalizing", "", 2));
         assert!(p.inventory().unwrap().finalizing);
         p.finish_inventory("check");
@@ -458,6 +503,76 @@ mod tests {
         p.finish_update("apply", Status::Cancelled);
         p.receive(&event("apply"));
         assert_eq!(p.job(Family::Update).status, Status::Cancelled);
+    }
+    #[test]
+    fn a_check_keeps_every_repository_with_its_status_in_first_appearance_order() {
+        use skillport_core::services::central_updates::inventory::SkillUpdateInventoryProgressPayload as Payload;
+        use RepositoryStatus::{Checking, Completed as Done, Failed as Broken};
+        let event = |operation: &str, status, repository: Option<&str>, completed| {
+            CoreEvent::UpdateInventoryProgress(Payload {
+                operation_id: operation.into(),
+                status,
+                total: 6,
+                completed,
+                repository_key: repository.map(|name| format!("key:{name}")),
+                repository_name: repository.map(Into::into),
+            })
+        };
+        let mut p = Progress::default();
+        p.receive(&event("check", "repository_started", Some("early"), 0));
+        assert!(p.inventory().is_none(), "nothing runs yet");
+        p.begin_inventory("check");
+        p.receive(&event("check", "started", None, 0));
+        assert!(p.inventory().unwrap().rows().is_empty());
+
+        // Names appear in reverse alphabetical order.
+        for name in ["zeta", "yak", "xeno", "wolf"] {
+            p.receive(&event("check", "repository_started", Some(name), 0));
+        }
+        p.receive(&event("other", "repository_failed", Some("zeta"), 5));
+        p.receive(&event("other", "repository_started", Some("foreign"), 0));
+        p.receive(&event("check", "repository_completed", Some("zeta"), 1));
+        // Served from the cache: settled without a start.
+        p.receive(&event("check", "repository_completed", Some("cached"), 2));
+        p.receive(&event("check", "repository_failed", Some("wolf"), 3));
+        p.receive(&event("check", "repository_failed", Some("xeno"), 4));
+        // Neither a repeated start nor a second result changes a settled repository,
+        // and the count never goes back.
+        p.receive(&event("check", "repository_started", Some("zeta"), 1));
+        p.receive(&event("check", "repository_completed", Some("wolf"), 3));
+
+        let expected = [
+            ("yak", Checking),
+            ("xeno", Broken),
+            ("wolf", Broken),
+            ("zeta", Done),
+            ("cached", Done),
+        ];
+        let assert_rows = |p: &Progress, completed| {
+            let current = p.inventory().unwrap();
+            let rows: Vec<_> = current
+                .rows()
+                .into_iter()
+                .map(|row| (row.name.as_str(), row.status))
+                .collect();
+            assert_eq!(rows, expected);
+            assert_eq!((current.completed, current.failed()), (completed, 2));
+            assert_eq!(current.total, 6);
+        };
+        assert_rows(&p, 4);
+
+        p.receive(&event("check", "finalizing", None, 6));
+        p.receive(&event("check", "repository_completed", Some("yak"), 6));
+        p.receive(&event("check", "repository_started", Some("late"), 6));
+        assert!(p.inventory().unwrap().finalizing);
+        assert_rows(&p, 6);
+
+        // The next check starts from nothing.
+        p.finish_inventory("check");
+        p.begin_inventory("again");
+        p.receive(&event("check", "repository_failed", Some("zeta"), 6));
+        assert!(p.inventory().unwrap().rows().is_empty());
+        assert_eq!(p.inventory().unwrap().completed, 0);
     }
     #[test]
     fn clear_progress_and_cancellation_only_affect_the_current_live_job() {

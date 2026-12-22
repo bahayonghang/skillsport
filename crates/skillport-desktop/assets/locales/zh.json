@@ -2308,7 +2308,17 @@
         "preparing": "正在准备仓库检查…",
         "checking": "已检查 {{completed}} / {{total}} 个可查询的去重远端仓库",
         "finalizing": "正在整理检查结果…",
-        "activeRepositories": "正在检查的可查询远端仓库",
+        "failedCount": "{{count}} 个失败",
+        "repositoryStatus": "{{repository}}：{{status}}",
+        "status": {
+          "checking": "检查中",
+          "completed": "已完成",
+          "failed": "失败"
+        },
+        "continues": "关闭此弹窗后，检查会在后台继续。",
+        "finished": "更新检查已完成，可打开更新中心查看结果。",
+        "finishedWithFailures_one": "更新检查已完成，{{count}} 个仓库失败，可打开更新中心查看详情。",
+        "finishedWithFailures_other": "更新检查已完成，{{count}} 个仓库失败，可打开更新中心查看详情。",
         "aria": "更新检查进度：已完成 {{completed}} / {{total}} 个可查询的去重远端仓库",
         "ariaPreparing": "正在准备更新检查"
       },
