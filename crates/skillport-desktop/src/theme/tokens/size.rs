@@ -73,6 +73,8 @@ pub const UPDATE_CHIP_MIN_W: Pixels = px(96.);
 /// Minimum width for Update Center toolbar selects so controls stay aligned at wide
 /// viewports and the last-refreshed label wraps cleanly below them at 760x480.
 pub const UPDATE_TOOLBAR_SELECT_MIN_W: Pixels = px(232.);
+/// Width the Update Center selection note keeps before the footer button group wraps.
+pub const UPDATE_SELECTION_NOTE_MIN_W: Pixels = px(96.);
 /// Crisp 1 px hairline thickness (top specular rim, tree guide).
 pub const HAIRLINE: Pixels = px(1.);
 /// Recessed Central Facet secondary sidebar width (`212..=220 px`).

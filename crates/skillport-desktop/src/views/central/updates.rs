@@ -1,6 +1,7 @@
 //! Scope and decisions shared by the check, inventory and repository dialogs.
 mod meta;
 mod scope;
+mod selection;
 #[cfg(test)]
 mod tests;
 mod time;
@@ -14,6 +15,7 @@ pub use scope::{
     resolve_check_scope, CheckRepo, CheckScopeInput, CheckScopeLabel, CheckScopeUnit, Opener,
     ResolvedCheckScope,
 };
+pub use selection::{decision_count, selection_summary};
 use skillport_core::services::central_updates::inventory::*;
 use skillport_core::services::{
     central_skills::DeleteCentralSkillPreview,
@@ -518,24 +520,4 @@ fn chosen(paths: &[String], include: impl Fn(&String) -> bool) -> Vec<String> {
         .filter(|p| include(p) && seen.insert(*p))
         .cloned()
         .collect()
-}
-
-pub fn decision_count(d: &SkillUpdateDecisions) -> usize {
-    d.updates.len()
-        + d.keep_missing.len()
-        + d.delete_missing.len()
-        + d.skip_additions.len()
-        + d.unskip_additions.len()
-        + d.import_additions
-            .iter()
-            .map(|g| g.selections.len())
-            .sum::<usize>()
-        + d.remove_platform_duplicates
-            .iter()
-            .map(|g| g.paths.len())
-            .sum::<usize>()
-        + d.remove_deleted_platform_copies
-            .iter()
-            .map(|g| g.paths.len())
-            .sum::<usize>()
 }

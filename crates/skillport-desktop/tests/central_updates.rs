@@ -3240,6 +3240,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         redraw(cx);
     }
 
+    check_footer_selection_and_count_tabs(cx, &h, &pool_for_uc01);
+
     tap(cx, "central-update-center");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);
@@ -3252,4 +3254,319 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         modal_ids(cx).is_empty(),
         "switching Active Target must auto-close the open Update Center dialog"
     );
+}
+
+// UC-11: footer selection summary and muted zero-count tabs.
+
+/// Open Update Center from Central and replace its first load with `review`.
+fn open_center_with_review(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+    review: skillport_desktop::views::central::updates::Review,
+    ready: &'static str,
+) {
+    use skillport_desktop::models::central::updates::{Outcome, Updated};
+    // Hold the only SQLite connection so the real load settles after the fixture.
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let hold_pool = pool.clone();
+    let _hold_task = runtime::spawn(async move {
+        let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+        let _ = held_tx.send(());
+        let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+    });
+    held_rx.recv().expect("sqlite connection held");
+    tap(cx, "central-update-center");
+    wait(cx, "modal-surface");
+    h.central.update(cx, |_, cx| {
+        cx.emit(Updated(Ok(Outcome {
+            mirror: None,
+            reset: None,
+            before_sync: Vec::new(),
+            report: None,
+            review: Ok(std::sync::Arc::new(review)),
+        })));
+    });
+    let _ = release_tx.send(());
+    wait(cx, ready);
+    support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+}
+
+/// `updates` rows `uc11-upd-N` plus `additions` conflict-free `uc11-add-N`.
+fn uc11_review(
+    updates: usize,
+    additions: usize,
+) -> skillport_desktop::views::central::updates::Review {
+    let mut review = skillport_desktop::views::central::updates::Review::empty();
+    review.data.generated_at = "2026-12-21T10:49:12Z".into();
+    for i in 0..updates {
+        review.data.updatable.push(
+            serde_json::from_value(serde_json::json!({
+                "state": {
+                    "skill_id": format!("uc11-upd-{i}"),
+                    "source_type": "manual",
+                    "status": "update_available"
+                }
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..additions {
+        review.data.remote_added.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": "acme/repo",
+                "sourcePath": format!("skills/uc11-add-{i}"),
+                "skillId": format!("uc11-add-{i}"),
+                "skillName": format!("Added {i}"),
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+    }
+    review
+}
+
+/// `(name, selected)` of the accessibility nodes whose element id starts with
+/// `id`, in reading order.
+fn accessible_nodes(cx: &mut VisualTestContext, id: &str) -> Vec<(String, bool)> {
+    let id = format!("Name(\"{id}");
+    redraw(cx);
+    let tree = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree is active");
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let mut nodes = Vec::new();
+    let mut stack = vec![tree["root"].as_str().expect("tree root").to_owned()];
+    while let Some(key) = stack.pop() {
+        let node = &tree["nodes"][&key];
+        if node["element_id"]
+            .as_str()
+            .is_some_and(|name| name.starts_with(&id))
+        {
+            nodes.push((
+                node["aria"]["label"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                node["aria"]["selected"].as_bool().unwrap_or(false),
+            ));
+        }
+        if let Some(children) = node["children"].as_array() {
+            stack.extend(
+                children
+                    .iter()
+                    .rev()
+                    .filter_map(|c| Some(c.as_str()?.into())),
+            );
+        }
+    }
+    nodes
+}
+
+fn assert_footer_selection(cx: &mut VisualTestContext, summary: &str, primary: &str) {
+    for (id, expected) in [
+        ("update-selection-summary", summary),
+        ("apply-decisions", primary),
+    ] {
+        let found = accessible_nodes(cx, id);
+        assert_eq!(found, [(expected.to_owned(), false)], "footer {id}");
+    }
+    wait(cx, "update-selection-summary");
+}
+
+fn set_font_percent(cx: &mut VisualTestContext, percent: u16) {
+    cx.update(|_, cx| {
+        theme::set_font_preference(
+            FontPreference {
+                scale: FontScale::from_percent(percent).unwrap(),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    redraw(cx);
+    redraw(cx);
+}
+
+fn switch_text_language(cx: &mut VisualTestContext, language: Language) {
+    set_language(language);
+    redraw(cx);
+    redraw(cx);
+}
+
+fn check_footer_selection_and_count_tabs(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    // Let earlier toasts expire: they would cover the bottom-right action bar.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(9));
+    redraw(cx);
+    cx.simulate_accessibility_activation();
+    footer_summary_follows_the_selection(cx, h, pool);
+    footer_note_truncates_before_the_primary_button_moves(cx, h, pool);
+}
+
+fn footer_summary_follows_the_selection(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    open_center_with_review(cx, h, pool, uc11_review(4, 5), "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "4 updates, 5 additions", "Apply selected (9)");
+    tap(cx, "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "3 updates, 5 additions", "Apply selected (8)");
+    // Select all and Deselect all only touch updates; additions stay counted.
+    tap(cx, "toggle-selection");
+    assert_footer_selection(cx, "4 updates, 5 additions", "Apply selected (9)");
+    tap(cx, "toggle-selection");
+    assert_footer_selection(cx, "5 additions", "Apply selected (5)");
+    switch_text_language(cx, Language::Zh);
+    assert_footer_selection(cx, "5 项新增", "应用已选项 (5)");
+    tap(cx, "toggle-selection");
+    assert_footer_selection(cx, "4 项更新，5 项新增", "应用已选项 (9)");
+    switch_text_language(cx, Language::En);
+
+    // A renamed import is still one addition; an invalid name replaces the note.
+    tap(cx, "update-tab-added");
+    tap(cx, "edit-addition-0");
+    tap(cx, "choose-rename");
+    tap(cx, "done-edit");
+    assert_footer_selection(cx, "4 updates, 5 additions", "Apply selected (9)");
+    tap(cx, "edit-addition-0");
+    tap(cx, "rename-field");
+    press(cx, "secondary-a backspace");
+    tap(cx, "done-edit");
+    assert_footer_selection(cx, "Enter a new skill ID.", "Apply selected (0)");
+    press(cx, "escape");
+
+    // Updates only: clearing them leaves nothing selected.
+    open_center_with_review(cx, h, pool, uc11_review(2, 0), "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "2 updates", "Apply selected (2)");
+    tap(cx, "update-select-uc11-upd-1");
+    assert_footer_selection(cx, "1 update", "Apply selected (1)");
+    tap(cx, "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "Nothing selected", "Apply selected (0)");
+    tap(cx, "apply-decisions");
+    assert!(
+        cx.debug_bounds("approve-decisions").is_none(),
+        "an empty selection must not open the approval pane"
+    );
+    switch_text_language(cx, Language::Zh);
+    assert_footer_selection(cx, "未选择任何项", "应用已选项 (0)");
+    switch_text_language(cx, Language::En);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+fn footer_note_truncates_before_the_primary_button_moves(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    const BUTTONS: [&str; 4] = [
+        "toggle-selection",
+        "force-update",
+        "clear-inventory",
+        "apply-decisions",
+    ];
+    open_center_with_review(
+        cx,
+        h,
+        pool,
+        multi_digit_regular_review(),
+        "update-select-upd-000",
+    );
+    for (language, summary, primary) in [
+        (
+            Language::En,
+            "128 updates, 14 additions, 11 kept skills",
+            "Apply selected (153)",
+        ),
+        (
+            Language::Zh,
+            "128 项更新，14 项新增，11 项保留",
+            "应用已选项 (153)",
+        ),
+    ] {
+        switch_text_language(cx, language);
+        for percent in [100, 150] {
+            let label = format!("{language:?} {percent}%");
+            set_font_percent(cx, percent);
+            // A bucket without its own actions leaves room for the whole note.
+            tap(cx, "update-tab-orphans");
+            cx.simulate_resize(size(px(1920.), px(1080.)));
+            redraw(cx);
+            redraw(cx);
+            assert_footer_selection(cx, summary, primary);
+            let full = cx.debug_bounds("update-selection-summary").unwrap();
+            let full_apply = cx.debug_bounds("apply-decisions").unwrap();
+
+            tap(cx, "update-tab-updates");
+            cx.simulate_resize(size(px(760.), px(480.)));
+            redraw(cx);
+            redraw(cx);
+            assert_footer_selection(cx, summary, primary);
+            assert_in_action_bar(cx, &BUTTONS, &label);
+            let bar =
+                assert_in_action_bar(cx, &["update-selection-summary", "apply-decisions"], &label);
+            let note = cx.debug_bounds("update-selection-summary").unwrap();
+            let apply = cx.debug_bounds("apply-decisions").unwrap();
+            assert_eq!(
+                note.size.height, full.size.height,
+                "{label}: the note must stay on one line"
+            );
+            assert_eq!(
+                apply.size, full_apply.size,
+                "{label}: the primary button keeps its size"
+            );
+            assert!(
+                (note.center().y - apply.center().y).abs() <= px(1.)
+                    && note.right() <= apply.origin.x,
+                "{label}: note {note:?} sits left of apply {apply:?} on its row"
+            );
+            assert!(
+                bar.right() - apply.right() <= px(25.),
+                "{label}: apply {apply:?} stays at the end of the bar {bar:?}"
+            );
+            hover_tooltip(cx, "update-selection-summary", summary);
+            // Only the short Chinese line at 100% fits this width.
+            if language == Language::En || percent == 150 {
+                assert!(
+                    note.size.width > px(40.) && note.size.width < full.size.width - px(1.),
+                    "{label}: note must truncate: {note:?}, natural {full:?}"
+                );
+            } else {
+                assert_eq!(note.size, full.size, "{label}: the whole note fits");
+            }
+            if language == Language::En {
+                let first = cx.debug_bounds("toggle-selection").unwrap();
+                let last = cx.debug_bounds("clear-inventory").unwrap();
+                assert!(
+                    last.origin.y >= first.bottom(),
+                    "{label}: the button group takes the wrap: {first:?}, {last:?}"
+                );
+            }
+        }
+    }
+    set_font_percent(cx, 100);
+    switch_text_language(cx, Language::En);
+
+    // Multi-digit counts still fit one tab row at a 1024 px wide window.
+    cx.simulate_resize(size(px(1024.), px(640.)));
+    for language in [Language::Zh, Language::En] {
+        switch_text_language(cx, language);
+        assert_all_regular_tabs_single_row(cx, "UC-11 multi-digit @ 1024x640");
+        let bar = assert_in_action_bar(cx, &BUTTONS, "UC-11 multi-digit @ 1024x640");
+        assert!(
+            (bar.size.height - token_size::UPDATE_ACTION_BAR_H).abs() <= px(1.),
+            "{language:?}: a long note must not add a second button row: {bar:?}"
+        );
+    }
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    redraw(cx);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
 }
