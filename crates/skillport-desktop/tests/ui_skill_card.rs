@@ -522,3 +522,788 @@ fn grid_card_status_chip_sits_in_tag_band_preserving_full_title_width(cx: &mut T
         "status chip must render in band 3 alongside tags/add-tag, not band 1: summary={summary:?}, status={status:?}, add_tag={add_tag:?}"
     );
 }
+
+struct ScenarioHarness<S: skillport_desktop::ui::skill_card::Scenario> {
+    list: Entity<CardList<S>>,
+    events: Rc<RefCell<Vec<String>>>,
+    _subscription: Subscription,
+}
+
+impl<S: skillport_desktop::ui::skill_card::Scenario> Render for ScenarioHarness<S> {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::div().size_full().child(self.list.clone())
+    }
+}
+
+fn mount_scenario<S: skillport_desktop::ui::skill_card::Scenario>(
+    cx: &mut TestAppContext,
+    presentation: Presentation,
+    cards: Vec<S>,
+) -> (Entity<ScenarioHarness<S>>, &mut VisualTestContext) {
+    let (view, cx) = mount(cx, move |_, cx: &mut Context<ScenarioHarness<S>>| {
+        let list = cx.new(|cx| {
+            let mut list = CardList::new("scenario-list", presentation, cx);
+            list.set_cards(cards, cx);
+            list
+        });
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let sink = events.clone();
+        let subscription = cx.subscribe(&list, move |_, _, event, _| {
+            sink.borrow_mut().push(match event {
+                CardListEvent::Action { key, action } => format!("{key}:{action:?}"),
+                CardListEvent::PlatformToggle { key, platform_id } => {
+                    format!("{key}:platform:{platform_id}")
+                }
+                CardListEvent::SelectionChanged => "selection".into(),
+                CardListEvent::PresentationChanged(p) => format!("presentation:{p:?}"),
+            });
+        });
+        ScenarioHarness {
+            list,
+            events,
+            _subscription: subscription,
+        }
+    });
+    redraw(cx);
+    (view, cx)
+}
+
+fn card_body_point(
+    cx: &mut VisualTestContext,
+    key: &str,
+    presentation: Presentation,
+) -> gpui::Point<Pixels> {
+    let card = get(cx, format!("skill-card-{key}"));
+    let name = get(cx, format!("skill-card-name-{key}"));
+    match presentation {
+        Presentation::Grid => get(cx, format!("skill-card-summary-{key}")).center(),
+        Presentation::List => {
+            let actions = get(cx, format!("skill-card-actions-{key}"));
+            let x = (name.right() + actions.left()) / 2.;
+            assert!(
+                x > name.right() && x < actions.left(),
+                "expected free list body between name={name:?} and actions={actions:?}"
+            );
+            point(x, card.center().y)
+        }
+    }
+}
+
+fn hovered_cursor(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) -> Option<String> {
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    redraw(cx);
+    let id = cx.update(|window, _| window.window_handle().window_id().as_u64());
+    cx.read(|cx| {
+        cx.debug_state()["windows"]
+            .as_array()?
+            .iter()
+            .find(|w| w["id"].as_u64() == Some(id))?["cursor_style"]
+            .as_str()
+            .map(ToOwned::to_owned)
+    })
+}
+
+fn assert_whole_card_opens_detail<S: skillport_desktop::ui::skill_card::Scenario>(
+    cx: &mut TestAppContext,
+    label: &str,
+    presentation: Presentation,
+    cards: Vec<S>,
+    key: &str,
+) {
+    let (view, cx) = mount_scenario(cx, presentation, cards);
+    let body = card_body_point(cx, key, presentation);
+    assert_eq!(
+        hovered_cursor(cx, body).as_deref(),
+        Some("PointingHand"),
+        "{label} ({presentation:?}): detail-capable card root must show pointer cursor"
+    );
+    cx.simulate_click(body, Modifiers::default());
+    redraw(cx);
+    let list = cx.update(|_, cx| view.read(cx).list.clone());
+    let handle = cx.update(|_, cx| list.focus_handle(cx));
+    assert_eq!(
+        cx.update(|_, cx| list.read(cx).active()),
+        Some(0),
+        "{label} ({presentation:?}): plain click activates the card"
+    );
+    assert!(
+        is_focused(cx, &handle),
+        "{label} ({presentation:?}): plain click focuses the list"
+    );
+    let events = cx.update(|_, cx| view.read(cx).events.borrow().clone());
+    assert_eq!(
+        events,
+        [format!("{key}:Detail")],
+        "{label} ({presentation:?}): plain click on card body must emit Detail once"
+    );
+}
+
+#[gpui::test]
+fn whole_card_click_opens_detail_with_pointer_cursor_across_all_six_scenarios(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::ui::skill_card::{
+        CollectionCard, MarketplaceCard, PlatformCard, SkillsCliCard, VaultCard,
+    };
+
+    for presentation in Presentation::ALL {
+        assert_whole_card_opens_detail(
+            cx,
+            "Central",
+            presentation,
+            vec![CentralCard::new(
+                CardCore::new("c0", "Central Skill").description("Central body copy"),
+            )],
+            "c0",
+        );
+        assert_whole_card_opens_detail(
+            cx,
+            "Platform",
+            presentation,
+            vec![PlatformCard::new(
+                CardCore::new("p0", "Platform Skill").description("Platform body copy"),
+                PlatformRef::new("claude-code", "Claude Code"),
+            )],
+            "p0",
+        );
+        assert_whole_card_opens_detail(
+            cx,
+            "Collection",
+            presentation,
+            vec![CollectionCard::new(
+                CardCore::new("col0", "Collection Skill").description("Collection body copy"),
+            )],
+            "col0",
+        );
+        assert_whole_card_opens_detail(
+            cx,
+            "Marketplace",
+            presentation,
+            vec![MarketplaceCard::new(
+                CardCore::new("m0", "Marketplace Skill").description("Marketplace body copy"),
+            )],
+            "m0",
+        );
+        assert_whole_card_opens_detail(
+            cx,
+            "SkillsCli",
+            presentation,
+            vec![SkillsCliCard::new(
+                CardCore::new("cli0", "CLI Skill").description("CLI body copy"),
+            )],
+            "cli0",
+        );
+        assert_whole_card_opens_detail(
+            cx,
+            "Obsidian",
+            presentation,
+            vec![VaultCard {
+                core: CardCore::new("v0", "Vault Skill").description("Vault body copy"),
+                vault: "notes".into(),
+                central: false,
+            }],
+            "v0",
+        );
+    }
+}
+
+#[gpui::test]
+fn project_card_plain_click_only_activates_focus_without_pointer_cursor_or_action(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::ui::skill_card::{ProjectCard, ProjectOrigin};
+
+    for presentation in Presentation::ALL {
+        let card = ProjectCard::new(
+            CardCore::new("proj0", "Project Skill").description("Project body copy"),
+            PlatformRef::new("codex", "Codex"),
+            ProjectOrigin::Project,
+        );
+        let (view, cx) = mount_scenario(cx, presentation, vec![card]);
+        let body = card_body_point(cx, "proj0", presentation);
+        assert_ne!(
+            hovered_cursor(cx, body).as_deref(),
+            Some("PointingHand"),
+            "ProjectCard ({presentation:?}) has no detail action and must not show pointer cursor"
+        );
+        cx.simulate_click(body, Modifiers::default());
+        redraw(cx);
+        let list = cx.update(|_, cx| view.read(cx).list.clone());
+        let handle = cx.update(|_, cx| list.focus_handle(cx));
+        assert_eq!(cx.update(|_, cx| list.read(cx).active()), Some(0));
+        assert!(is_focused(cx, &handle));
+        let events = cx.update(|_, cx| view.read(cx).events.borrow().clone());
+        assert!(
+            events.is_empty(),
+            "ProjectCard ({presentation:?}) plain click must emit no action, got {events:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn plain_card_click_opens_detail_while_preserving_existing_multi_selection(
+    cx: &mut TestAppContext,
+) {
+    for presentation in Presentation::ALL {
+        let (view, cx) = harness(cx, presentation);
+        let box0 = get(cx, "skill-card-select-k0".into());
+        click_with(cx, box0, Modifiers::default());
+        let box2 = get(cx, "skill-card-select-k2".into());
+        click_with(cx, box2, Modifiers::default());
+        assert_eq!(selected(&view, cx), ["k0", "k2"]);
+
+        let body = card_body_point(cx, "k4", presentation);
+        cx.simulate_click(body, Modifiers::default());
+        redraw(cx);
+        assert_eq!(
+            selected(&view, cx),
+            ["k0", "k2"],
+            "({presentation:?}) plain click must keep existing selection intact"
+        );
+        assert_eq!(
+            events(&view, cx).last().map(String::as_str),
+            Some("k4:Detail"),
+            "({presentation:?}) plain click must emit Detail for clicked card"
+        );
+        let list = list(&view, cx);
+        assert_eq!(cx.update(|_, cx| list.read(cx).active()), Some(4));
+    }
+}
+
+#[gpui::test]
+fn title_plain_click_emits_detail_once_preserves_link_a11y_and_selection(cx: &mut TestAppContext) {
+    use skillport_desktop::i18n::{keys, t_with};
+
+    for presentation in Presentation::ALL {
+        let (view, cx) = harness(cx, presentation);
+        cx.simulate_accessibility_activation();
+        redraw(cx);
+        let expected_label = t_with(keys::central::viewDetailsLabel, &[("name", "skill-1")]);
+        let tree_json = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("accessibility tree is active");
+        let tree: serde_json::Value = serde_json::from_str(&tree_json).unwrap();
+        let has_link = tree["nodes"].as_object().unwrap().values().any(|node| {
+            let aria = &node["aria"];
+            aria["role"].as_str() == Some("Link")
+                && aria["label"].as_str() == Some(expected_label.as_ref())
+                && aria["on_action"]
+                    .as_array()
+                    .is_some_and(|actions| actions.iter().any(|a| a.as_str() == Some("Click")))
+        });
+        assert!(
+            has_link,
+            "({presentation:?}) card title must keep Role::Link and accessible name {expected_label:?}"
+        );
+
+        let box0 = get(cx, "skill-card-select-k0".into());
+        click_with(cx, box0, Modifiers::default());
+        assert_eq!(selected(&view, cx), ["k0"]);
+
+        let title = get(cx, "skill-card-name-k1".into());
+        assert_eq!(
+            hovered_cursor(cx, title.center()).as_deref(),
+            Some("PointingHand")
+        );
+        click_with(cx, title, Modifiers::default());
+        let recorded = events(&view, cx);
+        assert_eq!(
+            recorded.iter().filter(|e| *e == "k1:Detail").count(),
+            1,
+            "({presentation:?}) plain click on title must emit Detail exactly once, got {recorded:?}"
+        );
+        assert_eq!(
+            selected(&view, cx),
+            ["k0"],
+            "({presentation:?}) plain click on title must preserve existing selection"
+        );
+        let list = list(&view, cx);
+        assert_eq!(
+            cx.update(|_, cx| list.read(cx).active()),
+            Some(1),
+            "({presentation:?}) plain click on title must activate the card"
+        );
+    }
+}
+
+#[gpui::test]
+fn modified_click_on_card_title_updates_selection_without_emitting_detail(cx: &mut TestAppContext) {
+    for presentation in Presentation::ALL {
+        let (view, cx) = harness(cx, presentation);
+        let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+
+        let title1 = get(cx, "skill-card-name-k1".into());
+        click_with(cx, title1, secondary);
+        assert_eq!(selected(&view, cx), ["k1"]);
+        assert!(
+            !events(&view, cx).iter().any(|e| e.ends_with(":Detail")),
+            "({presentation:?}) Ctrl/Cmd+click on title must never emit Detail: {:?}",
+            events(&view, cx)
+        );
+
+        let title3 = get(cx, "skill-card-name-k3".into());
+        click_with(cx, title3, Modifiers::shift());
+        assert_eq!(selected(&view, cx), ["k1", "k2", "k3"]);
+        assert!(
+            !events(&view, cx).iter().any(|e| e.ends_with(":Detail")),
+            "({presentation:?}) Shift+click on title must never emit Detail: {:?}",
+            events(&view, cx)
+        );
+
+        let title2 = get(cx, "skill-card-name-k2".into());
+        click_with(cx, title2, secondary);
+        assert_eq!(selected(&view, cx), ["k1", "k3"]);
+        assert!(
+            !events(&view, cx).iter().any(|e| e.ends_with(":Detail")),
+            "({presentation:?}) Ctrl/Cmd+click toggle-off on title must never emit Detail: {:?}",
+            events(&view, cx)
+        );
+    }
+}
+
+#[gpui::test]
+fn modified_click_on_non_selectable_platform_title_never_selects_or_opens_detail(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::ui::skill_card::{PlatformCard, SourceKind};
+
+    let make_rows = || {
+        let make = |id| {
+            PlatformCard::new(
+                CardCore::new(id, format!("name-{id}")).description("Platform row"),
+                PlatformRef::new("claude-code", "Claude Code"),
+            )
+        };
+        let mut plugin = make("plugin");
+        plugin.source_kind = SourceKind::Plugin;
+        let mut locked = make("locked");
+        locked.read_only = true;
+        vec![make("user"), plugin, locked, make("last")]
+    };
+
+    for presentation in Presentation::ALL {
+        let (view, cx) = mount(
+            cx,
+            move |_, cx: &mut Context<ScenarioHarness<PlatformCard>>| {
+                let list = cx.new(|cx| {
+                    let mut list =
+                        CardList::new("platform-mod-list", presentation, cx).selectable();
+                    list.set_cards(make_rows(), cx);
+                    list
+                });
+                let events = Rc::new(RefCell::new(Vec::new()));
+                let sink = events.clone();
+                let subscription = cx.subscribe(&list, move |_, _, event, _| {
+                    sink.borrow_mut().push(match event {
+                        CardListEvent::Action { key, action } => format!("{key}:{action:?}"),
+                        CardListEvent::SelectionChanged => "selection".into(),
+                        _ => "other".into(),
+                    });
+                });
+                ScenarioHarness {
+                    list,
+                    events,
+                    _subscription: subscription,
+                }
+            },
+        );
+        redraw(cx);
+        let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+        let sel = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).list.read(cx).selected_keys())
+        };
+        let recorded =
+            |cx: &mut VisualTestContext| cx.update(|_, cx| view.read(cx).events.borrow().clone());
+
+        let plugin_title = get(cx, "skill-card-name-plugin".into());
+        click_with(cx, plugin_title, secondary);
+        let locked_title = get(cx, "skill-card-name-locked".into());
+        click_with(cx, locked_title, secondary);
+        assert!(
+            sel(cx).is_empty(),
+            "({presentation:?}) non-selectable rows must stay unselected"
+        );
+        assert!(
+            !recorded(cx).iter().any(|e| e.ends_with(":Detail")),
+            "({presentation:?}) modified title click on non-selectable row must never emit Detail: {:?}",
+            recorded(cx)
+        );
+
+        let user_title = get(cx, "skill-card-name-user".into());
+        click_with(cx, user_title, secondary);
+        assert_eq!(sel(cx), ["user"]);
+
+        let plugin_title = get(cx, "skill-card-name-plugin".into());
+        click_with(cx, plugin_title, Modifiers::shift());
+        assert_eq!(sel(cx), ["user"]);
+
+        let last_title = get(cx, "skill-card-name-last".into());
+        click_with(cx, last_title, Modifiers::shift());
+        assert_eq!(sel(cx), ["user", "last"]);
+        assert!(
+            !recorded(cx).iter().any(|e| e.ends_with(":Detail")),
+            "({presentation:?}) modified title clicks must never emit Detail: {:?}",
+            recorded(cx)
+        );
+    }
+}
+
+fn seven_platforms() -> Vec<PlatformRef> {
+    [
+        ("claude-code", "Claude Code"),
+        ("codex", "Codex"),
+        ("cursor", "Cursor"),
+        ("kiro", "Kiro"),
+        ("windsurf", "Windsurf"),
+        ("cline", "Cline"),
+        ("gemini", "Gemini CLI"),
+    ]
+    .into_iter()
+    .map(|(id, name)| PlatformRef::new(id, name))
+    .collect()
+}
+
+#[gpui::test]
+fn card_controls_disabled_busy_slots_and_more_menu_never_bubble_to_detail(cx: &mut TestAppContext) {
+    use skillport_desktop::theme::tokens::{size, spacing};
+    use skillport_desktop::ui::skill_card::{SkillsCliCard, UpdateState, UpdateStatus};
+
+    // 1. List view: checkbox, enabled primary/secondary actions, disabled Update slot,
+    //    busy Update slot, and card-level set_busy primary slot all block Detail.
+    let (view, cx) = harness(cx, Presentation::List);
+    let list_entity = list(&view, cx);
+    let mut disabled_card =
+        CentralCard::new(CardCore::new("k0", "disabled-update").description("desc"));
+    disabled_card.update = None;
+    let mut busy_update_card =
+        CentralCard::new(CardCore::new("k1", "busy-update").description("desc"));
+    busy_update_card.update = Some(UpdateState {
+        status: UpdateStatus::UpdateAvailable,
+        updating: true,
+        error: None,
+    });
+    let busy_card = CentralCard::new(CardCore::new("k2", "busy-card").description("desc"));
+    list_entity.update(cx, |list, cx| {
+        list.set_cards(vec![disabled_card, busy_update_card, busy_card], cx);
+        list.set_busy("k2".into(), true, cx);
+    });
+    redraw(cx);
+
+    // Checkbox reveals secondary slots without emitting Detail.
+    let box0 = get(cx, "skill-card-select-k0".into());
+    click_with(cx, box0, Modifiers::default());
+    let primary0 = get(cx, "skill-card-action-k0-0".into());
+    click_with(cx, primary0, Modifiers::default());
+    let disabled_update0 = get(cx, "skill-card-action-k0-1".into());
+    click_with(cx, disabled_update0, Modifiers::default());
+    let enabled_secondary0 = get(cx, "skill-card-action-k0-2".into());
+    click_with(cx, enabled_secondary0, Modifiers::default());
+
+    let box1 = get(cx, "skill-card-select-k1".into());
+    click_with(cx, box1, Modifiers::default());
+    let busy_update1 = get(cx, "skill-card-action-k1-1".into());
+    click_with(cx, busy_update1, Modifiers::default());
+
+    let busy_primary2 = get(cx, "skill-card-action-k2-0".into());
+    click_with(cx, busy_primary2, Modifiers::default());
+
+    let recorded = events(&view, cx);
+    assert_eq!(
+        recorded,
+        [
+            "selection",
+            "k0:InstallTo",
+            "k0:UninstallFromPlatforms",
+            "selection",
+        ],
+        "List controls and disabled/busy action slots must never emit Detail: {recorded:?}"
+    );
+
+    // 2. Grid view: checkbox, enabled primary action, busy primary slot, `+` add-tag,
+    //    `...` More trigger (plus disabled & enabled menu items), and all 4 platform toggle states.
+    let (view, cx) = harness(cx, Presentation::Grid);
+    let list_entity = list(&view, cx);
+    let mut card0 = CentralCard::new(CardCore::new("k0", "grid-card-0").description("desc"));
+    card0.platform_toggles = vec![
+        PlatformToggle::new(
+            PlatformRef::new("claude-code", "Claude Code"),
+            PlatformIconState::Installed,
+        ),
+        PlatformToggle::new(
+            PlatformRef::new("codex", "Codex"),
+            PlatformIconState::Uninstalled,
+        ),
+        PlatformToggle::new(
+            PlatformRef::new("cursor", "Cursor"),
+            PlatformIconState::Locked,
+        ),
+        PlatformToggle::new(PlatformRef::new("kiro", "Kiro"), PlatformIconState::Busy),
+    ];
+    let card1 = CentralCard::new(CardCore::new("k1", "grid-busy-1").description("desc"));
+    list_entity.update(cx, |list, cx| {
+        list.set_cards(vec![card0, card1], cx);
+        list.set_busy("k1".into(), true, cx);
+    });
+    redraw(cx);
+
+    let box0 = get(cx, "skill-card-select-k0".into());
+    click_with(cx, box0, Modifiers::default());
+    let primary0 = get(cx, "skill-card-action-k0-0".into());
+    click_with(cx, primary0, Modifiers::default());
+    let add_tag0 = get(cx, "skill-card-add-tag-k0".into());
+    click_with(cx, add_tag0, Modifiers::default());
+    let busy_primary1 = get(cx, "skill-card-action-k1-0".into());
+    click_with(cx, busy_primary1, Modifiers::default());
+
+    for id in ["claude-code", "codex", "cursor", "kiro"] {
+        let toggle = get(cx, format!("skill-card-platform-k0-{id}"));
+        click_with(cx, toggle, Modifiers::default());
+    }
+
+    // Open `...` More menu trigger: must not emit Detail.
+    let more_trigger = get(cx, "skill-card-action-k0-1".into());
+    click_with(cx, more_trigger, Modifiers::default());
+    assert!(
+        !events(&view, cx).iter().any(|e| e.ends_with(":Detail")),
+        "More trigger must not emit Detail: {:?}",
+        events(&view, cx)
+    );
+    // Click disabled Update menu item (row 0), then enabled Tags menu item (row 2).
+    let first_row = more_trigger.bottom() + spacing::XS + spacing::XS + size::NAV_ROW / 2.;
+    let menu_x = more_trigger.left() + spacing::MD;
+    cx.simulate_click(point(menu_x, first_row), Modifiers::default());
+    redraw(cx);
+    cx.simulate_click(
+        point(menu_x, first_row + size::NAV_ROW * 2.),
+        Modifiers::default(),
+    );
+    redraw(cx);
+
+    let recorded = events(&view, cx);
+    assert_eq!(
+        recorded,
+        [
+            "selection",
+            "k0:InstallTo",
+            "k0:Tags",
+            "k0:platform:claude-code",
+            "k0:platform:codex",
+            "k0:Tags",
+        ],
+        "Grid controls, busy slots, More menu, and 4-state platform toggles must never emit Detail: {recorded:?}"
+    );
+
+    // 3. SkillsCli disabled Uninstall action slot (uninstall_lock) blocks Detail in List view.
+    let mut locked_cli =
+        SkillsCliCard::new(CardCore::new("cli0", "locked-cli").description("desc"));
+    locked_cli.uninstall_lock = Some("Managed externally".into());
+    let (cli_view, cx) = mount_scenario(cx, Presentation::List, vec![locked_cli]);
+    let card_bounds = get(cx, "skill-card-cli0".into());
+    cx.simulate_mouse_move(card_bounds.center(), None, Modifiers::default());
+    redraw(cx);
+    let locked_uninstall = get(cx, "skill-card-action-cli0-1".into());
+    click_with(cx, locked_uninstall, Modifiers::default());
+    let cli_events = cx.update(|_, cx| cli_view.read(cx).events.borrow().clone());
+    assert!(
+        cli_events.is_empty(),
+        "locked SkillsCli uninstall slot must emit no action or Detail, got {cli_events:?}"
+    );
+}
+
+#[gpui::test]
+fn all_three_platform_overflow_badge_paths_never_bubble_to_detail(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::skill_card::{Placement, PlacementState, SkillsCliCard};
+
+    let seven = seven_platforms();
+    let seven_toggles = || {
+        seven
+            .iter()
+            .cloned()
+            .map(|p| PlatformToggle::new(p, PlatformIconState::Installed))
+            .collect::<Vec<_>>()
+    };
+
+    // Path (a) interactive +N when primary action enabled, and Path (b1) non-interactive +N
+    // when primary action is disabled via set_busy.
+    let (view, cx) = harness(cx, Presentation::Grid);
+    let list_entity = list(&view, cx);
+    let mut enabled_card = CentralCard::new(CardCore::new("p-enabled", "enabled").description("d"));
+    enabled_card.platform_toggles = seven_toggles();
+    let mut busy_card = CentralCard::new(CardCore::new("p-busy", "busy").description("d"));
+    busy_card.platform_toggles = seven_toggles();
+    // Path (c) static platform strip +N on CentralCard (empty platform_toggles, 7 installed).
+    let mut static_central =
+        CentralCard::new(CardCore::new("p-static", "static-strip").description("d"));
+    static_central.installed = seven.clone();
+
+    list_entity.update(cx, |list, cx| {
+        list.set_cards(vec![enabled_card, busy_card, static_central], cx);
+        list.set_busy("p-busy".into(), true, cx);
+    });
+    redraw(cx);
+
+    let badge_enabled = get(cx, "skill-card-platforms-more-p-enabled".into());
+    click_with(cx, badge_enabled, Modifiers::default());
+    let badge_busy = get(cx, "skill-card-platforms-more-p-busy".into());
+    click_with(cx, badge_busy, Modifiers::default());
+    let badge_static = get(cx, "skill-card-platforms-more-p-static".into());
+    click_with(cx, badge_static, Modifiers::default());
+
+    assert_eq!(
+        events(&view, cx),
+        ["p-enabled:InstallTo"],
+        "Path (a) emits InstallTo; Paths (b1) and (c) emit nothing; none emit Detail"
+    );
+
+    // Path (b2) non-interactive +N when primary action is missing (`detail_only`).
+    let (detail_only_view, cx) = mount(
+        cx,
+        move |_, cx: &mut Context<ScenarioHarness<CentralCard>>| {
+            let list = cx.new(|cx| {
+                let mut card = CentralCard::new(
+                    CardCore::new("p-missing", "missing-primary").description("d"),
+                );
+                card.platform_toggles = seven_toggles();
+                let mut list =
+                    CardList::new("detail-only-grid", Presentation::Grid, cx).detail_only();
+                list.set_cards(vec![card], cx);
+                list
+            });
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let sink = events.clone();
+            let subscription = cx.subscribe(&list, move |_, _, event, _| {
+                if let CardListEvent::Action { key, action } = event {
+                    sink.borrow_mut().push(format!("{key}:{action:?}"));
+                }
+            });
+            ScenarioHarness {
+                list,
+                events,
+                _subscription: subscription,
+            }
+        },
+    );
+    redraw(cx);
+    let badge_missing = get(cx, "skill-card-platforms-more-p-missing".into());
+    click_with(cx, badge_missing, Modifiers::default());
+    let detail_only_events = cx.update(|_, cx| detail_only_view.read(cx).events.borrow().clone());
+    assert!(
+        detail_only_events.is_empty(),
+        "Path (b2) +N badge with missing primary action must emit nothing, got {detail_only_events:?}"
+    );
+
+    // Path (c) static platform strip +N on SkillsCliCard (7 ManagedLink placements).
+    let mut cli_card = SkillsCliCard::new(CardCore::new("cli-static", "cli-7").description("d"));
+    cli_card.placements = seven
+        .into_iter()
+        .map(|platform| Placement {
+            platform,
+            state: PlacementState::ManagedLink,
+        })
+        .collect();
+    let (cli_view, cx) = mount_scenario(cx, Presentation::Grid, vec![cli_card]);
+    let badge_cli = get(cx, "skill-card-platforms-more-cli-static".into());
+    click_with(cx, badge_cli, Modifiers::default());
+    let cli_events = cx.update(|_, cx| cli_view.read(cx).events.borrow().clone());
+    assert!(
+        cli_events.is_empty(),
+        "Path (c) static strip +N on SkillsCliCard must emit nothing, got {cli_events:?}"
+    );
+}
+
+#[gpui::test]
+fn opt_in_bottom_scroll_clearance_lifts_last_row_in_list_and_grid_and_clears_when_zero(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{px, ScrollDelta, ScrollEvent};
+    let viewport_h = px(400.);
+    let clearance = px(96.);
+
+    for presentation in [Presentation::List, Presentation::Grid] {
+        let (view, cx) = harness(cx, presentation);
+        cx.simulate_resize(gpui::size(px(720.), viewport_h));
+        let list = list(&view, cx);
+        let mut items = cards(24);
+        items[23].platform_toggles = vec![PlatformToggle::new(
+            PlatformRef::new("claude", "Claude Code"),
+            PlatformIconState::Uninstalled,
+        )];
+        list.update(cx, |list, cx| list.set_cards(items, cx));
+        redraw(cx);
+        redraw(cx);
+
+        assert_eq!(
+            cx.update(|_, cx| list.read(cx).bottom_clearance()),
+            Pixels::ZERO
+        );
+
+        let scroll_bottom = |cx: &mut VisualTestContext| {
+            for _ in 0..8 {
+                cx.simulate_event(ScrollEvent {
+                    position: point(px(200.), px(200.)),
+                    delta: ScrollDelta::Lines(point(0., -100.)),
+                    ..Default::default()
+                });
+                redraw(cx);
+            }
+            redraw(cx);
+        };
+
+        // Baseline: without clearance, last card sits right near viewport bottom.
+        scroll_bottom(cx);
+        let baseline = get(cx, "skill-card-k23".into());
+        assert!(
+            baseline.bottom() > viewport_h - px(48.),
+            "{presentation:?}: baseline last card should reach bottom: {baseline:?}"
+        );
+
+        // With opt-in clearance: scrolling to the bottom lifts the last card completely above `clearance`.
+        list.update(cx, |list, cx| list.set_bottom_clearance(clearance, cx));
+        redraw(cx);
+        scroll_bottom(cx);
+        assert_eq!(
+            cx.update(|_, cx| list.read(cx).bottom_clearance()),
+            clearance
+        );
+        let lifted = get(cx, "skill-card-k23".into());
+        assert!(
+            lifted.bottom() <= viewport_h - clearance + px(1.),
+            "{presentation:?}: last card bottom {:?} must sit at or above {:?} (viewport {viewport_h:?}, clearance {clearance:?})",
+            lifted.bottom(),
+            viewport_h - clearance
+        );
+
+        // Footer/inline control on the last card stays clickable above the dock clearance zone.
+        match presentation {
+            Presentation::Grid => {
+                let toggle = get(cx, "skill-card-platform-k23-claude".into());
+                assert!(toggle.bottom() <= viewport_h - clearance + px(1.));
+                click_with(cx, toggle, Modifiers::default());
+                assert!(
+                    events(&view, cx).contains(&"k23:platform:claude".to_string()),
+                    "last grid card footer toggle must fire above clearance"
+                );
+            }
+            Presentation::List => {
+                let box_bounds = get(cx, "skill-card-select-k23".into());
+                assert!(box_bounds.bottom() <= viewport_h - clearance + px(1.));
+                click_with(cx, box_bounds, Modifiers::default());
+                assert!(selected(&view, cx).contains(&SharedString::from("k23")));
+            }
+        }
+
+        // Clearing opt-in clearance removes the trailing bottom spacer.
+        list.update(cx, |list, cx| list.set_bottom_clearance(Pixels::ZERO, cx));
+        redraw(cx);
+        scroll_bottom(cx);
+        assert_eq!(
+            cx.update(|_, cx| list.read(cx).bottom_clearance()),
+            Pixels::ZERO
+        );
+        let restored = get(cx, "skill-card-k23".into());
+        assert!(
+            restored.bottom() > viewport_h - px(48.),
+            "{presentation:?}: removing clearance must drop bottom spacer: {restored:?}"
+        );
+    }
+}

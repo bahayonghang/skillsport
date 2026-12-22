@@ -196,6 +196,62 @@ fn surface_hairline_stays_visible_between_a_dialog_and_its_card() {
 }
 
 #[test]
+fn surface_hairline_on_step_back_ground_has_exact_rgb_and_stays_distinct() {
+    use crate::theme::contrast::contrast_ratio;
+    let cases = [
+        (
+            "light/mica",
+            Tokens::light(),
+            false,
+            0xEDEDED,
+            0xDADADA,
+            1.15,
+        ),
+        ("dark/mica", Tokens::dark(), false, 0x282828, 0x3B3B3B, 1.20),
+        (
+            "light/opaque",
+            Tokens::light().opaque(),
+            true,
+            0xFCFCFC,
+            0xE8E8E8,
+            1.15,
+        ),
+        (
+            "dark/opaque",
+            Tokens::dark().opaque(),
+            true,
+            0x303030,
+            0x434343,
+            1.25,
+        ),
+    ];
+    for (chain, tokens, opaque_chain, want_ground, want_line, min_ratio) in cases {
+        let ground = tokens.step_back_ground();
+        let line = tokens.surface_hairline(ground);
+        assert_eq!(
+            ground,
+            Tint::solid(want_ground),
+            "{chain}: step_back_ground"
+        );
+        assert_eq!(
+            line,
+            Tint::solid(want_line),
+            "{chain}: surface_hairline(step_back_ground())"
+        );
+        assert_ne!(line, ground, "{chain}: hairline must differ from ground");
+        if opaque_chain {
+            assert_eq!(line.alpha(), 1.0, "{chain}: opaque hairline alpha == 1.0");
+            assert!(line.is_opaque(), "{chain}: opaque hairline must be solid");
+        }
+        let ratio = contrast_ratio(line, ground);
+        assert!(
+            ratio >= min_ratio,
+            "{chain}: {line} on {ground} = {ratio:.2} < {min_ratio}"
+        );
+    }
+}
+
+#[test]
 fn sidebar_spacing_snaps_to_4px_grid_with_gestalt_hierarchy() {
     for (name, value) in [
         ("XS", spacing::XS),
@@ -307,4 +363,40 @@ fn softer_concentric_radii_scale() {
     assert_eq!(f32::from(radius::CARD), 12.0);
     assert_eq!(f32::from(radius::DIALOG), 12.0);
     assert_eq!(f32::from(radius::PILL), 999.0);
+}
+
+#[test]
+fn flyout_accent_pill_composites_raw_accent_wash_over_flyout_across_all_four_chains() {
+    for (mode, want_rgb) in [
+        (super::Mode::Light, 0xDFEBE6),
+        (super::Mode::Dark, 0x36443E),
+    ] {
+        let raw_wash = Tokens::for_mode(mode).accent_wash;
+        for tokens in [Tokens::for_mode(mode), Tokens::for_mode(mode).opaque()] {
+            let pill = tokens.flyout_accent_pill();
+            assert!(pill.is_opaque(), "{mode:?}: pill must be opaque: {pill}");
+            assert_eq!(gpui::Rgba::from(pill).a, 1.0);
+            assert_eq!(pill, raw_wash.over(tokens.flyout()));
+            assert_eq!(pill, Tint::solid(want_rgb), "{mode:?}: {pill}");
+        }
+    }
+
+    // Regression guard: opaque.accent_wash is pre-composited onto content_bg (#303E38);
+    // calling opaque.accent_wash.over(flyout) would silently keep #303E38 instead of #36443E.
+    let dark_opaque = Tokens::dark().opaque();
+    assert_eq!(dark_opaque.accent_wash, Tint::solid(0x303E38));
+    assert_ne!(dark_opaque.flyout_accent_pill(), dark_opaque.accent_wash);
+    assert_eq!(dark_opaque.flyout_accent_pill(), Tint::solid(0x36443E));
+}
+
+#[test]
+fn bulk_dock_clearance_enforces_floor_and_grows_for_wrapped_heights() {
+    use super::size;
+    assert_eq!(f32::from(size::BULK_DOCK_CLEARANCE) % 4.0, 0.0);
+    assert_eq!(
+        size::bulk_dock_clearance(gpui::px(50.)),
+        size::BULK_DOCK_CLEARANCE
+    );
+    assert_eq!(size::bulk_dock_clearance(gpui::px(90.)), gpui::px(122.));
+    assert_eq!(size::bulk_dock_clearance(gpui::px(90.2)), gpui::px(123.));
 }

@@ -40,6 +40,7 @@ pub(super) struct Section {
 pub(super) enum Line {
     Heading(usize),
     Cards(Range<usize>),
+    Spacer,
 }
 
 #[derive(Default)]
@@ -66,6 +67,7 @@ impl Layout {
         presentation: Presentation,
         columns: usize,
         font_scale: FontScale,
+        bottom_clearance: Pixels,
     ) {
         self.lines.clear();
         self.source.clear();
@@ -90,6 +92,10 @@ impl Layout {
                 self.lines.push(Line::Cards(start..end));
                 sizes.push(size(Pixels::ZERO, presentation.row_height_at(font_scale)));
             }
+        }
+        if bottom_clearance > Pixels::ZERO && !self.lines.is_empty() {
+            self.lines.push(Line::Spacer);
+            sizes.push(size(Pixels::ZERO, bottom_clearance));
         }
         self.sizes = Rc::new(sizes);
     }
@@ -120,7 +126,7 @@ impl Layout {
 
 fn cards(line: &Line) -> Option<&Range<usize>> {
     match line {
-        Line::Heading(_) => None,
+        Line::Heading(_) | Line::Spacer => None,
         Line::Cards(range) => Some(range),
     }
 }

@@ -50,7 +50,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
 | Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `ui/skill_card/` (`SkillCard` and virtual `CardList`), `gallery/` (debug `--gallery`) |
-| Central | `shell/central/` toolbar, facets and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
+| Central | `shell/central/` toolbar, facets, bottom floating bulk dock (`bulk_dock.rs`) and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
@@ -83,11 +83,16 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `models/projects.rs` for scan events, `models/projects/source.rs` for core operations,
   [Projects data contract](.trellis/spec/desktop/projects.md) and `tests/projects_page.rs`.
 - GPUI Central card and bulk actions live under `crates/skillport-desktop/src/`.
-  See `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
+  See `shell/central/bulk_dock.rs` (Layer 4 bottom floating capsule bulk dock with
+  opt-in `CardList` bottom scroll clearance and `OverlayLayer` toast offset),
+  `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
   in `shell/settings/platforms.rs` and `models/central/{management,clear,progress}.rs`.
-  `tests/central_management.rs` mounts the shell with isolated installation roots.
+  `tests/central_management.rs` and `tests/central_page/bulk_dock.rs` mount the
+  shell with isolated installation roots.
 - GPUI Central opens ZIP import, folder migration, bundle export/import and tagging
-  from `crates/skillport-desktop/src/shell/central/manage/{transfer,tags}.rs`.
+  from `crates/skillport-desktop/src/shell/central/manage/{transfer,tags}.rs`
+  (including direct AI suggest opening on `Tab::Ai` and `Family::Ai` view/cancel
+  mode while `mutating()` is active).
   See `models/central/{transfer,tags}.rs` for target-scoped work,
   `views/central/portability.rs` for bundle decisions and
   `tests/central_transfers.rs` for the native picker and review flows.
@@ -129,10 +134,39 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `views/platform/batch.rs` validates observations before the shared Central dialogs run.
   `tests/platform_page.rs` exercises the route with an isolated library and agent roots.
 - GPUI skill details live under `crates/skillport-desktop/src/`. Global search opens
-  `Route::Skill`, and Central card names and Enter open `views::detail::open_drawer`.
-  Both use `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`,
+  standalone `Route::Skill` (`980 px` reading cap with page header and back button);
+  plain clicking any detail-capable skill card body (or card name) and pressing `Enter`
+  open the scenario's detail view (`views::detail::open_drawer` for Central, Collections,
+  and Central-linked Obsidian, `open_platform_drawer` for Platform, and local read-only
+  previews for Marketplace, Skills CLI, and unimported Obsidian), while `Ctrl/Cmd+click`,
+  `Shift+click`, and inline card controls isolate selection and actions from opening
+  detail. The shared detail entry points open a centered fixed-height `1120 x 760`
+  (`size::DETAIL_DIALOG_W` / `DETAIL_DIALOG_H`) glass modal via
+  `Dialog::fixed_height().merged_header().step_back().dismiss_on_backdrop()` and
+  `ui::dialog_close_button`. Modal mode renders one `52 px` merged header bar, drops the
+  `980 px` inner width cap, evaluates the `800 px` split threshold against clamped dialog
+  width, and outlines internal reader/inspector cards with
+  `Tokens::surface_hairline(step_back_ground())`. In Ready state for non-read-only Central
+  skills (from Central, Collections, Platform, or Central-linked Obsidian, including when
+  all enabled global platforms are already installed), the merged header renders a compact
+  primary "Install to Platform" button gated by `CentralModel::install_readiness` (disabled
+  with a localized flat tooltip while target-switching, mutating, not ready, projecting, or
+  missing the snapshot row) that dispatches target-scoped `management::OpenInstall` to the
+  retained `CentralPage` to stack `central-manage` above `skill-detail`. `SkillDetailView`
+  subscribes to `management::Finished` and reloads automatically when `succeeded > 0` on
+  the matching active target (updating Installed platforms on all targets and Projects on
+  `TargetKind::Local` only, while remote targets omit local Projects). Real `TargetModel`
+  switches let `central-manage` (with nested `central-platforms`/`edit-platform`) and
+  `collection-picker` unlock and close themselves while `close_for_target_switch` closes
+  `remove-install`, `overwrite-agent-note`, and `skill-detail`; same-target Platform rescan
+  observation loss closes only detail and its own confirmations without breaking unrelated
+  locked write dialogs. Both `Route::Skill` and the shared
+  detail modal share `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`
+  (`views/detail/{explanation,files,metadata,platforms}.rs`),
   `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.
-  The mounted reader and isolated library are exercised in `tests/skill_detail.rs`.
+  Mounted reader, clamping, merged header, live resize, step-back stacking, and contrast
+  checks live in `tests/skill_detail.rs`, `tests/workspace_step_back.rs`, `tests/ui_overlay.rs`,
+  `tests/design_drift.rs`, and `tests/contrast.rs`.
 - The GPUI app updater lives under `crates/skillport-desktop/src/updater/`. The title bar
   and `shell/settings/updates.rs` share `models/app_update.rs`. See `tests/shell_settings.rs`
   and [the isolated NSIS rehearsal](packaging/windows/README.md#app-updates).

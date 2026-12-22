@@ -103,6 +103,7 @@ impl Toast {
 /// The toast stack, newest at the bottom.
 pub(crate) fn render_toasts(
     toasts: &[OpenToast],
+    bottom_offset: gpui::Pixels,
     cx: &mut Context<OverlayLayer>,
 ) -> Option<AnyElement> {
     if toasts.is_empty() {
@@ -160,7 +161,7 @@ pub(crate) fn render_toasts(
             .role(Role::Group)
             .aria_label(t(keys::ui::notifications))
             .absolute()
-            .bottom_0()
+            .bottom(bottom_offset)
             .right_0()
             .p(spacing::LG)
             .flex()

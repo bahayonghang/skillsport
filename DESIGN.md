@@ -127,6 +127,9 @@ size:
   update-action-bar-h: 64px
   update-inventory-row-h: 72px
   update-progress-row-h: 40px
+  detail-dialog-w: 1120px
+  detail-dialog-h: 760px
+  bulk-dock-clearance: 96px
 ---
 <!-- design-atlas: entry=style:native-glass; source=first-party; license=MIT -->
 <!-- palette: emerald; reason: explicit --palette emerald -->
@@ -264,13 +267,13 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 - Pair transparent chrome bars (`40 px` / compact `32 px` title/tab strip, `48 px` / compact `40 px` address row, `44 px` / compact `38 px` command bar) with a `232 px` two-pane Settings navigation rail collapsing to a `52 px` icon strip on narrow widths (`<= 760 px`) and a `1280 px` max-width centered adaptive scrolling detail column (`>= 1080 px` enables balanced 2-column grids and side-by-side preview panes).
 - Full cross-stack shell, setting card wrapping, whole-row expander, live search highlight, Appearance controls, and Home Quick Setup / Quick Access specifications live in the design-atlas skill reference `references/desktop-shell-settings.md`（技能目录内，不在本仓库）。
-- **间距节奏**：页面内边距 `{spacing.page}`（24 px），区块间距 `{spacing.xl}`（24 px），卡片内边距 `{spacing.lg}`（16 px），行内元素间距 `{spacing.sm}`（8 px）；只用 4 的倍数。内容列最大宽度：列表/表格页不设上限（`min-width: 0`），详情阅读区 980 px，设置页详情列采用居中自适应容器，上限 1280 px（详情宽 ≥ 1080 px 时启用双栏卡片与左右并排实时预览）。
+- **间距节奏**：页面内边距 `{spacing.page}`（24 px），区块间距 `{spacing.xl}`（24 px），卡片内边距 `{spacing.lg}`（16 px），行内元素间距 `{spacing.sm}`（8 px）；只用 4 的倍数。内容列最大宽度：列表/表格页不设上限（`min-width: 0`），独立详情历史页（`Route::Skill`）阅读区上限 980 px，共享技能详情居中弹窗逻辑上限 1120 x 760 px（随视口夹紧、移除内层 980 px 宽上限，双栏 800 px 折叠阈值按夹紧后的弹窗实宽判定），设置页详情列采用居中自适应容器，上限 1280 px（详情宽 ≥ 1080 px 时启用双栏卡片与左右并排实时预览）。
 
 ## App Shell
 
-- **表面层级**：Layer 0 窗口材质（Mica / Mica Alt，或不透明 `window-bg`）→ Layer 1 标题栏与侧边栏（透明，直接坐在材质上）→ Layer 2 内容画布 `content-bg`（左侧 1 px `divider` 与侧边栏分隔）→ Layer 3 `card-bg` / `tile-bg` 卡片 → Layer 4 不透明 flyout（菜单、下拉、tooltip、toast）。不再使用 1.x 的浮动圆角外壳面板与 12 px 窗口留白。
+- **表面层级**：Layer 0 窗口材质（Mica / Mica Alt，或不透明 `window-bg`）→ Layer 1 标题栏与侧边栏（透明，直接坐在材质上）→ Layer 2 内容画布 `content-bg`（左侧 1 px `divider` 与侧边栏分隔）→ Layer 3 `card-bg` / `tile-bg` 卡片 → Layer 4 不透明 flyout（菜单、下拉、tooltip、toast、中央技能页底部悬浮批量操作栏）。不再使用 1.x 的浮动圆角外壳面板与 12 px 窗口留白。
 - **标题栏（40 px，自绘）**：左起依次为侧栏收起按钮（`Ctrl+B`）、应用标识、目标切换器（Local / SSH / WSL，显示连接状态点 + 文字）；中部为全局搜索 / 命令面板触发器（`Ctrl+K`，宽 320–480 px，占位文字 `muted`）；右侧为明暗切换与 46×32 px 原生标题按钮（`WindowControlArea::Min/Max/Close`，保留 Snap Layouts）。其余空白全部标记为 `WindowControlArea::Drag`，标题按钮下方保留连续拖拽条；标题栏视图禁止 `.cached(...)`。
-- **页面头（Page Header）**：位于内容画布顶部，高 56 px：`section` 字号标题 + 可选 `meta` 副标题 + 右侧主操作（最多 1 个 `accent` 填充按钮 + 若干次要按钮）。页面级工具栏（搜索、筛选、视图切换、批量操作）放在页面头下方 44 px 命令条，宽度不足时按「完整标签 → 短标签 → 图标 + tooltip → 溢出菜单」逐级降级，依据的是内容区实测宽度而非窗口宽度。
+- **页面头（Page Header）**：位于内容画布顶部，高 56 px：`section` 字号标题 + 可选 `meta` 副标题 + 右侧主操作（最多 1 个 `accent` 填充按钮 + 若干次要按钮）。页面级工具栏（搜索、筛选、视图切换）放在页面头下方 44 px 命令条，宽度不足时按「完整标签 → 短标签 → 图标 + tooltip → 溢出菜单」逐级降级，依据的是内容区实测宽度而非窗口宽度。中央技能页多选批量操作不再放在筛选条下方平铺行，改为在结果区视口底部居中悬浮（`bottom: 16 px`，左右内缩 `16 px`，仅相对中央结果区居中、不覆盖主侧边栏或展开的 Facet 面板，窄窗与 `150%` 字号自动换行不裁切）。
 
 ## Sidebar
 
@@ -672,9 +675,9 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - Keep popups, menus, and secondary windows opaque on Windows 10 (`build < 22621`).
 - Honor reduced-motion settings for **Optical Lens** glides and **Liquid Control** capsule morphs.
 - 所有颜色、字号、圆角、间距只从唯一的 Rust token / typography 模块读取；页面不直接引用 gpui-component 组件，而是经过项目自己的 `ui` 封装层。
-- 菜单、下拉、tooltip、toast 与图表画布自绘：四链恒保持不透明（`flyout` / `chart_canvas`，`alpha == 1.0`）+ 1 px 描边 + `.shadow_none()`；模态遮罩 `scrim` 在 Mica 链为真半透明暗化层（`0 < alpha < 1`，居中 `Dialog` 与保留的 `Sheet` 共用），在 Opaque / 高对比度 / 减透明链无条件预合成至 `alpha == 1.0`；居中 `Dialog` 使用独立玻璃模态面（`dialog_surface`，Mica 链高不透明度微透、Opaque 链 `alpha == 1.0`）配顶部 1 px 镜面内高光（`dialog_top_highlight`）、1 px 描边与模态阴影，支持显式启用带关闭按钮的标准头栏、视口最大高度夹紧内部滚动（`closable()`）以及固定高度、body 自管滚动的宽工作台模式（`fixed_height()`，如更新中心 1024 px 宽的夹紧弹窗、64 px 固定底栏与 72 px 虚拟库存行；托管视图可用 `height_from()` 在打开期间改变高度，更新中心据此在紧凑 480 px 与工作台 760 px 两档间切换，宽度不变：检查表单、检查进度、写入进度、更新确认后的结果摘要与加载失败用紧凑档；库存、更新确认与重置预览的最长列表超过 3 行时用工作台档，否则用紧凑档，库存上方出现结果摘要时也按此判断；重新加载期间保持上一档，切换分桶与改变选择不改变高度）。
-- 弹窗打开时，工作区默认在遮罩后保持可见。唯一例外是工作区退场模式：居中 `Dialog` 须显式启用 `step_back()`，目前只有更新中心启用（含技能详情抽屉发起的更新确认）。Mica 链中，它打开期间标题栏以下只绘制该弹窗、叠在其上的弹窗与 toast；侧栏、页面、状态区和其下的弹窗保持挂载但不绘制，也不接收点击、焦点或快捷键，关闭后滚动位置、选择和焦点原样恢复。遮罩用 `step_back_scrim`（`rgba(0,0,0,0.12)`），弹窗填充用 `step_back_surface`（`flyout` 底色、0.60 alpha），`step_back_shadow` 为无阴影（GPUI 的投影会填满整个弹窗矩形，从下方压暗薄填充），窗口材质透过率约 0.35。切换是即时的，不做整面透明度动画。Opaque / 高对比度 / 减透明链与普通弹窗完全一致。共享的 `scrim`、`dialog_surface`、`dialog_shadow` 数值不变，不得为此模式调整。
-- 弹窗内的列表区使用一个 `card-bg` 卡片表面（`{rounded.well}`、1 px 描边），行内只保留 `divider` 分隔线，空状态在同一表面内居中。描边取 `Tokens::surface_hairline(surface)`，按所在表面合成（退场弹窗传入 `step_back_ground`，即薄填充叠在遮罩与 `window-bg` 上的结果）；共享的 `border` 按 `window-bg` 合成，在深色不透明链的弹窗上几乎看不见。
+- 菜单、下拉、tooltip、toast 与图表画布自绘：四链恒保持不透明（`flyout` / `chart_canvas`，`alpha == 1.0`）+ 1 px 描边 + `.shadow_none()`；中央技能页底部悬浮胶囊批量操作条同属 Layer 4 不透明浮层（`flyout()` 底色 `alpha == 1.0` 杜绝滚动卡片穿透重影、1 px `border`、顶部 1 px 镜面内高光 `dialog_top_highlight`、`{rounded.dialog}` 同心圆角、零外阴影 `.shadow_none()`、阻断指针穿透），已选计数胶囊经 `Tokens::flyout_accent_pill()` 从当前明暗模式的原始 `accent-wash` 合成到 `flyout()`（深色不透明 `#36443E`，浅色不透明 `#DFEBE6`，四链 `alpha == 1.0`），可见时由 `CardList` 追加显式底部滚动留白（基础下限 `size.bulk-dock-clearance = 96px`，换行增高时自适应增长）并同步在无模态打开时抬升右下角 toast 避免遮挡操作按钮（任一模态包括 `step_back` 弹窗打开期间自动归零，恢复标准右下角位置）；模态遮罩 `scrim` 在 Mica 链为真半透明暗化层（`0 < alpha < 1`，居中 `Dialog` 与保留的 `Sheet` 共用），在 Opaque / 高对比度 / 减透明链无条件预合成至 `alpha == 1.0`；居中 `Dialog` 使用独立玻璃模态面（`dialog_surface`，Mica 链高不透明度微透、Opaque 链 `alpha == 1.0`）配顶部 1 px 镜面内高光（`dialog_top_highlight`）、1 px 描边与模态阴影，支持显式启用带关闭按钮的标准头栏与视口最大高度夹紧内部滚动（`closable()`）、固定高度且 body 自管滚动的宽工作台模式（`fixed_height()`，如更新中心 1024 px 宽的夹紧弹窗、64 px 固定底栏与 72 px 虚拟库存行；托管视图可用 `height_from()` 在打开期间改变高度，更新中心据此在紧凑 480 px 与工作台 760 px 两档间切换，宽度不变：检查表单、检查进度、写入进度、更新确认后的结果摘要与加载失败用紧凑档；库存、更新确认与重置预览的最长列表超过 3 行时用工作台档，否则用紧凑档，库存上方出现结果摘要时也按此判断；重新加载期间保持上一档，切换分桶与改变选择不改变高度），以及托管视图自绘 52 px 单顶栏的合并顶栏模式（`merged_header()`，复用视口夹紧、顶部 1 px 镜面高光、`lock_while()`、焦点陷阱、`Esc`/遮罩关闭与焦点恢复，如逻辑上限 1120 x 760 px 的居中技能详情弹窗）。
+- 弹窗打开时，工作区默认在遮罩后保持可见。唯一例外是工作区退场模式：居中 `Dialog` 须显式启用 `step_back()`，目前由更新中心（含技能详情弹窗发起的更新确认）与共享技能详情弹窗（Central、Collections、Platform 与已入中央库的 Obsidian 共用）启用。Mica 链中，它打开期间标题栏以下只绘制顶层退场弹窗、叠在其上的非退场弹窗与 toast；侧栏、页面、状态区和顶层退场弹窗之下的下层弹窗（例如技能详情内打开更新确认时的技能详情本身）保持挂载但不绘制，也不接收点击、焦点或快捷键，关闭后滚动位置、选择和焦点原样恢复；从技能详情内打开非退场确认框（如卸载平台、覆盖 Agent 说明）时，技能详情保持绘制在退场工作区之上。遮罩用 `step_back_scrim`（`rgba(0,0,0,0.12)`），弹窗填充用 `step_back_surface`（`flyout` 底色、0.60 alpha），`step_back_shadow` 为无阴影（GPUI 的投影会填满整个弹窗矩形，从下方压暗薄填充），窗口材质透过率约 0.35。切换是即时的，不做整面透明度动画。Opaque / 高对比度 / 减透明链与普通弹窗完全一致，保持工作区与下层弹窗绘制。共享的 `scrim`、`dialog_surface`、`dialog_shadow` 数值不变，不得为此模式调整。
+- 弹窗内的列表区与内容卡片表面使用 `card-bg`（更新中心列表区用 `{rounded.well}` + 1 px 描边、行内只保留 `divider` 分隔线且空状态在同一表面内居中；技能详情弹窗阅读卡片与右侧信息区块卡片用 `{rounded.card}` + 1 px 描边）。描边取 `Tokens::surface_hairline(surface)`，按所在表面合成（退场弹窗传入 `step_back_ground`，即薄填充叠在遮罩与 `window-bg` 上的结果）；共享的 `border` 按 `window-bg` 合成，在深色不透明链的弹窗上几乎看不见。
 - 长列表（技能、日志、导入预览、用量表）一律虚拟化，行高固定，加载用同高骨架。
 - 交互控件都要有显式 `.id(...)`、角色与可访问名称；图标按钮必须有 tooltip 与可访问名称。
 

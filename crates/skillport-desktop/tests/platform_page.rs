@@ -139,9 +139,49 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
     redraw(cx);
     tap(cx, "skill-card-plugin");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-tabs");
+    assert!(
+        cx.debug_bounds("detail-modal-install").is_none(),
+        "read-only plugin skill opened from Platform page must hide header install button"
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    // Non-read-only Central-backed skill opened from Platform page shows enabled header install button.
+    tap(cx, "skill-card-user");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-tabs");
+    wait(cx, "detail-modal-install");
+    tap(cx, "detail-modal-install");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    press(cx, "enter");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "skill-card-plugin");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-tabs");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
+    let detail_surface = cx.debug_bounds("modal-surface").unwrap();
+    let detail_header = cx.debug_bounds("detail-modal-header").unwrap();
+    assert!(
+        (detail_header.origin.y - detail_surface.origin.y).abs() <= gpui::px(2.),
+        "platform detail modal must have a single merged header"
+    );
+    assert!(
+        (detail_surface.origin.x - (gpui::px(1200.) - detail_surface.right())).abs()
+            <= gpui::px(2.),
+        "platform detail modal must be centered: {detail_surface:?}"
+    );
     press(cx, "escape");
     wait(cx, "skill-card-select-user");
     tap(cx, "skill-card-select-user");
@@ -261,7 +301,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         "cleanup review must not trap focus"
     );
     tap(cx, "skill-card-plugin");
-    press(cx, "enter");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
     let (db, plugin) = cx
         .foreground_executor()

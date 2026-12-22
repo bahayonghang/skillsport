@@ -128,6 +128,12 @@ impl Pages {
         let visible = matches!(route, Route::Dashboard);
         self.dashboard
             .update(cx, |page, cx| page.layout(visible, content_width, cx));
+        let central_offset = if matches!(route, Route::Central) {
+            self.central.read(cx).toast_bottom_offset(cx)
+        } else {
+            gpui::Pixels::ZERO
+        };
+        crate::ui::set_toast_bottom_offset(central_offset, window, cx);
         // A detail model is scoped to its observation, unlike the long-lived list.
         if !matches!(route, Route::Skill(key) if self.detail.as_ref().is_some_and(|(active, _)| active == key))
         {

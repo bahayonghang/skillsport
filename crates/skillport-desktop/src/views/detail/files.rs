@@ -108,7 +108,7 @@ impl SkillDetailView {
                 model.open_path(directory.clone(), window, cx)
             });
         });
-        let tree = section(t(strings::fileTreeTitle), cx).child(open);
+        let tree = self.section(t(strings::fileTreeTitle), cx).child(open);
         if let Err(error) = &detail.files {
             return tree.child(format_backend_error(error));
         }

@@ -247,6 +247,9 @@ fn inventory_is_local_and_selectable(cx: &mut TestAppContext) {
         .unwrap()
         .contains(&"install:org/repo:next:cursor".into()));
     tap(cx, "skill-card-alpha");
+    wait(cx, "cli-document");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
     press(cx, "enter");
     wait(cx, "cli-document");
     tap(cx, "cli-placement-0");
@@ -424,7 +427,6 @@ fn pending_recovery_blocks_apply_from_detail(cx: &mut TestAppContext) {
     );
     wait(cx, "skills-cli-ready");
     tap(cx, "skill-card-alpha");
-    press(cx, "enter");
     wait(cx, "cli-document");
     tap(cx, "cli-detail-update");
     tap(cx, "cli-update-apply");

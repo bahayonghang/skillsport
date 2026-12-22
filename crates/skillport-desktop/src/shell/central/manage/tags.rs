@@ -1,6 +1,6 @@
 use super::*;
 use crate::models::central::{
-    progress::{Family, Status},
+    progress::{Family, Job, Status},
     tags::{EditTags, Profile},
     transfer::Visit,
 };
@@ -8,7 +8,7 @@ use skillport_core::{db::SkillAiTagReview, ipc_error::IpcResult};
 
 const ID: &str = "central-tags";
 #[derive(PartialEq, Eq, Clone, Copy)]
-enum Tab {
+pub(in crate::shell::central) enum Tab {
     Manual,
     Ai,
     Review,
@@ -21,20 +21,34 @@ impl CentralPage {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.categorize_on(key, Tab::Manual, w, cx);
+    }
+
+    pub(in crate::shell::central) fn categorize_on(
+        &self,
+        key: Option<SharedString>,
+        initial_tab: Tab,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(lib) = self.library.as_ref() else {
             return;
         };
         let model = self.central.read(cx);
         let visit = model.visit(&lib.target);
         let target = self.target.read(cx).state();
+        let ai_active = model.tasks().job(Family::Ai).status.active();
+        let mutating = model.mutating();
+        let allow_ai_view = initial_tab == Tab::Ai && key.is_none() && ai_active;
         if self.projecting.is_some()
             || target.active().id != lib.target
             || target.switching().is_some()
             || !model.current(&visit)
-            || model.mutating()
+            || (mutating && !allow_ai_view)
         {
             return;
         }
+        let defer_profile = initial_tab == Tab::Ai && mutating;
         let card = key.is_some();
         let scope = key.map(|k| vec![k.to_string()]).unwrap_or_else(|| {
             self.list
@@ -73,10 +87,11 @@ impl CentralPage {
                 search,
                 locked: locked.clone(),
                 close: close.clone(),
-                tab: Tab::Manual,
+                tab: initial_tab,
                 chosen: HashSet::new(),
                 reviews: Vec::new(),
                 profile: None,
+                profile_deferred: defer_profile,
                 error: None,
                 scroll: ui::VirtualListScrollHandle::new(),
             }
@@ -89,10 +104,13 @@ impl CentralPage {
                 c::categorizePanelTitle
             }),
         )
-        .body(drawer)
+        .body(drawer.clone())
         .lock_while(locked)
         .open(w, cx);
         close.focus(w, cx);
+        if initial_tab == Tab::Ai && !mutating {
+            drawer.update(cx, |tags, cx| tags.load_profile(w, cx));
+        }
     }
 }
 struct Tags {
@@ -109,6 +127,7 @@ struct Tags {
     chosen: HashSet<String>,
     reviews: Vec<SkillAiTagReview>,
     profile: Option<Profile>,
+    profile_deferred: bool,
     error: Option<SharedString>,
     scroll: ui::VirtualListScrollHandle,
 }
@@ -117,12 +136,15 @@ fn tagged(id: &'static str, el: impl IntoElement) -> Div {
     div().debug_selector(move || id.into()).child(el)
 }
 impl Tags {
-    fn check(&self, w: &mut Window, cx: &mut Context<Self>) {
+    fn check(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.central.read(cx).current(&self.visit)
             || self.target.read(cx).state().active().id != self.visit.target
         {
             self.locked.set(false);
             ui::close_dialog(ID, w, cx);
+        } else if self.profile_deferred && self.tab == Tab::Ai && self.ready(cx) {
+            self.profile_deferred = false;
+            self.load_profile(w, cx);
         } else {
             cx.notify();
         }
@@ -164,11 +186,61 @@ impl Tags {
         })
         .detach();
     }
+    fn load_profile(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.ready(cx) {
+            return;
+        }
+        self.profile = None;
+        let work = self.central.update(cx, |m, cx| m.profile(&self.visit, cx));
+        self.wait(work, w, cx, |p, profile, _, _| p.profile = Some(profile));
+    }
+    fn start_suggest(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.ready(cx) {
+            return;
+        }
+        self.error = None;
+        let central = self.central.clone();
+        let visit = self.visit.clone();
+        let task = self
+            .central
+            .update(cx, |m, cx| m.suggest(&self.visit, self.scope.clone(), cx));
+        cx.notify();
+        cx.spawn_in(w, async move |this, cx| {
+            let result = task.await;
+            if let Err(e) = result {
+                let message = i18n::format_backend_error(&e);
+                let current = cx
+                    .update(|_, cx| central.read(cx).current(&visit))
+                    .unwrap_or(false);
+                if !current {
+                    return;
+                }
+                if this
+                    .update_in(cx, |p, w, cx| {
+                        p.error = Some(message.clone());
+                        Toast::error(message.clone()).push(w, cx);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    let _ = cx.update(|w, cx| Toast::error(message).push(w, cx));
+                }
+                return;
+            }
+            let _ = this.update_in(cx, |p, _, cx| {
+                if p.central.read(cx).current(&p.visit) {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
     fn tab(&mut self, tab: Tab, w: &mut Window, cx: &mut Context<Self>) {
         if !self.ready(cx) {
             return;
         }
         self.tab = tab;
+        self.profile_deferred = false;
         self.scroll = ui::VirtualListScrollHandle::new();
         self.error = None;
         match tab {
@@ -178,11 +250,7 @@ impl Tags {
                 let work = self.central.update(cx, |m, cx| m.reviews(&self.visit, cx));
                 self.wait(work, w, cx, |p, rows, _, _| p.reviews = rows);
             }
-            Tab::Ai => {
-                self.profile = None;
-                let work = self.central.update(cx, |m, cx| m.profile(&self.visit, cx));
-                self.wait(work, w, cx, |p, profile, _, _| p.profile = Some(profile));
-            }
+            Tab::Ai => self.load_profile(w, cx),
         }
     }
     fn edit(&mut self, edit: EditTags, w: &mut Window, cx: &mut Context<Self>) {
@@ -205,6 +273,7 @@ impl Tags {
         });
     }
     fn scope(&self, cx: &Context<Self>) -> Div {
+        let busy = self.locked.get() || self.central.read(cx).mutating();
         let mut row = line()
             .flex_wrap()
             .child(count(c::selectedSkillSummary, self.scope.len()));
@@ -212,33 +281,30 @@ impl Tags {
             ("filter", c::selectCurrentFilter, false),
             ("uncategorized", c::selectUncategorized, true),
         ] {
-            row = row.child(
-                Button::new(id, t(label))
-                    .ghost()
-                    .disabled(self.locked.get())
-                    .on_click(cx.listener(move |p, _, _, cx| {
-                        if let Some(lib) = p.central.read(cx).library() {
-                            let eligible = lib
-                                .rows
-                                .iter()
-                                .filter(|r| !untagged || r.untagged())
-                                .map(|r| &r.skill.id)
-                                .collect::<HashSet<_>>();
-                            p.scope = p
-                                .results
-                                .iter()
-                                .filter(|s| eligible.contains(s))
-                                .cloned()
-                                .collect();
-                            cx.notify();
-                        }
-                    })),
-            );
+            row = row.child(Button::new(id, t(label)).ghost().disabled(busy).on_click(
+                cx.listener(move |p, _, _, cx| {
+                    if let Some(lib) = p.central.read(cx).library() {
+                        let eligible = lib
+                            .rows
+                            .iter()
+                            .filter(|r| !untagged || r.untagged())
+                            .map(|r| &r.skill.id)
+                            .collect::<HashSet<_>>();
+                        p.scope = p
+                            .results
+                            .iter()
+                            .filter(|s| eligible.contains(s))
+                            .cloned()
+                            .collect();
+                        cx.notify();
+                    }
+                }),
+            ));
         }
         row
     }
     fn manual(&self, lib: &Library, cx: &Context<Self>) -> Div {
-        let busy = self.locked.get();
+        let busy = self.locked.get() || self.central.read(cx).mutating();
         let mut body = stack();
         let assigned = if self.card {
             let Some(row) = lib
@@ -411,7 +477,11 @@ impl Tags {
                     .debug_selector(move || format!("review-{i}-{j}"))
                     .child(
                         Button::new(("decision", i * 3 + j), t(key))
-                            .disabled(self.locked.get() || j == 2 && self.chosen.is_empty())
+                            .disabled(
+                                self.locked.get()
+                                    || self.central.read(cx).mutating()
+                                    || j == 2 && self.chosen.is_empty(),
+                            )
                             .on_click(cx.listener(move |p, _, w, cx| p.edit(edit.clone(), w, cx))),
                     ),
             );
@@ -419,89 +489,24 @@ impl Tags {
         row.child(note(r.reason.clone(), cx).truncate())
             .child(actions)
     }
-    fn ai(&self, cx: &Context<Self>) -> Div {
-        let m = self.central.read(cx);
-        let j = m.tasks().job(Family::Ai);
-        let mut body = stack().child(self.scope(cx));
-        let Some(profile) = self.profile.as_ref() else {
-            return body;
-        };
-        if !profile.configured {
-            body = body.child(note(t(c::aiTaggingConfigureReason), cx));
-        }
-        if profile.concurrency > 1 || profile.interval < 4000 || !profile.stop {
-            body = body
-                .child(t(c::aiTagRateRiskTitle))
-                .child(note(t(c::aiTagRateHint), cx));
-            if profile.concurrency > 1 {
-                body = body.child(note(
-                    count(c::aiTagRateRiskConcurrency, profile.concurrency),
-                    cx,
-                ));
-            }
-            if profile.interval < 4000 {
-                body = body.child(note(
-                    t_with(
-                        c::aiTagRateRiskInterval,
-                        &[("interval", &profile.interval.to_string())],
-                    ),
-                    cx,
-                ));
-            }
-            if !profile.stop {
-                body = body.child(note(t(c::aiTagRateRiskStopOff), cx));
-            }
-        } else {
-            body = body.child(note(t(c::aiTagRateProfileTitle), cx));
-        }
-        if j.status.active() {
-            body = body
-                .child(ui::ProgressBar::new(
-                    "ai",
-                    j.ratio(),
-                    t(c::aiTagProgressTitle),
-                ))
-                .child(
-                    Button::new("cancel-ai", t(keys::common::cancel))
-                        .disabled(j.status != Status::Running || j.total == 0)
-                        .on_click(cx.listener(|p, _, _, cx| {
-                            p.central.update(cx, |m, cx| m.cancel_job(Family::Ai, cx))
-                        })),
-                );
-        } else {
-            body = body
-                .child(note(count(c::aiPreview, self.scope.len()), cx))
-                .child(tagged(
-                    "suggest-tags",
-                    Button::new("suggest", count(c::aiSuggestSelected, self.scope.len()))
-                        .primary()
-                        .disabled(self.locked.get() || self.scope.is_empty() || !profile.configured)
-                        .on_click(cx.listener(|p, _, w, cx| {
-                            if !p.ready(cx) {
-                                return;
-                            }
-                            let task = p
-                                .central
-                                .update(cx, |m, cx| m.suggest(&p.visit, p.scope.clone(), cx));
-                            p.wait(task, w, cx, |_, (), _, _| ());
-                        })),
-                ));
-        }
-        if j.status != Status::Idle {
-            body = body.child(
+    fn ai_job_details(&self, m: &CentralModel, j: &Job, cx: &Context<Self>) -> Div {
+        let mut details = stack().child(
+            div().debug_selector(|| "ai-summary".into()).child(
                 line()
                     .flex_wrap()
                     .child(count(c::aiTagSucceeded, j.succeeded))
                     .child(count(c::aiTagFailed, j.failed))
                     .child(count(c::aiTagLowConfidence, j.reviews)),
-            );
-            if m.tagging.rate_limited {
-                body = body.child(t(c::aiTagRateLimitDetected));
-            }
-            if j.status == Status::Cancelled {
-                body = body.child(t(c::aiTagCancelledSummary));
-            }
-            let n = m.tagging.items.len();
+            ),
+        );
+        if m.tagging.rate_limited {
+            details = details.child(t(c::aiTagRateLimitDetected));
+        }
+        if j.status == Status::Cancelled {
+            details = details.child(t(c::aiTagCancelledSummary));
+        }
+        let n = m.tagging.items.len();
+        if n > 0 {
             let rows = ui::virtual_list(
                 cx.entity(),
                 "ai-items",
@@ -538,7 +543,89 @@ impl Tags {
             )
             .track_scroll(&self.scroll)
             .size_full();
-            body = body.child(div().h(size::NAV_ROW * n.min(6) as f32).child(rows));
+            details = details.child(
+                div()
+                    .debug_selector(|| "ai-items".into())
+                    .h(size::NAV_ROW * n.min(6) as f32)
+                    .child(rows),
+            );
+        }
+        details
+    }
+    fn ai(&self, cx: &Context<Self>) -> Div {
+        let m = self.central.read(cx);
+        let j = m.tasks().job(Family::Ai);
+        let mut body = stack().child(self.scope(cx));
+        // Render active AI job progress, cancel control, status summary, and item list
+        // BEFORE checking `self.profile` so live monitoring/cancellation never depends on
+        // profile readiness (whether unloaded, deferred while `mutating()`, or failed).
+        if j.status.active() {
+            body = body
+                .child(tagged(
+                    "ai-progress",
+                    ui::ProgressBar::new("ai", j.ratio(), t(c::aiTagProgressTitle)),
+                ))
+                .child(tagged(
+                    "cancel-ai",
+                    Button::new("cancel-ai", t(keys::common::cancel))
+                        .disabled(j.status != Status::Running || j.total == 0)
+                        .on_click(cx.listener(|p, _, _, cx| {
+                            p.central.update(cx, |m, cx| m.cancel_job(Family::Ai, cx))
+                        })),
+                ));
+        }
+        if j.status != Status::Idle {
+            body = body.child(self.ai_job_details(m, j, cx));
+        }
+        let Some(profile) = self.profile.as_ref() else {
+            if !j.status.active() && self.locked.get() {
+                body = body.child(note(t(keys::common::loading), cx));
+            }
+            return body;
+        };
+        if !profile.configured {
+            body = body.child(note(t(c::aiTaggingConfigureReason), cx));
+        }
+        if profile.concurrency > 1 || profile.interval < 4000 || !profile.stop {
+            body = body
+                .child(t(c::aiTagRateRiskTitle))
+                .child(note(t(c::aiTagRateHint), cx));
+            if profile.concurrency > 1 {
+                body = body.child(note(
+                    count(c::aiTagRateRiskConcurrency, profile.concurrency),
+                    cx,
+                ));
+            }
+            if profile.interval < 4000 {
+                body = body.child(note(
+                    t_with(
+                        c::aiTagRateRiskInterval,
+                        &[("interval", &profile.interval.to_string())],
+                    ),
+                    cx,
+                ));
+            }
+            if !profile.stop {
+                body = body.child(note(t(c::aiTagRateRiskStopOff), cx));
+            }
+        } else {
+            body = body.child(note(t(c::aiTagRateProfileTitle), cx));
+        }
+        if !j.status.active() {
+            body = body
+                .child(note(count(c::aiPreview, self.scope.len()), cx))
+                .child(tagged(
+                    "suggest-tags",
+                    Button::new("suggest", count(c::aiSuggestSelected, self.scope.len()))
+                        .primary()
+                        .disabled(
+                            self.locked.get()
+                                || m.mutating()
+                                || self.scope.is_empty()
+                                || !profile.configured,
+                        )
+                        .on_click(cx.listener(|p, _, w, cx| p.start_suggest(w, cx))),
+                ));
         }
         body
     }
@@ -546,6 +633,7 @@ impl Tags {
 impl Render for Tags {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = stack();
+        let tab_busy = self.locked.get() || self.central.read(cx).mutating();
         if !self.card {
             let mut tabs = line().flex_wrap();
             for (id, label, tab) in [
@@ -553,7 +641,7 @@ impl Render for Tags {
                 ("tags-ai", c::categorizeTab::ai, Tab::Ai),
                 ("tags-review", c::categorizeTab::review, Tab::Review),
             ] {
-                let mut button = Button::new(id, t(label)).disabled(self.locked.get());
+                let mut button = Button::new(id, t(label)).disabled(tab_busy);
                 if self.tab == tab {
                     button = button.icon(IconName::Check);
                 }

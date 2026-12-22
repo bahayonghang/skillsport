@@ -246,9 +246,7 @@ impl Page {
         let Some(skill) = model.row(key) else {
             return;
         };
-        if model.busy(key) {
-            return;
-        }
+        let busy = model.busy(key);
         match action {
             VaultAction::Detail => {
                 if let Some(id) = view::central_id(skill) {
@@ -257,7 +255,7 @@ impl Page {
                     self.document(skill.clone(), w, cx);
                 }
             }
-            VaultAction::Central => {
+            VaultAction::Central if !busy => {
                 // The successful import removes this action. Keep history keys
                 // routed while its row is replaced by the refreshed catalog.
                 self.focus.focus(w, cx);
@@ -270,7 +268,8 @@ impl Page {
                         .update(cx, |l, cx| l.set_busy(key.to_owned().into(), true, cx));
                 }
             }
-            VaultAction::Platform => self.install(skill.clone(), w, cx),
+            VaultAction::Platform if !busy => self.install(skill.clone(), w, cx),
+            VaultAction::Central | VaultAction::Platform => {}
         }
     }
     fn vault(&self, index: usize, cx: &Context<Self>) -> AnyElement {

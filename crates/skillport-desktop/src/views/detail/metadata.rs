@@ -74,7 +74,7 @@ fn field(title: SharedString, text: impl Into<SharedString>, cx: &App) -> Div {
 impl SkillDetailView {
     pub(super) fn metadata(&self, detail: &Detail, cx: &mut Context<Self>) -> Div {
         let skill = &detail.skill;
-        let mut card = section(t(strings::metadata), cx);
+        let mut card = self.section(t(strings::metadata), cx);
         if let Some(services) = cx.try_global::<DetailServices>() {
             let model = services.central.clone();
             let target = services.target.read(cx).state().active().id.clone();
@@ -248,8 +248,9 @@ impl SkillDetailView {
     }
 
     pub(super) fn collections(&self, detail: &Detail, cx: &App) -> Div {
-        let mut card =
-            section(t(strings::collections), cx).debug_selector(|| "detail-collections".into());
+        let mut card = self
+            .section(t(strings::collections), cx)
+            .debug_selector(|| "detail-collections".into());
         if detail.skill.is_central
             && cx
                 .try_global::<crate::shell::collections::Shared>()
@@ -294,16 +295,19 @@ impl SkillDetailView {
     }
 
     pub(super) fn projects(&self, detail: &Detail, cx: &App) -> Option<Div> {
-        let card =
-            section(t(strings::projectsUsingSkill), cx).debug_selector(|| "detail-projects".into());
+        let card = self
+            .section(t(strings::projectsUsingSkill), cx)
+            .debug_selector(|| "detail-projects".into());
         Some(match detail.projects.as_ref()? {
             Err(error) => card.child(format_backend_error(error)),
             Ok(rows) if rows.is_empty() => card.child(t(strings::projectsUsingSkillEmpty)),
             Ok(rows) => card.children(rows.iter().enumerate().map(|(i, row)| {
+                let tag = format!("detail-project-{}", row.project_name);
                 with_tooltip(
                     ("project-path", i),
                     row.project_path.clone().into(),
                     div()
+                        .debug_selector(move || tag.clone())
                         .flex()
                         .items_center()
                         .gap(spacing::SM)

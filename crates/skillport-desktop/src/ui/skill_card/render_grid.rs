@@ -6,8 +6,8 @@
 
 use gpui::{
     accesskit::Toggled, div, AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window,
+    MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window,
 };
 use gpui_base::A11yDisabledExt as _;
 
@@ -334,6 +334,7 @@ fn platform_toggle_strip<A: Copy + 'static>(
         .map(|(i, toggle)| platform_toggle_button(parts, i, toggle, tokens, window, cx))
         .collect();
     let more_el = (more > 0).then(|| {
+        let selector_key = model.key.clone();
         let count = more.to_string();
         let rest = model.platform_toggles[shown.len()..]
             .iter()
@@ -343,6 +344,7 @@ fn platform_toggle_strip<A: Copy + 'static>(
         let tip_rest = rest.clone();
         let mut badge = div()
             .id("platforms-more")
+            .debug_selector(move || format!("skill-card-platforms-more-{selector_key}"))
             .flex()
             .flex_shrink_0()
             .items_center()
@@ -373,6 +375,11 @@ fn platform_toggle_strip<A: Copy + 'static>(
             if state::focus_visible(&focus, window) {
                 badge = badge.shadow(state::ring(tokens.accent));
             }
+        } else {
+            badge = badge
+                .cursor_default()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         }
         badge
     });
@@ -455,9 +462,8 @@ fn platform_toggle_button<A: Copy + 'static>(
     } else {
         button
             .cursor_default()
-            .on_click(|_, _, cx| {
-                cx.stop_propagation();
-            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .a11y_disabled(true)
             .into_any_element()
     }
@@ -489,7 +495,13 @@ fn static_platform_strip<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<Any
                     .circle(PlatformIconState::Installed)
             }))
             .children((more > 0).then(|| {
+                let selector_key = model.key.clone();
                 div()
+                    .id("platforms-more")
+                    .debug_selector(move || format!("skill-card-platforms-more-{selector_key}"))
+                    .cursor_default()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .text_role(TextRole::Meta)
                     .text_color(tokens.muted)
                     .child(t_with(keys::skillCard::moreTags, &[("count", &count)]))

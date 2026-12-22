@@ -500,7 +500,7 @@ fn skills_sh_can_reinstall_after_the_same_library_removes_the_import(cx: &mut Te
     tap(cx, "market-community-query");
     cx.simulate_input("review");
     press(cx, "enter");
-    tap(cx, "skill-card-name-skills.sh:sample/repo:remote");
+    tap(cx, "skill-card-skills.sh:sample/repo:remote");
     wait(cx, "market-markdown");
     tap(cx, "market-install");
     wait(cx, "market-platforms");

@@ -25,6 +25,12 @@ fn tap(cx: &mut VisualTestContext, id: &'static str) {
     let p = cx.debug_bounds(id).unwrap().center();
     click(cx, p.x, p.y)
 }
+fn hover(cx: &mut VisualTestContext, id: &'static str) {
+    wait(cx, id);
+    let p = cx.debug_bounds(id).unwrap().center();
+    cx.simulate_mouse_move(p, None, gpui::Modifiers::default());
+    redraw(cx);
+}
 
 #[gpui::test]
 fn collection_workflow(cx: &mut TestAppContext) {
@@ -108,10 +114,33 @@ fn collection_workflow(cx: &mut TestAppContext) {
         },
     );
     wait(cx, "detail-collections");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    let detail_surface = cx.debug_bounds("modal-surface").unwrap();
+    let detail_header = cx.debug_bounds("detail-modal-header").unwrap();
+    assert!(
+        (detail_header.origin.y - detail_surface.origin.y).abs() <= gpui::px(2.),
+        "collections detail modal must have a single merged header"
+    );
+    assert!(
+        (detail_surface.origin.x - (gpui::px(1200.) - detail_surface.right())).abs()
+            <= gpui::px(2.),
+        "collections detail modal must be centered: {detail_surface:?}"
+    );
     assert_eq!(
         cx.read(|cx| h.view.read(cx).route().clone()),
         Route::Collections
     );
+    wait(cx, "detail-modal-install");
+    tap(cx, "detail-modal-install");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    press(cx, "enter");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
     press(cx, "escape");
     wait(cx, second);
     tap(cx, "nav-central");
@@ -167,10 +196,18 @@ fn collection_workflow(cx: &mut TestAppContext) {
     wait(cx, "install-target-claude-code");
     press(cx, "escape");
     tap(cx, "skill-card-alpha");
+    wait(cx, "detail-collections");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    press(cx, "enter");
+    wait(cx, "detail-collections");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    hover(cx, "skill-card-alpha");
     tap(cx, "skill-card-action-alpha-1");
     press(cx, "escape");
     wait(cx, "skill-card-alpha");
-    tap(cx, "skill-card-alpha");
+    hover(cx, "skill-card-alpha");
     tap(cx, "skill-card-action-alpha-1");
     tap(cx, "collection-submit");
     wait(cx, "collection-empty-add");

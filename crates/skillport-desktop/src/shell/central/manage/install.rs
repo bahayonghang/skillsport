@@ -108,11 +108,15 @@ impl Manage {
         );
         if form.project {
             let mut path = line().child(
-                div().flex_1().min_w_0().child(
-                    TextInput::new("project-path", &self.input)
-                        .label(t(c::batchInstallProjectPath))
-                        .disabled(busy),
-                ),
+                div()
+                    .debug_selector(|| "install-project-path".into())
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        TextInput::new("project-path", &self.input)
+                            .label(t(c::batchInstallProjectPath))
+                            .disabled(busy),
+                    ),
             );
             if !form.remote {
                 path = path.child(

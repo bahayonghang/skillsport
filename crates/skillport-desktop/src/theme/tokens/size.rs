@@ -75,6 +75,18 @@ pub const UPDATE_LIST_MIN_H: Pixels = px(82.);
 pub const UPDATE_AUX_ROW_H: Pixels = px(56.);
 /// Fixed row height for the repositories of a running Update Center check.
 pub const UPDATE_PROGRESS_ROW_H: Pixels = px(40.);
+/// Minimum bottom scroll clearance applied to `CardList` while the Central
+/// floating bulk dock is visible (`DESIGN.md` `size.bulk-dock-clearance`, 4px grid).
+pub const BULK_DOCK_CLEARANCE: Pixels = px(96.);
+
+/// Bottom scroll clearance needed for a `CardList` to clear a bottom-anchored
+/// floating dock of `dock_height` (16 px bottom inset + 16 px breathing gap,
+/// floored at [`BULK_DOCK_CLEARANCE`]).
+pub fn bulk_dock_clearance(dock_height: Pixels) -> Pixels {
+    let min = f32::from(BULK_DOCK_CLEARANCE);
+    let inset = f32::from(super::spacing::LG) * 2.0;
+    px((f32::from(dock_height).ceil() + inset).max(min))
+}
 /// Minimum width floor for a truncatable metadata segment inside an Update Center inventory row.
 pub const UPDATE_CHIP_MIN_W: Pixels = px(96.);
 /// Minimum width for Update Center toolbar selects so controls stay aligned at wide
@@ -90,7 +102,12 @@ pub const FACET_PANEL_W: Pixels = px(216.);
 pub const TREE_INDENT: Pixels = px(16.);
 /// Side sheet / drawer width.
 pub const SHEET_W: Pixels = px(400.);
+/// Standalone `Route::Skill` reading width cap and non-central preview sheet width.
 pub const DETAIL_W: Pixels = px(980.);
+/// Centered Skill Detail modal logical width cap (4px grid, clamped to viewport).
+pub const DETAIL_DIALOG_W: Pixels = px(1120.);
+/// Centered Skill Detail modal logical height cap (4px grid, clamped to viewport).
+pub const DETAIL_DIALOG_H: Pixels = px(760.);
 pub const DETAIL_ASIDE: Pixels = px(304.);
 pub const DETAIL_SPLIT: Pixels = px(800.);
 pub const DASHBOARD_SPLIT: Pixels = px(824.);

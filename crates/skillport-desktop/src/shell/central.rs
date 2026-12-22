@@ -34,6 +34,7 @@ use crate::ui::{
 };
 use crate::views::central::{self, Installed, Projection, Sort, View};
 
+mod bulk_dock;
 mod cards;
 mod edits;
 mod facets;
@@ -91,6 +92,7 @@ pub struct CentralPage {
     collapsed: HashSet<String>,
     feedback: ui::ActionFeedback,
     background: updates::background::Background,
+    dock_clearance: gpui::Pixels,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -169,6 +171,25 @@ impl CentralPage {
                 |this, _, request: &crate::models::central::updates::Confirm, w, cx| {
                     if this.current_target == request.target {
                         this.confirm_updates(vec![request.id.clone()], w, cx);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &central,
+                window,
+                |this, _, request: &crate::models::central::management::OpenInstall, w, cx| {
+                    let state = this.target.read(cx).state();
+                    if this.current_target == request.target
+                        && state.active().id == request.target
+                        && state.switching().is_none()
+                        && gate(state) == Gate::Live
+                    {
+                        this.open_manage(
+                            CentralAction::InstallTo,
+                            Some(request.skill_id.clone().into()),
+                            w,
+                            cx,
+                        );
                     }
                 },
             ),
@@ -262,6 +283,7 @@ impl CentralPage {
                             settings.set_presentation(ListPage::Central, *p, cx)
                         });
                     }
+                    this.sync_bulk_clearance(Some(window), cx);
                     cx.notify();
                 },
             ),
@@ -322,6 +344,7 @@ impl CentralPage {
             collapsed: HashSet::new(),
             feedback: Default::default(),
             background: Default::default(),
+            dock_clearance: gpui::Pixels::ZERO,
             _subscriptions: subscriptions,
         };
         page.sync_sources_observer(cx);
@@ -397,6 +420,7 @@ impl CentralPage {
                 self.library = None;
                 self.toggling_version = toggling_version;
                 self.projecting = None;
+                self.central.update(cx, |m, cx| m.set_projecting(false, cx));
                 self.results = Projection::default();
                 self.list.update(cx, |list, cx| {
                     list.set_cards(vec![], cx);
@@ -404,6 +428,7 @@ impl CentralPage {
                 });
             }
         }
+        self.sync_bulk_clearance(None, cx);
         cx.notify();
     }
 
@@ -490,6 +515,7 @@ impl CentralPage {
             }
             cards::prepare(&library, &view, &names, &destinations, &toggling)
         });
+        self.central.update(cx, |m, cx| m.set_projecting(true, cx));
         self.projecting = Some(cx.spawn(async move |this, cx| {
             let (results, cards) = prepare.await;
             this.update(cx, |page, cx| {
@@ -499,6 +525,7 @@ impl CentralPage {
                 page.results = results;
                 page.list.update(cx, |list, cx| cards.install(list, cx));
                 page.projecting = None;
+                page.central.update(cx, |m, cx| m.set_projecting(false, cx));
                 cx.notify();
             })
             .ok();
@@ -691,16 +718,22 @@ impl Render for CentralPage {
         }
         let mut body = div().id("central-body").flex().flex_1().min_h_0();
         let mut results = div().flex().flex_col().flex_1().min_w_0().min_h_0();
+        let show_dock = self.library.is_some() && !self.list.read(cx).selection().is_empty();
         if let Some(lib) = &self.library {
             if open {
                 body = body.child(self.facets(lib, cx));
             }
             results = results.child(self.toolbar(lib, cx));
-            if !self.list.read(cx).selection().is_empty() {
-                results = results.child(self.bulk(cx));
-            }
         }
-        page.child(body.child(results.child(div().flex_1().min_h_0().child(self.body(cx)))))
+        let viewport = div()
+            .debug_selector(|| "central-results".into())
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(self.body(cx))
+            .children(show_dock.then(|| self.bulk_dock(cx)));
+        ui::set_toast_bottom_offset(self.toast_bottom_offset(cx), window, cx);
+        page.child(body.child(results.child(viewport)))
             .children(progress.map(|(ratio, failed)| {
                 div()
                     .id("central-progress")

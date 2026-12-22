@@ -2690,7 +2690,12 @@
     "fileTreeEmpty": "当前技能没有可展示的文件。",
     "expandDirectory": "展开 {{name}}",
     "collapseDirectory": "折叠 {{name}}",
-    "openTreePath": "打开 {{name}}"
+    "openTreePath": "打开 {{name}}",
+    "installUnavailableSwitching": "正在切换部署目标，暂不可安装。",
+    "installUnavailableMutating": "请等待当前中央技能库操作完成。",
+    "installUnavailableNotReady": "当前目标的中央技能库尚未就绪。",
+    "installUnavailableProjecting": "中央技能列表正在刷新，请稍候。",
+    "installUnavailableMissingSkill": "当前中央技能库快照中暂未找到该技能。"
   },
   "collection": {
     "exported": "已导出集合。",
