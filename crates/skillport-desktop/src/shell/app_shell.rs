@@ -33,7 +33,7 @@ use crate::models::target::{SwitchError, TargetModel, TargetSwitched};
 use crate::perf;
 use crate::theme;
 use crate::theme::tokens::size;
-use crate::ui::Toast;
+use crate::ui::{workspace_steps_back, Toast};
 
 // `ToggleShortcutsOutsideText` is `?`: the shortcuts sheet, unless a text
 // field has focus (then the key types).
@@ -694,6 +694,11 @@ impl Render for AppShell {
                     );
                 if mode == SidebarMode::Expanded {
                     body = body.child(self.render_resize_handle(width, cx));
+                }
+                // Hidden, not removed: scroll offsets, selection and running
+                // work outlive the dialog.
+                if workspace_steps_back(window, cx) {
+                    body = body.invisible();
                 }
                 body.into_any_element()
             }

@@ -17,6 +17,7 @@ use gpui_base::{Root, RootPlugin};
 
 use super::dialog::{render_modal, Dialog};
 use super::toast::{render_toasts, Toast};
+use crate::theme;
 
 actions!(ui_modal, [CloseModal]);
 
@@ -63,6 +64,15 @@ impl OverlayLayer {
             .root::<Root>()
             .flatten()
             .and_then(|root| root.read(cx).plugin::<OverlayLayer>())
+    }
+
+    /// Index of the topmost open step-back dialog; everything below it is not
+    /// painted. `None` in opaque chains, whose scrim covers the page anyway.
+    fn step_back_index(&self, cx: &App) -> Option<usize> {
+        if theme::tokens(cx).is_opaque_chain() {
+            return None;
+        }
+        self.modals.iter().rposition(|modal| modal.dialog.step_back)
     }
 
     /// Ids of the open modals, bottom to top.
@@ -176,11 +186,15 @@ impl OverlayLayer {
 impl Render for OverlayLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let top = self.modals.len().saturating_sub(1);
+        let step_back = self.step_back_index(cx);
         let modals: Vec<_> = self
             .modals
             .iter()
             .enumerate()
-            .map(|(index, modal)| render_modal(modal, index == top, window, cx))
+            .map(|(index, modal)| {
+                let covered = step_back.is_some_and(|dialog| index < dialog);
+                render_modal(modal, index == top, covered, window, cx)
+            })
             .collect();
         gpui::div()
             .id("ui-overlay")
@@ -195,6 +209,12 @@ impl RootPlugin for OverlayLayer {
     fn has_open_layers(&self, _: &App) -> bool {
         !self.modals.is_empty() || !self.toasts.is_empty()
     }
+}
+
+/// Whether an open [`Dialog::step_back`] dialog keeps the shell from painting
+/// anything below the title bar.
+pub fn workspace_steps_back(window: &Window, cx: &App) -> bool {
+    OverlayLayer::of(window, cx).is_some_and(|layer| layer.read(cx).step_back_index(cx).is_some())
 }
 
 /// Run `f` on the window's overlay layer; logs and does nothing when the

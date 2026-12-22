@@ -12,7 +12,9 @@ use gpui::{
     ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, SharedString, Styled as _,
     TestAppContext, Window,
 };
-use skillport_desktop::theme::tokens::size;
+use skillport_desktop::platform::material::Backdrop;
+use skillport_desktop::theme::tokens::{size, Mode};
+use skillport_desktop::theme::{set_appearance, Appearance};
 use skillport_desktop::ui::{
     clamp_dialog_size, notify_modal, report_failure, ActionFeedback, Button, Dialog, DialogAction,
     Toast, MAX_TOASTS,
@@ -647,6 +649,113 @@ fn fixed_height_dialog_traps_focus_honors_lock_and_restores_focus(cx: &mut TestA
     assert!(is_focused(cx, &open));
 }
 
+#[gpui::test]
+fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppContext) {
+    let locked = Rc::new(Cell::new(false));
+    let log = Log::default();
+    let (view, cx) = mount(cx, |_, cx| FixedHeightHarness {
+        open: cx.focus_handle(),
+        locked: Rc::default(),
+        tall_body: false,
+        log: Log::default(),
+    });
+    let opener = cx.update(|_, cx| view.read(cx).open.clone());
+    let only = [SharedString::from("step-back")];
+
+    for backdrop in [Backdrop::Mica, Backdrop::Opaque] {
+        let mode = Mode::Dark;
+        cx.update(|_, cx| set_appearance(Appearance { backdrop, mode }, cx));
+        for path in ["button", "scrim", "escape"] {
+            focus(cx, &opener);
+            locked.set(true);
+            cx.update(|window, cx| {
+                Dialog::new("step-back", "Workbench")
+                    .fixed_height()
+                    .step_back()
+                    .dismiss_on_backdrop()
+                    .width(size::UPDATE_DIALOG_W)
+                    .max_height(size::UPDATE_DIALOG_COMPACT_H)
+                    .lock_while(locked.clone())
+                    .body(cx.new(|_| ShortBody))
+                    .on_close(log.recorder("closed"))
+                    .open(window, cx)
+            });
+            let close = |cx: &mut gpui::VisualTestContext, path: &str| match path {
+                "button" => {
+                    let center = bounds(cx, "dialog-close").center();
+                    click(cx, center.x, center.y);
+                }
+                "scrim" => click(cx, px(4.), size::TITLE_BAR + px(8.)),
+                _ => press(cx, "escape"),
+            };
+            for blocked in ["button", "scrim", "escape"] {
+                close(cx, blocked);
+                assert_eq!(modal_ids(cx), only, "{backdrop:?}: locked {blocked}");
+            }
+            press(cx, "tab tab tab");
+            assert!(!is_focused(cx, &opener), "{backdrop:?}: Tab stays trapped");
+            assert!(log.entries().is_empty());
+
+            locked.set(false);
+            cx.update(notify_modal);
+            close(cx, path);
+            assert!(modal_ids(cx).is_empty(), "{backdrop:?}: {path}");
+            assert_eq!(log.take(), ["closed"], "{backdrop:?}: {path}");
+            assert!(is_focused(cx, &opener), "{backdrop:?}: {path}");
+        }
+    }
+}
+
+/// A lower modal keeps its place: the focused control and the scroll offset.
+#[gpui::test]
+fn a_sheet_under_another_dialog_keeps_focus_and_scroll(cx: &mut TestAppContext) {
+    let (_, cx) = mount(cx, |_, _| Empty);
+    for (backdrop, step_back) in [
+        (Backdrop::Opaque, false),
+        (Backdrop::Mica, false),
+        (Backdrop::Mica, true),
+    ] {
+        let mode = Mode::Light;
+        cx.update(|_, cx| set_appearance(Appearance { backdrop, mode }, cx));
+        let label = format!("{backdrop:?}, step back {step_back}");
+        let inner = cx.update(|window, cx| {
+            let inner = cx.focus_handle();
+            Dialog::sheet("lower", "Lower")
+                .body(cx.new(|_| TallSheet(inner.clone())))
+                .open(window, cx);
+            inner
+        });
+        let sheet = bounds(cx, "modal-surface");
+        cx.simulate_event(ScrollEvent {
+            position: sheet.center(),
+            delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-120.))),
+            ..Default::default()
+        });
+        let scrolled = bounds(cx, "sheet-probe");
+        focus(cx, &inner);
+
+        cx.update(|window, cx| {
+            let mut upper = Dialog::new("upper", "Upper").closable();
+            if step_back {
+                upper = upper.step_back();
+            }
+            upper.open(window, cx)
+        });
+        redraw(cx);
+        assert_eq!(
+            cx.debug_bounds("sheet-probe").is_none(),
+            step_back,
+            "{label}: only a step-back dialog hides the sheet"
+        );
+        press(cx, "escape");
+        assert_eq!(modal_ids(cx), [SharedString::from("lower")], "{label}");
+        assert_eq!(bounds(cx, "sheet-probe"), scrolled, "{label}: scroll");
+        assert!(is_focused(cx, &inner), "{label}: focus");
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty(), "{label}");
+    }
+}
+
 /// The control that gets the focus back can go away, for example when the sheet
 /// reloads after the upper dialog saved something.
 #[gpui::test]
@@ -686,5 +795,17 @@ impl Render for ReloadingSheet {
             .as_ref()
             .map(|focus| Button::new("inner", "Inner").track_focus(focus));
         gpui::div().children(button)
+    }
+}
+
+struct TallSheet(FocusHandle);
+
+impl Render for TallSheet {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::div().flex_shrink_0().h(px(1800.)).pt(px(300.)).child(
+            gpui::div()
+                .debug_selector(|| "sheet-probe".into())
+                .child(Button::new("inner", "Inner").track_focus(&self.0)),
+        )
     }
 }

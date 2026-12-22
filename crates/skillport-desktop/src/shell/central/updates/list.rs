@@ -18,7 +18,7 @@ fn card(cx: &App) -> Div {
         .px(spacing::MD)
         .rounded(radius::WELL)
         .border_1()
-        .border_color(tokens.surface_hairline(tokens.dialog_surface()))
+        .border_color(tokens.surface_hairline(tokens.step_back_ground()))
         .bg(tokens.card_bg)
 }
 
