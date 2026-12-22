@@ -246,17 +246,50 @@ fn four_chains_pass_every_gate() {
                 );
             }
 
-            // Update Center inventory metadata: muted text without a fill of its own, on
-            // the dialog surface and on a `card-bg` list surface over it.
-            for (name, bg) in [
-                (format!("update-meta/{surface_label}"), dialog_bg),
-                (
-                    format!("update-meta/card-bg/{surface_label}"),
-                    tokens.card_bg.over(dialog_bg),
-                ),
+            // Update Center list surface: `card-bg` over the dialog. It carries the names,
+            // the metadata line, reasons and failures as plain text, the empty states, and
+            // row buttons with their own fills.
+            let list_bg = tokens.card_bg.over(dialog_bg);
+            let list_label = format!("update-list/{surface_label}");
+            for text_role in [
+                Role::Ink,
+                Role::Muted,
+                Role::AccentText,
+                Role::SecondaryText,
+                Role::WarningText,
+                Role::InfoText,
+                Role::Danger,
             ] {
-                gate.check("muted", tokens.muted, &name, bg, TEXT_MIN);
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    &list_label,
+                    list_bg,
+                    TEXT_MIN,
+                );
             }
+            for (state, fill) in [
+                ("button", tokens.card_bg),
+                ("button-hover", tokens.hover.over(tokens.card_bg)),
+                ("button-pressed", tokens.pressed.over(tokens.card_bg)),
+                ("ghost-hover", tokens.hover),
+                ("ghost-pressed", tokens.pressed),
+            ] {
+                gate.check(
+                    "ink",
+                    tokens.ink,
+                    &format!("{state}/{list_label}"),
+                    fill.over(list_bg),
+                    TEXT_MIN,
+                );
+            }
+            gate.check(
+                "control-edge",
+                tokens.control_edge,
+                &format!("checkbox/{list_label}"),
+                list_bg,
+                NON_TEXT_MIN,
+            );
 
             // Zero-count bucket tabs: a muted numeral without a pill, directly on
             // the dialog, on the hovered tab and on the selected tab.

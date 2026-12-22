@@ -110,6 +110,37 @@ fn dialog_surface_highlight_tree_guide_and_facet_badges_respect_chain_alpha() {
 }
 
 #[test]
+fn surface_hairline_stays_visible_between_a_dialog_and_its_card() {
+    use crate::theme::contrast::contrast_ratio;
+    for tokens in [
+        Tokens::light(),
+        Tokens::dark(),
+        Tokens::light().opaque(),
+        Tokens::dark().opaque(),
+    ] {
+        let dialog = tokens
+            .dialog_surface()
+            .over(tokens.scrim().over(tokens.window_bg));
+        let card = tokens.card_bg.over(dialog);
+        let line = tokens.surface_hairline(tokens.dialog_surface()).over(card);
+        for (ground, min) in [(dialog, 1.1), (card, 1.05)] {
+            let ratio = contrast_ratio(line, ground);
+            assert!(ratio >= min, "{line} on {ground} = {ratio:.2}");
+        }
+    }
+
+    // The card and the dialog share one colour here, so only the outline tells
+    // them apart; the window-composited `border` token is almost the same colour.
+    let dark = Tokens::dark().opaque();
+    let dialog = dark.dialog_surface();
+    assert_eq!(dark.card_bg, dialog);
+    let line = dark.surface_hairline(dialog);
+    assert!(line.is_opaque());
+    assert!(contrast_ratio(line, dialog) > 1.25);
+    assert!(contrast_ratio(dark.border, dialog) < 1.1);
+}
+
+#[test]
 fn sidebar_spacing_snaps_to_4px_grid_with_gestalt_hierarchy() {
     for (name, value) in [
         ("XS", spacing::XS),

@@ -501,6 +501,18 @@ impl Tokens {
         }
     }
 
+    /// 1 px outline of a card that sits on `surface`, for example the list of a
+    /// dialog. The plain `border` token is composited on `window-bg`, which in
+    /// the dark opaque chain nearly equals a card on a dialog.
+    pub fn surface_hairline(&self, surface: Tint) -> Tint {
+        let mode = if self.is_dark() {
+            Mode::Dark
+        } else {
+            Mode::Light
+        };
+        Self::for_mode(mode).border.over(surface)
+    }
+
     /// 1 px vertical tree guide line for secondary Facet repository trees
     /// (`0.20..=0.28` alpha in Mica chains; pre-composited onto `content_bg`
     /// in opaque chains).
