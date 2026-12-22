@@ -11,6 +11,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use futures_util::stream::{FuturesUnordered, StreamExt as _};
 use tokio::sync::Semaphore;
 
 #[cfg(test)]
@@ -519,7 +520,6 @@ struct SnapshotSettlement<'a> {
     cache: &'a CentralUpdateSnapshotCache,
     snapshots: SharedGitHubSnapshots,
     short_circuited: HashMap<String, String>,
-    failures: Vec<SnapshotRepositoryFailure>,
     progress: &'a Option<SnapshotProgressReporter>,
     completed: Arc<AtomicUsize>,
     total: usize,
@@ -552,7 +552,11 @@ impl<'a> SnapshotSettlement<'a> {
         Ok(())
     }
 
-    fn settle_failure(&mut self, repo: GitHubRepoRef, error: CentralUpdatesError) {
+    fn settle_failure(
+        &self,
+        repo: GitHubRepoRef,
+        error: CentralUpdatesError,
+    ) -> SnapshotRepositoryFailure {
         report_repository_settled(
             self.progress,
             &self.completed,
@@ -560,8 +564,7 @@ impl<'a> SnapshotSettlement<'a> {
             &repo,
             SnapshotProgressStatus::RepositoryFailed,
         );
-        self.failures
-            .push(SnapshotRepositoryFailure { repo, error });
+        SnapshotRepositoryFailure { repo, error }
     }
 }
 
@@ -603,7 +606,6 @@ where
         cache,
         snapshots: HashMap::new(),
         short_circuited: HashMap::new(),
-        failures: Vec::new(),
         progress: &progress,
         completed: Arc::clone(&completed),
         total,
@@ -634,65 +636,76 @@ where
     }
 
     let semaphore = Arc::new(Semaphore::new(initial_concurrency.max(1)));
-    let downloads = missing.into_iter().map(|(repo, plan)| {
-        let semaphore = Arc::clone(&semaphore);
-        let acquirer = acquirer.clone();
-        let progress = progress.clone();
-        let completed = Arc::clone(&completed);
-        async move {
-            let _permit = match semaphore.acquire_owned().await {
-                Ok(permit) => permit,
-                Err(_) => {
-                    return Err((
-                        repo,
-                        plan,
-                        CentralUpdatesError::SnapshotDownloaderClosed,
-                        false,
-                    ));
-                }
-            };
-            report_repository(
-                &progress,
-                SnapshotProgressStatus::RepositoryStarted,
-                total,
-                completed.load(Ordering::SeqCst),
-                &repo,
-            );
-            match acquirer(repo.clone(), plan.clone()).await {
-                Ok(outcome) => Ok((repo, outcome)),
-                Err(error) => {
-                    let retryable = error.is_snapshot_retryable();
-                    Err((repo, plan, error.into(), retryable))
-                }
+    let mut downloads: FuturesUnordered<_> = missing
+        .into_iter()
+        .enumerate()
+        .map(|(position, (repo, plan))| {
+            let semaphore = Arc::clone(&semaphore);
+            let acquirer = acquirer.clone();
+            let progress = progress.clone();
+            let completed = Arc::clone(&completed);
+            async move {
+                let _permit = match semaphore.acquire_owned().await {
+                    Ok(permit) => permit,
+                    Err(_) => {
+                        let error = CentralUpdatesError::SnapshotDownloaderClosed;
+                        return (position, Err((repo, plan, error, false)));
+                    }
+                };
+                report_repository(
+                    &progress,
+                    SnapshotProgressStatus::RepositoryStarted,
+                    total,
+                    completed.load(Ordering::SeqCst),
+                    &repo,
+                );
+                let result = match acquirer(repo.clone(), plan.clone()).await {
+                    Ok(outcome) => Ok((repo, outcome)),
+                    Err(error) => {
+                        let retryable = error.is_snapshot_retryable();
+                        Err((repo, plan, error.into(), retryable))
+                    }
+                };
+                (position, result)
             }
-        }
-    });
+        })
+        .collect();
 
+    // Report each repository as it settles. A failure that will be retried is
+    // not final yet.
+    let mut final_failures = Vec::new();
     let mut retryable_failures = Vec::new();
-    for result in futures_util::future::join_all(downloads).await {
+    while let Some((position, result)) = downloads.next().await {
         match result {
             Ok((repo, outcome)) => settlement.settle_success(&repo, outcome)?,
-            Err((repo, plan, _error, true)) => retryable_failures.push((repo, plan)),
-            Err((repo, _plan, error, false)) => settlement.settle_failure(repo, error),
+            Err((repo, plan, _error, true)) => retryable_failures.push((position, repo, plan)),
+            Err((repo, _plan, error, false)) => {
+                final_failures.push((position, settlement.settle_failure(repo, error)))
+            }
         }
     }
+    // Fail-fast callers return the first failure, and retries run one by one in
+    // this order, so neither may depend on which download finished first.
+    final_failures.sort_by_key(|(position, _)| *position);
+    retryable_failures.sort_by_key(|(position, ..)| *position);
+    let mut failures: Vec<_> = final_failures.into_iter().map(|(_, f)| f).collect();
 
     let retry_attempted = retryable_failures.len();
     let mut retry_recovered = 0;
-    for (repo, plan) in retryable_failures {
+    for (_, repo, plan) in retryable_failures {
         match acquirer(repo.clone(), plan).await {
             Ok(outcome) => {
                 settlement.settle_success(&repo, outcome)?;
                 retry_recovered += 1;
             }
-            Err(error) => settlement.settle_failure(repo, error.into()),
+            Err(error) => failures.push(settlement.settle_failure(repo, error.into())),
         }
     }
 
     Ok(SnapshotAcquisition {
         snapshots: settlement.snapshots,
         short_circuited: settlement.short_circuited,
-        failures: settlement.failures,
+        failures,
         retry_attempted,
         retry_recovered,
     })
@@ -734,5 +747,7 @@ fn report_progress(progress: &Option<SnapshotProgressReporter>, event: SnapshotP
     }
 }
 
+#[cfg(test)]
+mod settle_tests;
 #[cfg(test)]
 mod tests;
