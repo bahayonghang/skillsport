@@ -581,6 +581,7 @@ impl Center {
             return;
         };
         self.focus.focus(w, cx);
+        let mut before = None;
         if let Ok(outcome) = &event.result {
             if let Some(plan) = &outcome.mirror {
                 self.mirror = Some(plan.clone());
@@ -604,8 +605,7 @@ impl Center {
             if let Some(report) = &outcome.report {
                 self.reset = None;
                 self.report = Some(report.clone());
-                self.review = None;
-                self.draft = None;
+                before = self.review.take().zip(self.draft.take());
                 self.page
                     .update(cx, |p, cx| {
                         p.platforms.update(cx, |model, cx| model.reload(cx))
@@ -634,6 +634,10 @@ impl Center {
                     Pending::Write => false,
                 };
                 self.present(review.clone(), from_check);
+                // Otherwise the next Apply would also include what was left out.
+                if let (Some((before, old)), Some(draft)) = (before, &mut self.draft) {
+                    draft.keep_choices(review, &before, old);
+                }
             }
             Err(e) => {
                 let message = if self.report.is_some() {
