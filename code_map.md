@@ -112,7 +112,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   (`src/views/central/updates/time.rs`), tab priority, and decisions live in
   `src/views/central/updates.rs`. Target-bound commands and progress live in
   `src/models/central/{updates,progress}.rs`. The Platform scan passes the
-  current agent and its rows directly to the same centered dialog. See
+  current agent and its rows directly to the same centered dialog. Under Mica
+  the dialog opts in to `Dialog::step_back()`: `src/ui/layer.rs`
+  (`workspace_steps_back`) decides, `src/shell/app_shell.rs` hides the
+  workspace body, and the `step_back_*` tokens live in `src/theme/tokens.rs`;
+  see `tests/workspace_step_back.rs`. For the rest see
   `tests/central_updates.rs` (heights and empty states in
   `tests/central_updates/frames.rs`), `tests/ui_overlay.rs`,
   `tests/design_drift.rs`, `tests/contrast.rs`, and `tests/platform_page.rs`.
