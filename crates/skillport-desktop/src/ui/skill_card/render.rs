@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{
     accesskit::Toggled, div, AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 
@@ -94,6 +94,9 @@ impl<A: Copy + 'static> Parts<A> {
             .aria_label(self.model.name.clone())
             .relative()
             .flex_shrink_0();
+        if self.model.detail.is_some() {
+            root = root.cursor_pointer();
+        }
         if let Some(on_click) = self.on_click.clone() {
             root = root.on_click(move |event, window, cx| on_click(event, window, cx));
         }
@@ -275,6 +278,8 @@ pub(super) fn name<A: Copy + 'static>(
         .child(model.name.clone());
     if let Some(detail) = model.detail {
         let accent = tokens.accent_text;
+        let has_root_click = parts.on_click.is_some();
+        let on_action = parts.on_action.clone();
         name = name
             .role(Role::Link)
             .aria_label(t_with(
@@ -283,7 +288,16 @@ pub(super) fn name<A: Copy + 'static>(
             ))
             .cursor_pointer()
             .hover(move |style| style.text_color(accent))
-            .on_click(parts.run(detail));
+            .on_click(move |event, window, cx| {
+                let modifiers = event.modifiers();
+                if modifiers.shift || modifiers.secondary(cx) || has_root_click {
+                    return;
+                }
+                cx.stop_propagation();
+                if let Some(handler) = &on_action {
+                    handler(detail, window, cx);
+                }
+            });
     }
     name
 }
@@ -465,19 +479,32 @@ fn list_actions<A: Copy + 'static>(parts: &Parts<A>) -> Stateful<Div> {
         .w(slots_width(actions.len()))
         .children(actions.iter().enumerate().map(|(i, spec)| {
             let shown = (i == 0 || revealed).then(|| action_button(parts, i, spec));
-            slot(&parts.model.key, i, shown)
+            slot(&parts.model.key, i, shown, spec.enabled && !spec.busy)
         }))
 }
 
 /// One action slot: the control, or an empty box of the same size that keeps
 /// the area's width while the actions are hidden.
-fn slot(key: &SharedString, index: usize, control: Option<impl IntoElement>) -> Div {
+fn slot(
+    key: &SharedString,
+    index: usize,
+    control: Option<impl IntoElement>,
+    interactive: bool,
+) -> Div {
     let key = key.clone();
     match control {
-        Some(control) => div()
-            .debug_selector(move || format!("skill-card-action-{key}-{index}"))
-            .flex_shrink_0()
-            .child(control),
+        Some(control) => {
+            let mut slot = div()
+                .debug_selector(move || format!("skill-card-action-{key}-{index}"))
+                .flex_shrink_0()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(control);
+            if !interactive {
+                slot = slot.cursor_default();
+            }
+            slot
+        }
         None => div()
             .debug_selector(move || format!("skill-card-hidden-{key}-{index}"))
             .size(geo::ACTION_SLOT)
@@ -500,14 +527,17 @@ pub(super) fn grid_actions<A: Copy + 'static>(parts: &Parts<A>) -> Stateful<Div>
         .justify_end()
         .gap(geo::ACTION_GAP)
         .w(slots_width(actions.len().min(1) + usize::from(more)))
-        .children(
-            actions
-                .first()
-                .map(|spec| slot(&parts.model.key, 0, Some(action_button(parts, 0, spec)))),
-        );
+        .children(actions.first().map(|spec| {
+            slot(
+                &parts.model.key,
+                0,
+                Some(action_button(parts, 0, spec)),
+                spec.enabled && !spec.busy,
+            )
+        }));
     if more {
         let menu = parts.revealed().then(|| more_menu(parts));
-        area = area.child(slot(&parts.model.key, 1, menu));
+        area = area.child(slot(&parts.model.key, 1, menu, true));
     }
     area
 }

@@ -196,3 +196,132 @@ fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
     );
     wait(cx, "skill-card-a-lint");
 }
+
+struct BusyVaults {
+    import_started: Arc<AtomicBool>,
+    import_count: Arc<std::sync::atomic::AtomicUsize>,
+    imported: Arc<AtomicBool>,
+    release: Arc<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
+}
+
+impl Source for BusyVaults {
+    fn run(&self, r: Request) -> CoreFuture<Reply> {
+        let import_started = self.import_started.clone();
+        let import_count = self.import_count.clone();
+        let imported = self.imported.clone();
+        let release = self.release.clone();
+        Box::pin(async move {
+            Ok(match r {
+                Request::Vaults => Reply::Vaults(vec![ObsidianVault {
+                    id: "a".into(),
+                    name: "Vault A".into(),
+                    skill_count: 1,
+                    path: "/notes/a".into(),
+                }]),
+                Request::Skills(id) => Reply::Skills(Skills {
+                    rows: vec![ObsidianSkill {
+                        id: format!("{id}-lint"),
+                        name: "Lint".into(),
+                        description: Some("Review code".into()),
+                        file_path: format!("/notes/{id}/.skills/lint/SKILL.md"),
+                        dir_path: format!("/notes/{id}/.skills/lint"),
+                        platform_id: "obsidian".into(),
+                        platform_name: "Obsidian".into(),
+                        project_path: format!("/notes/{id}"),
+                        project_name: id,
+                        is_already_central: imported.load(Ordering::Acquire),
+                    }],
+                    summaries: Default::default(),
+                }),
+                Request::Read(key) if key.id == "a-lint" => {
+                    Reply::Document("# Busy Reviewer".into())
+                }
+                Request::Import(key, Destination::Central) if key.id == "a-lint" => {
+                    import_count.fetch_add(1, Ordering::AcqRel);
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    *release.lock().unwrap() = Some(tx);
+                    import_started.store(true, Ordering::Release);
+                    let _ = rx.await;
+                    imported.store(true, Ordering::Release);
+                    Reply::Imported
+                }
+                _ => panic!("unexpected source action"),
+            })
+        })
+    }
+}
+
+#[gpui::test]
+fn busy_obsidian_card_allows_whole_card_detail_while_locking_write_actions(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let import_started = Arc::new(AtomicBool::new(false));
+    let import_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let imported = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(std::sync::Mutex::new(None));
+    let source = Arc::new(BusyVaults {
+        import_started: import_started.clone(),
+        import_count: import_count.clone(),
+        imported: imported.clone(),
+        release: release.clone(),
+    });
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            obsidian: Some(source),
+            ..Default::default()
+        },
+    );
+
+    tap(cx, "nav-obsidian");
+    wait(cx, "skill-card-a-lint");
+
+    // Start importing to Central and hold the import in flight so the card stays busy.
+    tap(cx, "skill-card-action-a-lint-0");
+    support::shell::settle(cx, |_| import_started.load(Ordering::Acquire));
+    assert_eq!(import_count.load(Ordering::Acquire), 1);
+
+    // While busy: clicking write actions (Central / Platform) stays locked and opens no modal.
+    tap(cx, "skill-card-action-a-lint-0");
+    let row = cx.debug_bounds("skill-card-a-lint").unwrap();
+    cx.simulate_mouse_move(row.center(), None, Modifiers::default());
+    tap(cx, "skill-card-action-a-lint-1");
+    assert!(
+        support::ui::modal_ids(cx).is_empty(),
+        "write actions must stay locked while busy importing"
+    );
+    assert_eq!(import_count.load(Ordering::Acquire), 1);
+
+    // While busy in List view: plain click on non-control card body opens read-only detail.
+    let name = cx.debug_bounds("skill-card-name-a-lint").unwrap();
+    let actions = cx.debug_bounds("skill-card-actions-a-lint").unwrap();
+    let body_x = (name.right() + actions.left()) / 2.;
+    click(cx, body_x, row.center().y);
+    wait(cx, "vault-markdown");
+    assert_eq!(support::ui::modal_ids(cx), ["vault-document"]);
+    press(cx, "escape");
+    assert!(support::ui::modal_ids(cx).is_empty());
+
+    // Switch to Grid view while still busy: write action stays locked, card body opens detail.
+    tap(cx, "vault-mode-1");
+    wait(cx, "skill-card-summary-a-lint");
+    tap(cx, "skill-card-action-a-lint-0");
+    assert!(
+        support::ui::modal_ids(cx).is_empty(),
+        "busy primary write action in Grid must stay locked and not bubble to detail"
+    );
+    assert_eq!(import_count.load(Ordering::Acquire), 1);
+
+    tap(cx, "skill-card-summary-a-lint");
+    wait(cx, "vault-markdown");
+    assert_eq!(support::ui::modal_ids(cx), ["vault-document"]);
+    press(cx, "escape");
+    assert!(support::ui::modal_ids(cx).is_empty());
+
+    // Release the in-flight import and let the page settle cleanly.
+    if let Some(tx) = release.lock().unwrap().take() {
+        let _ = tx.send(());
+    }
+    support::shell::settle(cx, |_| imported.load(Ordering::Acquire));
+}

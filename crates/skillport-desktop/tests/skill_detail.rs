@@ -244,6 +244,10 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
     shown(cx, "skill-card-viewer");
     let card = cx.debug_bounds("skill-card-viewer").unwrap().center();
     click(cx, card.x, card.y);
+    shown(cx, "skill-markdown");
+    assert_eq!(modal_ids(cx).len(), 1);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
     press(cx, "enter");
     shown(cx, "skill-markdown");
     assert_eq!(modal_ids(cx).len(), 1);

@@ -25,6 +25,12 @@ fn tap(cx: &mut VisualTestContext, id: &'static str) {
     let p = cx.debug_bounds(id).unwrap().center();
     click(cx, p.x, p.y)
 }
+fn hover(cx: &mut VisualTestContext, id: &'static str) {
+    wait(cx, id);
+    let p = cx.debug_bounds(id).unwrap().center();
+    cx.simulate_mouse_move(p, None, gpui::Modifiers::default());
+    redraw(cx);
+}
 
 #[gpui::test]
 fn collection_workflow(cx: &mut TestAppContext) {
@@ -179,10 +185,18 @@ fn collection_workflow(cx: &mut TestAppContext) {
     wait(cx, "install-target-claude-code");
     press(cx, "escape");
     tap(cx, "skill-card-alpha");
+    wait(cx, "detail-collections");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    press(cx, "enter");
+    wait(cx, "detail-collections");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    hover(cx, "skill-card-alpha");
     tap(cx, "skill-card-action-alpha-1");
     press(cx, "escape");
     wait(cx, "skill-card-alpha");
-    tap(cx, "skill-card-alpha");
+    hover(cx, "skill-card-alpha");
     tap(cx, "skill-card-action-alpha-1");
     tap(cx, "collection-submit");
     wait(cx, "collection-empty-add");

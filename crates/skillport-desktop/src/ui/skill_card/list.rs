@@ -10,7 +10,8 @@
 //! arrows / Home / End move the active card (Left / Right only in the grid),
 //! Shift+move extends the selection, Space toggles, Shift+Space extends,
 //! Ctrl+A selects all, Escape clears, Enter opens the detail (or runs the
-//! primary action). Pointer: click activates, Ctrl+click toggles,
+//! primary action). Pointer: plain click activates and opens detail when the
+//! scenario defines one (preserving selection), Ctrl+click toggles,
 //! Shift+click extends; the checkbox toggles (Shift extends).
 
 use std::collections::HashSet;
@@ -372,10 +373,16 @@ impl<S: Scenario> CardList<S> {
         let modifiers = event.modifiers();
         if modifiers.shift {
             self.extend(index, cx);
+            self.activate(index, window, cx);
         } else if modifiers.secondary(cx) {
             self.toggle(index, cx);
+            self.activate(index, window, cx);
+        } else {
+            self.activate(index, window, cx);
+            if let Some(detail) = self.model(index).detail {
+                self.emit_action(index, detail, cx);
+            }
         }
-        self.activate(index, window, cx);
     }
 
     fn on_box_click(

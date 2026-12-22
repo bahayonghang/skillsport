@@ -139,6 +139,10 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
     redraw(cx);
     tap(cx, "skill-card-plugin");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-tabs");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
@@ -272,7 +276,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         "cleanup review must not trap focus"
     );
     tap(cx, "skill-card-plugin");
-    press(cx, "enter");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
     let (db, plugin) = cx
         .foreground_executor()

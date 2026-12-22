@@ -177,6 +177,8 @@ fn project_install_copies_to_universal_and_uninstalls_only_that_skill(cx: &mut T
         .debug_bounds("skill-card-5:codex:alpha-skill")
         .unwrap()
         .center();
+    click(cx, pos.x, pos.y);
+    assert!(support::ui::modal_ids(cx).is_empty());
     cx.simulate_mouse_move(pos, None, gpui::Modifiers::default());
     tap(cx, "skill-card-action-5:codex:alpha-skill-0");
     tap(cx, "project-confirm");
