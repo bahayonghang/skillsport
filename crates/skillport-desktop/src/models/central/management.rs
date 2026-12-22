@@ -27,12 +27,33 @@ pub struct Report {
 }
 
 pub struct Finished {
+    pub target: String,
     pub refresh: bool,
     pub projects: bool,
     pub result: IpcResult<Report>,
 }
 
 impl EventEmitter<Finished> for CentralModel {}
+
+/// Cross-page request to open the standard single-skill Install dialog
+/// (`central-manage`) for `skill_id` on `target`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenInstall {
+    pub skill_id: String,
+    pub target: String,
+}
+
+impl EventEmitter<OpenInstall> for CentralModel {}
+
+/// Why the quick "Install to Platform" entry is temporarily disabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallBlockReason {
+    TargetSwitching,
+    Mutating,
+    NotReady,
+    Projecting,
+    MissingSkill,
+}
 
 /// Published when an inline card platform toggle finishes and triggers Core read-back.
 pub struct PlatformToggled {
@@ -78,6 +99,59 @@ impl CentralModel {
         self.mutating
     }
 
+    /// Strict precondition gate shared by the Skill Detail quick-install button
+    /// and [`CentralModel::request_install`] so clicks never silently no-op.
+    pub fn install_readiness(
+        &self,
+        skill_id: &str,
+        observed_target: &str,
+        target: &crate::models::target::TargetState,
+    ) -> Result<(), InstallBlockReason> {
+        let active = target.active();
+        if target.switching().is_some() || active.id != observed_target {
+            return Err(InstallBlockReason::TargetSwitching);
+        }
+        if self.mutating {
+            return Err(InstallBlockReason::Mutating);
+        }
+        let live = target.is_resolved()
+            && (active.kind != skillport_core::targets::TargetKind::Ssh
+                || target.reachability()
+                    == &crate::models::target::Reachability::Reachable(active.id.clone()));
+        let library = if live && matches!(self.state(), super::CentralListState::Loaded(_)) {
+            self.library().filter(|lib| lib.target == observed_target)
+        } else {
+            None
+        };
+        let Some(library) = library else {
+            return Err(InstallBlockReason::NotReady);
+        };
+        if self.projecting {
+            return Err(InstallBlockReason::Projecting);
+        }
+        if !library.rows.iter().any(|row| row.skill.id == skill_id) {
+            return Err(InstallBlockReason::MissingSkill);
+        }
+        Ok(())
+    }
+
+    /// Emit a target-scoped single-skill install dialog request when all
+    /// preconditions pass.
+    pub fn request_install(
+        &self,
+        skill_id: String,
+        observed_target: String,
+        target: &crate::models::target::TargetState,
+        cx: &mut Context<Self>,
+    ) -> Result<(), InstallBlockReason> {
+        self.install_readiness(&skill_id, &observed_target, target)?;
+        cx.emit(OpenInstall {
+            skill_id,
+            target: observed_target,
+        });
+        Ok(())
+    }
+
     pub fn change(&mut self, change: Change, expected: &str, cx: &mut Context<Self>) -> bool {
         self.change_checked(change, expected, None, cx)
     }
@@ -101,6 +175,7 @@ impl CentralModel {
             return false;
         };
         let target = expected.to_owned();
+        let finished_target = target.clone();
         let epoch = self.target_epoch;
         let projects = matches!(&change, Change::Install(_,plan) if plan.project.is_some());
         self.mutating = true;
@@ -133,6 +208,7 @@ impl CentralModel {
                     model.reload(cx);
                 }
                 cx.emit(Finished {
+                    target: finished_target,
                     refresh,
                     projects,
                     result,
@@ -379,5 +455,172 @@ impl Change {
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::central::library::Library;
+    use crate::models::target::{local_target, TargetState};
+    use crate::views::central::Row;
+    use gpui::TestAppContext;
+    use skillport_core::targets::{TargetKind, TargetSummary};
+    use std::sync::Arc;
+
+    fn skill_row(id: &str) -> Row {
+        let skill = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "uid": format!("uid-{id}"),
+            "name": id,
+            "file_path": format!("/{id}/SKILL.md"),
+            "is_central": true,
+            "scanned_at": "",
+            "created_at": "",
+            "updated_at": "",
+            "linked_agents": [],
+            "shared_root_agents": [],
+            "tags": [],
+            "is_source_unknown": true
+        }))
+        .unwrap();
+        Row::new(skill, None, false)
+    }
+
+    fn wait_loaded(model: &gpui::Entity<CentralModel>, cx: &mut TestAppContext) {
+        for _ in 0..300 {
+            cx.run_until_parked();
+            if model.read_with(cx, |m, _| m.library().is_some()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("central model did not load");
+    }
+
+    #[gpui::test]
+    fn install_readiness_enforces_every_precondition(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let source = Arc::new(|| {
+            Box::pin(async {
+                Ok(Library {
+                    target: "local".into(),
+                    rows: vec![skill_row("alpha")],
+                    ..Default::default()
+                })
+            }) as crate::models::core_future::CoreFuture<Library>
+        });
+        let model = cx.new(|cx| CentralModel::new(source, cx));
+        wait_loaded(&model, cx);
+
+        let mut target = TargetState::default();
+        // Unresolved target -> NotReady.
+        assert_eq!(
+            model.read_with(cx, |m, _| m.install_readiness("alpha", "local", &target)),
+            Err(InstallBlockReason::NotReady)
+        );
+
+        let mut wsl = local_target();
+        wsl.id = "wsl-ubuntu".into();
+        wsl.kind = TargetKind::Wsl;
+        wsl.is_active = false;
+        target.apply_list(vec![local_target(), wsl]);
+        assert_eq!(
+            model.read_with(cx, |m, _| m.install_readiness("alpha", "local", &target)),
+            Ok(())
+        );
+        // Missing row -> MissingSkill.
+        assert_eq!(
+            model.read_with(cx, |m, _| m.install_readiness("missing", "local", &target)),
+            Err(InstallBlockReason::MissingSkill)
+        );
+        // Projecting -> Projecting.
+        model.update(cx, |m, cx| m.set_projecting(true, cx));
+        assert_eq!(
+            model.read_with(cx, |m, _| m.install_readiness("alpha", "local", &target)),
+            Err(InstallBlockReason::Projecting)
+        );
+        model.update(cx, |m, cx| m.set_projecting(false, cx));
+        // Mutating -> Mutating.
+        model.update(cx, |m, _| m.mutating = true);
+        assert_eq!(
+            model.read_with(cx, |m, _| m.install_readiness("alpha", "local", &target)),
+            Err(InstallBlockReason::Mutating)
+        );
+        model.update(cx, |m, _| m.mutating = false);
+        // Target mismatch -> TargetSwitching.
+        assert_eq!(
+            model.read_with(cx, |m, _| m.install_readiness(
+                "alpha",
+                "wsl-ubuntu",
+                &target
+            )),
+            Err(InstallBlockReason::TargetSwitching)
+        );
+        // Switching in progress -> TargetSwitching.
+        target.begin_switch("wsl-ubuntu");
+        assert_eq!(
+            model.read_with(cx, |m, _| m.install_readiness("alpha", "local", &target)),
+            Err(InstallBlockReason::TargetSwitching)
+        );
+        // SSH target must be Reachable to be live; Checking/Unreachable -> NotReady.
+        let ssh = TargetSummary {
+            id: "ssh-lab".into(),
+            kind: TargetKind::Ssh,
+            label: "Lab".into(),
+            is_active: true,
+            ..local_target()
+        };
+        let mut ssh_target = TargetState::default();
+        let (_, serial) = ssh_target.apply_list(vec![ssh]).unwrap();
+        let ssh_model = cx.new(|cx| {
+            CentralModel::new(
+                Arc::new(|| {
+                    Box::pin(async {
+                        Ok(Library {
+                            target: "ssh-lab".into(),
+                            rows: vec![skill_row("alpha")],
+                            ..Default::default()
+                        })
+                    })
+                }),
+                cx,
+            )
+        });
+        wait_loaded(&ssh_model, cx);
+        assert_eq!(
+            ssh_model.read_with(cx, |m, _| m.install_readiness(
+                "alpha",
+                "ssh-lab",
+                &ssh_target
+            )),
+            Err(InstallBlockReason::NotReady)
+        );
+        ssh_target.finish_probe("ssh-lab", serial, false);
+        assert_eq!(
+            ssh_model.read_with(cx, |m, _| m.install_readiness(
+                "alpha",
+                "ssh-lab",
+                &ssh_target
+            )),
+            Err(InstallBlockReason::NotReady)
+        );
+        let ssh2 = TargetSummary {
+            id: "ssh-lab".into(),
+            kind: TargetKind::Ssh,
+            label: "Lab".into(),
+            is_active: true,
+            ..local_target()
+        };
+        let (_, serial2) = ssh_target.apply_list(vec![ssh2]).unwrap();
+        ssh_target.finish_probe("ssh-lab", serial2, true);
+        assert_eq!(
+            ssh_model.read_with(cx, |m, _| m.install_readiness(
+                "alpha",
+                "ssh-lab",
+                &ssh_target
+            )),
+            Ok(())
+        );
     }
 }

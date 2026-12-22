@@ -8,6 +8,7 @@ use crate::{
         keys::{common, detail as strings},
         t,
     },
+    models::central::management::InstallBlockReason,
     models::detail::{Change, Detail, DetailServices, DetailState, SkillDetailModel, SkillKey},
     models::platforms::catalog::{Catalog, Refreshed},
     shell::app_shell::NavigateBack,
@@ -18,7 +19,7 @@ use crate::{
     },
     ui::{
         clamp_dialog_size, close_dialog, dialog_close_button, skeleton_rows, with_tooltip, Button,
-        Dialog, DocumentReader, EmptyState, IconName, PageHeader, Segmented,
+        Dialog, DocumentReader, EmptyState, Glyph, Icon, IconName, PageHeader, Segmented,
     },
 };
 use gpui::{
@@ -62,7 +63,10 @@ pub(crate) fn open_platform_drawer(
                 if same_row {
                     view.model.update(cx, |model, cx| model.reload(cx));
                 } else {
-                    close_for_target_switch(window, cx);
+                    // Same-target Platform rescan observation loss closes only
+                    // detail and its own confirmations without disturbing
+                    // unrelated locked write dialogs.
+                    close_detail_and_confirmations(window, cx);
                 }
             },
         )
@@ -83,11 +87,17 @@ fn show_drawer(view: Entity<SkillDetailView>, window: &mut Window, cx: &mut App)
         .open(window, cx);
 }
 
-/// Drop nested confirmations before restoring focus to the new target.
-pub(crate) fn close_for_target_switch(window: &mut Window, cx: &mut App) {
+fn close_detail_and_confirmations(window: &mut Window, cx: &mut App) {
     for key in ["remove-install", "overwrite-agent-note", DRAWER] {
         close_dialog(key, window, cx);
     }
+}
+
+/// Drop detail and its own confirmations on target switch. Nested write dialogs
+/// (`central-manage` + its platform drawer/editor, `collection-picker`) observe
+/// `TargetModel` directly and own unlocking and closing themselves.
+pub(crate) fn close_for_target_switch(window: &mut Window, cx: &mut App) {
+    close_detail_and_confirmations(window, cx);
 }
 
 pub struct SkillDetailView {
@@ -113,8 +123,10 @@ impl SkillDetailView {
             if let Some(services) = cx.try_global::<DetailServices>() {
                 let platforms = services.platforms.clone();
                 let central = services.central.clone();
+                let target = services.target.clone();
                 subscriptions.push(cx.observe(&platforms, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.observe(&central, |_, _, cx| cx.notify()));
+                subscriptions.push(cx.observe(&target, |_, _, cx| cx.notify()));
                 subscriptions.push(cx.subscribe(
                     &central,
                     |this, _, event: &crate::models::central::updates::Updated, cx| {
@@ -122,6 +134,25 @@ impl SkillDetailView {
                             .result
                             .as_ref()
                             .is_ok_and(|r| r.report.as_ref().is_some_and(|p| p.succeeded > 0))
+                        {
+                            this.model.update(cx, |m, cx| m.reload(cx));
+                        }
+                    },
+                ));
+                subscriptions.push(cx.subscribe(
+                    &central,
+                    |this, _, event: &crate::models::central::management::Finished, cx| {
+                        let Some(services) = cx.try_global::<DetailServices>() else {
+                            return;
+                        };
+                        let active = services.target.read(cx).state().active().id.as_str();
+                        let observed = this.model.read(cx).observed_target();
+                        if event
+                            .result
+                            .as_ref()
+                            .is_ok_and(|report| report.succeeded > 0)
+                            && event.target == observed
+                            && observed == active
                         {
                             this.model.update(cx, |m, cx| m.reload(cx));
                         }
@@ -252,6 +283,60 @@ impl SkillDetailView {
             .child(right)
     }
 
+    fn header_install_action(&self, detail: &Detail, cx: &App) -> Option<AnyElement> {
+        let skill = &detail.skill;
+        if !skill.is_central || skill.is_read_only {
+            return None;
+        }
+        let observed = self.model.read(cx).observed_target().to_owned();
+        let readiness = match cx.try_global::<DetailServices>() {
+            Some(services) => {
+                let target_state = services.target.read(cx).state();
+                services
+                    .central
+                    .read(cx)
+                    .install_readiness(&skill.id, &observed, target_state)
+            }
+            None => Err(InstallBlockReason::NotReady),
+        };
+        let disabled_tooltip = readiness.err().map(|reason| {
+            t(match reason {
+                InstallBlockReason::TargetSwitching => strings::installUnavailableSwitching,
+                InstallBlockReason::Mutating => strings::installUnavailableMutating,
+                InstallBlockReason::NotReady => strings::installUnavailableNotReady,
+                InstallBlockReason::Projecting => strings::installUnavailableProjecting,
+                InstallBlockReason::MissingSkill => strings::installUnavailableMissingSkill,
+            })
+        });
+        let skill_id = skill.id.clone();
+        let button = Button::new("detail-modal-install-btn", t(common::installToPlatform))
+            .primary()
+            .leading(Icon::new(Glyph::Download).size(size::ICON))
+            .disabled(disabled_tooltip.is_some())
+            .on_click(move |_, _, cx| {
+                let Some(services) = cx.try_global::<DetailServices>().cloned() else {
+                    return;
+                };
+                let target_state = services.target.read(cx).state().clone();
+                let _ = services.central.update(cx, |central, cx| {
+                    central.request_install(skill_id.clone(), observed.clone(), &target_state, cx)
+                });
+            });
+        let control = match disabled_tooltip {
+            Some(reason) => {
+                with_tooltip("detail-modal-install-tip", reason, button).into_any_element()
+            }
+            None => button.into_any_element(),
+        };
+        Some(
+            div()
+                .debug_selector(|| "detail-modal-install".into())
+                .flex_shrink_0()
+                .child(control)
+                .into_any_element(),
+        )
+    }
+
     fn ready(&mut self, detail: &Detail, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let tokens = theme::tokens(cx);
         let split = if self.drawer {
@@ -354,10 +439,11 @@ impl SkillDetailView {
 impl Render for SkillDetailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let model = self.model.clone();
-        let (title, subtitle, body) = match model.read(cx).state() {
+        let (title, subtitle, header_actions, body) = match model.read(cx).state() {
             DetailState::Loading => (
                 t(strings::loading),
                 None,
+                Vec::new(),
                 div()
                     .debug_selector(|| "skill-loading".into())
                     .w_full()
@@ -369,6 +455,7 @@ impl Render for SkillDetailView {
                 (
                     t(strings::preview),
                     None,
+                    Vec::new(),
                     div()
                         .debug_selector(|| "skill-failed".into())
                         .flex()
@@ -395,9 +482,17 @@ impl Render for SkillDetailView {
                 let detail = detail.clone();
                 let title = SharedString::from(detail.skill.name.clone());
                 let subtitle = detail.skill.description.clone().map(SharedString::from);
+                let actions = if self.drawer {
+                    self.header_install_action(&detail, cx)
+                        .into_iter()
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 (
                     title,
                     subtitle,
+                    actions,
                     self.ready(&detail, window, cx).into_any_element(),
                 )
             }
@@ -409,7 +504,7 @@ impl Render for SkillDetailView {
                 .flex_col()
                 .min_h_0()
                 .overflow_hidden()
-                .child(self.modal_header(title, subtitle, Vec::new(), window, cx))
+                .child(self.modal_header(title, subtitle, header_actions, window, cx))
                 .child(
                     div()
                         .debug_selector(|| "detail-modal-content".into())

@@ -11,7 +11,7 @@ use skillport_core::{
 
 use super::{
     central::CentralModel,
-    core_future::{state_error, task_error},
+    core_future::{state_error, task_error, CoreFuture},
     platforms::PlatformModel,
     target::TargetModel,
 };
@@ -29,10 +29,14 @@ pub struct Detail {
     pub projects: Option<IpcResult<Vec<ProjectUsingSkillDto>>>,
 }
 
+/// Optional custom detail loader (default: [`load_detail`] scoped via `AppState::for_target`).
+pub type DetailLoader = Arc<dyn Fn(String, SkillKey) -> CoreFuture<Detail> + Send + Sync>;
+
 /// Shared operation dependencies. Each page or sheet owns its own cancellable model.
 #[derive(Clone)]
 pub struct DetailServices {
     core: CoreState,
+    loader: Option<DetailLoader>,
     pub platforms: Entity<PlatformModel>,
     pub central: Entity<CentralModel>,
     pub target: Entity<TargetModel>,
@@ -50,6 +54,24 @@ impl DetailServices {
     ) {
         cx.set_global(Self {
             core,
+            loader: None,
+            platforms,
+            central,
+            target,
+        });
+    }
+
+    pub fn install_with_loader(
+        core: CoreState,
+        platforms: Entity<PlatformModel>,
+        central: Entity<CentralModel>,
+        target: Entity<TargetModel>,
+        loader: DetailLoader,
+        cx: &mut App,
+    ) {
+        cx.set_global(Self {
+            core,
+            loader: Some(loader),
             platforms,
             central,
             target,
@@ -255,11 +277,16 @@ impl SkillDetailModel {
             return;
         };
         let core = services.core.clone();
+        let loader = services.loader.clone();
         let key = self.key.clone();
         self.observed_target = services.target.read(cx).state().active().id.clone();
         let target = self.observed_target.clone();
         let load = spawn_core(cx, async move {
-            skillport_core::AppState::for_target(&target, load_detail(&core, &key)).await
+            if let Some(loader) = loader {
+                loader(target, key).await
+            } else {
+                skillport_core::AppState::for_target(&target, load_detail(&core, &key)).await
+            }
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = load.await.unwrap_or_else(|_| Err(task_error()));
@@ -307,18 +334,7 @@ pub async fn load_detail(core: &CoreState, key: &SkillKey) -> IpcResult<Detail> 
             key.agent_id.clone(),
             key.row_id.clone()
         ),
-        async {
-            // The reverse project index is local. Never join it to a
-            // similarly named skill in an SSH or WSL library.
-            if !skill.is_read_only
-                && skill.is_central
-                && targets::get_active_target(&state).await.ok()?.kind == TargetKind::Local
-            {
-                Some(projects::list_projects_using_skill(&state, skill.id.clone()).await)
-            } else {
-                None
-            }
-        }
+        load_projects_if_local(&state, &skill)
     );
     Ok(Detail {
         skill,
@@ -327,6 +343,22 @@ pub async fn load_detail(core: &CoreState, key: &SkillKey) -> IpcResult<Detail> 
         files,
         projects,
     })
+}
+
+/// The reverse project index is local. Never join it to a similarly named
+/// skill in an SSH or WSL library.
+pub async fn load_projects_if_local(
+    state: &skillport_core::AppState,
+    skill: &SkillDetail,
+) -> Option<IpcResult<Vec<ProjectUsingSkillDto>>> {
+    if !skill.is_read_only
+        && skill.is_central
+        && targets::get_active_target(state).await.ok()?.kind == TargetKind::Local
+    {
+        Some(projects::list_projects_using_skill(state, skill.id.clone()).await)
+    } else {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

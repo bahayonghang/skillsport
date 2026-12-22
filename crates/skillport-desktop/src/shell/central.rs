@@ -177,6 +177,25 @@ impl CentralPage {
             cx.subscribe_in(
                 &central,
                 window,
+                |this, _, request: &crate::models::central::management::OpenInstall, w, cx| {
+                    let state = this.target.read(cx).state();
+                    if this.current_target == request.target
+                        && state.active().id == request.target
+                        && state.switching().is_none()
+                        && gate(state) == Gate::Live
+                    {
+                        this.open_manage(
+                            CentralAction::InstallTo,
+                            Some(request.skill_id.clone().into()),
+                            w,
+                            cx,
+                        );
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &central,
+                window,
                 |this, _, event: &crate::models::central::clear::Cleared, w, cx| {
                     if event.refresh {
                         this.list.update(cx, |list, cx| list.clear_selection(cx));
@@ -401,6 +420,7 @@ impl CentralPage {
                 self.library = None;
                 self.toggling_version = toggling_version;
                 self.projecting = None;
+                self.central.update(cx, |m, cx| m.set_projecting(false, cx));
                 self.results = Projection::default();
                 self.list.update(cx, |list, cx| {
                     list.set_cards(vec![], cx);
@@ -495,6 +515,7 @@ impl CentralPage {
             }
             cards::prepare(&library, &view, &names, &destinations, &toggling)
         });
+        self.central.update(cx, |m, cx| m.set_projecting(true, cx));
         self.projecting = Some(cx.spawn(async move |this, cx| {
             let (results, cards) = prepare.await;
             this.update(cx, |page, cx| {
@@ -504,6 +525,7 @@ impl CentralPage {
                 page.results = results;
                 page.list.update(cx, |list, cx| cards.install(list, cx));
                 page.projecting = None;
+                page.central.update(cx, |m, cx| m.set_projecting(false, cx));
                 cx.notify();
             })
             .ok();

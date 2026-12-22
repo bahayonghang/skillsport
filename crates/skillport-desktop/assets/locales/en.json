@@ -2690,7 +2690,12 @@
     "fileTreeEmpty": "No files available for this skill.",
     "expandDirectory": "Expand {{name}}",
     "collapseDirectory": "Collapse {{name}}",
-    "openTreePath": "Open {{name}}"
+    "openTreePath": "Open {{name}}",
+    "installUnavailableSwitching": "Unavailable while switching deployment targets.",
+    "installUnavailableMutating": "Wait for the current Central Skills operation to finish.",
+    "installUnavailableNotReady": "Central Skills library is not ready for this target yet.",
+    "installUnavailableProjecting": "Central Skills list is refreshing. Try again in a moment.",
+    "installUnavailableMissingSkill": "This skill is not in the current Central Skills snapshot yet."
   },
   "collection": {
     "exported": "Collection exported.",

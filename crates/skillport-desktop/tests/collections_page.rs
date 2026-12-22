@@ -130,6 +130,17 @@ fn collection_workflow(cx: &mut TestAppContext) {
         cx.read(|cx| h.view.read(cx).route().clone()),
         Route::Collections
     );
+    wait(cx, "detail-modal-install");
+    tap(cx, "detail-modal-install");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    press(cx, "enter");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
     press(cx, "escape");
     wait(cx, second);
     tap(cx, "nav-central");

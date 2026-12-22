@@ -107,6 +107,16 @@ fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
         .foreground_executor()
         .block_test(runtime::spawn(async move {
             let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+            for agent in skillport_core::db::get_all_agents(&state.db).await.unwrap() {
+                let root = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir()
+                        .join("obsidian-platforms")
+                        .join(&agent.id)
+                };
+                test_support::set_agent_dir(&state.db, &agent.id, &root).await;
+            }
             test_support::seed_central_skill(
                 &state.db,
                 &paths::central_skills_dir().join("lint"),
@@ -122,10 +132,12 @@ fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
+            central_core: Some(core.clone()),
             obsidian: Some(Arc::new(Vaults(result.clone()))),
             ..Default::default()
         },
     );
+    support::shell::settle(cx, |cx| h.central.read(cx).library().is_some());
     cx.update(|_, cx| {
         DetailServices::install(
             core,
@@ -187,6 +199,23 @@ fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
             <= gpui::px(2.),
         "central-linked obsidian detail modal must be centered: {detail_surface:?}"
     );
+    wait(cx, "detail-modal-install");
+    tap(cx, "detail-modal-install");
+    wait(cx, "central-confirm");
+    assert_eq!(
+        support::ui::modal_ids(cx),
+        ["skill-detail", "central-manage"]
+    );
+    press(cx, "escape");
+    assert_eq!(support::ui::modal_ids(cx), ["skill-detail"]);
+    press(cx, "enter");
+    wait(cx, "central-confirm");
+    assert_eq!(
+        support::ui::modal_ids(cx),
+        ["skill-detail", "central-manage"]
+    );
+    press(cx, "escape");
+    assert_eq!(support::ui::modal_ids(cx), ["skill-detail"]);
     press(cx, "escape");
     wait(cx, "skill-card-b-lint");
     press(cx, "alt-left");

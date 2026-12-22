@@ -155,6 +155,7 @@ pub struct CentralModel {
     library: Option<Arc<Library>>,
     editing: bool,
     mutating: bool,
+    projecting: bool,
     toggling: HashSet<(String, String)>,
     reconciling: HashSet<(String, String)>,
     toggling_version: u64,
@@ -180,6 +181,17 @@ impl CentralModel {
 
     pub fn editing(&self) -> bool {
         self.editing
+    }
+
+    pub fn projecting(&self) -> bool {
+        self.projecting
+    }
+
+    pub fn set_projecting(&mut self, projecting: bool, cx: &mut Context<Self>) {
+        if self.projecting != projecting {
+            self.projecting = projecting;
+            cx.notify();
+        }
     }
 
     pub fn toggling_version(&self) -> u64 {
@@ -229,6 +241,7 @@ impl CentralModel {
             library: None,
             editing: false,
             mutating: false,
+            projecting: false,
             toggling: HashSet::new(),
             reconciling: HashSet::new(),
             toggling_version: 0,
@@ -315,6 +328,7 @@ impl CentralModel {
         self.target_epoch += 1;
         self.tagging = Default::default();
         self.mutating = false;
+        self.projecting = false;
         self.toggling.clear();
         self.reconciling.clear();
         self.toggling_version += 1;

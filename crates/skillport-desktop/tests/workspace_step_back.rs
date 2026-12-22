@@ -440,6 +440,37 @@ fn skill_detail_hides_workspace_until_closed_and_keeps_painted_under_small_confi
             "{label}: focus restored to skill-regenerate"
         );
         press(cx, "escape");
+
+        // 3. Header quick Install dialog (central-manage, non-step-back):
+        // under Mica, Skill Detail stays painted above stepped-back workspace and regains focus on close.
+        wait(cx, "detail-modal-install");
+        tap(cx, "detail-modal-install");
+        wait(cx, "central-confirm");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail", "central-manage"],
+            "{label}: central-manage stacked on skill-detail"
+        );
+        assert!(
+            painted(cx, "skill-tabs") && painted(cx, "detail-modal-header"),
+            "{label}: Skill Detail must stay painted under central-manage"
+        );
+        assert_workspace(cx, false, &label);
+        press(cx, "escape");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail"],
+            "{label}: after central-manage closes"
+        );
+        assert_workspace(cx, false, &label);
+        press(cx, "enter");
+        wait(cx, "central-confirm");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail", "central-manage"],
+            "{label}: focus restored to detail-modal-install"
+        );
+        press(cx, "escape");
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty(), "{label}: all closed");
         assert_workspace(cx, true, &label);
@@ -482,6 +513,26 @@ fn opaque_chains_and_other_dialogs_keep_the_workspace(cx: &mut TestAppContext) {
             "opaque: lower detail stays painted under remove-install"
         );
         assert_workspace(cx, true, "opaque: remove-install keeps workspace");
+        press(cx, "escape");
+        // Under Opaque chains, opening central-manage from header keeps BOTH workspace and detail painted.
+        wait(cx, "detail-modal-install");
+        tap(cx, "detail-modal-install");
+        wait(cx, "central-confirm");
+        assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+        assert!(
+            painted(cx, "skill-tabs") && painted(cx, "detail-modal-header"),
+            "opaque: lower detail stays painted under central-manage"
+        );
+        assert_workspace(cx, true, "opaque: central-manage keeps workspace");
+        press(cx, "escape");
+        assert_eq!(modal_ids(cx), ["skill-detail"]);
+        press(cx, "enter");
+        wait(cx, "central-confirm");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail", "central-manage"],
+            "opaque: focus restored to detail-modal-install"
+        );
         press(cx, "escape");
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty());

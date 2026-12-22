@@ -141,6 +141,31 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     tap(cx, "skill-card-plugin");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
+    assert!(
+        cx.debug_bounds("detail-modal-install").is_none(),
+        "read-only plugin skill opened from Platform page must hide header install button"
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    // Non-read-only Central-backed skill opened from Platform page shows enabled header install button.
+    tap(cx, "skill-card-user");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-tabs");
+    wait(cx, "detail-modal-install");
+    tap(cx, "detail-modal-install");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    press(cx, "enter");
+    wait(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "skill-card-plugin");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-tabs");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
     press(cx, "enter");

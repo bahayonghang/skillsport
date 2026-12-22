@@ -146,7 +146,21 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `ui::dialog_close_button`. Modal mode renders one `52 px` merged header bar, drops the
   `980 px` inner width cap, evaluates the `800 px` split threshold against clamped dialog
   width, and outlines internal reader/inspector cards with
-  `Tokens::surface_hairline(step_back_ground())`. Both `Route::Skill` and the shared
+  `Tokens::surface_hairline(step_back_ground())`. In Ready state for non-read-only Central
+  skills (from Central, Collections, Platform, or Central-linked Obsidian, including when
+  all enabled global platforms are already installed), the merged header renders a compact
+  primary "Install to Platform" button gated by `CentralModel::install_readiness` (disabled
+  with a localized flat tooltip while target-switching, mutating, not ready, projecting, or
+  missing the snapshot row) that dispatches target-scoped `management::OpenInstall` to the
+  retained `CentralPage` to stack `central-manage` above `skill-detail`. `SkillDetailView`
+  subscribes to `management::Finished` and reloads automatically when `succeeded > 0` on
+  the matching active target (updating Installed platforms on all targets and Projects on
+  `TargetKind::Local` only, while remote targets omit local Projects). Real `TargetModel`
+  switches let `central-manage` (with nested `central-platforms`/`edit-platform`) and
+  `collection-picker` unlock and close themselves while `close_for_target_switch` closes
+  `remove-install`, `overwrite-agent-note`, and `skill-detail`; same-target Platform rescan
+  observation loss closes only detail and its own confirmations without breaking unrelated
+  locked write dialogs. Both `Route::Skill` and the shared
   detail modal share `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`
   (`views/detail/{explanation,files,metadata,platforms}.rs`),
   `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.

@@ -425,6 +425,7 @@ pub struct ShellOptions {
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
     pub platform_source: Option<Arc<dyn PlatformSource>>,
+    pub target_source: Option<Arc<dyn TargetSource>>,
     pub project_source: Option<Arc<dyn ProjectsSource>>,
     pub projects_open: Option<Arc<Mutex<bool>>>,
     pub startup: StartupStatus,
@@ -447,6 +448,7 @@ impl Default for ShellOptions {
             updates: Vec::new(),
             platforms: Platforms::default(),
             platform_source: None,
+            target_source: None,
             central_db: None,
             central_core: None,
             central_events: None,
@@ -530,7 +532,12 @@ pub fn mount_shell_with(
                 },
                 cx,
             );
-            let target = TargetModel::create(Arc::new(Targets::default()), cx);
+            let target = TargetModel::create(
+                options
+                    .target_source
+                    .unwrap_or_else(|| Arc::new(Targets::default())),
+                cx,
+            );
             let platform_model = PlatformModel::create(
                 options
                     .platform_source
@@ -725,7 +732,10 @@ pub fn mount_shell_with(
             return settings && startup.needs_recovery();
         }
         let target = harness.target.read(cx).state().is_resolved();
-        let projects = !wait_for_projects || !harness.projects.read(cx).projects().is_empty();
+        let is_local = harness.target.read(cx).state().active().kind
+            == skillport_core::targets::TargetKind::Local;
+        let projects =
+            !wait_for_projects || !is_local || !harness.projects.read(cx).projects().is_empty();
         let platforms = !wait_for_platforms
             || (harness.platforms.read(cx).central_count().is_some()
                 && !harness.platforms.read(cx).is_refreshing());

@@ -302,10 +302,12 @@ impl SkillDetailView {
             Err(error) => card.child(format_backend_error(error)),
             Ok(rows) if rows.is_empty() => card.child(t(strings::projectsUsingSkillEmpty)),
             Ok(rows) => card.children(rows.iter().enumerate().map(|(i, row)| {
+                let tag = format!("detail-project-{}", row.project_name);
                 with_tooltip(
                     ("project-path", i),
                     row.project_path.clone().into(),
                     div()
+                        .debug_selector(move || tag.clone())
                         .flex()
                         .items_center()
                         .gap(spacing::SM)

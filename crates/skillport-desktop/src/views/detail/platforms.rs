@@ -37,7 +37,9 @@ impl SkillDetailView {
         );
         for (i, row) in rows.iter().enumerate() {
             let record = row.installation;
+            let agent_tag = format!("detail-installed-platform-{}", record.agent_id);
             let mut line = div()
+                .debug_selector(move || agent_tag.clone())
                 .flex()
                 .items_center()
                 .gap(spacing::SM)

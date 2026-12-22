@@ -80,6 +80,7 @@ fn source_remains_selectable_read_only_and_follows_document_changes(cx: &mut Tes
 
 #[gpui::test]
 fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestAppContext) {
+    let _lang = read_english_language();
     cx.executor().allow_parking();
     let root = app_data_root();
     let core = CoreState::new(paths::app_database_path());
@@ -363,6 +364,7 @@ fn mount_detail_fixture<'a>(
 fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_independently(
     cx: &mut TestAppContext,
 ) {
+    let _lang = read_english_language();
     let long_doc: &'static str = Box::leak(
         std::iter::once("```rust\nfn top_marker() {}\n```\n\n".to_owned())
             .chain((0..60).map(|i| {
@@ -389,6 +391,10 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     cx.update(|window, cx| open_drawer(SkillKey::central("does-not-exist"), window, cx));
     shown(cx, "skill-failed");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
+    assert!(
+        cx.debug_bounds("detail-modal-install").is_none(),
+        "failed state must hide header quick install button"
+    );
     let failed_surface = bounds(cx, "modal-surface");
     let failed_header = bounds(cx, "detail-modal-header");
     assert!(
@@ -634,6 +640,7 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
 fn skill_detail_modal_loading_state_shows_single_merged_header_and_close_button(
     cx: &mut TestAppContext,
 ) {
+    let _lang = read_english_language();
     cx.executor().allow_parking();
     let _ = app_data_root();
     let pending = CoreState::pending();
@@ -655,8 +662,1526 @@ fn skill_detail_modal_loading_state_shows_single_merged_header_and_close_button(
         (header.origin.y - surface.origin.y).abs() <= px(2.),
         "loading state must render a single merged header at top of modal-surface"
     );
+    assert!(
+        cx.debug_bounds("detail-modal-install").is_none(),
+        "loading state must hide header quick install button"
+    );
     assert!(cx.debug_bounds("dialog-close").is_some());
     let close = bounds(cx, "dialog-close").center();
     click(cx, close.x, close.y);
+    assert!(modal_ids(cx).is_empty());
+}
+
+fn hover_tooltip(cx: &mut VisualTestContext, selector: &'static str, tooltip: &'static str) {
+    let pos = bounds(cx, selector).center();
+    cx.simulate_mouse_move(pos, None, Modifiers::default());
+    redraw(cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    redraw(cx);
+    assert!(
+        cx.debug_bounds(tooltip).is_some(),
+        "hovering {selector} must show flat tooltip {tooltip}"
+    );
+}
+
+fn language_lock() -> &'static std::sync::RwLock<()> {
+    static LOCK: OnceLock<std::sync::RwLock<()>> = OnceLock::new();
+    LOCK.get_or_init(|| std::sync::RwLock::new(()))
+}
+
+fn read_english_language() -> std::sync::RwLockReadGuard<'static, ()> {
+    language_lock().read().unwrap_or_else(|e| e.into_inner())
+}
+
+struct ExclusiveLanguageGuard(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>);
+
+impl Drop for ExclusiveLanguageGuard {
+    fn drop(&mut self) {
+        skillport_desktop::i18n::set_language(skillport_desktop::i18n::Language::En);
+    }
+}
+
+fn lock_language_exclusive(language: skillport_desktop::i18n::Language) -> ExclusiveLanguageGuard {
+    let guard = language_lock().write().unwrap_or_else(|e| e.into_inner());
+    skillport_desktop::i18n::set_language(language);
+    ExclusiveLanguageGuard(guard)
+}
+
+#[gpui::test]
+fn skill_detail_modal_header_install_visibility_preconditions_and_all_global_installed(
+    cx: &mut TestAppContext,
+) {
+    let _lang = read_english_language();
+    use skillport_core::services::central_mutation::{
+        acquire_target_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+    };
+    use skillport_core::targets::{ActiveTarget, TargetKind, TargetSummary};
+    use skillport_desktop::models::{
+        central::management::Change,
+        core_future::CoreFuture,
+        target::{local_target, TargetSource},
+    };
+    use skillport_desktop::views::central::actions::InstallRequest;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    };
+
+    struct PausableTargets {
+        active_wsl: Mutex<bool>,
+        switch_started: Arc<AtomicBool>,
+        switch_gate: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
+    }
+
+    impl PausableTargets {
+        fn wsl(active: bool) -> TargetSummary {
+            TargetSummary {
+                id: "wsl-ubuntu".into(),
+                kind: TargetKind::Wsl,
+                label: "Ubuntu".into(),
+                is_active: active,
+                ..local_target()
+            }
+        }
+    }
+
+    impl TargetSource for PausableTargets {
+        fn list(&self) -> CoreFuture<Vec<TargetSummary>> {
+            let wsl = *self.active_wsl.lock().unwrap();
+            Box::pin(async move {
+                let mut local = local_target();
+                local.is_active = !wsl;
+                Ok(vec![local, Self::wsl(wsl)])
+            })
+        }
+
+        fn activate(&self, target: String) -> CoreFuture<TargetSummary> {
+            let switch_started = self.switch_started.clone();
+            let switch_gate = self.switch_gate.clone();
+            let active_wsl = target == "wsl-ubuntu";
+            Box::pin(async move {
+                if active_wsl {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    *switch_gate.lock().unwrap() = Some(tx);
+                    switch_started.store(true, Ordering::Release);
+                    let _ = rx.await;
+                    return Err(skillport_core::ipc_error::IpcError::new(
+                        "target.cancelled",
+                        "switch cancelled in fixture",
+                        false,
+                    ));
+                }
+                Ok(local_target())
+            })
+        }
+
+        fn probe_ssh(&self, _: String) -> CoreFuture<bool> {
+            Box::pin(async { Ok(false) })
+        }
+    }
+
+    cx.executor().allow_parking();
+    let root = app_data_root();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+            for agent in db::get_all_agents(&state.db).await.unwrap() {
+                let dir = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir().join("sd03-platforms").join(&agent.id)
+                };
+                test_support::set_agent_dir(&state.db, &agent.id, &dir).await;
+            }
+            // Central skill already installed on every enabled global platform.
+            let central_dir = paths::central_skills_dir().join("all-global");
+            test_support::seed_central_skill(
+                &state.db,
+                &central_dir,
+                "all-global",
+                "Installed everywhere globally",
+            )
+            .await;
+            for agent_id in ["claude-code", "codex", "cursor", "kiro"] {
+                let inst_dir = paths::app_data_dir()
+                    .join("sd03-platforms")
+                    .join(agent_id)
+                    .join("all-global");
+                test_support::write_skill_md(&inst_dir, "all-global", Some("installed"));
+                db::upsert_skill_installation(
+                    &state.db,
+                    &db::SkillInstallation {
+                        skill_id: "all-global".into(),
+                        agent_id: agent_id.into(),
+                        installed_path: inst_dir.to_string_lossy().into_owned(),
+                        link_type: "copy".into(),
+                        symlink_target: None,
+                        created_at: "2026-12-22T00:00:00Z".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            // Read-only plugin observation on claude-code (even with matching Central skill).
+            let plugin_dir = paths::app_data_dir().join("sd03-plugins/ro-plugin");
+            let plugin_file =
+                test_support::write_skill_md(&plugin_dir, "all-global", Some("plugin"))
+                    .join("SKILL.md");
+            db::upsert_agent_skill_observation(
+                &state.db,
+                &db::AgentSkillObservation {
+                    row_id: "ro-plugin-row".into(),
+                    agent_id: "claude-code".into(),
+                    skill_id: "all-global".into(),
+                    name: "Read-only Plugin".into(),
+                    description: Some("Plugin copy".into()),
+                    file_path: plugin_file.to_string_lossy().into(),
+                    dir_path: plugin_dir.to_string_lossy().into(),
+                    source_kind: "plugin".into(),
+                    source_root: plugin_dir.parent().unwrap().to_string_lossy().into(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    is_read_only: true,
+                    scanned_at: "2026-12-22T00:00:00Z".into(),
+                    fs_created_at: None,
+                    fs_updated_at: None,
+                },
+            )
+            .await
+            .unwrap();
+            // Standalone non-central platform skill (no Central skills table row).
+            let standalone_dir = paths::app_data_dir().join("sd03-platforms/claude-code/solo");
+            let standalone_file =
+                test_support::write_skill_md(&standalone_dir, "solo-skill", Some("standalone"))
+                    .join("SKILL.md");
+            db::upsert_agent_skill_observation(
+                &state.db,
+                &db::AgentSkillObservation {
+                    row_id: "solo-row".into(),
+                    agent_id: "claude-code".into(),
+                    skill_id: "solo-skill".into(),
+                    name: "Solo Platform Skill".into(),
+                    description: Some("Standalone only".into()),
+                    file_path: standalone_file.to_string_lossy().into(),
+                    dir_path: standalone_dir.to_string_lossy().into(),
+                    source_kind: "user".into(),
+                    source_root: standalone_dir.parent().unwrap().to_string_lossy().into(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    is_read_only: false,
+                    scanned_at: "2026-12-22T00:00:00Z".into(),
+                    fs_created_at: None,
+                    fs_updated_at: None,
+                },
+            )
+            .await
+            .unwrap();
+            state
+        }))
+        .unwrap();
+    let db_pool = state.db.clone();
+    assert!(core.install(state));
+    let switch_started = Arc::new(AtomicBool::new(false));
+    let switch_gate = Arc::new(Mutex::new(None));
+    let target_source = Arc::new(PausableTargets {
+        active_wsl: Mutex::new(false),
+        switch_started: switch_started.clone(),
+        switch_gate: switch_gate.clone(),
+    });
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core.clone()),
+            target_source: Some(target_source),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| h.central.read(cx).library().is_some());
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core.clone(),
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
+
+    // 1. Read-only skill hides header install button.
+    cx.update(|window, cx| {
+        open_drawer(
+            SkillKey::platform("all-global", "claude-code", "ro-plugin-row"),
+            window,
+            cx,
+        )
+    });
+    shown(cx, "skill-markdown");
+    assert!(
+        cx.debug_bounds("detail-modal-install").is_none(),
+        "read-only plugin skill must hide header install button"
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // 2. Non-central standalone platform skill hides header install button.
+    cx.update(|window, cx| {
+        open_drawer(
+            SkillKey::platform("solo-skill", "claude-code", "solo-row"),
+            window,
+            cx,
+        )
+    });
+    shown(cx, "skill-markdown");
+    assert!(
+        cx.debug_bounds("detail-modal-install").is_none(),
+        "standalone non-central platform skill must hide header install button"
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // 3. Central skill present in DB (detail loads) but missing from retained Central snapshot:
+    // button renders disabled with tooltip and never silently no-ops.
+    let late_dir = paths::central_skills_dir().join("late-central");
+    let pool_for_late = db_pool.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            test_support::seed_central_skill(
+                &pool_for_late,
+                &late_dir,
+                "late-central",
+                "Not yet in Central snapshot",
+            )
+            .await;
+        }))
+        .unwrap();
+    cx.update(|window, cx| open_drawer(SkillKey::central("late-central"), window, cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "detail-modal-install");
+    hover_tooltip(
+        cx,
+        "detail-modal-install",
+        "flat-tooltip:This skill is not in the current Central Skills snapshot yet.",
+    );
+    let pos = bounds(cx, "detail-modal-install").center();
+    click(cx, pos.x, pos.y);
+    assert_eq!(
+        modal_ids(cx),
+        ["skill-detail"],
+        "disabled button for missing snapshot row must not open central-manage"
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // 4. All enabled global platforms already installed: header install button stays ENABLED,
+    // sits left of dialog-close, opens central-manage, and allows switching to Project mode to install.
+    cx.update(|window, cx| open_drawer(SkillKey::central("all-global"), window, cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "detail-modal-install");
+    let install_bounds = bounds(cx, "detail-modal-install");
+    let close_bounds = bounds(cx, "dialog-close");
+    assert!(
+        install_bounds.right() <= close_bounds.left(),
+        "quick install button must sit left of close button: install={install_bounds:?}, close={close_bounds:?}"
+    );
+    click(cx, install_bounds.center().x, install_bounds.center().y);
+    shown(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+
+    // Switch to Project mode and submit install to a local project directory.
+    let project_dir = root.join("sd03-project-workspace");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project_tab = bounds(cx, "target-mode-1").center();
+    click(cx, project_tab.x, project_tab.y);
+    shown(cx, "install-project-path");
+    let path_field = bounds(cx, "install-project-path").center();
+    click(cx, path_field.x, path_field.y);
+    cx.simulate_input(&project_dir.to_string_lossy());
+    redraw(cx);
+    let copy_radio = bounds(cx, "install-copy").center();
+    click(cx, copy_radio.x, copy_radio.y);
+    let confirm = bounds(cx, "central-confirm").center();
+    click(cx, confirm.x, confirm.y);
+    settle(cx, |cx| !h.central.read(cx).mutating());
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    assert!(
+        project_dir
+            .join(".kiro/skills/all-global/SKILL.md")
+            .is_file()
+            || project_dir
+                .join(".agents/skills/all-global/SKILL.md")
+                .is_file(),
+        "project mode install from header quick install must write into the project directory"
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // 5. Projecting precondition: typing in Central search starts real 25ms debounced projection ->
+    // button is disabled until projection finishes, then re-enables; holding projecting also shows tooltip.
+    let search = bounds(cx, "central-search").center();
+    click(cx, search.x, search.y);
+    cx.simulate_input("a");
+    redraw(cx);
+    cx.update(|window, cx| open_drawer(SkillKey::central("all-global"), window, cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "detail-modal-install");
+    assert!(
+        h.central.read_with(cx, |m, _| m.projecting()),
+        "debounced search projection must report projecting on CentralModel"
+    );
+    let pos = bounds(cx, "detail-modal-install").center();
+    click(cx, pos.x, pos.y);
+    assert_eq!(
+        modal_ids(cx),
+        ["skill-detail"],
+        "must stay disabled while Central is projecting"
+    );
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(40));
+    settle(cx, |cx| !h.central.read(cx).projecting());
+    // Also verify the projecting flat tooltip while projecting is active across the hover delay.
+    h.central.update(cx, |m, cx| m.set_projecting(true, cx));
+    redraw(cx);
+    hover_tooltip(
+        cx,
+        "detail-modal-install",
+        "flat-tooltip:Central Skills list is refreshing. Try again in a moment.",
+    );
+    h.central.update(cx, |m, cx| m.set_projecting(false, cx));
+    redraw(cx);
+    let pos = bounds(cx, "detail-modal-install").center();
+    click(cx, pos.x, pos.y);
+    shown(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+
+    // 6. Target switching precondition: real TargetModel switch in flight disables button with tooltip.
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    settle(cx, |_| switch_started.load(Ordering::Acquire));
+    redraw(cx);
+    let pos = bounds(cx, "detail-modal-install").center();
+    click(cx, pos.x, pos.y);
+    assert_eq!(
+        modal_ids(cx),
+        ["skill-detail"],
+        "must stay disabled while switching target"
+    );
+    hover_tooltip(
+        cx,
+        "detail-modal-install",
+        "flat-tooltip:Unavailable while switching deployment targets.",
+    );
+    if let Some(tx) = switch_gate.lock().unwrap().take() {
+        let _ = tx.send(());
+    }
+    settle(cx, |cx| h.target.read(cx).state().switching().is_none());
+
+    // 7. Mutating precondition: real in-flight Central mutation disables button with tooltip.
+    let (guard_ready_tx, guard_ready_rx) = std::sync::mpsc::channel();
+    let (release_guard_tx, release_guard_rx) = tokio::sync::oneshot::channel::<()>();
+    let _guard_task = runtime::spawn(async move {
+        let _guard = acquire_target_mutation_guard(
+            &ActiveTarget::Local,
+            "sd03-test-hold",
+            DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        let _ = guard_ready_tx.send(());
+        let _ = release_guard_rx.await;
+    });
+    guard_ready_rx.recv().unwrap();
+    let started = h.central.update(cx, |m, cx| {
+        m.change(
+            Change::Install(
+                vec!["all-global".into()],
+                InstallRequest {
+                    agents: vec!["kiro".into()],
+                    symlink: false,
+                    project: None,
+                },
+            ),
+            "local",
+            cx,
+        )
+    });
+    assert!(started);
+    redraw(cx);
+    let pos = bounds(cx, "detail-modal-install").center();
+    click(cx, pos.x, pos.y);
+    assert_eq!(
+        modal_ids(cx),
+        ["skill-detail"],
+        "must stay disabled while Central mutation is running"
+    );
+    hover_tooltip(
+        cx,
+        "detail-modal-install",
+        "flat-tooltip:Wait for the current Central Skills operation to finish.",
+    );
+    let _ = release_guard_tx.send(());
+    settle(cx, |cx| !h.central.read(cx).mutating());
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn skill_detail_modal_header_install_disabled_when_central_not_ready(cx: &mut TestAppContext) {
+    let _lang = read_english_language();
+    cx.executor().allow_parking();
+    let _ = app_data_root();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+            for agent in db::get_all_agents(&state.db).await.unwrap() {
+                let dir = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir().join("sd03-unready").join(&agent.id)
+                };
+                test_support::set_agent_dir(&state.db, &agent.id, &dir).await;
+            }
+            test_support::seed_central_skill(
+                &state.db,
+                &paths::central_skills_dir().join("unready-skill"),
+                "unready-skill",
+                "Central not loaded fixture",
+            )
+            .await;
+            state
+        }))
+        .unwrap();
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_error: Some("library offline"),
+            ..Default::default()
+        },
+    );
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core,
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
+    cx.update(|window, cx| open_drawer(SkillKey::central("unready-skill"), window, cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "detail-modal-install");
+    let pos = bounds(cx, "detail-modal-install").center();
+    click(cx, pos.x, pos.y);
+    assert_eq!(
+        modal_ids(cx),
+        ["skill-detail"],
+        "must stay disabled when Central library is not ready"
+    );
+    hover_tooltip(
+        cx,
+        "detail-modal-install",
+        "flat-tooltip:Central Skills library is not ready for this target yet.",
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_respects_target_isolation(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::models::central::management::{Finished, Report};
+
+    let _lang = read_english_language();
+    cx.executor().allow_parking();
+    let root = app_data_root();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+            for agent in db::get_all_agents(&state.db).await.unwrap() {
+                let dir = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir()
+                        .join("sd03-sync-platforms")
+                        .join(&agent.id)
+                };
+                test_support::set_agent_dir(&state.db, &agent.id, &dir).await;
+            }
+            let central_dir = paths::central_skills_dir().join("sync-alpha");
+            test_support::seed_central_skill(
+                &state.db,
+                &central_dir,
+                "sync-alpha",
+                "Auto reload verification skill",
+            )
+            .await;
+            let claude_dir =
+                paths::app_data_dir().join("sd03-sync-platforms/claude-code/sync-alpha");
+            test_support::write_skill_md(&claude_dir, "sync-alpha", Some("installed"));
+            db::upsert_skill_installation(
+                &state.db,
+                &db::SkillInstallation {
+                    skill_id: "sync-alpha".into(),
+                    agent_id: "claude-code".into(),
+                    installed_path: claude_dir.to_string_lossy().into_owned(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    created_at: "2026-12-22T00:00:00Z".into(),
+                },
+            )
+            .await
+            .unwrap();
+            state
+        }))
+        .unwrap();
+    let pool = state.db.clone();
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core.clone()),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| h.central.read(cx).library().is_some());
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core,
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
+
+    // Open Skill Detail at wide viewport so inspector is visible right away.
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    redraw(cx);
+    cx.update(|window, cx| open_drawer(SkillKey::central("sync-alpha"), window, cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "detail-installed-platform-claude-code");
+    assert!(cx.debug_bounds("detail-installed-platform-kiro").is_none());
+    shown(cx, "detail-projects");
+    assert!(cx.debug_bounds("detail-project-sd03-sync-proj").is_none());
+
+    // 1. Install to Kiro via header quick install button -> Installed platforms reloads automatically.
+    let install = bounds(cx, "detail-modal-install").center();
+    click(cx, install.x, install.y);
+    shown(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    let copy_radio = bounds(cx, "install-copy").center();
+    click(cx, copy_radio.x, copy_radio.y);
+    let uncheck_claude = bounds(cx, "install-target-claude-code").center();
+    click(cx, uncheck_claude.x, uncheck_claude.y);
+    let uncheck_codex = bounds(cx, "install-target-codex").center();
+    click(cx, uncheck_codex.x, uncheck_codex.y);
+    let confirm = bounds(cx, "central-confirm").center();
+    click(cx, confirm.x, confirm.y);
+    settle(cx, |cx| !h.central.read(cx).mutating());
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    shown(cx, "detail-installed-platform-kiro");
+
+    // 2. Install into a local project directory via Project mode -> Projects section reloads automatically.
+    let project_dir = root.join("sd03-sync-proj");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let install = bounds(cx, "detail-modal-install").center();
+    click(cx, install.x, install.y);
+    shown(cx, "central-confirm");
+    let project_tab = bounds(cx, "target-mode-1").center();
+    click(cx, project_tab.x, project_tab.y);
+    shown(cx, "install-project-path");
+    let path_field = bounds(cx, "install-project-path").center();
+    click(cx, path_field.x, path_field.y);
+    cx.simulate_input(&project_dir.to_string_lossy());
+    redraw(cx);
+    let copy_radio = bounds(cx, "install-copy").center();
+    click(cx, copy_radio.x, copy_radio.y);
+    let confirm = bounds(cx, "central-confirm").center();
+    click(cx, confirm.x, confirm.y);
+    settle(cx, |cx| !h.central.read(cx).mutating());
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    // Scroll inspector down to reveal Projects section if needed.
+    let inspector = bounds(cx, "detail-inspector");
+    cx.simulate_event(ScrollEvent {
+        position: inspector.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-400.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    shown(cx, "detail-project-sd03-sync-proj");
+
+    // 3. Target-mismatch and zero-succeeded management completion events must NOT reload the modal;
+    // only a matching-target completion with succeeded > 0 triggers reload.
+    let codex_dir = paths::app_data_dir().join("sd03-sync-platforms/codex/sync-alpha");
+    let pool_for_codex = pool.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            test_support::write_skill_md(&codex_dir, "sync-alpha", Some("codex"));
+            db::upsert_skill_installation(
+                &pool_for_codex,
+                &db::SkillInstallation {
+                    skill_id: "sync-alpha".into(),
+                    agent_id: "codex".into(),
+                    installed_path: codex_dir.to_string_lossy().into_owned(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    created_at: "2026-12-22T00:00:00Z".into(),
+                },
+            )
+            .await
+            .unwrap();
+        }))
+        .unwrap();
+    // Scroll inspector back to top so Installed platforms is visible.
+    cx.simulate_event(ScrollEvent {
+        position: inspector.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(400.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    assert!(cx.debug_bounds("detail-installed-platform-codex").is_none());
+
+    h.central.update(cx, |_, cx| {
+        cx.emit(Finished {
+            target: "wsl-ubuntu".into(),
+            refresh: true,
+            projects: false,
+            result: Ok(Report {
+                succeeded: 1,
+                ..Default::default()
+            }),
+        });
+    });
+    for _ in 0..10 {
+        redraw(cx);
+    }
+    assert!(
+        cx.debug_bounds("detail-installed-platform-codex").is_none(),
+        "foreign-target Finished event must not reload local skill detail"
+    );
+
+    h.central.update(cx, |_, cx| {
+        cx.emit(Finished {
+            target: "local".into(),
+            refresh: true,
+            projects: false,
+            result: Ok(Report {
+                succeeded: 0,
+                skipped: 1,
+                ..Default::default()
+            }),
+        });
+    });
+    for _ in 0..10 {
+        redraw(cx);
+    }
+    assert!(
+        cx.debug_bounds("detail-installed-platform-codex").is_none(),
+        "Finished event with succeeded == 0 must not reload skill detail"
+    );
+
+    h.central.update(cx, |_, cx| {
+        cx.emit(Finished {
+            target: "local".into(),
+            refresh: true,
+            projects: false,
+            result: Ok(Report {
+                succeeded: 1,
+                ..Default::default()
+            }),
+        });
+    });
+    shown(cx, "detail-installed-platform-codex");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_projects(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::targets::{TargetKind, TargetSummary};
+    use skillport_desktop::models::{
+        central::management::{Finished, Report},
+        core_future::CoreFuture,
+        detail::{load_projects_if_local, Detail},
+        target::{local_target, TargetSource},
+    };
+    use skillport_desktop::views::skill_document::SkillDocument;
+    use std::sync::Arc;
+
+    struct WslActiveTargets;
+    impl TargetSource for WslActiveTargets {
+        fn list(&self) -> CoreFuture<Vec<TargetSummary>> {
+            Box::pin(async move {
+                let mut local = local_target();
+                local.is_active = false;
+                let wsl = TargetSummary {
+                    id: "wsl-test".into(),
+                    kind: TargetKind::Wsl,
+                    label: "Ubuntu WSL".into(),
+                    is_active: true,
+                    symlink_enabled: Some(false),
+                    ..local_target()
+                };
+                Ok(vec![local, wsl])
+            })
+        }
+        fn activate(&self, target: String) -> CoreFuture<TargetSummary> {
+            Box::pin(async move {
+                Ok(if target == "wsl-test" {
+                    TargetSummary {
+                        id: "wsl-test".into(),
+                        kind: TargetKind::Wsl,
+                        label: "Ubuntu WSL".into(),
+                        is_active: true,
+                        symlink_enabled: Some(false),
+                        ..local_target()
+                    }
+                } else {
+                    local_target()
+                })
+            })
+        }
+        fn probe_ssh(&self, _: String) -> CoreFuture<bool> {
+            Box::pin(async { Ok(false) })
+        }
+    }
+
+    let _lang = read_english_language();
+    cx.executor().allow_parking();
+    let root = app_data_root();
+    let core = CoreState::new(root.join("sd03-remote-state.sqlite"));
+    let local_proj_dir = root.join("local-only-project-for-remote-test");
+    std::fs::create_dir_all(&local_proj_dir).unwrap();
+    let local_proj_path = local_proj_dir.to_string_lossy().into_owned();
+    let remote_db_core = core.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = remote_db_core.get().await.unwrap();
+            // Configure real WSL target in local DB and seed a local project using the same skill id.
+            db::set_setting(
+                &state.db,
+                "wsl_targets_v1",
+                r#"[{"id":"wsl-test","label":"Ubuntu WSL","distribution":"Ubuntu","remoteHome":"/home/test","remoteOs":"linux","symlinkEnabled":false}]"#,
+            )
+            .await
+            .unwrap();
+            let local_central = paths::central_skills_dir().join("remote-shared");
+            test_support::seed_central_skill(
+                &state.db,
+                &local_central,
+                "remote-shared",
+                "Local copy with local project",
+            )
+            .await;
+            let project = db::Project {
+                id: "local-proj-1".into(),
+                path: local_proj_path.clone(),
+                name: "local-only-proj".into(),
+                pinned: false,
+                last_scanned_at: None,
+                added_at: "2026-12-22T00:00:00Z".into(),
+            };
+            db::insert_project(&state.db, &project).await.unwrap();
+            db::upsert_project_skill_installation(
+                &state.db,
+                &db::ProjectSkillInstallation {
+                    project_id: "local-proj-1".into(),
+                    skill_id: "remote-shared".into(),
+                    name: "remote-shared".into(),
+                    description: None,
+                    file_path: format!("{local_proj_path}/.kiro/skills/remote-shared/SKILL.md"),
+                    agent_id: "kiro".into(),
+                    installed_path: format!("{local_proj_path}/.kiro/skills/remote-shared"),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    source_origin: "central".into(),
+                    created_at: "2026-12-22T00:00:00Z".into(),
+                },
+            )
+            .await
+            .unwrap();
+
+            // Activate real WSL target and seed its isolated cache database.
+            db::set_setting(&state.db, "active_target_id_v1", "wsl-test")
+                .await
+                .unwrap();
+            let ctx = state.resolve_target_context().await.unwrap();
+            assert_eq!(ctx.target().id(), "wsl-test");
+            let remote_db = ctx.db();
+            db::upsert_skill(
+                remote_db,
+                &db::Skill {
+                    id: "remote-shared".into(),
+                    uid: "uid-remote-shared".into(),
+                    name: "Remote Shared Skill".into(),
+                    file_path: "/home/test/.skillsmanage/skills/remote-shared/SKILL.md".into(),
+                    description: Some("Seeded in WSL cache".into()),
+                    canonical_path: Some("/home/test/.skillsmanage/skills/remote-shared".into()),
+                    is_central: true,
+                    source: Some("manual".into()),
+                    content: None,
+                    scanned_at: "2026-12-22T00:00:00Z".into(),
+                    fs_created_at: None,
+                    fs_updated_at: None,
+                },
+            )
+            .await
+            .unwrap();
+            db::upsert_skill_installation(
+                remote_db,
+                &db::SkillInstallation {
+                    skill_id: "remote-shared".into(),
+                    agent_id: "claude-code".into(),
+                    installed_path: "/home/test/.claude/skills/remote-shared".into(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    created_at: "2026-12-22T00:00:00Z".into(),
+                },
+            )
+            .await
+            .unwrap();
+        }))
+        .unwrap();
+
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core.clone()),
+            target_source: Some(Arc::new(WslActiveTargets)),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-test"
+            && h.central
+                .read(cx)
+                .library()
+                .is_some_and(|lib| lib.target == "wsl-test")
+    });
+    let loader_core = core.clone();
+    cx.update(|_, cx| {
+        DetailServices::install_with_loader(
+            core.clone(),
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            Arc::new(move |target: String, key: SkillKey| {
+                let core = loader_core.clone();
+                Box::pin(async move {
+                    let state = core.get().await.unwrap();
+                    skillport_core::AppState::for_target(&target, async {
+                        let skill = skillport_core::operations::skills::get_skill_detail(
+                            &state,
+                            key.skill_id.clone(),
+                            key.agent_id.clone(),
+                            key.row_id.clone(),
+                        )
+                        .await?;
+                        let projects = load_projects_if_local(&state, &skill).await;
+                        Ok(Detail {
+                            skill,
+                            document: SkillDocument::parse("# Remote SKILL.md".into()),
+                            key,
+                            files: Ok(Vec::new()),
+                            projects,
+                        })
+                    })
+                    .await
+                })
+            }),
+            cx,
+        );
+    });
+
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    redraw(cx);
+    cx.update(|window, cx| open_drawer(SkillKey::central("remote-shared"), window, cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "detail-installed-platform-claude-code");
+    assert!(
+        cx.debug_bounds("detail-installed-platform-kiro").is_none(),
+        "kiro is not installed on wsl-test yet"
+    );
+    assert!(
+        cx.debug_bounds("detail-projects").is_none(),
+        "remote WSL target must omit local reverse-index Projects section even when local DB has a matching project"
+    );
+
+    // Header install button is enabled on remote target and opens central-manage in remote mode.
+    shown(cx, "detail-modal-install");
+    let install = bounds(cx, "detail-modal-install").center();
+    click(cx, install.x, install.y);
+    shown(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+
+    // Record a completed WSL install in the isolated wsl-test cache DB.
+    let update_core = core.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = update_core.get().await.unwrap();
+            let ctx = state.resolve_target_context().await.unwrap();
+            db::upsert_skill_installation(
+                ctx.db(),
+                &db::SkillInstallation {
+                    skill_id: "remote-shared".into(),
+                    agent_id: "kiro".into(),
+                    installed_path: "/home/test/.kiro/skills/remote-shared".into(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    created_at: "2026-12-22T00:00:00Z".into(),
+                },
+            )
+            .await
+            .unwrap();
+        }))
+        .unwrap();
+
+    // Foreign target Finished event ("local") must NOT reload the open WSL detail modal.
+    h.central.update(cx, |_, cx| {
+        cx.emit(Finished {
+            target: "local".into(),
+            refresh: true,
+            projects: false,
+            result: Ok(Report {
+                succeeded: 1,
+                ..Default::default()
+            }),
+        });
+    });
+    for _ in 0..10 {
+        redraw(cx);
+    }
+    assert!(
+        cx.debug_bounds("detail-installed-platform-kiro").is_none(),
+        "foreign local Finished event must not reload wsl-test detail modal"
+    );
+
+    // Matching WSL target Finished event reloads detail -> kiro appears, Projects still omitted.
+    h.central.update(cx, |_, cx| {
+        cx.emit(Finished {
+            target: "wsl-test".into(),
+            refresh: true,
+            projects: false,
+            result: Ok(Report {
+                succeeded: 1,
+                ..Default::default()
+            }),
+        });
+    });
+    shown(cx, "detail-installed-platform-kiro");
+    assert!(
+        cx.debug_bounds("detail-projects").is_none(),
+        "remote WSL target must continue omitting local Projects after reload"
+    );
+    // Restore active_target_id_v1 to local for any sibling tests sharing app_data_root.
+    let restore_core = core;
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = restore_core.get().await.unwrap();
+            db::set_setting(&state.db, "active_target_id_v1", "local")
+                .await
+                .unwrap();
+        }))
+        .unwrap();
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn skill_detail_real_target_switch_unlocks_and_closes_nested_manage_and_collection_picker(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::operations::collections as col_ops;
+    use skillport_core::services::central_mutation::{
+        acquire_target_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+    };
+    use skillport_core::targets::ActiveTarget;
+    use skillport_desktop::ui::modal_locked;
+
+    let _lang = read_english_language();
+    cx.executor().allow_parking();
+    let _ = app_data_root();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+            for agent in db::get_all_agents(&state.db).await.unwrap() {
+                let dir = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir()
+                        .join("sd03-switch-platforms")
+                        .join(&agent.id)
+                };
+                test_support::set_agent_dir(&state.db, &agent.id, &dir).await;
+            }
+            test_support::seed_central_skill(
+                &state.db,
+                &paths::central_skills_dir().join("switch-skill"),
+                "switch-skill",
+                "Target switch teardown fixture",
+            )
+            .await;
+            col_ops::create_collection(&state, "Switch Set".into(), None)
+                .await
+                .unwrap();
+            state
+        }))
+        .unwrap();
+    let pool = state.db.clone();
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core.clone()),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| h.central.read(cx).library().is_some());
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core,
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    redraw(cx);
+
+    // 1. Real TargetModel switch while skill-detail -> central-manage -> central-platforms -> edit-platform are open.
+    cx.update(|window, cx| open_drawer(SkillKey::central("switch-skill"), window, cx));
+    shown(cx, "detail-modal-install");
+    let install = bounds(cx, "detail-modal-install").center();
+    click(cx, install.x, install.y);
+    shown(cx, "central-manage-platforms");
+    let manage_platforms = bounds(cx, "central-manage-platforms").center();
+    click(cx, manage_platforms.x, manage_platforms.y);
+    shown(cx, "custom-platform-add");
+    let add_platform = bounds(cx, "custom-platform-add").center();
+    click(cx, add_platform.x, add_platform.y);
+    shown(cx, "custom-platform-form");
+    assert_eq!(
+        modal_ids(cx),
+        [
+            "skill-detail",
+            "central-manage",
+            "central-platforms",
+            "edit-platform"
+        ]
+    );
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    redraw(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "real TargetModel switch must close skill-detail, central-manage, central-platforms, and edit-platform: {:?}",
+        modal_ids(cx)
+    );
+
+    // Switch back to local and wait for live Central snapshot.
+    h.target.update(cx, |m, cx| m.switch("local", cx));
+    settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "local"
+            && h.central
+                .read(cx)
+                .library()
+                .is_some_and(|lib| lib.target == "local")
+    });
+
+    // 2. Real TargetModel switch while central-manage is LOCKED mid-write.
+    cx.update(|window, cx| open_drawer(SkillKey::central("switch-skill"), window, cx));
+    shown(cx, "detail-modal-install");
+    let install = bounds(cx, "detail-modal-install").center();
+    click(cx, install.x, install.y);
+    shown(cx, "central-confirm");
+    let copy_radio = bounds(cx, "install-copy").center();
+    click(cx, copy_radio.x, copy_radio.y);
+
+    let (guard_ready_tx, guard_ready_rx) = std::sync::mpsc::channel();
+    let (release_guard_tx, release_guard_rx) = tokio::sync::oneshot::channel::<()>();
+    let _guard_task = runtime::spawn(async move {
+        let _guard = acquire_target_mutation_guard(
+            &ActiveTarget::Local,
+            "sd03-locked-manage-switch",
+            DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        let _ = guard_ready_tx.send(());
+        let _ = release_guard_rx.await;
+    });
+    guard_ready_rx.recv().unwrap();
+
+    let confirm = bounds(cx, "central-confirm").center();
+    click(cx, confirm.x, confirm.y);
+    settle(cx, |cx| h.central.read(cx).mutating());
+    assert!(
+        cx.update(|w, cx| modal_locked("central-manage", w, cx)),
+        "central-manage must be locked while install is in flight"
+    );
+    press(cx, "escape");
+    assert_eq!(
+        modal_ids(cx),
+        ["skill-detail", "central-manage"],
+        "Escape must not dismiss locked central-manage"
+    );
+
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    redraw(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "real TargetModel switch must unlock and close locked central-manage along with skill-detail: {:?}",
+        modal_ids(cx)
+    );
+    let _ = release_guard_tx.send(());
+
+    // Switch back to local and wait for live Central snapshot.
+    h.target.update(cx, |m, cx| m.switch("local", cx));
+    settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "local"
+            && h.central
+                .read(cx)
+                .library()
+                .is_some_and(|lib| lib.target == "local")
+    });
+
+    // 3. Real TargetModel switch while collection-picker is LOCKED mid-write.
+    cx.update(|window, cx| open_drawer(SkillKey::central("switch-skill"), window, cx));
+    shown(cx, "detail-inspector");
+    let inspector = bounds(cx, "detail-inspector");
+    cx.simulate_event(ScrollEvent {
+        position: inspector.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-320.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    redraw(cx);
+    shown(cx, "detail-add-collection");
+    let add_col = bounds(cx, "detail-add-collection").center();
+    click(cx, add_col.x, add_col.y);
+    shown(cx, "choice-0");
+    assert_eq!(modal_ids(cx), ["skill-detail", "collection-picker"]);
+    let choice = bounds(cx, "choice-0").center();
+    click(cx, choice.x, choice.y);
+
+    // Hold the single SQLite pool connection so collection-picker's submit stays genuinely locked.
+    let (db_held_tx, db_held_rx) = std::sync::mpsc::channel();
+    let (release_db_tx, release_db_rx) = tokio::sync::oneshot::channel::<()>();
+    let hold_pool = pool.clone();
+    let _db_hold = runtime::spawn(async move {
+        let _conn = hold_pool.acquire().await.unwrap();
+        let _ = db_held_tx.send(());
+        let _ = release_db_rx.await;
+    });
+    db_held_rx.recv().unwrap();
+
+    let submit = bounds(cx, "picker-submit").center();
+    click(cx, submit.x, submit.y);
+    redraw(cx);
+    assert!(
+        cx.update(|w, cx| modal_locked("collection-picker", w, cx)),
+        "collection-picker must be locked while submit is in flight"
+    );
+    press(cx, "escape");
+    assert_eq!(
+        modal_ids(cx),
+        ["skill-detail", "collection-picker"],
+        "Escape must not dismiss locked collection-picker"
+    );
+
+    h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        h.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    redraw(cx);
+    assert!(
+        modal_ids(cx).is_empty(),
+        "real TargetModel switch must unlock and close locked collection-picker along with skill-detail: {:?}",
+        modal_ids(cx)
+    );
+    let _ = release_db_tx.send(());
+}
+
+#[gpui::test]
+fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_locked_central_manage(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::services::central_mutation::{
+        acquire_target_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+    };
+    use skillport_core::targets::ActiveTarget;
+    use skillport_desktop::ui::modal_locked;
+
+    let _lang = read_english_language();
+    cx.executor().allow_parking();
+    let _ = app_data_root();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool().await);
+            for agent in db::get_all_agents(&state.db).await.unwrap() {
+                let dir = if agent.id == "central" {
+                    paths::central_skills_dir()
+                } else {
+                    paths::app_data_dir()
+                        .join("sd03-rescan-platforms")
+                        .join(&agent.id)
+                };
+                test_support::set_agent_dir(&state.db, &agent.id, &dir).await;
+            }
+            test_support::seed_central_skill(
+                &state.db,
+                &paths::central_skills_dir().join("rescan-shared"),
+                "rescan-shared",
+                "Rescan boundary skill",
+            )
+            .await;
+            let folder =
+                paths::app_data_dir().join("sd03-rescan-platforms/claude-code/rescan-shared");
+            let file = test_support::write_skill_md(&folder, "rescan-shared", Some("user"))
+                .join("SKILL.md");
+            db::upsert_agent_skill_observation(
+                &state.db,
+                &db::AgentSkillObservation {
+                    row_id: "rescan-user-row".into(),
+                    agent_id: "claude-code".into(),
+                    skill_id: "rescan-shared".into(),
+                    name: "rescan-shared".into(),
+                    description: Some("user".into()),
+                    file_path: file.to_string_lossy().into(),
+                    dir_path: folder.to_string_lossy().into(),
+                    source_kind: "user".into(),
+                    source_root: folder.parent().unwrap().to_string_lossy().into(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    is_read_only: false,
+                    scanned_at: "2026-12-22T00:00:00Z".into(),
+                    fs_created_at: None,
+                    fs_updated_at: None,
+                },
+            )
+            .await
+            .unwrap();
+            state
+        }))
+        .unwrap();
+    let pool = state.db.clone();
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core.clone()),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| h.central.read(cx).library().is_some());
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core,
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
+
+    h.view.update(cx, |v, cx| {
+        v.navigate(Route::Platform("claude-code".into()), cx)
+    });
+    shown(cx, "skill-card-rescan-user-row");
+    let card = bounds(cx, "skill-card-rescan-user-row").center();
+    click(cx, card.x, card.y);
+    shown(cx, "detail-modal-install");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+
+    // Open central-manage from detail header and lock it mid-flight via real mutation guard.
+    let install = bounds(cx, "detail-modal-install").center();
+    click(cx, install.x, install.y);
+    shown(cx, "central-confirm");
+    assert_eq!(modal_ids(cx), ["skill-detail", "central-manage"]);
+    let copy_radio = bounds(cx, "install-copy").center();
+    click(cx, copy_radio.x, copy_radio.y);
+    let uncheck_claude = bounds(cx, "install-target-claude-code").center();
+    click(cx, uncheck_claude.x, uncheck_claude.y);
+    let uncheck_codex = bounds(cx, "install-target-codex").center();
+    click(cx, uncheck_codex.x, uncheck_codex.y);
+
+    let (guard_ready_tx, guard_ready_rx) = std::sync::mpsc::channel();
+    let (release_guard_tx, release_guard_rx) = tokio::sync::oneshot::channel::<()>();
+    let _guard_task = runtime::spawn(async move {
+        let _guard = acquire_target_mutation_guard(
+            &ActiveTarget::Local,
+            "sd03-rescan-hold",
+            DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        let _ = guard_ready_tx.send(());
+        let _ = release_guard_rx.await;
+    });
+    guard_ready_rx.recv().unwrap();
+
+    let confirm = bounds(cx, "central-confirm").center();
+    click(cx, confirm.x, confirm.y);
+    settle(cx, |cx| h.central.read(cx).mutating());
+    assert!(cx.update(|w, cx| modal_locked("central-manage", w, cx)));
+
+    // Same-target Platform rescan removes the watched observation:
+    // open_platform_drawer closes ONLY skill-detail and NEVER disrupts locked central-manage.
+    let delete_pool = pool.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            db::delete_agent_skill_observation(&delete_pool, "rescan-user-row")
+                .await
+                .unwrap();
+        }))
+        .unwrap();
+    h.platforms.update(cx, |m, cx| m.rescan(cx));
+    for _ in 0..200 {
+        redraw(cx);
+        if modal_ids(cx) == ["central-manage"] {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        modal_ids(cx),
+        ["central-manage"],
+        "same-target Platform rescan observation loss must close only skill-detail and keep locked central-manage intact"
+    );
+    assert!(
+        cx.update(|w, cx| modal_locked("central-manage", w, cx)),
+        "locked central-manage write ownership must remain locked after same-target Platform rescan"
+    );
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["central-manage"]);
+
+    // Release the mutation guard -> locked central-manage completes cleanly and closes itself.
+    let _ = release_guard_tx.send(());
+    settle(cx, |cx| !h.central.read(cx).mutating());
+    redraw(cx);
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn skill_detail_modal_merged_header_fits_without_overlap_across_viewports_scales_and_locales(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::{
+        i18n::{set_language, Language},
+        theme::typography::{FontPreference, FontScale},
+    };
+
+    let _lang = lock_language_exclusive(Language::En);
+    let long_name =
+        "Ultra Long Enterprise Multi-Platform Skill Name For Responsive Merged Header Check";
+    let long_desc = "Detailed single-line truncated description verifying that title, subtitle, quick install button, and close icon never overlap or clip.";
+    let (h, cx) = mount_detail_fixture(cx, "responsive-header", long_name, long_desc, "# Doc");
+
+    cx.update(|window, cx| open_drawer(SkillKey::central("responsive-header"), window, cx));
+    shown(cx, "skill-markdown");
+    shown(cx, "detail-modal-install");
+
+    for lang in [Language::En, Language::Zh] {
+        set_language(lang);
+        for percent in [100_u16, 150_u16] {
+            cx.update(|_, cx| {
+                theme::set_font_preference(
+                    FontPreference {
+                        scale: FontScale::from_percent(percent).unwrap(),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            });
+            for (vw, vh) in [(760., 480.), (1024., 640.)] {
+                cx.simulate_resize(size(px(vw), px(vh)));
+                redraw(cx);
+                redraw(cx);
+                let label = format!("{lang:?} {percent}% {vw}x{vh}");
+                let surface = bounds(cx, "modal-surface");
+                let header = bounds(cx, "detail-modal-header");
+                let title = bounds(cx, "detail-modal-title");
+                let subtitle = bounds(cx, "detail-modal-subtitle");
+                let actions = bounds(cx, "detail-modal-actions");
+                let install = bounds(cx, "detail-modal-install");
+                let close = bounds(cx, "dialog-close");
+
+                assert!(
+                    header.left() >= surface.left() - px(1.)
+                        && header.right() <= surface.right() + px(1.),
+                    "{label}: header exceeds modal-surface: header={header:?}, surface={surface:?}"
+                );
+                assert!(
+                    title.right() <= actions.left() + px(0.5),
+                    "{label}: title overlaps actions: title={title:?}, actions={actions:?}"
+                );
+                assert!(
+                    subtitle.right() <= actions.left() + px(0.5),
+                    "{label}: subtitle overlaps actions: subtitle={subtitle:?}, actions={actions:?}"
+                );
+                assert!(
+                    install.right() <= close.left() + px(0.5),
+                    "{label}: install button overlaps close button: install={install:?}, close={close:?}"
+                );
+                assert!(
+                    install.left() >= header.left() - px(0.5)
+                        && close.right() <= header.right() + px(0.5)
+                        && close.right() <= surface.right() + px(0.5),
+                    "{label}: buttons clipped outside header/modal: install={install:?}, close={close:?}, header={header:?}, surface={surface:?}"
+                );
+                assert!(
+                    install.top() >= header.top() - px(0.5)
+                        && install.bottom() <= header.bottom() + px(0.5)
+                        && close.top() >= header.top() - px(0.5)
+                        && close.bottom() <= header.bottom() + px(0.5),
+                    "{label}: buttons vertically clipped outside header: install={install:?}, close={close:?}, header={header:?}"
+                );
+                assert!(
+                    title.size.width >= px(40.) && subtitle.size.width >= px(40.),
+                    "{label}: heading text squeezed too narrow: title={title:?}, subtitle={subtitle:?}"
+                );
+                assert!(
+                    install.size.width >= px(80.) && close.size.width >= px(28.),
+                    "{label}: action buttons collapsed: install={install:?}, close={close:?}"
+                );
+            }
+        }
+    }
+
+    // Verify Chinese localized disabled tooltip text as well.
+    set_language(Language::Zh);
+    h.central.update(cx, |m, cx| m.set_projecting(true, cx));
+    redraw(cx);
+    hover_tooltip(
+        cx,
+        "detail-modal-install",
+        "flat-tooltip:中央技能列表正在刷新，请稍候。",
+    );
+    h.central.update(cx, |m, cx| m.set_projecting(false, cx));
+    cx.update(|_, cx| theme::set_font_preference(FontPreference::default(), cx));
+    press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 }
