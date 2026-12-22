@@ -50,7 +50,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
 | Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `ui/skill_card/` (`SkillCard` and virtual `CardList`), `gallery/` (debug `--gallery`) |
-| Central | `shell/central/` toolbar, facets and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,time}.rs`), `models/central/` library and jobs |
+| Central | `shell/central/` toolbar, facets and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
@@ -101,9 +101,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   elastic virtual list (72 px inventory rows with one quiet metadata line
   in `updates/chips.rs`; independent 56 px auxiliary rows for `updates/reset.rs`
   and expanded failure details in `updates/progress.rs`), and a runtime-derived
-  pinned 64 px action bar in `updates/footer.rs`. Pure scope resolution
+  pinned 64 px action bar in `updates/footer.rs` (inventory actions and the
+  selection note in `updates/footer/inventory.rs`). Pure scope resolution
   (`src/views/central/updates/scope.rs`), row metadata derivation
-  (`src/views/central/updates/meta.rs`), RFC3339 local time formatting
+  (`src/views/central/updates/meta.rs`), selection parts and their total
+  (`src/views/central/updates/selection.rs`), RFC3339 local time formatting
   (`src/views/central/updates/time.rs`), tab priority, and decisions live in
   `src/views/central/updates.rs`. Target-bound commands and progress live in
   `src/models/central/{updates,progress}.rs`. The Platform scan passes the
