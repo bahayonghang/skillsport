@@ -17,65 +17,11 @@ mod tags;
 mod tasks;
 pub(super) mod transfer;
 
+pub(super) use tags::Tab as CategorizeTab;
+
 const WINDOW: &str = "central-manage";
 
 impl CentralPage {
-    pub(super) fn bulk(&self, cx: &Context<Self>) -> Div {
-        let selected = self.list.read(cx).selection().len();
-        let button = |tag: &'static str, label: SharedString, action| {
-            div().debug_selector(move || tag.into()).child(
-                Button::new(tag, label)
-                    .disabled(self.projecting.is_some() || self.central.read(cx).mutating())
-                    .on_click(
-                        cx.listener(move |this, _, w, cx| this.open_manage(action, None, w, cx)),
-                    ),
-            )
-        };
-        line()
-            .flex_wrap()
-            .px(spacing::PAGE)
-            .py(spacing::XS)
-            .flex_shrink_0()
-            .child(button(
-                "central-bulk-install",
-                count(c::batchInstallSelected, selected),
-                CentralAction::InstallTo,
-            ))
-            .child(button(
-                "central-bulk-uninstall",
-                t(c::uninstallFromPlatforms),
-                CentralAction::UninstallFromPlatforms,
-            ))
-            .child(button(
-                "central-bulk-tags",
-                t(c::bulkBarOpenCategorize),
-                CentralAction::Tags,
-            ))
-            .child(button(
-                "central-bulk-delete",
-                count(c::batchDeleteSelected, selected),
-                CentralAction::Delete,
-            ))
-            .children(
-                self.update_selected_count(cx)
-                    .filter(|count| *count > 0)
-                    .map(|n| {
-                        button(
-                            "central-bulk-update",
-                            count(c::updateSelected, n),
-                            CentralAction::Update,
-                        )
-                    }),
-            )
-            .child(
-                Button::new("clear-selection", t(c::clearSelection))
-                    .ghost()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.list.update(cx, |list, cx| list.clear_selection(cx))
-                    })),
-            )
-    }
-
     pub(in crate::shell) fn setup_import(
         &self,
         ids: Vec<String>,
@@ -430,7 +376,7 @@ fn note(label: impl Into<SharedString>, cx: &App) -> Div {
         .text_role(TextRole::Meta)
         .child(label.into())
 }
-fn count(key: i18n::Key, value: usize) -> SharedString {
+pub(super) fn count(key: i18n::Key, value: usize) -> SharedString {
     t_with(key, &[("count", &value.to_string())])
 }
 

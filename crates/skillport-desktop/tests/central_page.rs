@@ -1,5 +1,7 @@
 //! Central in the retained application shell, with live inputs and the real
 //! command palette. Core-backed persistence is exercised in library.rs.
+#[path = "central_page/bulk_dock.rs"]
+mod bulk_dock;
 mod support;
 
 use gpui::{TestAppContext, VisualTestContext};

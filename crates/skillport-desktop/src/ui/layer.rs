@@ -7,11 +7,12 @@
 //! sheet scrim) gives focus back. A modal whose focused control goes away
 //! takes the focus itself.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use gpui::{
     actions, App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement as _, Render, SharedString, Styled as _, Task, Window,
+    ParentElement as _, Pixels, Render, SharedString, Styled as _, Task, Window,
 };
 use gpui_base::{Root, RootPlugin};
 
@@ -54,6 +55,7 @@ pub struct OverlayLayer {
     pub(crate) modals: Vec<OpenModal>,
     pub(crate) toasts: Vec<OpenToast>,
     next_toast: u64,
+    toast_bottom_offset: Cell<Pixels>,
 }
 
 impl OverlayLayer {
@@ -209,7 +211,11 @@ impl Render for OverlayLayer {
             .relative()
             .size_full()
             .children(modals)
-            .children(render_toasts(&self.toasts, cx))
+            .children(render_toasts(
+                &self.toasts,
+                self.toast_bottom_offset.get(),
+                cx,
+            ))
     }
 }
 
@@ -223,6 +229,24 @@ impl RootPlugin for OverlayLayer {
 /// anything below the title bar.
 pub fn workspace_steps_back(window: &Window, cx: &App) -> bool {
     OverlayLayer::of(window, cx).is_some_and(|layer| layer.read(cx).step_back_index(cx).is_some())
+}
+
+/// Lift bottom-right toasts above an active bottom-anchored floating bar
+/// (such as the Central floating bulk dock). Safe to call from both render
+/// paths and event handlers; notifies the overlay only when toasts are live.
+pub fn set_toast_bottom_offset(offset: Pixels, window: &mut Window, cx: &mut App) {
+    let offset = offset.max(Pixels::ZERO);
+    let Some(layer) = OverlayLayer::of(window, cx) else {
+        return;
+    };
+    let (changed, has_toasts) = {
+        let state = layer.read(cx);
+        let prev = state.toast_bottom_offset.replace(offset);
+        (prev != offset, !state.toasts.is_empty())
+    };
+    if changed && has_toasts {
+        layer.update(cx, |_, cx| cx.notify());
+    }
 }
 
 /// Run `f` on the window's overlay layer; logs and does nothing when the

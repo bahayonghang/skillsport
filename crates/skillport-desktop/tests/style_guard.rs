@@ -17,6 +17,7 @@
 //! | `tooltip-string` | `.tooltip("…")` (`Button::tooltip` string form, shadowed) | nowhere |
 //! | `px-literal` | `px(<number>` / `rems(<number>` | `src/theme/` |
 //! | `scale-helper` | numeric Tailwind helpers (`p_2()`, `gap_4()`, `w_8()`, `rounded_md()` …; `_0` resets allowed) | `src/theme/` |
+//! | `outer-shadow` | `.shadow_sm()`..`.shadow_2xl()`, non-ring `.shadow(...)`, non-inset `BoxShadow` | `src/ui/dialog.rs` |
 //!
 //! To allow a new exception add an [`ALLOW`] entry with the file, the rule
 //! and the reason; an entry that no longer matches anything fails the guard.
@@ -93,6 +94,11 @@ const RULES: &[Rule] = &[
         id: "scale-helper",
         allowed: &["src/theme/"],
         help: "use `tokens::radius` / `tokens::spacing` / `tokens::size`",
+    },
+    Rule {
+        id: "outer-shadow",
+        allowed: &["src/ui/dialog.rs"],
+        help: "only centered `Dialog` keeps an outer drop shadow; use `.shadow_none()` or inset `ui::ring(...)`",
     },
 ];
 
@@ -416,6 +422,103 @@ fn is_scale_helper(method: &str) -> bool {
     })
 }
 
+fn is_outer_shadow_helper(method: &str) -> bool {
+    matches!(
+        method,
+        "shadow_2xs"
+            | "shadow_xs"
+            | "shadow_sm"
+            | "shadow_md"
+            | "shadow_lg"
+            | "shadow_xl"
+            | "shadow_2xl"
+    )
+}
+
+/// Checks whether a `.shadow(...)` call at `line[at..]` (or continuing on
+/// following lines) is an outer shadow rather than an inset `ring(...)`.
+fn has_non_ring_shadow_call(code: &[String], index: usize) -> bool {
+    let line = &code[index];
+    for (at, _) in line.match_indices(".shadow(") {
+        let mut snippet = String::new();
+        let mut depth = 0i32;
+        let mut started = false;
+        'scan: for (offset, row) in code[index..].iter().enumerate() {
+            let slice = if offset == 0 {
+                &row[at + ".shadow".len()..]
+            } else {
+                row.as_str()
+            };
+            for c in slice.chars() {
+                snippet.push(c);
+                match c {
+                    '(' => {
+                        depth += 1;
+                        started = true;
+                    }
+                    ')' if started => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break 'scan;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            snippet.push('\n');
+        }
+        if !has_call(&snippet, "ring(") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Checks whether a `BoxShadow { ... }` literal starting on `code[index]` omits
+/// `inset: true` (making it an outer drop shadow rather than an inset focus ring).
+fn has_non_inset_box_shadow(code: &[String], index: usize) -> bool {
+    let line = &code[index];
+    for (at, _) in line.match_indices("BoxShadow") {
+        let before_ok = line[..at].chars().next_back().is_none_or(|c| !is_ident(c));
+        let rest = line[at + "BoxShadow".len()..].trim_start();
+        if !before_ok || !rest.starts_with('{') {
+            continue;
+        }
+        let mut block = String::new();
+        let mut depth = 0i32;
+        let mut started = false;
+        'scan: for (offset, row) in code[index..].iter().enumerate() {
+            let slice = if offset == 0 {
+                &row[at..]
+            } else {
+                row.as_str()
+            };
+            for c in slice.chars() {
+                block.push(c);
+                match c {
+                    '{' => {
+                        depth += 1;
+                        started = true;
+                    }
+                    '}' if started => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break 'scan;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            block.push(' ');
+        }
+        let compact: String = block.chars().filter(|c| !c.is_whitespace()).collect();
+        if !compact.contains("inset:true") {
+            return true;
+        }
+    }
+    false
+}
+
 fn code_rules(line: &str) -> Vec<&'static str> {
     let mut hits = Vec::new();
     let color = ["rgb(", "rgba(", "hsla("].iter().any(|f| has_call(line, f))
@@ -477,6 +580,9 @@ fn code_rules(line: &str) -> Vec<&'static str> {
     if method_names(line).any(is_scale_helper) {
         hits.push("scale-helper");
     }
+    if method_names(line).any(is_outer_shadow_helper) {
+        hits.push("outer-shadow");
+    }
     hits
 }
 
@@ -506,8 +612,18 @@ fn scan(path: &str, source: &str) -> Vec<Violation> {
         if skip[index] {
             continue;
         }
+        let mut saw_outer_shadow = false;
         for rule in code_rules(line) {
+            if rule == "outer-shadow" {
+                saw_outer_shadow = true;
+            }
             push(index, rule);
+        }
+        if !saw_outer_shadow
+            && (has_non_ring_shadow_call(&lexed.code, index)
+                || has_non_inset_box_shadow(&lexed.code, index))
+        {
+            push(index, "outer-shadow");
         }
     }
     for (line, content) in &lexed.strings {
@@ -654,6 +770,13 @@ fn each_rule_fires_on_its_banned_form() {
         ("div().rounded_md()", "scale-helper"),
         ("div().rounded_tl_lg()", "scale-helper"),
         ("div().w_8()", "scale-helper"),
+        ("div().shadow_sm()", "outer-shadow"),
+        ("div().shadow_md()", "outer-shadow"),
+        ("div().shadow_lg()", "outer-shadow"),
+        ("div().shadow_xl()", "outer-shadow"),
+        ("div().shadow_2xl()", "outer-shadow"),
+        ("div().shadow(vec![drop_shadow])", "outer-shadow"),
+        ("let s = BoxShadow { inset: false };", "outer-shadow"),
     ];
     for (source, rule) in cases {
         let found = rules_in(source);
@@ -683,6 +806,10 @@ fn allowed_forms_and_non_code_do_not_fire() {
         "let gpui_component_count = 1; let my_gpui_base = 2;",
         "gpui_kit::init(cx); gpui_kit::open_window(options, cx, build)",
         "let size = size(Pixels::ZERO, ROW_HEIGHT);",
+        "div().shadow_none()",
+        "div().shadow(state::ring(tokens.accent))",
+        "div().shadow(ui::ring(tokens.accent))",
+        "div().shadow(crate::ui::ring(tokens.accent))",
     ];
     for source in clean {
         assert!(
@@ -743,4 +870,44 @@ fn allowances_are_scoped_to_their_module() {
     );
     let medium = scan("src/theme/typography.rs", "FontWeight::MEDIUM");
     assert!(!medium.iter().all(allowed), "MEDIUM is banned everywhere");
+}
+
+#[test]
+fn floating_bulk_dock_has_zero_outer_shadow_and_distinguishes_inset_rings_and_dialog_shadow() {
+    let dialog_shadow = scan(
+        "src/ui/dialog.rs",
+        "base.shadow(shadow.map(dialog_shadow).unwrap_or_default())",
+    );
+    assert!(
+        dialog_shadow.iter().all(allowed),
+        "centered Dialog keeps the app's sole legal outer shadow: {dialog_shadow:?}"
+    );
+
+    let dock_outer = scan(
+        "src/shell/central/bulk_dock.rs",
+        "dock.shadow(shadow.map(dialog_shadow).unwrap_or_default())",
+    );
+    assert!(
+        dock_outer
+            .iter()
+            .any(|v| v.rule == "outer-shadow" && !allowed(v)),
+        "floating bulk dock must reject outer drop shadows: {dock_outer:?}"
+    );
+
+    let dock_tailwind = scan("src/shell/central/bulk_dock.rs", "dock.shadow_md()");
+    assert!(
+        dock_tailwind
+            .iter()
+            .any(|v| v.rule == "outer-shadow" && !allowed(v)),
+        "floating bulk dock must reject Tailwind outer shadow helpers: {dock_tailwind:?}"
+    );
+
+    let dock_ring = scan(
+        "src/shell/central/bulk_dock.rs",
+        "btn.shadow(ui::ring(tokens.accent)).shadow_none()",
+    );
+    assert!(
+        dock_ring.is_empty(),
+        "inset focus ring and .shadow_none() must remain allowed: {dock_ring:?}"
+    );
 }

@@ -549,6 +549,20 @@ impl Tokens {
         Self::for_mode(mode).border.over(surface)
     }
 
+    /// Opaque accent pill surface resting on [`Self::flyout`] (such as the
+    /// Central floating bulk dock selected-count badge): composites the active
+    /// mode's raw translucent `accent_wash` onto `self.flyout()` so every
+    /// chain keeps `alpha == 1.0` without inheriting `content_bg`'s opaque
+    /// composite.
+    pub fn flyout_accent_pill(&self) -> Tint {
+        let mode = if self.is_dark() {
+            Mode::Dark
+        } else {
+            Mode::Light
+        };
+        Self::for_mode(mode).accent_wash.over(self.flyout())
+    }
+
     /// 1 px vertical tree guide line for secondary Facet repository trees
     /// (`0.20..=0.28` alpha in Mica chains; pre-composited onto `content_bg`
     /// in opaque chains).

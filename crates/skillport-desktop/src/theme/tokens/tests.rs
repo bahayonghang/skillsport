@@ -364,3 +364,39 @@ fn softer_concentric_radii_scale() {
     assert_eq!(f32::from(radius::DIALOG), 12.0);
     assert_eq!(f32::from(radius::PILL), 999.0);
 }
+
+#[test]
+fn flyout_accent_pill_composites_raw_accent_wash_over_flyout_across_all_four_chains() {
+    for (mode, want_rgb) in [
+        (super::Mode::Light, 0xDFEBE6),
+        (super::Mode::Dark, 0x36443E),
+    ] {
+        let raw_wash = Tokens::for_mode(mode).accent_wash;
+        for tokens in [Tokens::for_mode(mode), Tokens::for_mode(mode).opaque()] {
+            let pill = tokens.flyout_accent_pill();
+            assert!(pill.is_opaque(), "{mode:?}: pill must be opaque: {pill}");
+            assert_eq!(gpui::Rgba::from(pill).a, 1.0);
+            assert_eq!(pill, raw_wash.over(tokens.flyout()));
+            assert_eq!(pill, Tint::solid(want_rgb), "{mode:?}: {pill}");
+        }
+    }
+
+    // Regression guard: opaque.accent_wash is pre-composited onto content_bg (#303E38);
+    // calling opaque.accent_wash.over(flyout) would silently keep #303E38 instead of #36443E.
+    let dark_opaque = Tokens::dark().opaque();
+    assert_eq!(dark_opaque.accent_wash, Tint::solid(0x303E38));
+    assert_ne!(dark_opaque.flyout_accent_pill(), dark_opaque.accent_wash);
+    assert_eq!(dark_opaque.flyout_accent_pill(), Tint::solid(0x36443E));
+}
+
+#[test]
+fn bulk_dock_clearance_enforces_floor_and_grows_for_wrapped_heights() {
+    use super::size;
+    assert_eq!(f32::from(size::BULK_DOCK_CLEARANCE) % 4.0, 0.0);
+    assert_eq!(
+        size::bulk_dock_clearance(gpui::px(50.)),
+        size::BULK_DOCK_CLEARANCE
+    );
+    assert_eq!(size::bulk_dock_clearance(gpui::px(90.)), gpui::px(122.));
+    assert_eq!(size::bulk_dock_clearance(gpui::px(90.2)), gpui::px(123.));
+}

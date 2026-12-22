@@ -82,6 +82,7 @@ pub struct CardList<S: Scenario> {
     layout: Layout,
     columns: usize,
     font_scale: FontScale,
+    bottom_clearance: Pixels,
 }
 
 impl<S: Scenario> EventEmitter<CardListEvent<S::Action>> for CardList<S> {}
@@ -120,6 +121,7 @@ impl<S: Scenario> CardList<S> {
             layout: Layout::default(),
             columns: 1,
             font_scale: typography::fonts().scale,
+            bottom_clearance: Pixels::ZERO,
         }
     }
 
@@ -215,6 +217,7 @@ impl<S: Scenario> CardList<S> {
             self.presentation,
             self.columns(),
             self.font_scale,
+            self.bottom_clearance,
         );
     }
 
@@ -294,6 +297,21 @@ impl<S: Scenario> CardList<S> {
 
     pub fn scroll_handle(&self) -> &VirtualListScrollHandle {
         &self.scroll
+    }
+
+    pub fn bottom_clearance(&self) -> Pixels {
+        self.bottom_clearance
+    }
+
+    /// Opt-in trailing scroll clearance so the final row can clear a floating bottom bar.
+    pub fn set_bottom_clearance(&mut self, clearance: Pixels, cx: &mut Context<Self>) {
+        let clearance = clearance.max(Pixels::ZERO);
+        if self.bottom_clearance == clearance {
+            return;
+        }
+        self.bottom_clearance = clearance;
+        self.repack();
+        cx.notify();
     }
 
     fn columns(&self) -> usize {
@@ -585,6 +603,7 @@ impl<S: Scenario> CardList<S> {
                     .children((0..filler).map(|_| div().flex_1().min_w(geo::GRID_MIN_W)))
                     .into_any_element()
             }
+            Line::Spacer => div().w_full().h(self.bottom_clearance).into_any_element(),
         })
         .collect()
     }

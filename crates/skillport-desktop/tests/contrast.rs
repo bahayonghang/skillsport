@@ -440,6 +440,89 @@ fn four_chains_pass_every_gate() {
             TEXT_MIN,
         );
 
+        // Central bottom floating bulk action dock (Layer 4 opaque flyout):
+        // opaque flyout ground, selected-count pill (raw accent_wash over flyout),
+        // Primary / Secondary / Destructive / Ghost / disabled button states,
+        // and control edges / focus rings (>= 3.0:1).
+        let dock_bg = tokens.flyout();
+        assert!(
+            dock_bg.is_opaque(),
+            "{chain}: bulk dock flyout must be opaque"
+        );
+        let pill_bg = tokens.flyout_accent_pill();
+        assert!(
+            pill_bg.is_opaque(),
+            "{chain}: bulk dock count pill must be opaque: {pill_bg}"
+        );
+        gate.check(
+            "accent-text",
+            tokens.accent_text,
+            "bulk-dock/pill",
+            pill_bg,
+            TEXT_MIN,
+        );
+        gate.check("ink", tokens.ink, "bulk-dock/flyout", dock_bg, TEXT_MIN);
+        gate.check("muted", tokens.muted, "bulk-dock/flyout", dock_bg, TEXT_MIN);
+        gate.check(
+            "control-edge",
+            tokens.control_edge,
+            "bulk-dock/flyout",
+            dock_bg,
+            NON_TEXT_MIN,
+        );
+        gate.check(
+            "accent",
+            tokens.accent,
+            "bulk-dock/focus-ring",
+            dock_bg,
+            NON_TEXT_MIN,
+        );
+        for (variant, fill) in [
+            ("primary", tokens.accent),
+            ("primary-hover", tokens.fill_hover(tokens.accent)),
+            ("primary-pressed", tokens.fill_pressed(tokens.accent)),
+            ("destructive", tokens.danger),
+            ("destructive-hover", tokens.fill_hover(tokens.danger)),
+            ("destructive-pressed", tokens.fill_pressed(tokens.danger)),
+        ] {
+            gate.check(
+                "on-accent",
+                tokens.on_accent,
+                &format!("bulk-dock/{variant}"),
+                fill,
+                TEXT_MIN,
+            );
+        }
+        for (state, bg) in [
+            ("secondary", tokens.card_bg.over(dock_bg)),
+            (
+                "secondary-hover",
+                tokens.hover.over(tokens.card_bg).over(dock_bg),
+            ),
+            (
+                "secondary-pressed",
+                tokens.pressed.over(tokens.card_bg).over(dock_bg),
+            ),
+            ("ghost", dock_bg),
+            ("ghost-hover", tokens.hover.over(dock_bg)),
+            ("ghost-pressed", tokens.pressed.over(dock_bg)),
+        ] {
+            gate.check(
+                "ink",
+                tokens.ink,
+                &format!("bulk-dock/{state}"),
+                bg,
+                TEXT_MIN,
+            );
+        }
+        gate.check(
+            "muted",
+            tokens.muted,
+            "bulk-dock/disabled",
+            tokens.hover.over(dock_bg),
+            TEXT_MIN,
+        );
+
         checked += gate.checked;
         failures.extend(gate.failures);
     }

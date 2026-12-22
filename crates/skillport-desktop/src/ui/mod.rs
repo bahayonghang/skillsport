@@ -67,7 +67,7 @@ pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRo
 pub use icon::{semantic_icons, AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
-pub use layer::{workspace_steps_back, OverlayLayer, MAX_TOASTS};
+pub use layer::{set_toast_bottom_offset, workspace_steps_back, OverlayLayer, MAX_TOASTS};
 pub use menu::{initial_highlight, step_highlight, Menu, MenuAction, MenuItem};
 pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
 pub use page_header::{

@@ -1210,3 +1210,100 @@ fn all_three_platform_overflow_badge_paths_never_bubble_to_detail(cx: &mut TestA
         "Path (c) static strip +N on SkillsCliCard must emit nothing, got {cli_events:?}"
     );
 }
+
+#[gpui::test]
+fn opt_in_bottom_scroll_clearance_lifts_last_row_in_list_and_grid_and_clears_when_zero(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{px, ScrollDelta, ScrollEvent};
+    let viewport_h = px(400.);
+    let clearance = px(96.);
+
+    for presentation in [Presentation::List, Presentation::Grid] {
+        let (view, cx) = harness(cx, presentation);
+        cx.simulate_resize(gpui::size(px(720.), viewport_h));
+        let list = list(&view, cx);
+        let mut items = cards(24);
+        items[23].platform_toggles = vec![PlatformToggle::new(
+            PlatformRef::new("claude", "Claude Code"),
+            PlatformIconState::Uninstalled,
+        )];
+        list.update(cx, |list, cx| list.set_cards(items, cx));
+        redraw(cx);
+        redraw(cx);
+
+        assert_eq!(
+            cx.update(|_, cx| list.read(cx).bottom_clearance()),
+            Pixels::ZERO
+        );
+
+        let scroll_bottom = |cx: &mut VisualTestContext| {
+            for _ in 0..8 {
+                cx.simulate_event(ScrollEvent {
+                    position: point(px(200.), px(200.)),
+                    delta: ScrollDelta::Lines(point(0., -100.)),
+                    ..Default::default()
+                });
+                redraw(cx);
+            }
+            redraw(cx);
+        };
+
+        // Baseline: without clearance, last card sits right near viewport bottom.
+        scroll_bottom(cx);
+        let baseline = get(cx, "skill-card-k23".into());
+        assert!(
+            baseline.bottom() > viewport_h - px(48.),
+            "{presentation:?}: baseline last card should reach bottom: {baseline:?}"
+        );
+
+        // With opt-in clearance: scrolling to the bottom lifts the last card completely above `clearance`.
+        list.update(cx, |list, cx| list.set_bottom_clearance(clearance, cx));
+        redraw(cx);
+        scroll_bottom(cx);
+        assert_eq!(
+            cx.update(|_, cx| list.read(cx).bottom_clearance()),
+            clearance
+        );
+        let lifted = get(cx, "skill-card-k23".into());
+        assert!(
+            lifted.bottom() <= viewport_h - clearance + px(1.),
+            "{presentation:?}: last card bottom {:?} must sit at or above {:?} (viewport {viewport_h:?}, clearance {clearance:?})",
+            lifted.bottom(),
+            viewport_h - clearance
+        );
+
+        // Footer/inline control on the last card stays clickable above the dock clearance zone.
+        match presentation {
+            Presentation::Grid => {
+                let toggle = get(cx, "skill-card-platform-k23-claude".into());
+                assert!(toggle.bottom() <= viewport_h - clearance + px(1.));
+                click_with(cx, toggle, Modifiers::default());
+                assert!(
+                    events(&view, cx).contains(&"k23:platform:claude".to_string()),
+                    "last grid card footer toggle must fire above clearance"
+                );
+            }
+            Presentation::List => {
+                let box_bounds = get(cx, "skill-card-select-k23".into());
+                assert!(box_bounds.bottom() <= viewport_h - clearance + px(1.));
+                click_with(cx, box_bounds, Modifiers::default());
+                assert!(selected(&view, cx).contains(&SharedString::from("k23")));
+            }
+        }
+
+        // Clearing opt-in clearance removes the trailing bottom spacer.
+        list.update(cx, |list, cx| list.set_bottom_clearance(Pixels::ZERO, cx));
+        redraw(cx);
+        scroll_bottom(cx);
+        assert_eq!(
+            cx.update(|_, cx| list.read(cx).bottom_clearance()),
+            Pixels::ZERO
+        );
+        let restored = get(cx, "skill-card-k23".into());
+        assert!(
+            restored.bottom() > viewport_h - px(48.),
+            "{presentation:?}: removing clearance must drop bottom spacer: {restored:?}"
+        );
+    }
+}

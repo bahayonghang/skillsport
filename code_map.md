@@ -50,7 +50,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
 | Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `ui/skill_card/` (`SkillCard` and virtual `CardList`), `gallery/` (debug `--gallery`) |
-| Central | `shell/central/` toolbar, facets and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
+| Central | `shell/central/` toolbar, facets, bottom floating bulk dock (`bulk_dock.rs`) and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
@@ -83,11 +83,16 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `models/projects.rs` for scan events, `models/projects/source.rs` for core operations,
   [Projects data contract](.trellis/spec/desktop/projects.md) and `tests/projects_page.rs`.
 - GPUI Central card and bulk actions live under `crates/skillport-desktop/src/`.
-  See `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
+  See `shell/central/bulk_dock.rs` (Layer 4 bottom floating capsule bulk dock with
+  opt-in `CardList` bottom scroll clearance and `OverlayLayer` toast offset),
+  `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
   in `shell/settings/platforms.rs` and `models/central/{management,clear,progress}.rs`.
-  `tests/central_management.rs` mounts the shell with isolated installation roots.
+  `tests/central_management.rs` and `tests/central_page/bulk_dock.rs` mount the
+  shell with isolated installation roots.
 - GPUI Central opens ZIP import, folder migration, bundle export/import and tagging
-  from `crates/skillport-desktop/src/shell/central/manage/{transfer,tags}.rs`.
+  from `crates/skillport-desktop/src/shell/central/manage/{transfer,tags}.rs`
+  (including direct AI suggest opening on `Tab::Ai` and `Family::Ai` view/cancel
+  mode while `mutating()` is active).
   See `models/central/{transfer,tags}.rs` for target-scoped work,
   `views/central/portability.rs` for bundle decisions and
   `tests/central_transfers.rs` for the native picker and review flows.

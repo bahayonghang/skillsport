@@ -118,6 +118,16 @@ fn opaque_leaves_every_surface_fully_opaque() {
         assert_eq!(opaque.flyout().alpha(), 1.0, "{name} opaque flyout");
         assert_eq!(tokens.flyout().alpha(), 1.0, "{name} Mica flyout");
         assert_eq!(
+            opaque.flyout_accent_pill().alpha(),
+            1.0,
+            "{name} opaque flyout_accent_pill"
+        );
+        assert_eq!(
+            tokens.flyout_accent_pill().alpha(),
+            1.0,
+            "{name} Mica flyout_accent_pill"
+        );
+        assert_eq!(
             opaque.chart_canvas().alpha(),
             1.0,
             "{name} opaque chart canvas"
@@ -310,6 +320,7 @@ fn size_tokens_match_the_frontmatter() {
         ("update-progress-row-h", size::UPDATE_PROGRESS_ROW_H),
         ("detail-dialog-w", size::DETAIL_DIALOG_W),
         ("detail-dialog-h", size::DETAIL_DIALOG_H),
+        ("bulk-dock-clearance", size::BULK_DOCK_CLEARANCE),
     ];
     let map = front.get("size").map();
     assert_eq!(map.len(), sizes.len(), "size: every key is mapped");
