@@ -33,6 +33,7 @@ pub(super) fn check_progress_and_background_results(
     a_failed_background_check_keeps_the_default_opening(cx, h, pool);
     loads_and_target_switches_stay_silent(cx, h, pool);
     repositories_that_fail_in_the_background(cx, h, pool);
+    later_writes_and_checks_outdate_a_background_result(cx, h, pool);
 }
 
 fn expire_toasts(cx: &mut VisualTestContext) {
@@ -463,4 +464,40 @@ fn repositories_that_fail_in_the_background(
     close(cx);
     assert_eq!(reopen(cx, h), DEFAULT_SCOPE);
     close(cx);
+}
+
+/// Both happen before the background result was read. Runs last: the repository
+/// that a check of all skills reads is rejected locally by then.
+fn later_writes_and_checks_outdate_a_background_result(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+) {
+    // Clear and every other write change the stored inventories, so an empty one
+    // no longer proves that everything is up to date.
+    leave_a_sync_check(cx, h, pool).finish(cx, h);
+    end(cx, h, Kind::Write, Ok(outcome(Review::empty())));
+    expire_toasts(cx);
+    open(cx, h, pool, Review::empty());
+    assert_eq!(stored_scope(cx), SYNC_SCOPE);
+    assert_empty(cx, "No recorded results", true, "after a write");
+    close(cx);
+
+    // The result of a newer check was on screen. One that fails changes nothing.
+    for (result, expected) in [
+        (Err(failure()), SYNC_SCOPE),
+        (Ok(outcome(updates(1))), DEFAULT_SCOPE),
+    ] {
+        leave_a_sync_check(cx, h, pool).finish(cx, h);
+        tap(cx, "central-check-updates");
+        let held = Held::new(pool);
+        tap(cx, "update-check");
+        wait(cx, "close-check");
+        end(cx, h, Kind::Refresh, result);
+        held.release(cx, h);
+        close(cx);
+        expire_toasts(cx);
+        assert_eq!(reopen(cx, h), expected);
+        close(cx);
+    }
 }

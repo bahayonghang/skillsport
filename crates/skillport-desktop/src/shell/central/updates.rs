@@ -36,7 +36,7 @@ impl EventEmitter<SettingsLink> for CentralPage {}
 enum Open {
     Check,
     /// `Some` reads the result of a check that ended in the background.
-    Load(Option<SkillRefreshScope>),
+    Load(Option<Box<background::Checked>>),
     Confirm(Vec<String>),
     Scan(Arc<Review>),
 }
@@ -146,7 +146,7 @@ impl CentralPage {
             (resolved.opener, Open::Check)
         } else {
             match self.background.take_ready(&lib.target) {
-                Some(checked) => (checked.opener, Open::Load(Some(checked.scope))),
+                Some(checked) => (checked.opener.clone(), Open::Load(Some(Box::new(checked)))),
                 None => (resolved.opener, Open::Load(None)),
             }
         };
@@ -204,9 +204,11 @@ impl CentralPage {
             .detach();
             let mut checked = None;
             let scope = match &command {
-                Open::Load(Some(scope)) => {
-                    checked = Some(background::stored_in(scope));
-                    scope.clone()
+                Open::Load(Some(result)) => {
+                    checked = result
+                        .untouched
+                        .then(|| background::stored_in(&result.scope));
+                    result.scope.clone()
                 }
                 Open::Scan(_) => opener.request(opener.preferred(), SkillRefreshMode::Sync),
                 Open::Load(None) => opener.request(opener.preferred(), SkillRefreshMode::Regular),
@@ -353,8 +355,8 @@ struct Center {
     review: Option<Arc<Review>>,
     /// `review` is the result of a check that succeeded, not just a stored inventory.
     from_check: bool,
-    /// The stored inventory that the first load reads when it is the result of
-    /// a check that ended in the background.
+    /// The stored inventory that the first load reads when it is the untouched
+    /// result of a check that ended in the background.
     checked: Option<(SkillRefreshScopeKind, Option<SkillRefreshMode>)>,
     draft: Option<Draft>,
     tab: Tab,
@@ -547,18 +549,19 @@ impl Center {
         self.pane = Pane::List;
         self.mirror = None;
         let pending = Pending::of(&command);
-        let check = matches!(command, Command::Refresh | Command::Retry(..));
+        let is_check = matches!(command, Command::Refresh | Command::Retry(..));
         let started = self.central.update(cx, |model, cx| {
             model.run_update(&self.library.target, self.scope.clone(), command, cx)
         });
         self.pending = started.then_some(pending);
         self.set_locked(started && protect, w, cx);
-        if started && check {
+        if started && is_check {
             self.check_scroll = ui::VirtualListScrollHandle::new();
             let check = background::Checked {
                 target: self.library.target.clone(),
                 opener: self.opener.clone(),
                 scope: self.scope.clone(),
+                untouched: true,
             };
             self.page
                 .update(cx, |page, _| page.background.started(check))

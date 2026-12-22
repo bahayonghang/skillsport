@@ -12,6 +12,8 @@ pub(super) struct Checked {
     pub(super) target: String,
     pub(super) opener: Opener,
     pub(super) scope: SkillRefreshScope,
+    /// No write has changed the stored result, so an empty one is up to date.
+    pub(super) untouched: bool,
 }
 
 struct Running {
@@ -24,6 +26,7 @@ pub(in crate::shell::central) struct Background {
     /// The latest check. Every new one replaces it, so an entry that a target
     /// switch left behind is never reported.
     running: Option<Running>,
+    /// Kept until a plain opening reads it or a newer check succeeds.
     ready: Option<Checked>,
 }
 
@@ -90,18 +93,31 @@ impl CentralPage {
         let retried = match &event.kind {
             Kind::Refresh => None,
             Kind::Retry(ids) => Some(ids),
-            Kind::Load | Kind::Preview | Kind::Write => return,
+            Kind::Write => {
+                if let Some(ready) = &mut self.background.ready {
+                    ready.untouched = false;
+                }
+                return;
+            }
+            Kind::Load | Kind::Preview => return,
         };
         let Some(running) = self.background.running.take() else {
             return;
         };
-        if !running.dialog_closed || running.check.target != self.current_target {
+        if running.check.target != self.current_target {
             return;
         }
         let review = event
             .result
             .as_ref()
             .and_then(|outcome| outcome.review.as_ref());
+        if !running.dialog_closed {
+            // The newest result is on screen, so an older one is not worth showing.
+            if review.is_ok() {
+                self.background.ready = None;
+            }
+            return;
+        }
         let toast = match review {
             Ok(review) => {
                 self.background.ready = Some(running.check);
@@ -137,6 +153,7 @@ mod tests {
                 target: "local".into(),
                 scope: opener.request(SkillRefreshScopeKind::All, SkillRefreshMode::Sync),
                 opener,
+                untouched: true,
             }),
             ..Default::default()
         };
