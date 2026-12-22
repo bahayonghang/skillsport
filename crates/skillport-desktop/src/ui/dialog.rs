@@ -296,7 +296,7 @@ fn footer(dialog: &Dialog, cx: &mut Context<OverlayLayer>) -> Option<AnyElement>
     )
 }
 
-/// One modal: scrim + surface. Only the top one traps focus and handles `Esc`.
+/// One modal: scrim + surface. Only the top one handles `Esc`.
 pub(crate) fn render_modal(
     modal: &OpenModal,
     is_top: bool,
@@ -351,12 +351,9 @@ pub(crate) fn render_modal(
         .text_role(TextRole::Body)
         .text_color(tokens.ink);
     if is_top {
-        surface = surface
-            .key_context(MODAL_CONTEXT)
-            .track_focus(&modal.focus)
-            .on_action(
-                cx.listener(|layer, _: &CloseModal, window, cx| layer.close_top(window, cx)),
-            );
+        surface = surface.key_context(MODAL_CONTEXT).on_action(
+            cx.listener(|layer, _: &CloseModal, window, cx| layer.close_top(window, cx)),
+        );
     }
 
     let surface = match dialog.kind {
@@ -518,11 +515,10 @@ pub(crate) fn render_modal(
                 }))
         }
     };
-    let surface = if is_top {
-        surface.focus_trap("trap", &modal.focus).into_any_element()
-    } else {
-        surface.into_any_element()
-    };
+    // Trapped below the top modal too: the element path stays the same, so scroll
+    // offsets and focus handles inside survive, and closing the top modal can
+    // hand the focus back to the control that opened it.
+    let surface = surface.focus_trap("trap", &modal.focus);
 
     // The scrim starts below the self-drawn title bar, so the caption buttons
     // and the drag region stay usable while a modal is open.

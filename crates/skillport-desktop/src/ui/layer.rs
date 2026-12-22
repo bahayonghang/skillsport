@@ -4,7 +4,8 @@
 //! Pages never hold overlay views; they call [`Dialog::open`](super::Dialog)
 //! or [`Toast::push`](super::Toast) with the window. Opening a modal saves the
 //! focused handle and moves focus into the modal; closing it (button, `Esc`,
-//! sheet scrim) gives focus back.
+//! sheet scrim) gives focus back. A modal whose focused control goes away
+//! takes the focus itself.
 
 use std::time::Duration;
 
@@ -26,7 +27,10 @@ pub const MAX_TOASTS: usize = 3;
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", CloseModal, Some(MODAL_CONTEXT))]);
-    Root::register_plugin::<OverlayLayer>(cx, |_, _| OverlayLayer::default());
+    Root::register_plugin::<OverlayLayer>(cx, |window, cx| {
+        cx.on_focus_lost(window, OverlayLayer::keep_focus).detach();
+        OverlayLayer::default()
+    });
 }
 
 /// One open dialog or sheet.
@@ -118,6 +122,17 @@ impl OverlayLayer {
             on_close(window, cx);
         }
         cx.notify();
+    }
+
+    /// The focused control went away, for example because a sheet reloaded after
+    /// the dialog above it saved. Without focus the modal would miss `Esc`.
+    fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(top) = self.modals.last() else {
+            return;
+        };
+        top.focus.focus(window, cx);
+        // GPUI does not redraw for focus moved by a focus-lost listener.
+        window.defer(cx, |window, _| window.refresh());
     }
 
     pub(crate) fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {

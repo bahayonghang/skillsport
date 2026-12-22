@@ -646,3 +646,45 @@ fn fixed_height_dialog_traps_focus_honors_lock_and_restores_focus(cx: &mut TestA
     assert_eq!(log.entries(), ["closed"]);
     assert!(is_focused(cx, &open));
 }
+
+/// The control that gets the focus back can go away, for example when the sheet
+/// reloads after the upper dialog saved something.
+#[gpui::test]
+fn a_modal_takes_the_focus_when_its_focused_control_goes_away(cx: &mut TestAppContext) {
+    let (_, cx) = mount(cx, |_, _| Empty);
+    let (body, inner) = cx.update(|window, cx| {
+        let inner = cx.focus_handle();
+        let body = cx.new(|_| ReloadingSheet(Some(inner.clone())));
+        Dialog::sheet("lower", "Lower")
+            .body(body.clone())
+            .open(window, cx);
+        (body, inner)
+    });
+    redraw(cx);
+    focus(cx, &inner);
+    cx.update(|window, cx| Dialog::new("upper", "Upper").closable().open(window, cx));
+    redraw(cx);
+    press(cx, "escape");
+    assert!(is_focused(cx, &inner));
+
+    drop(inner);
+    body.update(cx, |sheet, cx| {
+        sheet.0 = None;
+        cx.notify();
+    });
+    redraw(cx);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty(), "Esc still reaches the sheet");
+}
+
+struct ReloadingSheet(Option<FocusHandle>);
+
+impl Render for ReloadingSheet {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let button = self
+            .0
+            .as_ref()
+            .map(|focus| Button::new("inner", "Inner").track_focus(focus));
+        gpui::div().children(button)
+    }
+}
