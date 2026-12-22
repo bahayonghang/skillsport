@@ -92,17 +92,20 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `views/central/portability.rs` for bundle decisions and
   `tests/central_transfers.rs` for the native picker and review flows.
 - GPUI Central updates start in `src/shell/central/updates.rs` (centered
-  `1024 x 760 px` fixed-height modal workbench via `Dialog::fixed_height()` and
-  `clamp_dialog_size` in `src/ui/dialog.rs`) under `crates/skillport-desktop/`.
+  modal, 1024 px wide, 480 px compact or 760 px workbench height, via
+  `Dialog::fixed_height()`, `height_from()` and `clamp_dialog_size` in
+  `src/ui/dialog.rs`) under `crates/skillport-desktop/`.
   The dialog uses a three-band layout: top fixed region (single-row toolbar with
   localized refresh time in `updates/inventory.rs`, mode cards in
   `updates/check_form.rs`, bucket tabs in `updates/tabs.rs`, and reusable
   `RadioCardGroup` / `CountTabStrip` primitives in `src/ui/choice.rs`), middle
   elastic virtual list (72 px inventory rows with one quiet metadata line
   in `updates/chips.rs`; independent 56 px auxiliary rows for `updates/reset.rs`
-  and expanded failure details in `updates/progress.rs`), and a runtime-derived
+  and expanded failure details in `updates/progress.rs`; the shared list surface
+  and the empty states in `updates/list.rs`), and a runtime-derived
   pinned 64 px action bar in `updates/footer.rs` (inventory actions and the
-  selection note in `updates/footer/inventory.rs`). Pure scope resolution
+  selection note in `updates/footer/inventory.rs`; `resolve_frame` in
+  `updates/footer.rs` picks the height from the same state). Pure scope resolution
   (`src/views/central/updates/scope.rs`), row metadata derivation
   (`src/views/central/updates/meta.rs`), selection parts and their total
   (`src/views/central/updates/selection.rs`), RFC3339 local time formatting
@@ -110,8 +113,9 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `src/views/central/updates.rs`. Target-bound commands and progress live in
   `src/models/central/{updates,progress}.rs`. The Platform scan passes the
   current agent and its rows directly to the same centered dialog. See
-  `tests/central_updates.rs`, `tests/ui_overlay.rs`, `tests/design_drift.rs`,
-  `tests/contrast.rs`, and `tests/platform_page.rs`.
+  `tests/central_updates.rs` (heights and empty states in
+  `tests/central_updates/frames.rs`), `tests/ui_overlay.rs`,
+  `tests/design_drift.rs`, `tests/contrast.rs`, and `tests/platform_page.rs`.
 - GPUI platform pages start at `crates/skillport-desktop/src/shell/platform.rs`.
   `models/platforms/catalog.rs` scopes reads and cleanup scans to one target and agent.
   `views/platform.rs` handles source filters, grouping, sorting and usage ranks.
