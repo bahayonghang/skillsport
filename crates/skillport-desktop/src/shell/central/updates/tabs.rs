@@ -47,6 +47,16 @@ pub(super) fn tab_meta(tab: Tab) -> (&'static str, i18n::Key, i18n::Key) {
     }
 }
 
+fn pill_tone(tab: Tab, selected: bool) -> CountTabPillTone {
+    if selected {
+        CountTabPillTone::Active
+    } else if tab == Tab::Failed {
+        CountTabPillTone::Danger
+    } else {
+        CountTabPillTone::Count
+    }
+}
+
 impl Center {
     pub(super) fn tabs(
         &self,
@@ -63,15 +73,6 @@ impl Center {
                 let (id, label_key, accessible_key) = tab_meta(tab);
                 let n = review.count(tab);
                 let selected = index == selected_idx;
-                let pill_tone = if selected {
-                    CountTabPillTone::Active
-                } else if tab == Tab::Failed && n > 0 {
-                    CountTabPillTone::Danger
-                } else if n > 0 {
-                    CountTabPillTone::Count
-                } else {
-                    CountTabPillTone::Zero
-                };
                 let focus = self
                     .tab_focus
                     .get(&tab)
@@ -83,7 +84,7 @@ impl Center {
                     aria_label: count(accessible_key, n),
                     count: n,
                     selected,
-                    pill_tone,
+                    pill_tone: pill_tone(tab, selected),
                     focus,
                 }
             })
@@ -99,5 +100,23 @@ impl Center {
                 }
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_unselected_failed_bucket_uses_the_danger_pill() {
+        for tab in Tab::ALL {
+            assert_eq!(pill_tone(tab, true), CountTabPillTone::Active);
+            let resting = if tab == Tab::Failed {
+                CountTabPillTone::Danger
+            } else {
+                CountTabPillTone::Count
+            };
+            assert_eq!(pill_tone(tab, false), resting);
+        }
     }
 }

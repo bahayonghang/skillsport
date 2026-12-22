@@ -3327,6 +3327,14 @@ fn uc11_review(
     review
 }
 
+fn uc11_failed_repository() -> skillport_core::services::central_updates::inventory::FailedRepository
+{
+    serde_json::from_value(serde_json::json!({
+        "repositoryId": "acme/broken", "error": "timeout", "retry": "retryable"
+    }))
+    .unwrap()
+}
+
 /// `(name, selected)` of the accessibility nodes whose element id starts with
 /// `id`, in reading order.
 fn accessible_nodes(cx: &mut VisualTestContext, id: &str) -> Vec<(String, bool)> {
@@ -3375,6 +3383,36 @@ fn assert_footer_selection(cx: &mut VisualTestContext, summary: &str, primary: &
     wait(cx, "update-selection-summary");
 }
 
+/// The rendered tab strip: accessible names with their counts, the selected
+/// tab, and a pill only behind non-zero counts.
+fn assert_count_tabs(
+    cx: &mut VisualTestContext,
+    tabs: &[(&'static str, &'static str, &str, usize)],
+    selected: usize,
+    label: &str,
+) {
+    let names = accessible_nodes(cx, "update-tab-");
+    let expected: Vec<_> = tabs
+        .iter()
+        .enumerate()
+        .map(|(i, tab)| (tab.2.to_owned(), i == selected))
+        .collect();
+    assert_eq!(names, expected, "{label}: tab names, order and selection");
+    for &(tab, count, _, n) in tabs {
+        let badge = cx
+            .debug_bounds(count)
+            .unwrap_or_else(|| panic!("{label}: missing {count}"));
+        assert_inside(cx.debug_bounds(tab).unwrap(), badge, label);
+        let pill = badge.size.width >= token_size::BADGE_H - px(0.5)
+            && badge.size.height >= token_size::BADGE_H - px(0.5);
+        assert_eq!(
+            pill,
+            n > 0,
+            "{label}: {tab} counts {n}, badge bounds {badge:?}"
+        );
+    }
+}
+
 fn set_font_percent(cx: &mut VisualTestContext, percent: u16) {
     cx.update(|_, cx| {
         theme::set_font_preference(
@@ -3407,6 +3445,7 @@ fn check_footer_selection_and_count_tabs(
     cx.simulate_accessibility_activation();
     footer_summary_follows_the_selection(cx, h, pool);
     footer_note_truncates_before_the_primary_button_moves(cx, h, pool);
+    zero_counts_have_no_pill_in_any_tab_state(cx, h, pool);
 }
 
 fn footer_summary_follows_the_selection(
@@ -3567,6 +3606,88 @@ fn footer_note_truncates_before_the_primary_button_moves(
     }
     cx.simulate_resize(size(px(1200.), px(800.)));
     redraw(cx);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+fn zero_counts_have_no_pill_in_any_tab_state(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    let mut regular = uc11_review(4, 5);
+    regular
+        .data
+        .failed_repositories
+        .push(uc11_failed_repository());
+    let counts = [4, 5, 0, 1, 0, 0, 0, 0];
+    let names = [
+        "Updatable (4)",
+        "Added (5)",
+        "Removed (0)",
+        "Failed (1)",
+        "Platform duplicates (0)",
+        "Platform leftovers (0)",
+        "Orphans (0)",
+        "Unsupported (0)",
+    ];
+    let tabs: Vec<_> = REGULAR_TAB_SELECTORS
+        .iter()
+        .zip(names)
+        .zip(counts)
+        .map(|((&(tab, _, count), name), n)| (tab, count, name, n))
+        .collect();
+    open_center_with_review(cx, h, pool, regular, "update-select-uc11-upd-0");
+    for (i, tab) in tabs.iter().enumerate() {
+        tap(cx, tab.0);
+        assert_count_tabs(cx, &tabs, i, tab.0);
+    }
+    for (key, selected) in [
+        ("home", 0),
+        ("right", 1),
+        ("right", 2),
+        ("right", 3),
+        ("left", 2),
+        ("end", 7),
+        ("right", 0),
+        ("left", 7),
+    ] {
+        press(cx, key);
+        assert_count_tabs(cx, &tabs, selected, key);
+    }
+    press(cx, "escape");
+
+    let mut sync = uc11_review(0, 3);
+    sync.repository = true;
+    sync.data.failed_repositories.push(uc11_failed_repository());
+    let tabs = [
+        ("update-tab-added", "update-tab-added-count", "Added (3)", 3),
+        (
+            "update-tab-skipped",
+            "update-tab-skipped-count",
+            "Skipped additions 0",
+            0,
+        ),
+        (
+            "update-tab-missing",
+            "update-tab-missing-count",
+            "Removed (0)",
+            0,
+        ),
+        (
+            "update-tab-failed",
+            "update-tab-failed-count",
+            "Failed (1)",
+            1,
+        ),
+    ];
+    open_center_with_review(cx, h, pool, sync, "addition-uc11-add-0");
+    tap(cx, "update-tab-added");
+    assert_count_tabs(cx, &tabs, 0, "repository sync");
+    for (key, selected) in [("right", 1), ("end", 3), ("left", 2), ("home", 0)] {
+        press(cx, key);
+        assert_count_tabs(cx, &tabs, selected, key);
+    }
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 }

@@ -257,6 +257,22 @@ fn four_chains_pass_every_gate() {
             ] {
                 gate.check("muted", tokens.muted, &name, bg, TEXT_MIN);
             }
+
+            // Zero-count bucket tabs: a muted numeral without a pill, directly on
+            // the dialog, on the hovered tab and on the selected tab.
+            for (tab_state, bg) in [
+                ("resting", dialog_bg),
+                ("hover", tokens.hover.over(dialog_bg)),
+                ("selected", tokens.accent_wash.over(dialog_bg)),
+            ] {
+                gate.check(
+                    "muted",
+                    tokens.muted,
+                    &format!("zero-count-tab/{tab_state}/{surface_label}"),
+                    bg,
+                    TEXT_MIN,
+                );
+            }
         }
 
         // Global sidebar muted inactive icons and section headers on window_bg and hover.

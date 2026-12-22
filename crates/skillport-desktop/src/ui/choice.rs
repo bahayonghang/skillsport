@@ -4,6 +4,7 @@
 //!   roving keyboard arrows, and shared [`radio_box`](super::toggle::radio_box).
 //! - [`CountTabStrip`] / [`CountTabItem`]: compact count-pill tab strip with
 //!   `Role::TabList` / `Role::Tab`, roving keyboard arrows, and focus tracking.
+//!   A zero count is a muted numeral without a pill, as on Facet rows.
 
 use std::rc::Rc;
 
@@ -194,13 +195,12 @@ impl RenderOnce for RadioCardGroup {
     }
 }
 
-/// Visual tone of a count badge inside [`CountTabItem`].
+/// Visual tone of a non-zero count pill inside [`CountTabItem`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CountTabPillTone {
     Active,
     Danger,
     Count,
-    Zero,
 }
 
 /// One tab inside [`CountTabStrip`].
@@ -308,31 +308,32 @@ impl RenderOnce for CountTabStrip {
                 )
             };
 
-            let (pill_bg, pill_fg, pill_bold) = match tab.pill_tone {
-                CountTabPillTone::Active => (tokens.accent, tokens.on_accent, true),
-                CountTabPillTone::Danger => (tokens.danger_wash, tokens.danger, true),
-                CountTabPillTone::Count => (tokens.tile_bg, tokens.ink, true),
-                CountTabPillTone::Zero => (tokens.hover, tokens.muted, false),
-            };
-
             let count_selector = format!("{id}-count");
-            let mut pill = gpui::div()
+            let badge = gpui::div()
                 .debug_selector(move || count_selector.clone())
-                .flex()
                 .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .min_h(size::BADGE_H)
-                .min_w(size::BADGE_H)
-                .px(spacing::XS)
-                .rounded(radius::PILL)
-                .bg(pill_bg)
                 .text_role(TextRole::Meta)
-                .text_color(pill_fg)
                 .child(tab.count.to_string());
-            if pill_bold {
-                pill = pill.semibold();
-            }
+            let badge = if tab.count == 0 {
+                badge.regular().text_color(tokens.muted)
+            } else {
+                let (pill_bg, pill_fg) = match tab.pill_tone {
+                    CountTabPillTone::Active => (tokens.accent, tokens.on_accent),
+                    CountTabPillTone::Danger => (tokens.danger_wash, tokens.danger),
+                    CountTabPillTone::Count => (tokens.tile_bg, tokens.ink),
+                };
+                badge
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .min_h(size::BADGE_H)
+                    .min_w(size::BADGE_H)
+                    .px(spacing::XS)
+                    .rounded(radius::PILL)
+                    .bg(pill_bg)
+                    .text_color(pill_fg)
+                    .semibold()
+            };
 
             let label_selector = format!("{id}-label");
             let mut label_el = gpui::div()
@@ -367,7 +368,7 @@ impl RenderOnce for CountTabStrip {
                 .text_color(label_fg)
                 .whitespace_nowrap()
                 .child(label_el)
-                .child(pill);
+                .child(badge);
 
             if let Some(on_select) = self.on_select.clone() {
                 item = item.on_click(move |_, w, cx| on_select(index, true, w, cx));
