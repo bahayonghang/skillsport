@@ -98,11 +98,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   localized refresh time in `updates/inventory.rs`, mode cards in
   `updates/check_form.rs`, bucket tabs in `updates/tabs.rs`, and reusable
   `RadioCardGroup` / `CountTabStrip` primitives in `src/ui/choice.rs`), middle
-  elastic virtual list (72 px inventory rows with single-line neutral meta chips
+  elastic virtual list (72 px inventory rows with one quiet metadata line
   in `updates/chips.rs`; independent 56 px auxiliary rows for `updates/reset.rs`
   and expanded failure details in `updates/progress.rs`), and a runtime-derived
   pinned 64 px action bar in `updates/footer.rs`. Pure scope resolution
-  (`src/views/central/updates/scope.rs`), bucket chip derivation
+  (`src/views/central/updates/scope.rs`), row metadata derivation
   (`src/views/central/updates/meta.rs`), RFC3339 local time formatting
   (`src/views/central/updates/time.rs`), tab priority, and decisions live in
   `src/views/central/updates.rs`. Target-bound commands and progress live in
