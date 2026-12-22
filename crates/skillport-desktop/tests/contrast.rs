@@ -199,12 +199,26 @@ fn four_chains_pass_every_gate() {
             }
         }
 
-        // Centered glass modal dialog surface (over dimmed scrim and over window_bg):
-        // readable text, muted copy, semantic labels, and washes stay >= 4.5:1.
-        let scrim_ground = tokens.scrim().over(tokens.window_bg);
-        for (backing_name, backing) in [("scrim", scrim_ground), ("window-bg", tokens.window_bg)] {
-            let dialog_bg = tokens.dialog_surface().over(backing);
-            let surface_label = format!("dialog-surface/{backing_name}");
+        // Centered glass modal dialog surface (over dimmed scrim and over window_bg) and
+        // the thinner step-back surface of Update Center: readable text, muted copy,
+        // semantic labels, and washes stay >= 4.5:1.
+        let window = tokens.window_bg;
+        for (surface_label, dialog_bg) in [
+            (
+                "dialog-surface/scrim",
+                tokens.dialog_surface().over(tokens.scrim().over(window)),
+            ),
+            (
+                "dialog-surface/window-bg",
+                tokens.dialog_surface().over(window),
+            ),
+            (
+                "step-back-surface/scrim",
+                tokens
+                    .step_back_surface()
+                    .over(tokens.step_back_scrim().over(window)),
+            ),
+        ] {
             for text_role in [
                 Role::Ink,
                 Role::Muted,
@@ -217,7 +231,7 @@ fn four_chains_pass_every_gate() {
                 gate.check(
                     text_role.name(),
                     tokens.get(text_role),
-                    &surface_label,
+                    surface_label,
                     dialog_bg,
                     TEXT_MIN,
                 );
