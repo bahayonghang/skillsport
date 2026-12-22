@@ -617,15 +617,23 @@ fn resolved_check_scope_unifies_priority_repo_types_modes_and_disable_guards() {
     crate::i18n::set_language(crate::i18n::Language::En);
 }
 
+fn repository(id: &str, name: &str) -> skillport_core::db::SkillRepository {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "name": name, "source_type": "github",
+        "pinned": false, "is_unknown": false, "created_at": "", "updated_at": ""
+    }))
+    .unwrap()
+}
+
 #[test]
 fn repository_label_preserves_unknown_dangling_empty_and_named_fallbacks() {
     use crate::i18n::Language;
-    let lookup = |id: &str| match id {
-        "repo-named" => Some("acme/skills"),
-        "repo-empty" => Some(""),
-        "repo-spaces" => Some("   "),
-        _ => None,
-    };
+    let repositories = [
+        repository("repo-named", "acme/skills"),
+        repository("repo-empty", ""),
+        repository("repo-spaces", "   "),
+    ];
+    let lookup = |id: &str| repositories.iter().find(|r| r.id == id);
     assert_eq!(
         resolve_repository_label_in(Language::En, None, lookup),
         "Unknown repository"
@@ -680,14 +688,129 @@ fn short_hash_pair_truncates_to_seven_chars_handles_missing_sides_and_keeps_full
 }
 
 #[test]
+fn short_hash_skips_the_algorithm_prefix_and_the_tooltip_keeps_both_full_values() {
+    for (local, remote, short) in [
+        (
+            "sha256-manifest:0123456789abcdef",
+            "sha256-manifest:fedcba9876543210",
+            "0123456 \u{2192} fedcba9",
+        ),
+        (
+            "sha256-v1:aaaa111122223333",
+            "sha256-v1:bbbb111122223333",
+            "aaaa111 \u{2192} bbbb111",
+        ),
+        (
+            "fnv1a64:00000000000000a1",
+            "fnv1a64:c0ffee00000000b2",
+            "0000000 \u{2192} c0ffee0",
+        ),
+        // Only the part after the last colon is the digest.
+        (
+            "sha256:v2:1234567890",
+            "abcdef1234567890",
+            "1234567 \u{2192} abcdef1",
+        ),
+    ] {
+        let (display, tooltip) = format_hash_pair(Some(local), Some(remote)).unwrap();
+        assert_eq!(display.as_ref(), short);
+        assert_eq!(tooltip.as_ref(), format!("{local} \u{2192} {remote}"));
+    }
+
+    let (display, tooltip) = format_hash_pair(None, Some("sha256-v1:9876543210")).unwrap();
+    assert_eq!(display.as_ref(), "- \u{2192} 9876543");
+    assert_eq!(tooltip.as_ref(), "- \u{2192} sha256-v1:9876543210");
+    let (display, tooltip) = format_hash_pair(Some("sha256-manifest:9876543210"), None).unwrap();
+    assert_eq!(display.as_ref(), "9876543 \u{2192} -");
+    assert_eq!(tooltip.as_ref(), "sha256-manifest:9876543210 \u{2192} -");
+}
+
+#[test]
+fn url_is_inline_only_for_unresolved_repositories_and_otherwise_joins_the_repository_segment() {
+    use crate::i18n::Language;
+    use skillport_core::db::LOCAL_UNKNOWN_REPOSITORY_ID;
+
+    // The seeded unknown repository has a real id and name; only its flag tells it apart.
+    let mut unknown = repository(LOCAL_UNKNOWN_REPOSITORY_ID, "本地 / 未知来源");
+    unknown.source_type = "local".into();
+    unknown.is_unknown = true;
+    let repositories = [
+        repository("known", "acme/skills"),
+        repository("unnamed", "  "),
+        unknown,
+    ];
+    let lookup = |id: &str| repositories.iter().find(|r| r.id == id);
+    let url = "https://example.test/acme/skills.git";
+
+    for (id, repo_label, inline) in [
+        (Some("known"), "acme/skills", false),
+        (Some(LOCAL_UNKNOWN_REPOSITORY_ID), "本地 / 未知来源", true),
+        (None, "Unknown repository", true),
+        (Some("   "), "Unknown repository", true),
+        (Some("dangling"), "dangling", true),
+        (Some("unnamed"), "unnamed", true),
+    ] {
+        let mut review = Review::new(inventory());
+        review.data.updatable.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": id,
+                "state": {
+                    "skill_id": "skill", "source_type": "github", "source_path": "skills/a",
+                    "source_url": url, "last_remote_hash": "sha256-v1:aaaaaaaa",
+                    "latest_remote_hash": "sha256-v1:bbbbbbbb", "status": "update_available"
+                }
+            }))
+            .unwrap(),
+        );
+        let chips = chips_for_row_in(Language::En, &review, Tab::Updates, 0, lookup);
+        let kinds: Vec<_> = chips.iter().map(|c| c.kind).collect();
+        assert_eq!(chips[0].value.as_ref(), repo_label, "{id:?}");
+        if inline {
+            assert_eq!(
+                kinds,
+                [
+                    MetaChipKind::Repository,
+                    MetaChipKind::Path,
+                    MetaChipKind::Url,
+                    MetaChipKind::Hash
+                ],
+                "{id:?}"
+            );
+            assert_eq!(chips[0].tooltip.as_ref(), repo_label, "{id:?}");
+            assert_eq!(
+                chips[0].accessible_name.as_ref(),
+                format!("Repository: {repo_label}")
+            );
+            assert_eq!(chips[2].tooltip.as_ref(), url);
+            assert_eq!(chips[2].accessible_name.as_ref(), format!("URL: {url}"));
+        } else {
+            assert_eq!(
+                kinds,
+                [
+                    MetaChipKind::Repository,
+                    MetaChipKind::Path,
+                    MetaChipKind::Hash
+                ],
+                "{id:?}"
+            );
+            assert_eq!(chips[0].tooltip.as_ref(), format!("{repo_label}\n{url}"));
+            assert_eq!(
+                chips[0].accessible_name.as_ref(),
+                format!("Repository: {repo_label}, URL: {url}")
+            );
+        }
+    }
+}
+
+#[test]
 fn meta_chips_derive_per_bucket_root_path_and_missing_fields_accurately() {
     use crate::i18n::{catalog, keys::central::updateCenter as u, Language};
 
-    let lookup = |id: &str| match id {
-        "repo-1" => Some("acme/skills"),
-        "repo-empty" => Some(""),
-        _ => None,
-    };
+    let repositories = [
+        repository("repo-1", "acme/skills"),
+        repository("repo-empty", ""),
+    ];
+    let lookup = |id: &str| repositories.iter().find(|r| r.id == id);
 
     // Bilingual i18n keys exist and contain no U+2014 em dashes.
     for (lang, root_expected, details_expected) in [
@@ -777,14 +900,13 @@ fn meta_chips_derive_per_bucket_root_path_and_missing_fields_accurately() {
         .unwrap(),
     );
 
-    // Row 0: four chips in exact order Repository -> Path -> Url -> Hash.
+    // Row 0: a known repository keeps its URL out of the line: Repository -> Path -> Hash.
     let chips0_en = chips_for_row_in(Language::En, &review, Tab::Updates, 0, lookup);
     assert_eq!(
         chips0_en.iter().map(|c| c.kind).collect::<Vec<_>>(),
         vec![
             MetaChipKind::Repository,
             MetaChipKind::Path,
-            MetaChipKind::Url,
             MetaChipKind::Hash,
         ]
     );
@@ -793,20 +915,26 @@ fn meta_chips_derive_per_bucket_root_path_and_missing_fields_accurately() {
     assert_eq!(chips0_en[1].value.as_ref(), "Repository root");
     assert!(!chips0_en[1].mono, "localized root fallback uses UI sans");
     assert_eq!(
-        chips0_en[2].value.as_ref(),
-        "https://github.com/acme/skills"
+        chips0_en[0].tooltip.as_ref(),
+        "acme/skills\nhttps://github.com/acme/skills"
     );
-    assert!(chips0_en[2].mono);
-    assert_eq!(chips0_en[3].value.as_ref(), "abcdef1 \u{2192} 9876543");
+    assert_eq!(chips0_en[2].value.as_ref(), "abcdef1 \u{2192} 9876543");
     assert_eq!(
-        chips0_en[3].tooltip.as_ref(),
+        chips0_en[2].tooltip.as_ref(),
         "abcdef123456 \u{2192} 9876543210fe"
     );
-    assert!(chips0_en[3].mono);
+    assert_eq!(
+        chips0_en[2].accessible_name.as_ref(),
+        "Hash: abcdef123456 \u{2192} 9876543210fe"
+    );
+    assert!(chips0_en[2].mono);
 
     let chips0_zh = chips_for_row_in(Language::Zh, &review, Tab::Updates, 0, lookup);
-    assert_eq!(chips0_zh[0].label.as_ref(), "仓库");
-    assert_eq!(chips0_zh[1].label.as_ref(), "路径");
+    assert_eq!(
+        chips0_zh[0].accessible_name.as_ref(),
+        "仓库：acme/skills, URL：https://github.com/acme/skills"
+    );
+    assert_eq!(chips0_zh[1].accessible_name.as_ref(), "路径：仓库根目录");
     assert_eq!(chips0_zh[1].value.as_ref(), "仓库根目录");
 
     // Row 1: empty string path maps to Repository root, dangling repo id stays raw, URL omitted.
@@ -888,7 +1016,6 @@ fn meta_chips_derive_per_bucket_root_path_and_missing_fields_accurately() {
         vec![
             MetaChipKind::Repository,
             MetaChipKind::Path,
-            MetaChipKind::Url,
             MetaChipKind::Hash,
         ]
     );

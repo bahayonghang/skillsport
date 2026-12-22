@@ -346,7 +346,7 @@ impl Center {
                 .repositories
                 .iter()
                 .find(|item| item.repository.id == id)
-                .map(|r| r.repository.name.as_str())
+                .map(|item| &item.repository)
         };
         if matches!(self.tab, Tab::Duplicates | Tab::Leftovers) {
             return row.child(self.cleanup_row(review, d, i, cx));

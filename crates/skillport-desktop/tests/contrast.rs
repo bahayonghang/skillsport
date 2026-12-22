@@ -246,26 +246,16 @@ fn four_chains_pass_every_gate() {
                 );
             }
 
-            // Update Center inventory meta chips (`Tone::Neutral` = `hover` surface
-            // with `muted` label and `ink` value on `dialog_surface`): must clear
-            // WCAG 2.2 AA (>= 4.5:1) across all four chains and stay solid in opaque
-            // fallback chains so translucent layers never double-stack.
-            if tokens.is_opaque_chain() {
-                assert!(
-                    tokens.hover.is_opaque(),
-                    "{chain}: update meta chip surface must stay alpha == 1.0 in opaque chains"
-                );
-            }
-            let chip_bg = tokens.hover.over(dialog_bg);
-            let chip_label = format!("update-meta-chip/{surface_label}");
-            for text_role in [Role::Muted, Role::Ink] {
-                gate.check(
-                    text_role.name(),
-                    tokens.get(text_role),
-                    &chip_label,
-                    chip_bg,
-                    TEXT_MIN,
-                );
+            // Update Center inventory metadata: muted text without a fill of its own, on
+            // the dialog surface and on a `card-bg` list surface over it.
+            for (name, bg) in [
+                (format!("update-meta/{surface_label}"), dialog_bg),
+                (
+                    format!("update-meta/card-bg/{surface_label}"),
+                    tokens.card_bg.over(dialog_bg),
+                ),
+            ] {
+                gate.check("muted", tokens.muted, &name, bg, TEXT_MIN);
             }
         }
 
