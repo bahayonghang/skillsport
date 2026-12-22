@@ -47,10 +47,9 @@ sandboxing from agent prompts.
 | Topic | Fact | Kind |
 |---|---|---|
 | Rules | Native `CLAUDE.md`; `@AGENTS.md` import | Capability |
-| Subagents | `.claude/agents/trellis-{research,implement,check}.md`; no `model` field (request inherit) | Static files. Live load **UNVERIFIED** |
-| Hooks | `.claude/settings.json` lists SessionStart, PreToolUse, PostToolUse, UserPromptSubmit. Tracked inject hook: `.claude/hooks/inject-subagent-context.py` | Config capability. Enable / trust / firing **UNVERIFIED** |
+| Subagents | No project subagents; mini-trellis has no task agents | Static files |
+| Hooks | `.claude/settings.json` lists SessionStart, which runs `.claude/hooks/session-start.py` | Config capability. Enable / trust / firing **UNVERIFIED** |
 | Tools | Agent frontmatter `tools` can restrict calls | Capability |
-| Write boundary | Research may persist under the current task `research/` only | Prompt convention |
 | Native Windows sandbox | Not demonstrated here | **UNVERIFIED** |
 
 Official: [memory/import](https://code.claude.com/docs/en/memory), [hooks](https://code.claude.com/docs/en/hooks), [subagents](https://code.claude.com/docs/en/sub-agents).
