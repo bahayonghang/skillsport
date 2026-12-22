@@ -1,4 +1,8 @@
 //! One process owns the app-data override. No live network provider calls.
+#[path = "central_updates/frames.rs"]
+mod frames;
+#[path = "central_updates/progress.rs"]
+mod progress;
 mod support;
 use gpui::{
     point, px, size, Bounds, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
@@ -23,6 +27,18 @@ fn wait(cx: &mut VisualTestContext, id: &'static str) {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     panic!("missing {id}, modals {:?}", modal_ids(cx))
+}
+/// What the model emits when a load ends with `result`.
+fn updated(
+    result: Result<
+        skillport_desktop::models::central::updates::Outcome,
+        skillport_core::ipc_error::IpcError,
+    >,
+) -> skillport_desktop::models::central::updates::Updated {
+    skillport_desktop::models::central::updates::Updated {
+        kind: skillport_desktop::models::central::updates::Kind::Load,
+        result,
+    }
 }
 fn tap(cx: &mut VisualTestContext, id: &'static str) {
     wait(cx, id);
@@ -59,8 +75,37 @@ fn assert_centered_dialog(
     );
 }
 
+fn assert_compact_dialog_size(
+    cx: &mut VisualTestContext,
+    viewport_w: f32,
+    viewport_h: f32,
+    expected_w: f32,
+    expected_h: f32,
+    label: &str,
+) {
+    let cap = token_size::UPDATE_DIALOG_COMPACT_H;
+    assert_dialog_size(
+        cx, cap, viewport_w, viewport_h, expected_w, expected_h, label,
+    );
+}
+
 fn assert_workbench_dialog_size(
     cx: &mut VisualTestContext,
+    viewport_w: f32,
+    viewport_h: f32,
+    expected_w: f32,
+    expected_h: f32,
+    label: &str,
+) {
+    let cap = token_size::UPDATE_DIALOG_MAX_H;
+    assert_dialog_size(
+        cx, cap, viewport_w, viewport_h, expected_w, expected_h, label,
+    );
+}
+
+fn assert_dialog_size(
+    cx: &mut VisualTestContext,
+    height_cap: Pixels,
     viewport_w: f32,
     viewport_h: f32,
     expected_w: f32,
@@ -71,7 +116,7 @@ fn assert_workbench_dialog_size(
     let expected = clamp_dialog_size(
         size(px(viewport_w), px(viewport_h)),
         token_size::UPDATE_DIALOG_W,
-        Some(token_size::UPDATE_DIALOG_MAX_H),
+        Some(height_cap),
     );
     assert_eq!(
         expected.width,
@@ -530,6 +575,143 @@ fn hover_tooltip(cx: &mut VisualTestContext, target: &'static str, expected_tip:
     redraw(cx);
 }
 
+/// One quiet metadata line: the named segments in order on a single line inside a 72 px
+/// row, a 12 px gap between them, and no painted box or outline around any of them.
+fn assert_quiet_meta_line(cx: &mut VisualTestContext, row: usize, kinds: &[&str], label: &str) {
+    let find = |cx: &mut VisualTestContext, name: String| {
+        let selector: &'static str = Box::leak(name.into_boxed_str());
+        cx.debug_bounds(selector)
+    };
+    let bounds = find(cx, format!("update-row-{row}"))
+        .unwrap_or_else(|| panic!("{label}: missing row {row}"));
+    assert!(
+        (bounds.size.height - token_size::UPDATE_INVENTORY_ROW_H).abs() <= px(1.),
+        "{label}: row {row} must stay 72 px high: {bounds:?}"
+    );
+    if let Some(next) = find(cx, format!("update-row-{}", row + 1)) {
+        assert!(
+            next.origin.y >= bounds.bottom() - px(1.),
+            "{label}: row {row} overlaps the next row: {bounds:?}, {next:?}"
+        );
+    }
+    let strip = find(cx, format!("update-row-{row}-chips"))
+        .unwrap_or_else(|| panic!("{label}: missing metadata line {row}"));
+    assert_inside(bounds, strip, &format!("{label}: metadata line {row}"));
+
+    let mut previous: Option<Bounds<Pixels>> = None;
+    for kind in ["repo", "path", "url", "hash"] {
+        let segment = find(cx, format!("update-row-{row}-chip-{kind}"));
+        assert_eq!(
+            segment.is_some(),
+            kinds.contains(&kind),
+            "{label}: row {row} must render exactly {kinds:?}"
+        );
+        let Some(segment) = segment else { continue };
+        assert_inside(strip, segment, &format!("{label}: row {row} {kind}"));
+        assert!(
+            segment.size.width > px(20.),
+            "{label}: row {row} {kind} must stay visible: {segment:?}"
+        );
+        if let Some(previous) = previous {
+            assert!(
+                (segment.origin.y - previous.origin.y).abs() <= px(1.)
+                    && (segment.bottom() - previous.bottom()).abs() <= px(1.),
+                "{label}: row {row} {kind} left the line: {previous:?}, {segment:?}"
+            );
+            assert!(
+                (segment.origin.x - previous.right() - theme::tokens::spacing::MD).abs() <= px(1.),
+                "{label}: row {row} {kind} must follow at the 12 px gap: {previous:?}, {segment:?}"
+            );
+        }
+        previous = Some(segment);
+    }
+
+    // The page behind the dialog paints first, so only look above the dialog surface.
+    let surface = cx.debug_bounds("modal-surface").expect("modal-surface");
+    let quads: Vec<Bounds<Pixels>> = cx.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .into_iter()
+            .map(|quad| quad.bounds.map(|value| px(value.as_f32() / scale)))
+            .collect()
+    });
+    let within = |outer: Bounds<Pixels>, inner: Bounds<Pixels>| {
+        inner.origin.x >= outer.origin.x - px(0.5)
+            && inner.right() <= outer.right() + px(0.5)
+            && inner.origin.y >= outer.origin.y - px(0.5)
+            && inner.bottom() <= outer.bottom() + px(0.5)
+    };
+    let dialog = quads
+        .iter()
+        .position(|quad| within(surface, *quad) && within(*quad, surface))
+        .expect("painted dialog surface");
+    let boxes: Vec<_> = quads[dialog + 1..]
+        .iter()
+        .filter(|quad| quad.size.width > px(0.) && within(strip, **quad))
+        .collect();
+    assert!(
+        boxes.is_empty(),
+        "{label}: row {row} metadata must not paint boxes or outlines: {boxes:?}"
+    );
+}
+
+/// Accessible names of every node in the last rendered accessibility tree.
+fn accessible_names(cx: &mut VisualTestContext) -> Vec<String> {
+    fn collect(value: &serde_json::Value, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(serde_json::Value::String(name)) = map.get("label") {
+                    out.push(name.clone());
+                }
+                map.values().for_each(|value| collect(value, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|value| collect(value, out)),
+            _ => {}
+        }
+    }
+    let json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree");
+    let mut out = Vec::new();
+    collect(&serde_json::from_str(&json).unwrap(), &mut out);
+    out
+}
+
+/// Open Update Center and answer its first load with `review` while the only database
+/// connection is held, so the real load cannot win the race.
+fn open_with_review(
+    cx: &mut VisualTestContext,
+    central: &gpui::Entity<skillport_desktop::models::central::CentralModel>,
+    pool: &db::DbPool,
+    review: skillport_desktop::views::central::updates::Review,
+) {
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let pool = pool.clone();
+    let _hold_task = runtime::spawn(async move {
+        let _conn = pool.acquire().await.expect("hold single sqlite conn");
+        let _ = held_tx.send(());
+        let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+    });
+    held_rx.recv().expect("sqlite connection held");
+    tap(cx, "central-update-center");
+    wait(cx, "modal-surface");
+    central.update(cx, |_, cx| {
+        use skillport_desktop::models::central::updates::Outcome;
+        cx.emit(updated(Ok(Outcome {
+            mirror: None,
+            reset: None,
+            before_sync: Vec::new(),
+            report: None,
+            review: Ok(std::sync::Arc::new(review)),
+        })));
+    });
+    let _ = release_tx.send(());
+    wait(cx, "update-row-0");
+    support::shell::settle(cx, |cx| !central.read(cx).mutating());
+}
+
 #[gpui::test]
 fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     cx: &mut TestAppContext,
@@ -743,15 +925,16 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     wait(cx, "update-tab-updates-active");
     wait(cx, "update-tab-updates-focused");
 
-    // Verify 760x480, 1024x640, and 1920x1080 workbench clamping, then restore 1200x800.
+    // Short buckets use the compact frame at 760x480, 1024x640, and 1920x1080 (UC-08); the
+    // workbench clamping is covered by the long inventories below. Then restore 1200x800.
     for (vw, vh, ew, eh, label) in [
         (760., 480., 728., 408., "Open::Load @ 760x480"),
-        (1024., 640., 992., 568., "Open::Load @ 1024x640"),
-        (1920., 1080., 1024., 760., "Open::Load @ 1920x1080"),
+        (1024., 640., 992., 480., "Open::Load @ 1024x640"),
+        (1920., 1080., 1024., 480., "Open::Load @ 1920x1080"),
     ] {
         cx.simulate_resize(size(px(vw), px(vh)));
         redraw(cx);
-        assert_workbench_dialog_size(cx, vw, vh, ew, eh, label);
+        assert_compact_dialog_size(cx, vw, vh, ew, eh, label);
     }
     cx.simulate_resize(size(px(1200.), px(800.)));
     redraw(cx);
@@ -1371,8 +1554,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "modal-surface");
         let review = std::sync::Arc::new(multi_digit_regular_review());
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: None,
                 before_sync: Vec::new(),
@@ -1586,8 +1769,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             .unwrap(),
         );
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: None,
                 before_sync: Vec::new(),
@@ -1951,8 +2134,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: None,
                 before_sync: vec!["fail-skill-0".into()],
@@ -2045,8 +2228,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "modal-surface");
         let review_with_updates = std::sync::Arc::new(multi_digit_regular_review());
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: None,
                 before_sync: Vec::new(),
@@ -2177,8 +2360,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: None,
                 before_sync: Vec::new(),
@@ -2302,7 +2485,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
 
         let mut uc03 = Review::empty();
         uc03.data.generated_at = "2026-12-21T10:49:12Z".into();
-        // Updates row 0: all 4 chips with root path "." and full diagnostics hashes.
+        // Updates row 0: known repository, root path "." and prefixed diagnostics hashes.
         uc03.data.updatable.push(
             serde_json::from_value(serde_json::json!({
                 "repositoryId": known_repo_id,
@@ -2314,8 +2497,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
                     "status": "update_available"
                 },
                 "diagnostics": {
-                    "localHash": "abcdef1234567890",
-                    "remoteHash": "9876543210fedcba",
+                    "localHash": "sha256-manifest:abcdef1234567890",
+                    "remoteHash": "sha256-manifest:9876543210fedcba",
                     "cachePolicy": "bypass",
                     "cacheHit": false
                 }
@@ -2367,7 +2550,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             }))
             .unwrap(),
         );
-        // Removed row 1: available delete preview -> renders all 4 chips.
+        // Removed row 1: available delete preview -> renders repo, path and hash.
         uc03.data.remote_missing.push(
             serde_json::from_value(serde_json::json!({
                 "repositoryId": known_repo_id,
@@ -2429,8 +2612,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: None,
                 before_sync: Vec::new(),
@@ -2442,7 +2625,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "update-select-uc03-root");
         support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
 
-        // Row 0: 72 px height, 4 chips in order (repo, path, url, hash), single line.
+        // Row 0: 72 px height, repo -> path -> hash on a single line; the URL stays out of
+        // the row because the repository is known (UC-10).
         let row0 = cx.debug_bounds("update-row-0").expect("update-row-0");
         let row1 = cx.debug_bounds("update-row-1").expect("update-row-1");
         assert!(
@@ -2463,18 +2647,14 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         let r0_path = cx
             .debug_bounds("update-row-0-chip-path")
             .expect("row 0 path chip");
-        let r0_url = cx
-            .debug_bounds("update-row-0-chip-url")
-            .expect("row 0 url chip");
+        assert!(
+            cx.debug_bounds("update-row-0-chip-url").is_none(),
+            "a known repository must keep its URL out of the row"
+        );
         let r0_hash = cx
             .debug_bounds("update-row-0-chip-hash")
             .expect("row 0 hash chip");
-        for (name, rect) in [
-            ("repo", r0_repo),
-            ("path", r0_path),
-            ("url", r0_url),
-            ("hash", r0_hash),
-        ] {
+        for (name, rect) in [("repo", r0_repo), ("path", r0_path), ("hash", r0_hash)] {
             assert_inside(row0, rect, &format!("row 0 {name} chip inside row"));
             assert!(
                 (rect.origin.y - r0_repo.origin.y).abs() <= px(1.)
@@ -2484,9 +2664,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         }
         assert!(
             r0_repo.right() <= r0_path.origin.x + px(0.5)
-                && r0_path.right() <= r0_url.origin.x + px(0.5)
-                && r0_url.right() <= r0_hash.origin.x + px(0.5),
-            "row 0 chips must render in Repo -> Path -> URL -> Hash order without overlap"
+                && r0_path.right() <= r0_hash.origin.x + px(0.5),
+            "row 0 chips must render in Repo -> Path -> Hash order without overlap"
         );
         // Root path "." maps to localized "Repository root" / "仓库根目录".
         hover_tooltip(cx, "update-row-0-chip-path", "Repository root");
@@ -2597,7 +2776,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         assert!(cx.debug_bounds("update-row-0-chip-hash").is_none());
 
         // Removed bucket: row 0 lacks delete preview -> unavailable notice, no chips,
-        // both actions disabled, row height still 72 px; row 1 has preview -> 4 chips.
+        // both actions disabled, row height still 72 px; row 1 has preview -> repo, path, hash.
         tap(cx, "update-tab-missing");
         wait(cx, "update-missing-uc03-missing-unavail");
         let missing0 = cx.debug_bounds("update-row-0").expect("missing row 0");
@@ -2644,18 +2823,25 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         );
         tap(cx, "cancel-decisions");
         wait(cx, "update-missing-uc03-missing-unavail");
-        // Row 1 (preview available) renders all 4 chips cleanly.
-        for sel in [
+        // Row 1 (preview available, known repository) renders Repo -> Path -> Hash without URL.
+        let [m1_repo, m1_path, m1_hash] = [
             "update-row-1-chip-repo",
             "update-row-1-chip-path",
-            "update-row-1-chip-url",
             "update-row-1-chip-hash",
-        ] {
-            assert!(
-                cx.debug_bounds(sel).is_some(),
-                "Removed row with preview must render {sel}"
-            );
-        }
+        ]
+        .map(|sel| {
+            cx.debug_bounds(sel)
+                .unwrap_or_else(|| panic!("Removed row with preview must render {sel}"))
+        });
+        assert!(
+            m1_repo.right() <= m1_path.origin.x + px(0.5)
+                && m1_path.right() <= m1_hash.origin.x + px(0.5),
+            "Removed row 1 must render in Repo -> Path -> Hash order without overlap"
+        );
+        assert!(
+            cx.debug_bounds("update-row-1-chip-url").is_none(),
+            "a known repository must keep its URL out of the Removed row"
+        );
 
         // Multi-row reset preview (>= 6 rows) uses its own 56 px sizer and scrolls to the last item.
         let reset_previews: Vec<serde_json::Value> = (0..7)
@@ -2689,8 +2875,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "preview-reset");
         tap(cx, "preview-reset");
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: Some(std::sync::Arc::new(reset_result)),
                 before_sync: Vec::new(),
@@ -2732,6 +2918,220 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         tap(cx, "cancel-reset");
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty());
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        redraw(cx);
+    }
+
+    // 7b) UC-10: one quiet metadata line per row (repo, path, short hash), URL inline only for
+    //     unresolved repositories, full values in tooltips and accessible names, source details
+    //     for GitHub and other addresses, and the real confirmation of an installed skill.
+    {
+        const GITHUB_URL: &str = "https://github.com/acme-org/skills-pack";
+        const OTHER_URL: &str = "https://git.example.test/acme/skills-pack.git";
+        const LOCAL_HASH: &str = "sha256-manifest:0123456789abcdef";
+        const REMOTE_HASH: &str = "sha256-manifest:fedcba9876543210";
+        let long_repo =
+            "acme-enterprise-organization-with-extremely-long-repository-name-for-truncation-01";
+        let long_path =
+            "packages/workspace/deeply/nested/category/skills/extremely-long-skill-source-path/sub";
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(9));
+        redraw(cx);
+        let (known_id, unknown_id) = cx.update(|_, cx| {
+            let library = h.central.read(cx).library().unwrap();
+            let find = |known: bool| {
+                library
+                    .repositories
+                    .iter()
+                    .map(|r| &r.repository)
+                    .find(|r| {
+                        if known {
+                            r.name == "acme-org/skills-pack"
+                        } else {
+                            r.is_unknown
+                        }
+                    })
+                    .expect("seeded repository")
+                    .id
+                    .clone()
+            };
+            (find(true), find(false))
+        });
+        let state = |id: &str, path: &str, url: &str, status: &str| {
+            serde_json::json!({
+                "skill_id": id, "source_type": "github", "source_path": path, "source_url": url,
+                "last_remote_hash": LOCAL_HASH, "latest_remote_hash": REMOTE_HASH, "status": status
+            })
+        };
+        let added = |repo: &str, path: &str, id: &str| {
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": repo, "sourcePath": path, "skillId": id, "skillName": id,
+                "conflictExistingSkillId": null
+            }))
+            .unwrap()
+        };
+
+        let mut review = Review::empty();
+        review.data.generated_at = "2026-12-22T08:00:00Z".into();
+        for (repo, id, path, url) in [
+            (known_id.as_str(), "uc10-github", "skills/a", GITHUB_URL),
+            (known_id.as_str(), "uc10-other", "skills/b", OTHER_URL),
+            (unknown_id.as_str(), "uc10-unknown", "skills/c", OTHER_URL),
+        ] {
+            review.data.updatable.push(
+                serde_json::from_value(serde_json::json!({
+                    "repositoryId": repo,
+                    "state": state(id, path, url, "update_available")
+                }))
+                .unwrap(),
+            );
+        }
+        for (repo, id, path) in [
+            (known_id.as_str(), "uc10-gone", "skills/gone"),
+            (long_repo, "uc10-gone-long", long_path),
+        ] {
+            review.data.remote_missing.push(
+                serde_json::from_value(serde_json::json!({
+                    "repositoryId": repo,
+                    "state": state(id, path, GITHUB_URL, "remote_missing")
+                }))
+                .unwrap(),
+            );
+            review.previews.insert(
+                id.into(),
+                serde_json::from_value(serde_json::json!({
+                    "skill_id": id, "skill_name": id, "central_path": "/tmp/uc10",
+                    "copy_installations": [], "auto_removed_agent_ids": []
+                }))
+                .unwrap(),
+            );
+        }
+        review
+            .data
+            .remote_added
+            .push(added(&known_id, "skills/new", "uc10-new"));
+        review
+            .data
+            .remote_added
+            .push(added(long_repo, long_path, "uc10-new-long"));
+
+        cx.simulate_resize(size(px(1024.), px(640.)));
+        redraw(cx);
+        open_with_review(cx, &h.central, &pool_for_uc01, review);
+
+        let resolved = ["repo", "path", "hash"];
+        let unresolved = ["repo", "path", "url", "hash"];
+        assert_quiet_meta_line(cx, 0, &resolved, "Updates, known repository");
+        assert_quiet_meta_line(cx, 1, &resolved, "Updates, known repository, other host");
+        assert_quiet_meta_line(cx, 2, &unresolved, "Updates, seeded unknown repository");
+        let github_source: &'static str =
+            Box::leak(format!("acme-org/skills-pack\n{GITHUB_URL}").into_boxed_str());
+        hover_tooltip(cx, "update-row-0-chip-repo", github_source);
+        hover_tooltip(cx, "update-row-0-chip-path", "skills/a");
+        hover_tooltip(
+            cx,
+            "update-row-0-chip-hash",
+            &format!("{LOCAL_HASH} \u{2192} {REMOTE_HASH}"),
+        );
+        hover_tooltip(cx, "update-row-2-chip-url", OTHER_URL);
+
+        // A connected screen reader gets the field name with the full value of each segment.
+        cx.simulate_accessibility_activation();
+        redraw(cx);
+        redraw(cx);
+        let names = accessible_names(cx);
+        for expected in [
+            format!("Repository: acme-org/skills-pack, URL: {GITHUB_URL}"),
+            format!("Repository: acme-org/skills-pack, URL: {OTHER_URL}"),
+            "Path: skills/a".to_string(),
+            format!("Hash: {LOCAL_HASH} \u{2192} {REMOTE_HASH}"),
+            format!("URL: {OTHER_URL}"),
+        ] {
+            assert!(
+                names.contains(&expected),
+                "missing accessible name {expected:?} in {names:?}"
+            );
+        }
+
+        // Source details keep the URL; an address outside GitHub is shown as recorded.
+        tap(cx, "update-source-0");
+        wait(
+            cx,
+            "source-details-url:https://github.com/acme-org/skills-pack",
+        );
+        tap(cx, "done-edit");
+        tap(cx, "update-source-1");
+        wait(
+            cx,
+            "source-details-url:https://git.example.test/acme/skills-pack.git",
+        );
+        tap(cx, "done-edit");
+        wait(cx, "update-row-0");
+
+        tap(cx, "update-tab-missing");
+        wait(cx, "update-missing-uc10-gone");
+        assert_quiet_meta_line(cx, 0, &resolved, "Removed, known repository");
+        assert_quiet_meta_line(cx, 1, &unresolved, "Removed, long repository and path");
+        tap(cx, "update-tab-added");
+        wait(cx, "addition-uc10-new");
+        assert_quiet_meta_line(cx, 0, &["repo", "path"], "Added, known repository");
+        assert_quiet_meta_line(cx, 1, &["repo", "path"], "Added, long repository and path");
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+
+        // Skipped rows only exist in a repository-sync review.
+        let mut review = Review::empty();
+        review.repository = true;
+        review.skipped = vec![
+            added(&known_id, ".", "uc10-skip"),
+            added(long_repo, long_path, "uc10-skip-long"),
+        ];
+        open_with_review(cx, &h.central, &pool_for_uc01, review);
+        wait(cx, "addition-uc10-skip");
+        assert_quiet_meta_line(cx, 0, &["repo", "path"], "Skipped, known repository");
+        assert_quiet_meta_line(
+            cx,
+            1,
+            &["repo", "path"],
+            "Skipped, long repository and path",
+        );
+        hover_tooltip(cx, "update-row-1-chip-repo", long_repo);
+        hover_tooltip(cx, "update-row-1-chip-path", long_path);
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+
+        // The confirmation loads the installed state itself and has no Source details action,
+        // so the repository segment is the only place that carries the URL.
+        let set_gamma = |cx: &mut VisualTestContext, status: &str| {
+            let update: db::SkillUpdateState =
+                serde_json::from_value(state("gamma", "skills/gamma", GITHUB_URL, status)).unwrap();
+            let pool = pool_for_uc01.clone();
+            cx.foreground_executor()
+                .block_test(runtime::spawn(async move {
+                    db::upsert_skill_update_state(&pool, &update).await.unwrap();
+                }))
+                .unwrap();
+        };
+        set_gamma(cx, "update_available");
+        let target = cx.update(|_, cx| h.central.read(cx).library().unwrap().target.clone());
+        h.central.update(cx, |model, cx| {
+            model.confirm_update(
+                skillport_desktop::models::central::updates::Confirm {
+                    id: "gamma".into(),
+                    target,
+                },
+                cx,
+            )
+        });
+        wait(cx, "confirm-update");
+        wait(cx, "update-select-gamma");
+        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+        assert!(cx.debug_bounds("update-source-0").is_none());
+        assert_quiet_meta_line(cx, 0, &resolved, "Confirmation, known repository");
+        hover_tooltip(cx, "update-row-0-chip-repo", github_source);
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty());
+        set_gamma(cx, "up_to_date");
         cx.simulate_resize(size(px(1200.), px(800.)));
         redraw(cx);
     }
@@ -2813,8 +3213,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
         h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::{Outcome, Updated};
-            cx.emit(Updated(Ok(Outcome {
+            use skillport_desktop::models::central::updates::Outcome;
+            cx.emit(updated(Ok(Outcome {
                 mirror: None,
                 reset: None,
                 before_sync: Vec::new(),
@@ -2886,6 +3286,10 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         redraw(cx);
     }
 
+    check_footer_selection_and_count_tabs(cx, &h, &pool_for_uc01);
+    frames::check_frames_and_empty_states(cx, &h, &pool_for_uc01);
+    progress::check_progress_and_background_results(cx, &h, &pool_for_uc01);
+
     tap(cx, "central-update-center");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates"]);
@@ -2898,4 +3302,440 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         modal_ids(cx).is_empty(),
         "switching Active Target must auto-close the open Update Center dialog"
     );
+}
+
+// UC-11: footer selection summary and muted zero-count tabs.
+
+/// Open Update Center from Central and replace its first load with `review`.
+fn open_center_with_review(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+    review: skillport_desktop::views::central::updates::Review,
+    ready: &'static str,
+) {
+    use skillport_desktop::models::central::updates::Outcome;
+    // Hold the only SQLite connection so the real load settles after the fixture.
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let hold_pool = pool.clone();
+    let _hold_task = runtime::spawn(async move {
+        let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
+        let _ = held_tx.send(());
+        let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
+    });
+    held_rx.recv().expect("sqlite connection held");
+    tap(cx, "central-update-center");
+    wait(cx, "modal-surface");
+    h.central.update(cx, |_, cx| {
+        cx.emit(updated(Ok(Outcome {
+            mirror: None,
+            reset: None,
+            before_sync: Vec::new(),
+            report: None,
+            review: Ok(std::sync::Arc::new(review)),
+        })));
+    });
+    let _ = release_tx.send(());
+    wait(cx, ready);
+    support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
+}
+
+/// `updates` rows `uc11-upd-N` plus `additions` conflict-free `uc11-add-N`.
+fn uc11_review(
+    updates: usize,
+    additions: usize,
+) -> skillport_desktop::views::central::updates::Review {
+    let mut review = skillport_desktop::views::central::updates::Review::empty();
+    review.data.generated_at = "2026-12-21T10:49:12Z".into();
+    for i in 0..updates {
+        review.data.updatable.push(
+            serde_json::from_value(serde_json::json!({
+                "state": {
+                    "skill_id": format!("uc11-upd-{i}"),
+                    "source_type": "manual",
+                    "status": "update_available"
+                }
+            }))
+            .unwrap(),
+        );
+    }
+    for i in 0..additions {
+        review.data.remote_added.push(
+            serde_json::from_value(serde_json::json!({
+                "repositoryId": "acme/repo",
+                "sourcePath": format!("skills/uc11-add-{i}"),
+                "skillId": format!("uc11-add-{i}"),
+                "skillName": format!("Added {i}"),
+                "conflictExistingSkillId": null
+            }))
+            .unwrap(),
+        );
+    }
+    review
+}
+
+fn uc11_failed_repository() -> skillport_core::services::central_updates::inventory::FailedRepository
+{
+    serde_json::from_value(serde_json::json!({
+        "repositoryId": "acme/broken", "error": "timeout", "retry": "retryable"
+    }))
+    .unwrap()
+}
+
+/// `(name, selected)` of the accessibility nodes whose element id starts with
+/// `id`, in reading order.
+fn accessible_nodes(cx: &mut VisualTestContext, id: &str) -> Vec<(String, bool)> {
+    let id = format!("Name(\"{id}");
+    redraw(cx);
+    let tree = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree is active");
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let mut nodes = Vec::new();
+    let mut stack = vec![tree["root"].as_str().expect("tree root").to_owned()];
+    while let Some(key) = stack.pop() {
+        let node = &tree["nodes"][&key];
+        if node["element_id"]
+            .as_str()
+            .is_some_and(|name| name.starts_with(&id))
+        {
+            nodes.push((
+                node["aria"]["label"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                node["aria"]["selected"].as_bool().unwrap_or(false),
+            ));
+        }
+        if let Some(children) = node["children"].as_array() {
+            stack.extend(
+                children
+                    .iter()
+                    .rev()
+                    .filter_map(|c| Some(c.as_str()?.into())),
+            );
+        }
+    }
+    nodes
+}
+
+fn assert_footer_selection(cx: &mut VisualTestContext, summary: &str, primary: &str) {
+    for (id, expected) in [
+        ("update-selection-summary", summary),
+        ("apply-decisions", primary),
+    ] {
+        let found = accessible_nodes(cx, id);
+        assert_eq!(found, [(expected.to_owned(), false)], "footer {id}");
+    }
+    wait(cx, "update-selection-summary");
+}
+
+/// The rendered tab strip: accessible names with their counts, the selected
+/// tab, and a pill only behind non-zero counts.
+fn assert_count_tabs(
+    cx: &mut VisualTestContext,
+    tabs: &[(&'static str, &'static str, &str, usize)],
+    selected: usize,
+    label: &str,
+) {
+    let names = accessible_nodes(cx, "update-tab-");
+    let expected: Vec<_> = tabs
+        .iter()
+        .enumerate()
+        .map(|(i, tab)| (tab.2.to_owned(), i == selected))
+        .collect();
+    assert_eq!(names, expected, "{label}: tab names, order and selection");
+    for &(tab, count, _, n) in tabs {
+        let badge = cx
+            .debug_bounds(count)
+            .unwrap_or_else(|| panic!("{label}: missing {count}"));
+        assert_inside(cx.debug_bounds(tab).unwrap(), badge, label);
+        let pill = badge.size.width >= token_size::BADGE_H - px(0.5)
+            && badge.size.height >= token_size::BADGE_H - px(0.5);
+        assert_eq!(
+            pill,
+            n > 0,
+            "{label}: {tab} counts {n}, badge bounds {badge:?}"
+        );
+    }
+}
+
+fn set_font_percent(cx: &mut VisualTestContext, percent: u16) {
+    cx.update(|_, cx| {
+        theme::set_font_preference(
+            FontPreference {
+                scale: FontScale::from_percent(percent).unwrap(),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    redraw(cx);
+    redraw(cx);
+}
+
+fn switch_text_language(cx: &mut VisualTestContext, language: Language) {
+    set_language(language);
+    redraw(cx);
+    redraw(cx);
+}
+
+fn check_footer_selection_and_count_tabs(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    // Let earlier toasts expire: they would cover the bottom-right action bar.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(9));
+    redraw(cx);
+    cx.simulate_accessibility_activation();
+    footer_summary_follows_the_selection(cx, h, pool);
+    footer_note_truncates_before_the_primary_button_moves(cx, h, pool);
+    zero_counts_have_no_pill_in_any_tab_state(cx, h, pool);
+}
+
+fn footer_summary_follows_the_selection(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    open_center_with_review(cx, h, pool, uc11_review(4, 5), "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "4 updates, 5 additions", "Apply selected (9)");
+    tap(cx, "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "3 updates, 5 additions", "Apply selected (8)");
+    // Select all and Deselect all only touch updates; additions stay counted.
+    tap(cx, "toggle-selection");
+    assert_footer_selection(cx, "4 updates, 5 additions", "Apply selected (9)");
+    tap(cx, "toggle-selection");
+    assert_footer_selection(cx, "5 additions", "Apply selected (5)");
+    switch_text_language(cx, Language::Zh);
+    assert_footer_selection(cx, "5 项新增", "应用已选项 (5)");
+    tap(cx, "toggle-selection");
+    assert_footer_selection(cx, "4 项更新，5 项新增", "应用已选项 (9)");
+    switch_text_language(cx, Language::En);
+
+    // A renamed import is still one addition; an invalid name replaces the note.
+    tap(cx, "update-tab-added");
+    tap(cx, "edit-addition-0");
+    tap(cx, "choose-rename");
+    tap(cx, "done-edit");
+    assert_footer_selection(cx, "4 updates, 5 additions", "Apply selected (9)");
+    tap(cx, "edit-addition-0");
+    tap(cx, "rename-field");
+    press(cx, "secondary-a backspace");
+    tap(cx, "done-edit");
+    assert_footer_selection(cx, "Enter a new skill ID.", "Apply selected (0)");
+    press(cx, "escape");
+
+    // Updates only: clearing them leaves nothing selected.
+    open_center_with_review(cx, h, pool, uc11_review(2, 0), "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "2 updates", "Apply selected (2)");
+    tap(cx, "update-select-uc11-upd-1");
+    assert_footer_selection(cx, "1 update", "Apply selected (1)");
+    tap(cx, "update-select-uc11-upd-0");
+    assert_footer_selection(cx, "Nothing selected", "Apply selected (0)");
+    tap(cx, "apply-decisions");
+    assert!(
+        cx.debug_bounds("approve-decisions").is_none(),
+        "an empty selection must not open the approval pane"
+    );
+    switch_text_language(cx, Language::Zh);
+    assert_footer_selection(cx, "未选择任何项", "应用已选项 (0)");
+    switch_text_language(cx, Language::En);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+fn footer_note_truncates_before_the_primary_button_moves(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    const BUTTONS: [&str; 4] = [
+        "toggle-selection",
+        "force-update",
+        "clear-inventory",
+        "apply-decisions",
+    ];
+    open_center_with_review(
+        cx,
+        h,
+        pool,
+        multi_digit_regular_review(),
+        "update-select-upd-000",
+    );
+    for (language, summary, primary) in [
+        (
+            Language::En,
+            "128 updates, 14 additions, 11 kept skills",
+            "Apply selected (153)",
+        ),
+        (
+            Language::Zh,
+            "128 项更新，14 项新增，11 项保留",
+            "应用已选项 (153)",
+        ),
+    ] {
+        switch_text_language(cx, language);
+        for percent in [100, 150] {
+            let label = format!("{language:?} {percent}%");
+            set_font_percent(cx, percent);
+            // A bucket without its own actions leaves room for the whole note.
+            tap(cx, "update-tab-orphans");
+            cx.simulate_resize(size(px(1920.), px(1080.)));
+            redraw(cx);
+            redraw(cx);
+            assert_footer_selection(cx, summary, primary);
+            let full = cx.debug_bounds("update-selection-summary").unwrap();
+            let full_apply = cx.debug_bounds("apply-decisions").unwrap();
+
+            tap(cx, "update-tab-updates");
+            cx.simulate_resize(size(px(760.), px(480.)));
+            redraw(cx);
+            redraw(cx);
+            assert_footer_selection(cx, summary, primary);
+            assert_in_action_bar(cx, &BUTTONS, &label);
+            let bar =
+                assert_in_action_bar(cx, &["update-selection-summary", "apply-decisions"], &label);
+            let note = cx.debug_bounds("update-selection-summary").unwrap();
+            let apply = cx.debug_bounds("apply-decisions").unwrap();
+            assert_eq!(
+                note.size.height, full.size.height,
+                "{label}: the note must stay on one line"
+            );
+            assert_eq!(
+                apply.size, full_apply.size,
+                "{label}: the primary button keeps its size"
+            );
+            assert!(
+                (note.center().y - apply.center().y).abs() <= px(1.)
+                    && note.right() <= apply.origin.x,
+                "{label}: note {note:?} sits left of apply {apply:?} on its row"
+            );
+            assert!(
+                bar.right() - apply.right() <= px(25.),
+                "{label}: apply {apply:?} stays at the end of the bar {bar:?}"
+            );
+            hover_tooltip(cx, "update-selection-summary", summary);
+            // Only the short Chinese line at 100% fits this width.
+            if language == Language::En || percent == 150 {
+                assert!(
+                    note.size.width > px(40.) && note.size.width < full.size.width - px(1.),
+                    "{label}: note must truncate: {note:?}, natural {full:?}"
+                );
+            } else {
+                assert_eq!(note.size, full.size, "{label}: the whole note fits");
+            }
+            if language == Language::En {
+                let first = cx.debug_bounds("toggle-selection").unwrap();
+                let last = cx.debug_bounds("clear-inventory").unwrap();
+                assert!(
+                    last.origin.y >= first.bottom(),
+                    "{label}: the button group takes the wrap: {first:?}, {last:?}"
+                );
+            }
+        }
+    }
+    set_font_percent(cx, 100);
+    switch_text_language(cx, Language::En);
+
+    // Multi-digit counts still fit one tab row at a 1024 px wide window.
+    cx.simulate_resize(size(px(1024.), px(640.)));
+    for language in [Language::Zh, Language::En] {
+        switch_text_language(cx, language);
+        assert_all_regular_tabs_single_row(cx, "UC-11 multi-digit @ 1024x640");
+        let bar = assert_in_action_bar(cx, &BUTTONS, "UC-11 multi-digit @ 1024x640");
+        assert!(
+            (bar.size.height - token_size::UPDATE_ACTION_BAR_H).abs() <= px(1.),
+            "{language:?}: a long note must not add a second button row: {bar:?}"
+        );
+    }
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    redraw(cx);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+fn zero_counts_have_no_pill_in_any_tab_state(
+    cx: &mut VisualTestContext,
+    h: &support::shell::Harness,
+    pool: &db::DbPool,
+) {
+    let mut regular = uc11_review(4, 5);
+    regular
+        .data
+        .failed_repositories
+        .push(uc11_failed_repository());
+    let counts = [4, 5, 0, 1, 0, 0, 0, 0];
+    let names = [
+        "Updatable (4)",
+        "Added (5)",
+        "Removed (0)",
+        "Failed (1)",
+        "Platform duplicates (0)",
+        "Platform leftovers (0)",
+        "Orphans (0)",
+        "Unsupported (0)",
+    ];
+    let tabs: Vec<_> = REGULAR_TAB_SELECTORS
+        .iter()
+        .zip(names)
+        .zip(counts)
+        .map(|((&(tab, _, count), name), n)| (tab, count, name, n))
+        .collect();
+    open_center_with_review(cx, h, pool, regular, "update-select-uc11-upd-0");
+    for (i, tab) in tabs.iter().enumerate() {
+        tap(cx, tab.0);
+        assert_count_tabs(cx, &tabs, i, tab.0);
+    }
+    for (key, selected) in [
+        ("home", 0),
+        ("right", 1),
+        ("right", 2),
+        ("right", 3),
+        ("left", 2),
+        ("end", 7),
+        ("right", 0),
+        ("left", 7),
+    ] {
+        press(cx, key);
+        assert_count_tabs(cx, &tabs, selected, key);
+    }
+    press(cx, "escape");
+
+    let mut sync = uc11_review(0, 3);
+    sync.repository = true;
+    sync.data.failed_repositories.push(uc11_failed_repository());
+    let tabs = [
+        ("update-tab-added", "update-tab-added-count", "Added (3)", 3),
+        (
+            "update-tab-skipped",
+            "update-tab-skipped-count",
+            "Skipped additions 0",
+            0,
+        ),
+        (
+            "update-tab-missing",
+            "update-tab-missing-count",
+            "Removed (0)",
+            0,
+        ),
+        (
+            "update-tab-failed",
+            "update-tab-failed-count",
+            "Failed (1)",
+            1,
+        ),
+    ];
+    open_center_with_review(cx, h, pool, sync, "addition-uc11-add-0");
+    tap(cx, "update-tab-added");
+    assert_count_tabs(cx, &tabs, 0, "repository sync");
+    for (key, selected) in [("right", 1), ("end", 3), ("left", 2), ("home", 0)] {
+        press(cx, key);
+        assert_count_tabs(cx, &tabs, selected, key);
+    }
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
 }

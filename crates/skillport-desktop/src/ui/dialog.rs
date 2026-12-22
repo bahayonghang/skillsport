@@ -7,7 +7,8 @@
 //! it was. A centred dialog keeps the app's only outer shadow (`DESIGN.md`
 //! "Do") with a glass `dialog_surface` and 1 px top specular inner highlight,
 //! and supports an opt-in closable header bar with viewport-clamped scrolling;
-//! a sheet slides from the right edge, has no shadow and closes on a scrim
+//! with [`Dialog::step_back`] it sits on the system material instead of the
+//! page. A sheet slides from the right edge, has no shadow and closes on a scrim
 //! click.
 //!
 //! The body is any view, so a page can show loading / inline errors inside an
@@ -28,7 +29,7 @@ use super::icon::IconName;
 use super::layer::{with_layer, CloseModal, OpenModal, OverlayLayer, MODAL_CONTEXT};
 use crate::i18n::{keys, t};
 use crate::theme;
-use crate::theme::tokens::{radius, size, spacing, Tokens};
+use crate::theme::tokens::{radius, size, spacing, Tint};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 
 /// A callback that only needs the window and app.
@@ -105,8 +106,10 @@ pub struct Dialog {
     dismiss_on_backdrop: bool,
     closable: bool,
     fixed_height: bool,
+    pub(crate) step_back: bool,
     width: Option<Pixels>,
     max_height: Option<Pixels>,
+    live_height: Option<Rc<std::cell::Cell<Pixels>>>,
     pub(crate) on_close: Option<WindowHandler>,
     pub(crate) locked: Option<Rc<std::cell::Cell<bool>>>,
 }
@@ -136,6 +139,16 @@ impl Dialog {
         self
     }
 
+    /// Opt in to the workspace step-back of a centred dialog: under Mica
+    /// nothing below the title bar is painted while it is open except the
+    /// dialog itself, what is stacked above it and the toasts, and its thinner
+    /// scrim and fill let the system material through. The page and the modals
+    /// below stay mounted. Opaque chains render as without it.
+    pub fn step_back(mut self) -> Self {
+        self.step_back = true;
+        self
+    }
+
     /// A centred dialog. `key` identifies it for [`close_dialog`].
     pub fn new(key: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
@@ -149,8 +162,10 @@ impl Dialog {
             dismiss_on_backdrop: false,
             closable: false,
             fixed_height: false,
+            step_back: false,
             width: None,
             max_height: None,
+            live_height: None,
             on_close: None,
             locked: None,
         }
@@ -167,6 +182,14 @@ impl Dialog {
     /// available viewport below the title bar).
     pub fn max_height(mut self, max_h: Pixels) -> Self {
         self.max_height = Some(max_h);
+        self
+    }
+
+    /// Height cap that the hosted view may change while the dialog is open,
+    /// followed by [`notify_modal`]. Replaces [`Self::max_height`] and keeps
+    /// the same viewport clamp.
+    pub fn height_from(mut self, height: Rc<std::cell::Cell<Pixels>>) -> Self {
+        self.live_height = Some(height);
         self
     }
 
@@ -227,9 +250,10 @@ pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Notify the window's overlay layer after toggling a `Dialog::lock_while` flag
-/// so header close controls reflect the updated disabled state immediately.
-pub fn notify_modal_lock(window: &mut Window, cx: &mut App) {
+/// Notify the window's overlay layer after changing a value it shares with a
+/// hosted view ([`Dialog::lock_while`], [`Dialog::height_from`]), so the open
+/// dialog reflects it immediately.
+pub fn notify_modal(window: &mut Window, cx: &mut App) {
     with_layer(window, cx, |_, _, cx| cx.notify());
 }
 
@@ -247,9 +271,9 @@ pub fn clamp_dialog_size(
     gpui::size(dialog_w, dialog_h)
 }
 
-fn dialog_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+fn dialog_shadow(color: Tint) -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: Hsla::from(tokens.dialog_shadow()),
+        color: Hsla::from(color),
         offset: point(Pixels::ZERO, size::DIALOG_SHADOW_Y),
         blur_radius: size::DIALOG_SHADOW_BLUR,
         spread_radius: Pixels::ZERO,
@@ -285,22 +309,41 @@ fn footer(dialog: &Dialog, cx: &mut Context<OverlayLayer>) -> Option<AnyElement>
     )
 }
 
-/// One modal: scrim + surface. Only the top one traps focus and handles `Esc`.
+/// One modal: scrim + surface. Only the top one handles `Esc`.
+/// A `covered` one stays mounted under a step-back dialog without painting.
 pub(crate) fn render_modal(
     modal: &OpenModal,
     is_top: bool,
+    covered: bool,
     window: &mut Window,
     cx: &mut Context<OverlayLayer>,
 ) -> AnyElement {
     let tokens = theme::tokens(cx);
     let dialog = &modal.dialog;
+    let (scrim_fill, surface_fill, shadow) = if dialog.step_back {
+        (
+            tokens.step_back_scrim(),
+            tokens.step_back_surface(),
+            tokens.step_back_shadow(),
+        )
+    } else {
+        (
+            tokens.scrim(),
+            tokens.dialog_surface(),
+            Some(tokens.dialog_shadow()),
+        )
+    };
     let key = dialog.key.clone();
     let is_locked = dialog.locked.as_ref().is_some_and(|v| v.get());
     let viewport = window.viewport_size();
     let clamped = clamp_dialog_size(
         viewport,
         dialog.width.unwrap_or(size::DIALOG_W),
-        dialog.max_height,
+        dialog
+            .live_height
+            .as_ref()
+            .map(|height| height.get())
+            .or(dialog.max_height),
     );
     let dialog_w = clamped.width;
     let dialog_max_h = clamped.height;
@@ -336,12 +379,9 @@ pub(crate) fn render_modal(
         .text_role(TextRole::Body)
         .text_color(tokens.ink);
     if is_top {
-        surface = surface
-            .key_context(MODAL_CONTEXT)
-            .track_focus(&modal.focus)
-            .on_action(
-                cx.listener(|layer, _: &CloseModal, window, cx| layer.close_top(window, cx)),
-            );
+        surface = surface.key_context(MODAL_CONTEXT).on_action(
+            cx.listener(|layer, _: &CloseModal, window, cx| layer.close_top(window, cx)),
+        );
     }
 
     let surface = match dialog.kind {
@@ -356,12 +396,12 @@ pub(crate) fn render_modal(
             let mut base = surface
                 .relative()
                 .overflow_hidden()
-                .bg(tokens.dialog_surface())
+                .bg(surface_fill)
                 .w(dialog_w)
                 .max_h(dialog_max_h)
                 .border_1()
                 .rounded(radius::DIALOG)
-                .shadow(dialog_shadow(&tokens))
+                .shadow(shadow.map(dialog_shadow).unwrap_or_default())
                 .child(specular_top);
             if dialog.fixed_height {
                 base = base.h(dialog_max_h);
@@ -503,11 +543,10 @@ pub(crate) fn render_modal(
                 }))
         }
     };
-    let surface = if is_top {
-        surface.focus_trap("trap", &modal.focus).into_any_element()
-    } else {
-        surface.into_any_element()
-    };
+    // Trapped below the top modal too: the element path stays the same, so scroll
+    // offsets and focus handles inside survive, and closing the top modal can
+    // hand the focus back to the control that opened it.
+    let surface = surface.focus_trap("trap", &modal.focus);
 
     // The scrim starts below the self-drawn title bar, so the caption buttons
     // and the drag region stay usable while a modal is open.
@@ -519,8 +558,11 @@ pub(crate) fn render_modal(
         .right_0()
         .bottom_0()
         .occlude()
-        .bg(tokens.scrim())
+        .bg(scrim_fill)
         .flex();
+    if covered {
+        scrim = scrim.invisible();
+    }
     scrim = match dialog.kind {
         ModalKind::Dialog => {
             let centered = scrim.items_center().justify_center();

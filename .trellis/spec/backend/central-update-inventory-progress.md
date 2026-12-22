@@ -51,7 +51,7 @@ listen<SkillUpdateInventoryProgressPayload>(
 - `status` 仅允许 `started`、`repository_started`、`repository_completed`、
   `repository_failed`、`finalizing`。
 - `total` 是实际去重后的 `GitHubRepoRef` 数；`completed` 单调递增并统计缓存命中、
-  成功和失败。缓存命中不进入活跃列表。
+  成功和失败。缓存命中没有 `repository_started`，直接以 `repository_completed` 结算。
 - scope skill 数与 repository progress 是两个独立维度：refresh 必须先解析并分类 scope
   内的每个 Central skill，而 `total` 只表示其中可查询且去重后的远端仓库数。UI 必须同时
   保留 scope 文案（例如 141 skills）并把 `total=1` 明确写成可查询的去重仓库，不能把它
@@ -67,10 +67,13 @@ listen<SkillUpdateInventoryProgressPayload>(
   已查询且 up-to-date 的 skill 仍可不进入 actionable inventory，但不能用它掩盖
   `unsupported`。
 - `repository_started` 必须在获得 4 路 semaphore permit 后发出；每个已开始仓库必须
-  以 completed 或 failed 结算。完成顺序不得成为业务或测试假设。
+  以 completed 或 failed 结算。仓库下载结束时立即上报，不等待更早提交的仓库；完成顺序
+  不得成为业务或测试假设。最终失败列表与补偿顺序仍按提交（acquisition）顺序排列，先是首轮
+  最终失败，再是补偿后仍失败的仓库。
 - 首轮仍最多 4 路并发且必须全部 settled 后，才可对 typed classifier 标记为安全可重试的
   timeout/request/body/5xx-exhausted 仓库做一次稳定顺序的串行补偿。补偿成功写入正常 cache；
-  每个唯一仓库只在最终结果时结算一次，内部 retry 不得让 `completed > total`。
+  每个唯一仓库只在最终结果时结算一次，内部 retry 不得让 `completed > total`；可重试的首轮
+  失败在补偿结束前不发 `repository_failed`。
 - GitHub archive 的合法 `302 -> codeload` 第二跳属于同一次仓库 snapshot：只有
   bounded archive 读取与 snapshot 构建成功后才发 `repository_completed`。redirect
   校验拒绝、第二跳 3xx 或下载失败必须发 `repository_failed`，且 completed 只递增一次。
@@ -95,7 +98,7 @@ listen<SkillUpdateInventoryProgressPayload>(
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | 尚未收到 `started` 或 `total == 0`                                  | 显示准备态/不确定进度，不设置 `aria-valuenow`                                                       |
 | 收到其他 operation 的事件                                           | 忽略，不改变当前进度                                                                                |
-| 重复 started/settled 事件                                           | 按 repository key 幂等合并，不重复显示活跃仓库                                                      |
+| 重复 started/settled 事件                                           | 按 repository key 幂等合并，不重复显示仓库，已结算的状态不再改变                                                      |
 | listener 建立失败                                                   | 不调用后端；走现有内联错误、toast 和重试路径                                                        |
 | event emit 失败                                                     | best effort；不得让库存刷新失败                                                                     |
 | 单个仓库下载失败                                                    | 发 `repository_failed`；写入该仓库的 `failed_repositories` 条目；其余仓库继续比较并持久化 inventory |
@@ -112,7 +115,8 @@ listen<SkillUpdateInventoryProgressPayload>(
 
 ## 5. Good / Base / Bad Cases
 
-- Good：4 个仓库并发下载，活跃集合显示全部 4 个 `owner/repo`，任意顺序完成后移除。
+- Good：4 个仓库并发下载，列表显示全部 4 个 `owner/repo`，任意顺序完成后保留在列表中并改为
+  最终状态。
 - Good：全选 141 个 skills 时只查询 1 个去重仓库，同时 reload 后仍能看到 134 个
   `unsupported` 条目及固定原因。
 - Base：缓存命中仓库直接计入 completed；无仓库时稳定停留在不确定状态直到 finalizing。
@@ -124,7 +128,8 @@ listen<SkillUpdateInventoryProgressPayload>(
 ## 6. Tests Required
 
 - Rust：去重 total、缓存命中、真实 permit 后 started、成功/失败 settle、completed 单调且
-  不依赖完成顺序。
+  不依赖完成顺序；一个仓库仍阻塞时，另一个仓库的 completed 事件已经收到；反向完成时失败与
+  补偿仍按提交顺序（`snapshots/settle_tests.rs`）。
 - Rust redirect fixture：合法一跳产生 snapshot 后仓库结算 completed 并允许 inventory/state
   持久化；拒绝或第二跳失败结算 failed 并写入带 `error_code` 的 `failed_repositories` 条目，
   `skill_update_states` 仍逐字段不变。

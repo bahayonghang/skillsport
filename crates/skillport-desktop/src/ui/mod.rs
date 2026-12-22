@@ -8,7 +8,7 @@
 //! (menu, select, tooltip, toast) are opaque with a 1 px border and no
 //! shadow; only the modal dialog keeps a shadow, over a translucent dim scrim
 //! under Mica (opaque fallback in solid / high-contrast / reduced-transparency
-//! chains).
+//! chains). A dialog that opts in to `Dialog::step_back` has none under Mica.
 //!
 //! Call [`init`] once after `theme::init` and before the first window opens:
 //! it binds the menu / modal keys and registers the overlay layer.
@@ -50,7 +50,7 @@ pub use choice::{
     ChoiceSelectHandler, CountTabItem, CountTabPillTone, CountTabStrip, RadioCardGroup,
     RadioCardOption,
 };
-pub use dialog::{clamp_dialog_size, close_dialog, notify_modal_lock, Dialog, DialogAction};
+pub use dialog::{clamp_dialog_size, close_dialog, notify_modal, Dialog, DialogAction};
 pub use document::{
     body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
 };
@@ -64,7 +64,7 @@ pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRo
 pub use icon::{semantic_icons, AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
-pub use layer::{OverlayLayer, MAX_TOASTS};
+pub use layer::{workspace_steps_back, OverlayLayer, MAX_TOASTS};
 pub use menu::{initial_highlight, step_highlight, Menu, MenuAction, MenuItem};
 pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
 pub use page_header::{

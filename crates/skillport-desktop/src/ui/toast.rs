@@ -117,6 +117,7 @@ pub(crate) fn render_toasts(
         let is_error = open.toast.kind == ToastKind::Error;
         gpui::div()
             .id(("toast", id as usize))
+            .debug_selector(|| "toast".into())
             .role(if is_error { Role::Alert } else { Role::Status })
             .aria_label(open.toast.message.clone())
             .occlude()

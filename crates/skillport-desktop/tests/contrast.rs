@@ -199,12 +199,26 @@ fn four_chains_pass_every_gate() {
             }
         }
 
-        // Centered glass modal dialog surface (over dimmed scrim and over window_bg):
-        // readable text, muted copy, semantic labels, and washes stay >= 4.5:1.
-        let scrim_ground = tokens.scrim().over(tokens.window_bg);
-        for (backing_name, backing) in [("scrim", scrim_ground), ("window-bg", tokens.window_bg)] {
-            let dialog_bg = tokens.dialog_surface().over(backing);
-            let surface_label = format!("dialog-surface/{backing_name}");
+        // Centered glass modal dialog surface (over dimmed scrim and over window_bg) and
+        // the thinner step-back surface of Update Center: readable text, muted copy,
+        // semantic labels, and washes stay >= 4.5:1.
+        let window = tokens.window_bg;
+        for (surface_label, dialog_bg) in [
+            (
+                "dialog-surface/scrim",
+                tokens.dialog_surface().over(tokens.scrim().over(window)),
+            ),
+            (
+                "dialog-surface/window-bg",
+                tokens.dialog_surface().over(window),
+            ),
+            (
+                "step-back-surface/scrim",
+                tokens
+                    .step_back_surface()
+                    .over(tokens.step_back_scrim().over(window)),
+            ),
+        ] {
             for text_role in [
                 Role::Ink,
                 Role::Muted,
@@ -217,7 +231,7 @@ fn four_chains_pass_every_gate() {
                 gate.check(
                     text_role.name(),
                     tokens.get(text_role),
-                    &surface_label,
+                    surface_label,
                     dialog_bg,
                     TEXT_MIN,
                 );
@@ -246,24 +260,64 @@ fn four_chains_pass_every_gate() {
                 );
             }
 
-            // Update Center inventory meta chips (`Tone::Neutral` = `hover` surface
-            // with `muted` label and `ink` value on `dialog_surface`): must clear
-            // WCAG 2.2 AA (>= 4.5:1) across all four chains and stay solid in opaque
-            // fallback chains so translucent layers never double-stack.
-            if tokens.is_opaque_chain() {
-                assert!(
-                    tokens.hover.is_opaque(),
-                    "{chain}: update meta chip surface must stay alpha == 1.0 in opaque chains"
-                );
-            }
-            let chip_bg = tokens.hover.over(dialog_bg);
-            let chip_label = format!("update-meta-chip/{surface_label}");
-            for text_role in [Role::Muted, Role::Ink] {
+            // Update Center list surface: `card-bg` over the dialog. It carries the names,
+            // the metadata line, reasons and failures as plain text, the empty states,
+            // row buttons with their own fills, and the check rows: Ink names with a
+            // Muted, Danger or AccentText status.
+            let list_bg = tokens.card_bg.over(dialog_bg);
+            let list_label = format!("update-list/{surface_label}");
+            for text_role in [
+                Role::Ink,
+                Role::Muted,
+                Role::AccentText,
+                Role::SecondaryText,
+                Role::WarningText,
+                Role::InfoText,
+                Role::Danger,
+            ] {
                 gate.check(
                     text_role.name(),
                     tokens.get(text_role),
-                    &chip_label,
-                    chip_bg,
+                    &list_label,
+                    list_bg,
+                    TEXT_MIN,
+                );
+            }
+            for (state, fill) in [
+                ("button", tokens.card_bg),
+                ("button-hover", tokens.hover.over(tokens.card_bg)),
+                ("button-pressed", tokens.pressed.over(tokens.card_bg)),
+                ("ghost-hover", tokens.hover),
+                ("ghost-pressed", tokens.pressed),
+            ] {
+                gate.check(
+                    "ink",
+                    tokens.ink,
+                    &format!("{state}/{list_label}"),
+                    fill.over(list_bg),
+                    TEXT_MIN,
+                );
+            }
+            gate.check(
+                "control-edge",
+                tokens.control_edge,
+                &format!("checkbox/{list_label}"),
+                list_bg,
+                NON_TEXT_MIN,
+            );
+
+            // Zero-count bucket tabs: a muted numeral without a pill, directly on
+            // the dialog, on the hovered tab and on the selected tab.
+            for (tab_state, bg) in [
+                ("resting", dialog_bg),
+                ("hover", tokens.hover.over(dialog_bg)),
+                ("selected", tokens.accent_wash.over(dialog_bg)),
+            ] {
+                gate.check(
+                    "muted",
+                    tokens.muted,
+                    &format!("zero-count-tab/{tab_state}/{surface_label}"),
+                    bg,
                     TEXT_MIN,
                 );
             }

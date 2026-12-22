@@ -298,9 +298,11 @@ fn size_tokens_match_the_frontmatter() {
     let front = frontmatter(&text);
     let sizes = [
         ("update-dialog-w", size::UPDATE_DIALOG_W),
+        ("update-dialog-compact-h", size::UPDATE_DIALOG_COMPACT_H),
         ("update-dialog-max-h", size::UPDATE_DIALOG_MAX_H),
         ("update-action-bar-h", size::UPDATE_ACTION_BAR_H),
         ("update-inventory-row-h", size::UPDATE_INVENTORY_ROW_H),
+        ("update-progress-row-h", size::UPDATE_PROGRESS_ROW_H),
     ];
     let map = front.get("size").map();
     assert_eq!(map.len(), sizes.len(), "size: every key is mapped");

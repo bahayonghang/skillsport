@@ -2,7 +2,7 @@
 //! the dialog, never to a recycled list cell.
 use super::inventory::toggle;
 use super::*;
-use crate::views::central::updates::Choice;
+use crate::views::central::updates::{source_url, Choice};
 
 pub(super) fn choice_label(choice: &Choice, skipped: bool) -> i18n::Key {
     match choice {
@@ -45,11 +45,13 @@ impl Center {
                     .find(|r| r.repository.id == id)
             })
             .map(|item| &item.repository);
+        let recorded = source.or_else(|| repo.and_then(|r| r.url.as_deref()));
         let url = crate::views::detail::github_url(
-            source.or_else(|| repo.and_then(|r| r.url.as_deref())),
+            recorded,
             repo.and_then(|r| r.owner.as_deref()),
             repo.and_then(|r| r.repo.as_deref()),
-        );
+        )
+        .or_else(|| recorded.map(str::to_owned));
         let mut body = stack()
             .debug_selector(|| "source-details".into())
             .child(note(
@@ -60,7 +62,8 @@ impl Center {
             body = body.child(note(t_with(u::sourcePath, &[("path", path)]), cx))
         }
         if let Some(url) = url {
-            body = body.child(note(url, cx))
+            let selector = format!("source-details-url:{url}");
+            body = body.child(note(url, cx).debug_selector(move || selector.clone()))
         }
         body
     }
@@ -111,7 +114,7 @@ impl Center {
             let state = &entry.state;
             body = body.child(state.skill_id.clone()).child(self.source_info(
                 entry.repository_id.as_deref(),
-                state.source_url.as_deref(),
+                source_url(state, entry.diagnostics.as_ref()),
                 state.source_path.as_deref(),
                 cx,
             ));
@@ -125,7 +128,7 @@ impl Center {
                 .child(id.clone())
                 .child(self.source_info(
                     entry.repository_id.as_deref(),
-                    entry.state.source_url.as_deref(),
+                    source_url(&entry.state, entry.diagnostics.as_ref()),
                     entry.state.source_path.as_deref(),
                     cx,
                 ))

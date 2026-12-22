@@ -4,7 +4,8 @@
 //! Pages never hold overlay views; they call [`Dialog::open`](super::Dialog)
 //! or [`Toast::push`](super::Toast) with the window. Opening a modal saves the
 //! focused handle and moves focus into the modal; closing it (button, `Esc`,
-//! sheet scrim) gives focus back.
+//! sheet scrim) gives focus back. A modal whose focused control goes away
+//! takes the focus itself.
 
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use gpui_base::{Root, RootPlugin};
 
 use super::dialog::{render_modal, Dialog};
 use super::toast::{render_toasts, Toast};
+use crate::theme;
 
 actions!(ui_modal, [CloseModal]);
 
@@ -26,7 +28,10 @@ pub const MAX_TOASTS: usize = 3;
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", CloseModal, Some(MODAL_CONTEXT))]);
-    Root::register_plugin::<OverlayLayer>(cx, |_, _| OverlayLayer::default());
+    Root::register_plugin::<OverlayLayer>(cx, |window, cx| {
+        cx.on_focus_lost(window, OverlayLayer::keep_focus).detach();
+        OverlayLayer::default()
+    });
 }
 
 /// One open dialog or sheet.
@@ -59,6 +64,15 @@ impl OverlayLayer {
             .root::<Root>()
             .flatten()
             .and_then(|root| root.read(cx).plugin::<OverlayLayer>())
+    }
+
+    /// Index of the topmost open step-back dialog; everything below it is not
+    /// painted. `None` in opaque chains, whose scrim covers the page anyway.
+    fn step_back_index(&self, cx: &App) -> Option<usize> {
+        if theme::tokens(cx).is_opaque_chain() {
+            return None;
+        }
+        self.modals.iter().rposition(|modal| modal.dialog.step_back)
     }
 
     /// Ids of the open modals, bottom to top.
@@ -120,6 +134,17 @@ impl OverlayLayer {
         cx.notify();
     }
 
+    /// The focused control went away, for example because a sheet reloaded after
+    /// the dialog above it saved. Without focus the modal would miss `Esc`.
+    fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(top) = self.modals.last() else {
+            return;
+        };
+        top.focus.focus(window, cx);
+        // GPUI does not redraw for focus moved by a focus-lost listener.
+        window.defer(cx, |window, _| window.refresh());
+    }
+
     pub(crate) fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(key) = self.modals.last().map(|m| m.dialog.key.clone()) {
             self.close(&key, window, cx);
@@ -161,11 +186,15 @@ impl OverlayLayer {
 impl Render for OverlayLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let top = self.modals.len().saturating_sub(1);
+        let step_back = self.step_back_index(cx);
         let modals: Vec<_> = self
             .modals
             .iter()
             .enumerate()
-            .map(|(index, modal)| render_modal(modal, index == top, window, cx))
+            .map(|(index, modal)| {
+                let covered = step_back.is_some_and(|dialog| index < dialog);
+                render_modal(modal, index == top, covered, window, cx)
+            })
             .collect();
         gpui::div()
             .id("ui-overlay")
@@ -180,6 +209,12 @@ impl RootPlugin for OverlayLayer {
     fn has_open_layers(&self, _: &App) -> bool {
         !self.modals.is_empty() || !self.toasts.is_empty()
     }
+}
+
+/// Whether an open [`Dialog::step_back`] dialog keeps the shell from painting
+/// anything below the title bar.
+pub fn workspace_steps_back(window: &Window, cx: &App) -> bool {
+    OverlayLayer::of(window, cx).is_some_and(|layer| layer.read(cx).step_back_index(cx).is_some())
 }
 
 /// Run `f` on the window's overlay layer; logs and does nothing when the

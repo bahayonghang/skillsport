@@ -39,8 +39,14 @@ impl Center {
                     .disabled(self.is_locked() || n == 0)
                     .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Cleanup, w, cx))),
             ));
-            return stack()
-                .child(note(t(leftovers::description), cx))
+            return line()
+                .flex_wrap()
+                .w_full()
+                .child(
+                    note(t(leftovers::description), cx)
+                        .flex_1()
+                        .min_w(size::UPDATE_TOOLBAR_SELECT_MIN_W),
+                )
                 .child(body);
         }
         body

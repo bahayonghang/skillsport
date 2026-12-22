@@ -90,6 +90,7 @@ pub struct CentralPage {
     facets_open: Option<bool>,
     collapsed: HashSet<String>,
     feedback: ui::ActionFeedback,
+    background: updates::background::Background,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -159,6 +160,9 @@ impl CentralPage {
                     this.open_scan(event, w, cx);
                 },
             ),
+            cx.subscribe_in(&central, window, |this, _, event, w, cx| {
+                this.check_finished(event, w, cx);
+            }),
             cx.subscribe_in(
                 &central,
                 window,
@@ -317,6 +321,7 @@ impl CentralPage {
             facets_open: None,
             collapsed: HashSet::new(),
             feedback: Default::default(),
+            background: Default::default(),
             _subscriptions: subscriptions,
         };
         page.sync_sources_observer(cx);

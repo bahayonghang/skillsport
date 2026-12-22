@@ -74,70 +74,43 @@ fn details(d: &UpdateCenterJobProgressPayload, cx: &App) -> Div {
 
 impl Center {
     pub(super) fn progress(&self, cx: &Context<Self>) -> Div {
-        use mode::progress as p;
-        let mut body = stack().child(self.scope_label());
+        let body = stack().child(self.scope_label());
         use crate::models::central::progress::{Family, Status};
         let task = self.central.read(cx).tasks().job(Family::Update);
-        if task.status.active() {
-            if task.status == Status::Cancelling {
-                body = body.child(t(u::progress::cancelling));
-            }
-            if let Some(d) = &task.update {
-                body = body.child(details(d, cx))
-            } else {
-                body = body.child(t(u::applyingChanges))
-            }
-            if task.total > 0 {
-                let label = t_with(
-                    u::progress::countPercent,
-                    &[
-                        ("completed", &task.completed.to_string()),
-                        ("total", &task.total.to_string()),
-                        ("percent", &(task.ratio() * 100.).round().to_string()),
-                    ],
-                );
-                body = body
-                    .child(ui::ProgressBar::new(
-                        "update-progress",
-                        task.ratio(),
-                        label.clone(),
-                    ))
-                    .child(label);
-            }
-            return body;
+        if !task.status.active() {
+            return body.child(t(u::refreshing));
         }
-        if let Some(current) = self.central.read(cx).tasks().inventory() {
-            if current.total > 0 {
-                let args = [
-                    ("completed", current.completed.to_string()),
-                    ("total", current.total.to_string()),
-                ];
-                let args = args.each_ref().map(|(k, v)| (*k, v.as_str()));
-                body = body
-                    .child(t_with(p::checking, &args))
-                    .child(ui::ProgressBar::new(
-                        "inventory-progress",
-                        current.completed as f32 / current.total as f32,
-                        t_with(p::aria, &args),
-                    ));
-            } else {
-                body = body.child(t(p::preparing))
-            }
-            if current.finalizing {
-                body = body.child(t(p::finalizing))
-            } else if !current.active.is_empty() {
-                body = body
-                    .child(note(t(p::activeRepositories), cx))
-                    .children(current.active.values().cloned())
-            }
+        let mut body = body;
+        if task.status == Status::Cancelling {
+            body = body.child(t(u::progress::cancelling));
+        }
+        if let Some(d) = &task.update {
+            body = body.child(details(d, cx))
         } else {
-            body = body.child(t(u::refreshing))
+            body = body.child(t(u::applyingChanges))
+        }
+        if task.total > 0 {
+            let label = t_with(
+                u::progress::countPercent,
+                &[
+                    ("completed", &task.completed.to_string()),
+                    ("total", &task.total.to_string()),
+                    ("percent", &(task.ratio() * 100.).round().to_string()),
+                ],
+            );
+            body = body
+                .child(ui::ProgressBar::new(
+                    "update-progress",
+                    task.ratio(),
+                    label.clone(),
+                ))
+                .child(label);
         }
         body
     }
 
     pub(super) fn report_has_expanded_errors(&self) -> bool {
-        !self.busy
+        !self.busy()
             && self.reset.is_none()
             && !self.check
             && self.pane == Pane::List
@@ -236,15 +209,6 @@ impl Center {
         })
         .track_scroll(&self.errors_scroll)
         .size_full();
-        div()
-            .debug_selector(|| "update-errors-list".into())
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .px(spacing::XL)
-            .overflow_hidden()
-            .child(list)
+        list::list_region("update-errors-list", list, cx)
     }
 }

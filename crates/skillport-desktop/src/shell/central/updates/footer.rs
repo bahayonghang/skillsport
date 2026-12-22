@@ -4,11 +4,14 @@
 //! `check`, `confirm`, `queued`, active `pane`, and `review`/`draft`), never
 //! from the entry point that opened the dialog. Every pane exposes at most one
 //! primary decision action; while the commit lock is active, only `update-stop`
-//! for a running update job stays enabled.
+//! for a running update job stays enabled. The dialog height is derived from the
+//! same state, see [`resolve_frame`].
+
+mod inventory;
 
 use super::*;
 use crate::models::central::progress::{Family, Status};
-use crate::views::central::updates::{decision_count, mirror_request};
+use gpui::Pixels;
 use skillport_core::services::central_updates::inventory::SkillRefreshScopeKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +25,8 @@ pub(super) enum PrimaryKind {
 pub(super) enum FooterKind {
     Hidden,
     Progress,
+    /// A check that keeps running after the dialog closes.
+    Checking,
     Reset,
     Check,
     Confirm,
@@ -34,7 +39,7 @@ impl FooterKind {
     #[cfg(test)]
     fn max_primary_actions(self) -> usize {
         match self {
-            Self::Hidden | Self::Progress | Self::Edit => 0,
+            Self::Hidden | Self::Progress | Self::Checking | Self::Edit => 0,
             Self::Reset | Self::Check | Self::Confirm | Self::Approval | Self::Inventory => 1,
         }
     }
@@ -70,6 +75,7 @@ pub(super) fn approval_primary_kind(pane: Pane, review: &Review, draft: &Draft) 
 pub(super) struct FooterState {
     pub busy: bool,
     pub has_active_update_job: bool,
+    pub has_active_check: bool,
     pub has_reset: bool,
     pub check: bool,
     pub terminal_summary: bool,
@@ -83,6 +89,8 @@ pub(super) fn resolve_footer_kind(state: FooterState) -> FooterKind {
     if state.busy {
         return if state.has_active_update_job {
             FooterKind::Progress
+        } else if state.has_active_check {
+            FooterKind::Checking
         } else {
             FooterKind::Hidden
         };
@@ -109,6 +117,76 @@ pub(super) fn resolve_footer_kind(state: FooterState) -> FooterKind {
         Pane::Apply | Pane::Force | Pane::Mirror | Pane::Cleanup | Pane::Clear => {
             FooterKind::Approval
         }
+    }
+}
+
+/// What the dialog is waiting for, as far as its height is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pending {
+    /// Loads an inventory or prepares a preview.
+    Preview,
+    /// Contacts the remote repositories.
+    Check,
+    Write,
+}
+
+impl Pending {
+    pub(super) fn of(command: &Command) -> Self {
+        match command {
+            Command::Load
+            | Command::Confirm(_)
+            | Command::PreviewReset
+            | Command::PreviewMirror => Self::Preview,
+            Command::Refresh | Command::Retry(..) | Command::Repository(_) => Self::Check,
+            Command::Apply(_)
+            | Command::Sync(_)
+            | Command::Force(_)
+            | Command::Mirror(_)
+            | Command::Reset { .. }
+            | Command::Clear => Self::Write,
+        }
+    }
+}
+
+/// The two dialog heights; the width never changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Frame {
+    Compact,
+    Workbench,
+}
+
+impl Frame {
+    /// The longest list that still fits the compact frame.
+    const COMPACT_ROWS: usize = 3;
+
+    pub(super) fn height(self) -> Pixels {
+        match self {
+            Self::Compact => size::UPDATE_DIALOG_COMPACT_H,
+            Self::Workbench => size::UPDATE_DIALOG_MAX_H,
+        }
+    }
+}
+
+/// `longest_list` counts the rows of the reset preview, or of the largest
+/// visible bucket of the review (0 without either). `last` is needed because
+/// changing scope or mode clears the review first, so a reload would otherwise
+/// look like the first load.
+pub(super) fn resolve_frame(
+    state: FooterState,
+    pending: Option<Pending>,
+    longest_list: usize,
+    last: Frame,
+) -> Frame {
+    match pending {
+        Some(Pending::Preview) => return last,
+        Some(Pending::Check | Pending::Write) => return Frame::Compact,
+        None => {}
+    }
+    let list_on_screen = state.has_reset || !(state.check || state.terminal_summary);
+    if list_on_screen && longest_list > Frame::COMPACT_ROWS {
+        Frame::Workbench
+    } else {
+        Frame::Compact
     }
 }
 
@@ -141,23 +219,48 @@ fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement
 }
 
 impl Center {
-    pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        let task = self.central.read(cx).tasks().job(Family::Update);
-        let active_tab_len = self.review.as_ref().map_or(0, |r| r.count(self.tab));
-        let kind = resolve_footer_kind(FooterState {
-            busy: self.busy,
-            has_active_update_job: task.status.active(),
+    fn footer_state(&self, cx: &App) -> FooterState {
+        let tasks = self.central.read(cx).tasks();
+        FooterState {
+            busy: self.busy(),
+            has_active_update_job: tasks.job(Family::Update).status.active(),
+            has_active_check: tasks.inventory().is_some(),
             has_reset: self.reset.is_some(),
             check: self.check,
             terminal_summary: self.is_terminal_summary(),
             has_review_and_draft: self.review.is_some() && self.draft.is_some(),
             confirm: self.confirm,
-            active_tab_len,
+            active_tab_len: self.review.as_ref().map_or(0, |r| r.count(self.tab)),
             pane: self.pane,
-        });
-        match kind {
+        }
+    }
+
+    /// Resize the dialog after a phase started or its data arrived.
+    pub(super) fn sync_frame(&mut self, w: &mut Window, cx: &mut App) {
+        let longest_list = match (&self.reset, &self.review) {
+            (Some(form), _) => form.preview_count(),
+            (None, Some(review)) => review.longest_visible(),
+            (None, None) => 0,
+        };
+        let frame = resolve_frame(
+            self.footer_state(cx),
+            self.pending,
+            longest_list,
+            self.frame,
+        );
+        if frame != self.frame {
+            self.frame = frame;
+            self.height.set(frame.height());
+            ui::notify_modal(w, cx);
+        }
+    }
+
+    pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        let task = self.central.read(cx).tasks().job(Family::Update);
+        match resolve_footer_kind(self.footer_state(cx)) {
             FooterKind::Hidden => None,
             FooterKind::Progress => Some(self.progress_footer(task.status, cx)),
+            FooterKind::Checking => Some(self.checking_footer(cx)),
             FooterKind::Reset => self.reset.as_ref().map(|form| self.reset_footer(form, cx)),
             FooterKind::Check => Some(self.check_footer(cx)),
             FooterKind::Confirm => {
@@ -227,6 +330,20 @@ impl Center {
         action_bar_shell(None, right, cx)
     }
 
+    fn checking_footer(&self, cx: &Context<Self>) -> gpui::AnyElement {
+        let left = div()
+            .debug_selector(|| "check-continues".into())
+            .flex_1()
+            .min_w_0()
+            .child(note(t(mode::progress::continues), cx));
+        let right = line().flex_shrink_0().child(tagged(
+            "close-check",
+            Button::new("close-check", t(keys::common::close))
+                .on_click(|_, w, cx| ui::close_dialog(DIALOG, w, cx)),
+        ));
+        action_bar_shell(Some(left), right, cx)
+    }
+
     fn reset_footer(&self, form: &reset::Preview, cx: &Context<Self>) -> gpui::AnyElement {
         let locked = self.is_locked();
         let n = form.preview_count();
@@ -243,6 +360,7 @@ impl Center {
                         }
                         m.reset = None;
                         m.error = None;
+                        m.sync_frame(w, cx);
                         m.focus.focus(w, cx);
                         cx.notify();
                     })),
@@ -386,264 +504,7 @@ impl Center {
             ));
         action_bar_shell(None, right, cx)
     }
-
-    fn inventory_footer(&self, review: &Review, d: &Draft, cx: &Context<Self>) -> gpui::AnyElement {
-        let locked = self.is_locked();
-        let mut left = line().flex_wrap();
-        if self.tab == Tab::Updates && !review.data.updatable.is_empty() {
-            let n = d.updates.len();
-            left = left
-                .child(self.toggle_selection(n, review.data.updatable.len(), cx))
-                .child(tagged(
-                    "force-update",
-                    Button::new("force-update", count(u::forceUpdateSelected, n))
-                        .disabled(locked || n == 0)
-                        .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Force, w, cx))),
-                ));
-        }
-        if !review.repository && mirror_request(&self.scope).is_some() {
-            left = left.child(tagged(
-                "force-mirror",
-                Button::new("force-mirror", t(u::forceMirrorRepositories))
-                    .disabled(locked)
-                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::PreviewMirror, w, cx))),
-            ));
-        }
-        if can_clear_inventory(&self.opener, &self.scope, review) {
-            left = left.child(tagged(
-                "clear-inventory",
-                Button::new("clear-inventory", t(u::clearInventory))
-                    .disabled(locked)
-                    .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Clear, w, cx))),
-            ));
-        }
-
-        let decisions = d.decisions(review, false);
-        let n = decisions.as_ref().map_or(0, decision_count);
-        let mut right = line().flex_wrap().justify_end();
-        if let Err(e) = decisions {
-            right = right.child(
-                div()
-                    .text_role(TextRole::Meta)
-                    .text_color(theme::tokens(cx).danger)
-                    .truncate()
-                    .child(t(e)),
-            );
-        }
-        right = right
-            .child(note(count(u::selected, n), cx).whitespace_nowrap())
-            .child(tagged(
-                "apply-decisions",
-                Button::new("apply-decisions", count(u::applySelected, n))
-                    .primary()
-                    .disabled(locked || n == 0)
-                    .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Apply, w, cx))),
-            ));
-        action_bar_shell(Some(left), right, cx)
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use skillport_core::services::central_updates::inventory::SkillRefreshMode;
-
-    #[test]
-    fn clear_inventory_is_only_visible_for_regular_inventory() {
-        let regular_opener = Opener::default();
-        let regular_scope =
-            regular_opener.request(SkillRefreshScopeKind::All, SkillRefreshMode::Regular);
-        let regular_review = Review::empty();
-        assert!(can_clear_inventory(
-            &regular_opener,
-            &regular_scope,
-            &regular_review
-        ));
-
-        let platform_opener = Opener {
-            agents: vec!["claude-code".into()],
-            ..Default::default()
-        };
-        let platform_scope =
-            platform_opener.request(SkillRefreshScopeKind::Platform, SkillRefreshMode::Sync);
-        assert!(!can_clear_inventory(
-            &platform_opener,
-            &platform_scope,
-            &regular_review
-        ));
-        assert!(!can_clear_inventory(
-            &regular_opener,
-            &platform_scope,
-            &regular_review
-        ));
-
-        let mut repo_review = Review::empty();
-        repo_review.repository = true;
-        assert!(!can_clear_inventory(
-            &regular_opener,
-            &regular_scope,
-            &repo_review
-        ));
-    }
-
-    #[test]
-    fn approval_primary_kind_preserves_destructive_vs_primary_contract() {
-        let mut review = Review::empty();
-        review.data.updatable.push(
-            serde_json::from_value(serde_json::json!({
-                "state": {
-                    "skill_id": "alpha",
-                    "source_type": "manual",
-                    "status": "update_available"
-                }
-            }))
-            .unwrap(),
-        );
-        review.data.remote_missing.push(
-            serde_json::from_value(serde_json::json!({
-                "state": {
-                    "skill_id": "gone",
-                    "source_type": "manual",
-                    "status": "remote_missing"
-                }
-            }))
-            .unwrap(),
-        );
-        review.previews.insert(
-            "gone".into(),
-            serde_json::from_value(serde_json::json!({
-                "skill_id": "gone",
-                "skill_name": "Gone",
-                "central_path": "/tmp/gone",
-                "auto_removed_agent_ids": [],
-                "copy_installations": []
-            }))
-            .unwrap(),
-        );
-        let mut draft = Draft::new(&review, None, true);
-
-        // Non-destructive updates only -> Primary
-        assert_eq!(
-            approval_primary_kind(Pane::Apply, &review, &draft),
-            PrimaryKind::Primary
-        );
-        // Destructive approval panes always stay Destructive
-        for pane in [Pane::Clear, Pane::Cleanup, Pane::Force, Pane::Mirror] {
-            assert_eq!(
-                approval_primary_kind(pane, &review, &draft),
-                PrimaryKind::Destructive
-            );
-        }
-        // Selecting a missing skill for deletion upgrades Apply to Destructive
-        draft.delete.insert("gone".into());
-        assert_eq!(
-            approval_primary_kind(Pane::Apply, &review, &draft),
-            PrimaryKind::Destructive
-        );
-        // Read-only source details / Edit has no primary decision
-        assert_eq!(
-            approval_primary_kind(Pane::Edit(0), &review, &draft),
-            PrimaryKind::None
-        );
-    }
-
-    #[test]
-    fn footer_state_derivation_follows_runtime_precedence_and_primary_budget() {
-        let loaded = FooterState {
-            has_review_and_draft: true,
-            active_tab_len: 2,
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                busy: true,
-                has_active_update_job: true,
-                has_reset: true,
-                check: true,
-                confirm: true,
-                ..loaded
-            }),
-            FooterKind::Progress
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                busy: true,
-                has_reset: true,
-                check: true,
-                confirm: true,
-                ..loaded
-            }),
-            FooterKind::Hidden
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                has_reset: true,
-                check: true,
-                confirm: true,
-                ..loaded
-            }),
-            FooterKind::Reset
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                check: true,
-                confirm: true,
-                ..loaded
-            }),
-            FooterKind::Check
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                terminal_summary: true,
-                confirm: true,
-                ..loaded
-            }),
-            FooterKind::Hidden
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                confirm: true,
-                active_tab_len: 0,
-                ..loaded
-            }),
-            FooterKind::Hidden
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                confirm: true,
-                ..loaded
-            }),
-            FooterKind::Confirm
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                pane: Pane::Edit(0),
-                ..loaded
-            }),
-            FooterKind::Edit
-        );
-        assert_eq!(
-            resolve_footer_kind(FooterState {
-                pane: Pane::Apply,
-                ..loaded
-            }),
-            FooterKind::Approval
-        );
-        assert_eq!(resolve_footer_kind(loaded), FooterKind::Inventory);
-
-        for kind in [
-            FooterKind::Hidden,
-            FooterKind::Progress,
-            FooterKind::Reset,
-            FooterKind::Check,
-            FooterKind::Confirm,
-            FooterKind::Edit,
-            FooterKind::Approval,
-            FooterKind::Inventory,
-        ] {
-            assert!(kind.max_primary_actions() <= 1);
-        }
-        assert_eq!(FooterKind::Edit.max_primary_actions(), 0);
-        assert_eq!(FooterKind::Progress.max_primary_actions(), 0);
-    }
-}
+mod tests;

@@ -26,6 +26,11 @@ impl Log {
         self.0.borrow().clone()
     }
 
+    /// The entries so far, leaving the log empty.
+    pub fn take(&self) -> Vec<String> {
+        self.0.take()
+    }
+
     /// A `Fn(&mut Window, &mut App)` that records `entry`.
     pub fn recorder(&self, entry: &'static str) -> impl Fn(&mut Window, &mut gpui::App) + 'static {
         let log = self.clone();

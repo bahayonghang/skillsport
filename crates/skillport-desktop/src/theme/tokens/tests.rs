@@ -109,6 +109,92 @@ fn dialog_surface_highlight_tree_guide_and_facet_badges_respect_chain_alpha() {
     }
 }
 
+/// Fraction of the window material that survives every layer painted between it
+/// and the content of a step-back dialog.
+fn backdrop_share(tokens: &Tokens) -> f32 {
+    let layers = [
+        Some(tokens.step_back_scrim()),
+        tokens.step_back_shadow(),
+        Some(tokens.step_back_surface()),
+    ];
+    layers
+        .iter()
+        .flatten()
+        .map(|tint| 1. - tint.alpha())
+        .product()
+}
+
+#[test]
+fn step_back_dialog_lets_the_material_through_in_mica_only() {
+    for mode in [super::Mode::Light, super::Mode::Dark] {
+        let mica = Tokens::for_mode(mode);
+        assert_eq!(mica.step_back_scrim(), Tint::rgba(0x000000, 0.12));
+        assert_eq!(
+            mica.step_back_surface(),
+            Tint::rgba(mica.flyout().rgb_hex(), 0.60)
+        );
+        let share = backdrop_share(&mica);
+        assert!((0.15..=0.40).contains(&share), "{mode:?}: {share}");
+        assert!((share - 0.352).abs() < 1e-3, "{mode:?}: {share}");
+
+        // Opaque chains render exactly like any other dialog.
+        let opaque = mica.opaque();
+        assert_eq!(opaque.step_back_scrim(), opaque.scrim());
+        assert_eq!(opaque.step_back_surface(), opaque.dialog_surface());
+        assert_eq!(opaque.step_back_shadow(), Some(opaque.dialog_shadow()));
+        assert!(opaque.step_back_scrim().is_opaque());
+        assert!(opaque.step_back_surface().is_opaque());
+        assert_eq!(opaque.step_back_ground(), opaque.dialog_surface());
+    }
+}
+
+#[test]
+fn shared_dialog_tokens_keep_their_values() {
+    for (tokens, scrim, surface, shadow, flyout) in [
+        (Tokens::light(), 0.32, 0.94, 0.22, 0xFCFCFC),
+        (Tokens::dark(), 0.45, 0.92, 0.50, 0x303030),
+    ] {
+        assert_eq!(tokens.scrim(), Tint::rgba(0x000000, scrim));
+        assert_eq!(tokens.dialog_surface(), Tint::rgba(flyout, surface));
+        assert_eq!(tokens.dialog_shadow(), Tint::rgba(0x000000, shadow));
+        assert_eq!(tokens.flyout(), Tint::solid(flyout));
+    }
+}
+
+#[test]
+fn surface_hairline_stays_visible_between_a_dialog_and_its_card() {
+    use crate::theme::contrast::contrast_ratio;
+    for tokens in [
+        Tokens::light(),
+        Tokens::dark(),
+        Tokens::light().opaque(),
+        Tokens::dark().opaque(),
+    ] {
+        let dialog = tokens
+            .dialog_surface()
+            .over(tokens.scrim().over(tokens.window_bg));
+        let step_back = tokens.step_back_ground();
+        for (dialog, surface) in [(dialog, tokens.dialog_surface()), (step_back, step_back)] {
+            let card = tokens.card_bg.over(dialog);
+            let line = tokens.surface_hairline(surface).over(card);
+            for (ground, min) in [(dialog, 1.1), (card, 1.05)] {
+                let ratio = contrast_ratio(line, ground);
+                assert!(ratio >= min, "{line} on {ground} = {ratio:.2}");
+            }
+        }
+    }
+
+    // The card and the dialog share one colour here, so only the outline tells
+    // them apart; the window-composited `border` token is almost the same colour.
+    let dark = Tokens::dark().opaque();
+    let dialog = dark.dialog_surface();
+    assert_eq!(dark.card_bg, dialog);
+    let line = dark.surface_hairline(dialog);
+    assert!(line.is_opaque());
+    assert!(contrast_ratio(line, dialog) > 1.25);
+    assert!(contrast_ratio(dark.border, dialog) < 1.1);
+}
+
 #[test]
 fn sidebar_spacing_snaps_to_4px_grid_with_gestalt_hierarchy() {
     for (name, value) in [

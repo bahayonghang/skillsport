@@ -7,7 +7,7 @@ use skillport_core::{
     events::EventSink, ipc_error::IpcResult, operations::skill_update_inventory as inventory,
     services::central_updates::inventory::*, AppState,
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 pub enum Command {
     Force(ForceSkillUpdateRequest),
@@ -75,7 +75,20 @@ pub struct Outcome {
     pub report: Option<Report>,
     pub review: IpcResult<Arc<Review>>,
 }
-pub struct Updated(pub IpcResult<Outcome>);
+/// Which command a finished event belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    Refresh,
+    /// Carries the retried repository ids.
+    Retry(Vec<String>),
+    Load,
+    Preview,
+    Write,
+}
+pub struct Updated {
+    pub kind: Kind,
+    pub result: IpcResult<Outcome>,
+}
 impl EventEmitter<Updated> for CentralModel {}
 
 impl CentralModel {
@@ -97,9 +110,24 @@ impl CentralModel {
         let Some(core) = self.core.clone() else {
             return false;
         };
+        // Installed update states carry no repository id. The confirmation takes it from
+        // the loaded library, so its rows name the repository instead of an unknown one.
+        let repositories: HashMap<String, String> = match (&command, &self.library) {
+            (Command::Confirm(ids), Some(library)) => library
+                .rows
+                .iter()
+                .filter(|row| ids.contains(&row.skill.id))
+                .filter_map(|row| {
+                    let repository = row.skill.repository.as_ref()?;
+                    Some((row.skill.id.clone(), repository.id.clone()))
+                })
+                .collect(),
+            _ => HashMap::new(),
+        };
         let id = super::next_job_id("desktop-update");
         let epoch = self.target_epoch;
-        let refresh = matches!(command, Command::Refresh | Command::Retry(..));
+        let kind = command.kind();
+        let refresh = matches!(kind, Kind::Refresh | Kind::Retry(_));
         let write = matches!(
             command,
             Command::Apply(_) | Command::Sync(_) | Command::Reset { .. }
@@ -120,7 +148,11 @@ impl CentralModel {
         let events = self.events.clone();
         let work = spawn_core(cx, async move {
             let state = core.get().await.map_err(state_error)?;
-            AppState::for_target(&target, command.execute(&state, events, scope, job)).await
+            AppState::for_target(
+                &target,
+                command.execute(&state, events, scope, job, repositories),
+            )
+            .await
         });
         cx.spawn(async move |this, cx| {
             let result = work.await.unwrap_or_else(|_| Err(task_error()));
@@ -146,7 +178,7 @@ impl CentralModel {
                     model.reload(cx);
                     cx.emit(SummaryChanged);
                 }
-                cx.emit(Updated(result));
+                cx.emit(Updated { kind, result });
                 cx.notify();
             })
             .ok();
@@ -157,12 +189,29 @@ impl CentralModel {
     }
 }
 impl Command {
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Refresh => Kind::Refresh,
+            Self::Retry(ids, _) => Kind::Retry(ids.clone()),
+            Self::Load => Kind::Load,
+            Self::Confirm(_) | Self::Repository(_) | Self::PreviewReset | Self::PreviewMirror => {
+                Kind::Preview
+            }
+            Self::Force(_)
+            | Self::Mirror(_)
+            | Self::Reset { .. }
+            | Self::Sync(_)
+            | Self::Clear
+            | Self::Apply(_) => Kind::Write,
+        }
+    }
     async fn execute(
         self,
         state: &AppState,
         events: Arc<dyn EventSink>,
         scope: SkillRefreshScope,
         id: String,
+        mut repositories: HashMap<String, String>,
     ) -> IpcResult<Outcome> {
         let mut report = None;
         let mut before_sync = Vec::new();
@@ -351,8 +400,8 @@ impl Command {
                             && s.status == skillport_core::db::SkillUpdateStatus::UpdateAvailable
                     })
                     .map(|state| UpdatableSkill {
+                        repository_id: repositories.remove(&state.skill_id),
                         state,
-                        repository_id: None,
                         diagnostics: None,
                     })
                     .collect();

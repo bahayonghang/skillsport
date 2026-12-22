@@ -122,9 +122,11 @@ spacing:
   page: 24px
 size:
   update-dialog-w: 1024px
+  update-dialog-compact-h: 480px
   update-dialog-max-h: 760px
   update-action-bar-h: 64px
   update-inventory-row-h: 72px
+  update-progress-row-h: 40px
 ---
 <!-- design-atlas: entry=style:native-glass; source=first-party; license=MIT -->
 <!-- palette: emerald; reason: explicit --palette emerald -->
@@ -670,7 +672,9 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - Keep popups, menus, and secondary windows opaque on Windows 10 (`build < 22621`).
 - Honor reduced-motion settings for **Optical Lens** glides and **Liquid Control** capsule morphs.
 - 所有颜色、字号、圆角、间距只从唯一的 Rust token / typography 模块读取；页面不直接引用 gpui-component 组件，而是经过项目自己的 `ui` 封装层。
-- 菜单、下拉、tooltip、toast 与图表画布自绘：四链恒保持不透明（`flyout` / `chart_canvas`，`alpha == 1.0`）+ 1 px 描边 + `.shadow_none()`；模态遮罩 `scrim` 在 Mica 链为真半透明暗化层（`0 < alpha < 1`，居中 `Dialog` 与保留的 `Sheet` 共用），在 Opaque / 高对比度 / 减透明链无条件预合成至 `alpha == 1.0`；居中 `Dialog` 使用独立玻璃模态面（`dialog_surface`，Mica 链高不透明度微透、Opaque 链 `alpha == 1.0`）配顶部 1 px 镜面内高光（`dialog_top_highlight`）、1 px 描边与模态阴影，支持显式启用带关闭按钮的标准头栏、视口最大高度夹紧内部滚动（`closable()`）以及固定高度、body 自管滚动的宽工作台模式（`fixed_height()`，如更新中心 `1024 x 760 px` 夹紧弹窗、64 px 固定底栏与 72 px 虚拟库存行）。
+- 菜单、下拉、tooltip、toast 与图表画布自绘：四链恒保持不透明（`flyout` / `chart_canvas`，`alpha == 1.0`）+ 1 px 描边 + `.shadow_none()`；模态遮罩 `scrim` 在 Mica 链为真半透明暗化层（`0 < alpha < 1`，居中 `Dialog` 与保留的 `Sheet` 共用），在 Opaque / 高对比度 / 减透明链无条件预合成至 `alpha == 1.0`；居中 `Dialog` 使用独立玻璃模态面（`dialog_surface`，Mica 链高不透明度微透、Opaque 链 `alpha == 1.0`）配顶部 1 px 镜面内高光（`dialog_top_highlight`）、1 px 描边与模态阴影，支持显式启用带关闭按钮的标准头栏、视口最大高度夹紧内部滚动（`closable()`）以及固定高度、body 自管滚动的宽工作台模式（`fixed_height()`，如更新中心 1024 px 宽的夹紧弹窗、64 px 固定底栏与 72 px 虚拟库存行；托管视图可用 `height_from()` 在打开期间改变高度，更新中心据此在紧凑 480 px 与工作台 760 px 两档间切换，宽度不变：检查表单、检查进度、写入进度、结果摘要与加载失败用紧凑档；库存、更新确认与重置预览的最长列表超过 3 行时用工作台档，否则用紧凑档；重新加载期间保持上一档，切换分桶与改变选择不改变高度）。
+- 弹窗打开时，工作区默认在遮罩后保持可见。唯一例外是工作区退场模式：居中 `Dialog` 须显式启用 `step_back()`，目前只有更新中心启用（含技能详情抽屉发起的更新确认）。Mica 链中，它打开期间标题栏以下只绘制该弹窗、叠在其上的弹窗与 toast；侧栏、页面、状态区和其下的弹窗保持挂载但不绘制，也不接收点击、焦点或快捷键，关闭后滚动位置、选择和焦点原样恢复。遮罩用 `step_back_scrim`（`rgba(0,0,0,0.12)`），弹窗填充用 `step_back_surface`（`flyout` 底色、0.60 alpha），`step_back_shadow` 为无阴影（GPUI 的投影会填满整个弹窗矩形，从下方压暗薄填充），窗口材质透过率约 0.35。切换是即时的，不做整面透明度动画。Opaque / 高对比度 / 减透明链与普通弹窗完全一致。共享的 `scrim`、`dialog_surface`、`dialog_shadow` 数值不变，不得为此模式调整。
+- 弹窗内的列表区使用一个 `card-bg` 卡片表面（`{rounded.well}`、1 px 描边），行内只保留 `divider` 分隔线，空状态在同一表面内居中。描边取 `Tokens::surface_hairline(surface)`，按所在表面合成（退场弹窗传入 `step_back_ground`，即薄填充叠在遮罩与 `window-bg` 上的结果）；共享的 `border` 按 `window-bg` 合成，在深色不透明链的弹窗上几乎看不见。
 - 长列表（技能、日志、导入预览、用量表）一律虚拟化，行高固定，加载用同高骨架。
 - 交互控件都要有显式 `.id(...)`、角色与可访问名称；图标按钮必须有 tooltip 与可访问名称。
 
@@ -724,6 +728,11 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
     - **125% DPI 视觉矩阵与 DWM 读回**：官方 `windows_check.py --phase visual --foreground` 四组探针（61 UIA 节点）4/4 `PASS`。在隔离 128 技能 + 多位数更新中心夹具（`Updates 128`、`Removed 16`、`Failed 11`、`Unsupported 12` 等）上完成 20 组实机截图覆盖 `{Light, Dark} x {Mica, Opaque} x {1280x800, 1920x1080, 2560x1440(WorkingArea 2542x1371)}`、精确 `1280x800` 逻辑客户区（`1600x1000` 物理 px）、中英文双语与 `80%` / `150%` 字号缩放；全部 13 组 Mica 样本前台读回 `DWMWA_SYSTEMBACKDROP_TYPE = 2`（无强制降级），全部 7 组纯色样本读回 `DWMWA_SYSTEMBACKDROP_TYPE = 1`，明暗属性 `DWMWA_USE_IMMERSIVE_DARK_MODE = 0 / 1` 一致。实测弹窗逻辑尺寸在 `1024x640` 逻辑视口（`1280x800` 物理）为 `992x568`（展示 5 条完整 72 px 行）、在 `1280x800` 逻辑视口（`1600x1000` 物理）为 `1024x728`、在 `1536x864`（`1920x1080` 物理）与 `2033.6x1096.8`（2560x1440 WorkingArea）为 `1024x760`（展示 7 条完整 72 px 行），与共享夹紧公式误差为 0 px。
     - **五项原始问题消解与动态/键盘复核**：1024 逻辑 px 及以上 100% EN/ZH、80% EN/ZH 与 150% ZH 下 8 个常规分桶 Tab 实测 `tabs_y_spread_px = 0` 单行无换行（150% EN 在 `1024x640` 逻辑下整齐折为两行无重叠）；滚轮滚动 128 行列表至中部（`skill-update-016..023`）时 64 px 底栏纵坐标位移 `0 px`；方向键 `Right`/`End`/`Home` 切换至 `Unsupported 12` 时弹窗高度/顶边/底栏位移均为 `0 px` 且「重置无远程来源的技能」仅在 Unsupported 上下文操作条出现；行 0 根路径 `.` 显示 `Repository root` / `仓库根目录`、操作文案为 `Source details >` / `来源详情 >`、缺失字段零空标签、长仓库/路径/URL 单行截断干净；单行工具栏右对齐本地化 `YYYY-MM-DD HH:mm` 时间且无清空/重置按钮；真机实拍截图确认 `Tab` 键在弹窗内呈现清晰 2 px emerald 焦点环（`beta-sparse-manual`）且 `Esc` 关闭弹窗后焦点环准确回落至页头 `Update Center` 入口按钮（注：Windows 上 GPUI AccessKit 对非文本控件的 UIA `HasKeyboardFocus` 探针读回为空列表，6 区域 `Tab` 循环与焦点句柄恢复同步由 `tests/central_updates.rs` 与 `tests/ui_overlay.rs` 自动化覆盖）。
     - **剩余未验证缺口**：本机显示器物理分辨率为 `2560x1440` @ 125% DPI（系统任务栏占底 60 px，WorkingArea 为 `2560x1380`），因此 `2560x1440` 档位以无任务栏遮挡的最大化 WorkingArea（`2542x1371` 物理 / `2033.6x1096.8` 逻辑，弹窗已达 `1024x760` 上限）采集；100% / 150% 系统 DPI、真实系统高对比度/关闭透明开关、系统动效开启、非活动窗口 Mica 平色与 Windows 10 仍待后续环境补充复验。
+  - **2.4 UC-12 更新中心玻璃材质与两档高度真机复验（2026-12-22，Windows 11 build 26300.10253，125% DPI / `dpi=120`，Release 构建，隔离 `--perf-fixture` 样本，commit `062e9708`，`dirty=false`）**：
+    - **125% DPI 视觉矩阵与 DWM 读回**：官方 `windows_check.py --phase visual --foreground` 四组探针（61 个 UIA 节点）4/4 `PASS`。采集 `{Light, Dark} x {Mica, Opaque} x {1280x800, 1920x1080, 2560x1440}` 共 12 组、另有 8 组中英文与 `80%` / `150%` 字号检查点，每组覆盖检查表单、检查进度、短库存、长库存、单项确认、写入前确认与结果摘要。Mica 样本前台读回 `DWMWA_SYSTEMBACKDROP_TYPE = 2`（无强制降级），不透明样本读回 `1`。`2560x1440` 档用最大化的工作区代替整屏（`2560x1380` 物理 / `2048x1104` 逻辑）。弹窗逻辑尺寸：紧凑档在 `1280x800` 物理窗口为 `992x480`，其余为 `1024x480`；工作台档分别为 `992x568`（完整显示 4 行 72 px 库存行，下限为 3 行，比 2.3 记录的 5 行少 1 行）与 `1024x760`（7 行）。
+    - **原始问题对照（与 `c663e474` 同数据、同尺寸、同壁纸）**：弹窗空白区相邻像素的最大亮度差由 `4–15` 降为 `0–1`，看不到重影，从技能详情抽屉打开的更新确认同样如此；检查表单与进度由 `1024x760` 改为 `1024x480`；两个仓库已失败时旧版仍显示 `0 / 6`，新版显示 `2 / 6`；短哈希由 `sha256- → sha256-` 改为 `e3779b9 → e377aee` 一类的摘要；底栏说明由「9 selected」改为「4 updates, 5 additions」，与主按钮 `(9)` 一致。用 6 个公开仓库联网检查时，计数在约 24 秒内从 `0 / 6` 逐个前进到 `5 / 6`，随后显示 12 项更新。
+    - **对比度、键盘与锁定**：按 `1920x1080` Mica 截图的实际底色计算，正文、弱化、错误与强调文字在弹窗和列表表面上的最低对比度为 `5.51:1`。两档高度下连续 16 次 `Tab` 的像素变化都在弹窗内；`Right` / `End` / `Left` / `Home` 切换分桶时弹窗尺寸不变，8 个分桶保持一行。`Esc`、关闭按钮与遮罩都能关闭弹窗；关闭后页面与打开前逐像素一致（含滚动位置与选择），按 `Enter` 可从触发按钮再次打开。写入期间 `Esc`、遮罩与关闭按钮无效，`update-stop` 可停止并给出摘要。非活动窗口的浅色与深色样本均清晰可读。
+    - **剩余未验证缺口**：真机壁纸只有同一主题的两张深色图（`ThemeB/img25` 与 `img27`），最终构建没有中性壁纸样本，`img27` 的浅色样本只有单项确认；中性与高饱和壁纸只在 UC-06 原型上以相同的材质数值采集过。100% / 150% 系统 DPI、真实系统高对比度与关闭透明开关、系统动效开启和 Windows 10 仍待补充。
 - **Mica 下的对比度**：Mica 采样壁纸，构建期无法确定背景；对比度以「Mica 参考链（合成到 `#F3F3F3` / `#202020`）+ 不透明链」两条 token 链门禁，真实壁纸下的抽样属于发布前人工检查。
 - **1.x 品牌连续性**：1.x 的薄荷到薰衣草渐变 canvas、Geist 字体与 18-20 px 超大圆角不再使用；薄荷识别度由 emerald 主色延续，并在 2.1 中吸收柔和同心圆角（`card: 12px` / `well: 8px` / `dialog: 12px`）、6 格 `StatTile` 工作队列、`1.25 : 0.85` 首页双栏、320 px 宽松 Grid 卡片与真实平台品牌图标。1.x 契约原文见 `docs/design/DESIGN-1.x-light-glass.md`。
 - Offline HTML preview (`assets/reference/native-glass/index.html`) approximates native OS backdrop blur using browser CSS for interactive inspection only; real Windows 10, macOS 26 / 13–15, Tauri, and live **HyperGlass** GPU pipelines require host-side verification per `references/desktop-materials.md`.

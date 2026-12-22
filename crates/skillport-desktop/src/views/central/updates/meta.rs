@@ -1,20 +1,22 @@
-//! Pure derivation of neutral metadata chips for Update Center inventory rows.
+//! Pure derivation of the quiet metadata line of Update Center inventory rows.
 //!
-//! Mirrors the 1.x `SourceMeta` information architecture without depending on
-//! window or theme state: Repository, Path, URL, and short local -> remote Hash.
+//! Without depending on window or theme state: Repository, Path, and short
+//! local -> remote Hash. The URL takes a place in the line only when the
+//! repository is unknown or unresolved; otherwise the repository segment
+//! carries it in its tooltip and accessible name.
 
 use gpui::SharedString;
-use skillport_core::db::SkillUpdateState;
+use skillport_core::db::{SkillRepository, SkillUpdateState};
 use skillport_core::services::central_updates::inventory::{
     RemoteAddedSkill, RemoteMissingSkill, SkillUpdateDiagnostic, UpdatableSkill,
 };
 
 use super::{Review, Tab};
-use crate::i18n::{self, catalog, keys::central::updateCenter as u, Language};
+use crate::i18n::{self, catalog, keys, keys::central::updateCenter as u, Language};
 
 const SHORT_HASH_CHARS: usize = 7;
 
-/// Metadata chip kind; order matches display order (`Repository`, `Path`, `URL`, `Hash`).
+/// Metadata segment kind; order matches display order (`Repository`, `Path`, `URL`, `Hash`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetaChipKind {
     Repository,
@@ -34,7 +36,7 @@ impl MetaChipKind {
         }
     }
 
-    /// Relative flex-shrink priority on the single-line chip strip:
+    /// Relative flex-shrink priority on the single metadata line:
     /// URL shrinks first, then Path, then Repository; Hash never shrinks.
     pub const fn flex_shrink(self) -> f32 {
         match self {
@@ -45,8 +47,8 @@ impl MetaChipKind {
         }
     }
 
-    /// Localized label for the chip's leading key slot.
-    pub fn label_in(self, language: Language) -> SharedString {
+    /// Localized field name; the line shows values only, so it is read out, not drawn.
+    fn label_in(self, language: Language) -> SharedString {
         let key = match self {
             Self::Repository => u::sourceRepositoryLabel,
             Self::Path => u::sourcePathLabel,
@@ -57,13 +59,14 @@ impl MetaChipKind {
     }
 }
 
-/// One neutral metadata chip rendered on line 2 of an Update Center inventory row.
+/// One metadata segment rendered on line 2 of an Update Center inventory row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetaChip {
     pub kind: MetaChipKind,
-    pub label: SharedString,
     pub value: SharedString,
     pub tooltip: SharedString,
+    /// Field name plus the full value.
+    pub accessible_name: SharedString,
     /// True for machine literals (paths, URLs, hashes); false for human names
     /// and localized fallbacks (`Unknown repository`, `Repository root`).
     pub mono: bool,
@@ -73,8 +76,31 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// First characters after the algorithm prefix (`sha256-v1:`, `fnv1a64:`), which every
+/// row shares.
 fn short_hash(raw: &str) -> String {
-    raw.chars().take(SHORT_HASH_CHARS).collect()
+    let digest = raw.rsplit_once(':').map_or(raw, |(_, digest)| digest);
+    digest.chars().take(SHORT_HASH_CHARS).collect()
+}
+
+/// Recorded source address of an entry: the update state first, then its diagnostics.
+pub fn source_url<'a>(
+    state: &'a SkillUpdateState,
+    diagnostics: Option<&'a SkillUpdateDiagnostic>,
+) -> Option<&'a str> {
+    non_empty(state.source_url.as_deref())
+        .or_else(|| non_empty(diagnostics.and_then(|d| d.source_url.as_deref())))
+}
+
+/// True when the repository segment names a real source. The built-in unknown repository
+/// has an id and a name, so its flag decides.
+fn is_resolved<'a>(
+    repository_id: Option<&str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
+) -> bool {
+    non_empty(repository_id)
+        .and_then(lookup)
+        .is_some_and(|r| !r.is_unknown && !r.name.trim().is_empty())
 }
 
 /// Resolve a repository display label using the same semantics as `Center::repo_label`:
@@ -83,11 +109,12 @@ fn short_hash(raw: &str) -> String {
 pub fn resolve_repository_label_in<'a>(
     language: Language,
     repository_id: Option<&str>,
-    lookup_name: impl Fn(&str) -> Option<&'a str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
 ) -> SharedString {
     non_empty(repository_id)
         .map(|id| {
-            lookup_name(id)
+            lookup(id)
+                .map(|r| r.name.as_str())
                 .filter(|name| !name.trim().is_empty())
                 .unwrap_or(id)
                 .to_owned()
@@ -133,6 +160,14 @@ fn format_path_value(
     }
 }
 
+fn labelled(language: Language, kind: MetaChipKind, value: &str) -> SharedString {
+    catalog().t_with(
+        language,
+        keys::ui::statAriaLabel,
+        &[("label", &kind.label_in(language)), ("value", value)],
+    )
+}
+
 fn chip(
     language: Language,
     kind: MetaChipKind,
@@ -142,11 +177,29 @@ fn chip(
 ) -> MetaChip {
     MetaChip {
         kind,
-        label: kind.label_in(language),
+        accessible_name: labelled(language, kind, &tooltip),
         value,
         tooltip,
         mono,
     }
+}
+
+/// Repository segment; `hidden_url` is the address the line leaves out.
+fn repository_chip(language: Language, value: SharedString, hidden_url: Option<&str>) -> MetaChip {
+    let mut out = chip(
+        language,
+        MetaChipKind::Repository,
+        value.clone(),
+        value,
+        false,
+    );
+    if let Some(url) = hidden_url {
+        let address = labelled(language, MetaChipKind::Url, url);
+        out.tooltip = format!("{}\n{url}", out.value).into();
+        let separator = catalog().t(language, u::selectionParts::separator);
+        out.accessible_name = format!("{}{separator}{address}", out.accessible_name).into();
+    }
+    out
 }
 
 fn chips_for_state<'a>(
@@ -154,17 +207,16 @@ fn chips_for_state<'a>(
     repository_id: Option<&str>,
     state: &SkillUpdateState,
     diagnostics: Option<&SkillUpdateDiagnostic>,
-    lookup_name: impl Fn(&str) -> Option<&'a str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
 ) -> Vec<MetaChip> {
     let mut out = Vec::with_capacity(4);
 
-    let repo = resolve_repository_label_in(language, repository_id, lookup_name);
-    out.push(chip(
+    let url = source_url(state, diagnostics);
+    let resolved = is_resolved(repository_id, &lookup);
+    out.push(repository_chip(
         language,
-        MetaChipKind::Repository,
-        repo.clone(),
-        repo,
-        false,
+        resolve_repository_label_in(language, repository_id, &lookup),
+        url.filter(|_| resolved),
     ));
 
     if let Some((path, mono)) = format_path_value(
@@ -175,9 +227,7 @@ fn chips_for_state<'a>(
         out.push(chip(language, MetaChipKind::Path, path.clone(), path, mono));
     }
 
-    if let Some(url) = non_empty(state.source_url.as_deref())
-        .or_else(|| non_empty(diagnostics.and_then(|d| d.source_url.as_deref())))
-    {
+    if let Some(url) = url.filter(|_| !resolved) {
         let url: SharedString = url.to_owned().into();
         out.push(chip(language, MetaChipKind::Url, url.clone(), url, true));
     }
@@ -199,14 +249,14 @@ fn chips_for_state<'a>(
 fn chips_for_updatable_in<'a>(
     language: Language,
     item: &UpdatableSkill,
-    lookup_name: impl Fn(&str) -> Option<&'a str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
 ) -> Vec<MetaChip> {
     chips_for_state(
         language,
         item.repository_id.as_deref(),
         &item.state,
         item.diagnostics.as_ref(),
-        lookup_name,
+        lookup,
     )
 }
 
@@ -217,7 +267,7 @@ fn chips_for_missing_in<'a>(
     language: Language,
     item: &RemoteMissingSkill,
     preview_available: bool,
-    lookup_name: impl Fn(&str) -> Option<&'a str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
 ) -> Vec<MetaChip> {
     if !preview_available {
         return Vec::new();
@@ -227,7 +277,7 @@ fn chips_for_missing_in<'a>(
         item.repository_id.as_deref(),
         &item.state,
         item.diagnostics.as_ref(),
-        lookup_name,
+        lookup,
     )
 }
 
@@ -235,17 +285,11 @@ fn chips_for_missing_in<'a>(
 fn chips_for_added_in<'a>(
     language: Language,
     item: &RemoteAddedSkill,
-    lookup_name: impl Fn(&str) -> Option<&'a str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
 ) -> Vec<MetaChip> {
     let mut out = Vec::with_capacity(2);
-    let repo = resolve_repository_label_in(language, Some(&item.repository_id), lookup_name);
-    out.push(chip(
-        language,
-        MetaChipKind::Repository,
-        repo.clone(),
-        repo,
-        false,
-    ));
+    let repo = resolve_repository_label_in(language, Some(&item.repository_id), lookup);
+    out.push(repository_chip(language, repo, None));
     if let Some((path, mono)) = format_path_value(language, Some(&item.source_path), None) {
         out.push(chip(language, MetaChipKind::Path, path.clone(), path, mono));
     }
@@ -258,23 +302,21 @@ pub fn chips_for_row_in<'a>(
     review: &Review,
     tab: Tab,
     index: usize,
-    lookup_name: impl Fn(&str) -> Option<&'a str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
 ) -> Vec<MetaChip> {
     match tab {
-        Tab::Updates => {
-            chips_for_updatable_in(language, &review.data.updatable[index], lookup_name)
-        }
+        Tab::Updates => chips_for_updatable_in(language, &review.data.updatable[index], lookup),
         Tab::Missing => {
             let item = &review.data.remote_missing[index];
             chips_for_missing_in(
                 language,
                 item,
                 review.previews.contains_key(&item.state.skill_id),
-                lookup_name,
+                lookup,
             )
         }
-        Tab::Added => chips_for_added_in(language, &review.data.remote_added[index], lookup_name),
-        Tab::Skipped => chips_for_added_in(language, &review.skipped[index], lookup_name),
+        Tab::Added => chips_for_added_in(language, &review.data.remote_added[index], lookup),
+        Tab::Skipped => chips_for_added_in(language, &review.skipped[index], lookup),
         Tab::Failed | Tab::Duplicates | Tab::Leftovers | Tab::Orphans | Tab::Unsupported => {
             Vec::new()
         }
@@ -286,7 +328,7 @@ pub fn chips_for_row<'a>(
     review: &Review,
     tab: Tab,
     index: usize,
-    lookup_name: impl Fn(&str) -> Option<&'a str>,
+    lookup: impl Fn(&str) -> Option<&'a SkillRepository>,
 ) -> Vec<MetaChip> {
-    chips_for_row_in(i18n::language(), review, tab, index, lookup_name)
+    chips_for_row_in(i18n::language(), review, tab, index, lookup)
 }

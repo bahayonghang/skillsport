@@ -488,6 +488,42 @@ impl Tokens {
         }
     }
 
+    /// Scrim under a dialog that makes the workspace step back
+    /// (`ui::Dialog::step_back`). The page is not painted then, so the veil
+    /// only has to separate the dialog from the material around it. Opaque
+    /// chains keep [`Self::scrim`].
+    pub fn step_back_scrim(&self) -> Tint {
+        if self.is_opaque_chain() {
+            self.scrim()
+        } else {
+            Tint::rgba(0x000000, 0.12)
+        }
+    }
+
+    /// Fill of a step-back dialog: thin enough for the system material to tint
+    /// it. Opaque chains keep [`Self::dialog_surface`].
+    pub fn step_back_surface(&self) -> Tint {
+        if self.is_opaque_chain() {
+            self.dialog_surface()
+        } else {
+            Tint::rgba(self.flyout().rgb_hex(), 0.60)
+        }
+    }
+
+    /// A step-back dialog on the reference ground. Outlines inside it composite
+    /// on this: over the thin fill alone they nearly match the light dialog.
+    pub fn step_back_ground(&self) -> Tint {
+        self.step_back_surface()
+            .over(self.step_back_scrim().over(self.window_bg))
+    }
+
+    /// Shadow of a step-back dialog. GPUI fills the whole dialog rectangle with
+    /// a drop shadow, which would darken the thin fill from below, so Mica
+    /// chains paint none.
+    pub fn step_back_shadow(&self) -> Option<Tint> {
+        self.is_opaque_chain().then(|| self.dialog_shadow())
+    }
+
     /// 1 px top specular inner highlight on a centered modal dialog surface.
     /// Pre-composited onto [`Self::dialog_surface`] in opaque chains so
     /// `alpha == 1.0` holds everywhere in opaque mode.
@@ -499,6 +535,18 @@ impl Tokens {
         } else {
             rim
         }
+    }
+
+    /// 1 px outline of a card that sits on `surface`, for example the list of a
+    /// dialog. The plain `border` token is composited on `window-bg`, which in
+    /// the dark opaque chain nearly equals a card on a dialog.
+    pub fn surface_hairline(&self, surface: Tint) -> Tint {
+        let mode = if self.is_dark() {
+            Mode::Dark
+        } else {
+            Mode::Light
+        };
+        Self::for_mode(mode).border.over(surface)
     }
 
     /// 1 px vertical tree guide line for secondary Facet repository trees
