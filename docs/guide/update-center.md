@@ -19,7 +19,7 @@ PlatformView's **Scan duplicates** button now also routes here, opening directly
 
 Refresh is read-only. A manual refresh bypasses the in-memory GitHub snapshot cache, fetches the latest remote tree for each repository in scope, compares content hashes against your local central library and platform installs, and writes the diff into inventory tables. Nothing on disk changes during a refresh. You can refresh as often as you want without side effects.
 
-Apply runs the actual mutations against the central library and platform symlinks or copies. Selections from all tabs are aggregated into one submit, then executed in a stable order so add / remove / update / duplicate cleanup never collide on the same skill id.
+Apply runs the actual mutations against the central library and platform symlinks or copies. Selections from all tabs are aggregated into one submit, then executed in a stable order so add / remove / update / duplicate cleanup never collide on the same skill id. Afterwards, items that are still listed keep your choices: one you left out is not selected again, even when the update failed. Items that were not listed before start with their defaults.
 
 While a check runs, the dialog shows how many repositories are done and the status of each one: checking, failed, or checked. You can close the dialog and the check keeps running. A notification tells you when it ends, and the next time you open Update Center it shows that result, once.
 
