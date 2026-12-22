@@ -962,7 +962,7 @@ fn meta_chips_derive_per_bucket_root_path_and_missing_fields_accurately() {
     let chips0_zh = chips_for_row_in(Language::Zh, &review, Tab::Updates, 0, lookup);
     assert_eq!(
         chips0_zh[0].accessible_name.as_ref(),
-        "仓库：acme/skills, URL：https://github.com/acme/skills"
+        "仓库：acme/skills，URL：https://github.com/acme/skills"
     );
     assert_eq!(chips0_zh[1].accessible_name.as_ref(), "路径：仓库根目录");
     assert_eq!(chips0_zh[1].value.as_ref(), "仓库根目录");

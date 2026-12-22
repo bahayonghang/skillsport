@@ -196,7 +196,8 @@ fn repository_chip(language: Language, value: SharedString, hidden_url: Option<&
     if let Some(url) = hidden_url {
         let address = labelled(language, MetaChipKind::Url, url);
         out.tooltip = format!("{}\n{url}", out.value).into();
-        out.accessible_name = format!("{}, {address}", out.accessible_name).into();
+        let separator = catalog().t(language, u::selectionParts::separator);
+        out.accessible_name = format!("{}{separator}{address}", out.accessible_name).into();
     }
     out
 }
