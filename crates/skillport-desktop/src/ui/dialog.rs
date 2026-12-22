@@ -107,6 +107,7 @@ pub struct Dialog {
     fixed_height: bool,
     width: Option<Pixels>,
     max_height: Option<Pixels>,
+    live_height: Option<Rc<std::cell::Cell<Pixels>>>,
     pub(crate) on_close: Option<WindowHandler>,
     pub(crate) locked: Option<Rc<std::cell::Cell<bool>>>,
 }
@@ -151,6 +152,7 @@ impl Dialog {
             fixed_height: false,
             width: None,
             max_height: None,
+            live_height: None,
             on_close: None,
             locked: None,
         }
@@ -167,6 +169,14 @@ impl Dialog {
     /// available viewport below the title bar).
     pub fn max_height(mut self, max_h: Pixels) -> Self {
         self.max_height = Some(max_h);
+        self
+    }
+
+    /// Height cap that the hosted view may change while the dialog is open,
+    /// followed by [`notify_modal`]. Replaces [`Self::max_height`] and keeps
+    /// the same viewport clamp.
+    pub fn height_from(mut self, height: Rc<std::cell::Cell<Pixels>>) -> Self {
+        self.live_height = Some(height);
         self
     }
 
@@ -227,9 +237,10 @@ pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Notify the window's overlay layer after toggling a `Dialog::lock_while` flag
-/// so header close controls reflect the updated disabled state immediately.
-pub fn notify_modal_lock(window: &mut Window, cx: &mut App) {
+/// Notify the window's overlay layer after changing a value it shares with a
+/// hosted view ([`Dialog::lock_while`], [`Dialog::height_from`]), so the open
+/// dialog reflects it immediately.
+pub fn notify_modal(window: &mut Window, cx: &mut App) {
     with_layer(window, cx, |_, _, cx| cx.notify());
 }
 
@@ -300,7 +311,11 @@ pub(crate) fn render_modal(
     let clamped = clamp_dialog_size(
         viewport,
         dialog.width.unwrap_or(size::DIALOG_W),
-        dialog.max_height,
+        dialog
+            .live_height
+            .as_ref()
+            .map(|height| height.get())
+            .or(dialog.max_height),
     );
     let dialog_w = clamped.width;
     let dialog_max_h = clamped.height;

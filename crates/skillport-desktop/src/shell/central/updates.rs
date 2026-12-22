@@ -393,7 +393,7 @@ impl Center {
     }
     fn set_locked(&self, locked: bool, w: &mut Window, cx: &mut App) {
         self.locked.set(locked);
-        ui::notify_modal_lock(w, cx);
+        ui::notify_modal(w, cx);
     }
     fn reset_inventory_scroll(&mut self) {
         self.scroll.set_offset(Default::default());

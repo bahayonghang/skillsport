@@ -14,8 +14,8 @@ use gpui::{
 };
 use skillport_desktop::theme::tokens::size;
 use skillport_desktop::ui::{
-    clamp_dialog_size, report_failure, ActionFeedback, Button, Dialog, DialogAction, Toast,
-    MAX_TOASTS,
+    clamp_dialog_size, notify_modal, report_failure, ActionFeedback, Button, Dialog, DialogAction,
+    Toast, MAX_TOASTS,
 };
 use support::ui::{
     bounds, click, focus, is_focused, modal_ids, mount, press, redraw, toast_messages, Log,
@@ -512,6 +512,101 @@ fn fixed_height_dialog_matches_clamped_height_without_outer_body_scroll(cx: &mut
         top_after, top_before,
         "fixed-height dialog-body must not scroll by itself"
     );
+}
+
+/// Hosted view that switches its own dialog between two heights.
+struct ResizingBody {
+    height: Rc<Cell<Pixels>>,
+    switch: FocusHandle,
+}
+
+impl Render for ResizingBody {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let height = self.height.clone();
+        gpui::div().size_full().child(
+            Button::new("switch-height", "Switch height")
+                .track_focus(&self.switch)
+                .on_click(move |_, window, cx| {
+                    let compact = height.get() == px(480.);
+                    height.set(px(if compact { 760. } else { 480. }));
+                    notify_modal(window, cx);
+                }),
+        )
+    }
+}
+
+#[gpui::test]
+fn hosted_view_changes_the_dialog_height_while_open(cx: &mut TestAppContext) {
+    let locked = Rc::new(Cell::new(false));
+    let (view, cx) = mount(cx, move |_, cx| FixedHeightHarness {
+        open: cx.focus_handle(),
+        locked,
+        tall_body: false,
+        log: Log::default(),
+    });
+    let opener = cx.update(|_, cx| view.read(cx).open.clone());
+    focus(cx, &opener);
+    let switch = cx.update(|window, cx| {
+        let switch = cx.focus_handle();
+        let height = Rc::new(Cell::new(px(480.)));
+        let body = cx.new(|_| ResizingBody {
+            height: height.clone(),
+            switch: switch.clone(),
+        });
+        Dialog::new("resizing-modal", "Workbench")
+            .fixed_height()
+            .width(size::UPDATE_DIALOG_W)
+            .height_from(height)
+            .body(body)
+            .open(window, cx);
+        switch
+    });
+    focus(cx, &switch);
+
+    // Compact, then workbench, then compact again, without reopening.
+    let compact = [408., 480., 480.];
+    let workbench = [408., 568., 760.];
+    for (round, heights) in [compact, workbench, compact].into_iter().enumerate() {
+        if round > 0 {
+            press(cx, "enter");
+        }
+        assert!(
+            is_focused(cx, &switch),
+            "round {round}: resizing keeps the focus"
+        );
+        for ((vw, vh), expected_h) in [(760., 480.), (1024., 640.), (1920., 1080.)]
+            .into_iter()
+            .zip(heights)
+        {
+            cx.simulate_resize(gpui::size(px(vw), px(vh)));
+            redraw(cx);
+            let surface = bounds(cx, "modal-surface");
+            let label = format!("round {round} @ {vw}x{vh}: {surface:?}");
+            assert!(
+                (surface.size.height - px(expected_h)).abs() <= px(1.),
+                "expected height {expected_h}, {label}"
+            );
+            let center_y = (px(vh) + size::TITLE_BAR) / 2.;
+            assert!(
+                (surface.center().x - px(vw / 2.)).abs() <= px(1.)
+                    && (surface.center().y - center_y).abs() <= px(1.),
+                "not centred below the title bar, {label}"
+            );
+            assert!(
+                surface.origin.y >= size::TITLE_BAR && surface.bottom() <= px(vh),
+                "overflows the viewport, {label}"
+            );
+        }
+        // Two stops: the header close button and the switch.
+        press(cx, "tab");
+        assert!(!is_focused(cx, &switch) && !is_focused(cx, &opener));
+        press(cx, "tab");
+        assert!(is_focused(cx, &switch), "round {round}: Tab stays trapped");
+    }
+
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(is_focused(cx, &opener));
 }
 
 #[gpui::test]
