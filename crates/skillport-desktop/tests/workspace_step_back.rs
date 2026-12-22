@@ -78,6 +78,33 @@ fn mount<'a>(
                 let id = format!("{prefix}-{index:02}");
                 let dir = paths::central_skills_dir().join(&id);
                 test_support::seed_central_skill(&state.db, &dir, &id, "fixture").await;
+                if index == 0 {
+                    db::upsert_skill_installation(
+                        &state.db,
+                        &db::SkillInstallation {
+                            skill_id: id.clone(),
+                            agent_id: "claude-code".into(),
+                            installed_path: dir.to_string_lossy().into_owned(),
+                            link_type: "copy".into(),
+                            symlink_target: None,
+                            created_at: "2026-12-22T00:00:00Z".into(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    use skillport_core::cli_api::{CliContext, NoteInput};
+                    let cli = CliContext::new(state.db.clone(), state.secrets.clone());
+                    cli.set_note(
+                        &id,
+                        NoteInput::Text("**Agent note** for stacking check.".into()),
+                        "en",
+                        None,
+                        false,
+                        false,
+                    )
+                    .await
+                    .unwrap();
+                }
             }
             let update: db::SkillUpdateState = serde_json::from_value(serde_json::json!({
                 "skill_id": format!("{prefix}-00"),
@@ -244,11 +271,28 @@ fn detail_drawer_steps_back_under_its_update_confirmation(cx: &mut TestAppContex
     let (h, cx) = mount(cx, "drawer", 2);
     for appearance in MICA {
         apply(cx, appearance);
+        let tokens = appearance.tokens();
         let label = format!("{:?}", appearance.mode);
         cx.update(|window, cx| open_drawer(SkillKey::central("drawer-00"), window, cx));
         wait(cx, "detail-update");
-        // The drawer itself does not opt in.
-        assert_workspace(cx, true, &label);
+        // Skill Detail modal opts into step_back under Mica.
+        assert_workspace(cx, false, &label);
+        assert!(
+            has_fill(cx, tokens.step_back_scrim()),
+            "{label}: detail scrim"
+        );
+        assert!(
+            has_fill(cx, tokens.step_back_surface()),
+            "{label}: detail fill"
+        );
+        assert!(
+            !has_fill(cx, tokens.scrim()),
+            "{label}: detail must not paint shared scrim"
+        );
+        assert!(
+            !has_fill(cx, tokens.flyout()),
+            "{label}: detail must not paint opaque flyout"
+        );
 
         tap(cx, "detail-update");
         wait(cx, "update-select-drawer-00");
@@ -259,8 +303,8 @@ fn detail_drawer_steps_back_under_its_update_confirmation(cx: &mut TestAppContex
         }
         assert_workspace(cx, false, &label);
         assert!(
-            !has_fill(cx, appearance.tokens().scrim()),
-            "{label}: the drawer scrim must not dim the confirmation"
+            !has_fill(cx, tokens.scrim()),
+            "{label}: shared scrim must not dim the confirmation"
         );
 
         press(cx, "escape");
@@ -268,7 +312,8 @@ fn detail_drawer_steps_back_under_its_update_confirmation(cx: &mut TestAppContex
         for id in ["detail-update", "skill-tabs"] {
             assert!(painted(cx, id), "{label}: {id}");
         }
-        assert_workspace(cx, true, &label);
+        // Workspace stays stepped back until Skill Detail itself closes.
+        assert_workspace(cx, false, &label);
         // The button that opened the confirmation has the focus again.
         press(cx, "enter");
         assert_eq!(
@@ -280,6 +325,124 @@ fn detail_drawer_steps_back_under_its_update_confirmation(cx: &mut TestAppContex
         press(cx, "escape");
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty(), "{label}");
+        assert_workspace(cx, true, &label);
+    }
+}
+
+#[gpui::test]
+fn skill_detail_hides_workspace_until_closed_and_keeps_painted_under_small_confirmations(
+    cx: &mut TestAppContext,
+) {
+    let (_h, cx) = mount(cx, "detail-glass", 3);
+    for appearance in MICA {
+        apply(cx, appearance);
+        let tokens = appearance.tokens();
+        for path in ["button", "escape", "backdrop"] {
+            let label = format!("{:?} {path}", appearance.mode);
+            assert_workspace(cx, true, &label);
+            tap(cx, "skill-card-detail-glass-00");
+            press(cx, "enter");
+            wait(cx, "skill-tabs");
+            assert_eq!(modal_ids(cx), ["skill-detail"], "{label}");
+            assert_workspace(cx, false, &label);
+            assert!(has_fill(cx, tokens.step_back_scrim()), "{label}: scrim");
+            assert!(has_fill(cx, tokens.step_back_surface()), "{label}: fill");
+            assert!(!has_fill(cx, tokens.scrim()), "{label}: shared scrim");
+            assert!(!has_fill(cx, tokens.flyout()), "{label}: opaque flyout");
+
+            // Title bar and toasts stay painted; Tab never leaves the modal.
+            cx.update(|window, cx| Toast::info("Detail toast").push(window, cx));
+            assert!(painted(cx, "toast"), "{label}: toast");
+            for _ in 0..8 {
+                press(cx, "tab");
+                assert_eq!(modal_ids(cx), ["skill-detail"], "{label}: Tab");
+            }
+            assert_workspace(cx, false, &label);
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(9));
+
+            match path {
+                "button" => tap(cx, "dialog-close"),
+                "escape" => press(cx, "escape"),
+                _ => click_backdrop(cx),
+            }
+            assert!(modal_ids(cx).is_empty(), "{label}");
+            assert_workspace(cx, true, &label);
+
+            // Focus returned to the card title trigger: Enter reopens Skill Detail.
+            press(cx, "enter");
+            assert_eq!(modal_ids(cx), ["skill-detail"], "{label}: focus restore");
+            press(cx, "escape");
+            assert!(modal_ids(cx).is_empty(), "{label}: cleanup");
+        }
+
+        // Non-step-back confirmations from inside Skill Detail keep Skill Detail painted
+        // above the stepped-back workspace and restore focus to Skill Detail on close.
+        let label = format!("{:?} nested", appearance.mode);
+        cx.update(|window, cx| open_drawer(SkillKey::central("detail-glass-00"), window, cx));
+        wait(cx, "remove-installed-platform");
+        assert_workspace(cx, false, &label);
+
+        // 1. Uninstall platform confirmation (non-step-back).
+        tap(cx, "remove-installed-platform");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail", "remove-install"],
+            "{label}: remove-install"
+        );
+        assert!(
+            painted(cx, "skill-tabs") && painted(cx, "detail-modal-header"),
+            "{label}: Skill Detail must stay painted under remove-install"
+        );
+        assert_workspace(cx, false, &label);
+        press(cx, "escape");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail"],
+            "{label}: after remove-install"
+        );
+        assert_workspace(cx, false, &label);
+        press(cx, "enter");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail", "remove-install"],
+            "{label}: focus restored to remove-installed-platform"
+        );
+        press(cx, "escape");
+
+        // 2. Overwrite agent note confirmation (non-step-back).
+        let tabs = cx.debug_bounds("skill-tabs").unwrap();
+        click(cx, tabs.left() + px(24.), tabs.center().y);
+        press(cx, "right right");
+        wait(cx, "skill-regenerate");
+        tap(cx, "skill-regenerate");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail", "overwrite-agent-note"],
+            "{label}: overwrite-agent-note"
+        );
+        assert!(
+            painted(cx, "skill-tabs") && painted(cx, "detail-modal-header"),
+            "{label}: Skill Detail must stay painted under overwrite-agent-note"
+        );
+        assert_workspace(cx, false, &label);
+        press(cx, "escape");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail"],
+            "{label}: after overwrite-agent-note"
+        );
+        assert_workspace(cx, false, &label);
+        press(cx, "enter");
+        assert_eq!(
+            modal_ids(cx),
+            ["skill-detail", "overwrite-agent-note"],
+            "{label}: focus restored to skill-regenerate"
+        );
+        press(cx, "escape");
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty(), "{label}: all closed");
+        assert_workspace(cx, true, &label);
     }
 }
 
@@ -296,10 +459,29 @@ fn opaque_chains_and_other_dialogs_keep_the_workspace(cx: &mut TestAppContext) {
         press(cx, "escape");
 
         cx.update(|window, cx| open_drawer(SkillKey::central("keep-00"), window, cx));
+        wait(cx, "detail-update");
+        assert_workspace(cx, true, "opaque: skill detail keeps workspace");
+        assert!(has_fill(cx, tokens.scrim()), "opaque: skill detail scrim");
+        assert!(
+            has_fill(cx, tokens.dialog_surface()),
+            "opaque: skill detail solid surface"
+        );
         tap(cx, "detail-update");
         wait(cx, "update-select-keep-00");
         settle(cx, |cx| !h.central.read(cx).mutating());
-        assert!(painted(cx, "detail-update"), "opaque: drawer");
+        assert!(
+            painted(cx, "detail-update"),
+            "opaque: lower detail stays painted"
+        );
+        assert_workspace(cx, true, "opaque: stacked update keeps workspace");
+        press(cx, "escape");
+        tap(cx, "remove-installed-platform");
+        assert_eq!(modal_ids(cx), ["skill-detail", "remove-install"]);
+        assert!(
+            painted(cx, "skill-tabs"),
+            "opaque: lower detail stays painted under remove-install"
+        );
+        assert_workspace(cx, true, "opaque: remove-install keeps workspace");
         press(cx, "escape");
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty());
@@ -392,6 +574,26 @@ fn scroll_position_and_selection_survive_update_center(cx: &mut TestAppContext) 
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty());
         assert_eq!(rows(cx), before, "{opener}: scroll position");
+    }
+
+    // Opening and closing Skill Detail via all 3 close paths also preserves scroll & multi-selection.
+    let visible_id = format!("scroll-{:02}", before[0].0);
+    let visible_name = leaked(format!("skill-card-name-{visible_id}"));
+    for path in ["button", "escape", "backdrop"] {
+        tap(cx, visible_name);
+        wait(cx, "skill-markdown");
+        assert!(
+            rows(cx).is_empty(),
+            "skill-detail {path}: rows are not painted"
+        );
+        wheel(cx, -200.);
+        match path {
+            "button" => tap(cx, "dialog-close"),
+            "escape" => press(cx, "escape"),
+            _ => click_backdrop(cx),
+        }
+        assert!(modal_ids(cx).is_empty(), "skill-detail {path}");
+        assert_eq!(rows(cx), before, "skill-detail {path}: scroll position");
     }
 
     // The three skills far above the viewport are still selected.

@@ -260,12 +260,26 @@ fn four_chains_pass_every_gate() {
                 );
             }
 
-            // Update Center list surface: `card-bg` over the dialog. It carries the names,
-            // the metadata line, reasons and failures as plain text, the empty states,
-            // row buttons with their own fills, and the check rows: Ink names with a
-            // Muted, Danger or AccentText status.
+            gate.check(
+                "control-edge",
+                tokens.control_edge,
+                &format!("controls/{surface_label}"),
+                dialog_bg,
+                NON_TEXT_MIN,
+            );
+            gate.check(
+                "accent",
+                tokens.accent,
+                &format!("focus-ring/{surface_label}"),
+                dialog_bg,
+                NON_TEXT_MIN,
+            );
+
+            // Update Center list surface and Skill Detail modal internal cards
+            // (`card-bg` over the dialog): all text roles, washes, interactive
+            // buttons, control edges, and focus rings stay AA-compliant.
             let list_bg = tokens.card_bg.over(dialog_bg);
-            let list_label = format!("update-list/{surface_label}");
+            let list_label = format!("modal-card/{surface_label}");
             for text_role in [
                 Role::Ink,
                 Role::Muted,
@@ -282,6 +296,25 @@ fn four_chains_pass_every_gate() {
                     list_bg,
                     TEXT_MIN,
                 );
+            }
+            // Semantic washes inside step-back modals (Update Center & Skill Detail internal cards).
+            if surface_label == "step-back-surface/scrim" {
+                for (text_role, wash_role) in [
+                    (Role::AccentText, Role::AccentWash),
+                    (Role::SecondaryText, Role::SecondaryWash),
+                    (Role::WarningText, Role::WarningWash),
+                    (Role::InfoText, Role::InfoWash),
+                    (Role::Danger, Role::DangerWash),
+                ] {
+                    let wash_bg = tokens.get(wash_role).over(list_bg);
+                    gate.check(
+                        text_role.name(),
+                        tokens.get(text_role),
+                        &format!("{}/{list_label}", wash_role.name()),
+                        wash_bg,
+                        TEXT_MIN,
+                    );
+                }
             }
             for (state, fill) in [
                 ("button", tokens.card_bg),
@@ -301,7 +334,14 @@ fn four_chains_pass_every_gate() {
             gate.check(
                 "control-edge",
                 tokens.control_edge,
-                &format!("checkbox/{list_label}"),
+                &format!("control/{list_label}"),
+                list_bg,
+                NON_TEXT_MIN,
+            );
+            gate.check(
+                "accent",
+                tokens.accent,
+                &format!("focus-ring/{list_label}"),
                 list_bg,
                 NON_TEXT_MIN,
             );

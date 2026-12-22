@@ -1,10 +1,16 @@
 //! Navigation, local search, document reading and both imports through AppShell.
 mod support;
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
-use skillport_core::services::obsidian::{ObsidianSkill, ObsidianVault};
+use skillport_core::{
+    paths, runtime,
+    services::obsidian::{ObsidianSkill, ObsidianVault},
+    test_support,
+};
 use skillport_desktop::{
+    core_state::CoreState,
     models::{
         core_future::CoreFuture,
+        detail::DetailServices,
         obsidian::{Destination, Reply, Request, Skills, Source},
     },
     shell::route::Route,
@@ -93,6 +99,25 @@ fn tap(cx: &mut VisualTestContext, tag: &'static str) {
 
 #[gpui::test]
 fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    paths::set_app_data_dir_override(dir.path()).unwrap();
+    let core = CoreState::pending();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+            test_support::seed_central_skill(
+                &state.db,
+                &paths::central_skills_dir().join("lint"),
+                "lint",
+                "Central lint review",
+            )
+            .await;
+            state
+        }))
+        .unwrap();
+    assert!(core.install(state));
     let result = Arc::new(Inventory::default());
     let (h, cx) = mount_shell_with(
         cx,
@@ -101,6 +126,15 @@ fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
             ..Default::default()
         },
     );
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core,
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
     tap(cx, "nav-obsidian");
     wait(cx, "skill-card-a-lint");
     tap(cx, "vault-b");
@@ -137,6 +171,23 @@ fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
     assert!(support::ui::modal_ids(cx).is_empty());
     tap(cx, "skill-card-action-b-lint-0");
     support::shell::settle(cx, |_| result.central.load(Ordering::Acquire));
+    wait(cx, "skill-card-b-lint");
+    // Once imported into Central, clicking the vault skill opens the shared centered Skill Detail modal.
+    tap(cx, "skill-card-name-b-lint");
+    wait(cx, "skill-markdown");
+    assert_eq!(support::ui::modal_ids(cx), ["skill-detail"]);
+    let detail_surface = cx.debug_bounds("modal-surface").unwrap();
+    let detail_header = cx.debug_bounds("detail-modal-header").unwrap();
+    assert!(
+        (detail_header.origin.y - detail_surface.origin.y).abs() <= gpui::px(2.),
+        "central-linked obsidian detail modal must have a single merged header"
+    );
+    assert!(
+        (detail_surface.origin.x - (gpui::px(1200.) - detail_surface.right())).abs()
+            <= gpui::px(2.),
+        "central-linked obsidian detail modal must be centered: {detail_surface:?}"
+    );
+    press(cx, "escape");
     wait(cx, "skill-card-b-lint");
     press(cx, "alt-left");
     assert_eq!(

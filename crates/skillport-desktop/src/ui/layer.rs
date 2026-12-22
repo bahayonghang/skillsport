@@ -83,6 +83,14 @@ impl OverlayLayer {
             .collect()
     }
 
+    /// Whether the open modal with `key` is currently locked by `Dialog::lock_while`.
+    pub(crate) fn is_locked(&self, key: &str) -> bool {
+        self.modals
+            .iter()
+            .find(|modal| modal.dialog.key == key)
+            .is_some_and(|modal| modal.dialog.locked.as_ref().is_some_and(|v| v.get()))
+    }
+
     /// Messages of the visible toasts, oldest first.
     pub fn toast_messages(&self) -> Vec<SharedString> {
         self.toasts

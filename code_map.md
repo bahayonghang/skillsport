@@ -129,10 +129,20 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `views/platform/batch.rs` validates observations before the shared Central dialogs run.
   `tests/platform_page.rs` exercises the route with an isolated library and agent roots.
 - GPUI skill details live under `crates/skillport-desktop/src/`. Global search opens
-  `Route::Skill`, and Central card names and Enter open `views::detail::open_drawer`.
-  Both use `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`,
+  standalone `Route::Skill` (`980 px` reading cap with page header and back button), while
+  Central, Collections, Platform (`views::detail::open_platform_drawer`), and Central-linked
+  Obsidian share `views::detail::open_drawer`, which opens a centered fixed-height
+  `1120 x 760` (`size::DETAIL_DIALOG_W` / `DETAIL_DIALOG_H`) glass modal via
+  `Dialog::fixed_height().merged_header().step_back().dismiss_on_backdrop()` and
+  `ui::dialog_close_button`. Modal mode renders one `52 px` merged header bar, drops the
+  `980 px` inner width cap, evaluates the `800 px` split threshold against clamped dialog
+  width, and outlines internal reader/inspector cards with
+  `Tokens::surface_hairline(step_back_ground())`. Both routes share `models/detail.rs` and
+  its `explanation.rs` stream, `views/detail.rs` (`views/detail/{explanation,files,metadata,platforms}.rs`),
   `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.
-  The mounted reader and isolated library are exercised in `tests/skill_detail.rs`.
+  Mounted reader, clamping, merged header, live resize, step-back stacking, and contrast
+  checks live in `tests/skill_detail.rs`, `tests/workspace_step_back.rs`, `tests/ui_overlay.rs`,
+  `tests/design_drift.rs`, and `tests/contrast.rs`.
 - The GPUI app updater lives under `crates/skillport-desktop/src/updater/`. The title bar
   and `shell/settings/updates.rs` share `models/app_update.rs`. See `tests/shell_settings.rs`
   and [the isolated NSIS rehearsal](packaging/windows/README.md#app-updates).

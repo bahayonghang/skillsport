@@ -90,7 +90,12 @@ pub const FACET_PANEL_W: Pixels = px(216.);
 pub const TREE_INDENT: Pixels = px(16.);
 /// Side sheet / drawer width.
 pub const SHEET_W: Pixels = px(400.);
+/// Standalone `Route::Skill` reading width cap and non-central preview sheet width.
 pub const DETAIL_W: Pixels = px(980.);
+/// Centered Skill Detail modal logical width cap (4px grid, clamped to viewport).
+pub const DETAIL_DIALOG_W: Pixels = px(1120.);
+/// Centered Skill Detail modal logical height cap (4px grid, clamped to viewport).
+pub const DETAIL_DIALOG_H: Pixels = px(760.);
 pub const DETAIL_ASIDE: Pixels = px(304.);
 pub const DETAIL_SPLIT: Pixels = px(800.);
 pub const DASHBOARD_SPLIT: Pixels = px(824.);

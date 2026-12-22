@@ -108,6 +108,18 @@ fn collection_workflow(cx: &mut TestAppContext) {
         },
     );
     wait(cx, "detail-collections");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    let detail_surface = cx.debug_bounds("modal-surface").unwrap();
+    let detail_header = cx.debug_bounds("detail-modal-header").unwrap();
+    assert!(
+        (detail_header.origin.y - detail_surface.origin.y).abs() <= gpui::px(2.),
+        "collections detail modal must have a single merged header"
+    );
+    assert!(
+        (detail_surface.origin.x - (gpui::px(1200.) - detail_surface.right())).abs()
+            <= gpui::px(2.),
+        "collections detail modal must be centered: {detail_surface:?}"
+    );
     assert_eq!(
         cx.read(|cx| h.view.read(cx).route().clone()),
         Route::Collections

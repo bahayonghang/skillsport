@@ -142,6 +142,17 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
+    let detail_surface = cx.debug_bounds("modal-surface").unwrap();
+    let detail_header = cx.debug_bounds("detail-modal-header").unwrap();
+    assert!(
+        (detail_header.origin.y - detail_surface.origin.y).abs() <= gpui::px(2.),
+        "platform detail modal must have a single merged header"
+    );
+    assert!(
+        (detail_surface.origin.x - (gpui::px(1200.) - detail_surface.right())).abs()
+            <= gpui::px(2.),
+        "platform detail modal must be centered: {detail_surface:?}"
+    );
     press(cx, "escape");
     wait(cx, "skill-card-select-user");
     tap(cx, "skill-card-select-user");

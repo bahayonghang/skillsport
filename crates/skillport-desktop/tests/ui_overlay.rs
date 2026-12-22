@@ -16,8 +16,8 @@ use skillport_desktop::platform::material::Backdrop;
 use skillport_desktop::theme::tokens::{size, Mode};
 use skillport_desktop::theme::{set_appearance, Appearance};
 use skillport_desktop::ui::{
-    clamp_dialog_size, notify_modal, report_failure, ActionFeedback, Button, Dialog, DialogAction,
-    Toast, MAX_TOASTS,
+    clamp_dialog_size, dialog_close_button, notify_modal, report_failure, ActionFeedback, Button,
+    Dialog, DialogAction, Toast, MAX_TOASTS,
 };
 use support::ui::{
     bounds, click, focus, is_focused, modal_ids, mount, press, redraw, toast_messages, Log,
@@ -807,5 +807,191 @@ impl Render for TallSheet {
                 .debug_selector(|| "sheet-probe".into())
                 .child(Button::new("inner", "Inner").track_focus(&self.0)),
         )
+    }
+}
+
+struct MergedHeaderBody {
+    key: SharedString,
+    header_action: FocusHandle,
+    body_action: FocusHandle,
+}
+
+impl Render for MergedHeaderBody {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(
+                gpui::div()
+                    .debug_selector(|| "merged-header".into())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .h(size::DIALOG_HEADER_H)
+                    .flex_shrink_0()
+                    .child("Custom Skill Header")
+                    .child(
+                        gpui::div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .child(
+                                Button::new("merged-extra", "Install")
+                                    .track_focus(&self.header_action),
+                            )
+                            .child(dialog_close_button(self.key.clone(), window, cx)),
+                    ),
+            )
+            .child(
+                gpui::div().flex_1().min_h_0().child(
+                    Button::new("merged-body", "Body Action").track_focus(&self.body_action),
+                ),
+            )
+    }
+}
+
+#[gpui::test]
+fn merged_header_dialog_clamps_highlights_traps_focus_locks_and_restores_focus(
+    cx: &mut TestAppContext,
+) {
+    let locked = Rc::new(Cell::new(false));
+    let log = Log::default();
+    let (view, cx) = mount(cx, |_, cx| FixedHeightHarness {
+        open: cx.focus_handle(),
+        locked: Rc::default(),
+        tall_body: false,
+        log: Log::default(),
+    });
+    let opener = cx.update(|_, cx| view.read(cx).open.clone());
+    let only = [SharedString::from("merged-modal")];
+
+    for (backdrop, fixed_first) in [(Backdrop::Mica, true), (Backdrop::Opaque, false)] {
+        let appearance = Appearance {
+            backdrop,
+            mode: Mode::Dark,
+        };
+        cx.update(|_, cx| set_appearance(appearance, cx));
+        let tokens = appearance.tokens();
+
+        for path in ["button", "scrim", "escape"] {
+            focus(cx, &opener);
+            locked.set(true);
+            let (header_action, body_action) = cx.update(|window, cx| {
+                let header_action = cx.focus_handle();
+                let body_action = cx.focus_handle();
+                let body = cx.new(|_| MergedHeaderBody {
+                    key: "merged-modal".into(),
+                    header_action: header_action.clone(),
+                    body_action: body_action.clone(),
+                });
+                let base = Dialog::new("merged-modal", "Fallback Title");
+                let modal = if fixed_first {
+                    base.fixed_height().merged_header()
+                } else {
+                    base.merged_header().fixed_height()
+                };
+                modal
+                    .step_back()
+                    .dismiss_on_backdrop()
+                    .width(px(1120.))
+                    .max_height(px(760.))
+                    .lock_while(locked.clone())
+                    .body(body)
+                    .on_close(log.recorder("closed"))
+                    .open(window, cx);
+                (header_action, body_action)
+            });
+
+            // Viewport clamping across 760x480, 1024x640, and 1920x1080.
+            for (vw, vh, want_w, want_h) in [
+                (760., 480., 728., 408.),
+                (1024., 640., 992., 568.),
+                (1920., 1080., 1120., 760.),
+            ] {
+                cx.simulate_resize(gpui::size(px(vw), px(vh)));
+                redraw(cx);
+                let surface = bounds(cx, "modal-surface");
+                let header = bounds(cx, "merged-header");
+                let rim = bounds(cx, "dialog-top-highlight");
+                assert!(
+                    (surface.size.width - px(want_w)).abs() <= px(1.)
+                        && (surface.size.height - px(want_h)).abs() <= px(1.),
+                    "{backdrop:?} {vw}x{vh}: got {:?}, want {want_w}x{want_h}",
+                    surface.size
+                );
+                assert!(
+                    (header.origin.y - surface.origin.y).abs() <= px(2.),
+                    "{backdrop:?}: merged header must sit at top of modal-surface (no outer header strip): header={header:?}, surface={surface:?}"
+                );
+                assert!(
+                    (rim.size.height - size::HAIRLINE).abs() <= px(0.5)
+                        && (rim.origin.y - surface.origin.y).abs() <= px(2.),
+                    "{backdrop:?}: 1 px top specular highlight must stay at top edge: rim={rim:?}, surface={surface:?}"
+                );
+                let has_rim_fill = cx.update(|window, _| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter_map(|q| q.background.as_solid())
+                        .any(|fill| fill == gpui::Hsla::from(tokens.dialog_top_highlight()))
+                });
+                assert!(
+                    has_rim_fill,
+                    "{backdrop:?}: top highlight fill must be painted"
+                );
+            }
+
+            let close = |cx: &mut gpui::VisualTestContext, how: &str| match how {
+                "button" => {
+                    let center = bounds(cx, "dialog-close").center();
+                    click(cx, center.x, center.y);
+                }
+                "scrim" => click(cx, px(4.), size::TITLE_BAR + px(8.)),
+                _ => press(cx, "escape"),
+            };
+
+            // Locked: every close path stays blocked.
+            for blocked in ["button", "scrim", "escape"] {
+                close(cx, blocked);
+                assert_eq!(modal_ids(cx), only, "{backdrop:?}: locked {blocked}");
+            }
+            assert!(log.entries().is_empty());
+
+            // Focus trap: Tab cycles strictly inside the merged-header dialog.
+            focus(cx, &header_action);
+            press(cx, "tab");
+            assert!(
+                is_focused(cx, &body_action),
+                "{backdrop:?}: Tab moves into body"
+            );
+            press(cx, "tab");
+            assert!(
+                is_focused(cx, &header_action) && !is_focused(cx, &opener),
+                "{backdrop:?}: Tab wraps inside locked merged-header dialog"
+            );
+
+            // Unlock: close button joins Tab order and every close path restores focus.
+            locked.set(false);
+            cx.update(notify_modal);
+            redraw(cx);
+            press(cx, "tab");
+            assert!(
+                !is_focused(cx, &header_action)
+                    && !is_focused(cx, &body_action)
+                    && !is_focused(cx, &opener),
+                "{backdrop:?}: unlocked dialog-close becomes a Tab stop"
+            );
+
+            close(cx, path);
+            assert!(modal_ids(cx).is_empty(), "{backdrop:?}: {path}");
+            assert_eq!(log.take(), ["closed"], "{backdrop:?}: {path}");
+            assert!(
+                is_focused(cx, &opener),
+                "{backdrop:?}: {path} restores focus"
+            );
+        }
     }
 }

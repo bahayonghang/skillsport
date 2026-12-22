@@ -106,6 +106,7 @@ pub struct Dialog {
     dismiss_on_backdrop: bool,
     closable: bool,
     fixed_height: bool,
+    merged_header: bool,
     pub(crate) step_back: bool,
     width: Option<Pixels>,
     max_height: Option<Pixels>,
@@ -139,6 +140,17 @@ impl Dialog {
         self
     }
 
+    /// Opt in to a hosted-view merged header bar: `Dialog` omits its outer
+    /// title strip and delegates the `52 px` top header bar (including
+    /// [`dialog_close_button`]) to the hosted body view while retaining
+    /// viewport clamping, the 1 px top specular highlight, `step_back()`,
+    /// `dismiss_on_backdrop()`, `lock_while()`, focus trap, `Esc` dismissal,
+    /// and focus restoration.
+    pub fn merged_header(mut self) -> Self {
+        self.merged_header = true;
+        self
+    }
+
     /// Opt in to the workspace step-back of a centred dialog: under Mica
     /// nothing below the title bar is painted while it is open except the
     /// dialog itself, what is stacked above it and the toasts, and its thinner
@@ -162,6 +174,7 @@ impl Dialog {
             dismiss_on_backdrop: false,
             closable: false,
             fixed_height: false,
+            merged_header: false,
             step_back: false,
             width: None,
             max_height: None,
@@ -250,11 +263,32 @@ pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Whether the open modal with `key` is currently locked by [`Dialog::lock_while`].
+pub fn modal_locked(key: &str, window: &Window, cx: &App) -> bool {
+    OverlayLayer::of(window, cx).is_some_and(|layer| layer.read(cx).is_locked(key))
+}
+
+/// Standard close `IconButton` for a [`Dialog::merged_header`] view.
+/// Keeps the `dialog-close` debug selector, localized accessible name,
+/// and [`Dialog::lock_while`] disabled state aligned with `OverlayLayer`.
+pub fn dialog_close_button(key: impl Into<SharedString>, window: &Window, cx: &App) -> gpui::Div {
+    let key = key.into();
+    let is_locked = modal_locked(&key, window, cx);
+    gpui::div().debug_selector(|| "dialog-close".into()).child(
+        IconButton::new("close", IconName::Close, t(keys::common::close))
+            .disabled(is_locked)
+            .on_click(move |_, window, cx| close_dialog(&key, window, cx)),
+    )
+}
+
 /// Notify the window's overlay layer after changing a value it shares with a
 /// hosted view ([`Dialog::lock_while`], [`Dialog::height_from`]), so the open
 /// dialog reflects it immediately.
 pub fn notify_modal(window: &mut Window, cx: &mut App) {
-    with_layer(window, cx, |_, _, cx| cx.notify());
+    with_layer(window, cx, |_, window, cx| {
+        cx.notify();
+        window.refresh();
+    });
 }
 
 /// Shared viewport clamping formula for centered dialogs.
@@ -387,6 +421,7 @@ pub(crate) fn render_modal(
     let surface = match dialog.kind {
         ModalKind::Dialog => {
             let specular_top = gpui::div()
+                .debug_selector(|| "dialog-top-highlight".into())
                 .absolute()
                 .top_0()
                 .left_0()
@@ -406,7 +441,35 @@ pub(crate) fn render_modal(
             if dialog.fixed_height {
                 base = base.h(dialog_max_h);
             }
-            if dialog.closable {
+            if dialog.merged_header {
+                let body = gpui::div()
+                    .id("body")
+                    .debug_selector(|| "dialog-body".into())
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .children(text.map(|t| gpui::div().px(spacing::XL).pt(spacing::LG).child(t)))
+                    .children(dialog.body.clone().map(|body| {
+                        gpui::div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(body)
+                    }));
+                base.child(body).children(footer.map(|footer| {
+                    gpui::div()
+                        .flex_shrink_0()
+                        .px(spacing::XL)
+                        .py(spacing::LG)
+                        .border_t_1()
+                        .border_color(tokens.divider)
+                        .child(footer)
+                }))
+            } else if dialog.closable {
                 let close_key = key.clone();
                 let layer = cx.entity();
                 let body = if dialog.fixed_height {
