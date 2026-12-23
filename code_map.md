@@ -111,8 +111,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   running check in `updates/checking.rs`), and a runtime-derived
   pinned 64 px action bar in `updates/footer.rs` (inventory actions and the
   selection note in `updates/footer/inventory.rs`; `resolve_frame` in
-  `updates/footer.rs` picks the height from the same state). `updates/background.rs` reports a check
-  whose dialog was closed and opens its result once. Pure scope resolution
+  `updates/footer.rs` picks the height from the same state).
+  `updates/background.rs` owns check notifications, the one-shot opening for
+  the original target (`Background::open`), and write invalidation. `Origin`
+  distinguishes direct checks, matching first loads, and ordinary readbacks for
+  `updates/list.rs`, independently of dialog height. Pure scope resolution
   (`src/views/central/updates/scope.rs`), row metadata derivation
   (`src/views/central/updates/meta.rs`), selection parts and their total
   (`src/views/central/updates/selection.rs`), RFC3339 local time formatting
