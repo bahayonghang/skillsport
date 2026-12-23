@@ -317,9 +317,15 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         }))
         .unwrap();
     h.platforms.update(cx, |model, cx| model.rescan(cx));
-    for _ in 0..120 {
+    support::shell::settle(cx, |cx| !h.platforms.read(cx).is_refreshing());
+    // The catalog and card projection finish after the platform snapshot.
+    // Under Mica even a live card is hidden while detail is open.
+    for _ in 0..400 {
         redraw(cx);
-        if cx.debug_bounds("skill-card-plugin").is_none() {
+        if modal_ids(cx).is_empty()
+            && cx.debug_bounds("skill-card-user").is_some()
+            && cx.debug_bounds("skill-card-plugin").is_none()
+        {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));

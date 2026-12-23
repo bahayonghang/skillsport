@@ -158,7 +158,7 @@ impl Pages {
                 .get_or_insert_with(|| {
                     (
                         key.clone(),
-                        crate::views::detail::SkillDetailView::create(key.clone(), false, cx),
+                        crate::views::detail::SkillDetailView::history(key.clone(), window, cx),
                     )
                 })
                 .1

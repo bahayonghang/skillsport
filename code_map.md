@@ -49,7 +49,8 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Search and shortcuts | `shell/{palette,search,shortcuts,shortcuts_sheet}.rs`, `PaletteAction`, `--perf-search` |
 | Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
-| Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `ui/skill_card/` (`SkillCard` and virtual `CardList`), `gallery/` (debug `--gallery`) |
+| Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `gallery/` (debug `--gallery`) |
+| Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` (virtual `CardList`, body clicks, selection and keyboard), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs` |
 | Central | `shell/central/` toolbar, facets, bottom floating bulk dock (`bulk_dock.rs`) and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
@@ -155,15 +156,17 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   primary "Install to Platform" button gated by `CentralModel::install_readiness` (disabled
   with a localized flat tooltip while target-switching, mutating, not ready, projecting, or
   missing the snapshot row) that dispatches target-scoped `management::OpenInstall` to the
-  retained `CentralPage` to stack `central-manage` above `skill-detail`. `SkillDetailView`
-  subscribes to `management::Finished` and reloads automatically when `succeeded > 0` on
-  the matching active target (updating Installed platforms on all targets and Projects on
-  `TargetKind::Local` only, while remote targets omit local Projects). Real `TargetModel`
-  switches let `central-manage` (with nested `central-platforms`/`edit-platform`) and
-  `collection-picker` unlock and close themselves while `close_for_target_switch` closes
-  `remove-install`, `overwrite-agent-note`, and `skill-detail`; same-target Platform rescan
-  observation loss closes only detail and its own confirmations without breaking unrelated
-  locked write dialogs. Both `Route::Skill` and the shared
+  retained `CentralPage` to stack `central-manage` above `skill-detail`.
+  `views/detail/observation.rs::watch` binds the reader's lifetime to its source.
+  A successful Platform catalog refresh must match both the row and skill IDs to reload.
+  A replacement, disappearance or committed target change dismisses only `remove-install`,
+  `overwrite-agent-note` and `skill-detail`; a failed read or switch does not. The install
+  and collection dialogs observe the active target themselves (`shell/central/manage.rs`
+  and `shell/collections/picker.rs`), retaining their locks across same-target rescans.
+  `management::Finished` requires successes on the observed, still-active target;
+  `updates::Updated` uses its own successful report. Installed platforms refresh everywhere;
+  `models/detail.rs` reads Projects only on Local. Mounted cases are in `tests/platform_page.rs`,
+  `tests/skill_detail/observation.rs` and `tests/skill_detail.rs`. Both `Route::Skill` and the shared
   detail modal share `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`
   (`views/detail/{explanation,files,metadata,platforms}.rs`),
   `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.

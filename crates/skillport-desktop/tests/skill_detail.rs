@@ -1,4 +1,6 @@
 //! Real core reads against an isolated library, exercised through the desktop shell.
+#[path = "skill_detail/observation.rs"]
+mod observation;
 mod support;
 
 use std::sync::OnceLock;
@@ -7,7 +9,7 @@ use gpui::{
     point, px, size, Hsla, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
     VisualTestContext,
 };
-use skillport_core::{db, paths, runtime, test_support};
+use skillport_core::{db, paths, runtime, targets::TargetKind, test_support};
 use skillport_desktop::{
     core_state::CoreState,
     models::detail::{DetailServices, SkillKey},
@@ -264,13 +266,35 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
         .center();
     click(cx, remove.x, remove.y);
     assert_eq!(modal_ids(cx).len(), 2);
-    shell.target.update(cx, |_, cx| {
-        cx.emit(skillport_desktop::models::target::TargetSwitched(
-            "other".into(),
-        ));
+    shell.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        shell.target.read(cx).state().active().id == "wsl-ubuntu"
     });
     redraw(cx);
     assert!(modal_ids(cx).is_empty());
+
+    shell.target.update(cx, |m, cx| m.switch("local", cx));
+    settle(cx, |cx| {
+        shell.target.read(cx).state().active().id == "local"
+    });
+    cx.update(|window, cx| open_drawer(SkillKey::central("viewer"), window, cx));
+    open_note_confirmation(cx);
+    shell.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    settle(cx, |cx| {
+        shell.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    assert!(modal_ids(cx).is_empty());
+}
+
+fn open_note_confirmation(cx: &mut VisualTestContext) {
+    shown(cx, "skill-tabs");
+    let tabs = bounds(cx, "skill-tabs");
+    click(cx, tabs.left() + px(24.), tabs.center().y);
+    press(cx, "right right");
+    shown(cx, "skill-explanation-cached");
+    let regenerate = bounds(cx, "skill-regenerate").center();
+    click(cx, regenerate.x, regenerate.y);
+    assert_eq!(modal_ids(cx), ["skill-detail", "overwrite-agent-note"]);
 }
 
 fn mount_detail_fixture<'a>(
@@ -1364,6 +1388,7 @@ fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_r
     for _ in 0..10 {
         redraw(cx);
     }
+    assert!(cx.debug_bounds("detail-installed-platform-kiro").is_some());
     assert!(
         cx.debug_bounds("detail-installed-platform-codex").is_none(),
         "foreign-target Finished event must not reload local skill detail"
@@ -1384,6 +1409,7 @@ fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_r
     for _ in 0..10 {
         redraw(cx);
     }
+    assert!(cx.debug_bounds("detail-installed-platform-kiro").is_some());
     assert!(
         cx.debug_bounds("detail-installed-platform-codex").is_none(),
         "Finished event with succeeded == 0 must not reload skill detail"
@@ -1401,6 +1427,34 @@ fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_r
         });
     });
     shown(cx, "detail-installed-platform-codex");
+
+    // Update completion has a nested report, not management's target and report fields.
+    use skillport_desktop::models::central::updates::{self, Kind, Outcome, Updated};
+    use skillport_desktop::views::central::updates::Review;
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            db::delete_skill_installation(&pool, "sync-alpha", "codex")
+                .await
+                .unwrap();
+        }))
+        .unwrap();
+    h.central.update(cx, |_, cx| {
+        cx.emit(Updated {
+            kind: Kind::Write,
+            result: Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: Some(updates::Report {
+                    succeeded: 1,
+                    ..Default::default()
+                }),
+                review: Ok(Review::empty().into()),
+            }),
+        });
+    });
+    shown(cx, "detail-installed-platform-kiro");
+    assert!(cx.debug_bounds("detail-installed-platform-codex").is_none());
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 }
@@ -1409,8 +1463,17 @@ fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_r
 fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_projects(
     cx: &mut TestAppContext,
 ) {
+    check_remote_reload(cx, TargetKind::Wsl);
+}
+
+#[gpui::test]
+fn skill_detail_ssh_reloads_installed_platforms_and_omits_local_projects(cx: &mut TestAppContext) {
+    check_remote_reload(cx, TargetKind::Ssh);
+}
+
+fn check_remote_reload(cx: &mut TestAppContext, kind: TargetKind) {
     use skillport_core::services::central_skills::DirectoryTreeEntry;
-    use skillport_core::targets::{TargetKind, TargetSummary};
+    use skillport_core::targets::TargetSummary;
     use skillport_desktop::models::{
         central::management::{Finished, Report},
         core_future::CoreFuture,
@@ -1439,64 +1502,60 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
         }
     }
 
-    struct WslActiveTargets;
-    impl TargetSource for WslActiveTargets {
+    struct RemoteTargets(TargetSummary);
+    impl TargetSource for RemoteTargets {
         fn list(&self) -> CoreFuture<Vec<TargetSummary>> {
+            let remote = self.0.clone();
             Box::pin(async move {
                 let mut local = local_target();
                 local.is_active = false;
-                let wsl = TargetSummary {
-                    id: "wsl-test".into(),
-                    kind: TargetKind::Wsl,
-                    label: "Ubuntu WSL".into(),
-                    is_active: true,
-                    symlink_enabled: Some(false),
-                    ..local_target()
-                };
-                Ok(vec![local, wsl])
+                Ok(vec![local, remote])
             })
         }
         fn activate(&self, target: String) -> CoreFuture<TargetSummary> {
+            let remote = self.0.clone();
             Box::pin(async move {
-                Ok(if target == "wsl-test" {
-                    TargetSummary {
-                        id: "wsl-test".into(),
-                        kind: TargetKind::Wsl,
-                        label: "Ubuntu WSL".into(),
-                        is_active: true,
-                        symlink_enabled: Some(false),
-                        ..local_target()
-                    }
+                Ok(if target == remote.id {
+                    remote
                 } else {
                     local_target()
                 })
             })
         }
         fn probe_ssh(&self, _: String) -> CoreFuture<bool> {
-            Box::pin(async { Ok(false) })
+            Box::pin(async { Ok(true) })
         }
     }
 
+    let (remote_id, setting, config) = match kind {
+        TargetKind::Wsl => (
+            "wsl-test",
+            "wsl_targets_v1",
+            r#"[{"id":"wsl-test","label":"Ubuntu WSL","distribution":"Ubuntu","remoteHome":"/home/test","remoteOs":"linux","symlinkEnabled":false}]"#,
+        ),
+        TargetKind::Ssh => (
+            "ssh-test",
+            "ssh_targets_v1",
+            r#"[{"id":"ssh-test","label":"Lab","host":"lab.example","username":"test","port":22,"authMethod":"key","keyPath":"fixture-key","remoteHome":"/home/test","remoteOs":"linux","symlinkEnabled":false}]"#,
+        ),
+        TargetKind::Local => unreachable!(),
+    };
     let _lang = read_english_language();
     cx.executor().allow_parking();
     let root = app_data_root();
-    let core = CoreState::new(root.join("sd03-remote-state.sqlite"));
-    let local_proj_dir = root.join("local-only-project-for-remote-test");
+    let core = CoreState::new(root.join(format!("sd03-{remote_id}-state.sqlite")));
+    let local_proj_dir = root
+        .join(remote_id)
+        .join("local-only-project-for-remote-test");
     std::fs::create_dir_all(&local_proj_dir).unwrap();
     let local_proj_path = local_proj_dir.to_string_lossy().into_owned();
     let remote_db_core = core.clone();
     cx.foreground_executor()
         .block_test(runtime::spawn(async move {
             let state = remote_db_core.get().await.unwrap();
-            // Configure real WSL target in local DB and seed a local project using the same skill id.
-            db::set_setting(
-                &state.db,
-                "wsl_targets_v1",
-                r#"[{"id":"wsl-test","label":"Ubuntu WSL","distribution":"Ubuntu","remoteHome":"/home/test","remoteOs":"linux","symlinkEnabled":false}]"#,
-            )
-            .await
-            .unwrap();
-            let local_central = paths::central_skills_dir().join("remote-shared");
+            // The local project and the remote cache deliberately use the same skill ID.
+            db::set_setting(&state.db, setting, config).await.unwrap();
+            let local_central = paths::app_data_dir().join(remote_id).join("remote-shared");
             test_support::seed_central_skill(
                 &state.db,
                 &local_central,
@@ -1532,12 +1591,11 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
             .await
             .unwrap();
 
-            // Activate real WSL target and seed its isolated cache database.
-            db::set_setting(&state.db, "active_target_id_v1", "wsl-test")
+            db::set_setting(&state.db, "active_target_id_v1", remote_id)
                 .await
                 .unwrap();
             let ctx = state.resolve_target_context().await.unwrap();
-            assert_eq!(ctx.target().id(), "wsl-test");
+            assert_eq!(ctx.target().id(), remote_id);
             let remote_db = ctx.db();
             db::upsert_skill(
                 remote_db,
@@ -1546,7 +1604,7 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
                     uid: "uid-remote-shared".into(),
                     name: "Remote Shared Skill".into(),
                     file_path: "/home/test/.skillsmanage/skills/remote-shared/SKILL.md".into(),
-                    description: Some("Seeded in WSL cache".into()),
+                    description: Some("Seeded in remote cache".into()),
                     canonical_path: Some("/home/test/.skillsmanage/skills/remote-shared".into()),
                     is_central: true,
                     source: Some("manual".into()),
@@ -1578,16 +1636,24 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
         cx,
         ShellOptions {
             central_core: Some(core.clone()),
-            target_source: Some(Arc::new(WslActiveTargets)),
+            target_source: Some(Arc::new(RemoteTargets(TargetSummary {
+                id: remote_id.into(),
+                kind,
+                label: remote_id.into(),
+                is_active: true,
+                symlink_enabled: Some(false),
+                ..local_target()
+            }))),
             ..Default::default()
         },
     );
     settle(cx, |cx| {
-        h.target.read(cx).state().active().id == "wsl-test"
+        h.target.read(cx).state().active().id == remote_id
+            && h.target.read(cx).state().is_live()
             && h.central
                 .read(cx)
                 .library()
-                .is_some_and(|lib| lib.target == "wsl-test")
+                .is_some_and(|lib| lib.target == remote_id)
     });
     cx.update(|_, cx| {
         DetailServices::install_with_file_source(
@@ -1607,11 +1673,11 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
     shown(cx, "detail-installed-platform-claude-code");
     assert!(
         cx.debug_bounds("detail-installed-platform-kiro").is_none(),
-        "kiro is not installed on wsl-test yet"
+        "kiro is not installed on {remote_id} yet"
     );
     assert!(
         cx.debug_bounds("detail-projects").is_none(),
-        "remote WSL target must omit local reverse-index Projects section even when local DB has a matching project"
+        "{remote_id} must omit Projects even when the local DB has a matching project"
     );
 
     // Header install button is enabled on remote target and opens central-manage in remote mode.
@@ -1623,7 +1689,7 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
     press(cx, "escape");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
 
-    // Record a completed WSL install in the isolated wsl-test cache DB.
+    // Record a completed install in the isolated remote cache.
     let update_core = core.clone();
     cx.foreground_executor()
         .block_test(runtime::spawn(async move {
@@ -1645,7 +1711,7 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
         }))
         .unwrap();
 
-    // Foreign target Finished event ("local") must NOT reload the open WSL detail modal.
+    // Foreign target Finished event ("local") must not reload the open remote detail modal.
     h.central.update(cx, |_, cx| {
         cx.emit(Finished {
             target: "local".into(),
@@ -1660,15 +1726,18 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
     for _ in 0..10 {
         redraw(cx);
     }
+    assert!(cx
+        .debug_bounds("detail-installed-platform-claude-code")
+        .is_some());
     assert!(
         cx.debug_bounds("detail-installed-platform-kiro").is_none(),
-        "foreign local Finished event must not reload wsl-test detail modal"
+        "foreign local Finished event must not reload {remote_id} detail modal"
     );
 
-    // Matching WSL target Finished event reloads detail -> kiro appears, Projects still omitted.
+    // A matching completion reloads detail: Kiro appears, Projects are still omitted.
     h.central.update(cx, |_, cx| {
         cx.emit(Finished {
-            target: "wsl-test".into(),
+            target: remote_id.into(),
             refresh: true,
             projects: false,
             result: Ok(Report {
@@ -1680,7 +1749,7 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
     shown(cx, "detail-installed-platform-kiro");
     assert!(
         cx.debug_bounds("detail-projects").is_none(),
-        "remote WSL target must continue omitting local Projects after reload"
+        "{remote_id} must continue omitting local Projects after reload"
     );
     // Restore active_target_id_v1 to local for any sibling tests sharing app_data_root.
     let restore_core = core;
@@ -1694,6 +1763,32 @@ fn skill_detail_modal_remote_target_reloads_installed_platforms_and_omits_local_
         .unwrap();
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+}
+
+fn assert_shell_keyboard_reachable(h: &support::shell::Harness, cx: &mut VisualTestContext) {
+    press(cx, "tab");
+    assert!(cx.update(|window, cx| {
+        window.focused(cx).is_some()
+            && window
+                .context_stack()
+                .iter()
+                .any(|context| context.contains("AppShell"))
+    }));
+    press(cx, "ctrl-k");
+    assert!(cx.update(|window, cx| h.view.read(cx).palette(window, cx).is_some()));
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+fn failed_switch_preserves_stack(h: &support::shell::Harness, cx: &mut VisualTestContext) {
+    // The fixture rejects the SSH probe, so the real TargetModel never commits activation.
+    let before = modal_ids(cx);
+    h.target.update(cx, |m, cx| m.switch("ssh-lab", cx));
+    assert!(cx.update(|_, cx| h.target.read(cx).state().switching() == Some("ssh-lab")));
+    assert_eq!(modal_ids(cx), before, "pending switch");
+    settle(cx, |cx| h.target.read(cx).state().switching().is_none());
+    assert!(cx.update(|_, cx| h.target.read(cx).state().active().id == "local"));
+    assert_eq!(modal_ids(cx), before, "failed switch");
 }
 
 #[gpui::test]
@@ -1781,6 +1876,7 @@ fn skill_detail_real_target_switch_unlocks_and_closes_nested_manage_and_collecti
             "edit-platform"
         ]
     );
+    failed_switch_preserves_stack(&h, cx);
     h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
     settle(cx, |cx| {
         h.target.read(cx).state().active().id == "wsl-ubuntu"
@@ -1839,6 +1935,8 @@ fn skill_detail_real_target_switch_unlocks_and_closes_nested_manage_and_collecti
         ["skill-detail", "central-manage"],
         "Escape must not dismiss locked central-manage"
     );
+    failed_switch_preserves_stack(&h, cx);
+    assert!(cx.update(|w, cx| modal_locked("central-manage", w, cx)));
 
     h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
     settle(cx, |cx| {
@@ -1851,6 +1949,7 @@ fn skill_detail_real_target_switch_unlocks_and_closes_nested_manage_and_collecti
         modal_ids(cx)
     );
     let _ = release_guard_tx.send(());
+    assert_shell_keyboard_reachable(&h, cx);
 
     // Switch back to local and wait for live Central snapshot.
     h.target.update(cx, |m, cx| m.switch("local", cx));
@@ -1905,6 +2004,8 @@ fn skill_detail_real_target_switch_unlocks_and_closes_nested_manage_and_collecti
         ["skill-detail", "collection-picker"],
         "Escape must not dismiss locked collection-picker"
     );
+    failed_switch_preserves_stack(&h, cx);
+    assert!(cx.update(|w, cx| modal_locked("collection-picker", w, cx)));
 
     h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
     settle(cx, |cx| {
@@ -1919,17 +2020,15 @@ fn skill_detail_real_target_switch_unlocks_and_closes_nested_manage_and_collecti
     let _ = release_db_tx.send(());
 }
 
-#[gpui::test]
-fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_locked_central_manage(
-    cx: &mut TestAppContext,
+fn mount_platform_observation<'a>(
+    cx: &'a mut TestAppContext,
+    id: &'static str,
+    row: &'static str,
+) -> (
+    support::shell::Harness,
+    db::DbPool,
+    &'a mut VisualTestContext,
 ) {
-    use skillport_core::services::central_mutation::{
-        acquire_target_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT,
-    };
-    use skillport_core::targets::ActiveTarget;
-    use skillport_desktop::ui::modal_locked;
-
-    let _lang = read_english_language();
     cx.executor().allow_parking();
     let _ = app_data_root();
     let core = CoreState::pending();
@@ -1942,29 +2041,27 @@ fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_loc
                     paths::central_skills_dir()
                 } else {
                     paths::app_data_dir()
-                        .join("sd03-rescan-platforms")
+                        .join(format!("{id}-platforms"))
                         .join(&agent.id)
                 };
                 test_support::set_agent_dir(&state.db, &agent.id, &dir).await;
             }
             test_support::seed_central_skill(
                 &state.db,
-                &paths::central_skills_dir().join("rescan-shared"),
-                "rescan-shared",
+                &paths::central_skills_dir().join(id),
+                id,
                 "Rescan boundary skill",
             )
             .await;
-            let folder =
-                paths::app_data_dir().join("sd03-rescan-platforms/claude-code/rescan-shared");
-            let file = test_support::write_skill_md(&folder, "rescan-shared", Some("user"))
-                .join("SKILL.md");
+            let folder = paths::app_data_dir().join(format!("{id}-platforms/claude-code/{id}"));
+            let file = test_support::write_skill_md(&folder, id, Some("user")).join("SKILL.md");
             db::upsert_agent_skill_observation(
                 &state.db,
                 &db::AgentSkillObservation {
-                    row_id: "rescan-user-row".into(),
+                    row_id: row.into(),
                     agent_id: "claude-code".into(),
-                    skill_id: "rescan-shared".into(),
-                    name: "rescan-shared".into(),
+                    skill_id: id.into(),
+                    name: id.into(),
                     description: Some("user".into()),
                     file_path: file.to_string_lossy().into(),
                     dir_path: folder.to_string_lossy().into(),
@@ -2006,12 +2103,37 @@ fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_loc
     h.view.update(cx, |v, cx| {
         v.navigate(Route::Platform("claude-code".into()), cx)
     });
+    (h, pool, cx)
+}
+
+#[gpui::test]
+fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_locked_central_manage(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::services::central_mutation::{
+        acquire_target_mutation_guard, DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+    };
+    use skillport_core::targets::ActiveTarget;
+    use skillport_desktop::ui::modal_locked;
+
+    let _lang = read_english_language();
+    let (h, pool, cx) = mount_platform_observation(cx, "rescan-shared", "rescan-user-row");
     shown(cx, "skill-card-rescan-user-row");
+    cx.update(|_, cx| {
+        theme::set_appearance(
+            Appearance {
+                backdrop: Backdrop::Mica,
+                mode: Mode::Light,
+            },
+            cx,
+        )
+    });
     let card = bounds(cx, "skill-card-rescan-user-row").center();
     click(cx, card.x, card.y);
     shown(cx, "detail-modal-install");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
 
+    assert!(cx.debug_bounds("platform-search").is_none());
     // Open central-manage from detail header and lock it mid-flight via real mutation guard.
     let install = bounds(cx, "detail-modal-install").center();
     click(cx, install.x, install.y);
@@ -2044,8 +2166,7 @@ fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_loc
     settle(cx, |cx| h.central.read(cx).mutating());
     assert!(cx.update(|w, cx| modal_locked("central-manage", w, cx)));
 
-    // Same-target Platform rescan removes the watched observation:
-    // open_platform_drawer closes ONLY skill-detail and NEVER disrupts locked central-manage.
+    // Same-target observation loss must leave the active write and its focus trap intact.
     let delete_pool = pool.clone();
     cx.foreground_executor()
         .block_test(runtime::spawn(async move {
@@ -2071,6 +2192,12 @@ fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_loc
         cx.update(|w, cx| modal_locked("central-manage", w, cx)),
         "locked central-manage write ownership must remain locked after same-target Platform rescan"
     );
+    shown(cx, "platform-search");
+    press(cx, "tab");
+    assert!(cx.update(|window, _| window
+        .context_stack()
+        .iter()
+        .any(|context| context.contains("UiModal"))));
     press(cx, "escape");
     assert_eq!(modal_ids(cx), ["central-manage"]);
 
@@ -2079,6 +2206,9 @@ fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_loc
     settle(cx, |cx| !h.central.read(cx).mutating());
     redraw(cx);
     assert!(modal_ids(cx).is_empty());
+
+    // The opener disappeared. The next Tab must still reach a live shell control.
+    assert_shell_keyboard_reachable(&h, cx);
 }
 
 #[gpui::test]
