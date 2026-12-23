@@ -332,6 +332,13 @@ fn busy_obsidian_card_allows_whole_card_detail_while_locking_write_actions(
     press(cx, "escape");
     assert!(support::ui::modal_ids(cx).is_empty());
 
+    // Closing returns keyboard focus to the card, not to a busy write action.
+    press(cx, "enter");
+    wait(cx, "vault-markdown");
+    assert_eq!(support::ui::modal_ids(cx), ["vault-document"]);
+    press(cx, "escape");
+    assert!(support::ui::modal_ids(cx).is_empty());
+
     // Switch to Grid view while still busy: write action stays locked, card body opens detail.
     tap(cx, "vault-mode-1");
     wait(cx, "skill-card-summary-a-lint");
@@ -345,6 +352,13 @@ fn busy_obsidian_card_allows_whole_card_detail_while_locking_write_actions(
     tap(cx, "skill-card-summary-a-lint");
     wait(cx, "vault-markdown");
     assert_eq!(support::ui::modal_ids(cx), ["vault-document"]);
+    press(cx, "escape");
+    assert!(support::ui::modal_ids(cx).is_empty());
+
+    press(cx, "enter");
+    wait(cx, "vault-markdown");
+    assert_eq!(support::ui::modal_ids(cx), ["vault-document"]);
+    assert_eq!(import_count.load(Ordering::Acquire), 1);
     press(cx, "escape");
     assert!(support::ui::modal_ids(cx).is_empty());
 

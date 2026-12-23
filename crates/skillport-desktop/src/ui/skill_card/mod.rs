@@ -8,9 +8,11 @@
 //! - `model`: the single scenario -> render mapping and its pure rules.
 //! - `selection`, `layout`: selection, the joined bar, keyboard targets and
 //!   grid packing (pure).
-//! - `card`, `render`: the element; `list`: the list view.
+//! - `card`, `render`, `render_grid`: the element and its two layouts.
+//! - `controls`: embedded pointer targets; `list`: body clicks and keyboard input.
 
 mod card;
+mod controls;
 mod groups;
 mod layout;
 mod list;

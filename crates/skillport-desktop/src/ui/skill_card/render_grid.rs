@@ -5,19 +5,16 @@
 //! Band 4 (1 px top divider footer with repo color dot/source + circular `PlatformIcon` toggles).
 
 use gpui::{
-    accesskit::Toggled, div, AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window,
+    div, AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
 };
-use gpui_base::A11yDisabledExt as _;
 
-use super::super::icon::{Icon, IconName};
 use super::super::platform_icon::{PlatformIcon, PlatformIconState};
-use super::super::state;
 use super::super::tooltip::flat_tooltip;
+use super::controls;
+use super::layout::Presentation;
 use super::model::{visible, CardModel, Chip, Summary, MAX_GRID_TAGS, MAX_PLATFORM_ICONS};
-use super::render::{checkbox, chip, grid_actions, name, platform_names, tag_chips, Parts};
-use super::scenario::PlatformToggle;
+use super::render::{chip, name, platform_names, tag_chips, Parts};
 use crate::i18n::{keys, t, t_with};
 use crate::theme;
 use crate::theme::tokens::{radius, size, skill_card as geo, spacing, Tokens};
@@ -78,9 +75,9 @@ fn band_header<A: Copy + 'static>(parts: &Parts<A>, tokens: &Tokens) -> Div {
         .items_center()
         .gap(spacing::SM)
         .min_h(geo::ACTION_SLOT)
-        .children(checkbox(parts, tokens))
+        .children(controls::checkbox(parts, tokens))
         .child(name(parts, TextRole::Title, tokens).flex_1())
-        .child(grid_actions(parts))
+        .child(controls::actions(parts, Presentation::Grid))
 }
 
 /// Band 2: 3-line readable description or AI summary.
@@ -129,7 +126,6 @@ fn band_tags<A: Copy + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let (tags, more) = visible(&model.tags, MAX_GRID_TAGS);
     let status_key = model.key.clone();
     let scale = typography::fonts().scale;
     let status_max_w = geo::status_max_w(scale);
@@ -163,54 +159,13 @@ fn band_tags<A: Copy + 'static>(
                         chip(("chip", i), c, status_max_w, tokens).into_any_element()
                     }),
                 )
-                .children(tag_chips(tags, more, &model.tags, tag_max_w, tokens)),
+                .children(tag_chips(model, MAX_GRID_TAGS, tag_max_w, tokens)),
         )
         .children(
             model
                 .add_tag
-                .map(|action| add_tag_button(parts, action, tokens, window, cx)),
+                .map(|action| controls::add_tag(parts, action, tokens, window, cx)),
         )
-}
-
-fn add_tag_button<A: Copy + 'static>(
-    parts: &Parts<A>,
-    action: A,
-    tokens: &Tokens,
-    window: &mut Window,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let key = parts.model.key.clone();
-    let focus_id = ElementId::Name(SharedString::from(format!("skill-card-add-tag-{key}")));
-    let focus = state::keyed_focus(&focus_id, None, window, cx);
-    let label = t(keys::central::cardTagAdd);
-    let tip = label.clone();
-    let hover_bg = tokens.hover.over(tokens.tile_bg);
-    let mut button = div()
-        .id("add-tag")
-        .debug_selector(move || format!("skill-card-add-tag-{key}"))
-        .role(Role::Button)
-        .aria_label(label)
-        .track_focus(&focus.clone().tab_stop(true))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .min_h(size::BADGE_H)
-        .px(spacing::SM)
-        .rounded(radius::CHECK)
-        .border_1()
-        .border_color(tokens.border)
-        .bg(tokens.tile_surface(tokens.tile_bg))
-        .text_color(tokens.muted)
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg))
-        .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
-        .on_click(parts.run(action))
-        .child(Icon::new(IconName::Plus).size(size::CHECK_GLYPH));
-    if state::focus_visible(&focus, window) {
-        button = button.shadow(state::ring(tokens.accent));
-    }
-    button
 }
 
 /// Band 4: footer with 1 px divider, left repository dot/source, right platform toggles.
@@ -221,11 +176,7 @@ fn band_footer<A: Copy + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let right = if !model.platform_toggles.is_empty() {
-        Some(platform_toggle_strip(parts, model, tokens, window, cx))
-    } else {
-        static_platform_strip(model, tokens)
-    };
+    let right = platform_strip(parts, tokens, window, cx);
     div()
         .flex()
         .flex_row()
@@ -301,211 +252,44 @@ fn footer_source(
         .into_any_element()
 }
 
-fn toggle_tooltip(toggle: &PlatformToggle, skill_name: &str) -> SharedString {
-    if let Some(tip) = &toggle.tooltip {
-        return tip.clone();
-    }
-    let state_label = match toggle.state {
-        PlatformIconState::Installed => t(keys::central::linked),
-        PlatformIconState::Uninstalled => t(keys::central::notLinked),
-        PlatformIconState::Locked => t(keys::platformTargets::alwaysIncluded),
-        PlatformIconState::Busy => t(keys::common::loading),
-        PlatformIconState::Neutral => {
-            return t_with(
-                keys::central::toggleInstallLabel,
-                &[("platform", &toggle.platform.name), ("skill", skill_name)],
-            )
-        }
-    };
-    SharedString::from(format!("{} · {state_label}", toggle.platform.name))
-}
-
-fn platform_toggle_strip<A: Copy + 'static>(
+fn platform_strip<A: Copy + 'static>(
     parts: &Parts<A>,
-    model: &CardModel<A>,
     tokens: &Tokens,
     window: &mut Window,
     cx: &mut App,
-) -> AnyElement {
-    let (shown, more) = visible(&model.platform_toggles, MAX_PLATFORM_ICONS);
-    let buttons: Vec<_> = shown
-        .iter()
-        .enumerate()
-        .map(|(i, toggle)| platform_toggle_button(parts, i, toggle, tokens, window, cx))
-        .collect();
-    let more_el = (more > 0).then(|| {
-        let selector_key = model.key.clone();
-        let count = more.to_string();
-        let rest = model.platform_toggles[shown.len()..]
-            .iter()
-            .map(|p| p.platform.name.as_ref())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let tip_rest = rest.clone();
-        let mut badge = div()
-            .id("platforms-more")
-            .debug_selector(move || format!("skill-card-platforms-more-{selector_key}"))
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .h(size::PLATFORM_CIRCLE_SM)
-            .px(spacing::XS)
-            .rounded(radius::PILL)
-            .bg(tokens.tile_surface(tokens.tile_bg))
-            .border_1()
-            .border_color(tokens.border)
-            .text_role(TextRole::Meta)
-            .text_color(tokens.muted)
-            .tooltip(move |window, cx| flat_tooltip(tip_rest.clone().into(), window, cx))
-            .child(t_with(keys::skillCard::moreTags, &[("count", &count)]));
-        if let Some(primary) = model.actions.first().filter(|a| a.enabled) {
-            let focus_id = ElementId::Name(SharedString::from(format!(
-                "skill-card-platforms-more-{}",
-                model.key
-            )));
-            let focus = state::keyed_focus(&focus_id, None, window, cx);
-            let more_label = t_with(keys::skillCard::installedOn, &[("platforms", &rest)]);
-            badge = badge
-                .role(Role::Button)
-                .aria_label(more_label)
-                .track_focus(&focus.clone().tab_stop(true))
-                .cursor_pointer()
-                .on_click(parts.run(primary.action));
-            if state::focus_visible(&focus, window) {
-                badge = badge.shadow(state::ring(tokens.accent));
-            }
-        } else {
-            badge = badge
-                .cursor_default()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        }
-        badge
-    });
-
-    div()
+) -> Option<Stateful<Div>> {
+    let model = &parts.model;
+    if model.platform_toggles.is_empty() && model.platforms.is_empty() {
+        return None;
+    }
+    let strip = div()
         .id("platforms")
         .flex()
         .flex_row()
         .flex_shrink_0()
         .items_center()
-        .gap(spacing::XS)
-        .children(buttons)
-        .children(more_el)
-        .into_any_element()
-}
-
-fn platform_toggle_button<A: Copy + 'static>(
-    parts: &Parts<A>,
-    index: usize,
-    toggle: &PlatformToggle,
-    tokens: &Tokens,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let card_key = &parts.model.key;
-    let skill_name = parts.model.name.as_ref();
-    let selector_key = card_key.clone();
-    let selector_platform = toggle.platform.id.clone();
-    let tip = toggle_tooltip(toggle, skill_name);
-    let icon_id = toggle
-        .icon_id
-        .clone()
-        .unwrap_or_else(|| toggle.platform.id.clone());
-    let interactive = matches!(
-        toggle.state,
-        PlatformIconState::Installed | PlatformIconState::Uninstalled
-    );
-    let mut button = div()
-        .id(("platform-toggle", index))
-        .debug_selector(move || format!("skill-card-platform-{selector_key}-{selector_platform}"))
-        .role(Role::Button)
-        .aria_label(tip.clone())
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(radius::PILL)
-        .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
-        .child(
-            PlatformIcon::new(icon_id)
-                .size(size::PLATFORM_ICON_SM)
-                .circle(toggle.state),
-        );
-    if interactive {
-        let focus_id = ElementId::Name(SharedString::from(format!(
-            "skill-card-platform-{card_key}-{}",
-            toggle.platform.id
-        )));
-        let focus = state::keyed_focus(&focus_id, None, window, cx);
-        let handler = parts.on_platform_toggle.clone();
-        let platform_id = toggle.platform.id.clone();
-        button = button
-            .track_focus(&focus.clone().tab_stop(true))
-            .cursor_pointer()
-            .aria_toggled(if toggle.state == PlatformIconState::Installed {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                if let Some(handler) = &handler {
-                    handler(platform_id.clone(), window, cx);
-                }
-            });
-        if state::focus_visible(&focus, window) {
-            button = button.shadow(state::ring(tokens.accent));
-        }
-        button.into_any_element()
-    } else {
-        button
-            .cursor_default()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .a11y_disabled(true)
-            .into_any_element()
-    }
-}
-
-/// Static platform brand strip for non-Central scenarios (Project, Skills CLI,
-/// or Central cards constructed without `platform_toggles`).
-fn static_platform_strip<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
-    if model.platforms.is_empty() {
-        return None;
-    }
-    let names = platform_names(model);
-    let tip = t_with(keys::skillCard::installedOn, &[("platforms", &names)]);
-    let (shown, more) = visible(&model.platforms, MAX_PLATFORM_ICONS);
-    let count = more.to_string();
-    Some(
-        div()
-            .id("platforms")
-            .flex()
-            .flex_row()
-            .flex_shrink_0()
-            .items_center()
-            .gap(spacing::XS)
+        .gap(spacing::XS);
+    let (strip, more) = if model.platform_toggles.is_empty() {
+        let names = platform_names(model);
+        let tip = t_with(keys::skillCard::installedOn, &[("platforms", &names)]);
+        let (shown, more) = visible(&model.platforms, MAX_PLATFORM_ICONS);
+        let strip = strip
             .aria_label(tip.clone())
             .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
             .children(shown.iter().map(|platform| {
                 PlatformIcon::new(platform.id.clone())
                     .size(size::PLATFORM_ICON_SM)
                     .circle(PlatformIconState::Installed)
-            }))
-            .children((more > 0).then(|| {
-                let selector_key = model.key.clone();
-                div()
-                    .id("platforms-more")
-                    .debug_selector(move || format!("skill-card-platforms-more-{selector_key}"))
-                    .cursor_default()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .text_role(TextRole::Meta)
-                    .text_color(tokens.muted)
-                    .child(t_with(keys::skillCard::moreTags, &[("count", &count)]))
-            }))
-            .into_any_element(),
-    )
+            }));
+        (strip, more)
+    } else {
+        let (shown, more) = visible(&model.platform_toggles, MAX_PLATFORM_ICONS);
+        let buttons = shown
+            .iter()
+            .enumerate()
+            .map(|(i, toggle)| controls::platform_toggle(parts, i, toggle, tokens, window, cx));
+        (strip.children(buttons), more)
+    };
+    let badge = (more > 0).then(|| controls::platform_overflow(parts, more, tokens, window, cx));
+    Some(strip.children(badge))
 }

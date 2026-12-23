@@ -5,19 +5,18 @@
 use std::rc::Rc;
 
 use gpui::{
-    accesskit::Toggled, div, AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window,
+    div, AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
 };
 
-use super::super::button::{ClickHandler, IconButton};
-use super::super::icon::{Icon, IconName};
-use super::super::menu::{Menu, MenuItem};
+use super::super::button::ClickHandler;
+use super::super::icon::Icon;
 use super::super::state::{self, Preview};
 use super::super::status::Tone;
-use super::super::toggle::checkbox_box;
 use super::super::tooltip::flat_tooltip;
-use super::model::{install_dots, visible, ActionSpec, CardModel, Chip, Dots, Summary, MAX_TAGS};
+use super::controls;
+use super::layout::Presentation;
+use super::model::{install_dots, visible, CardModel, Chip, Dots, Summary, MAX_TAGS};
 use super::selection::BarJoin;
 use crate::i18n::{keys, t, t_with};
 use crate::theme;
@@ -71,18 +70,8 @@ impl<A: Copy + 'static> Parts<A> {
     }
 
     /// Secondary actions show on hover, keyboard focus within, or selection.
-    fn revealed(&self) -> bool {
+    pub(super) fn revealed(&self) -> bool {
         self.hovered() || self.focus_within || self.ring() || self.selected()
-    }
-
-    pub(super) fn run(&self, action: A) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let handler = self.on_action.clone();
-        move |_, window, cx| {
-            cx.stop_propagation();
-            if let Some(handler) = &handler {
-                handler(action, window, cx);
-            }
-        }
     }
 
     pub(super) fn root(&self, tokens: &Tokens) -> Stateful<Div> {
@@ -122,7 +111,6 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
     } else {
         Tint::TRANSPARENT
     };
-    let (tags, more) = visible(&model.tags, MAX_TAGS);
     // Prioritize identity, selection and actions. At one grid column even
     // empty metadata slots otherwise consume all the space for the name.
     let compact = parts.columns == 1;
@@ -139,7 +127,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
         .border_color(tokens.divider)
         .bg(bg)
         .children(bar(parts.bar, &model.key, &tokens))
-        .children(checkbox(&parts, &tokens))
+        .children(controls::checkbox(&parts, &tokens))
         .child(
             div()
                 .flex()
@@ -163,12 +151,13 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                                 .flex_shrink(SOURCE_SHRINK)
                         }),
                 )
-                .children(
-                    model
-                        .summary
-                        .as_ref()
-                        .map(|s| summary(s, &tokens).flex_1().truncate().into_any_element()),
-                ),
+                .children(model.summary.as_ref().map(|s| {
+                    let key = model.key.clone();
+                    summary(s, &tokens)
+                        .debug_selector(move || format!("skill-card-summary-{key}"))
+                        .flex_1()
+                        .truncate()
+                })),
         )
         .children((parts.columns >= 3).then(|| {
             div()
@@ -179,7 +168,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 .w(geo::TAGS_W)
                 .flex_shrink_0()
                 .overflow_hidden()
-                .children(tag_chips(tags, more, &model.tags, geo::TAG_MAX_W, &tokens))
+                .children(tag_chips(&model, MAX_TAGS, geo::TAG_MAX_W, &tokens))
         }))
         .children((!compact || model.status.is_none()).then(|| {
             div()
@@ -198,7 +187,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                         .debug_selector(move || format!("skill-card-status-{key}"))
                 }))
         }))
-        .child(list_actions(&parts))
+        .child(controls::actions(&parts, Presentation::List))
         .into_any_element()
 }
 
@@ -224,39 +213,6 @@ fn bar(join: BarJoin, key: &SharedString, tokens: &Tokens) -> Option<Div> {
         BarJoin::Middle => base.top_0().bottom(-geo::DIVIDER),
         BarJoin::Last => base.top_0().bottom(geo::BAR_INSET).rounded_b(radius::PILL),
     })
-}
-
-/// The row checkbox: a pointer target only. The list owns keyboard selection
-/// (Space), so the box is not a Tab stop of its own.
-pub(super) fn checkbox<A: Copy + 'static>(parts: &Parts<A>, tokens: &Tokens) -> Option<AnyElement> {
-    let checked = parts.checked?;
-    let key = parts.model.key.clone();
-    let mut target = div()
-        .id("select")
-        .debug_selector(move || format!("skill-card-select-{key}"))
-        .role(Role::CheckBox)
-        .aria_label(t_with(
-            keys::skillCard::selectLabel,
-            &[("name", &parts.model.name)],
-        ))
-        .aria_toggled(if checked {
-            Toggled::True
-        } else {
-            Toggled::False
-        })
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .size(spacing::XL)
-        .child(checkbox_box(checked, false, parts.hovered(), tokens));
-    if let Some(on_toggle) = parts.on_toggle.clone() {
-        target = target.on_click(move |event, window, cx| {
-            cx.stop_propagation();
-            on_toggle(event, window, cx);
-        });
-    }
-    Some(target.into_any_element())
 }
 
 /// The name; a link to the detail view when the scenario has one.
@@ -362,13 +318,13 @@ pub(super) fn chip(
 }
 
 /// Up to two tags, then "+N" naming the rest in its tooltip.
-pub(super) fn tag_chips(
-    shown: &[SharedString],
-    more: usize,
-    all: &[SharedString],
+pub(super) fn tag_chips<A>(
+    model: &CardModel<A>,
+    limit: usize,
     max_w: Pixels,
     tokens: &Tokens,
 ) -> Vec<AnyElement> {
+    let (shown, more) = visible(&model.tags, limit);
     let (wash, ink) = Tone::Neutral.colors(tokens);
     let tag = |id: ElementId, label: SharedString, tip: SharedString| {
         div()
@@ -385,21 +341,27 @@ pub(super) fn tag_chips(
             .text_role(TextRole::Meta)
             .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
             .child(div().min_w_0().truncate().child(label))
-            .into_any_element()
     };
-    let mut chips: Vec<AnyElement> = shown
-        .iter()
-        .enumerate()
-        .map(|(i, label)| tag(("tag", i).into(), label.clone(), label.clone()))
-        .collect();
+    let mut chips = Vec::with_capacity(shown.len() + usize::from(more > 0));
+    for (i, label) in shown.iter().enumerate() {
+        let key = model.key.clone();
+        chips.push(
+            tag(("tag", i).into(), label.clone(), label.clone())
+                .debug_selector(move || format!("skill-card-tag-{key}-{i}"))
+                .into_any_element(),
+        );
+    }
     if more > 0 {
         let count = more.to_string();
-        let rest = all[shown.len()..].join(", ");
-        chips.push(tag(
-            "tags-more".into(),
-            t_with(keys::skillCard::moreTags, &[("count", &count)]),
-            t_with(keys::skillCard::moreTagsLabel, &[("tags", &rest)]),
-        ));
+        let rest = model.tags[shown.len()..].join(", ");
+        chips.push(
+            tag(
+                "tags-more".into(),
+                t_with(keys::skillCard::moreTags, &[("count", &count)]),
+                t_with(keys::skillCard::moreTagsLabel, &[("tags", &rest)]),
+            )
+            .into_any_element(),
+        );
     }
     chips
 }
@@ -418,8 +380,10 @@ pub(super) fn platform_names<A>(model: &CardModel<A>) -> String {
 fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
     let names = platform_names(model);
     let tip = t_with(keys::skillCard::installedOn, &[("platforms", &names)]);
+    let key = model.key.clone();
     let group = div()
         .id("dots")
+        .debug_selector(move || format!("skill-card-dots-{key}"))
         .flex()
         .flex_row()
         .items_center()
@@ -440,135 +404,4 @@ fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
         }
     };
     Some(group.into_any_element())
-}
-
-fn action_button<A: Copy + 'static>(
-    parts: &Parts<A>,
-    index: usize,
-    spec: &ActionSpec<A>,
-) -> IconButton {
-    let label: SharedString = match &spec.tooltip {
-        Some(why) => format!("{} — {why}", spec.label).into(),
-        None => spec.label.clone(),
-    };
-    IconButton::new(("action", index), spec.icon.icon(), label)
-        .disabled(!spec.enabled && !spec.busy)
-        .loading(spec.busy)
-        .tab_stop(parts.focus_within)
-        .on_click(parts.run(spec.action))
-}
-
-/// Width of `slots` action slots.
-fn slots_width(slots: usize) -> gpui::Pixels {
-    let gaps = slots.saturating_sub(1) as f32;
-    geo::ACTION_SLOT * slots as f32 + geo::ACTION_GAP * gaps
-}
-
-/// List actions: the primary one always, the rest only when revealed. The
-/// area keeps its full width either way, so nothing shifts on hover.
-fn list_actions<A: Copy + 'static>(parts: &Parts<A>) -> Stateful<Div> {
-    let key = parts.model.key.clone();
-    let revealed = parts.revealed();
-    let actions = &parts.model.actions;
-    div()
-        .id("actions")
-        .debug_selector(move || format!("skill-card-actions-{key}"))
-        .flex()
-        .flex_row()
-        .flex_shrink_0()
-        .items_center()
-        .justify_end()
-        .gap(geo::ACTION_GAP)
-        .w(slots_width(actions.len()))
-        .children(actions.iter().enumerate().map(|(i, spec)| {
-            let shown = (i == 0 || revealed).then(|| action_button(parts, i, spec));
-            slot(&parts.model.key, i, shown, spec.enabled && !spec.busy)
-        }))
-}
-
-/// One action slot: the control, or an empty box of the same size that keeps
-/// the area's width while the actions are hidden.
-fn slot(
-    key: &SharedString,
-    index: usize,
-    control: Option<impl IntoElement>,
-    interactive: bool,
-) -> Div {
-    let key = key.clone();
-    match control {
-        Some(control) => {
-            let mut slot = div()
-                .debug_selector(move || format!("skill-card-action-{key}-{index}"))
-                .flex_shrink_0()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(control);
-            if !interactive {
-                slot = slot.cursor_default();
-            }
-            slot
-        }
-        None => div()
-            .debug_selector(move || format!("skill-card-hidden-{key}-{index}"))
-            .size(geo::ACTION_SLOT)
-            .flex_shrink_0(),
-    }
-}
-
-/// Grid actions: the primary one and, when revealed, "More" with the rest.
-pub(super) fn grid_actions<A: Copy + 'static>(parts: &Parts<A>) -> Stateful<Div> {
-    let key = parts.model.key.clone();
-    let actions = &parts.model.actions;
-    let more = actions.len() > 1;
-    let mut area = div()
-        .id("actions")
-        .debug_selector(move || format!("skill-card-actions-{key}"))
-        .flex()
-        .flex_row()
-        .flex_shrink_0()
-        .items_center()
-        .justify_end()
-        .gap(geo::ACTION_GAP)
-        .w(slots_width(actions.len().min(1) + usize::from(more)))
-        .children(actions.first().map(|spec| {
-            slot(
-                &parts.model.key,
-                0,
-                Some(action_button(parts, 0, spec)),
-                spec.enabled && !spec.busy,
-            )
-        }));
-    if more {
-        let menu = parts.revealed().then(|| more_menu(parts));
-        area = area.child(slot(&parts.model.key, 1, menu, true));
-    }
-    area
-}
-
-fn more_menu<A: Copy + 'static>(parts: &Parts<A>) -> impl IntoElement {
-    let name = &parts.model.name;
-    let label = t_with(keys::skillCard::moreActionsLabel, &[("name", name)]);
-    let items = parts.model.actions[1..]
-        .iter()
-        .enumerate()
-        .map(|(i, spec)| {
-            let handler = parts.on_action.clone();
-            let action = spec.action;
-            MenuItem::new(("more-item", i), spec.label.clone(), move |window, cx| {
-                if let Some(handler) = &handler {
-                    handler(action, window, cx);
-                }
-            })
-            .icon(spec.icon.icon())
-            .danger(spec.danger)
-            .disabled(!spec.enabled)
-        })
-        .collect();
-    Menu::new(
-        "more",
-        IconButton::new("more-trigger", IconName::Ellipsis, label.clone())
-            .tab_stop(parts.focus_within),
-        items,
-    )
-    .label(label)
 }
