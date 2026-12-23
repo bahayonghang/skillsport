@@ -1766,6 +1766,8 @@ fn check_remote_reload(cx: &mut TestAppContext, kind: TargetKind) {
 }
 
 fn assert_shell_keyboard_reachable(h: &support::shell::Harness, cx: &mut VisualTestContext) {
+    let expanded = bounds(cx, "sidebar").size.width;
+    assert!(expanded > token_size::SIDEBAR_RAIL_W);
     press(cx, "tab");
     assert!(cx.update(|window, cx| {
         window.focused(cx).is_some()
@@ -1774,6 +1776,11 @@ fn assert_shell_keyboard_reachable(h: &support::shell::Harness, cx: &mut VisualT
                 .iter()
                 .any(|context| context.contains("AppShell"))
     }));
+    // The shell root also handles Ctrl+K. Activate the focused sidebar toggle first.
+    press(cx, "enter");
+    assert_eq!(bounds(cx, "sidebar").size.width, token_size::SIDEBAR_RAIL_W);
+    press(cx, "enter");
+    assert_eq!(bounds(cx, "sidebar").size.width, expanded);
     press(cx, "ctrl-k");
     assert!(cx.update(|window, cx| h.view.read(cx).palette(window, cx).is_some()));
     press(cx, "escape");
