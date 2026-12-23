@@ -51,7 +51,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
 | Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `gallery/` (debug `--gallery`) |
 | Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` (virtual `CardList`, body clicks, selection and keyboard), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs` |
-| Central | `shell/central/` toolbar, facets, bottom floating bulk dock (`bulk_dock.rs`) and updates workbench (`updates/{footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
+| Central | `shell/central/` toolbar, facets, bottom floating bulk dock (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
@@ -111,8 +111,12 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   and the empty states in `updates/list.rs`; 40 px repository status rows of a
   running check in `updates/checking.rs`), and a runtime-derived
   pinned 64 px action bar in `updates/footer.rs` (inventory actions and the
-  selection note in `updates/footer/inventory.rs`; `resolve_frame` in
-  `updates/footer.rs` picks the height from the same state).
+  selection note in `updates/footer/inventory.rs`).
+  `Center::transition` in `updates.rs` publishes the same `Phase`
+  (`updates/presentation.rs`) for the body, footer and height on Platform scan,
+  command start or completion, queued review and reset cancellation. Loads and
+  previews retain the previous height cap; tab, selection and sub-pane changes
+  update controls without resizing the dialog.
   `updates/background.rs` owns check notifications, the one-shot opening for
   the original target (`Background::open`), and write invalidation. `Origin`
   distinguishes direct checks, matching first loads, and ordinary readbacks for
@@ -129,8 +133,9 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   workspace body, and the `step_back_*` tokens live in `src/theme/tokens.rs`;
   see `tests/workspace_step_back.rs`. For the rest see
   `tests/central_updates.rs` (heights and empty states in
-  `tests/central_updates/frames.rs`, check progress and background results in
-  `tests/central_updates/progress.rs`), `tests/ui_overlay.rs`,
+  `tests/central_updates/frames.rs`, check progress, background results,
+  Platform scans and queued reviews in `tests/central_updates/progress.rs`),
+  `tests/ui_overlay.rs`,
   `tests/design_drift.rs`, `tests/contrast.rs`, and `tests/platform_page.rs`.
 - GPUI platform pages start at `crates/skillport-desktop/src/shell/platform.rs`.
   `models/platforms/catalog.rs` scopes reads and cleanup scans to one target and agent.
