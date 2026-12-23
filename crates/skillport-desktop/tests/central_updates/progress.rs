@@ -484,8 +484,7 @@ fn loads_and_target_switches_stay_silent(
     let held = leave_a_sync_check(cx, h, pool);
     switch(cx, h, "wsl-ubuntu");
     switch(cx, h, "local");
-    held.finish(cx, h);
-    settle(cx, |cx| h.central.read(cx).library().is_some());
+    held.finish_stale(cx, h);
     assert!(toast_messages(cx).is_empty(), "a check of a left target");
     // The switch cleared the selection.
     assert_eq!(reopen(cx, h), DEFAULT_SCOPE);
@@ -667,8 +666,8 @@ fn a_write_from_a_previous_generation_is_not_delivered(
     }));
     switch(cx, h, "wsl-ubuntu");
     switch(cx, h, "local");
-    held.finish(cx, h);
-    settle(cx, |cx| h.central.read(cx).library().is_some());
+    held.finish_stale(cx, h);
+    assert!(toast_messages(cx).is_empty(), "a write of a left target");
     open(cx, h, pool, Review::empty());
     assert_eq!(stored_scope(cx), SYNC_SCOPE);
     assert_empty(cx, CLEAN, false, "stale write ignored");
@@ -727,6 +726,12 @@ fn other_entries_do_not_claim_a_check(cx: &mut VisualTestContext, h: &Harness, p
     close(cx);
 }
 
+enum BeforeSync {
+    Direct,
+    Retry(usize),
+    Automatic,
+}
+
 /// The real preview uses the locally rejected branch set up above. Supply
 /// the repository outcome through the same Preview event as the model.
 fn preview_repository(
@@ -734,7 +739,7 @@ fn preview_repository(
     h: &Harness,
     pool: &db::DbPool,
     mut review: Review,
-    before_sync: Vec<String>,
+    confirmation: BeforeSync,
 ) {
     tap(cx, "central-check-updates");
     tap(cx, "update-mode-sync");
@@ -746,16 +751,41 @@ fn preview_repository(
     assert!(cx.debug_bounds("update-check").is_none());
     assert!(cx.debug_bounds("close-check").is_none());
     review.repository = true;
-    end(
-        cx,
-        h,
-        Kind::Preview,
+    let preview = |before_sync| {
         Ok(Outcome {
             before_sync,
             ..outcome(review)
-        }),
-    );
-    held.release(cx, h);
+        })
+    };
+    if matches!(confirmation, BeforeSync::Automatic) {
+        // Retire the offline command without changing the shell's target or
+        // dismissing its pending dialog. As in a real completion, the model
+        // must be free to accept Confirm when the preview reaches the dialog.
+        h.central
+            .update(cx, |model, cx| model.reload_for_target(cx));
+        held.finish_stale(cx, h);
+        let pool = pool.clone();
+        cx.foreground_executor()
+            .block_test(runtime::spawn(async move {
+                seed_manual_update(&pool, "fail-skill-0").await;
+            }))
+            .unwrap();
+        end(cx, h, Kind::Preview, preview(vec!["fail-skill-0".into()]));
+        wait(cx, "update-select-fail-skill-0");
+    } else if let BeforeSync::Retry(rows) = confirmation {
+        // A busy model rejects the nested command. Retry from the error UI.
+        end(cx, h, Kind::Preview, preview(vec!["upd-000".into()]));
+        held.release(cx, h);
+        let held = Held::new(pool);
+        tap(cx, "load");
+        end(cx, h, Kind::Load, Ok(outcome(updates(rows))));
+        held.release(cx, h);
+    } else {
+        end(cx, h, Kind::Preview, preview(Vec::new()));
+        held.release(cx, h);
+        return;
+    }
+    wait(cx, "defer-updates");
 }
 
 fn finish_write(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool, button: &'static str) {
@@ -789,20 +819,13 @@ fn repository_review_after_preview_or_confirmation(
             review.data.unsupported = review_with(&["update-tab-unsupported"], 10)
                 .data
                 .unsupported;
-            let before_sync = if queued {
-                vec!["upd-000".into()]
+            let confirmation = if queued {
+                BeforeSync::Retry(confirm_rows)
             } else {
-                Vec::new()
+                BeforeSync::Direct
             };
-            preview_repository(cx, h, pool, review, before_sync);
+            preview_repository(cx, h, pool, review, confirmation);
             if queued {
-                // The held preview prevents the nested command from taking the
-                // model lock. Load its confirmation after releasing the preview.
-                let held = Held::new(pool);
-                tap(cx, "load");
-                end(cx, h, Kind::Load, Ok(outcome(updates(confirm_rows))));
-                held.release(cx, h);
-                wait(cx, "defer-updates");
                 if rows == 3 {
                     assert_frame(cx, Frame::Workbench, "four queued updates");
                     tap(cx, "defer-updates");
@@ -843,7 +866,7 @@ fn repository_reviews_distinguish_direct_queued_and_written(
             leave_a_sync_check(cx, h, pool).finish(cx, h);
             expire_toasts(cx);
         }
-        preview_repository(cx, h, pool, Review::empty(), Vec::new());
+        preview_repository(cx, h, pool, Review::empty(), BeforeSync::Direct);
         assert_empty(cx, CLEAN, false, "direct repository preview");
         close(cx);
         open(cx, h, pool, Review::empty());
@@ -858,14 +881,7 @@ fn repository_reviews_distinguish_direct_queued_and_written(
     }
 
     for apply in [false, true] {
-        preview_repository(cx, h, pool, Review::empty(), vec!["upd-000".into()]);
-        // As in UC-02 the held preview prevented the nested confirmation from
-        // acquiring Central's lock. Retry its load once the real preview ends.
-        let held = Held::new(pool);
-        tap(cx, "load");
-        end(cx, h, Kind::Load, Ok(outcome(updates(1))));
-        held.release(cx, h);
-        wait(cx, "defer-updates");
+        preview_repository(cx, h, pool, Review::empty(), BeforeSync::Automatic);
         if apply {
             finish_write(cx, h, pool, "confirm-update");
         } else {
@@ -883,7 +899,7 @@ fn repository_reviews_distinguish_direct_queued_and_written(
         h,
         pool,
         review_with(&["update-tab-missing"], 1),
-        Vec::new(),
+        BeforeSync::Direct,
     );
     tap(cx, "apply-decisions");
     finish_write(cx, h, pool, "approve-decisions");

@@ -90,6 +90,22 @@ impl Held {
         redraw(cx);
     }
 
+    /// Changing generation already cleared `mutating`. Wait for the actual
+    /// command (including readback) to exit, then drain its GPUI continuation.
+    pub(super) fn finish_stale(self, cx: &mut VisualTestContext, h: &Harness) {
+        let runtime = cx
+            .foreground_executor()
+            .block_test(runtime::spawn(async {
+                tokio::runtime::Handle::current().metrics()
+            }))
+            .unwrap();
+        self.release.send(()).unwrap();
+        settle(cx, |cx| {
+            runtime.num_alive_tasks() == 0 && h.central.read(cx).library().is_some()
+        });
+        cx.run_until_parked();
+    }
+
     /// Let the real command finish; the dialog no longer waits for it.
     pub(super) fn release(self, cx: &mut VisualTestContext, h: &Harness) {
         self.finish(cx, h);

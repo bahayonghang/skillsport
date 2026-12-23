@@ -712,6 +712,16 @@ fn open_with_review(
     support::shell::settle(cx, |cx| !central.read(cx).mutating());
 }
 
+async fn seed_manual_update(pool: &db::DbPool, id: &str) {
+    let state: db::SkillUpdateState = serde_json::from_value(serde_json::json!({
+        "skill_id": id,
+        "source_type": "manual",
+        "status": "update_available"
+    }))
+    .unwrap();
+    db::upsert_skill_update_state(pool, &state).await.unwrap();
+}
+
 #[gpui::test]
 fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     cx: &mut TestAppContext,
@@ -720,7 +730,10 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     let dir = tempfile::tempdir().unwrap();
     paths::set_app_data_dir_override(dir.path()).unwrap();
     let core = CoreState::pending();
-    let state=cx.foreground_executor().block_test(runtime::spawn(async{
+    // Keep SQLite's long-lived pool maintenance off the command runtime so
+    // the mounted test can drain all core work after a target change.
+    let fixture = runtime::CoreRuntime::new(1).unwrap();
+    let state=cx.foreground_executor().block_test(fixture.spawn(async{
         let state=test_support::app_state(test_support::mem_pool_single_conn().await);
         for agent in db::get_all_agents(&state.db).await.unwrap(){
             let root=if agent.id=="central"{paths::central_skills_dir()}else{paths::app_data_dir().join("platforms").join(&agent.id)};
@@ -729,8 +742,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         for id in ["alpha","beta"]{
             test_support::seed_central_skill(&state.db,&paths::central_skills_dir().join(id),id,"fixture").await;
         }
-        let update:db::SkillUpdateState=serde_json::from_value(serde_json::json!({"skill_id":"beta","source_type":"manual","status":"update_available"})).unwrap();
-        db::upsert_skill_update_state(&state.db,&update).await.unwrap();
+        seed_manual_update(&state.db, "beta").await;
         db::upsert_pending_addition(&state.db,&db::SkillRepositoryPendingAddition{
              repository_id:db::get_local_unknown_repository(&state.db).await.unwrap().id,
              source_path:"skills/beta".into(),skill_id:"beta".into(),skill_name:"Beta".into(),
@@ -1813,15 +1825,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
                         "manual fail fixture",
                     )
                     .await;
-                    let state: db::SkillUpdateState = serde_json::from_value(serde_json::json!({
-                        "skill_id": id,
-                        "source_type": "manual",
-                        "status": "update_available"
-                    }))
-                    .unwrap();
-                    db::upsert_skill_update_state(&pool_fail, &state)
-                        .await
-                        .unwrap();
+                    seed_manual_update(&pool_fail, &id).await;
                 }
             }))
             .unwrap();
