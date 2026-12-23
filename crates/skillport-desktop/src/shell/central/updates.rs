@@ -8,8 +8,8 @@ use crate::views::central::updates::{
     resolve_check_scope, CheckRepo, CheckScopeInput, Draft, Opener, ResolvedCheckScope, Review, Tab,
 };
 use background::Origin;
-use footer::{Frame, Pending};
 use gpui::{Div, FocusHandle, Pixels, WeakEntity};
+use presentation::{Pending, Phase, Runtime};
 use skillport_core::services::central_updates::inventory::{
     MirrorPlan, SkillRefreshMode, SkillRefreshScope, SkillRefreshScopeKind,
     UnsupportedSkillReasonCode,
@@ -26,6 +26,7 @@ mod edit;
 mod footer;
 mod inventory;
 mod list;
+mod presentation;
 mod progress;
 mod reset;
 mod tabs;
@@ -159,8 +160,7 @@ impl CentralPage {
         let dismiss_on_backdrop = !confirm;
         let preference = self.preferences.read(cx).sources.clone();
         let locked = Rc::new(Cell::new(false));
-        let frame = Frame::Compact;
-        let height = Rc::new(Cell::new(frame.height()));
+        let height = Rc::new(Cell::new(size::UPDATE_DIALOG_COMPACT_H));
         let page = cx.weak_entity();
         let local = self.target.read(cx).state().active().kind == TargetKind::Local;
         let view = cx.new(|cx: &mut Context<Center>| {
@@ -173,8 +173,7 @@ impl CentralPage {
             .detach();
             cx.observe(&self.central, |_, _, cx| cx.notify()).detach();
             cx.subscribe_in(&self.central, w, |this, _, event: &Updated, w, cx| {
-                this.finish(event, w, cx);
-                this.sync_frame(w, cx)
+                this.transition(Change::Finished(event), w, cx)
             })
             .detach();
             cx.observe(&preference, |this, p, cx| {
@@ -225,7 +224,11 @@ impl CentralPage {
                 mode_initialized: false,
                 manual_mode_selected: false,
                 pending: None,
-                frame,
+                phase: Runtime {
+                    check,
+                    ..Default::default()
+                }
+                .phase(),
                 height: height.clone(),
                 expanded: false,
                 locked: locked.clone(),
@@ -292,13 +295,17 @@ impl CentralPage {
             }
             Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), w, cx)),
             Open::Load => view.update(cx, |m, cx| m.run(Command::Load, w, cx)),
-            Open::Scan(data) => view.update(cx, |m, cx| {
-                m.present(data, Origin::Stored);
-                m.sync_frame(w, cx);
-                cx.notify()
-            }),
+            Open::Scan(data) => view.update(cx, |m, cx| m.transition(Change::Scan(data), w, cx)),
         }
     }
+}
+
+enum Change<'a> {
+    Scan(Arc<Review>),
+    Start(Command),
+    Finished(&'a Updated),
+    Continue,
+    CancelReset,
 }
 
 struct Center {
@@ -323,8 +330,8 @@ struct Center {
     manual_mode_selected: bool,
     /// Presentation phase and origin of a successful result are independent.
     pending: Option<(Pending, Origin)>,
-    frame: Frame,
-    /// Dialog height shared with the overlay layer; follows `frame`.
+    phase: Phase,
+    /// Unclamped height shared with the overlay layer.
     height: Rc<Cell<Pixels>>,
     expanded: bool,
     locked: Rc<Cell<bool>>,
@@ -412,14 +419,6 @@ impl Center {
     pub(super) fn is_locked(&self) -> bool {
         self.locked.get()
     }
-    pub(super) fn busy(&self) -> bool {
-        self.pending.is_some()
-    }
-    pub(super) fn is_terminal_summary(&self) -> bool {
-        (self.confirm || !self.opener.agents.is_empty())
-            && self.report.is_some()
-            && self.review.is_some()
-    }
     fn set_locked(&self, locked: bool, w: &mut Window, cx: &mut App) {
         self.locked.set(locked);
         ui::notify_modal(w, cx);
@@ -476,6 +475,50 @@ impl Center {
         self.focus.focus(window, cx);
         cx.notify();
     }
+    fn run(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
+        self.transition(Change::Start(command), w, cx);
+    }
+
+    /// Publish only the final state, even if a completion starts a confirmation
+    /// or resumes a queued review. Local pane, tab and selection edits stay local.
+    fn transition(&mut self, change: Change<'_>, w: &mut Window, cx: &mut Context<Self>) {
+        match change {
+            Change::Finished(event) => self.finish(event, w, cx),
+            _ if self.is_locked() => return,
+            Change::Scan(data) => self.present(data, Origin::Stored),
+            Change::Start(command) => {
+                if self.pending.is_some() {
+                    return;
+                }
+                self.start(command, w, cx);
+            }
+            Change::Continue => self.proceed(w, cx),
+            Change::CancelReset => {
+                self.reset = None;
+                self.error = None;
+                self.focus.focus(w, cx);
+            }
+        }
+        self.phase = Runtime {
+            pending: self.pending.map(|(pending, _)| pending),
+            reset_rows: self.reset.as_ref().map(reset::Preview::preview_count),
+            check: self.check,
+            terminal_summary: (self.confirm || !self.opener.agents.is_empty())
+                && self.report.is_some()
+                && self.review.is_some(),
+            review_rows: self.review.as_ref().map(|review| review.longest_visible()),
+            confirm: self.confirm,
+        }
+        .phase();
+        let last = self.height.get();
+        let height = self.phase.height(last);
+        if height != last {
+            self.height.set(height);
+            ui::notify_modal(w, cx);
+        }
+        cx.notify();
+    }
+
     fn present(&mut self, r: Arc<Review>, origin: Origin) {
         self.origin = origin;
         self.reset_inventory_scroll();
@@ -484,22 +527,18 @@ impl Center {
         self.review = Some(r);
     }
     fn proceed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.is_locked() {
-            return;
-        }
         if let Some(review) = self.queued.take() {
             self.confirm = false;
             self.pane = Pane::List;
             // Updates found by the same check may have been skipped or failed.
             self.present(review, Origin::Stored);
-            self.sync_frame(w, cx);
             self.focus.focus(w, cx);
-            cx.notify();
         }
     }
-    fn run(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy() || self.is_locked() {
-            return;
+    fn start(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(command, Command::Load) {
+            self.review = None;
+            self.draft = None;
         }
         self.error = None;
         self.report = None;
@@ -537,8 +576,6 @@ impl Center {
         } else {
             self.error = Some(t(keys::shell::operationFailed))
         }
-        self.sync_frame(w, cx);
-        cx.notify();
     }
     fn finish(&mut self, event: &Updated, w: &mut Window, cx: &mut Context<Self>) {
         self.set_locked(false, w, cx);
@@ -555,7 +592,6 @@ impl Center {
             }
             if let Some(preview) = &outcome.reset {
                 self.reset = Some(reset::Preview::new(preview.clone()));
-                cx.notify();
                 return;
             }
             if !outcome.before_sync.is_empty() {
@@ -563,7 +599,7 @@ impl Center {
                     self.queued = Some(review.clone());
                     self.confirm = true;
                     self.check = false;
-                    self.run(Command::Confirm(outcome.before_sync.clone()), w, cx);
+                    self.start(Command::Confirm(outcome.before_sync.clone()), w, cx);
                     return;
                 }
             }
@@ -606,7 +642,6 @@ impl Center {
                 self.error = Some(message)
             }
         }
-        cx.notify()
     }
     fn settings(&self, id: &'static str, w: &mut Window, cx: &mut Context<Self>) {
         if self.is_locked() {
@@ -624,12 +659,9 @@ impl Center {
 impl Render for Center {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut top: Vec<gpui::AnyElement> = Vec::new();
-        if self.report.is_some()
-            && !self.busy()
-            && self.reset.is_none()
-            && !self.check
-            && self.pane == Pane::List
-        {
+        let show_report =
+            self.phase.shows_report() && self.pane == Pane::List && self.report.is_some();
+        if show_report {
             top.push(self.result_summary(cx).into_any_element());
         }
         if let Some(err) = self.error.clone() {
@@ -641,18 +673,26 @@ impl Render for Center {
                     .into_any_element(),
             );
         }
-        let frame = if self.busy() {
-            self.checking_frame(cx)
-                .unwrap_or_else(|| BodyFrame::scrollable(self.progress(cx)))
-        } else if self.reset.is_some() {
-            BodyFrame::scrollable(self.reset_form(cx))
-        } else if self.check {
-            BodyFrame::scrollable(self.check_form(window, cx))
-        } else {
-            self.inventory_frame(window, cx)
+        let frame = match self.phase {
+            Phase::Waiting(_) => self
+                .checking_frame(cx)
+                .unwrap_or_else(|| BodyFrame::scrollable(self.progress(cx))),
+            Phase::Reset(_) => BodyFrame::scrollable(self.reset_form(cx)),
+            Phase::Check => BodyFrame::scrollable(self.check_form(window, cx)),
+            Phase::Summary => BodyFrame {
+                top: Vec::new(),
+                middle: div().flex_1().min_h_0().into_any_element(),
+            },
+            Phase::Unavailable => BodyFrame::scrollable(tagged(
+                "load",
+                Button::new("load", t(keys::common::retry))
+                    .disabled(self.is_locked())
+                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::Load, w, cx))),
+            )),
+            Phase::Inventory(_) | Phase::Confirm(_) => self.inventory_frame(window, cx),
         };
         top.extend(frame.top);
-        let middle = if self.report_has_expanded_errors() {
+        let middle = if show_report && self.expanded {
             self.result_errors(cx).into_any_element()
         } else {
             frame.middle

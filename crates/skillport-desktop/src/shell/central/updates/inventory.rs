@@ -71,7 +71,6 @@ impl Center {
                             options[index].0,
                             m.scope.mode.unwrap_or(SkillRefreshMode::Regular),
                         );
-                        m.review = None;
                         m.run(Command::Load, w, cx);
                     })
                     .ok();
@@ -94,7 +93,6 @@ impl Center {
                         } else {
                             SkillRefreshMode::Sync
                         });
-                        m.review = None;
                         m.run(Command::Load, w, cx);
                     })
                     .ok();
@@ -199,26 +197,17 @@ impl Center {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> BodyFrame {
-        if self.is_terminal_summary() {
-            return BodyFrame {
-                top: Vec::new(),
-                middle: div().flex_1().min_h_0().into_any_element(),
-            };
-        }
-        let Some(review) = &self.review else {
-            return BodyFrame::scrollable(tagged(
-                "load",
-                Button::new("load", t(keys::common::retry))
-                    .disabled(self.is_locked())
-                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::Load, w, cx))),
-            ));
-        };
+        let review = self
+            .review
+            .as_ref()
+            .expect("inventory phase requires a review");
+        let d = self
+            .draft
+            .as_ref()
+            .expect("inventory phase requires a draft");
         let len = review.count(self.tab);
-        let Some(d) = self.draft.as_ref() else {
-            return BodyFrame::scrollable(stack());
-        };
         let mut top: Vec<gpui::AnyElement> = Vec::new();
-        if self.confirm {
+        if matches!(self.phase, Phase::Confirm(_)) {
             if len == 0 {
                 return BodyFrame::scrollable(t(c::updateConfirmEmpty));
             }
@@ -486,7 +475,7 @@ impl Center {
                     .debug_selector(move || selector.clone())
                     .child(check),
             );
-            if !self.confirm {
+            if !matches!(self.phase, Phase::Confirm(_)) {
                 let source_label = t(u::sourceDetails);
                 let text_tag = format!("update-source-{i}-text:{source_label}");
                 header = header.child(

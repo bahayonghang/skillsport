@@ -109,15 +109,6 @@ impl Center {
         body
     }
 
-    pub(super) fn report_has_expanded_errors(&self) -> bool {
-        !self.busy()
-            && self.reset.is_none()
-            && !self.check
-            && self.pane == Pane::List
-            && self.expanded
-            && self.report.as_ref().is_some_and(|r| !r.failures.is_empty())
-    }
-
     pub(super) fn result_summary(&self, cx: &Context<Self>) -> Div {
         let Some(r) = &self.report else {
             return stack();
@@ -157,7 +148,7 @@ impl Center {
                 ),
             ));
         }
-        if !self.confirm && self.opener.agents.is_empty() {
+        if self.phase != super::Phase::Summary && self.opener.agents.is_empty() {
             actions = actions.child(
                 Button::new("dismiss-updates", t(labels::dismissResult))
                     .ghost()

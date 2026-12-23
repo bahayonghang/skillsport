@@ -41,6 +41,7 @@ pub(super) fn check_progress_and_background_results(
     every_delivered_write_invalidates_the_single_slot(cx, h, pool);
     a_write_from_a_previous_generation_is_not_delivered(cx, h, pool);
     other_entries_do_not_claim_a_check(cx, h, pool);
+    repository_review_after_preview_or_confirmation(cx, h, pool);
     repository_reviews_distinguish_direct_queued_and_written(cx, h, pool);
 }
 
@@ -299,6 +300,24 @@ fn an_open_dialog_reports_only_retries(cx: &mut VisualTestContext, h: &Harness, 
     held.finish(cx, h);
     wait(cx, "update-inventory-list");
     assert!(toast_messages(cx).is_empty(), "the result is on screen");
+
+    // Unlike a write readback, a fresh check or retry starts from the defaults.
+    let mixed = || review_with(&["update-tab-updates", "update-tab-failed"], 1);
+    close(cx);
+    open(cx, h, pool, mixed());
+    for (button, kind) in [
+        ("refresh-inventory", Kind::Refresh),
+        ("retry-repository-0", Kind::Retry(vec!["bad-repo-0".into()])),
+    ] {
+        tap(cx, "update-select-upd-000");
+        assert_footer_selection(cx, "Nothing selected", "Apply selected (0)");
+        tap(cx, "update-tab-failed");
+        let held = Held::new(pool);
+        tap(cx, button);
+        end(cx, h, kind, Ok(outcome(mixed())));
+        held.release(cx, h);
+        assert_footer_selection(cx, "1 update", "Apply selected (1)");
+    }
 
     // Retry only the first of two failed repositories. The second still fails
     // in both outcomes and must not be counted against this retry.
@@ -687,6 +706,20 @@ fn other_entries_do_not_claim_a_check(cx: &mut VisualTestContext, h: &Harness, p
     });
     wait(cx, "update-inventory-list");
     assert_empty(cx, "No recorded results", true, "scan cannot claim a check");
+    assert_frame(cx, Frame::Compact, "empty Platform scan");
+    close(cx);
+
+    h.central.update(cx, |_, cx| {
+        cx.emit(Scanned {
+            target: "local".into(),
+            agent: "fixture".into(),
+            review: std::sync::Arc::new(review_with(&["update-tab-leftovers"], 4)),
+        });
+    });
+    wait(cx, "edit-cleanup-3");
+    assert_frame(cx, Frame::Workbench, "Platform scan with four leftovers");
+    assert_in_action_bar(cx, &["apply-decisions"], "Platform scan");
+    assert!(cx.debug_bounds("clear-inventory").is_none());
     close(cx);
     open(cx, h, pool, Review::empty());
     assert_eq!(stored_scope(cx), SYNC_SCOPE);
@@ -707,6 +740,11 @@ fn preview_repository(
     tap(cx, "update-mode-sync");
     let held = Held::new(pool);
     tap(cx, "preview-repository");
+    wait(cx, "update-stop");
+    assert_compact_dialog_size(cx, 1200., 800., 1024., 480., "running repository preview");
+    assert_in_action_bar(cx, &["update-stop"], "running repository preview");
+    assert!(cx.debug_bounds("update-check").is_none());
+    assert!(cx.debug_bounds("close-check").is_none());
     review.repository = true;
     end(
         cx,
@@ -736,6 +774,63 @@ fn finish_write(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool, butt
         }),
     );
     held.release(cx, h);
+}
+
+fn repository_review_after_preview_or_confirmation(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+) {
+    for (rows, confirm_rows, expected) in [(3, 4, Frame::Compact), (4, 3, Frame::Workbench)] {
+        for queued in [false, true] {
+            // Added is selected, Skipped determines the frame, Unsupported is hidden.
+            let mut review = review_with(&["update-tab-added"], 1);
+            review.skipped = review_with(&["update-tab-skipped"], rows).skipped;
+            review.data.unsupported = review_with(&["update-tab-unsupported"], 10)
+                .data
+                .unsupported;
+            let before_sync = if queued {
+                vec!["upd-000".into()]
+            } else {
+                Vec::new()
+            };
+            preview_repository(cx, h, pool, review, before_sync);
+            if queued {
+                // The held preview prevents the nested command from taking the
+                // model lock. Load its confirmation after releasing the preview.
+                let held = Held::new(pool);
+                tap(cx, "load");
+                end(cx, h, Kind::Load, Ok(outcome(updates(confirm_rows))));
+                held.release(cx, h);
+                wait(cx, "defer-updates");
+                if rows == 3 {
+                    assert_frame(cx, Frame::Workbench, "four queued updates");
+                    tap(cx, "defer-updates");
+                } else {
+                    assert_frame(cx, Frame::Compact, "three queued updates");
+                    finish_write(cx, h, pool, "confirm-update");
+                }
+            }
+            wait(cx, "update-tab-added-active");
+            assert_frame(cx, expected, "repository review");
+            assert_in_action_bar(cx, &["apply-decisions"], "repository review");
+            for absent in [
+                "update-tab-unsupported",
+                "confirm-update",
+                "defer-updates",
+                "update-stop",
+            ] {
+                assert!(
+                    cx.debug_bounds(absent).is_none(),
+                    "{absent} in repository review"
+                );
+            }
+            tap(cx, "update-tab-skipped");
+            wait(cx, "update-tab-skipped-active");
+            assert_frame(cx, expected, "skipped items");
+            close(cx);
+        }
+    }
 }
 
 fn repository_reviews_distinguish_direct_queued_and_written(

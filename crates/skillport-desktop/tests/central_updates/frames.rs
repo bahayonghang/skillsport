@@ -362,6 +362,33 @@ fn small_windows_and_large_text_reach_the_last_item(
     }
 }
 
+fn reach_last_above_fixed_bar(
+    cx: &mut VisualTestContext,
+    region: &'static str,
+    last: &'static str,
+    action: &'static str,
+) {
+    cx.simulate_resize(size(px(760.), px(480.)));
+    set_font_percent(cx, 150);
+    let bar = assert_in_action_bar(cx, &[action], last);
+    let body = cx.debug_bounds("center-body").unwrap();
+    wheel(cx, body, -4000.);
+    let list = cx.debug_bounds(region).unwrap();
+    wheel(cx, list, -4000.);
+    let row = cx
+        .debug_bounds(last)
+        .unwrap_or_else(|| panic!("cannot reach {last}"));
+    assert!(
+        row.origin.y >= body.origin.y - px(1.)
+            && row.bottom() <= body.bottom().min(bar.origin.y) + px(1.),
+        "{last}: cannot scroll the full row above the footer: {row:?} in {body:?}"
+    );
+    assert_eq!(assert_in_action_bar(cx, &[action], last), bar);
+    set_font_percent(cx, 100);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    redraw(cx);
+}
+
 fn every_phase_has_its_frame(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
     // The first load starts compact, then the longest list decides.
     let held = Held::new(pool);
@@ -408,6 +435,8 @@ fn every_phase_has_its_frame(cx: &mut VisualTestContext, h: &Harness, pool: &db:
         let held = Held::new(pool);
         tap(cx, "preview-reset");
         assert_eq!(surface(cx), before, "{label}: preparing keeps the frame");
+        assert!(cx.debug_bounds("apply-decisions").is_none());
+        assert!(cx.debug_bounds("confirm-reset").is_none());
         let previews: Vec<_> = (0..preview)
             .map(|i| {
                 serde_json::json!({
@@ -431,8 +460,21 @@ fn every_phase_has_its_frame(cx: &mut VisualTestContext, h: &Harness, pool: &db:
         );
         wait(cx, "reset-uc08-reset-0");
         assert_frame(cx, Frame::for_rows(preview), &label);
+        assert_in_action_bar(cx, &["cancel-reset", "confirm-reset"], &label);
+        assert!(cx.debug_bounds("apply-decisions").is_none());
+        if preview == 4 {
+            reach_last_above_fixed_bar(
+                cx,
+                "reset-preview-list",
+                "reset-uc08-reset-3",
+                "confirm-reset",
+            );
+        }
         held.release(cx, h);
         tap(cx, "cancel-reset");
+        wait(cx, "update-tab-unsupported-active");
+        assert_in_action_bar(cx, &["apply-decisions"], &label);
+        assert!(cx.debug_bounds("confirm-reset").is_none());
         assert_frame(
             cx,
             Frame::for_rows(inventory),
@@ -475,6 +517,9 @@ fn confirmations_and_results_have_their_frame(
             Frame::for_rows(rows),
             &format!("{rows} updates to confirm"),
         );
+        if rows == 4 {
+            reach_last_above_fixed_bar(cx, "update-list-surface", "update-row-3", "confirm-update");
+        }
         held.release(cx, h);
 
         let held = Held::new(pool);
@@ -521,6 +566,15 @@ fn confirmations_and_results_have_their_frame(
         tap(cx, "view-update-errors");
         wait(cx, "update-errors-list");
         assert_eq!(surface(cx), before, "{label}: expanded failures");
+        assert!(cx.debug_bounds("update-inventory-list").is_none());
+        if rows == 4 {
+            reach_last_above_fixed_bar(
+                cx,
+                "update-list-surface",
+                "update-error-4",
+                "apply-decisions",
+            );
+        }
         held.release(cx, h);
         close(cx);
     }
@@ -645,15 +699,57 @@ fn reloads_keep_the_frame_until_data_arrives(
             cx.debug_bounds("update-inventory-list").is_none(),
             "{select}: the reload is pending"
         );
+        assert!(cx.debug_bounds("update-toolbar").is_none());
+        assert!(cx.debug_bounds("update-action-bar").is_none());
+        assert!(cx.debug_bounds("apply-decisions").is_none());
     };
     open(cx, h, pool, updates(4));
+
+    // Observe the same unconstrained viewport throughout both scope changes.
+    cx.simulate_resize(size(px(1920.), px(1080.)));
+    redraw(cx);
+    let loaded = |cx: &mut VisualTestContext, rows| {
+        let label = "scope readback";
+        assert_in_action_bar(cx, &["apply-decisions", "clear-inventory"], label);
+        assert!(cx.debug_bounds("update-select-upd-002").is_some());
+        assert_eq!(
+            cx.debug_bounds("update-select-upd-003").is_some(),
+            rows == 4
+        );
+        if rows == 4 {
+            assert_workbench_dialog_size(cx, 1920., 1080., 1024., 760., label);
+            assert_footer_selection(cx, "4 updates", "Apply selected (4)");
+        } else {
+            assert_compact_dialog_size(cx, 1920., 1080., 1024., 480., label);
+            assert_footer_selection(cx, "3 updates", "Apply selected (3)");
+        }
+    };
+    loaded(cx, 4);
+    for (key, scope, rows) in [
+        ("up", "Scope: All", 3),
+        ("down", "Scope: Current results", 4),
+    ] {
+        tap(cx, "update-select-upd-000");
+        let before = surface(cx);
+        let held = Held::new(pool);
+        change(cx, "update-scope", key);
+        assert_eq!(surface(cx), before, "{scope} pending");
+        answer(cx, h, Ok(outcome(updates(rows))));
+        loaded(cx, rows);
+        assert_eq!(accessible_nodes(cx, "select-trigger")[0].0, scope);
+        held.release(cx, h);
+    }
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    redraw(cx);
     let workbench = surface(cx);
 
     // Mode: a long inventory becomes short, and back.
+    tap(cx, "update-select-upd-000");
     let held = Held::new(pool);
     change(cx, "update-mode", "down");
     assert_eq!(surface(cx), workbench, "long: reload pending");
     answer(cx, h, Ok(outcome(updates(1))));
+    assert_footer_selection(cx, "1 update", "Apply selected (1)");
     assert_frame(cx, Compact, "long became short");
     held.release(cx, h);
     let compact = surface(cx);

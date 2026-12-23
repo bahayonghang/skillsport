@@ -102,93 +102,61 @@ fn approval_primary_kind_preserves_destructive_vs_primary_contract() {
 
 #[test]
 fn frame_follows_the_phase_and_the_longest_visible_list() {
-    use Frame::{Compact, Workbench};
-    let idle = FooterState::default();
-    let loaded = FooterState {
-        has_review_and_draft: true,
-        active_tab_len: 1,
+    use size::{UPDATE_DIALOG_COMPACT_H as COMPACT, UPDATE_DIALOG_MAX_H as WORKBENCH};
+    let idle = Runtime::default();
+    let loaded = Runtime {
+        review_rows: Some(9),
         ..idle
     };
-    let check = FooterState {
+    let check = Runtime {
         check: true,
         ..idle
     };
-    let busy = |state: FooterState| FooterState {
-        busy: true,
-        ..state
-    };
-    let by_length = |state: FooterState, label: &str| {
-        for last in [Compact, Workbench] {
-            for (rows, frame) in [(0, Compact), (1, Compact), (3, Compact), (4, Workbench)] {
-                assert_eq!(
-                    resolve_frame(state, None, rows, last),
-                    frame,
-                    "{label}: {rows} rows after {last:?}"
-                );
+    for last in [COMPACT, WORKBENCH] {
+        assert_eq!(check.phase().height(last), COMPACT, "check form");
+        assert_eq!(idle.phase().height(last), COMPACT, "failed load");
+        for state in [check, loaded, idle] {
+            for (pending, expected) in [
+                (Pending::Check, COMPACT),
+                (Pending::Write, COMPACT),
+                (Pending::Preview, last),
+            ] {
+                let phase = Runtime {
+                    pending: Some(pending),
+                    ..state
+                }
+                .phase();
+                assert_eq!(phase.height(last), expected, "{pending:?} progress");
             }
         }
-    };
-
-    for last in [Compact, Workbench] {
-        assert_eq!(resolve_frame(check, None, 0, last), Compact, "check form");
-        for state in [busy(check), busy(loaded), busy(idle)] {
-            for pending in [Pending::Check, Pending::Write] {
-                assert_eq!(
-                    resolve_frame(state, Some(pending), 9, last),
-                    Compact,
-                    "{pending:?} progress"
-                );
-            }
-            // A changed scope clears the review before it loads, so the state of a
-            // reload equals the first load and only the last frame tells them apart.
-            assert_eq!(
-                resolve_frame(state, Some(Pending::Preview), 0, last),
-                last,
-                "loading or preparing a preview"
-            );
-        }
-        let summary = FooterState {
+        let summary = Runtime {
             terminal_summary: true,
             confirm: true,
             ..loaded
         };
-        assert_eq!(
-            resolve_frame(summary, None, 9, last),
-            Compact,
-            "result summary"
-        );
-        assert_eq!(resolve_frame(idle, None, 0, last), Compact, "failed load");
-    }
+        assert_eq!(summary.phase().height(last), COMPACT, "result summary");
 
-    // A failed check that kept its inventory is this same state again.
-    by_length(loaded, "inventory");
-    by_length(
-        FooterState {
-            confirm: true,
-            ..loaded
-        },
-        "confirmation",
-    );
-    by_length(
-        FooterState {
-            has_reset: true,
-            ..loaded
-        },
-        "reset preview",
-    );
-    for pane in [
-        Pane::Apply,
-        Pane::Force,
-        Pane::Mirror,
-        Pane::Cleanup,
-        Pane::Clear,
-        Pane::Edit(0),
-    ] {
-        by_length(FooterState { pane, ..loaded }, &format!("{pane:?} pane"));
+        for (rows, expected) in [(0, COMPACT), (1, COMPACT), (3, COMPACT), (4, WORKBENCH)] {
+            let review = Runtime {
+                review_rows: Some(rows),
+                ..idle
+            };
+            for state in [
+                review,
+                Runtime {
+                    confirm: true,
+                    ..review
+                },
+                Runtime {
+                    reset_rows: Some(rows),
+                    ..loaded
+                },
+            ] {
+                let phase = state.phase();
+                assert_eq!(phase.height(last), expected, "{phase:?} after {last:?}");
+            }
+        }
     }
-
-    assert_eq!(Compact.height(), size::UPDATE_DIALOG_COMPACT_H);
-    assert_eq!(Workbench.height(), size::UPDATE_DIALOG_MAX_H);
 }
 
 #[test]
@@ -230,103 +198,75 @@ fn pending_commands_split_into_previews_checks_and_writes() {
 
 #[test]
 fn footer_state_derivation_follows_runtime_precedence_and_primary_budget() {
-    let loaded = FooterState {
-        has_review_and_draft: true,
+    let loaded = Runtime {
+        review_rows: Some(2),
+        ..Default::default()
+    };
+    let confirm = Runtime {
+        confirm: true,
+        ..loaded
+    };
+    let check = Runtime {
+        check: true,
+        ..confirm
+    };
+    let reset = Runtime {
+        reset_rows: Some(1),
+        ..check
+    };
+    let busy = Runtime {
+        pending: Some(Pending::Write),
+        ..reset
+    };
+    let list = FooterState {
         active_tab_len: 2,
         ..Default::default()
     };
+    let footer = |state: Runtime| resolve_footer_kind(state.phase(), list);
+
+    assert_eq!(footer(busy), FooterKind::Hidden);
+    assert_eq!(footer(reset), FooterKind::Reset);
+    assert_eq!(footer(check), FooterKind::Check);
     assert_eq!(
-        resolve_footer_kind(FooterState {
-            busy: true,
-            has_active_update_job: true,
-            has_reset: true,
-            check: true,
-            confirm: true,
-            ..loaded
-        }),
-        FooterKind::Progress
-    );
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            busy: true,
-            has_reset: true,
-            check: true,
-            confirm: true,
-            ..loaded
+        footer(Runtime {
+            terminal_summary: true,
+            ..confirm
         }),
         FooterKind::Hidden
     );
-    // A running check replaces the actions of the phase it started from; a write
-    // job keeps its own footer.
-    for (has_active_update_job, kind) in
-        [(false, FooterKind::Checking), (true, FooterKind::Progress)]
-    {
+    assert_eq!(footer(Runtime::default()), FooterKind::Hidden);
+    assert_eq!(
+        resolve_footer_kind(confirm.phase(), FooterState::default()),
+        FooterKind::Hidden
+    );
+    assert_eq!(footer(confirm), FooterKind::Confirm);
+    assert_eq!(footer(loaded), FooterKind::Inventory);
+
+    for (has_active_update_job, has_active_check, kind) in [
+        (true, false, FooterKind::Progress),
+        (true, true, FooterKind::Progress),
+        (false, true, FooterKind::Checking),
+    ] {
+        let state = FooterState {
+            has_active_update_job,
+            has_active_check,
+            ..list
+        };
+        assert_eq!(resolve_footer_kind(busy.phase(), state), kind);
+    }
+    for (pane, kind) in [
+        (Pane::Edit(0), FooterKind::Edit),
+        (Pane::Apply, FooterKind::Approval),
+        (Pane::Force, FooterKind::Approval),
+        (Pane::Mirror, FooterKind::Approval),
+        (Pane::Cleanup, FooterKind::Approval),
+        (Pane::Clear, FooterKind::Approval),
+    ] {
         assert_eq!(
-            resolve_footer_kind(FooterState {
-                busy: true,
-                has_active_check: true,
-                has_active_update_job,
-                check: true,
-                ..loaded
-            }),
+            resolve_footer_kind(loaded.phase(), FooterState { pane, ..list }),
             kind
         );
     }
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            has_reset: true,
-            check: true,
-            confirm: true,
-            ..loaded
-        }),
-        FooterKind::Reset
-    );
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            check: true,
-            confirm: true,
-            ..loaded
-        }),
-        FooterKind::Check
-    );
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            terminal_summary: true,
-            confirm: true,
-            ..loaded
-        }),
-        FooterKind::Hidden
-    );
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            confirm: true,
-            active_tab_len: 0,
-            ..loaded
-        }),
-        FooterKind::Hidden
-    );
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            confirm: true,
-            ..loaded
-        }),
-        FooterKind::Confirm
-    );
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            pane: Pane::Edit(0),
-            ..loaded
-        }),
-        FooterKind::Edit
-    );
-    assert_eq!(
-        resolve_footer_kind(FooterState {
-            pane: Pane::Apply,
-            ..loaded
-        }),
-        FooterKind::Approval
-    );
-    assert_eq!(resolve_footer_kind(loaded), FooterKind::Inventory);
 
     for kind in [
         FooterKind::Hidden,

@@ -1,17 +1,12 @@
 //! Pinned fixed-height action bar for the Update Center dialog.
 //!
-//! Footer content is derived solely from runtime state (`busy`, `reset`,
-//! `check`, `confirm`, `queued`, active `pane`, and `review`/`draft`), never
-//! from the entry point that opened the dialog. Every pane exposes at most one
-//! primary decision action; while the commit lock is active, only `update-stop`
-//! for a running update job stays enabled. The dialog height is derived from the
-//! same state, see [`resolve_frame`].
+//! The phase that sized the dialog also selects its actions. Within a phase
+//! the live job, active tab and sub-pane can change the available controls.
 
 mod inventory;
 
 use super::*;
 use crate::models::central::progress::{Family, Status};
-use gpui::Pixels;
 use skillport_core::services::central_updates::inventory::SkillRefreshScopeKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,121 +67,29 @@ pub(super) fn approval_primary_kind(pane: Pane, review: &Review, draft: &Draft) 
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct FooterState {
-    pub busy: bool,
-    pub has_active_update_job: bool,
-    pub has_active_check: bool,
-    pub has_reset: bool,
-    pub check: bool,
-    pub terminal_summary: bool,
-    pub has_review_and_draft: bool,
-    pub confirm: bool,
-    pub active_tab_len: usize,
-    pub pane: Pane,
+struct FooterState {
+    has_active_update_job: bool,
+    has_active_check: bool,
+    active_tab_len: usize,
+    pane: Pane,
 }
 
-pub(super) fn resolve_footer_kind(state: FooterState) -> FooterKind {
-    if state.busy {
-        return if state.has_active_update_job {
-            FooterKind::Progress
-        } else if state.has_active_check {
-            FooterKind::Checking
-        } else {
-            FooterKind::Hidden
-        };
-    }
-    if state.has_reset {
-        return FooterKind::Reset;
-    }
-    if state.check {
-        return FooterKind::Check;
-    }
-    if state.terminal_summary || !state.has_review_and_draft {
-        return FooterKind::Hidden;
-    }
-    if state.confirm {
-        return if state.active_tab_len > 0 {
-            FooterKind::Confirm
-        } else {
-            FooterKind::Hidden
-        };
-    }
-    match state.pane {
-        Pane::Edit(_) => FooterKind::Edit,
-        Pane::List => FooterKind::Inventory,
-        Pane::Apply | Pane::Force | Pane::Mirror | Pane::Cleanup | Pane::Clear => {
-            FooterKind::Approval
-        }
-    }
-}
-
-/// What the dialog is waiting for, as far as its height is concerned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Pending {
-    /// Loads an inventory or prepares a preview.
-    Preview,
-    /// Contacts the remote repositories.
-    Check,
-    Write,
-}
-
-impl Pending {
-    pub(super) fn of(command: &Command) -> Self {
-        match command {
-            Command::Load
-            | Command::Confirm(_)
-            | Command::PreviewReset
-            | Command::PreviewMirror => Self::Preview,
-            Command::Refresh | Command::Retry(..) | Command::Repository(_) => Self::Check,
-            Command::Apply(_)
-            | Command::Sync(_)
-            | Command::Force(_)
-            | Command::Mirror(_)
-            | Command::Reset { .. }
-            | Command::Clear => Self::Write,
-        }
-    }
-}
-
-/// The two dialog heights; the width never changes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Frame {
-    Compact,
-    Workbench,
-}
-
-impl Frame {
-    /// The longest list that still fits the compact frame.
-    const COMPACT_ROWS: usize = 3;
-
-    pub(super) fn height(self) -> Pixels {
-        match self {
-            Self::Compact => size::UPDATE_DIALOG_COMPACT_H,
-            Self::Workbench => size::UPDATE_DIALOG_MAX_H,
-        }
-    }
-}
-
-/// `longest_list` counts the rows of the reset preview, or of the largest
-/// visible bucket of the review (0 without either). `last` is needed because
-/// changing scope or mode clears the review first, so a reload would otherwise
-/// look like the first load.
-pub(super) fn resolve_frame(
-    state: FooterState,
-    pending: Option<Pending>,
-    longest_list: usize,
-    last: Frame,
-) -> Frame {
-    match pending {
-        Some(Pending::Preview) => return last,
-        Some(Pending::Check | Pending::Write) => return Frame::Compact,
-        None => {}
-    }
-    let list_on_screen = state.has_reset || !(state.check || state.terminal_summary);
-    if list_on_screen && longest_list > Frame::COMPACT_ROWS {
-        Frame::Workbench
-    } else {
-        Frame::Compact
+fn resolve_footer_kind(phase: Phase, state: FooterState) -> FooterKind {
+    match phase {
+        Phase::Waiting(_) if state.has_active_update_job => FooterKind::Progress,
+        Phase::Waiting(_) if state.has_active_check => FooterKind::Checking,
+        Phase::Waiting(_) | Phase::Summary | Phase::Unavailable => FooterKind::Hidden,
+        Phase::Reset(_) => FooterKind::Reset,
+        Phase::Check => FooterKind::Check,
+        Phase::Confirm(_) if state.active_tab_len == 0 => FooterKind::Hidden,
+        Phase::Confirm(_) => FooterKind::Confirm,
+        Phase::Inventory(_) => match state.pane {
+            Pane::Edit(_) => FooterKind::Edit,
+            Pane::List => FooterKind::Inventory,
+            Pane::Apply | Pane::Force | Pane::Mirror | Pane::Cleanup | Pane::Clear => {
+                FooterKind::Approval
+            }
+        },
     }
 }
 
@@ -219,45 +122,16 @@ fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement
 }
 
 impl Center {
-    fn footer_state(&self, cx: &App) -> FooterState {
+    pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         let tasks = self.central.read(cx).tasks();
-        FooterState {
-            busy: self.busy(),
-            has_active_update_job: tasks.job(Family::Update).status.active(),
+        let task = tasks.job(Family::Update);
+        let state = FooterState {
+            has_active_update_job: task.status.active(),
             has_active_check: tasks.inventory().is_some(),
-            has_reset: self.reset.is_some(),
-            check: self.check,
-            terminal_summary: self.is_terminal_summary(),
-            has_review_and_draft: self.review.is_some() && self.draft.is_some(),
-            confirm: self.confirm,
             active_tab_len: self.review.as_ref().map_or(0, |r| r.count(self.tab)),
             pane: self.pane,
-        }
-    }
-
-    /// Resize the dialog after a phase started or its data arrived.
-    pub(super) fn sync_frame(&mut self, w: &mut Window, cx: &mut App) {
-        let longest_list = match (&self.reset, &self.review) {
-            (Some(form), _) => form.preview_count(),
-            (None, Some(review)) => review.longest_visible(),
-            (None, None) => 0,
         };
-        let frame = resolve_frame(
-            self.footer_state(cx),
-            self.pending.map(|(phase, _)| phase),
-            longest_list,
-            self.frame,
-        );
-        if frame != self.frame {
-            self.frame = frame;
-            self.height.set(frame.height());
-            ui::notify_modal(w, cx);
-        }
-    }
-
-    pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        let task = self.central.read(cx).tasks().job(Family::Update);
-        match resolve_footer_kind(self.footer_state(cx)) {
+        match resolve_footer_kind(self.phase, state) {
             FooterKind::Hidden => None,
             FooterKind::Progress => Some(self.progress_footer(task.status, cx)),
             FooterKind::Checking => Some(self.checking_footer(cx)),
@@ -354,16 +228,7 @@ impl Center {
                 "cancel-reset",
                 Button::new("cancel-reset", t(keys::common::cancel))
                     .disabled(locked)
-                    .on_click(cx.listener(|m, _, w, cx| {
-                        if m.is_locked() {
-                            return;
-                        }
-                        m.reset = None;
-                        m.error = None;
-                        m.sync_frame(w, cx);
-                        m.focus.focus(w, cx);
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|m, _, w, cx| m.transition(Change::CancelReset, w, cx))),
             ))
             .child(tagged(
                 "confirm-reset",
@@ -418,7 +283,7 @@ impl Center {
                 "defer-updates",
                 Button::new("defer-updates", t(u::actions::skip))
                     .disabled(locked)
-                    .on_click(cx.listener(|m, _, w, cx| m.proceed(w, cx))),
+                    .on_click(cx.listener(|m, _, w, cx| m.transition(Change::Continue, w, cx))),
             ));
         }
         let right = line().flex_wrap().justify_end().child(tagged(

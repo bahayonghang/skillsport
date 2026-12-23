@@ -3603,6 +3603,24 @@ fn a_write_keeps_the_choices_of_the_remaining_items(
     assert_footer_selection(cx, "2 updates", "Apply selected (2)");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+
+    // Partial success: #0 was left out, #1 succeeded, #2 failed and #3
+    // appeared. An addition that gained a conflict must default to Skip.
+    open_center_with_review(cx, h, pool, uc11_review(3, 1), "update-select-uc11-upd-0");
+    tap(cx, "update-select-uc11-upd-0");
+    let mut after = uc11_review(4, 2);
+    after.data.updatable.remove(1);
+    after.data.remote_added[0].conflict_existing_skill_id = Some("existing".into());
+    write(cx, after, 1, 1);
+    assert_footer_selection(
+        cx,
+        "2 updates, 1 addition, 1 skipped addition",
+        "Apply selected (4)",
+    );
+    tap(cx, "update-select-uc11-upd-2");
+    tap(cx, "update-select-uc11-upd-3");
+    assert_footer_selection(cx, "1 addition, 1 skipped addition", "Apply selected (2)");
+    frames::close(cx);
 }
 
 fn footer_note_truncates_before_the_primary_button_moves(
