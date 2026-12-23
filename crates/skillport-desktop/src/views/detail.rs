@@ -10,7 +10,7 @@ use crate::{
     },
     models::central::management::InstallBlockReason,
     models::detail::{Change, Detail, DetailServices, DetailState, SkillDetailModel, SkillKey},
-    models::platforms::catalog::{Catalog, Refreshed},
+    models::platforms::catalog::Catalog,
     shell::app_shell::NavigateBack,
     theme::{
         self,
@@ -18,8 +18,8 @@ use crate::{
         typography::{TextRole, TypographyExt as _},
     },
     ui::{
-        clamp_dialog_size, close_dialog, dialog_close_button, skeleton_rows, with_tooltip, Button,
-        Dialog, DocumentReader, EmptyState, Glyph, Icon, IconName, PageHeader, Segmented,
+        clamp_dialog_size, dialog_close_button, skeleton_rows, with_tooltip, Button, Dialog,
+        DocumentReader, EmptyState, Glyph, Icon, IconName, PageHeader, Segmented,
     },
 };
 use gpui::{
@@ -33,45 +33,26 @@ mod explanation;
 mod files;
 mod metadata;
 pub(crate) use metadata::github_url;
+mod observation;
 mod platforms;
 
-pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
-    let view = SkillDetailView::create(key, true, cx);
-    show_drawer(view, window, cx);
+enum Origin<'a> {
+    History,
+    Drawer,
+    Platform(&'a Entity<Catalog>),
 }
 
-/// A rescan may replace a plugin with another source of the same name.
-/// Follow only the observation the reader was opened for.
+pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
+    let view = SkillDetailView::create(key, Origin::Drawer, window, cx);
+    show_drawer(view, window, cx);
+}
 pub(crate) fn open_platform_drawer(
     key: SkillKey,
     catalog: &Entity<Catalog>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let view = SkillDetailView::create(key.clone(), true, cx);
-    view.update(cx, |_, cx| {
-        cx.subscribe_in(
-            catalog,
-            window,
-            move |view, catalog, _: &Refreshed, window, cx| {
-                let same_row = catalog.read(cx).rows.as_ref().is_some_and(|rows| {
-                    rows.items.iter().any(|row| {
-                        key.row_id.as_ref() == Some(&row.skill.row_id)
-                            && key.skill_id == row.skill.id
-                    })
-                });
-                if same_row {
-                    view.model.update(cx, |model, cx| model.reload(cx));
-                } else {
-                    // Same-target Platform rescan observation loss closes only
-                    // detail and its own confirmations without disturbing
-                    // unrelated locked write dialogs.
-                    close_for_target_switch(window, cx);
-                }
-            },
-        )
-        .detach();
-    });
+    let view = SkillDetailView::create(key, Origin::Platform(catalog), window, cx);
     show_drawer(view, window, cx);
 }
 
@@ -87,16 +68,6 @@ fn show_drawer(view: Entity<SkillDetailView>, window: &mut Window, cx: &mut App)
         .open(window, cx);
 }
 
-/// Drop detail and its own confirmations on target switch or platform-rescan
-/// observation loss. Nested write dialogs (`central-manage` + its platform
-/// drawer/editor, `collection-picker`) observe `TargetModel` directly and own
-/// unlocking and closing themselves.
-pub(crate) fn close_for_target_switch(window: &mut Window, cx: &mut App) {
-    for key in ["remove-install", "overwrite-agent-note", DRAWER] {
-        close_dialog(key, window, cx);
-    }
-}
-
 pub struct SkillDetailView {
     model: Entity<SkillDetailModel>,
     drawer: bool,
@@ -108,54 +79,26 @@ pub struct SkillDetailView {
 }
 
 impl SkillDetailView {
-    pub fn create(key: SkillKey, drawer: bool, cx: &mut App) -> Entity<Self> {
+    pub(crate) fn history(key: SkillKey, window: &mut Window, cx: &mut App) -> Entity<Self> {
+        Self::create(key, Origin::History, window, cx)
+    }
+
+    fn create(
+        key: SkillKey,
+        origin: Origin<'_>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
         let model = SkillDetailModel::create(key, cx);
+        let drawer = !matches!(origin, Origin::History);
         cx.new(|cx| {
-            let mut subscriptions = vec![cx.observe(&model, |this: &mut Self, model, cx| {
+            let mut subscriptions = observation::watch(origin, window, cx);
+            subscriptions.push(cx.observe(&model, |this, model, cx| {
                 if let DetailState::Ready(detail) = model.read(cx).state() {
                     this.files.load(detail);
                 }
                 cx.notify();
-            })];
-            if let Some(services) = cx.try_global::<DetailServices>() {
-                let platforms = services.platforms.clone();
-                let central = services.central.clone();
-                let target = services.target.clone();
-                subscriptions.push(cx.observe(&platforms, |_, _, cx| cx.notify()));
-                subscriptions.push(cx.observe(&central, |_, _, cx| cx.notify()));
-                subscriptions.push(cx.observe(&target, |_, _, cx| cx.notify()));
-                subscriptions.push(cx.subscribe(
-                    &central,
-                    |this, _, event: &crate::models::central::updates::Updated, cx| {
-                        if event
-                            .result
-                            .as_ref()
-                            .is_ok_and(|r| r.report.as_ref().is_some_and(|p| p.succeeded > 0))
-                        {
-                            this.model.update(cx, |m, cx| m.reload(cx));
-                        }
-                    },
-                ));
-                subscriptions.push(cx.subscribe(
-                    &central,
-                    |this, _, event: &crate::models::central::management::Finished, cx| {
-                        let Some(services) = cx.try_global::<DetailServices>() else {
-                            return;
-                        };
-                        let active = services.target.read(cx).state().active().id.as_str();
-                        let observed = this.model.read(cx).observed_target();
-                        if event
-                            .result
-                            .as_ref()
-                            .is_ok_and(|report| report.succeeded > 0)
-                            && event.target == observed
-                            && observed == active
-                        {
-                            this.model.update(cx, |m, cx| m.reload(cx));
-                        }
-                    },
-                ));
-            }
+            }));
             Self {
                 model,
                 drawer,

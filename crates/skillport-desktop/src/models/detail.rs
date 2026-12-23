@@ -205,6 +205,10 @@ impl SkillDetailModel {
         &self.observed_target
     }
 
+    pub(crate) fn key(&self) -> &SkillKey {
+        &self.key
+    }
+
     pub fn state(&self) -> &DetailState {
         &self.state
     }
