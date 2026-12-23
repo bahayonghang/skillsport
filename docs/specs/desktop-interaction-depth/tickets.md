@@ -1,6 +1,6 @@
 # SkillPort 桌面交互重构工单计划
 
-> [本地 Spec](./spec.md) · GitHub 父票 [#164](https://github.com/bahayonghang/skillsport/issues/164)（`enhancement`）。四张原生子 Issue 已发布并核验，无阻塞依赖，待实施。已核实远程 `dev` 包含 `aefbac8c`（含 2.5）。开工前确认工作树包含该提交或经核实的等价变更；不满足时停止并报告基线差异。
+> [本地 Spec](./spec.md) · GitHub 父票 [#164](https://github.com/bahayonghang/skillsport/issues/164)（`enhancement`）。四张子票已基于 `dev` 的 `aefbac8c`（含 2.5）在本地实现。下文保留拆票时的标签、依赖和验收清单，当前状态以各票链接为准。
 
 ## 拆分与依赖
 

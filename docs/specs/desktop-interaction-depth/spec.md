@@ -1,6 +1,6 @@
 # SkillPort 桌面交互重构：更新中心、技能卡片与详情弹窗
 
-> 状态：测试入口与[工单拆分](./tickets.md)已确认，已发布 GitHub 父 Spec [#164](https://github.com/bahayonghang/skillsport/issues/164) 和四张原生子 Issue，待实施。版本号未指定。
+> 状态：[四张子票](./tickets.md)已在本地实现。GitHub 父 Spec [#164](https://github.com/bahayonghang/skillsport/issues/164) 记录验收范围；实现入口见[代码导航](../../../code_map.md)。版本号未指定。
 > 实施基线：已核实远程 `dev` 包含 `aefbac8c`（含 2.5）。开工前确认工作树包含该提交或经核实的等价变更；不满足时停止并报告基线差异。
 > 审阅：agy `gemini-4-neon-high` 两轮审阅，主审对照代码、测试和远程关系核验。本地修订前报告：`reports/tickets-review/github-spec-164.md`（Git 忽略文件）。
 >
