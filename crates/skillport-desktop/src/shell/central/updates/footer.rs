@@ -244,7 +244,7 @@ impl Center {
         };
         let frame = resolve_frame(
             self.footer_state(cx),
-            self.pending,
+            self.pending.map(|(phase, _)| phase),
             longest_list,
             self.frame,
         );

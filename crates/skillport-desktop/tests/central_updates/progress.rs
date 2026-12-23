@@ -8,7 +8,9 @@ use super::*;
 use skillport_core::events::CoreEvent;
 use skillport_core::ipc_error::IpcError;
 use skillport_core::services::central_updates::inventory::SkillUpdateInventoryProgressPayload;
-use skillport_desktop::models::central::updates::{Kind, Outcome, Updated};
+use skillport_desktop::models::central::updates::{
+    Confirm, Kind, Outcome, Report, Scanned, Updated,
+};
 use skillport_desktop::views::central::updates::Review;
 use support::shell::{settle, Harness};
 use support::ui::toast_messages;
@@ -30,10 +32,16 @@ pub(super) fn check_progress_and_background_results(
     six_rows_fit_and_longer_lists_scroll_inside(cx, h, pool);
     an_open_dialog_reports_only_retries(cx, h, pool);
     a_background_result_opens_once(cx, h, pool);
+    first_load_failure_keeps_evidence_only_in_that_dialog(cx, h, pool);
     a_failed_background_check_keeps_the_default_opening(cx, h, pool);
     loads_and_target_switches_stay_silent(cx, h, pool);
     repositories_that_fail_in_the_background(cx, h, pool);
     later_writes_and_checks_outdate_a_background_result(cx, h, pool);
+    clear_before_first_open_keeps_only_the_long_checks_scope(cx, h, pool);
+    every_delivered_write_invalidates_the_single_slot(cx, h, pool);
+    a_write_from_a_previous_generation_is_not_delivered(cx, h, pool);
+    other_entries_do_not_claim_a_check(cx, h, pool);
+    repository_reviews_distinguish_direct_queued_and_written(cx, h, pool);
 }
 
 fn expire_toasts(cx: &mut VisualTestContext) {
@@ -292,7 +300,9 @@ fn an_open_dialog_reports_only_retries(cx: &mut VisualTestContext, h: &Harness, 
     wait(cx, "update-inventory-list");
     assert!(toast_messages(cx).is_empty(), "the result is on screen");
 
-    let failed = || review_with(&["update-tab-failed"], 1);
+    // Retry only the first of two failed repositories. The second still fails
+    // in both outcomes and must not be counted against this retry.
+    let failed = || review_with(&["update-tab-failed"], 2);
     let retry = Kind::Retry(vec![failed().data.failed_repositories[0]
         .repository_id
         .clone()]);
@@ -301,9 +311,11 @@ fn an_open_dialog_reports_only_retries(cx: &mut VisualTestContext, h: &Harness, 
     end(cx, h, Kind::Refresh, Ok(outcome(failed())));
     assert!(toast_messages(cx).is_empty(), "failures are on screen");
     held.release(cx, h);
+    let mut unrelated = failed();
+    unrelated.data.failed_repositories.remove(0);
     for (review, message) in [
         (failed(), "Re-checked 0 repository(s); 1 still failing"),
-        (updates(1), "Re-checked 1 repository(s) successfully"),
+        (unrelated, "Re-checked 1 repository(s) successfully"),
     ] {
         let held = Held::new(pool);
         tap(cx, "retry-repository-0");
@@ -311,6 +323,19 @@ fn an_open_dialog_reports_only_retries(cx: &mut VisualTestContext, h: &Harness, 
         assert_eq!(toast_messages(cx), [message]);
         held.release(cx, h);
     }
+    let held = Held::new(pool);
+    tap(cx, "retry-repository-0");
+    end(
+        cx,
+        h,
+        Kind::Retry(vec!["bad-repo-1".into()]),
+        Ok(outcome(updates(1))),
+    );
+    assert_eq!(
+        toast_messages(cx),
+        ["Re-checked 1 repository(s) successfully"]
+    );
+    held.release(cx, h);
     close(cx);
 }
 
@@ -357,6 +382,47 @@ fn a_background_result_opens_once(cx: &mut VisualTestContext, h: &Harness, pool:
     close(cx);
 }
 
+fn first_load_failure_keeps_evidence_only_in_that_dialog(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+) {
+    for retry_here in [true, false] {
+        leave_a_sync_check(cx, h, pool).finish(cx, h);
+        expire_toasts(cx);
+        let held = Held::new(pool);
+        tap(cx, "central-update-center");
+        end(cx, h, Kind::Load, Err(failure()));
+        wait(cx, "load");
+        assert!(cx
+            .debug_bounds("update-empty:Everything is up to date")
+            .is_none());
+        held.release(cx, h);
+
+        if retry_here {
+            let held = Held::new(pool);
+            tap(cx, "load");
+            end(cx, h, Kind::Load, Ok(outcome(Review::empty())));
+            assert_eq!(stored_scope(cx), SYNC_SCOPE);
+            assert_empty(cx, CLEAN, false, "first successful load in the same dialog");
+            held.release(cx, h);
+
+            let held = Held::new(pool);
+            tap(cx, "update-mode");
+            press(cx, "up enter");
+            end(cx, h, Kind::Load, Ok(outcome(Review::empty())));
+            assert_eq!(stored_scope(cx), DEFAULT_SCOPE);
+            assert_empty(cx, "No recorded results", true, "different mode");
+            held.release(cx, h);
+        }
+        close(cx);
+        open(cx, h, pool, Review::empty());
+        assert_eq!(stored_scope(cx), DEFAULT_SCOPE);
+        assert_empty(cx, "No recorded results", true, "claim is not returned");
+        close(cx);
+    }
+}
+
 fn a_failed_background_check_keeps_the_default_opening(
     cx: &mut VisualTestContext,
     h: &Harness,
@@ -378,6 +444,12 @@ fn a_failed_background_check_keeps_the_default_opening(
     }
 }
 
+fn switch(cx: &mut VisualTestContext, h: &Harness, target: &str) {
+    h.target.update(cx, |m, cx| m.switch(target, cx));
+    settle(cx, |cx| h.target.read(cx).state().active().id == target);
+    redraw(cx);
+}
+
 fn loads_and_target_switches_stay_silent(
     cx: &mut VisualTestContext,
     h: &Harness,
@@ -391,11 +463,8 @@ fn loads_and_target_switches_stay_silent(
     assert!(toast_messages(cx).is_empty(), "a plain load");
 
     let held = leave_a_sync_check(cx, h, pool);
-    for target in ["wsl-ubuntu", "local"] {
-        h.target.update(cx, |m, cx| m.switch(target, cx));
-        settle(cx, |cx| h.target.read(cx).state().active().id == target);
-        redraw(cx);
-    }
+    switch(cx, h, "wsl-ubuntu");
+    switch(cx, h, "local");
     held.finish(cx, h);
     settle(cx, |cx| h.central.read(cx).library().is_some());
     assert!(toast_messages(cx).is_empty(), "a check of a left target");
@@ -466,8 +535,8 @@ fn repositories_that_fail_in_the_background(
     close(cx);
 }
 
-/// Both happen before the background result was read. Runs last: the repository
-/// that a check of all skills reads is rejected locally by then.
+/// Both happen before the background result was read. The repository that a
+/// check of all skills reads is rejected locally by now.
 fn later_writes_and_checks_outdate_a_background_result(
     cx: &mut VisualTestContext,
     h: &Harness,
@@ -500,4 +569,230 @@ fn later_writes_and_checks_outdate_a_background_result(
         assert_eq!(reopen(cx, h), expected);
         close(cx);
     }
+}
+
+// DI-01 × DI-02: clear by delivery, not by opening the very result under test.
+fn clear_before_first_open_keeps_only_the_long_checks_scope(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+) {
+    tap(cx, "central-check-updates");
+    tap(cx, "update-mode-sync");
+    let held = Held::new(pool);
+    tap(cx, "update-check");
+    tap(cx, "close-check");
+    assert!(modal_ids(cx).is_empty());
+    end(cx, h, Kind::Refresh, Ok(outcome(updates(4))));
+    held.finish(cx, h);
+    assert_eq!(toast_messages(cx), [FINISHED]);
+    expire_toasts(cx);
+    end(cx, h, Kind::Write, Ok(outcome(Review::empty())));
+
+    open(cx, h, pool, Review::empty());
+    assert_eq!(stored_scope(cx), SYNC_ALL_SCOPE);
+    assert_empty(cx, "No recorded results", true, "clear before first open");
+    assert_frame(cx, Frame::Compact, "cleared long background inventory");
+    close(cx);
+    open(cx, h, pool, Review::empty());
+    assert_eq!(stored_scope(cx), DEFAULT_SCOPE);
+    assert_empty(cx, "No recorded results", true, "second opening");
+    close(cx);
+}
+
+fn every_delivered_write_invalidates_the_single_slot(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+) {
+    for other_target in [false, true] {
+        leave_a_sync_check(cx, h, pool).finish(cx, h);
+        expire_toasts(cx);
+        if other_target {
+            switch(cx, h, "wsl-ubuntu");
+            end(cx, h, Kind::Write, Ok(outcome(Review::empty())));
+            switch(cx, h, "local");
+            settle(cx, |cx| h.central.read(cx).library().is_some());
+        } else {
+            end(cx, h, Kind::Write, Err(failure()));
+        }
+        assert!(toast_messages(cx).is_empty());
+        open(cx, h, pool, Review::empty());
+        assert_eq!(stored_scope(cx), SYNC_SCOPE);
+        assert_empty(cx, "No recorded results", true, "invalidated by write");
+        close(cx);
+        assert_eq!(reopen(cx, h), DEFAULT_SCOPE);
+        close(cx);
+    }
+}
+
+fn a_write_from_a_previous_generation_is_not_delivered(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+) {
+    use skillport_core::services::central_updates::inventory::{
+        SkillRefreshMode, SkillRefreshScopeKind,
+    };
+    use skillport_desktop::models::central::updates::Command;
+    use skillport_desktop::views::central::updates::Opener;
+
+    leave_a_sync_check(cx, h, pool).finish(cx, h);
+    expire_toasts(cx);
+    // Unlike the delivered event above, let a real write cross a generation
+    // change. It cannot affect the claim even after returning to Local.
+    let held = Held::new(pool);
+    let scope = Opener::default().request(SkillRefreshScopeKind::All, SkillRefreshMode::Regular);
+    assert!(h.central.update(cx, |model, cx| {
+        model.run_update("local", scope, Command::Clear, cx)
+    }));
+    switch(cx, h, "wsl-ubuntu");
+    switch(cx, h, "local");
+    held.finish(cx, h);
+    settle(cx, |cx| h.central.read(cx).library().is_some());
+    open(cx, h, pool, Review::empty());
+    assert_eq!(stored_scope(cx), SYNC_SCOPE);
+    assert_empty(cx, CLEAN, false, "stale write ignored");
+    close(cx);
+}
+
+fn other_entries_do_not_claim_a_check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
+    leave_a_sync_check(cx, h, pool).finish(cx, h);
+    expire_toasts(cx);
+    tap(cx, "central-check-updates");
+    wait(cx, "update-check");
+    close(cx);
+
+    let held = Held::new(pool);
+    h.central.update(cx, |model, cx| {
+        model.confirm_update(
+            Confirm {
+                id: "fail-skill-0".into(),
+                target: "local".into(),
+            },
+            cx,
+        )
+    });
+    end(cx, h, Kind::Preview, Ok(outcome(updates(1))));
+    wait(cx, "confirm-update");
+    held.release(cx, h);
+    close(cx);
+
+    h.central.update(cx, |_, cx| {
+        cx.emit(Scanned {
+            target: "local".into(),
+            agent: "fixture".into(),
+            review: std::sync::Arc::new(Review::empty()),
+        });
+    });
+    wait(cx, "update-inventory-list");
+    assert_empty(cx, "No recorded results", true, "scan cannot claim a check");
+    close(cx);
+    open(cx, h, pool, Review::empty());
+    assert_eq!(stored_scope(cx), SYNC_SCOPE);
+    assert_empty(cx, CLEAN, false, "only the ordinary opening claimed it");
+    close(cx);
+}
+
+/// The real preview uses the locally rejected branch set up above. Supply
+/// the repository outcome through the same Preview event as the model.
+fn preview_repository(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+    mut review: Review,
+    before_sync: Vec<String>,
+) {
+    tap(cx, "central-check-updates");
+    tap(cx, "update-mode-sync");
+    let held = Held::new(pool);
+    tap(cx, "preview-repository");
+    review.repository = true;
+    end(
+        cx,
+        h,
+        Kind::Preview,
+        Ok(Outcome {
+            before_sync,
+            ..outcome(review)
+        }),
+    );
+    held.release(cx, h);
+}
+
+fn finish_write(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool, button: &'static str) {
+    let held = Held::new(pool);
+    tap(cx, button);
+    end(
+        cx,
+        h,
+        Kind::Write,
+        Ok(Outcome {
+            report: Some(Report {
+                succeeded: 1,
+                ..Default::default()
+            }),
+            ..outcome(Review::empty())
+        }),
+    );
+    held.release(cx, h);
+}
+
+fn repository_reviews_distinguish_direct_queued_and_written(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+) {
+    for existing in [false, true] {
+        if existing {
+            leave_a_sync_check(cx, h, pool).finish(cx, h);
+            expire_toasts(cx);
+        }
+        preview_repository(cx, h, pool, Review::empty(), Vec::new());
+        assert_empty(cx, CLEAN, false, "direct repository preview");
+        close(cx);
+        open(cx, h, pool, Review::empty());
+        if existing {
+            assert_eq!(stored_scope(cx), SYNC_SCOPE);
+            assert_empty(cx, CLEAN, false, "preview did not replace the result");
+        } else {
+            assert_eq!(stored_scope(cx), DEFAULT_SCOPE);
+            assert_empty(cx, "No recorded results", true, "preview saved no result");
+        }
+        close(cx);
+    }
+
+    for apply in [false, true] {
+        preview_repository(cx, h, pool, Review::empty(), vec!["upd-000".into()]);
+        // As in UC-02 the held preview prevented the nested confirmation from
+        // acquiring Central's lock. Retry its load once the real preview ends.
+        let held = Held::new(pool);
+        tap(cx, "load");
+        end(cx, h, Kind::Load, Ok(outcome(updates(1))));
+        held.release(cx, h);
+        wait(cx, "defer-updates");
+        if apply {
+            finish_write(cx, h, pool, "confirm-update");
+        } else {
+            tap(cx, "defer-updates");
+        }
+        wait(cx, "update-tab-skipped");
+        assert_empty(cx, "No entries in this category", false, "queued review");
+        close(cx);
+    }
+
+    // Keep a missing skill. Sync now reads the regular inventory, rather than
+    // resuming the repository preview that supplied the decision.
+    preview_repository(
+        cx,
+        h,
+        pool,
+        review_with(&["update-tab-missing"], 1),
+        Vec::new(),
+    );
+    tap(cx, "apply-decisions");
+    finish_write(cx, h, pool, "approve-decisions");
+    wait(cx, "update-tab-updates");
+    assert_empty(cx, "No recorded results", true, "readback after Sync");
+    close(cx);
 }

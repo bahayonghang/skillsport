@@ -163,7 +163,9 @@ impl CentralPage {
                 },
             ),
             cx.subscribe_in(&central, window, |this, _, event, w, cx| {
-                this.check_finished(event, w, cx);
+                if let Some(toast) = this.background.finished(&this.current_target, event) {
+                    toast.push(w, cx);
+                }
             }),
             cx.subscribe_in(
                 &central,

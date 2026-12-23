@@ -7,6 +7,7 @@ use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
 use crate::views::central::updates::{
     resolve_check_scope, CheckRepo, CheckScopeInput, Draft, Opener, ResolvedCheckScope, Review, Tab,
 };
+use background::Origin;
 use footer::{Frame, Pending};
 use gpui::{Div, FocusHandle, Pixels, WeakEntity};
 use skillport_core::services::central_updates::inventory::{
@@ -35,8 +36,7 @@ impl EventEmitter<SettingsLink> for CentralPage {}
 
 enum Open {
     Check,
-    /// `Some` reads the result of a check that ended in the background.
-    Load(Option<Box<background::Checked>>),
+    Load,
     Confirm(Vec<String>),
     Scan(Arc<Review>),
 }
@@ -142,15 +142,8 @@ impl CentralPage {
         if resolved.center_disabled || (check && resolved.check_disabled) {
             return;
         }
-        let (opener, command) = if check {
-            (resolved.opener, Open::Check)
-        } else {
-            match self.background.take_ready(&lib.target) {
-                Some(checked) => (checked.opener.clone(), Open::Load(Some(Box::new(checked)))),
-                None => (resolved.opener, Open::Load(None)),
-            }
-        };
-        self.open_center(lib, opener, command, w, cx)
+        let command = if check { Open::Check } else { Open::Load };
+        self.open_center(lib, resolved.opener, command, w, cx)
     }
     fn open_center(
         &mut self,
@@ -160,8 +153,7 @@ impl CentralPage {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A finished platform scan can replace the dialog of a running check.
-        self.background.dialog_closed();
+        let (opener, scope, origin) = self.background.open(&library.target, &command, opener);
         let check = matches!(command, Open::Check);
         let confirm = matches!(command, Open::Confirm(_));
         let dismiss_on_backdrop = !confirm;
@@ -202,18 +194,6 @@ impl CentralPage {
                 cx.notify()
             })
             .detach();
-            let mut checked = None;
-            let scope = match &command {
-                Open::Load(Some(result)) => {
-                    checked = result
-                        .untouched
-                        .then(|| background::stored_in(&result.scope));
-                    result.scope.clone()
-                }
-                Open::Scan(_) => opener.request(opener.preferred(), SkillRefreshMode::Sync),
-                Open::Load(None) => opener.request(opener.preferred(), SkillRefreshMode::Regular),
-                _ => opener.check(SkillRefreshMode::Regular),
-            };
             let rename = ui::input_state(t(u::renameLabel), w, cx);
             cx.subscribe(&rename, |m, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -248,14 +228,12 @@ impl CentralPage {
                 frame,
                 height: height.clone(),
                 expanded: false,
-                retry: Vec::new(),
                 locked: locked.clone(),
                 check,
                 confirm,
                 report: None,
                 review: None,
-                from_check: false,
-                checked,
+                origin,
                 draft: None,
                 tab: Tab::Updates,
                 error: None,
@@ -313,9 +291,9 @@ impl CentralPage {
                 });
             }
             Open::Confirm(ids) => view.update(cx, |m, cx| m.run(Command::Confirm(ids), w, cx)),
-            Open::Load(_) => view.update(cx, |m, cx| m.run(Command::Load, w, cx)),
+            Open::Load => view.update(cx, |m, cx| m.run(Command::Load, w, cx)),
             Open::Scan(data) => view.update(cx, |m, cx| {
-                m.present(data, false);
+                m.present(data, Origin::Stored);
                 m.sync_frame(w, cx);
                 cx.notify()
             }),
@@ -343,21 +321,16 @@ struct Center {
     preference: Entity<SkillSourcesModel>,
     mode_initialized: bool,
     manual_mode_selected: bool,
-    /// The command whose result the dialog waits for.
-    pending: Option<Pending>,
+    /// Presentation phase and origin of a successful result are independent.
+    pending: Option<(Pending, Origin)>,
     frame: Frame,
     /// Dialog height shared with the overlay layer; follows `frame`.
     height: Rc<Cell<Pixels>>,
     expanded: bool,
-    retry: Vec<String>,
     locked: Rc<Cell<bool>>,
     check: bool,
     review: Option<Arc<Review>>,
-    /// `review` is the result of a check that succeeded, not just a stored inventory.
-    from_check: bool,
-    /// The stored inventory that the first load reads when it is the untouched
-    /// result of a check that ended in the background.
-    checked: Option<(SkillRefreshScopeKind, Option<SkillRefreshMode>)>,
+    origin: Origin,
     draft: Option<Draft>,
     tab: Tab,
     error: Option<SharedString>,
@@ -503,8 +476,8 @@ impl Center {
         self.focus.focus(window, cx);
         cx.notify();
     }
-    fn present(&mut self, r: Arc<Review>, from_check: bool) {
-        self.from_check = from_check;
+    fn present(&mut self, r: Arc<Review>, origin: Origin) {
+        self.origin = origin;
         self.reset_inventory_scroll();
         self.tab = r.preferred();
         self.draft = Some(Draft::new(&r, self.scope.agent_ids.as_deref(), self.local));
@@ -518,7 +491,7 @@ impl Center {
             self.confirm = false;
             self.pane = Pane::List;
             // Updates found by the same check may have been skipped or failed.
-            self.present(review, false);
+            self.present(review, Origin::Stored);
             self.sync_frame(w, cx);
             self.focus.focus(w, cx);
             cx.notify();
@@ -533,11 +506,6 @@ impl Center {
         self.expanded = false;
         self.review_scroll = ui::VirtualListScrollHandle::new();
         self.errors_scroll = ui::VirtualListScrollHandle::new();
-        self.retry = if let Command::Retry(ids, _) = &command {
-            ids.clone()
-        } else {
-            Vec::new()
-        };
         let protect = !matches!(
             command,
             Command::Refresh
@@ -549,22 +517,19 @@ impl Center {
         self.pane = Pane::List;
         self.mirror = None;
         let pending = Pending::of(&command);
-        let is_check = matches!(command, Command::Refresh | Command::Retry(..));
+        let origin = self.origin.on_success(&command, &self.scope);
         let started = self.central.update(cx, |model, cx| {
             model.run_update(&self.library.target, self.scope.clone(), command, cx)
         });
-        self.pending = started.then_some(pending);
+        self.pending = started.then_some((pending, origin));
         self.set_locked(started && protect, w, cx);
-        if started && is_check {
+        if started && origin == Origin::Check {
             self.check_scroll = ui::VirtualListScrollHandle::new();
-            let check = background::Checked {
-                target: self.library.target.clone(),
-                opener: self.opener.clone(),
-                scope: self.scope.clone(),
-                untouched: true,
-            };
             self.page
-                .update(cx, |page, _| page.background.started(check))
+                .update(cx, |page, _| {
+                    page.background
+                        .started(&self.library.target, &self.opener, &self.scope);
+                })
                 .ok();
         }
         if started {
@@ -577,7 +542,7 @@ impl Center {
     }
     fn finish(&mut self, event: &Updated, w: &mut Window, cx: &mut Context<Self>) {
         self.set_locked(false, w, cx);
-        let Some(finished) = self.pending.take() else {
+        let Some((_, origin)) = self.pending.take() else {
             return;
         };
         self.focus.focus(w, cx);
@@ -624,16 +589,7 @@ impl Center {
         match review {
             Ok(review) => {
                 self.check = false;
-                if !self.retry.is_empty() {
-                    background::retry_toast(&self.retry, review).push(w, cx)
-                }
-                let checked = self.checked.take() == Some(background::stored_in(&self.scope));
-                let from_check = match finished {
-                    Pending::Check => true,
-                    Pending::Preview => checked,
-                    Pending::Write => false,
-                };
-                self.present(review.clone(), from_check);
+                self.present(review.clone(), origin);
                 // Otherwise the next Apply would also include what was left out.
                 if let (Some((before, old)), Some(draft)) = (before, &mut self.draft) {
                     draft.keep_choices(review, &before, old);

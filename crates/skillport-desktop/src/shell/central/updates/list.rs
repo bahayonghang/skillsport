@@ -45,19 +45,19 @@ impl Center {
     /// nothing to do: a stored inventory is just as empty after Clear or before
     /// the first check.
     pub(super) fn empty_bucket(&self, review: &Review, cx: &Context<Self>) -> Div {
-        let (title, guide) =
-            if review.longest_visible() > 0 || (review.repository && !self.from_check) {
-                let label = t(if self.tab == Tab::Orphans {
-                    u::orphansComingSoon
-                } else {
-                    u::tabEmpty
-                });
-                (label, false)
-            } else if self.from_check {
-                (t(u::emptyAllClean), false)
+        let checked = self.origin.proves_clean();
+        let (title, guide) = if review.longest_visible() > 0 || (review.repository && !checked) {
+            let label = t(if self.tab == Tab::Orphans {
+                u::orphansComingSoon
             } else {
-                (t(u::emptyNoRecord), true)
-            };
+                u::tabEmpty
+            });
+            (label, false)
+        } else if checked {
+            (t(u::emptyAllClean), false)
+        } else {
+            (t(u::emptyNoRecord), true)
+        };
         let selector = format!("update-empty:{title}");
         let mut empty = ui::EmptyState::new("update-empty", title);
         if guide {

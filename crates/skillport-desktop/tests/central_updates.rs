@@ -767,6 +767,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         );
         skillport_desktop::views::detail::open_drawer(SkillKey::central("beta"), w, cx);
     });
+    support::shell::settle(cx, |cx| h.central.read(cx).library().is_some());
     tap(cx, "detail-update");
     wait(cx, "update-select-beta");
     assert_centered_dialog(cx, 1200., 800., "detail Open::Confirm");
@@ -1125,6 +1126,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         modal_ids(cx).is_empty(),
         "header close button must dismiss cleanly after lock_while unlocks"
     );
+    // Dismissing a load does not cancel it. Wait for Central to accept the next command.
+    support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
     tap(cx, "central-update-center");
     wait(cx, "modal-surface");
     press(cx, "escape");
@@ -1135,6 +1138,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     assert!(paths::central_skills_dir().join("alpha").exists());
 
     // Bulk Open::Confirm: centered, blocks scrim click, closes on Esc, no Skip button.
+    support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
     tap(cx, "central-bulk-update");
     wait(cx, "update-select-beta");
     assert_centered_dialog(cx, 1200., 800., "bulk Open::Confirm");
