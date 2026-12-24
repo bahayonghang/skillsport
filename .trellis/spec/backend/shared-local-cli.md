@@ -77,6 +77,8 @@ cargo install --path crates/skillport-cli --bin skillport-cli --locked --force
 - `cli_api` calls `services::*` and `db::repos::*`. It never calls `commands::*` or performs skill file placement directly.
 - Skill refs resolve only against Central rows in order: exact uid, exact slug/id, unique case-sensitive name.
 - Project refs resolve in order: exact id, then path, then unique case-sensitive name. `.` is the caller-supplied cwd. A reference is a path when it is `.`, absolute, or contains `/` or `\`. Comparison uses `services::projects::normalize_project_path` and `paths::paths_equivalent`.
+- `projects install` and `projects uninstall` act on the directory the agent uses. Several agents can share it (`.agents/skills`), so `alreadyInstalled` is true when the skill is in that directory for any of them, and uninstalling with any sharing agent's id removes the directory once and clears every record of it. Preview, confirmation, and execution use the same lookup. `agentId` in plans and results stays the requested agent. See [project locations](../desktop/projects.md).
+- `skillCount` of `projects add` is the project's skill count as the desktop shows it: a Central skill once, a project-owned skill once per directory. It is null when the scan failed.
 - `skills list` filters are AND, applied in memory on `get_central_skills_impl`. Repeated `--tag` values are AND. `--tag` resolves by id, then exact name. `--source` is an exact match on the skill `source` string.
 - Source classification for install is deterministic: github.com URL or `owner/repo@skill`; filesystem existence is not a classifier.
 - JSON uses `schemaVersion: 1`, locale-neutral error codes, stdout for success, and stderr for errors/diagnostics.

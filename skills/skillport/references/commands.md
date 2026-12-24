@@ -38,9 +38,11 @@ Results:
   succeeded but `--sync` failed.
 - `skills sync` / `unlink`: `{ succeeded[], skipped[], failed[] }`. Items in this result use snake_case
   keys (`skill_id`, `agent_id`, `target_path`). Exit 5 when some items failed.
-- `projects add`: `{ created, project, skillCount }`.
+- `projects add`: `{ created, project, skillCount }`. `skillCount` counts skills, not platforms; `null` when the scan failed.
 - `projects install` / `uninstall`: `{ succeeded[] { skillId, agentId, installedPath }, skipped[], failed[] { skillId, agentId, error } }`.
   Exit 5 when some items failed.
+  Agents that share a project directory (such as `.agents/skills`) share the skill in it: any of
+  their ids finds it, and uninstalling removes it for all of them.
 - `tags create`: `{ created, tag }`. An existing name returns the existing tag unchanged.
 - `tags add` / `remove`: `{ linked, queued, removed }`. `queued` counts `--review` suggestions.
 - `notes set`: the same shape as `notes get`, after the write.

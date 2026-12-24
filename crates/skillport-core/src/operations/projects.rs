@@ -9,7 +9,10 @@ use crate::observability::{
     SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::services::projects;
-use crate::services::projects::{ProjectDto, ProjectSkillDto, ProjectUsingSkillDto};
+use crate::services::projects::{
+    LocationInstall, ProjectDto, ProjectSkillDto, ProjectSkillLayout, ProjectUsingSkillDto,
+    SkillLocationId, SkillsDirId,
+};
 use crate::AppState;
 use std::sync::Arc;
 
@@ -216,6 +219,23 @@ pub async fn get_project_skills(
     )
 }
 
+/// The project's installed skills grouped into cards, and the directories
+/// skills can be installed into. Also complete for a project without installs.
+pub async fn get_project_skill_layout(
+    state: &AppState,
+    id: String,
+) -> crate::ipc_error::IpcResult<ProjectSkillLayout> {
+    crate::ipc_boundary!(
+        "get_project_skill_layout",
+        async move {
+            projects::get_project_skill_layout_impl(&state.db, &id)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
 pub async fn remove_project(
     state: &AppState,
     id: String,
@@ -286,7 +306,7 @@ pub async fn install_skill_to_project(
     })
 }
 
-/// 从项目下指定 agent 目录卸载 skill。
+/// 从项目下指定 agent 使用的目录卸载 skill；共用该目录的平台一并清理。
 pub async fn uninstall_skill_from_project(
     state: &AppState,
     project_id: String,
@@ -317,6 +337,87 @@ pub async fn uninstall_skill_from_project(
                         &agent_id,
                     )
                     .await
+                },
+            )
+            .await
+    })
+}
+
+/// Install a Central skill into one directory of the project. Whatever is
+/// already there stays as it is and is reported in the outcome.
+pub async fn install_project_skill_at(
+    state: &AppState,
+    project_id: String,
+    skill_id: String,
+    target: SkillsDirId,
+    method: String,
+) -> crate::ipc_error::IpcResult<LocationInstall> {
+    crate::ipc_boundary_async!("install_project_skill_at", {
+        let definition = OperationRunner::definition("install_project_skill_at");
+        let pool = state.db.clone();
+        let context = OperationContext::new(OperationTarget::local()).subject(
+            OperationSubjectKind::Project,
+            SafeIdentifier::new(&project_id),
+        );
+        state
+            .operations()
+            .run_reviewed(
+                definition,
+                context,
+                |outcome| match outcome {
+                    LocationInstall::Installed { .. } => {
+                        SafeOperationResult::succeeded("Skill installed to project.")
+                            .count(SafeDetailKey::AffectedCount, 1)
+                    }
+                    LocationInstall::AlreadyInstalled { .. } => SafeOperationResult::succeeded(
+                        "Skill is already installed at this project location.",
+                    )
+                    .count(SafeDetailKey::SkippedCount, 1),
+                    LocationInstall::Occupied { .. } => {
+                        SafeOperationResult::succeeded("Project location is occupied.")
+                            .count(SafeDetailKey::SkippedCount, 1)
+                    }
+                },
+                || async move {
+                    projects::install_project_skill_at_impl(
+                        &pool,
+                        &project_id,
+                        &skill_id,
+                        &target,
+                        &method,
+                    )
+                    .await
+                },
+            )
+            .await
+    })
+}
+
+/// Remove one installed directory or link, for every platform sharing it.
+pub async fn remove_project_skill_location(
+    state: &AppState,
+    project_id: String,
+    location: SkillLocationId,
+) -> crate::ipc_error::IpcResult<()> {
+    crate::ipc_boundary_async!("remove_project_skill_location", {
+        let definition = OperationRunner::definition("remove_project_skill_location");
+        let pool = state.db.clone();
+        let context = OperationContext::new(OperationTarget::local()).subject(
+            OperationSubjectKind::Project,
+            SafeIdentifier::new(&project_id),
+        );
+        state
+            .operations()
+            .run_reviewed(
+                definition,
+                context,
+                |_| {
+                    SafeOperationResult::succeeded("Skill uninstalled from project.")
+                        .count(SafeDetailKey::AffectedCount, 1)
+                },
+                || async move {
+                    projects::remove_project_skill_location_impl(&pool, &project_id, &location)
+                        .await
                 },
             )
             .await
@@ -356,6 +457,9 @@ mod tests {
             "remove_project",
             "install_skill_to_project",
             "uninstall_skill_from_project",
+            "get_project_skill_layout",
+            "install_project_skill_at",
+            "remove_project_skill_location",
             "list_projects_using_skill",
         ] {
             assert!(production.contains(&format!("\"{command}\"")), "{command}");

@@ -3,6 +3,8 @@ use std::time::Duration;
 
 use gpui::TestAppContext;
 
+use skillport_core::operations::projects as api;
+
 use super::*;
 
 fn project(id: &str, pinned: bool, count: u32) -> ProjectDto {
@@ -238,6 +240,92 @@ fn add_tracks_discovery_even_if_the_event_arrives_before_the_reply(cx: &mut Test
         assert!(m.skills(id).is_none() && m.projects().is_empty())
     });
     assert!(file.join("SKILL.md").is_file());
+}
+
+/// The number is the cards of the project page, whatever changed it last. The
+/// sidebar, the project list and its sorting all read `skill_count`.
+#[gpui::test]
+fn every_change_leaves_the_same_skill_count_everywhere(cx: &mut TestAppContext) {
+    use skillport_core::events::{CoreEvent, RecordingEventSink};
+    use skillport_core::test_support::{seed_central_skill, set_agent_dir, write_skill_md};
+    cx.executor().allow_parking();
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("garden");
+    write_skill_md(&path.join(".claude/skills/own"), "own", None);
+    write_skill_md(&path.join(".kiro/skills/own"), "own", None);
+    let core = CoreState::new(tmp.path().join("db.sqlite"));
+    let (setup, central) = (core.clone(), tmp.path().join("central"));
+    cx.foreground_executor()
+        .block_test(skillport_core::runtime::spawn(async move {
+            let state = setup.get().await.unwrap();
+            set_agent_dir(&state.db, "central", &central).await;
+            seed_central_skill(&state.db, &central.join("grow"), "grow", "Garden").await;
+        }))
+        .unwrap();
+    let events = Arc::new(RecordingEventSink::default());
+    let source = Arc::new(CoreProjectsSource::new(core.clone(), events.clone()));
+    let model = cx.update(|cx| ProjectsModel::create(source, cx));
+    model.update(cx, |m, cx| m.set_local(true, cx));
+    settle(cx, &model, |m| m.phase() == &ProjectsPhase::Ready);
+    let scans = |events: &RecordingEventSink| {
+        let scans = events.events().into_iter().filter_map(|event| match event {
+            CoreEvent::ProjectScanned(payload) => Some(payload),
+            _ => None,
+        });
+        scans.collect::<Vec<_>>()
+    };
+    let cards = |cx: &mut TestAppContext, id: &str| {
+        let (core, id) = (core.clone(), id.to_owned());
+        cx.foreground_executor()
+            .block_test(skillport_core::runtime::spawn(async move {
+                let state = core.get().await.unwrap();
+                let layout = api::get_project_skill_layout(&state, id).await.unwrap();
+                layout.installed.len() as u32
+            }))
+            .unwrap()
+    };
+
+    // Added, with the event ahead of the reply: one own skill per directory.
+    model.update(cx, |m, cx| m.add(path.clone(), cx));
+    for _ in 0..500 {
+        if !scans(&events).is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let added = scans(&events).remove(0);
+    let id = added.project_id.as_str();
+    assert_eq!(added.skill_count, 2);
+    model.update(cx, |m, cx| m.on_scanned(&added, cx));
+    settle(cx, &model, |m| m.skills(id).is_some());
+    model.read_with(cx, |m, _| assert_eq!(m.projects()[0].skill_count, 2));
+    assert_eq!(cards(cx, id), 2);
+
+    // One Central skill in three directories is one more skill.
+    let agents = ["codex", "claude-code", "kiro"].map(String::from).to_vec();
+    model.update(cx, |m, cx| m.install(id, "grow".into(), agents, true, cx));
+    settle(cx, &model, |m| {
+        m.skills(id).is_some_and(|rows| rows.len() == 5) && m.projects()[0].skill_count == 3
+    });
+    assert_eq!(cards(cx, id), 3);
+
+    // A rescan returns and publishes that number too.
+    model.update(cx, |m, cx| m.rescan(id, cx));
+    settle(cx, &model, |m| !m.is_scanning(id));
+    model.read_with(cx, |m, _| assert_eq!(m.projects()[0].skill_count, 3));
+    assert_eq!(scans(&events).last().unwrap().skill_count, 3);
+    assert_eq!(cards(cx, id), 3);
+
+    // Still a skill of the project until its last directory is gone.
+    settle(cx, &model, |m| m.skills(id).is_some_and(|r| r.len() == 5));
+    for (agent, rows, count) in [("codex", 4, 3), ("claude-code", 3, 3), ("kiro", 2, 2)] {
+        model.update(cx, |m, cx| m.uninstall(id, "grow", agent, cx));
+        settle(cx, &model, |m| {
+            !m.busy() && m.load_task.is_none() && m.skills(id).is_some_and(|r| r.len() == rows)
+        });
+        model.read_with(cx, |m, _| assert_eq!(m.projects()[0].skill_count, count));
+        assert_eq!(cards(cx, id), count);
+    }
 }
 
 #[tokio::test]

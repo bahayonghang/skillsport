@@ -127,6 +127,13 @@ pub async fn upsert_project_skill_installation(
     pool: &DbPool,
     psi: &ProjectSkillInstallation,
 ) -> Result<(), sqlx::Error> {
+    upsert_row(pool, psi).await
+}
+
+async fn upsert_row<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    psi: &ProjectSkillInstallation,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO project_skill_installations
          (project_id, skill_id, name, description, file_path, source_origin,
@@ -162,17 +169,32 @@ pub async fn upsert_project_skill_installation(
     .bind(&psi.link_type)
     .bind(&psi.symlink_target)
     .bind(&psi.created_at)
-    .execute(pool)
+    .execute(executor)
     .await
     .map(|_| ())
 }
 
+/// Write back rows removed by [`delete_project_skill_installations_batch`], all
+/// or none.
+pub async fn upsert_project_skill_installations_batch(
+    pool: &DbPool,
+    rows: &[ProjectSkillInstallation],
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    for psi in rows {
+        upsert_row(&mut *tx, psi).await?;
+    }
+    tx.commit().await
+}
+
 /// Persist a full project scan in one transaction: upsert all observed rows,
-/// delete stale rows for the project, and refresh `last_scanned_at`.
+/// delete the project's other rows except `kept` (`(skill_id, agent_id)`), and
+/// refresh `last_scanned_at`.
 pub async fn persist_project_skill_scan(
     pool: &DbPool,
     project_id: &str,
     rows: &[ProjectSkillInstallation],
+    kept: &[(String, String)],
     last_scanned_at: &str,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
@@ -192,52 +214,17 @@ pub async fn persist_project_skill_scan(
         .await?;
 
     for psi in rows {
-        sqlx::query(
-            "INSERT INTO project_skill_installations
-             (project_id, skill_id, name, description, file_path, source_origin,
-              agent_id, installed_path, link_type, symlink_target, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(project_id, skill_id, agent_id) DO UPDATE SET
-                 installed_path = excluded.installed_path,
-                 name           = excluded.name,
-                 description    = excluded.description,
-                 file_path      = excluded.file_path,
-                 source_origin  = CASE
-                     WHEN project_skill_installations.source_origin = 'central'
-                          AND (
-                              excluded.source_origin = 'central'
-                              OR project_skill_installations.installed_path = excluded.installed_path
-                          )
-                     THEN 'central'
-                     WHEN excluded.source_origin = 'central'
-                     THEN 'central'
-                     ELSE 'project'
-                 END,
-                 link_type      = excluded.link_type,
-                 symlink_target = excluded.symlink_target",
-        )
-        .bind(&psi.project_id)
-        .bind(&psi.skill_id)
-        .bind(&psi.name)
-        .bind(&psi.description)
-        .bind(&psi.file_path)
-        .bind(&psi.source_origin)
-        .bind(&psi.agent_id)
-        .bind(&psi.installed_path)
-        .bind(&psi.link_type)
-        .bind(&psi.symlink_target)
-        .bind(&psi.created_at)
-        .execute(&mut *tx)
-        .await
-        ?;
-
+        upsert_row(&mut *tx, psi).await?;
+    }
+    let scanned = rows.iter().map(|psi| (&psi.skill_id, &psi.agent_id));
+    for (skill_id, agent_id) in scanned.chain(kept.iter().map(|(skill, agent)| (skill, agent))) {
         sqlx::query(
             "INSERT OR IGNORE INTO project_scan_keep (project_id, skill_id, agent_id)
              VALUES (?, ?, ?)",
         )
-        .bind(&psi.project_id)
-        .bind(&psi.skill_id)
-        .bind(&psi.agent_id)
+        .bind(project_id)
+        .bind(skill_id)
+        .bind(agent_id)
         .execute(&mut *tx)
         .await?;
     }

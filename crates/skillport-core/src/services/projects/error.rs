@@ -75,6 +75,12 @@ pub enum ProjectsError {
         agent_id: String,
     },
 
+    #[error("No project skill is installed at '{0}'")]
+    LocationNotInstalled(String),
+
+    #[error("Skills cannot be installed into '{0}'")]
+    LocationNotInstallable(String),
+
     /// A `spawn_blocking` worker failed to join.
     #[error("Failed to join {label} task: {message}")]
     TaskJoin {

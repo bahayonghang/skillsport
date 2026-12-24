@@ -433,3 +433,90 @@ async fn skills_unlink_always_requires_yes_and_dry_run_is_side_effect_free() {
     assert_eq!(details["source"], "cli");
     assert_eq!(details["phase"], "filesystem");
 }
+
+/// `codex` and `antigravity` both use `.agents/skills`. Whichever id a
+/// command names, its preview, confirmation and result cover that directory.
+#[tokio::test]
+async fn project_commands_accept_any_platform_sharing_the_directory() {
+    let fx = fixture().await;
+    let cli = context(fx.pool.clone());
+    let cwd = fx.project_dir();
+    cli.add_project(None, &cwd, false).await.unwrap();
+    let alpha = strings(&["alpha"]);
+    let request = |agent, dry_run, yes| ProjectInstallRequest {
+        method: "symlink",
+        ..install_request(".", &alpha, agent, &cwd, dry_run, yes)
+    };
+    cli.install_to_project(request("codex", false, false))
+        .await
+        .unwrap();
+
+    let preview = cli
+        .install_to_project(request("antigravity", true, false))
+        .await
+        .unwrap();
+    assert!(preview.plans[0].already_installed);
+    assert_eq!(preview.plans[0].agent_id, "antigravity");
+    let refused = cli
+        .install_to_project(request("antigravity", false, false))
+        .await
+        .unwrap_err();
+    assert_confirmation_required(refused, 1);
+    cli.install_to_project(request("antigravity", false, true))
+        .await
+        .unwrap();
+    assert_eq!(count(&fx.pool, "project_skill_installations").await, 2);
+
+    let uninstall =
+        |agent, dry_run, yes| cli.uninstall_from_project(".", &alpha, agent, &cwd, dry_run, yes);
+    // `opencode` never had a record of its own.
+    let preview = uninstall("opencode", true, false).await.unwrap();
+    assert!(preview.plans[0].already_installed);
+    let refused = uninstall("opencode", false, false).await.unwrap_err();
+    assert_confirmation_required(refused, 1);
+    let removed = uninstall("opencode", false, true).await.unwrap();
+    let result = removed.result.unwrap();
+    assert_eq!(result.succeeded.len(), 1);
+    assert_eq!(result.succeeded[0].agent_id, "opencode");
+    assert_eq!(
+        result.succeeded[0].installed_path,
+        preview.plans[0].target_path
+    );
+    assert!(result.skipped.is_empty());
+    assert!(std::fs::symlink_metadata(cwd.join(".agents/skills/alpha")).is_err());
+    assert_eq!(count(&fx.pool, "project_skill_installations").await, 0);
+
+    // `claude-code` writes elsewhere, so the same skill there is separate.
+    cli.install_to_project(request("codex", false, false))
+        .await
+        .unwrap();
+    let other = uninstall("claude-code", false, true).await.unwrap();
+    assert_eq!(other.result.unwrap().skipped, ["alpha"]);
+    assert!(cwd.join(".agents/skills/alpha/SKILL.md").is_file());
+}
+
+#[tokio::test]
+async fn projects_add_counts_skills_like_the_project_list() {
+    let fx = fixture().await;
+    let cli = context(fx.pool.clone());
+    let cwd = fx.project_dir();
+    cli.add_project(None, &cwd, false).await.unwrap();
+    for agent in ["codex", "claude-code"] {
+        let alpha = strings(&["alpha"]);
+        cli.install_to_project(ProjectInstallRequest {
+            method: "symlink",
+            ..install_request(".", &alpha, agent, &cwd, false, false)
+        })
+        .await
+        .unwrap();
+    }
+    test_support::write_skill_md(&cwd.join(".kiro/skills/own"), "own", None);
+
+    let added = cli.add_project(None, &cwd, false).await.unwrap();
+
+    assert_eq!(added.result.unwrap().skill_count, Some(2));
+    let listed = crate::services::projects::list_projects_impl(&fx.pool)
+        .await
+        .unwrap();
+    assert_eq!(listed[0].skill_count, 2);
+}

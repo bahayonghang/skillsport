@@ -7,20 +7,21 @@ use std::path::{Path, PathBuf};
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 
-use crate::db::{self, DbPool, Project, ProjectSkillInstallation};
+use crate::db::{self, DbPool, Project, ProjectSkillInstallation, Skill};
 use crate::services::installation::centralize::ensure_replaceable_target;
 use crate::services::installation::fs_util::copy_dir_all_blocking;
 use crate::services::installation::project::project_relative_skills_dir;
 use crate::services::installation::{create_symlink, symlink_target_path};
 
 use super::error::ProjectsError;
+use super::locations::{fill_missing_names, installed_skill_counts, ProjectLinkType};
 use super::scan::rescan_project;
 use super::types::{ProjectDto, ProjectSkillDto, ProjectUsingSkillDto};
 
 /// Run a synchronous filesystem task on the blocking-thread pool with
 /// projects-domain errors. Thin typed wrapper over
 /// [`crate::fs_util::run_blocking_fs_with`].
-async fn run_blocking_fs<T, F>(label: &'static str, task: F) -> Result<T, ProjectsError>
+pub(super) async fn run_blocking_fs<T, F>(label: &'static str, task: F) -> Result<T, ProjectsError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, ProjectsError> + Send + 'static,
@@ -28,35 +29,36 @@ where
     crate::fs_util::run_blocking_fs_with(label, task, ProjectsError::task_join).await
 }
 
+/// Delete the directory or link at `target`. Only a path that is known not to
+/// exist counts as already deleted; one that cannot be inspected is an error.
 pub(super) async fn remove_project_skill_target(
     target: PathBuf,
-    link_type: String,
+    recorded: ProjectLinkType,
 ) -> Result<(), ProjectsError> {
     run_blocking_fs("project skill removal", move || {
-        if !target.exists() && std::fs::symlink_metadata(&target).is_err() {
-            return Ok(());
-        }
-        if link_type == "symlink" {
+        let is_link = match std::fs::symlink_metadata(&target) {
+            Ok(metadata) => metadata.file_type().is_symlink(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => {
+                return Err(ProjectsError::io(
+                    format!("Failed to inspect '{}'", target.display()),
+                    error,
+                ));
+            }
+        };
+        // A directory that replaced a recorded link is not ours to delete:
+        // removing it as a link fails unless it is empty.
+        if is_link || recorded == ProjectLinkType::Symlink {
             #[cfg(windows)]
-            {
-                std::fs::remove_dir(&target)
-                    .or_else(|_| std::fs::remove_file(&target))
-                    .map_err(|e| {
-                        ProjectsError::io(
-                            format!("Failed to remove symlink '{}'", target.display()),
-                            e,
-                        )
-                    })
-            }
+            let removed = std::fs::remove_dir(&target).or_else(|_| std::fs::remove_file(&target));
             #[cfg(not(windows))]
-            {
-                std::fs::remove_file(&target).map_err(|e| {
-                    ProjectsError::io(
-                        format!("Failed to remove symlink '{}'", target.display()),
-                        e,
-                    )
-                })
-            }
+            let removed = std::fs::remove_file(&target);
+            removed.map_err(|e| {
+                ProjectsError::io(
+                    format!("Failed to remove symlink '{}'", target.display()),
+                    e,
+                )
+            })
         } else {
             std::fs::remove_dir_all(&target).map_err(|e| {
                 ProjectsError::io(format!("Failed to remove '{}'", target.display()), e)
@@ -174,13 +176,15 @@ pub async fn add_project_impl(pool: &DbPool, raw_path: &str) -> Result<Project, 
     Ok(project)
 }
 
-/// 列出所有项目 + skill 数。
+/// 列出所有项目 + skill 数（按安装位置分组后的卡片数，见 `locations`）。
 pub async fn list_projects_impl(pool: &DbPool) -> Result<Vec<ProjectDto>, ProjectsError> {
     let projects = db::list_projects(pool).await?;
 
+    let counts = installed_skill_counts(pool).await?;
+
     let mut dtos = Vec::with_capacity(projects.len());
     for p in projects {
-        let skills = db::list_project_skill_installations(pool, &p.id).await?;
+        let skill_count = counts.get(&p.id).copied().unwrap_or(0);
         dtos.push(ProjectDto {
             id: p.id,
             path: p.path,
@@ -188,7 +192,7 @@ pub async fn list_projects_impl(pool: &DbPool) -> Result<Vec<ProjectDto>, Projec
             pinned: p.pinned,
             added_at: p.added_at,
             last_scanned_at: p.last_scanned_at,
-            skill_count: u32::try_from(skills.len()).unwrap_or(u32::MAX),
+            skill_count: u32::try_from(skill_count).unwrap_or(u32::MAX),
         });
     }
     Ok(dtos)
@@ -216,7 +220,7 @@ pub async fn set_project_pinned_impl(
     Ok(db::update_project_pinned(pool, id, pinned).await?)
 }
 
-/// 扫描项目并刷 psi。返回扫到的 skill 数量。
+/// 扫描项目并刷 psi。返回扫描后项目的 skill 数，与 `list_projects_impl` 同一口径。
 pub async fn rescan_project_impl(pool: &DbPool, id: &str) -> Result<usize, ProjectsError> {
     rescan_project(pool, id).await
 }
@@ -230,7 +234,7 @@ pub async fn get_project_skills_impl(
         return Err(ProjectsError::ProjectNotFound(id.to_string()));
     }
 
-    let psi_rows = db::list_project_skill_installations(pool, id).await?;
+    let mut psi_rows = db::list_project_skill_installations(pool, id).await?;
     let agents = db::get_all_agents(pool).await?;
     let agent_name: HashMap<String, String> = agents
         .iter()
@@ -238,6 +242,7 @@ pub async fn get_project_skills_impl(
         .collect();
 
     // psi 行保存扫描期元数据；旧 DB 行可能为空，此时再回退到中央 skills 表。
+    fill_missing_names(pool, &mut psi_rows).await?;
     let mut dtos = Vec::with_capacity(psi_rows.len());
     for psi in psi_rows {
         let display_name = agent_name
@@ -245,26 +250,11 @@ pub async fn get_project_skills_impl(
             .cloned()
             .unwrap_or_else(|| psi.agent_id.clone());
 
-        let (name, description) = if !psi.name.trim().is_empty() {
-            (psi.name.clone(), psi.description.clone())
-        } else {
-            match sqlx::query_as::<_, (String, Option<String>)>(
-                "SELECT name, description FROM skills WHERE id = ?",
-            )
-            .bind(&psi.skill_id)
-            .fetch_optional(pool)
-            .await?
-            {
-                Some((n, d)) => (n, d),
-                None => (psi.skill_id.clone(), None),
-            }
-        };
-
         dtos.push(ProjectSkillDto {
             project_id: psi.project_id,
             skill_id: psi.skill_id,
-            name,
-            description,
+            name: psi.name,
+            description: psi.description,
             file_path: psi.file_path,
             source_origin: psi.source_origin,
             agent_id: psi.agent_id,
@@ -385,7 +375,40 @@ pub async fn list_projects_using_skill_impl(
         .collect())
 }
 
-// ─── Install / Uninstall (Stage 3) ───────────────────────────────────────────
+// ─── Install (Stage 3); uninstall lives in `location_ops` ───────────────────────────────────────────
+
+/// A Central skill that can be installed, and its directory.
+pub(super) struct CentralSource {
+    pub skill: Skill,
+    pub dir: PathBuf,
+}
+
+pub(super) async fn central_source(
+    pool: &DbPool,
+    skill_id: &str,
+) -> Result<CentralSource, ProjectsError> {
+    let skill = db::get_skill_by_id(pool, skill_id)
+        .await?
+        .ok_or_else(|| ProjectsError::SkillNotFoundInCentral(skill_id.to_string()))?;
+    if !skill.is_central {
+        return Err(ProjectsError::SkillNotCentralized(skill_id.to_string()));
+    }
+    let canonical_path = skill
+        .canonical_path
+        .clone()
+        .filter(|p| !p.trim().is_empty())
+        .ok_or_else(|| ProjectsError::SkillNoCanonicalPath(skill_id.to_string()))?;
+    let canonical_dir = PathBuf::from(&canonical_path);
+    if !canonical_dir.is_dir() {
+        return Err(ProjectsError::CentralSkillDirMissing(
+            canonical_dir.display().to_string(),
+        ));
+    }
+    Ok(CentralSource {
+        skill,
+        dir: canonical_dir,
+    })
+}
 
 /// 将中央 skill 安装到指定项目的某个 agent 目录下。
 ///
@@ -424,23 +447,10 @@ pub async fn install_skill_to_project_impl(
         return Err(ProjectsError::AgentDisabled(agent.display_name));
     }
 
-    let skill = db::get_skill_by_id(pool, skill_id)
-        .await?
-        .ok_or_else(|| ProjectsError::SkillNotFoundInCentral(skill_id.to_string()))?;
-    if !skill.is_central {
-        return Err(ProjectsError::SkillNotCentralized(skill_id.to_string()));
-    }
-    let canonical_path = skill
-        .canonical_path
-        .clone()
-        .filter(|p| !p.trim().is_empty())
-        .ok_or_else(|| ProjectsError::SkillNoCanonicalPath(skill_id.to_string()))?;
-    let canonical_dir = PathBuf::from(&canonical_path);
-    if !canonical_dir.is_dir() {
-        return Err(ProjectsError::CentralSkillDirMissing(
-            canonical_dir.display().to_string(),
-        ));
-    }
+    let CentralSource {
+        skill,
+        dir: canonical_dir,
+    } = central_source(pool, skill_id).await?;
 
     let relative_skills_dir = project_relative_skills_dir(&agent)?;
     let project_skills_dir = project_root.join(&relative_skills_dir);
@@ -498,8 +508,11 @@ pub async fn install_skill_to_project_impl(
         created_at: Utc::now().to_rfc3339(),
     };
     if let Err(db_error) = db::upsert_project_skill_installation(pool, &psi).await {
-        if let Err(cleanup_error) =
-            remove_project_skill_target(target_path.clone(), psi.link_type.clone()).await
+        if let Err(cleanup_error) = remove_project_skill_target(
+            target_path.clone(),
+            ProjectLinkType::from_stored(&psi.link_type),
+        )
+        .await
         {
             tracing::error!(
                 project_id = %project.id,
@@ -526,44 +539,4 @@ pub async fn install_skill_to_project_impl(
     }
 
     Ok(psi)
-}
-
-/// 从项目某个 agent 目录卸载 skill。
-///
-/// 行为：
-/// - 必须在 psi 中存在；否则 `Err`（不做 fallback 推断）。
-/// - `link_type=symlink` → `remove_file`（Unix）/ `remove_dir`（Windows）。
-/// - `link_type=copy`   → `remove_dir_all`。
-/// - 先删 psi 行，只有数据库删除成功后才改文件系统；FS 操作失败时补回 psi 行。
-pub async fn uninstall_skill_from_project_impl(
-    pool: &DbPool,
-    project_id: &str,
-    skill_id: &str,
-    agent_id: &str,
-) -> Result<(), ProjectsError> {
-    let psi = db::get_project_skill_installation(pool, project_id, skill_id, agent_id)
-        .await?
-        .ok_or_else(|| ProjectsError::SkillNotInstalledInProject {
-            skill_id: skill_id.to_string(),
-            project_id: project_id.to_string(),
-            agent_id: agent_id.to_string(),
-        })?;
-
-    db::delete_project_skill_installation(pool, project_id, skill_id, agent_id).await?;
-
-    let target = PathBuf::from(&psi.installed_path);
-    if let Err(fs_error) = remove_project_skill_target(target, psi.link_type.clone()).await {
-        if let Err(db_error) = db::upsert_project_skill_installation(pool, &psi).await {
-            tracing::error!(
-                project_id,
-                skill_id,
-                agent_id,
-                "Failed to restore project skill metadata after filesystem uninstall failure"
-            );
-            return Err(db_error.into());
-        }
-        return Err(fs_error);
-    }
-
-    Ok(())
 }
