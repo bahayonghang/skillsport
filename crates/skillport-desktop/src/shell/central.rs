@@ -29,7 +29,9 @@ use crate::theme::{
     tokens::{size, skill_card as geo, spacing},
     typography::{TextRole, TypographyExt as _},
 };
-use crate::ui::skill_card::{CardList, CardListEvent, CentralAction, CentralCard, Presentation};
+use crate::ui::skill_card::{
+    CardList, CardListEvent, CentralAction, CentralCard, PlatformRef, Presentation,
+};
 use crate::ui::{
     self, BulkDock, Button, Dialog, DialogAction, EmptyState, IconButton, IconName, InputEvent,
     InputState, Menu, MenuItem, PageHeader,
@@ -43,6 +45,11 @@ mod facets;
 pub(super) mod manage;
 mod toolbar;
 pub(super) mod updates;
+
+/// Keys typed closer together than this share one search. Keep it below one
+/// Windows timer tick (~15.6 ms): the wait ends on a tick, so a longer one
+/// spans two and spends most of the 50 ms search budget.
+const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(10);
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub(super) enum Gate {
@@ -480,41 +487,43 @@ impl CentralPage {
         let generation = self.generation;
         let view = self.view.clone();
         let platform_model = self.platforms.read(cx);
-        let names: HashMap<_, _> = platform_model
+        let platforms: HashMap<_, _> = platform_model
             .agents()
             .iter()
-            .map(|a| (a.id.clone(), a.display_name.clone()))
+            .map(|a| {
+                let platform = PlatformRef::new(a.id.clone(), a.display_name.clone());
+                (a.id.clone(), platform)
+            })
             .collect();
-        let universal_label = t(keys::platformTargets::universalShortLabel).to_string();
         let destinations: Vec<_> = crate::views::platform_targets::install_destinations(
             platform_model.agents(),
             platform_model.visibility(),
             &[],
         )
         .into_iter()
-        .map(|(id, label)| cards::PlatformToggleTarget {
-            id: id.to_owned(),
-            icon_id: label
-                .is_none()
-                .then(|| crate::views::platform_targets::UNIVERSAL_TARGET_ID.to_owned()),
-            name: label
-                .map(str::to_owned)
-                .unwrap_or_else(|| universal_label.clone()),
+        .map(|(id, label)| {
+            let name = label.map_or_else(
+                || t(keys::platformTargets::universalShortLabel),
+                |label| label.to_owned().into(),
+            );
+            cards::PlatformToggleTarget {
+                platform: PlatformRef::new(id.to_owned(), name),
+                icon_id: label
+                    .is_none()
+                    .then(|| crate::views::platform_targets::UNIVERSAL_TARGET_ID.into()),
+            }
         })
         .collect();
         let toggling = self.central.read(cx).active_toggles();
         let sample = debounce
             .then(|| perf::page_search_input(PerfPage::Central))
             .flatten();
-        let timer = debounce.then(|| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(25))
-        });
+        let timer = debounce.then(|| cx.background_executor().timer(SEARCH_DEBOUNCE));
         let prepare = cx.background_spawn(async move {
             if let Some(timer) = timer {
                 timer.await;
             }
-            cards::prepare(&library, &view, &names, &destinations, &toggling)
+            cards::prepare(&library, &view, &platforms, &destinations, &toggling)
         });
         self.central.update(cx, |m, cx| m.set_projecting(true, cx));
         self.projecting = Some(cx.spawn(async move |this, cx| {

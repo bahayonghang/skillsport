@@ -8,10 +8,10 @@ use crate::views::central::{Row, Title};
 use crate::views::platform_targets::matches_platform_slot;
 use skillport_core::db::SkillUpdateStatus;
 
+/// One platform button of the Grid footer. Every card shares its strings.
 pub(super) struct PlatformToggleTarget {
-    pub id: String,
-    pub icon_id: Option<String>,
-    pub name: String,
+    pub platform: PlatformRef,
+    pub icon_id: Option<SharedString>,
 }
 
 pub(super) fn title(name: &Title) -> SharedString {
@@ -30,7 +30,7 @@ pub(super) fn title(name: &Title) -> SharedString {
 
 fn card(
     row: &Row,
-    names: &HashMap<String, String>,
+    platforms: &HashMap<String, PlatformRef>,
     destinations: &[PlatformToggleTarget],
     toggling: &HashSet<(String, String)>,
 ) -> CentralCard {
@@ -47,16 +47,21 @@ fn card(
     card.installed = row
         .installed
         .iter()
-        .map(|id| PlatformRef::new(id.clone(), names.get(id).unwrap_or(id).clone()))
+        .map(|id| match platforms.get(id) {
+            Some(platform) => platform.clone(),
+            None => PlatformRef::new(id.clone(), id.clone()),
+        })
         .collect();
     card.platform_toggles = destinations
         .iter()
         .map(|dest| {
             let matches = |ids: &[String]| {
                 ids.iter()
-                    .any(|other| matches_platform_slot(&dest.id, other))
+                    .any(|other| matches_platform_slot(&dest.platform.id, other))
             };
-            let is_busy = toggling.contains(&(skill.id.clone(), dest.id.clone()));
+            let is_busy = toggling
+                .iter()
+                .any(|(id, platform)| *id == skill.id && dest.platform.id == platform.as_str());
             let is_shared = matches(&skill.shared_root_agents);
             let is_linked = matches(&skill.linked_agents);
             let state = if is_busy {
@@ -68,11 +73,8 @@ fn card(
             } else {
                 PlatformIconState::Uninstalled
             };
-            let mut toggle =
-                PlatformToggle::new(PlatformRef::new(dest.id.clone(), dest.name.clone()), state);
-            if let Some(icon_id) = &dest.icon_id {
-                toggle = toggle.icon_id(icon_id.clone());
-            }
+            let mut toggle = PlatformToggle::new(dest.platform.clone(), state);
+            toggle.icon_id.clone_from(&dest.icon_id);
             toggle
         })
         .collect();
@@ -133,7 +135,7 @@ impl Cards {
 pub(super) fn prepare(
     library: &Library,
     view: &View,
-    names: &HashMap<String, String>,
+    platforms: &HashMap<String, PlatformRef>,
     destinations: &[PlatformToggleTarget],
     toggling: &HashSet<(String, String)>,
 ) -> (Projection, Cards) {
@@ -146,7 +148,7 @@ pub(super) fn prepare(
     let cards = |indices: &[usize]| {
         indices
             .iter()
-            .map(|&i| card(&library.rows[i], names, destinations, toggling))
+            .map(|&i| card(&library.rows[i], platforms, destinations, toggling))
             .collect()
     };
     let layout = if view.group == GroupByMode::None {

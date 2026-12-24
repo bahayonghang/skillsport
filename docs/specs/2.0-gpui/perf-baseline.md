@@ -86,6 +86,7 @@ skillport-desktop --data-dir <fixture>/home/.skillsmanage --perf-report <dir>/ru
 - 可选参数 `--perf-page central|platform|project`：选择被测页面，不指定时测 Central。`platform` / `project` 自动打开技能最多的平台或项目，找不到时说明原因并退出；行数与列表可交互时间写入报表 `page_list`，Central 两项留空。选定页面后不弹出首次引导，不能与 `--perf-dashboard` 同用。
 - 可选参数 `--perf-cards list|grid` 指定被测页面真实列表的显示方式，未选页面时进入 Central，也适用于手动模式。报表 `scenario.cards` 记录所选布局。W2-03 起，技能、标签、平台链接与更新状态均来自当前目标。测量 5k 默认列表时运行脚本化场景，省略该参数，使用全新的 fixture。
 - 可选：`--perf-search`（W1-08）：不跑滚动 / 空闲时间线；Central 加载并建好搜索索引后打开命令面板，经窗口真实按键分发逐字输入一组固定查询（键间隔 120 ms，查询之间清空），每次文本变化记一个搜索样本（输入 → 显示该输入结果的首帧），完成后写报表并退出；报表 `scenario.search = true`。查询脚本见 `crates/skillport-desktop/src/shell/palette/perf_drive.rs`。与 `--perf-page` 同用时，改在该页自己的搜索框输入同一脚本。项目页等 Central 读完后才打开，因此 `page_list.rows` 含已安装和尚未安装两组的技能。
+- 后台窗口的搜索样本受限帧影响：GPUI 对非活动窗口按上一帧起算每 33.3 ms 最多画一帧，而每次按键先画一帧。结果在约 35 ms 内就绪时样本约为 40 ms，否则约为 75 ms，p95 会在两档之间跳变。比较两个版本时要在同一负载下交替测量，不能用不同时间的单次结果判断回归。前台窗口没有这个限制。
 - 输出：`run1.json`（`schema = skillport.perf-report.v1`）与 `run1.md`（§8 七行表，含状态：通过 / 超预算 / 未测）。
 - 不带 `--perf-report` 时不安装任何计时器、探针或监听（D17）。
 - 时间起点：Windows 上为内核记录的进程创建时间（`GetProcessTimes`），因此包含 `main` 之前的加载时间。

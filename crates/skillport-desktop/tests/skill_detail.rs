@@ -1042,7 +1042,7 @@ fn skill_detail_modal_header_install_visibility_preconditions_and_all_global_ins
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 
-    // 5. Projecting precondition: typing in Central search starts real 25ms debounced projection ->
+    // 5. Projecting precondition: typing in Central search starts a real debounced projection ->
     // button is disabled until projection finishes, then re-enables; holding projecting also shows tooltip.
     let search = bounds(cx, "central-search").center();
     click(cx, search.x, search.y);
