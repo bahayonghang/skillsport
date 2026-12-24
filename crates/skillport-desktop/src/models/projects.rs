@@ -1,6 +1,8 @@
 //! Local project inventory, per-project discovery jobs and detail caches.
+mod batch;
 mod preview;
 mod source;
+pub use batch::{Batch, Step};
 use gpui::EventEmitter;
 pub use preview::{Preview, PreviewModel};
 pub use source::{Change, Changed, CoreProjectsSource, Details, ProjectsSource};
@@ -387,6 +389,7 @@ impl ProjectsModel {
             id: id.into(),
             skill: skill.into(),
             target: target.clone(),
+            symlink: true,
         };
         self.change(change, cx);
     }
@@ -473,6 +476,8 @@ impl ProjectsModel {
                                 m.load_skills(id, cx);
                                 m.reload(cx);
                             }
+                            // Reported by `run_batch` itself.
+                            Changed::Batch(_) => {}
                             Changed::Removed(id) => {
                                 m.projects.retain(|p| p.id != *id);
                                 m.reads.remove(id);

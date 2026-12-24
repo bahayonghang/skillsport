@@ -275,7 +275,7 @@ impl Page {
     }
 
     /// What a finished write has to say. Everything else shows on the cards.
-    pub(super) fn report(&mut self, event: &Finished, w: &mut Window, cx: &mut App) {
+    pub(super) fn report(&mut self, event: &Finished, w: &mut Window, cx: &mut Context<Self>) {
         match &event.0 {
             Ok(Changed::InstalledAt {
                 id,
@@ -296,6 +296,11 @@ impl Page {
             }) => {
                 let args = [("skill", skill.as_str()), ("path", &native(path))];
                 Toast::warning(t_with(k::switches::occupiedToast, &args)).push(w, cx);
+            }
+            // Its dialog says how it went.
+            Ok(Changed::Batch(batch)) if self.id.as_deref() == Some(&batch.id) => {
+                let failed = batch.failed.iter().map(|(step, _)| step.clone());
+                self.failed = Some(failed.collect());
             }
             Ok(Changed::RemovedLocations { skill, failed, .. }) if !failed.is_empty() => {
                 let layout = self.board.as_ref().map(|board| board.layout());

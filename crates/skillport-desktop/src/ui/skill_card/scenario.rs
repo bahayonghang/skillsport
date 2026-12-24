@@ -44,6 +44,23 @@
 //! let _ = SkillCard::new(card).on_action(|_: CentralAction, _, _| {});
 //! ```
 //!
+//! A project card can be selected, but it has no tags or updates like a
+//! Central one:
+//!
+//! ```compile_fail,E0560
+//! use skillport_desktop::ui::skill_card::{CardCore, ProjectCard};
+//! let _ = ProjectCard { core: CardCore::new("k", "n"), tags: Vec::new(), ..Default::default() };
+//! ```
+//!
+//! A list of collection cards cannot be selected from:
+//!
+//! ```compile_fail,E0599
+//! use skillport_desktop::ui::skill_card::{CardList, CollectionCard};
+//! fn pick(list: CardList<CollectionCard>) {
+//!     let _ = list.selectable();
+//! }
+//! ```
+//!
 //! A platform card has no Central-only linked projects:
 //!
 //! ```compile_fail,E0560
@@ -510,4 +527,5 @@ pub trait SelectableScenario: Scenario {}
 
 impl SelectableScenario for CentralCard {}
 impl SelectableScenario for PlatformCard {}
+impl SelectableScenario for ProjectCard {}
 impl SelectableScenario for SkillsCliCard {}

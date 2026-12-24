@@ -3,6 +3,7 @@
 //! not installed. The core has already grouped records into locations; nothing
 //! here merges platforms again.
 mod available;
+mod batch;
 mod switches;
 
 use std::collections::HashMap;
@@ -16,6 +17,7 @@ use super::platform_targets::compare_names;
 use crate::i18n::{keys::projects as k, t};
 use crate::ui::skill_card::{CardCore, PlatformToggle, ProjectCard, ProjectOrigin};
 pub use available::{Catalog, CentralSkills};
+pub use batch::{Chosen, Leaving, Picked};
 pub use switches::{Lock, Op, Place, Slot, Switch, Switchboard};
 
 /// The filter row of all platforms.

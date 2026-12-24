@@ -562,6 +562,32 @@ impl<S: SelectableScenario> CardList<S> {
         }
     }
 
+    /// Leave exactly `keys` selected and bring the first one into view, out of
+    /// a folded group if need be. Whether the list has all of them.
+    pub fn select_only(&mut self, keys: &[SharedString], cx: &mut Context<Self>) -> bool {
+        let wanted: HashSet<&SharedString> = keys.iter().collect();
+        let folded = self.layout.collapsed.len();
+        for section in &self.layout.sections {
+            let mut cards = self.cards[section.source.clone()].iter();
+            if cards.any(|card| wanted.contains(&card.core().key)) {
+                self.layout.collapsed.remove(&section.key);
+            }
+        }
+        if self.layout.collapsed.len() != folded {
+            self.replace(cx);
+        }
+        let here = self.keys.iter().filter(|key| wanted.contains(key));
+        let here: Vec<_> = here.cloned().collect();
+        self.selection.clear();
+        self.selection.select_all(&here);
+        if let Some(first) = self.keys.iter().position(|key| wanted.contains(key)) {
+            self.scroll_to(first);
+        }
+        cx.emit(CardListEvent::SelectionChanged);
+        cx.notify();
+        here.len() == wanted.len()
+    }
+
     /// The page's Select results count includes collapsed rows. Reveal the
     /// matches so the entire resulting selection can be reviewed.
     pub fn select_all(&mut self, cx: &mut Context<Self>) {

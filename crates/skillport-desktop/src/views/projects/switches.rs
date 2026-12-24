@@ -2,7 +2,7 @@
 //! Grid cards and the locations dialog alike. Everything that does not depend
 //! on the skill is prepared once, so that thousands of skills stay cheap.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::SharedString;
@@ -224,6 +224,14 @@ impl Switchboard {
         skills.find(|skill| super::card_key(skill).as_ref() == key)
     }
 
+    /// Every card by key, for looking up many.
+    pub(super) fn cards(&self) -> HashMap<SharedString, &ProjectInstalledSkill> {
+        let skills = self.layout.installed.iter();
+        skills
+            .map(|skill| (super::card_key(skill), skill))
+            .collect()
+    }
+
     /// One switch per location, first those every skill has. A location on a
     /// hidden platform or in an old directory only has one while it is used.
     pub fn switches(
@@ -260,6 +268,12 @@ impl Switchboard {
             let target = &self.layout.targets[slot.target];
             target.occupant(skill_id).is_none() && !self.busy(skill_id, &slot.dir)
         })
+    }
+
+    /// Whether something else is where `slot` would have a Central skill.
+    pub(super) fn occupied(&self, slot: &Slot, skill_id: &str) -> bool {
+        let target = &self.layout.targets[slot.target];
+        target.occupant(skill_id).is_some()
     }
 
     /// The platforms a skill is installed on, in the order of its switches.

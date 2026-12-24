@@ -14,11 +14,12 @@ pub enum Change {
         agents: Vec<String>,
         symlink: bool,
     },
-    /// Link one skill into one directory; nothing there is replaced.
+    /// Link or copy one skill into one directory; nothing there is replaced.
     InstallAt {
         id: String,
         skill: String,
         target: SkillsDirId,
+        symlink: bool,
     },
     RemoveLocations {
         id: String,
@@ -48,6 +49,7 @@ pub enum Changed {
         skill: String,
         failed: Vec<(SkillLocationId, IpcError)>,
     },
+    Batch(Batch),
 }
 
 pub trait ProjectsSource: Send + Sync + 'static {
@@ -208,13 +210,19 @@ impl ProjectsSource for CoreProjectsSource {
                         failed,
                     })
                 }
-                Change::InstallAt { id, skill, target } => {
+                Change::InstallAt {
+                    id,
+                    skill,
+                    target,
+                    symlink,
+                } => {
+                    let method = if symlink { "symlink" } else { "copy" };
                     let outcome = api::install_project_skill_at(
                         &state,
                         id.clone(),
                         skill.clone(),
                         target,
-                        "symlink".into(),
+                        method.into(),
                     )
                     .await?;
                     Ok(Changed::InstalledAt { id, skill, outcome })

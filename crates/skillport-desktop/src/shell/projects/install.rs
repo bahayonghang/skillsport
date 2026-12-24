@@ -1,7 +1,13 @@
-//! Installing a Central skill into several platforms at once.
+//! Installing Central skills into several platforms at once: one that is
+//! picked in the dialog, or the ones selected on the page. Only the first can
+//! replace what is there, and says so.
+use super::batch::{Named, Run};
 use super::*;
+use crate::i18n::t_count;
 use crate::models::central::{CentralListState, CentralSkillSummary};
-use crate::views::projects::Slot;
+use crate::views::projects::{Picked, Slot};
+use gpui::{Role, StatefulInteractiveElement as _};
+use k::batch as b;
 use keys::{installDialog as method, projectInstall as i};
 use skillport_core::services::projects::ProjectLinkType;
 use std::{cell::Cell, collections::HashSet, rc::Rc};
@@ -10,7 +16,26 @@ use ui::{Checkbox, Dialog, Radio};
 const KEY: &str = "project-install";
 
 impl Page {
+    /// “Install from Central”: one skill, picked in the dialog.
     pub(super) fn install(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.open_install(None, w, cx);
+    }
+
+    /// “Install to platforms” of the dock. Nothing is replaced, not even for
+    /// a single skill.
+    pub(super) fn install_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let skills = self.chosen(cx).install;
+        if !skills.is_empty() {
+            self.open_install(Some(skills), w, cx);
+        }
+    }
+
+    fn open_install(
+        &mut self,
+        skills: Option<Vec<Picked>>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let deps = self.deps.clone();
         let model = deps.model.read(cx);
         let project = model
@@ -24,8 +49,17 @@ impl Page {
             return;
         };
         let epoch = deps.model.read(cx).epoch;
-        let title = t_with(i::title, &[("name", &project.name)]);
-        let locked = Rc::new(Cell::new(false));
+        let title = match &skills {
+            Some(skills) => t_count(b::installTitle, skills.len(), &[]),
+            None => t_with(i::title, &[("name", &project.name)]),
+        };
+        let many = skills.map(|skills| Many {
+            taken: board.taken(&skills),
+            skills,
+            run: Run::new(deps.model.clone(), project.id.clone().into()),
+        });
+        let locked = many.as_ref().map(|many| many.run.locked.clone());
+        let locked: Rc<Cell<bool>> = locked.unwrap_or_default();
         let input = ui::input_state(t(i::searchSkills), w, cx);
         let panel = cx.new(|cx: &mut Context<Install>| {
             cx.observe_in(&deps.model, w, move |p, m, w, cx| {
@@ -37,6 +71,12 @@ impl Page {
             })
             .detach();
             cx.subscribe_in(&deps.model, w, |p, _, event: &Finished, w, cx| {
+                if let Some(many) = &mut p.many {
+                    if let Some(done) = many.run.finished(event) {
+                        done.close(KEY, b::installed, w, cx);
+                    }
+                    return cx.notify();
+                }
                 if !p.locked.replace(false) {
                     return;
                 }
@@ -83,6 +123,7 @@ impl Page {
                 deps,
                 project,
                 board,
+                many,
                 locked: locked.clone(),
                 input,
                 skill: None,
@@ -110,6 +151,8 @@ struct Install {
     deps: Deps,
     project: ProjectDto,
     board: Switchboard,
+    /// The skills selected on the page, instead of one picked here.
+    many: Option<Many>,
     locked: Rc<Cell<bool>>,
     input: Entity<InputState>,
     skill: Option<String>,
@@ -122,6 +165,14 @@ struct Install {
     scroll: ui::VirtualListScrollHandle,
     target_sizes: ui::FixedRows,
     target_scroll: ui::VirtualListScrollHandle,
+}
+
+/// Several skills in one go.
+struct Many {
+    skills: Vec<Picked>,
+    /// How many of them each target skips.
+    taken: Vec<usize>,
+    run: Run,
 }
 
 /// The platforms an install is recorded for, one per location.
@@ -141,11 +192,17 @@ impl Install {
         if targets != writers(&self.board) {
             self.checked = targets;
         }
+        if let Some(many) = &mut self.many {
+            many.taken = board.taken(&many.skills);
+        }
         self.board = board;
     }
     fn filter(&mut self, debounce: bool, cx: &mut Context<Self>) {
         self.work = None;
         cx.notify();
+        if self.many.is_some() {
+            return;
+        }
         let Some(skills) = self.deps.central.read(cx).skills().cloned() else {
             return;
         };
@@ -215,15 +272,20 @@ impl Install {
             let here = locations.find(|location| location.skills_dir == *slot.dir);
             here.filter(|_| self.skill.as_ref() == Some(&skill.skill_id))
         });
-        let hint = existing
-            .map(|location| {
-                let kind = match location.link_type {
-                    ProjectLinkType::Symlink => "symlink",
-                    ProjectLinkType::Copy => "copy",
-                };
-                t_with(i::willReplace, &[("type", kind)])
-            })
-            .unwrap_or_else(|| t(i::willCreate));
+        let many = self.many.as_ref();
+        let skipped = many.map(|many| (many.taken[index], many.skills.len()));
+        let skipped = skipped.filter(|(taken, _)| *taken > 0).map(|(taken, all)| {
+            let counts = [taken, all].map(|n| n.to_string());
+            t_with(b::willSkip, &[("count", &counts[0]), ("total", &counts[1])])
+        });
+        let replaced = existing.map(|location| {
+            let kind = match location.link_type {
+                ProjectLinkType::Symlink => "symlink",
+                ProjectLinkType::Copy => "copy",
+            };
+            t_with(i::willReplace, &[("type", kind)])
+        });
+        let hint = skipped.or(replaced).unwrap_or_else(|| t(i::willCreate));
         let tag = format!("project-target-{}", slot.id);
         row()
             .h(size::LIST_ROW)
@@ -244,7 +306,12 @@ impl Install {
                         }),
                 ),
             )
-            .child(meta(hint, cx))
+            .child(
+                meta(hint.clone(), cx)
+                    .id(("target-hint", index))
+                    .role(Role::Label)
+                    .aria_label(hint),
+            )
             .into_any_element()
     }
     fn method(&self, link: bool, cx: &Context<Self>) -> impl IntoElement {
@@ -262,7 +329,30 @@ impl Install {
                 }),
         )
     }
+    /// Every selected skill into every checked directory.
+    fn steps(&self, many: &Many) -> Vec<Named> {
+        let slots = self.board.slots().iter();
+        let slots = slots.filter(|slot| self.checked.contains(&slot.writer));
+        let slots: Vec<_> = slots.collect();
+        let into = |skill: &Picked, slot: &Slot| {
+            let step = Step::Install {
+                skill: skill.id.to_string(),
+                target: (*slot.dir).clone(),
+            };
+            let path = native(&format!("{}/{}", slot.path, skill.id));
+            (step, format!("{} · {path}", skill.name).into())
+        };
+        let skills = many.skills.iter();
+        skills
+            .flat_map(|skill| slots.iter().map(move |slot| into(skill, slot)))
+            .collect()
+    }
     fn submit(&mut self, cx: &mut Context<Self>) {
+        if let Some(mut many) = self.many.take() {
+            many.run.start(self.steps(&many), self.symlink, cx);
+            self.many = Some(many);
+            return cx.notify();
+        }
         let Some(skill) = self.skill.clone() else {
             return;
         };
@@ -282,22 +372,11 @@ impl Install {
     }
 }
 
-impl Render for Install {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let m = self.deps.model.read(cx);
+impl Install {
+    /// The skills to pick one from.
+    fn picker(&mut self, cx: &Context<Self>) -> Div {
         let central = self.deps.central.read(cx);
-        let disabled = m.busy()
-            || m.is_scanning(&self.project.id)
-            || self.checked.is_empty()
-            || !self.skill.as_ref().is_some_and(|id| {
-                central
-                    .skills()
-                    .is_some_and(|skills| skills.iter().any(|s| &s.id == id))
-            });
-        let mut root = div()
-            .flex()
-            .flex_col()
-            .gap(spacing::SM)
+        let root = column()
             .child(t_with(
                 i::description,
                 &[("path", &native(&self.project.path))],
@@ -309,35 +388,118 @@ impl Render for Install {
                     .child(
                         ui::search_input("search", &self.input)
                             .label(t(i::searchSkills))
-                            .disabled(m.busy()),
+                            .disabled(self.deps.model.read(cx).busy()),
                     ),
             );
         if let CentralListState::Failed(e) = central.state() {
-            root = root.child(i18n::format_backend_error(e)).child(
+            return root.child(i18n::format_backend_error(e)).child(
                 Button::new("retry", t(keys::common::refresh)).on_click(
                     cx.listener(|p, _, _, cx| p.deps.central.update(cx, |m, cx| m.reload(cx))),
                 ),
             );
-        } else if central.skills().is_none() {
-            root = root.child(ui::skeleton_rows("central-loading", 2, size::LIST_ROW));
-        } else if self.candidates.is_empty() {
-            root = root.child(t(i::noSkills));
-        } else {
-            root = root.child(
-                div()
-                    .h(size::LIST_ROW * self.candidates.len().min(4) as f32)
-                    .child(
-                        ui::virtual_list(
-                            cx.entity(),
-                            "choices",
-                            self.sizes.sizes(self.candidates.len()),
-                            |p, range, _, cx| range.map(|i| p.candidate(i, cx)).collect(),
-                        )
-                        .track_scroll(&self.scroll)
-                        .size_full(),
-                    ),
-            );
         }
+        if central.skills().is_none() {
+            return root.child(ui::skeleton_rows("central-loading", 2, size::LIST_ROW));
+        }
+        if self.candidates.is_empty() {
+            return root.child(t(i::noSkills));
+        }
+        let choice = |p: &mut Self, index, cx: &mut Context<Self>| p.candidate(index, cx);
+        root.child(self.choices(self.candidates.len(), choice, cx))
+    }
+
+    /// The skills that were selected on the page.
+    fn selected(&mut self, count: usize, cx: &Context<Self>) -> Div {
+        let name = |p: &mut Self, index: usize, cx: &mut Context<Self>| {
+            let skill = p.many.as_ref().and_then(|many| many.skills.get(index));
+            let name = skill.map(|skill| meta(skill.name.clone(), cx));
+            row().h(size::LIST_ROW).children(name).into_any_element()
+        };
+        column()
+            .child(t(b::neverReplaces))
+            .child(t(b::skills))
+            .child(self.choices(count, name, cx))
+    }
+
+    fn choices(
+        &mut self,
+        count: usize,
+        draw: impl Fn(&mut Self, usize, &mut Context<Self>) -> AnyElement + 'static,
+        cx: &Context<Self>,
+    ) -> Div {
+        div().h(size::LIST_ROW * count.min(4) as f32).child(
+            ui::virtual_list(
+                cx.entity(),
+                "choices",
+                self.sizes.sizes(count),
+                move |p, range, _, cx| range.map(|i| draw(p, i, cx)).collect(),
+            )
+            .track_scroll(&self.scroll)
+            .size_full(),
+        )
+    }
+
+    fn methods(&self, cx: &Context<Self>) -> [AnyElement; 2] {
+        let methods = row()
+            .child(self.method(true, cx))
+            .child(self.method(false, cx));
+        [
+            t(method::installMethod).into_any_element(),
+            methods.into_any_element(),
+        ]
+    }
+
+    /// What failed of a batch, with nothing left to choose but the method.
+    fn failures(&self, cx: &Context<Self>) -> Option<Div> {
+        let run = &self.many.as_ref()?.run;
+        let panel = cx.weak_entity();
+        let retry = run.retry_row(KEY, cx, move |_, cx| {
+            panel
+                .update(cx, |p, cx| {
+                    let symlink = p.symlink;
+                    if let Some(many) = &mut p.many {
+                        many.run.retry(symlink, cx);
+                    }
+                    cx.notify();
+                })
+                .ok();
+        })?;
+        Some(
+            column()
+                .children(run.failures(cx))
+                .children(self.methods(cx))
+                .child(retry),
+        )
+    }
+}
+
+fn column() -> Div {
+    div().flex().flex_col().gap(spacing::SM)
+}
+
+impl Render for Install {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(failures) = self.failures(cx) {
+            return failures;
+        }
+        let m = self.deps.model.read(cx);
+        let picked = || {
+            let skills = self.deps.central.read(cx).skills();
+            let skill = self.skill.as_ref().zip(skills);
+            skill.is_some_and(|(id, skills)| skills.iter().any(|s| &s.id == id))
+        };
+        let disabled = m.busy()
+            || m.is_scanning(&self.project.id)
+            || self.checked.is_empty()
+            || match &self.many {
+                Some(many) => !many.run.writable(cx),
+                None => !picked(),
+            };
+        let many = self.many.as_ref().map(|many| many.skills.len());
+        let mut root = match many {
+            Some(count) => self.selected(count, cx),
+            None => self.picker(cx),
+        };
         root = root.child(t(i::pickAgents));
         if self.board.slots().is_empty() {
             root = root.child(t(i::noEligibleAgents));
@@ -357,12 +519,7 @@ impl Render for Install {
                     ),
             );
         }
-        root.child(t(method::installMethod))
-            .child(
-                row()
-                    .child(self.method(true, cx))
-                    .child(self.method(false, cx)),
-            )
+        root.children(self.methods(cx))
             .children(self.error.clone())
             .child(
                 div()

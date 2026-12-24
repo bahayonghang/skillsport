@@ -2,7 +2,7 @@
 //! what does not depend on the project is prepared once per library, and the
 //! cards without anything in their way share their switches.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::SharedString;
@@ -43,6 +43,12 @@ impl Catalog {
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
         Self(entries.into_iter().map(|(_, entry)| entry).collect())
+    }
+
+    /// The skills by id, for looking up many.
+    pub(super) fn names(&self) -> HashMap<&str, &SharedString> {
+        let entries = self.0.iter();
+        entries.map(|e| (e.id.as_ref(), &e.name)).collect()
     }
 
     pub fn name(&self, id: &str) -> Option<&SharedString> {

@@ -46,6 +46,10 @@ pub struct Gate {
     inner: CoreProjectsSource,
     open: Mutex<bool>,
     error: Mutex<Option<IpcError>>,
+    /// Skills that cannot be written to a directory.
+    broken: Mutex<Vec<(&'static str, &'static str)>>,
+    /// Every write to a location: the skill and its place in the project.
+    log: Mutex<Vec<String>>,
     pub writes: Mutex<usize>,
     written: Mutex<usize>,
     /// Lists and layouts asked for, and those that are over.
@@ -98,6 +102,55 @@ impl Gate {
 
     pub fn fail_next(&self, message: &'static str) {
         *self.error.lock().unwrap() = Some(IpcError::new("input.invalid", message, true));
+    }
+
+    /// From now on only these pairs of a skill and a directory fail.
+    pub fn break_only(&self, broken: &[(&'static str, &'static str)]) {
+        *self.broken.lock().unwrap() = broken.to_vec();
+        self.log.lock().unwrap().clear();
+    }
+
+    /// The writes to locations since the last [`Self::break_only`], sorted.
+    pub fn log(&self) -> Vec<String> {
+        let mut log = self.log.lock().unwrap().clone();
+        log.sort();
+        log
+    }
+
+    /// Note a write to a location; the error if it is a broken one.
+    fn note(&self, change: &Change) -> Option<IpcError> {
+        let (verb, skill, places): (_, _, Vec<&str>) = match change {
+            Change::InstallAt { skill, target, .. } => ("install", skill, vec![target.as_str()]),
+            Change::RemoveLocations {
+                skill, locations, ..
+            } => (
+                "remove",
+                skill,
+                locations.iter().map(|l| l.as_str()).collect(),
+            ),
+            _ => return None,
+        };
+        let mut failed = None;
+        for place in places {
+            let place = place.replace('\\', "/");
+            let place = place
+                .rsplit("/workspace/")
+                .next()
+                .unwrap_or(&place)
+                .to_owned();
+            let broken = self.broken.lock().unwrap();
+            if broken
+                .iter()
+                .any(|(s, dir)| s == skill && place.starts_with(dir))
+            {
+                failed = Some(IpcError::new("input.invalid", "The disk is full.", true));
+            }
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("{verb} {skill} {place}"));
+        }
+        failed
     }
 
     /// Writes that are over.
@@ -159,6 +212,9 @@ impl ProjectsSource for Gated {
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
             if let Some(error) = gate.error.lock().unwrap().take() {
+                return Err(error);
+            }
+            if let Some(error) = gate.note(&change) {
                 return Err(error);
             }
             gate.inner.change(change).await
@@ -258,6 +314,8 @@ impl Fixture {
             inner: CoreProjectsSource::new(core.clone(), Arc::new(NoopEventSink)),
             open: Mutex::new(true),
             error: Mutex::new(None),
+            broken: Mutex::new(vec![]),
+            log: Mutex::new(vec![]),
             writes: Mutex::new(0),
             written: Mutex::new(0),
             reads: Mutex::new(0),
@@ -608,7 +666,10 @@ pub fn in_dialog(cx: &mut VisualTestContext, role: &str) -> Vec<String> {
     let nodes = tree["nodes"].as_object().unwrap();
     let mut open: Vec<_> = nodes
         .values()
-        .find(|node| node["aria"]["role"] == "Dialog")
+        .find(|node| {
+            let role = &node["aria"]["role"];
+            role == "Dialog" || role == "AlertDialog"
+        })
         .expect("a dialog is open")["children"]
         .as_array()
         .unwrap()

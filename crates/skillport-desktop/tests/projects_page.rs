@@ -1,6 +1,10 @@
 //! Projects, opened from the actual shell and routed through the shared model.
 #[path = "projects_page/available.rs"]
 mod available;
+#[path = "projects_page/batch.rs"]
+mod batch;
+#[path = "projects_page/bulk_dock.rs"]
+mod bulk_dock;
 #[path = "projects_page/detail.rs"]
 mod detail;
 #[path = "projects_page/dialog.rs"]
