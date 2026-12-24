@@ -25,7 +25,7 @@ pub struct Detail {
     pub key: SkillKey,
     pub skill: SkillDetail,
     pub document: SkillDocument,
-    pub files: IpcResult<Vec<DirectoryTreeEntry>>,
+    pub files: IpcResult<Arc<Vec<DirectoryTreeEntry>>>,
     pub projects: Option<IpcResult<Vec<ProjectUsingSkillDto>>>,
 }
 
@@ -384,7 +384,7 @@ async fn load_detail_with(
         skill,
         document: SkillDocument::parse(content?),
         key,
-        files,
+        files: files.map(Arc::new),
         projects,
     })
 }

@@ -354,6 +354,8 @@ impl ProjectCard {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectAction {
+    /// The full detail, or a read-only look at a skill of the project.
+    Detail,
     /// Every install location, one by one.
     Locations,
     /// Remove the skill from all its locations in the project.

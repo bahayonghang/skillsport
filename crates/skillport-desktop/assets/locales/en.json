@@ -338,6 +338,19 @@
     "installation": {
       "pending_central_recovery": "This skill has a pending Central recovery operation. Resolve it in Operation Logs before changing installations."
     },
+    "permission": {
+      "denied": "Permission was denied."
+    },
+    "projects": {
+      "skill_file_invalid_utf8": "The file is not UTF-8 text.",
+      "skill_file_missing": "There is no such file or folder in the skill directory.",
+      "skill_file_too_large": "The file is too large to open.",
+      "skill_path_refused": "The path leads outside the skill directory and was not opened.",
+      "skill_tree_too_large": "The skill directory has too many files or levels to list."
+    },
+    "resource": {
+      "not_found": "The requested resource was not found."
+    },
     "local_archive": {
       "archive_not_found": "The selected ZIP archive was not found.",
       "archive_read_failed": "The selected ZIP archive could not be read.",
@@ -3316,6 +3329,11 @@
       "own": "The project's own folder and all its files are deleted.",
       "hidden": "The platform is hidden or disabled, so the skill cannot be installed here again until it is shown.",
       "failed": "“{{skill}}” could not be removed from every location:\n{{failed}}"
+    },
+    "preview": {
+      "unreadable": "SKILL.md could not be opened",
+      "location": "Location",
+      "platforms": "Available on"
     },
     "localOnly": "Switch to Local to manage projects and scan for skills.",
     "title": "Projects",

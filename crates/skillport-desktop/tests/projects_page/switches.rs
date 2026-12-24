@@ -5,7 +5,9 @@ use skillport_core::test_support::{symlink_dir, write_skill_md};
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation::Grid;
 
-use crate::fixture::{gone, grouped, is_link, named, nodes, shown, tap, until, wait, Fixture};
+use crate::fixture::{
+    enter_opens, gone, grouped, is_link, named, nodes, shown, tab_to, tap, until, wait, Fixture,
+};
 use crate::support::shell::settle;
 use crate::support::ui::{modal_ids, press, redraw, toast_messages};
 
@@ -80,10 +82,7 @@ fn the_keyboard_stays_where_the_change_was_made(cx: &mut TestAppContext) {
     tap(cx, "skill-card-platform-alpha-claude-code");
     grouped(cx, "alpha", "available");
     settled(cx);
-    press(cx, "enter");
-    assert_eq!(modal_ids(cx), ["project-locations"]);
-    assert_eq!(named(cx, "Install locations of “alpha”").len(), 1);
-    press(cx, "escape");
+    enter_opens(cx, "alpha");
     tap(cx, "skill-card-platform-alpha-claude-code");
     grouped(cx, "alpha", "installed");
     settled(cx);
@@ -91,6 +90,14 @@ fn the_keyboard_stays_where_the_change_was_made(cx: &mut TestAppContext) {
     tap(cx, "skill-card-platform-alpha-claude-code");
     gone(cx, "skill-card-alpha");
     settled(cx);
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    wait(cx, "skill-markdown");
+    let found = nodes(cx);
+    let title = |node: &&serde_json::Value| node["role"] == "Heading" && node["label"] == "beta";
+    assert_eq!(found.iter().filter(title).count(), 1);
+    press(cx, "escape");
+    tab_to(cx, "Install beta to platforms");
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["project-locations"]);
     assert_eq!(named(cx, "Install locations of “beta”").len(), 1);
@@ -260,6 +267,10 @@ fn a_hidden_platform_asks_once_and_then_loses_its_switch(cx: &mut TestAppContext
     gone(cx, "skill-card-platform-alpha-kiro");
     wait(cx, "skill-card-platform-alpha-grok");
     // The keyboard is still on the card whose switch went away.
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx), ["skill-detail"]);
+    press(cx, "escape");
+    tab_to(cx, "Install alpha to platforms");
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["project-locations"]);
 }

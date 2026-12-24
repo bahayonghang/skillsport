@@ -1,6 +1,8 @@
 //! Projects, opened from the actual shell and routed through the shared model.
 #[path = "projects_page/available.rs"]
 mod available;
+#[path = "projects_page/detail.rs"]
+mod detail;
 #[path = "projects_page/dialog.rs"]
 mod dialog;
 #[path = "projects_page/fixture.rs"]
@@ -203,7 +205,16 @@ fn project_install_copies_to_universal_and_uninstalls_only_that_skill(cx: &mut T
     assert!(!file.parent().unwrap().is_symlink());
     let pos = cx.debug_bounds("skill-card-alpha-skill").unwrap().center();
     click(cx, pos.x, pos.y);
-    assert!(support::ui::modal_ids(cx).is_empty());
+    assert_eq!(support::ui::modal_ids(cx), ["skill-detail"]);
+    support::ui::press(cx, "escape");
+    assert!(support::ui::modal_ids(cx).is_empty(), "exactly one detail");
+    support::ui::press(cx, "enter");
+    assert_eq!(
+        support::ui::modal_ids(cx),
+        ["skill-detail"],
+        "the card has the keyboard again"
+    );
+    support::ui::press(cx, "escape");
     cx.simulate_mouse_move(pos, None, gpui::Modifiers::default());
     tap(cx, "skill-card-action-alpha-skill-1");
     assert_eq!(support::ui::modal_ids(cx), ["project-removal"]);

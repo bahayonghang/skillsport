@@ -167,6 +167,8 @@ macro_rules! __skillport_runtime_commands {
             install_skill_to_project => (commands::projects::install_skill_to_project, operation(Project, Filesystem, StartedThenTerminal)),
             uninstall_skill_from_project => (commands::projects::uninstall_skill_from_project, operation(Project, Filesystem, StartedThenTerminal)),
             get_project_skill_layout => (commands::projects::get_project_skill_layout, runtime_only(ReadOnly)),
+            read_project_skill_file => (commands::projects::read_project_skill_file, runtime_only(ReadOnly)),
+            list_project_skill_files => (commands::projects::list_project_skill_files, runtime_only(ReadOnly)),
             install_project_skill_at => (commands::projects::install_project_skill_at, operation(Project, Filesystem, StartedThenTerminal)),
             remove_project_skill_location => (commands::projects::remove_project_skill_location, operation(Project, Filesystem, StartedThenTerminal)),
             list_projects_using_skill => (commands::projects::list_projects_using_skill, runtime_only(ReadOnly)),

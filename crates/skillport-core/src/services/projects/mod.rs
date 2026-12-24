@@ -8,12 +8,14 @@
 //! - `crud` ：add/list/rename/pin/remove + 扫描入口
 //! - `locations`：安装位置的识别、分组、计数与可安装位置
 //! - `location_ops`：按位置安装与移除
+//! - `files`：按位置只读读取技能文件与文件树
 //! - `scan` ：遍历已启用 agent，对每个项目内 skill 目录扫盘，UPSERT psi
 //!
 //! 命令层在 `crate::commands::projects`。
 
 pub mod crud;
 pub mod error;
+pub mod files;
 pub mod location_ops;
 pub mod locations;
 mod notify;
@@ -21,6 +23,8 @@ pub mod record;
 pub mod scan;
 pub mod types;
 
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
@@ -34,6 +38,7 @@ pub use crud::{
     remove_project_impl, rename_project_impl, rescan_project_impl, set_project_pinned_impl,
 };
 pub use error::ProjectsError;
+pub use files::{list_project_skill_files_impl, read_project_skill_file_impl};
 pub use location_ops::{
     install_project_skill_at_impl, remove_project_skill_location_impl,
     uninstall_skill_from_project_impl, LocationInstall,

@@ -354,7 +354,7 @@ fn project_marketplace_and_collection_offer_only_their_actions() {
     .into();
     let model = project.model(EN);
     assert_eq!(actions(&model), [ProjectAction::Remove]);
-    assert_eq!(model.detail, None);
+    assert_eq!(model.detail, Some(ProjectAction::Detail));
     assert!(!model.selectable);
     assert_eq!(model.platforms, [platform("claude")]);
     assert!(
@@ -367,6 +367,7 @@ fn project_marketplace_and_collection_offer_only_their_actions() {
         actions(&model),
         [ProjectAction::Locations, ProjectAction::Remove]
     );
+    assert_eq!(model.detail, Some(ProjectAction::Detail));
     assert_eq!(model.platform_toggles.len(), 1);
     assert!(model.all_platforms.is_some(), "+N opens the locations");
     assert!(model.actions[1].enabled);

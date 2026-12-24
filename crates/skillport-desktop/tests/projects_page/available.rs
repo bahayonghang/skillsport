@@ -8,7 +8,8 @@ use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation::{Grid, List};
 
 use crate::fixture::{
-    bounds, gone, group_of, grouped, is_link, named, nodes, shown, tap, until, wait, Fixture,
+    bounds, enter_opens, gone, group_of, grouped, is_link, named, nodes, shown, tap, until, wait,
+    Fixture,
 };
 use crate::support::shell::ShellOptions;
 use crate::support::ui::{modal_ids, press, redraw, toast_messages};
@@ -99,18 +100,14 @@ fn installing_moves_the_card_up_and_the_focus_with_it(cx: &mut TestAppContext) {
     assert_eq!(named(cx, "2 skills · 2 locations").len(), 1);
     assert!(toast_messages(cx).is_empty(), "it is there to see");
     until(cx, "read back", |cx| named(cx, "working").is_empty());
-    press(cx, "enter");
-    assert_eq!(modal_ids(cx), ["project-locations"]);
-    assert_eq!(named(cx, "Install locations of “alpha”").len(), 1);
-    press(cx, "escape");
+    enter_opens(cx, "alpha");
 
     // Its last location takes the card back down, again with the keyboard.
     tap(cx, "skill-card-platform-alpha-kiro");
     grouped(cx, "alpha", "available");
     headings(cx, 1, 2);
     until(cx, "read back", |cx| named(cx, "working").is_empty());
-    press(cx, "enter");
-    assert_eq!(named(cx, "Install locations of “alpha”").len(), 1);
+    enter_opens(cx, "alpha");
 }
 
 #[gpui::test]
@@ -133,9 +130,7 @@ fn a_card_that_goes_out_of_sight_leaves_the_focus_and_says_where_it_went(cx: &mu
     gone(cx, "skill-card-alpha");
     headings(cx, 2, 2);
     told(cx, "alpha", "Kiro", ".kiro/skills/alpha");
-    press(cx, "enter");
-    assert_eq!(named(cx, "Install locations of “beta”").len(), 1);
-    press(cx, "escape");
+    enter_opens(cx, "beta");
 
     // Filtered away.
     tap(cx, "skill-group-installed");
@@ -146,8 +141,7 @@ fn a_card_that_goes_out_of_sight_leaves_the_focus_and_says_where_it_went(cx: &mu
     gone(cx, "skill-card-beta");
     headings(cx, 1, 1);
     told(cx, "beta", "Grok", ".grok/skills/beta");
-    press(cx, "enter");
-    assert_eq!(named(cx, "Install locations of “delta”").len(), 1);
+    enter_opens(cx, "delta");
 }
 
 #[gpui::test]

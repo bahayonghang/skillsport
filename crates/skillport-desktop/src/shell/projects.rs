@@ -31,8 +31,9 @@ use crate::{
     },
 };
 use gpui::{
-    div, AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, WeakEntity, Window,
+    div, AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Task, WeakEntity, Window,
 };
 use skillport_core::services::projects::ProjectDto;
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -44,6 +45,7 @@ mod install;
 mod locations;
 mod manage;
 mod overview;
+mod preview;
 mod removal;
 
 const DEBOUNCE: Duration = Duration::from_millis(25);
@@ -126,6 +128,8 @@ struct Page {
     arrival: Option<locations::Arrival>,
     shown: Shown,
     task: Option<Task<()>>,
+    /// The page itself, for when what had the keyboard is not drawn any more.
+    focus: FocusHandle,
 }
 
 fn meta(text: impl Into<SharedString>, cx: &App) -> Div {
@@ -196,6 +200,7 @@ impl Page {
             w,
             |p, _, event: &CardListEvent<ProjectAction>, w, cx| match event {
                 CardListEvent::Action { key, action } => match action {
+                    ProjectAction::Detail => p.open_skill(key, w, cx),
                     ProjectAction::Locations => p.locations(key, w, cx),
                     ProjectAction::Remove => p.remove_skill(key, w, cx),
                 },
@@ -246,6 +251,7 @@ impl Page {
             }
         })
         .detach();
+        cx.on_focus_lost(w, Self::take_focus).detach();
         let shown = shown(deps.platforms.read(cx));
         let library = groups::Library::of(deps.central.read(cx));
         let mut page = Self {
@@ -269,6 +275,7 @@ impl Page {
             arrival: None,
             shown,
             task: None,
+            focus: cx.focus_handle(),
         };
         page.refresh(false, cx);
         page
@@ -375,6 +382,12 @@ impl Render for Page {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tell_arrival(w, cx);
         self.keep_focus(w, cx);
+        self.content(w, cx).track_focus(&self.focus)
+    }
+}
+
+impl Page {
+    fn content(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let m = self.deps.model.read(cx);
         if !m.local {
             return div()

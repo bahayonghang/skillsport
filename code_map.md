@@ -80,11 +80,13 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   and the matching subdirectories. See [Local-only behavior](.trellis/spec/desktop/skills-cli.md)
   and `crates/skillport-desktop/tests/skills_cli_page.rs`.
 - GPUI Projects and Discover use `crates/skillport-desktop/src/shell/projects.rs`
-  and `shell/projects/{overview,detail,groups,header,locations,removal,install,manage}.rs`.
+  and `shell/projects/{overview,detail,groups,header,locations,preview,removal,install,manage}.rs`.
   See `views/projects.rs` for the platform filter, search and cards,
   `views/projects/available.rs` for the Central skills that are not installed yet,
   `views/projects/switches.rs` for the platform switches of cards and the locations dialog,
   `models/projects.rs` for scan events, `models/projects/source.rs` for core operations,
+  `models/projects/preview.rs` and `views/detail/project.rs` for the read-only look at a project's
+  own skill, `crates/skillport-core/src/services/projects/files.rs` for its bounded file reads,
   `crates/skillport-core/src/services/projects/{locations,location_ops}.rs` for install
   locations, card grouping, skill counts and install/remove by location,
   [Projects data contract](.trellis/spec/desktop/projects.md), `tests/projects_page.rs` and
@@ -159,7 +161,8 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   standalone `Route::Skill` (`980 px` reading cap with page header and back button);
   plain clicking any detail-capable skill card body (or card name) and pressing `Enter`
   open the scenario's detail view (`views::detail::open_drawer` for Central, Collections,
-  and Central-linked Obsidian, `open_platform_drawer` for Platform, and local read-only
+  Central skills on the Projects page and Central-linked Obsidian, `open_project_preview` for a
+  project's own skill, `open_platform_drawer` for Platform, and local read-only
   previews for Marketplace, Skills CLI, and unimported Obsidian), while `Ctrl/Cmd+click`,
   `Shift+click`, and inline card controls isolate selection and actions from opening
   detail. The shared detail entry points open a centered fixed-height `1120 x 760`
@@ -186,7 +189,8 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `models/detail.rs` reads Projects only on Local. Mounted cases are in `tests/platform_page.rs`,
   `tests/skill_detail/observation.rs` and `tests/skill_detail.rs`. Both `Route::Skill` and the shared
   detail modal share `models/detail.rs` and its `explanation.rs` stream, `views/detail.rs`
-  (`views/detail/{explanation,files,metadata,platforms}.rs`),
+  (`views/detail/{explanation,files,frame,metadata,platforms}.rs`; `frame.rs` is the modal frame
+  shared with `views/detail/project.rs`),
   `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.
   Mounted reader, clamping, merged header, live resize, step-back stacking, and contrast
   checks live in `tests/skill_detail.rs`, `tests/workspace_step_back.rs`, `tests/ui_overlay.rs`,

@@ -37,6 +37,9 @@ impl ProjectsSource for FakeSource {
             })
         })
     }
+    fn preview(&self, _: String, _: SkillLocationId) -> CoreFuture<Preview> {
+        Box::pin(async { unreachable!("nothing is installed here") })
+    }
     fn change(&self, _: Change) -> CoreFuture<Changed> {
         unreachable!()
     }
