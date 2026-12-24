@@ -11,6 +11,7 @@ use skillport_desktop::models::settings::{ListPage, SKILL_LIST_PRESENTATION_KEY}
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation;
 
+use super::fixture::{eventually_eq, DEADLINE};
 use super::support::shell::{mount_shell_with, Harness, ShellOptions};
 use super::support::ui::redraw;
 use super::tap;
@@ -37,14 +38,14 @@ impl Source for Vaults {
     }
 }
 
-/// The view the page's header shows as selected.
-fn shown(cx: &mut VisualTestContext) -> String {
+/// The views the page's header shows as selected: always exactly one.
+fn shown(cx: &mut VisualTestContext) -> Vec<String> {
     redraw(cx);
     let tree = cx
         .update(|window, _| window.debug_a11y_tree_json())
         .expect("accessibility tree is active");
     let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
-    let selected: Vec<_> = tree["nodes"]
+    tree["nodes"]
         .as_object()
         .unwrap()
         .values()
@@ -55,13 +56,7 @@ fn shown(cx: &mut VisualTestContext) -> String {
         .filter_map(|aria| aria["label"].as_str())
         .filter(|label| ["List", "Grid"].contains(label))
         .map(ToOwned::to_owned)
-        .collect();
-    assert_eq!(
-        selected.len(),
-        1,
-        "one view switch on the page: {selected:?}"
-    );
-    selected[0].clone()
+        .collect()
 }
 
 fn open(h: &Harness, cx: &mut VisualTestContext, route: &Route) {
@@ -85,6 +80,7 @@ fn open_pages_follow_central_without_storing_a_view_of_their_own(cx: &mut TestAp
                 r#"{"platform":"table"}"#.to_owned(),
             )]),
             obsidian: Some(Arc::new(Vaults)),
+            patience: DEADLINE,
             ..Default::default()
         },
     );
@@ -99,7 +95,12 @@ fn open_pages_follow_central_without_storing_a_view_of_their_own(cx: &mut TestAp
     ];
     for (route, default) in &pages {
         open(&h, cx, route);
-        assert_eq!(shown(cx), *default, "{route:?}: Central has no choice yet");
+        eventually_eq!(
+            cx,
+            shown(cx),
+            [*default],
+            "{route:?}: Central has no choice yet"
+        );
     }
     let central = |cx: &mut VisualTestContext, view| {
         h.settings.update(cx, |settings, cx| {
@@ -116,7 +117,7 @@ fn open_pages_follow_central_without_storing_a_view_of_their_own(cx: &mut TestAp
             (Presentation::Grid, "Grid"),
         ] {
             central(cx, view);
-            assert_eq!(shown(cx), label, "{route:?}");
+            eventually_eq!(cx, shown(cx), [label], "{route:?}");
         }
     }
     // The pages stay alive behind the Central page's own switch.
@@ -128,7 +129,7 @@ fn open_pages_follow_central_without_storing_a_view_of_their_own(cx: &mut TestAp
         tap(cx, click);
         for (route, _) in &pages {
             open(&h, cx, route);
-            assert_eq!(shown(cx), label, "{route:?} after {click}");
+            eventually_eq!(cx, shown(cx), [label], "{route:?} after {click}");
         }
     }
     let writes = h.store.take();
@@ -144,7 +145,7 @@ fn open_pages_follow_central_without_storing_a_view_of_their_own(cx: &mut TestAp
     // A switch on one page stores that page alone and stops it following.
     open(&h, cx, &Route::Project("alpha".into()));
     tap(cx, "project-presentation-0");
-    assert_eq!(shown(cx), "List");
+    eventually_eq!(cx, shown(cx), ["List"]);
     assert_eq!(
         h.store.take(),
         [(
@@ -154,7 +155,7 @@ fn open_pages_follow_central_without_storing_a_view_of_their_own(cx: &mut TestAp
     );
     central(cx, Presentation::List);
     central(cx, Presentation::Grid);
-    assert_eq!(shown(cx), "List");
+    eventually_eq!(cx, shown(cx), ["List"]);
     open(&h, cx, &Route::SkillsCli);
-    assert_eq!(shown(cx), "Grid", "the other pages still follow");
+    eventually_eq!(cx, shown(cx), ["Grid"], "the other pages still follow");
 }

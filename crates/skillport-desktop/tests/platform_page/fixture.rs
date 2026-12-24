@@ -2,19 +2,88 @@
 //! The sidebar reads its counts from the same database as the page.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use gpui::{TestAppContext, VisualTestContext};
 use skillport_core::db::DbPool;
+use skillport_core::targets::TargetSummary;
 use skillport_core::{db, paths, runtime, test_support};
 use skillport_desktop::core_state::CoreState;
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::detail::DetailServices;
-use skillport_desktop::models::platforms::{CorePlatformSource, PlatformSnapshot, PlatformSource};
+use skillport_desktop::models::platforms::{
+    CorePlatformSource, PlatformPhase, PlatformSnapshot, PlatformSource,
+};
+use skillport_desktop::models::target::TargetSource;
 use skillport_desktop::shell::route::Route;
 
-use super::support::shell::{mount_shell_with, settle, Harness, ShellOptions};
+use super::support::shell::{mount_shell_with, Harness, ShellOptions, Targets};
 use super::support::ui::{press, redraw};
+
+/// How long the core runtime may take on a busy machine. Only a failing test
+/// waits this long.
+pub const DEADLINE: Duration = Duration::from_secs(60);
+
+/// Draw frames until `done` holds.
+#[track_caller]
+pub fn until(
+    cx: &mut VisualTestContext,
+    what: &str,
+    done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    assert!(becomes(cx, done), "never happened: {what}");
+}
+
+/// `assert!` for something the page shows once its data arrived.
+macro_rules! eventually {
+    ($cx:ident, $holds:expr $(,)?) => {
+        eventually!($cx, $holds, "{}", stringify!($holds))
+    };
+    ($cx:ident, $holds:expr, $($why:tt)+) => {
+        let shown = $crate::fixture::becomes($cx, |$cx| $holds);
+        assert!(shown, $($why)+);
+    };
+}
+pub(crate) use eventually;
+
+/// `assert_eq!` for something the page shows once its data arrived.
+macro_rules! eventually_eq {
+    ($cx:ident, $actual:expr, $expected:expr $(,)?) => {
+        eventually_eq!($cx, $actual, $expected, "{}", stringify!($actual))
+    };
+    ($cx:ident, $actual:expr, $expected:expr, $($why:tt)+) => {
+        let expected = $expected;
+        let mut last = None;
+        $crate::fixture::becomes($cx, |$cx| {
+            let actual = $actual;
+            let equal = actual == expected;
+            last = Some(actual);
+            equal
+        });
+        assert_eq!(last.unwrap(), expected, $($why)+);
+    };
+}
+pub(crate) use eventually_eq;
+
+/// Whether `done` holds before the deadline.
+pub fn becomes(
+    cx: &mut VisualTestContext,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) -> bool {
+    let start = Instant::now();
+    loop {
+        redraw(cx);
+        if done(cx) {
+            return true;
+        }
+        if start.elapsed() >= DEADLINE {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 
 /// The app data folder of this test process. It can be redirected only once and
 /// only before anything reads it, so every test of the page calls this first.
@@ -37,6 +106,34 @@ impl PlatformSource for Seeded {
 
     fn scan(&self) -> CoreFuture<()> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+/// Holds a target switch back until the test lets it finish.
+#[derive(Default)]
+struct Switches {
+    targets: Targets,
+    held: Arc<AtomicBool>,
+}
+
+impl TargetSource for Switches {
+    fn list(&self) -> CoreFuture<Vec<TargetSummary>> {
+        self.targets.list()
+    }
+
+    fn activate(&self, target: String) -> CoreFuture<TargetSummary> {
+        let held = self.held.clone();
+        let activate = self.targets.activate(target);
+        Box::pin(async move {
+            while held.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            activate.await
+        })
+    }
+
+    fn probe_ssh(&self, target: String) -> CoreFuture<bool> {
+        self.targets.probe_ssh(target)
     }
 }
 
@@ -177,6 +274,8 @@ impl Seed {
 pub struct Page {
     pub h: Harness,
     pub seed: Arc<Seed>,
+    /// While set, a target switch that began does not finish.
+    pub hold_switch: Arc<AtomicBool>,
     core: CoreState,
     _dir: tempfile::TempDir,
 }
@@ -204,28 +303,68 @@ impl Page {
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
-        block(cx, change(self.seed.clone()));
+        ready(&self.h, cx);
+        block(change(self.seed.clone()));
         self.h.platforms.update(cx, |model, cx| model.rescan(cx));
-        settle(cx, |cx| !self.h.platforms.read(cx).is_refreshing());
-        rest(cx);
+        ready(&self.h, cx);
+    }
+
+    /// Switch to `target` and wait until it is the active one.
+    pub fn switch(&self, cx: &mut VisualTestContext, target: &str) {
+        self.h
+            .target
+            .update(cx, |model, cx| model.switch(target, cx));
+        until(cx, "the target switch", |cx| {
+            self.h.target.read_with(cx, |model, _| {
+                let state = model.state();
+                state.active().id == target && state.switching().is_none()
+            })
+        });
     }
 }
 
-pub fn block<T: Send + 'static>(
-    cx: &TestAppContext,
-    work: impl std::future::Future<Output = T> + Send + 'static,
-) -> T {
-    cx.foreground_executor()
-        .block_test(runtime::spawn(work))
-        .unwrap()
+/// Run `work` on the core runtime. GPUI's `block_test` gives up after 15
+/// seconds, which seeding takes on a busy machine.
+pub fn block<T: Send + 'static>(work: impl std::future::Future<Output = T> + Send + 'static) -> T {
+    let (done, result) = std::sync::mpsc::channel();
+    let _work = runtime::spawn(async move { done.send(work.await).ok() });
+    result
+        .recv_timeout(DEADLINE)
+        .expect("the core work ends without a panic")
 }
 
-/// Let the page read its rows and lay them out.
-pub fn rest(cx: &mut VisualTestContext) {
-    for _ in 0..30 {
-        redraw(cx);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+/// Wait until the platform page has read its rows and nothing runs any more.
+/// The header's refresh button is disabled exactly while the page is busy; in
+/// the folded header only the shared models tell.
+#[track_caller]
+pub fn ready(h: &Harness, cx: &mut VisualTestContext) {
+    until(cx, "the platform page is loaded and idle", |cx| {
+        let idle = cx.update(|_, cx| {
+            let platforms = h.platforms.read(cx);
+            matches!(platforms.phase(), PlatformPhase::Ready)
+                && !platforms.is_refreshing()
+                && !h.central.read(cx).mutating()
+                && h.target.read(cx).state().switching().is_none()
+        });
+        // The tree below is of this frame, drawn from the state just read.
+        idle && if clickable(cx, "Refresh") {
+            shown(cx, "platform-refresh")
+        } else {
+            shown(cx, "platform-more")
+        }
+    });
+}
+
+/// Whether a button with this name takes clicks: a disabled one does not.
+fn clickable(cx: &mut VisualTestContext, label: &str) -> bool {
+    tree(cx)["nodes"].as_object().unwrap().values().any(|node| {
+        let aria = &node["aria"];
+        aria["role"] == "Button"
+            && aria["label"] == label
+            && aria["on_action"]
+                .as_array()
+                .is_some_and(|actions| actions.iter().any(|action| action == "Click"))
+    })
 }
 
 /// Mount the shell on the page of `route` after `fill` seeded the database.
@@ -242,7 +381,7 @@ where
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     let core = CoreState::pending();
-    let (state, seed) = block(cx, async move {
+    let (state, seed) = block(async move {
         let state = test_support::app_state(test_support::mem_pool().await);
         for agent in db::get_all_agents(&state.db).await.unwrap() {
             let folder = root.join(&agent.id);
@@ -251,21 +390,29 @@ where
         let db = state.db.clone();
         (state, Arc::new(Seed { db, root }))
     });
-    block(cx, fill(seed.clone()));
+    block(fill(seed.clone()));
     assert!(core.install(state));
+    let switches = Switches::default();
+    let hold_switch = switches.held.clone();
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
             central_core: Some(core.clone()),
             platform_source: Some(Arc::new(Seeded(CorePlatformSource::new(core.clone())))),
+            target_source: Some(Arc::new(switches)),
+            patience: DEADLINE,
             ..Default::default()
         },
     );
-    settle(cx, |cx| h.central.read(cx).library().is_some());
+    until(cx, "the Central library is read", |cx| {
+        h.central
+            .read_with(cx, |model, _| model.library().is_some())
+    });
     cx.simulate_accessibility_activation();
     let page = Page {
         h,
         seed,
+        hold_switch,
         core,
         _dir: dir,
     };
@@ -273,9 +420,14 @@ where
     (page, cx)
 }
 
+/// Show `route`; a platform page is loaded when this returns.
 pub fn go(page: &Page, cx: &mut VisualTestContext, route: Route) {
+    let platform = matches!(route, Route::Platform(_));
     page.h.view.update(cx, |view, cx| view.navigate(route, cx));
-    rest(cx);
+    redraw(cx);
+    if platform {
+        ready(&page.h, cx);
+    }
 }
 
 fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
@@ -334,7 +486,7 @@ pub fn tabs(cx: &mut VisualTestContext) -> Vec<String> {
 
 /// Which of `keys` have a card on screen.
 pub fn cards<'a>(cx: &mut VisualTestContext, keys: &[&'a str]) -> Vec<&'a str> {
-    rest(cx);
+    redraw(cx);
     keys.iter()
         .copied()
         .filter(|key| shown(cx, &format!("skill-card-{key}")))

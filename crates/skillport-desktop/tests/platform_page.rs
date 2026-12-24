@@ -10,23 +10,19 @@ mod presentation;
 mod support;
 #[path = "platform_page/usage.rs"]
 mod usage;
+use fixture::{block, ready, until, DEADLINE};
 use gpui::{TestAppContext, VisualTestContext};
-use skillport_core::{db, paths, runtime, test_support};
+use skillport_core::{db, paths, test_support};
 use skillport_desktop::{
     core_state::CoreState, models::detail::DetailServices, shell::route::Route,
 };
-use support::shell::{mount_shell_with, ShellOptions};
+use support::shell::{mount_shell_with, Harness, ShellOptions};
 use support::ui::{click, modal_ids, press, redraw};
 
 fn wait(cx: &mut VisualTestContext, tag: &'static str) {
-    for _ in 0..200 {
-        redraw(cx);
-        if cx.debug_bounds(tag).is_some() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    if !fixture::becomes(cx, |cx| cx.debug_bounds(tag).is_some()) {
+        panic!("missing {tag}, open modals {:?}", modal_ids(cx));
     }
-    panic!("missing {tag}, open modals {:?}", modal_ids(cx));
 }
 fn tap(cx: &mut VisualTestContext, tag: &'static str) {
     wait(cx, tag);
@@ -38,8 +34,9 @@ fn tap(cx: &mut VisualTestContext, tag: &'static str) {
 const MANAGEABLE: &str = "platform-tabs-0";
 const PLUGINS: &str = "platform-tabs-1";
 
-/// Choose an item of a menu on the page.
-fn choose(cx: &mut VisualTestContext, menu: &'static str, item: &'static str) {
+/// Choose an item of a menu on the page, which is disabled while it is busy.
+fn choose(h: &Harness, cx: &mut VisualTestContext, menu: &'static str, item: &'static str) {
+    ready(h, cx);
     tap(cx, menu);
     tap(cx, item);
 }
@@ -49,85 +46,78 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     cx.executor().allow_parking();
     let dir = fixture::app_dir();
     let core = CoreState::pending();
-    let state = cx
-        .foreground_executor()
-        .block_test(runtime::spawn(async move {
-            let state = test_support::app_state(test_support::mem_pool().await);
-            let db = &state.db;
-            for agent in db::get_all_agents(db).await.unwrap() {
-                let root = if agent.id == "central" {
-                    paths::central_skills_dir()
-                } else {
-                    paths::app_data_dir().join(&agent.id)
-                };
-                test_support::set_agent_dir(db, &agent.id, &root).await;
-            }
-            // One deliberately invalid user key exercises partial failure
-            // without making the sibling with the same skill id ambiguous.
-            for (kind, folder_name) in
-                [("user", "shared"), ("plugin", "shared"), ("user", "second")]
-            {
-                let root = paths::app_data_dir().join(if kind == "user" {
-                    "claude-code"
-                } else {
-                    "plugins/cache/org/demo"
-                });
-                let folder = root.join(folder_name);
-                let file =
-                    test_support::write_skill_md(&folder, "shared", Some(kind)).join("SKILL.md");
-                db::upsert_agent_skill_observation(
-                    db,
-                    &db::AgentSkillObservation {
-                        row_id: if folder_name == "second" {
-                            format!("claude-code::{}", folder.display())
-                        } else {
-                            kind.into()
-                        },
-                        agent_id: "claude-code".into(),
-                        skill_id: "shared".into(),
-                        name: "shared".into(),
-                        description: Some(kind.into()),
-                        file_path: file.to_string_lossy().into(),
-                        dir_path: folder.to_string_lossy().into(),
-                        source_kind: kind.into(),
-                        source_root: root.to_string_lossy().into(),
-                        link_type: "copy".into(),
-                        symlink_target: None,
-                        is_read_only: kind == "plugin",
-                        scanned_at: "2026-10-01".into(),
-                        fs_created_at: None,
-                        fs_updated_at: None,
-                    },
-                )
-                .await
-                .unwrap();
-            }
-            test_support::seed_central_skill(
+    let state = block(async move {
+        let state = test_support::app_state(test_support::mem_pool().await);
+        let db = &state.db;
+        for agent in db::get_all_agents(db).await.unwrap() {
+            let root = if agent.id == "central" {
+                paths::central_skills_dir()
+            } else {
+                paths::app_data_dir().join(&agent.id)
+            };
+            test_support::set_agent_dir(db, &agent.id, &root).await;
+        }
+        // One deliberately invalid user key exercises partial failure
+        // without making the sibling with the same skill id ambiguous.
+        for (kind, folder_name) in [("user", "shared"), ("plugin", "shared"), ("user", "second")] {
+            let root = paths::app_data_dir().join(if kind == "user" {
+                "claude-code"
+            } else {
+                "plugins/cache/org/demo"
+            });
+            let folder = root.join(folder_name);
+            let file = test_support::write_skill_md(&folder, "shared", Some(kind)).join("SKILL.md");
+            db::upsert_agent_skill_observation(
                 db,
-                &paths::central_skills_dir().join("shared"),
-                "shared",
-                "Central fixture",
+                &db::AgentSkillObservation {
+                    row_id: if folder_name == "second" {
+                        format!("claude-code::{}", folder.display())
+                    } else {
+                        kind.into()
+                    },
+                    agent_id: "claude-code".into(),
+                    skill_id: "shared".into(),
+                    name: "shared".into(),
+                    description: Some(kind.into()),
+                    file_path: file.to_string_lossy().into(),
+                    dir_path: folder.to_string_lossy().into(),
+                    source_kind: kind.into(),
+                    source_root: root.to_string_lossy().into(),
+                    link_type: "copy".into(),
+                    symlink_target: None,
+                    is_read_only: kind == "plugin",
+                    scanned_at: "2026-10-01".into(),
+                    fs_created_at: None,
+                    fs_updated_at: None,
+                },
             )
-            .await;
-            state
-        }))
-        .unwrap();
+            .await
+            .unwrap();
+        }
+        test_support::seed_central_skill(
+            db,
+            &paths::central_skills_dir().join("shared"),
+            "shared",
+            "Central fixture",
+        )
+        .await;
+        state
+    });
     let db = state.db.clone();
     assert!(core.install(state));
     let lookup = core.clone();
-    cx.foreground_executor()
-        .block_test(runtime::spawn(async move {
-            use skillport_desktop::models::detail::{load_detail, SkillKey};
-            let key = SkillKey::platform("shared", "claude-code", "plugin");
-            let detail = load_detail(&lookup, &key).await.unwrap();
-            assert!(detail.skill.is_read_only);
-            assert_eq!(detail.key, key);
-        }))
-        .unwrap();
+    block(async move {
+        use skillport_desktop::models::detail::{load_detail, SkillKey};
+        let key = SkillKey::platform("shared", "claude-code", "plugin");
+        let detail = load_detail(&lookup, &key).await.unwrap();
+        assert!(detail.skill.is_read_only);
+        assert_eq!(detail.key, key);
+    });
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
             central_core: Some(core.clone()),
+            patience: DEADLINE,
             ..Default::default()
         },
     );
@@ -140,6 +130,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
             cx,
         )
     });
+    cx.simulate_accessibility_activation();
     h.view.update(cx, |v, cx| {
         v.navigate(Route::Platform("claude-code".into()), cx)
     });
@@ -226,14 +217,12 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         .advance_clock(std::time::Duration::from_millis(60));
     tap(cx, "platform-empty-other-tab");
     wait(cx, "skill-card-plugin");
-    for _ in 0..50 {
-        redraw(cx);
-        if cx.debug_bounds("skill-card-user").is_none() {
-            break;
-        }
-    }
-    assert!(cx.debug_bounds("skill-card-user").is_none());
+    until(cx, "the writable card leaves", |cx| {
+        cx.debug_bounds("skill-card-user").is_none()
+    });
+    ready(&h, cx);
     tap(cx, "platform-refresh");
+    ready(&h, cx);
     wait(cx, "skill-card-plugin");
     assert!(cx.debug_bounds("skill-card-user").is_none());
     tap(cx, "platform-search");
@@ -245,17 +234,20 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     tap(cx, "platform-group");
     press(cx, "down enter");
     wait(cx, "skill-group-local");
-    choose(cx, "platform-select", "menu-item-select-results");
+    choose(&h, cx, "platform-select", "menu-item-select-results");
     wait(cx, "skill-card-bar-user");
     assert!(cx.debug_bounds("skill-card-bar-plugin").is_none());
+    ready(&h, cx);
     tap(cx, "platform-bulk-install");
     tap(cx, "install-copy");
     tap(cx, "install-target-codex");
     tap(cx, "central-confirm");
-    support::shell::settle(cx, |cx| {
-        h.central.read(cx).library().is_some_and(|lib| {
-            lib.rows.iter().any(|r| {
-                r.skill.id == "shared" && r.skill.linked_agents.contains(&"kiro".to_owned())
+    until(cx, "Central lists the new install", |cx| {
+        h.central.read_with(cx, |model, _| {
+            model.library().is_some_and(|lib| {
+                lib.rows.iter().any(|r| {
+                    r.skill.id == "shared" && r.skill.linked_agents.contains(&"kiro".to_owned())
+                })
             })
         })
     });
@@ -268,35 +260,41 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
             .contains("user")
     );
     wait(cx, "skill-card-user");
-    choose(cx, "platform-select", "menu-item-select-universal");
+    choose(&h, cx, "platform-select", "menu-item-select-universal");
     wait(cx, "skill-card-bar-user");
     assert!(cx.debug_bounds("skill-card-bar-plugin").is_none());
+    ready(&h, cx);
     tap(cx, "skill-card-action-user-0");
     wait(cx, "central-confirm");
     press(cx, "escape");
+    ready(&h, cx);
     tap(cx, "platform-bulk-uninstall");
     wait(cx, "central-confirm");
     wait(cx, "platform-removal-0");
     wait(cx, "platform-removal-1");
+    for label in [
+        "Uninstall selected platform skills (2)",
+        "Uninstall 2 platform install(s)",
+    ] {
+        assert!(fixture::has_label(cx, label), "missing {label:?}");
+    }
     assert!(cx.debug_bounds("platform-removal-2").is_none());
     press(cx, "escape");
     let second = dir.path().join("claude-code/second");
     assert!(second.is_dir());
+    ready(&h, cx);
     tap(cx, "platform-bulk-uninstall");
     tap(cx, "central-confirm");
-    support::shell::settle(cx, |cx| !second.exists() && !h.central.read(cx).mutating());
+    until(cx, "one folder is removed", |cx| {
+        !second.exists() && !h.central.read_with(cx, |model, _| model.mutating())
+    });
     press(cx, "escape");
     wait(cx, "skill-card-bar-user");
     let removed =
         Box::leak(format!("skill-card-claude-code::{}", second.display()).into_boxed_str());
-    for _ in 0..200 {
-        redraw(cx);
-        if cx.debug_bounds(removed).is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(cx.debug_bounds(removed).is_none());
+    until(cx, "the removed card leaves", |cx| {
+        cx.debug_bounds(removed).is_none()
+    });
     assert!(dir.path().join("claude-code/shared/SKILL.md").is_file());
     assert!(dir
         .path()
@@ -305,7 +303,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     assert!(paths::central_skills_dir()
         .join("shared/SKILL.md")
         .is_file());
-    choose(cx, "platform-cleanup", "menu-item-removed");
+    choose(&h, cx, "platform-cleanup", "menu-item-removed");
     wait(cx, "platform-no-removed");
     assert!(modal_ids(cx).is_empty());
     // Let earlier transfer/delete success toasts expire so the bottom-right toast stack
@@ -313,7 +311,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(5));
     redraw(cx);
-    choose(cx, "platform-cleanup", "menu-item-duplicates");
+    choose(&h, cx, "platform-cleanup", "menu-item-duplicates");
     wait(cx, "update-tab-duplicates");
     tap(cx, "edit-cleanup-0");
     wait(cx, "cleanup-path-0");
@@ -335,51 +333,36 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     tap(cx, "skill-card-plugin");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
-    let (db, plugin) = cx
-        .foreground_executor()
-        .block_test(runtime::spawn(async move {
-            let plugin = db::get_agent_skill_observation_by_row_id(&db, "plugin")
-                .await
-                .unwrap()
-                .unwrap();
-            db::delete_agent_skill_observation(&db, "plugin")
-                .await
-                .unwrap();
-            (db, plugin)
-        }))
-        .unwrap();
+    let (db, plugin) = block(async move {
+        let plugin = db::get_agent_skill_observation_by_row_id(&db, "plugin")
+            .await
+            .unwrap()
+            .unwrap();
+        db::delete_agent_skill_observation(&db, "plugin")
+            .await
+            .unwrap();
+        (db, plugin)
+    });
     h.platforms.update(cx, |model, cx| model.rescan(cx));
-    support::shell::settle(cx, |cx| !h.platforms.read(cx).is_refreshing());
     // The catalog and card projection finish after the platform snapshot.
     // Under Mica even a live card is hidden while detail is open.
-    for _ in 0..400 {
-        redraw(cx);
-        if modal_ids(cx).is_empty()
+    until(cx, "the drawer of the removed observation closes", |cx| {
+        modal_ids(cx).is_empty()
             && cx.debug_bounds("skill-card-user").is_some()
             && cx.debug_bounds("skill-card-plugin").is_none()
-        {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(cx.debug_bounds("skill-card-plugin").is_none());
-    assert!(
-        modal_ids(cx).is_empty(),
-        "removed observation left the drawer open"
-    );
+    });
     wait(cx, "skill-card-user");
-    cx.foreground_executor()
-        .block_test(runtime::spawn(async move {
-            db::upsert_agent_skill_observation(&db, &plugin)
-                .await
-                .unwrap();
-        }))
-        .unwrap();
-    choose(cx, "platform-cleanup", "menu-item-duplicates");
+    block(async move {
+        db::upsert_agent_skill_observation(&db, &plugin)
+            .await
+            .unwrap();
+    });
+    choose(&h, cx, "platform-cleanup", "menu-item-duplicates");
     wait(cx, "edit-cleanup-0");
     h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
-    support::shell::settle(cx, |cx| {
-        h.target.read(cx).state().active().id == "wsl-ubuntu"
+    until(cx, "the target switch", |cx| {
+        h.target
+            .read_with(cx, |model, _| model.state().active().id == "wsl-ubuntu")
     });
     redraw(cx);
     assert!(modal_ids(cx).is_empty());

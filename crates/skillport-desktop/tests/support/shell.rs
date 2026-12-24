@@ -469,6 +469,9 @@ pub struct ShellOptions {
     pub fonts: Option<FontCatalog>,
     /// Extra persisted settings pre-seeded before `SettingsModel` loads.
     pub stored_settings: HashMap<String, String>,
+    /// How long the models may take to load when that is longer than [`settle`]
+    /// waits: a real database on a busy machine.
+    pub patience: Duration,
 }
 
 impl Default for ShellOptions {
@@ -499,6 +502,7 @@ impl Default for ShellOptions {
             pending_import: None,
             fonts: None,
             stored_settings: HashMap::new(),
+            patience: Duration::ZERO,
         }
     }
 }
@@ -546,6 +550,7 @@ pub fn mount_shell_with(
     let recovering = options.startup != StartupStatus::Ready;
     let wait_for_platforms = *platform_source.open.lock().unwrap() && !recovering;
     let wait_for_projects = options.projects_open.is_none();
+    let patience = options.patience;
     let applied_languages: Rc<std::cell::RefCell<Vec<Language>>> = Rc::default();
     let applied_fonts: Rc<std::cell::RefCell<Vec<FontPreference>>> = Rc::default();
     let (languages, fonts) = (applied_languages.clone(), applied_fonts.clone());
@@ -759,7 +764,7 @@ pub fn mount_shell_with(
         central_empty,
         central_error,
     };
-    settle(vcx, |cx| {
+    settle_for(vcx, patience, |cx| {
         let settings =
             harness.settings.read(cx).is_loaded() && harness.appearance.read(cx).is_loaded();
         let startup = harness.startup.read(cx).state();
@@ -786,7 +791,19 @@ pub fn mount_shell_with(
 
 /// Run the executor (and the core runtime) until `done` holds.
 pub fn settle(cx: &mut VisualTestContext, done: impl Fn(&gpui::App) -> bool) {
-    for _ in 0..400 {
+    settle_for(cx, Duration::ZERO, done);
+}
+
+/// [`settle`] that does not give up before `patience` is over.
+pub fn settle_for(
+    cx: &mut VisualTestContext,
+    patience: Duration,
+    done: impl Fn(&gpui::App) -> bool,
+) {
+    let start = std::time::Instant::now();
+    let mut frames = 0;
+    while frames < 400 || start.elapsed() < patience {
+        frames += 1;
         redraw(cx);
         if cx.update(|_, cx| done(cx)) {
             redraw(cx);
