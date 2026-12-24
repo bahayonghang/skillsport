@@ -9,6 +9,7 @@ mod common;
 mod delete;
 mod error;
 mod files;
+pub(crate) mod local_files;
 mod query;
 mod remote_path;
 mod reviewed;
