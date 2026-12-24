@@ -160,7 +160,6 @@ impl Page {
 
     fn edit(&self, project: ProjectDto, mode: Mode, w: &mut Window, cx: &mut Context<Self>) {
         let model = self.deps.model.clone();
-        let epoch = model.read(cx).epoch;
         let title = match mode {
             Mode::Rename => t(k::renameTitle),
             Mode::Remove => t_with(k::removeTitle, &[("name", &project.name)]),
@@ -170,13 +169,7 @@ impl Page {
         let form = cx.new(|cx| {
             cx.subscribe(&input, |_: &mut Edit, _, _: &InputEvent, cx| cx.notify())
                 .detach();
-            cx.observe_in(&model, w, move |_, m, w, cx| {
-                if m.read(cx).epoch != epoch {
-                    ui::close_dialog(KEY, w, cx);
-                }
-                cx.notify();
-            })
-            .detach();
+            close_with_target(&model, KEY, Rc::default(), w, cx);
             Edit {
                 model,
                 project,

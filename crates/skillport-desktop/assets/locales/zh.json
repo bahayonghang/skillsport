@@ -3335,7 +3335,6 @@
     "batch": {
       "install": "安装到平台（{{count}}）",
       "remove": "从项目移除（{{count}}）",
-      "clear": "清除选择",
       "unavailable": "不可用：{{reason}}",
       "noneCentral": "所选技能都不在中央技能库中",
       "noneInstalled": "所选技能都没有安装在此项目中",

@@ -8,12 +8,15 @@
 
 use std::collections::HashSet;
 
-use gpui::{App, Context, Entity, SharedString, Subscription, Window};
+use gpui::{
+    App, Context, Div, Entity, InteractiveElement as _, ParentElement as _, SharedString,
+    Subscription, Window,
+};
 
-use crate::i18n::{keys::central::v2 as v, t_with};
+use crate::i18n::{keys::central::v2 as v, t, t_with};
 use crate::models::settings::SettingsModel;
 use crate::theme::tokens::size;
-use crate::ui::{FacetPanel, FacetSectionHeader, FacetSectionTier};
+use crate::ui::{FacetPanel, FacetSectionHeader, FacetSectionTier, IconButton, IconName};
 
 pub struct FacetPanelState {
     settings: Entity<SettingsModel>,
@@ -44,6 +47,26 @@ impl FacetPanelState {
     pub fn toggle_open(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.manual = Some(!self.is_open(window, cx));
         cx.notify();
+    }
+
+    /// The button of a page header that opens and closes the panel, tagged
+    /// `<scope>-facets-toggle`. `open` is what the page drew.
+    pub fn toggle_button(this: &Entity<Self>, scope: &'static str, open: bool) -> Div {
+        let (icon, label) = if open {
+            (IconName::PanelLeftClose, v::sidebarCollapse)
+        } else {
+            (IconName::PanelLeftOpen, v::sidebarExpand)
+        };
+        let panel = this.clone();
+        let id = SharedString::from(format!("{scope}-facets-toggle"));
+        let tag = id.to_string();
+        let button =
+            IconButton::new(id, icon, t(label))
+                .expanded(open)
+                .on_click(move |_, window, cx| {
+                    panel.update(cx, |panel, cx| panel.toggle_open(window, cx))
+                });
+        gpui::div().debug_selector(move || tag).child(button)
     }
 
     fn toggle_pin(&mut self, cx: &mut Context<Self>) {

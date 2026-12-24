@@ -86,17 +86,6 @@ impl CentralPage {
                 .on_click(cx.listener(|this, _, w, cx| {
                     this.open_manage(CentralAction::Delete, None, w, cx)
                 })),
-            )
-            .divider()
-            .action(
-                "clear",
-                Button::new("clear-selection", t(c::bulkBarClearSelection))
-                    .ghost()
-                    .icon(IconName::Close)
-                    .accessible_name(t(c::bulkBarClearSelectionLabel))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.list.update(cx, |list, cx| list.clear_selection(cx))
-                    })),
             ),
         )
     }

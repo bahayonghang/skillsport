@@ -32,3 +32,12 @@ pub mod title_bar;
 
 pub use app_shell::{bind_keys, AppShell, ShellDeps};
 mod usage;
+
+use gpui::{InteractiveElement as _, ParentElement as _};
+
+/// `element` under a debug selector (tests click it).
+fn tagged(selector: &'static str, element: impl gpui::IntoElement) -> gpui::Div {
+    gpui::div()
+        .debug_selector(move || selector.into())
+        .child(element)
+}

@@ -15,15 +15,8 @@ pub(super) fn ask(
     w: &mut Window,
     cx: &mut App,
 ) {
-    let epoch = subject.model.read(cx).epoch;
     let body = cx.new(|cx| {
-        cx.observe_in(&subject.model, w, move |_, model, w, cx| {
-            if model.read(cx).epoch != epoch {
-                ui::close_dialog(KEY, w, cx);
-            }
-            cx.notify();
-        })
-        .detach();
+        close_with_target(&subject.model, KEY, Rc::default(), w, cx);
         Question { subject, places }
     });
     Dialog::new(KEY, title)

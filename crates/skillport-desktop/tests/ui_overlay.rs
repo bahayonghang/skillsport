@@ -1032,21 +1032,12 @@ impl DockPage {
 impl Render for DockPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let log = self.log.clone();
-        let list = self.list.clone();
         let dock = BulkDock::frame(&self.dock, "demo", "Bulk actions", cx).map(|frame| {
-            frame
-                .count("Selected")
-                .action(
-                    "install",
-                    Button::new("install", "Install the selected skills")
-                        .on_click(move |_, window, cx| log.recorder("install")(window, cx)),
-                )
-                .divider()
-                .action(
-                    "clear",
-                    Button::new("clear", "Clear the current selection")
-                        .on_click(move |_, _, cx| list.update(cx, |l, cx| l.clear_selection(cx))),
-                )
+            frame.count("Selected").action(
+                "install",
+                Button::new("install", "Install the selected skills")
+                    .on_click(move |_, window, cx| log.recorder("install")(window, cx)),
+            )
         });
         gpui::div()
             .debug_selector(|| "demo-results".into())

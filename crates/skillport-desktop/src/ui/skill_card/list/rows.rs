@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use gpui::{
-    div, AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement,
+    div, AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Render, Styled as _, Window,
 };
 use gpui_base::ElementExt as _;
@@ -20,7 +20,9 @@ use crate::i18n::{self, keys, t};
 use crate::perf;
 use crate::theme::tokens::{radius, skill_card as geo, spacing};
 use crate::theme::typography;
-use crate::ui::{skeleton_rows, virtual_list, Button, IconName, Segmented, Skeleton};
+use crate::ui::{
+    skeleton_rows, virtual_list, Button, IconName, MenuItem, PageHeader, Segmented, Skeleton,
+};
 
 impl<S: Scenario> CardList<S> {
     fn card(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> SkillCard<S> {
@@ -291,4 +293,28 @@ pub fn presentation_toggle(
         .items([t(keys::skillCard::list), t(keys::skillCard::grid)])
         .selected(current.index())
         .on_change(move |index, window, cx| on_change(Presentation::ALL[index.min(1)], window, cx))
+}
+
+/// The width of [`presentation_toggle`], for a header that folds.
+pub fn presentation_toggle_width(window: &Window, cx: &App) -> Pixels {
+    let text = |key| PageHeader::measure_text_width(&t(key), window, cx);
+    spacing::XS * 4.0
+        + spacing::MD * 4.0
+        + text(keys::skillCard::list)
+        + text(keys::skillCard::grid)
+}
+
+/// Stands in for [`presentation_toggle`] in the menu of a folded header.
+pub fn presentation_item<S: Scenario>(
+    current: Presentation,
+    list: Entity<CardList<S>>,
+) -> MenuItem {
+    use keys::central::actions as a;
+    let (next, label) = match current {
+        Presentation::List => (Presentation::Grid, a::switchToGrid),
+        Presentation::Grid => (Presentation::List, a::switchToList),
+    };
+    MenuItem::new("overflow-presentation", t(label), move |_, cx| {
+        list.update(cx, |list, cx| list.set_presentation(next, cx))
+    })
 }

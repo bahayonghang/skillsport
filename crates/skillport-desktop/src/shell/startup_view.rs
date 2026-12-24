@@ -12,6 +12,7 @@ use gpui::{
 };
 use skillport_core::services::startup::{StartupDiagnostic, StartupIssue, StartupStatus};
 
+use super::tagged;
 use crate::i18n::{keys, t, Key};
 use crate::models::startup::{MigrationState, RecoveryAction, StartupModel};
 use crate::theme;
@@ -37,13 +38,6 @@ fn diagnostic_key(diagnostic: StartupDiagnostic) -> Key {
         StartupDiagnostic::Corrupt => keys::startup::diagnostics::corrupt,
         StartupDiagnostic::Unavailable => keys::startup::diagnostics::unavailable,
     }
-}
-
-/// `element` under a debug selector (tests click it).
-pub(super) fn tagged(selector: &'static str, element: impl IntoElement) -> gpui::Div {
-    gpui::div()
-        .debug_selector(move || selector.into())
-        .child(element)
 }
 
 /// A full-width note on a wash.

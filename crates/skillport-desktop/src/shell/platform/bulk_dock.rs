@@ -33,17 +33,6 @@ impl PlatformPage {
                     .icon(IconName::Minus)
                     .disabled(busy)
                     .on_click(cx.listener(|page, _, w, cx| page.manage(None, true, w, cx))),
-            )
-            .divider()
-            .action(
-                "clear",
-                Button::new("platform-bulk-clear", t(c::bulkBarClearSelection))
-                    .ghost()
-                    .icon(IconName::Close)
-                    .accessible_name(t(c::bulkBarClearSelectionLabel))
-                    .on_click(cx.listener(|page, _, _, cx| {
-                        page.list.update(cx, |list, cx| list.clear_selection(cx))
-                    })),
             ),
         )
     }

@@ -20,9 +20,7 @@ use crate::{
     },
     ui::{
         self,
-        skill_card::{
-            presentation_toggle, CardList, CardListEvent, Presentation, ProjectAction, ProjectCard,
-        },
+        skill_card::{CardList, CardListEvent, Presentation, ProjectAction, ProjectCard},
         BulkDock, Button, EmptyState, IconButton, IconName, InputEvent, InputState, PageHeader,
         Toast,
     },
@@ -37,7 +35,7 @@ use gpui::{
     Task, WeakEntity, Window,
 };
 use skillport_core::services::projects::ProjectDto;
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc, time::Duration};
 
 mod batch;
 mod bulk_dock;
@@ -161,6 +159,26 @@ fn row() -> Div {
 
 /// The project's locations as they can be used now.
 fn board(model: &ProjectsModel, id: &str) -> Option<Switchboard> {
+/// For the body of the dialog keyed `key`: close it, though it is `locked`,
+/// once another target's projects are shown, and draw it again with the model.
+fn close_with_target<V: 'static>(
+    model: &Entity<ProjectsModel>,
+    key: &'static str,
+    locked: Rc<Cell<bool>>,
+    w: &mut Window,
+    cx: &mut Context<V>,
+) {
+    let epoch = model.read(cx).epoch;
+    cx.observe_in(model, w, move |_, model, w, cx| {
+        if model.read(cx).epoch != epoch {
+            locked.set(false);
+            ui::close_dialog(key, w, cx);
+        }
+        cx.notify();
+    })
+    .detach();
+}
+
     let lock = if model.settling(id) {
         Some(Lock::Scan)
     } else {

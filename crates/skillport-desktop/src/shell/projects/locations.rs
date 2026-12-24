@@ -223,15 +223,8 @@ impl Page {
         };
         self.hold(key, None, true, w, cx);
         let title = t_with(k::locations::title, &[("name", &subject.name)]);
-        let epoch = subject.model.read(cx).epoch;
         let body = cx.new(|cx| {
-            cx.observe_in(&subject.model, w, move |_, model, w, cx| {
-                if model.read(cx).epoch != epoch {
-                    ui::close_dialog(KEY, w, cx);
-                }
-                cx.notify();
-            })
-            .detach();
+            close_with_target(&subject.model, KEY, Rc::default(), w, cx);
             Locations {
                 subject,
                 focus: HashMap::new(),

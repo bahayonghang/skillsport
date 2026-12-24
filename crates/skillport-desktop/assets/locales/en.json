@@ -3335,7 +3335,6 @@
     "batch": {
       "install": "Install to platforms ({{count}})",
       "remove": "Remove from project ({{count}})",
-      "clear": "Clear selection",
       "unavailable": "Unavailable: {{reason}}",
       "noneCentral": "none of the selected skills is in Central",
       "noneInstalled": "none of the selected skills is installed in this project",

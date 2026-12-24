@@ -48,19 +48,10 @@ impl Page {
                 button.icon(IconName::Minus).on_click(ask)
             },
         );
-        let clear = Button::new("project-bulk-clear", t(b::clear))
-            .ghost()
-            .icon(IconName::Close)
-            .accessible_name(t(c::bulkBarClearSelectionLabel))
-            .on_click(cx.listener(|page, _, _, cx| {
-                page.list.update(cx, |list, cx| list.clear_selection(cx))
-            }));
         Some(
             dock.count(t_with(c::bulkBarSelectedCount, &[("count", &selected)]))
                 .action("install", install)
-                .action("remove", remove)
-                .divider()
-                .action("clear", clear),
+                .action("remove", remove),
         )
     }
 }
