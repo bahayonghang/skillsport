@@ -1,6 +1,6 @@
 # SkillPort 2.6：平台技能页与项目技能页改版
 
-> 状态：设计已通过两轮 Grilling 与一次汇总确认（2026-12-23），并已按同日的票据审阅修订。PP-01 至 PP-08 已于 2026-12-24 实现并通过自动化检查。PP-09 的真机证据见 [`DESIGN.md`](../../../DESIGN.md) 的 Known Gaps，观感仍待用户确认。实施基线为 `dev` 的 `bc6784ad`，下文描述的现状指该基线。
+> 状态：设计已通过两轮 Grilling 与一次汇总确认（2026-12-23），并已按同日的票据审阅修订。PP-01 至 PP-08 已于 2026-12-24 实现并通过自动化检查。PP-09 的真机证据见 [`DESIGN.md`](../../../DESIGN.md) 的 Known Gaps，用户已于 2026-12-24 确认观感。实施基线为 `dev` 的 `bc6784ad`，下文描述的现状指该基线。
 > GitHub 父票：[#169](https://github.com/bahayonghang/skillsport/issues/169)
 > 工单：[tickets.md](tickets.md)（9 张）
 > 依据：两张 Windows 11 深色 Mica 实机截图（Universal 平台页、项目详情页）、当前代码与本机数据库的只读核对、[设计契约](../../../DESIGN.md)、[领域上下文](../../../CONTEXT.md)、[技能卡片契约](../../../.trellis/spec/desktop/skill-card-scenarios.md)、[平台来源契约](../../../.trellis/spec/desktop/platform-origin-classification.md)、[项目页契约](../../../.trellis/spec/desktop/projects.md)。
