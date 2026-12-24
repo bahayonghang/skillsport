@@ -67,6 +67,18 @@ SkillPort 支持的目标工具或平台，例如 Claude Code、Codex CLI、Curs
 
 Platform 中仍存在、但对应 Central Skill 已不存在的可写 Skill 副本。它是清理候选项；清理时只删除 Platform 侧副本，不删除 Central Skills。
 
+### 可管理技能
+
+Platform 中 SkillPort 可以卸载或中转的技能。与之相对的是只读技能，主要来自平台自己的插件，只能查看。两者互斥，合起来是该 Platform 的全部技能。
+
+### 安装位置
+
+项目内一个实际的技能目录。多个 Platform 可以共用同一个安装位置，移除它会同时影响全部共用者。不要用“平台记录数”代替安装位置数或技能数。
+
+### 项目自带技能
+
+位于项目目录中、不来自 Central Skills 的技能。不同安装位置的同名项目自带技能可能内容不同，因此按安装位置分别看待。
+
 ### Discover
 
 扫描本地磁盘中的项目级 skill 库。Discover 识别项目目录下的 platform skill patterns，把找到的 Skill 汇总成可导入项。
