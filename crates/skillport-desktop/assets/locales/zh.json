@@ -338,6 +338,19 @@
     "installation": {
       "pending_central_recovery": "此技能存在待恢复的 Central 操作。请先在操作日志中完成恢复，再修改安装。"
     },
+    "permission": {
+      "denied": "没有访问权限。"
+    },
+    "projects": {
+      "skill_file_invalid_utf8": "文件不是 UTF-8 文本。",
+      "skill_file_missing": "技能目录中没有这个文件或文件夹。",
+      "skill_file_too_large": "文件过大，无法打开。",
+      "skill_path_refused": "该路径指向技能目录之外，未打开。",
+      "skill_tree_too_large": "技能目录的文件过多或层级过深，无法列出。"
+    },
+    "resource": {
+      "not_found": "未找到请求的内容。"
+    },
     "local_archive": {
       "archive_not_found": "未找到所选 ZIP 压缩包。",
       "archive_read_failed": "无法读取所选 ZIP 压缩包。",
@@ -3308,6 +3321,11 @@
       "own": "会删除项目自带的文件夹及其中的全部文件。",
       "hidden": "平台已隐藏或停用，重新显示前无法再安装到这里。",
       "failed": "未能从全部位置移除“{{skill}}”：\n{{failed}}"
+    },
+    "preview": {
+      "unreadable": "无法打开 SKILL.md",
+      "location": "所在位置",
+      "platforms": "可用平台"
     },
     "localOnly": "请切换到本地目标，管理项目并扫描技能。",
     "title": "项目",

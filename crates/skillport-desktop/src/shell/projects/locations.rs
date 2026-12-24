@@ -1,9 +1,8 @@
 //! Installing into and removing from single locations: what a platform switch
 //! does, on a card and in the dialog that lists every location.
 use super::*;
-use crate::ui::{Dialog, PlatformIcon, Switch as SwitchControl};
+use crate::ui::{Dialog, OverlayLayer, PlatformIcon, Switch as SwitchControl};
 use crate::views::projects::{Op, Switch};
-use gpui::FocusHandle;
 use skillport_core::services::projects::LocationInstall;
 
 const KEY: &str = "project-locations";
@@ -52,7 +51,8 @@ impl Subject {
 }
 
 /// Where the keyboard was when a card was acted on. The write can take away
-/// the switch or the whole card; the focus then goes back to the list.
+/// the switch or the whole card; the focus then goes back to the list, or to
+/// the page once that is empty.
 pub(super) struct Held {
     key: SharedString,
     index: usize,
@@ -125,13 +125,32 @@ impl Page {
                 })
             });
         let now = w.focused(cx);
-        if there || now.is_some() && now != held.focus {
+        let elsewhere = now.is_some() && now != held.focus && now.as_ref() != Some(&self.focus);
+        if there || elsewhere {
             return;
         }
-        let list = self.list.clone();
+        let (list, page) = (self.list.clone(), self.focus.clone());
         w.defer(cx, move |w, cx| {
+            // Without cards the list is not drawn.
+            if list.read(cx).is_empty() {
+                return page.focus(w, cx);
+            }
             list.update(cx, |list, cx| list.focus_card(&held.key, held.index, w, cx))
         });
+    }
+
+    /// The card, or the whole list, that had the keyboard is gone: without
+    /// focus anywhere not even Tab would work.
+    pub(super) fn take_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let route = self.deps.shell.upgrade();
+        let route = route.map(|shell| shell.read(cx).route().clone());
+        let here = matches!(route, Some(Route::Projects | Route::Project(_)));
+        let modal = OverlayLayer::of(w, cx).is_some_and(|l| !l.read(cx).modal_ids().is_empty());
+        if here && !modal {
+            self.focus.focus(w, cx);
+            // GPUI does not redraw for focus moved by a focus-lost listener.
+            w.defer(cx, |w, _| w.refresh());
+        }
     }
 
     /// A platform switch on a card.

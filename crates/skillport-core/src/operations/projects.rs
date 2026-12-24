@@ -4,10 +4,12 @@ use crate::OperationRunner;
 use std::path::PathBuf;
 
 use crate::events::EventSink;
+use crate::ipc_error::{public_message_for_code, IpcError};
 use crate::observability::{
     OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
     SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
+use crate::services::central_skills::DirectoryTreeEntry;
 use crate::services::projects;
 use crate::services::projects::{
     LocationInstall, ProjectDto, ProjectSkillDto, ProjectSkillLayout, ProjectUsingSkillDto,
@@ -236,6 +238,41 @@ pub async fn get_project_skill_layout(
     )
 }
 
+/// A read of skill files fails with a reason the user can act on.
+fn read_failure(error: projects::ProjectsError) -> IpcError {
+    let code = error.read_code();
+    let message = public_message_for_code(code).unwrap_or_default();
+    IpcError::new(code, message, false)
+}
+
+/// The text of one file of an installed skill. `relative_path` is a path
+/// inside the location; everything that leads out of it is refused.
+pub async fn read_project_skill_file(
+    state: &AppState,
+    project_id: String,
+    location: SkillLocationId,
+    relative_path: String,
+) -> crate::ipc_error::IpcResult<String> {
+    crate::ipc_boundary_async!("read_project_skill_file", {
+        projects::read_project_skill_file_impl(&state.db, &project_id, &location, &relative_path)
+            .await
+            .map_err(read_failure)
+    })
+}
+
+/// The files and directories of an installed skill, by relative path.
+pub async fn list_project_skill_files(
+    state: &AppState,
+    project_id: String,
+    location: SkillLocationId,
+) -> crate::ipc_error::IpcResult<Vec<DirectoryTreeEntry>> {
+    crate::ipc_boundary_async!("list_project_skill_files", {
+        projects::list_project_skill_files_impl(&state.db, &project_id, &location)
+            .await
+            .map_err(read_failure)
+    })
+}
+
 pub async fn remove_project(
     state: &AppState,
     id: String,
@@ -460,6 +497,8 @@ mod tests {
             "get_project_skill_layout",
             "install_project_skill_at",
             "remove_project_skill_location",
+            "read_project_skill_file",
+            "list_project_skill_files",
             "list_projects_using_skill",
         ] {
             assert!(production.contains(&format!("\"{command}\"")), "{command}");

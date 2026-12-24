@@ -3,7 +3,7 @@
 use gpui::TestAppContext;
 use skillport_desktop::ui::skill_card::Presentation::Grid;
 
-use crate::fixture::{gone, is_link, named, shown, tap, until, wait, Fixture};
+use crate::fixture::{gone, is_link, named, shown, tab_to, tap, until, wait, Fixture};
 use crate::support::ui::{modal_ids, press, redraw};
 
 /// Enough platforms for more locations than a card shows.
@@ -96,7 +96,9 @@ fn the_dialog_opens_and_works_from_the_keyboard(cx: &mut TestAppContext) {
     fx.install(cx, "alpha", "claude-code", "symlink");
     let (_, cx) = fx.open(cx, Grid);
     tap(cx, "skill-card-name-alpha");
-    assert!(modal_ids(cx).is_empty(), "the card itself only takes focus");
+    assert_eq!(modal_ids(cx), ["skill-detail"], "the card opens its detail");
+    press(cx, "escape");
+    tab_to(cx, "Install alpha to platforms");
     press(cx, "enter");
     assert_eq!(modal_ids(cx), ["project-locations"]);
     // Close button, then one switch per location.
@@ -113,7 +115,7 @@ fn the_dialog_opens_and_works_from_the_keyboard(cx: &mut TestAppContext) {
     assert!(modal_ids(cx).is_empty());
     until(cx, "read back", |cx| named(cx, "working").is_empty());
     press(cx, "enter");
-    assert_eq!(modal_ids(cx), ["project-locations"], "back on the card");
+    assert_eq!(modal_ids(cx), ["project-locations"], "back on its button");
 }
 
 #[gpui::test]
@@ -122,8 +124,7 @@ fn the_dialog_explains_an_occupied_location(cx: &mut TestAppContext) {
     fx.install(cx, "alpha", "claude-code", "symlink");
     std::fs::create_dir_all(fx.path(".kiro/skills/alpha")).unwrap();
     let (_, cx) = fx.open(cx, Grid);
-    tap(cx, "skill-card-name-alpha");
-    press(cx, "enter");
+    tap(cx, "skill-card-action-alpha-0");
     wait(cx, "project-location-kiro");
     let reasons = named(cx, "a folder with this name is already here");
     assert!(

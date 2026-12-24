@@ -11,21 +11,22 @@ use skillport_core::ipc_error::IpcError;
 use skillport_core::services::agents::AgentWithStatus;
 use skillport_core::services::projects::{
     add_project_impl, get_project_skill_layout_impl, install_skill_to_project_impl,
-    rescan_project_impl, ProjectDto, ProjectSkillLayout, ProjectSkillOrigin,
+    rescan_project_impl, ProjectDto, ProjectSkillLayout, ProjectSkillOrigin, SkillLocationId,
 };
 use skillport_core::{db, events::NoopEventSink, paths, runtime, test_support};
 use skillport_desktop::core_state::CoreState;
 use skillport_desktop::models::core_future::CoreFuture;
+use skillport_desktop::models::detail::DetailServices;
 use skillport_desktop::models::platforms::{PlatformSnapshot, PlatformSource};
 use skillport_desktop::models::projects::{
-    Change, Changed, CoreProjectsSource, Details, ProjectsSource,
+    Change, Changed, CoreProjectsSource, Details, Preview, ProjectsSource,
 };
 use skillport_desktop::models::settings::ListPage;
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation;
 
 use crate::support::shell::{mount_shell_with, Harness, ShellOptions};
-use crate::support::ui::{click, redraw};
+use crate::support::ui::{click, press, redraw};
 
 /// The core's writes, held back or failing on request.
 pub struct Gate {
@@ -33,9 +34,25 @@ pub struct Gate {
     open: Mutex<bool>,
     error: Mutex<Option<IpcError>>,
     pub writes: Mutex<usize>,
+    /// Previews asked for, and how many of them may be answered.
+    previews: Mutex<usize>,
+    answers: Mutex<usize>,
 }
 
 impl Gate {
+    /// Previews asked for from now on get no answer.
+    pub fn hold_previews(&self) {
+        *self.answers.lock().unwrap() = *self.previews.lock().unwrap();
+    }
+
+    pub fn answer_previews(&self) {
+        *self.answers.lock().unwrap() = usize::MAX;
+    }
+
+    pub fn previews(&self) -> usize {
+        *self.previews.lock().unwrap()
+    }
+
     pub fn hold(&self) {
         *self.open.lock().unwrap() = false;
     }
@@ -74,6 +91,21 @@ impl ProjectsSource for Gated {
     }
     fn details(&self, id: String) -> CoreFuture<Details> {
         self.0.inner.details(id)
+    }
+    fn preview(&self, id: String, location: SkillLocationId) -> CoreFuture<Preview> {
+        let gate = self.0.clone();
+        let mine = {
+            let mut previews = gate.previews.lock().unwrap();
+            *previews += 1;
+            *previews
+        };
+        Box::pin(async move {
+            let read = gate.inner.preview(id, location).await;
+            while *gate.answers.lock().unwrap() < mine {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            read
+        })
     }
     fn change(&self, change: Change) -> CoreFuture<Changed> {
         let gate = self.0.clone();
@@ -180,6 +212,8 @@ impl Fixture {
             open: Mutex::new(true),
             error: Mutex::new(None),
             writes: Mutex::new(0),
+            previews: Mutex::new(0),
+            answers: Mutex::new(usize::MAX),
         });
         Self {
             dir,
@@ -220,6 +254,19 @@ impl Fixture {
             db::update_agent_enabled(&db, &agent, enabled)
                 .await
                 .unwrap();
+        });
+    }
+
+    /// Send every platform's own directory into the fixture: whatever is
+    /// installed for real then stays in it.
+    pub fn redirect_platforms(&self, cx: &TestAppContext) {
+        let (db, root) = (self.db.clone(), self.outside("platforms"));
+        block(cx, async move {
+            for agent in db::get_all_agents(&db).await.unwrap() {
+                if agent.id != "central" {
+                    test_support::set_agent_dir(&db, &agent.id, &root.join(&agent.id)).await;
+                }
+            }
         });
     }
 
@@ -287,6 +334,15 @@ impl Fixture {
         h.settings.update(cx, |settings, cx| {
             settings.set_presentation(ListPage::Project, view, cx)
         });
+        cx.update(|_, cx| {
+            DetailServices::install(
+                self.core.clone(),
+                h.platforms.clone(),
+                h.central.clone(),
+                h.target.clone(),
+                cx,
+            )
+        });
         cx.simulate_accessibility_activation();
         redraw(cx);
         (h, cx)
@@ -346,19 +402,69 @@ pub fn tap(cx: &mut VisualTestContext, selector: impl Into<String>) {
     click(cx, point.x, point.y);
 }
 
-/// Every accessible node: role, name, and whether it is disabled.
-pub fn nodes(cx: &mut VisualTestContext) -> Vec<serde_json::Value> {
+fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
     redraw(cx);
     let tree = cx
         .update(|window, _| window.debug_a11y_tree_json())
         .expect("accessibility tree is active");
-    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
-    tree["nodes"]
+    serde_json::from_str(&tree).unwrap()
+}
+
+/// The accessible name of what has the keyboard.
+pub fn focused(cx: &mut VisualTestContext) -> Option<String> {
+    let tree = tree(cx);
+    let id = tree["gpui_focus"].as_str()?;
+    let label = tree["nodes"][id]["aria"]["label"].as_str()?;
+    Some(label.to_owned())
+}
+
+/// Tab on until the control whose name contains `part`.
+#[track_caller]
+pub fn tab_to(cx: &mut VisualTestContext, part: &str) {
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        press(cx, "tab");
+        let name = focused(cx).unwrap_or_default();
+        if name.contains(part) {
+            return;
+        }
+        seen.push(name);
+    }
+    panic!("Tab does not reach {part}: {seen:?}");
+}
+
+/// Every accessible node: role, name, and whether it is disabled.
+pub fn nodes(cx: &mut VisualTestContext) -> Vec<serde_json::Value> {
+    tree(cx)["nodes"]
         .as_object()
         .unwrap()
         .values()
         .map(|node| node["aria"].clone())
         .collect()
+}
+
+/// The accessible names of one role inside the only open dialog, in order.
+pub fn in_dialog(cx: &mut VisualTestContext, role: &str) -> Vec<String> {
+    let tree = tree(cx);
+    let nodes = tree["nodes"].as_object().unwrap();
+    let mut open: Vec<_> = nodes
+        .values()
+        .find(|node| node["aria"]["role"] == "Dialog")
+        .expect("a dialog is open")["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .collect();
+    let mut found = Vec::new();
+    while let Some(id) = open.pop() {
+        let node = &nodes[id.as_str().unwrap()];
+        if node["aria"]["role"] == role {
+            found.extend(node["aria"]["label"].as_str().map(ToOwned::to_owned));
+        }
+        open.extend(node["children"].as_array().into_iter().flatten().rev());
+    }
+    found
 }
 
 /// The accessible names that contain `part`.

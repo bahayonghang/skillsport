@@ -6,6 +6,7 @@
 //! boundary stringifies these errors and the frontend shows them in toasts
 //! verbatim.
 
+use crate::services::central_skills::CentralSkillsError;
 use crate::services::installation::InstallationError;
 
 /// Failure categories for project-level skill management.
@@ -29,6 +30,10 @@ pub enum ProjectsError {
     /// target replacement guard, copy, symlink creation).
     #[error(transparent)]
     Installation(#[from] InstallationError),
+
+    /// Errors propagated from the bounded reads of skill files.
+    #[error(transparent)]
+    Files(#[from] CentralSkillsError),
 
     #[error("Project path cannot be empty")]
     ProjectPathEmpty,
@@ -81,6 +86,9 @@ pub enum ProjectsError {
     #[error("Skills cannot be installed into '{0}'")]
     LocationNotInstallable(String),
 
+    #[error("Refusing to access '{0}': not a plain path inside the skill directory")]
+    SkillPathRefused(String),
+
     /// A `spawn_blocking` worker failed to join.
     #[error("Failed to join {label} task: {message}")]
     TaskJoin {
@@ -90,6 +98,34 @@ pub enum ProjectsError {
 }
 
 impl ProjectsError {
+    /// The reviewed reason a skill file or tree could not be read.
+    pub(crate) fn read_code(&self) -> &'static str {
+        use std::io::ErrorKind;
+        use CentralSkillsError as Files;
+        match self {
+            Self::ProjectNotFound(_) | Self::LocationNotInstalled(_) => "resource.not_found",
+            Self::SkillPathRefused(_) => "projects.skill_path_refused",
+            Self::Files(error) => match error {
+                Files::PathEscapesSkillRoot { .. } => "projects.skill_path_refused",
+                Files::Budget(_) => "projects.skill_file_too_large",
+                Files::SkillFileNotUtf8 { .. } => "projects.skill_file_invalid_utf8",
+                Files::TreeEntriesExceeded { .. } | Files::TreeDepthExceeded { .. } => {
+                    "projects.skill_tree_too_large"
+                }
+                Files::NotAFile(_) | Files::NotADirectory(_) | Files::SkillRootNotDirectory(_) => {
+                    "projects.skill_file_missing"
+                }
+                Files::Io { source, .. } => match source.kind() {
+                    ErrorKind::NotFound | ErrorKind::NotADirectory => "projects.skill_file_missing",
+                    ErrorKind::PermissionDenied => "permission.denied",
+                    _ => "internal.unexpected",
+                },
+                _ => "internal.unexpected",
+            },
+            _ => "internal.unexpected",
+        }
+    }
+
     /// Build a [`ProjectsError::Io`] with an operation-context prefix.
     pub(crate) fn io(context: impl Into<String>, source: std::io::Error) -> Self {
         Self::Io {

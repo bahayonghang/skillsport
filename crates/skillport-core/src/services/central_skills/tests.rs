@@ -1,5 +1,6 @@
 use super::delete::ensure_remote_child_path;
-use super::files::{open_in_file_manager_checked_impl, read_file_by_path_impl};
+use super::files::open_in_file_manager_checked_impl;
+use super::local_files::{list_directory_tree_impl, read_file_by_path_impl};
 use super::query::{get_skill_detail_with_row_impl, get_skills_by_agent_impl};
 use super::types::{BatchDeleteCentralSkillRequest, SkillWithLinks};
 use super::*;
@@ -2880,11 +2881,9 @@ async fn test_list_directory_tree_reads_nested_local_structure() {
     let tmp = TempDir::new().unwrap();
     make_directory_tree_fixture(tmp.path());
 
-    let result = super::files::list_directory_tree_impl(
-        &tmp.path().to_string_lossy(),
-        &tmp.path().to_string_lossy(),
-    )
-    .unwrap();
+    let result =
+        list_directory_tree_impl(&tmp.path().to_string_lossy(), &tmp.path().to_string_lossy())
+            .unwrap();
 
     assert_eq!(result.len(), 2);
     assert_eq!(result[0].name, "examples");
@@ -2897,10 +2896,8 @@ async fn test_list_directory_tree_reads_nested_local_structure() {
 #[tokio::test]
 async fn test_list_directory_tree_rejects_missing_path() {
     let tmp = TempDir::new().unwrap();
-    let result = super::files::list_directory_tree_impl(
-        "/definitely/missing/path",
-        &tmp.path().to_string_lossy(),
-    );
+    let result =
+        list_directory_tree_impl("/definitely/missing/path", &tmp.path().to_string_lossy());
     assert!(result.is_err());
 }
 
