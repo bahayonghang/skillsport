@@ -107,7 +107,7 @@ impl Targets {
                 meta(hint.clone(), cx)
                     .id(("target-hint", index))
                     .role(Role::Label)
-                    .aria_label(hint),
+                    .aria_value(hint),
             )
             .into_any_element()
     }

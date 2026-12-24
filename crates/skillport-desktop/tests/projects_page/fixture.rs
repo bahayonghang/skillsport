@@ -26,7 +26,7 @@ use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation;
 
 use crate::support::shell::{mount_shell_with, settle_for, Harness, ShellOptions};
-use crate::support::ui::{click, modal_ids, press, redraw};
+use crate::support::ui::{accessible_tree, click, modal_ids, press, redraw};
 
 /// How long something that must happen may take: these tests share the machine
 /// with others, so this is no measure of speed.
@@ -678,7 +678,7 @@ fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
         redraw(cx);
         read(cx).expect("accessibility tree is active")
     });
-    serde_json::from_str(&tree).unwrap()
+    accessible_tree(&tree)
 }
 
 /// The accessible name of what has the keyboard.

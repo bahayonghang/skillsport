@@ -20,7 +20,7 @@ use skillport_desktop::models::target::TargetSource;
 use skillport_desktop::shell::route::Route;
 
 use super::support::shell::{mount_shell_with, Harness, ShellOptions, Targets};
-use super::support::ui::{press, redraw};
+use super::support::ui::{accessible_tree, press, redraw};
 
 /// How long the core runtime may take on a busy machine. Only a failing test
 /// waits this long.
@@ -435,7 +435,7 @@ fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
     let tree = cx
         .update(|window, _| window.debug_a11y_tree_json())
         .expect("accessibility tree is active");
-    serde_json::from_str(&tree).unwrap()
+    accessible_tree(&tree)
 }
 
 /// `(role, label, selected)` of every node on the page.

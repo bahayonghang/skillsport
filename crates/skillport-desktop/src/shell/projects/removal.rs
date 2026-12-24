@@ -79,7 +79,7 @@ impl Question {
             div()
                 .id(("removal-line", index * 8 + part))
                 .role(Role::Label)
-                .aria_label(text.clone())
+                .aria_value(text.clone())
                 .child(text)
         };
         let platforms = t_with(k::removal::platforms, &[("platforms", &place.members)]);

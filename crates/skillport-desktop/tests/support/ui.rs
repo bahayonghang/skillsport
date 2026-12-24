@@ -38,6 +38,19 @@ impl Log {
     }
 }
 
+/// An accessibility tree dump with the names Windows reads out: a plain text
+/// (`Role::Label`) is named by its value, and a label on one is lost.
+pub fn accessible_tree(json: &str) -> serde_json::Value {
+    let mut tree: serde_json::Value = serde_json::from_str(json).unwrap();
+    for node in tree["nodes"].as_object_mut().unwrap().values_mut() {
+        let aria = &mut node["aria"];
+        if aria["role"] == "Label" {
+            aria["label"] = aria["value"].clone();
+        }
+    }
+    tree
+}
+
 /// Open a window whose root is a gpui-base `Root` around the view `build`
 /// returns, with the theme and component layer installed first.
 pub fn mount<V: Render + 'static>(

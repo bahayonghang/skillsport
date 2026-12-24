@@ -102,7 +102,7 @@ impl Run {
                 div()
                     .id(("batch-failure", index))
                     .role(Role::Label)
-                    .aria_label(text.clone())
+                    .aria_value(text.clone())
                     .child(text)
             });
         Some(
@@ -271,7 +271,7 @@ impl Removal {
                 div()
                     .id(("batch-line", index))
                     .role(Role::Label)
-                    .aria_label(text.clone())
+                    .aria_value(text.clone())
                     .child(text)
             }))
             .child(

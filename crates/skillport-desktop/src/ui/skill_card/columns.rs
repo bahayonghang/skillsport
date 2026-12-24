@@ -187,7 +187,7 @@ fn usage(
         .id(part)
         .debug_selector(move || format!("skill-card-{part}-{key}"))
         .role(Role::Label)
-        .aria_label(tip.clone())
+        .aria_value(tip.clone())
         .min_w_0()
         .truncate()
         .text_role(TextRole::Meta)

@@ -23,7 +23,7 @@ fn selection_note(text: SharedString, failed: bool, cx: &App) -> Div {
             ui::with_tooltip("update-selection-summary", text.clone(), label)
                 .debug_selector(|| "update-selection-summary".into())
                 .role(Role::Label)
-                .aria_label(text)
+                .aria_value(text)
                 .min_w_0(),
         )
 }

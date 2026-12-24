@@ -93,7 +93,7 @@ fn line(tag: &'static str, text: SharedString) -> Stateful<Div> {
     div()
         .id(tag)
         .role(Role::Label)
-        .aria_label(text.clone())
+        .aria_value(text.clone())
         .min_w_0()
         .child(text)
 }
@@ -144,7 +144,7 @@ impl ProjectPreview {
             .id("project-preview-failure")
             .debug_selector(|| "project-preview-error".into())
             .role(Role::Label)
-            .aria_label(reason.clone())
+            .aria_value(reason.clone())
             .child(
                 EmptyState::new("project-preview-error", t(own::unreadable))
                     .description(reason)
@@ -216,7 +216,7 @@ impl ProjectPreview {
                 div()
                     .id("project-preview-platforms")
                     .role(Role::Label)
-                    .aria_label(SharedString::from(names.join(", ")))
+                    .aria_value(SharedString::from(names.join(", ")))
                     .flex()
                     .flex_wrap()
                     .gap(spacing::XS)

@@ -3400,7 +3400,7 @@ fn accessible_nodes(cx: &mut VisualTestContext, id: &str) -> Vec<(String, bool)>
     let tree = cx
         .update(|window, _| window.debug_a11y_tree_json())
         .expect("accessibility tree is active");
-    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let tree = support::ui::accessible_tree(&tree);
     let mut nodes = Vec::new();
     let mut stack = vec![tree["root"].as_str().expect("tree root").to_owned()];
     while let Some(key) = stack.pop() {

@@ -11,7 +11,7 @@ use skillport_desktop::ui::skill_card::Presentation;
 
 use super::fixture::{block, eventually, eventually_eq, DEADLINE};
 use super::support::shell::{mount_shell_with, ShellOptions};
-use super::support::ui::redraw;
+use super::support::ui::{accessible_tree, redraw};
 use super::wait;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -102,7 +102,7 @@ fn names(cx: &mut VisualTestContext) -> Vec<String> {
     let tree = cx
         .update(|window, _| window.debug_a11y_tree_json())
         .expect("accessibility tree is active");
-    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let tree = accessible_tree(&tree);
     tree["nodes"]
         .as_object()
         .unwrap()

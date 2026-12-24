@@ -256,7 +256,7 @@ fn summary_with_path(
     gpui::div()
         .id("page-header-path")
         .role(Role::Label)
-        .aria_label(SharedString::from(format!("{subtitle} · {path}")))
+        .aria_value(SharedString::from(format!("{subtitle} · {path}")))
         .debug_selector(|| "page-header-summary".into())
         .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
         .flex()

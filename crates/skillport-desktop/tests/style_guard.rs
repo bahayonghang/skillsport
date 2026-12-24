@@ -708,6 +708,27 @@ fn production_sources_follow_the_style_contract() {
     );
 }
 
+/// Windows names a plain text by its value; a label on one is never read out.
+#[test]
+fn plain_texts_are_named_by_their_value() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut texts = 0;
+    for file in production_files(&root) {
+        let source = std::fs::read_to_string(&file).expect("read source");
+        for after in source.split(".role(Role::Label)").skip(1) {
+            texts += 1;
+            let next = after.trim_start();
+            assert!(
+                next.starts_with(".aria_value("),
+                "{}: Role::Label needs .aria_value(..) next, not {:?}",
+                file.display(),
+                next.lines().next()
+            );
+        }
+    }
+    assert!(texts > 5, "found only {texts} plain texts");
+}
+
 // ------------------------------------------------------- guard self-tests --
 
 fn rules_in(source: &str) -> Vec<&'static str> {
