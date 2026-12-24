@@ -351,7 +351,8 @@ impl SettingsModel {
         cx.notify();
     }
 
-    /// The list / grid choice of `page` (W2-01); the page default until set.
+    /// The list / grid choice of `page` (W2-01). Until it has its own, the
+    /// Central page's choice, then the page default.
     pub fn presentation(&self, page: ListPage) -> Presentation {
         self.stored.presentations.get(page)
     }

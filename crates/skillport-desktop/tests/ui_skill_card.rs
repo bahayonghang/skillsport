@@ -2,6 +2,10 @@
 //! keyboard focus without the row changing width, checkbox and Shift ranges
 //! join the selection bar, and the keyboard moves, selects and opens cards.
 
+#[path = "ui_skill_card/columns.rs"]
+mod columns;
+#[path = "ui_skill_card/platform.rs"]
+mod platform;
 mod support;
 
 use gpui::{
@@ -1363,6 +1367,59 @@ fn opt_in_bottom_scroll_clearance_lifts_last_row_in_list_and_grid_and_clears_whe
         assert!(
             restored.bottom() > viewport_h - px(48.),
             "{presentation:?}: removing clearance must drop bottom spacer: {restored:?}"
+        );
+    }
+}
+
+fn left_right(cx: &mut VisualTestContext, selector: String) -> Option<(f32, f32)> {
+    find(cx, selector).map(|b| (f32::from(b.left()), f32::from(b.right())))
+}
+
+/// Central keeps its column widths, measured before columns became declared
+/// per scenario (2.6): the values are recorded, not derived.
+#[gpui::test]
+fn central_list_columns_keep_their_recorded_widths(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::skill_card::{UpdateState, UpdateStatus};
+    let (view, cx) = harness(cx, Presentation::List);
+    let list = list(&view, cx);
+    let long = "A description long enough to fill whatever room the columns leave it, at any width this test uses, so its right edge marks the first column on the row.";
+    let mut full = CentralCard::new(CardCore::new("full", "full-skill").description(long));
+    full.tags = vec!["pdf".into()];
+    full.installed = vec![PlatformRef::new("claude", "Claude Code")];
+    full.update = Some(UpdateState::new(UpdateStatus::UpdateAvailable));
+    let mut bare = CentralCard::new(CardCore::new("bare", "bare-skill").description(long));
+    bare.installed = vec![PlatformRef::new("claude", "Claude Code")];
+    list.update(cx, |list, cx| list.set_cards(vec![full, bare], cx));
+    // (window, card, summary right, tag left, dots left, status left)
+    let recorded = [
+        (600., "full", 264., None, None, Some(272.)),
+        (600., "bare", 332., None, Some(340.), None),
+        (800., "full", 392., None, Some(400.), Some(472.)),
+        (800., "bare", 392., None, Some(400.), None),
+        (1200., "full", 608., Some(616.), Some(800.), Some(872.)),
+        (1200., "bare", 608., None, Some(800.), None),
+    ];
+    for (width, key, summary, tag, dots, status) in recorded {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.)));
+        redraw(cx);
+        let mut edges =
+            |part: &str, suffix: &str| left_right(cx, format!("skill-card-{part}-{key}{suffix}"));
+        assert_eq!(
+            (
+                edges("summary", "").map(|e| e.1),
+                edges("tag", "-0").map(|e| e.0),
+                edges("dots", "").map(|e| e.0),
+                edges("status", "").map(|e| e.0),
+                edges("actions", ""),
+            ),
+            (
+                Some(summary),
+                tag,
+                dots,
+                status,
+                Some((width - 188., width - 12.))
+            ),
+            "{key} at {width}"
         );
     }
 }

@@ -71,7 +71,7 @@ impl Page {
         cx.observe(&settings, |this, settings, cx| {
             let p = settings.read(cx).presentation(ListPage::Collection);
             this.list
-                .update(cx, |list, cx| list.set_presentation(p, cx));
+                .update(cx, |list, cx| list.show_presentation(p, cx));
             cx.notify();
         })
         .detach();

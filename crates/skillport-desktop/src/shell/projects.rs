@@ -151,7 +151,10 @@ impl Page {
             }
         })
         .detach();
-        cx.observe_in(&settings, w, |p, _, w, cx| {
+        cx.observe_in(&settings, w, |p, settings, w, cx| {
+            let view = settings.read(cx).presentation(ListPage::Project);
+            p.list
+                .update(cx, |list, cx| list.show_presentation(view, cx));
             p.search.update(cx, |s, cx| {
                 s.set_placeholder(t(k::searchPlaceholder), w, cx)
             });

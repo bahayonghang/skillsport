@@ -191,6 +191,11 @@ impl Row {
         }
     }
 
+    /// The name of the known source repository.
+    pub fn repository_label(&self) -> Option<String> {
+        self.repository().map(label)
+    }
+
     fn repository(&self) -> Option<&SkillRepository> {
         self.skill.repository.as_ref().filter(|r| !r.is_unknown)
     }
@@ -254,7 +259,8 @@ pub struct Rows {
     pub items: Vec<Row>,
     users: usize,
     plugins: usize,
-    pub recent: HashMap<String, i64>,
+    /// Calls in the last 30 days; `None` = could not be read.
+    pub recent: Option<HashMap<String, i64>>,
     pub history: Option<HashMap<String, SkillUsageStat>>,
 }
 

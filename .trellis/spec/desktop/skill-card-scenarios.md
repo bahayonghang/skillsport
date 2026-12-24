@@ -2,6 +2,12 @@
 
 `src/ui/skill_card/scenario.rs` 定义 Central、Platform、Project、Marketplace、Skills CLI、Collection 和 Vault 场景。每种场景只暴露适用的字段和动作枚举，`Scenario::model` 负责投影，`SkillCard` 统一渲染。避免拼装可选字段或跨页分支。例如集合只移除成员，市场卡片不接受安装点列表。
 
+- List 的可选列由 `Scenario::LIST_COLUMNS` 声明（`src/ui/skill_card/columns.rs::ListColumn`），未声明的列不占位。`CardList` 按实测宽度和字号调用 `columns::fit` 决定整个列表显示哪些列，按 `Scenario::action_slots` 的最大值预留操作区，因此同一列表内有值和无值的行保持对齐。`action_slots` 必须等于 `model` 给出的操作数，由 `reserved_action_slots_match_the_drawn_actions` 守卫。新增列需补充枚举值、宽度、收起顺序和 `column` 中的绘制，不在 `render.rs` 按场景分支。
+- 只有 Central 设 `FIXED_COLUMNS`：列宽不随字号变化，单列宽度下有状态的行显示状态，其余显示安装点，不要求对齐。`tests/ui_skill_card.rs::central_list_columns_keep_their_recorded_widths` 记录改动前实测的列位置，不能按新结果改写。
+- 平台卡片的调用信息在 `model.recent` 与 `model.rank`，List 列和 Grid 页脚读取同一份数据。`usage_30d`、`lifetime` 为 `None` 表示未加载，不绘制；已加载但没有记录时显示弱化文字，不写 0，也不给排名。`model.read_only` 在两种呈现中都显示；插件来源本身已表明只读，不重复显示。
+- 视图选择由 `src/models/settings/presentation.rs::ListPresentations::get` 解析：本页存储值、中央技能页存储值、页面默认值依次生效，非法值按缺失处理。页面观察 `SettingsModel` 后调用 `CardList::show_presentation`，该方法不发出事件，因此跟随中央技能页时不写设置；用户切换走 `set_presentation`，只写本页。回归见 `tests/platform_page/presentation.rs`。
+
+
 - 只有实现 `SelectableScenario` 的场景允许多选。`CardList` 复用行身份、选择、分组折叠和虚拟滚动。列表与网格使用同一组数据与操作，切换视图不得改变业务状态。
 - 2.5 整卡点击（`src/ui/skill_card/{list,render,render_grid}.rs`、`src/shell/obsidian.rs`）：Central、Platform、Collections、Marketplace、Skills CLI 和 Obsidian 的 List/Grid 主体显示指针手势，普通左键单击先聚焦，再派发一次 `model.detail`，保留多选。`ProjectCard` 仅聚焦。Obsidian 导入中仅拦截写动作（`VaultAction::Central`/`Platform`），仍允许只读 `VaultAction::Detail`。标题（`skill-card-name-<key>`）保留 `Role::Link`、可访问名称与强调悬停色，普通点击只打开一次。标题和主体上的 `Shift+点击`、`Ctrl/Cmd+点击` 均交给 `CardList` 聚焦与选择，不选中不可选行，也不打开详情。
 - 卡内控件由 `src/ui/skill_card/controls.rs` 构造，List/Grid 不另补事件拦截。勾选框只按原修饰键规则改变选择与焦点。操作槽、快捷加标签、更多菜单及平台切换圆点只执行自身动作；禁用、锁定、忙碌时即使没有点击回调，命中区仍隔离左键按下和抬起。平台 `+N` 仅在切换条首动作可用时执行一次该动作；首动作禁用、缺失或静态条都只吸收点击。相邻静态图标、List 展示圆点、摘要、来源、状态、标签及未显现的操作占位仍属主体。`tests/ui_skill_card.rs` 挂载卡片，分别点击控件与相邻主体，并交叉按下、抬起；`tests/obsidian_page.rs` 在导入中验证锁定、只读查看与关闭后键盘焦点恢复。

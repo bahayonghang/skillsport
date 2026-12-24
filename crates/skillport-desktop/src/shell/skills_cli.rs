@@ -156,7 +156,10 @@ impl Page {
             }
         })
         .detach();
-        cx.observe_in(&settings, window, |page, _, w, cx| {
+        cx.observe_in(&settings, window, |page, settings, w, cx| {
+            let view = settings.read(cx).presentation(ListPage::SkillsCli);
+            page.list
+                .update(cx, |list, cx| list.show_presentation(view, cx));
             page.input.update(cx, |i, cx| {
                 i.set_placeholder(t(k::searchPlaceholder), w, cx)
             });
