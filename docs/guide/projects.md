@@ -34,6 +34,8 @@ The page is split:
 - **Left panel** — list of tracked projects, with search and a pin toggle. Hovering a row reveals quick actions for pin / rename / remove.
 - **Right panel** — details of the selected project: its installed skills, the agent each one belongs to, and the install method (symlink badge in green, copy badge in amber). Each card has a one-click uninstall.
 
+Below the installed skills, **In Central, not installed here** lists every Central skill the project does not have. Click a platform on such a card to link the skill there; the card then moves up to **Installed**. Both groups can be folded until you close SkillPort. The platform filter only applies to installed skills; the search covers both groups.
+
 ## Installing a skill from Central
 
 The right panel's **Install from Central** button opens a dialog that:
