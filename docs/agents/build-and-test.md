@@ -77,8 +77,7 @@ The `rust-platform` lane runs `clippy` → `test` across the single Cargo worksp
   reports `scroll.p95_ms`. With `--perf-search` it types the query script into that page's
   search field instead and reports `search.p95_ms`. Row counts of the platform and project
   lists are in `page_list`. Without `--perf-page` the run measures Central, and `--perf-search`
-  uses the command palette. `--perf-page` cannot be combined with `--perf-dashboard`. The
-  project page has no skill search field yet: such a run says so and leaves search unmeasured.
+  uses the command palette. `--perf-page` cannot be combined with `--perf-dashboard`.
   Without these flags the generated data and the app are unchanged. Set `HOME`, `USERPROFILE`,
   `APPDATA` and `LOCALAPPDATA` to `<dir>/home` and add `--perf-fixture` so the run reads
   neither the real platform folders nor stored credentials.
