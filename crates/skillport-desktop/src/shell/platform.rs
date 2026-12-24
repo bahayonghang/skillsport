@@ -1,5 +1,6 @@
 //! Route-scoped platform page. The shared CardList owns focus and selection.
 use super::central::{gate, Gate};
+use super::facet_panel::FacetPanelState;
 use crate::{
     core_state::CoreState,
     i18n::{self, keys, keys::platform as p, t, t_with},
@@ -14,13 +15,13 @@ use crate::{
     ui::{
         self,
         skill_card::{
-            presentation_toggle, CardCore, CardList, CardListEvent, PlatformAction, PlatformCard,
-            PlatformRef, SourceKind,
+            CardCore, CardList, CardListEvent, PlatformAction, PlatformCard, PlatformRef,
+            SourceKind,
         },
-        EmptyState, PageHeader,
+        BulkDock, EmptyState, PageHeader,
     },
     views::{
-        platform::{Projection, Rows, View},
+        platform::{writable, Projection, Rows, View},
         platform_targets::{install_destinations, visible_agents, UNIVERSAL_TARGET_ID},
     },
 };
@@ -32,7 +33,7 @@ use crate::{
     ui::{
         skill_card::CardGroup, Button, IconButton, IconName, InputEvent, InputState, Menu, MenuItem,
     },
-    views::platform::{Origin, Sort, Source, Title},
+    views::platform::{Origin, Sort, Tab, Title},
 };
 use gpui::{
     div, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -40,7 +41,10 @@ use gpui::{
 };
 use std::sync::Arc;
 mod actions;
+mod bulk_dock;
 mod cleanup;
+mod facets;
+mod header;
 use crate::models::platforms::catalog::{ScanKind, Scanned};
 mod toolbar;
 
@@ -50,11 +54,15 @@ struct Deps {
     platforms: Entity<PlatformModel>,
     target: Entity<TargetModel>,
     central: Entity<CentralModel>,
+    /// Outlives the page, so a manual toggle holds across navigation.
+    facet_panel: Entity<FacetPanelState>,
 }
 
 pub(super) struct Slot {
     deps: Deps,
     page: Option<Entity<PlatformPage>>,
+    /// The target whose groups the facet panel may have folded.
+    folded: String,
 }
 
 impl Slot {
@@ -63,6 +71,7 @@ impl Slot {
         platforms: Entity<PlatformModel>,
         target: Entity<TargetModel>,
         central: Entity<CentralModel>,
+        cx: &mut App,
     ) -> Self {
         Self {
             deps: Deps {
@@ -70,19 +79,31 @@ impl Slot {
                 platforms,
                 target,
                 central,
+                facet_panel: cx.new(FacetPanelState::new),
             },
             page: None,
+            folded: String::new(),
         }
     }
     pub fn search_field(&self, cx: &App) -> Option<Entity<InputState>> {
         self.page.as_ref().map(|page| page.read(cx).input.clone())
+    }
+    /// Zero once another platform or target is shown, before its page exists.
+    pub fn toast_bottom_offset(&self, id: &SharedString, cx: &App) -> gpui::Pixels {
+        let active = &self.deps.target.read(cx).state().active().id;
+        self.page
+            .as_ref()
+            .map(|page| page.read(cx))
+            .filter(|page| page.id == *id && page.catalog.read(cx).target == *active)
+            .map_or(gpui::Pixels::ZERO, |page| {
+                page.dock.read(cx).toast_bottom_offset(cx)
+            })
     }
     pub fn clear(&mut self) {
         self.page = None;
     }
 
     pub fn render(&mut self, id: &SharedString, window: &mut Window, cx: &mut App) -> AnyElement {
-        let m = self.deps.platforms.read(cx);
         let state = self.deps.target.read(cx).state();
         let target = state.active().id.clone();
         if gate(state) != Gate::Live {
@@ -95,6 +116,13 @@ impl Slot {
         }) {
             self.page = None;
         }
+        if self.folded != target {
+            self.folded.clone_from(&target);
+            self.deps
+                .facet_panel
+                .update(cx, |panel, cx| panel.expand_groups(cx));
+        }
+        let m = self.deps.platforms.read(cx);
         let agent = if id.as_ref() == UNIVERSAL_TARGET_ID {
             install_destinations(m.agents(), m.visibility(), &[])
                 .into_iter()
@@ -141,9 +169,7 @@ struct PlatformPage {
     projecting: Option<Task<()>>,
     generation: u64,
     input: Entity<InputState>,
-    origins: ui::FixedRows,
-    origin_scroll: ui::VirtualListScrollHandle,
-    open: Option<bool>,
+    dock: Entity<BulkDock<PlatformCard>>,
     empty_scan: Option<ScanKind>,
 }
 
@@ -190,11 +216,15 @@ impl PlatformPage {
             list.set_loading(true, cx);
             list
         });
+        let dock = cx.new(|cx| BulkDock::new(list.clone(), window, cx));
+        cx.observe(&deps.facet_panel, |_, _, cx| cx.notify())
+            .detach();
         cx.observe(&catalog, |page, catalog, cx| {
             cx.notify();
             let Some(rows) = catalog.read(cx).rows.as_ref() else {
                 page.rows = None;
                 page.projecting = None;
+                page.sync_dock(cx);
                 page.list
                     .update(cx, |list, cx| list.set_cards(Vec::new(), cx));
                 cx.notify();
@@ -202,10 +232,10 @@ impl PlatformPage {
             };
             if page.rows.as_ref().is_none_or(|old| !Arc::ptr_eq(old, rows)) {
                 page.rows = Some(rows.clone());
-                if !page.show_sources() {
-                    page.view.source = Source::All;
-                }
+                page.empty_scan = None;
+                rows.settle(&mut page.view);
                 page.project(false, cx);
+                page.sync_dock(cx);
             }
         })
         .detach();
@@ -271,9 +301,7 @@ impl PlatformPage {
             projecting: None,
             generation: 0,
             input,
-            origins: ui::FixedRows::new(size::NAV_ROW),
-            origin_scroll: ui::VirtualListScrollHandle::new(),
-            open: None,
+            dock,
             empty_scan: None,
         }
     }
@@ -316,8 +344,8 @@ impl PlatformPage {
                 card.core.description = skill.description.clone().map(Into::into);
                 card.link_type = row.link;
                 card.install_origin = Some(row.origin);
-                card.read_only = skill.is_read_only;
-                card.source_kind = if row.plugin {
+                card.read_only = !writable(skill);
+                card.source_kind = if row.package.is_some() {
                     SourceKind::Plugin
                 } else {
                     SourceKind::User
@@ -379,9 +407,7 @@ impl PlatformPage {
 
 impl Render for PlatformPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.open.unwrap_or(
-            window.viewport_size().width >= size::SIDEBAR_NARROW_WINDOW + size::SIDEBAR_W,
-        );
+        let open = self.deps.facet_panel.read(cx).is_open(window, cx);
         let header = self.header(open, cx);
         let body = if let Some(error) = &self.catalog.read(cx).error {
             EmptyState::new("platform-error", i18n::format_backend_error(error))
@@ -400,23 +426,27 @@ impl Render for PlatformPage {
         } else {
             self.list.clone().into_any_element()
         };
-        let mut content = div().flex().flex_1().min_h_0();
-        if open {
-            content = content.child(self.origins(cx));
-        }
+        let facets = (open && self.rows.is_some()).then(|| self.facets(cx));
+        let results = div()
+            .debug_selector(|| "platform-results".into())
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(body)
+            .children(self.bulk_dock(cx));
         let main = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .child(self.toolbar(cx))
-            .children(self.rail(cx))
-            .child(div().flex_1().min_h_0().child(body));
+            .child(results);
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(header)
-            .child(content.child(main))
+            .child(div().flex().flex_1().min_h_0().children(facets).child(main))
     }
 }
