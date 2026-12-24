@@ -12,28 +12,13 @@ mod list;
 mod support;
 #[path = "projects_page/switches.rs"]
 mod switches;
+use fixture::{settle, tap, wait};
 use gpui::{TestAppContext, VisualTestContext};
 use skillport_desktop::shell::route::Route;
 use support::{
-    shell::{mount_shell, settle, Platforms},
+    shell::{mount_shell, Platforms},
     ui::{click, redraw},
 };
-
-fn wait(cx: &mut VisualTestContext, tag: &'static str) {
-    for _ in 0..200 {
-        redraw(cx);
-        if cx.debug_bounds(tag).is_some() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    panic!("not drawn: {tag}");
-}
-fn tap(cx: &mut VisualTestContext, tag: &'static str) {
-    wait(cx, tag);
-    let p = cx.debug_bounds(tag).unwrap().center();
-    click(cx, p.x, p.y);
-}
 
 /// The platform filter starts folded in a window of this width.
 fn open_filter(cx: &mut VisualTestContext) {

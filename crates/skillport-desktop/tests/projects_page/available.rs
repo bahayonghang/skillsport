@@ -8,8 +8,8 @@ use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation::{Grid, List};
 
 use crate::fixture::{
-    bounds, enter_opens, gone, group_of, grouped, is_link, named, nodes, shown, tap, until, wait,
-    Fixture,
+    bounds, enter_opens, gone, group_of, grouped, is_link, named, nodes, ready, shown, tap, until,
+    wait, Fixture,
 };
 use crate::support::shell::ShellOptions;
 use crate::support::ui::{modal_ids, press, redraw, toast_messages};
@@ -208,6 +208,7 @@ fn the_filter_leaves_the_rest_of_central_and_the_search_covers_both(cx: &mut Tes
     assert!(!shown(cx, "skill-card-alpha"));
     assert_eq!(named(cx, "No skills installed for Kiro").len(), 1);
     // A list row installs through its action.
+    ready(cx);
     let row = bounds(cx, "skill-card-beta").center();
     cx.simulate_mouse_move(row, None, gpui::Modifiers::default());
     tap(cx, "skill-card-action-beta-0");
@@ -255,6 +256,8 @@ fn trouble_with_central_stays_in_its_group(cx: &mut TestAppContext) {
     // The installed skills work meanwhile.
     tap(cx, "skill-card-platform-beta-kiro");
     until(cx, "installed", |_| is_link(&fx.path(".kiro/skills/beta")));
+    // A finished write reads Central again, and that fails again.
+    ready(cx);
     wait(cx, "project-central-error");
     *h.central_error.lock().unwrap() = None;
     tap(cx, "project-central-error-action");
