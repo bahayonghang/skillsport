@@ -22,6 +22,8 @@ pub mod scan;
 pub mod types;
 
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod location_tests;
 #[cfg(test)]
 mod tests;
