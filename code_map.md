@@ -49,11 +49,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Search and shortcuts | `shell/{palette,search,shortcuts,shortcuts_sheet}.rs`, `PaletteAction`, `--perf-search` |
 | Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
-| Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/`, `gallery/` (debug `--gallery`) |
+| Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `gallery/` (debug `--gallery`) |
 | Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` (virtual `CardList`, body clicks, selection and keyboard), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs` |
-| Central | `shell/central/` toolbar, facets, bottom floating bulk dock (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
+| Central | `shell/central/` toolbar, facets, bulk dock actions (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
-| Performance | `perf.rs`, `perf/`, `--perf-report`, `--perf-cards` |
+| Performance | `perf.rs`, `perf/`, `shell/app_shell/perf_run.rs`, `--perf-report`, `--perf-page`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
 | Crate tests | `tests/support/shell.rs`, `tests/shell_*.rs`, `tests/ui_*.rs`, `tests/{style_guard,design_drift,contrast,central_page,central_facets,central_updates,shortcuts_keymap}.rs` |
 
@@ -84,8 +84,8 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `models/projects.rs` for scan events, `models/projects/source.rs` for core operations,
   [Projects data contract](.trellis/spec/desktop/projects.md) and `tests/projects_page.rs`.
 - GPUI Central card and bulk actions live under `crates/skillport-desktop/src/`.
-  See `shell/central/bulk_dock.rs` (Layer 4 bottom floating capsule bulk dock with
-  opt-in `CardList` bottom scroll clearance and `OverlayLayer` toast offset),
+  See `shell/central/bulk_dock.rs` (Central's actions on the shared `ui/bulk_dock.rs`:
+  Layer 4 floating capsule, `CardList` bottom scroll clearance and `OverlayLayer` toast offset),
   `shell/central/manage/`, `views/central/actions.rs`, the shared target editor
   in `shell/settings/platforms.rs` and `models/central/{management,clear,progress}.rs`.
   `tests/central_management.rs` and `tests/central_page/bulk_dock.rs` mount the

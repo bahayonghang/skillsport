@@ -70,6 +70,18 @@ The `rust-platform` lane runs `clippy` → `test` across the single Cargo worksp
   --perf-report <file>.json` writes the in-app timing report; `scripts/perf/measure-presentmon.ps1`
   covers idle presents, start-up and memory. Steps and the 1.x baseline live in
   `docs/specs/2.0-gpui/perf-baseline.md`.
+- Performance of one page: add `--platform-installs <n>` and `--project-installs <n>` to the
+  fixture command (n up to `--count`; they need Windows symlink permission) to fill Claude Code
+  and one project. Then add `--perf-page central|platform|project` to the `--perf-report`
+  command. The run opens the platform or project with the most skills, scrolls its list and
+  reports `scroll.p95_ms`. With `--perf-search` it types the query script into that page's
+  search field instead and reports `search.p95_ms`. Row counts of the platform and project
+  lists are in `page_list`. Without `--perf-page` the run measures Central, and `--perf-search`
+  uses the command palette. `--perf-page` cannot be combined with `--perf-dashboard`. The
+  project page has no skill search field yet: such a run says so and leaves search unmeasured.
+  Without these flags the generated data and the app are unchanged. Set `HOME`, `USERPROFILE`,
+  `APPDATA` and `LOCALAPPDATA` to `<dir>/home` and add `--perf-fixture` so the run reads
+  neither the real platform folders nor stored credentials.
 
 ## Windows pre-release check (#91 and #123)
 

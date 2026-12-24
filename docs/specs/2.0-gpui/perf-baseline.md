@@ -63,7 +63,7 @@ Windows 11 build 26300、Core Ultra 9 275HX、63.5 GiB、RTX 5090 Laptop，2560 
 
 ```text
 <out>/fixture.json                     种子、数量、content_sha256、路径
-<out>/home/                            假 USERPROFILE / HOME（没有任何 agent 目录）
+<out>/home/                            假 USERPROFILE / HOME（默认没有任何 agent 目录）
 <out>/home/.skillsmanage/              app data（2.0 的 --data-dir）
 <out>/home/.skillsmanage/db.sqlite
 <out>/home/.skillsmanage/skills/<name>/SKILL.md（约 1/10 另有 references/notes.md）
@@ -71,6 +71,7 @@ Windows 11 build 26300、Core Ultra 9 275HX、63.5 GiB、RTX 5090 Laptop，2560 
 
 - 同一种子与数量生成逐字节相同的技能文件（`content_sha256` 相同）；数据库时间戳不在此承诺内。默认种子 `20261209`。
 - 数据库中 Central 路径是绝对路径：fixture 生成后**不要移动或复制到别处使用**；需要新位置就用同一种子重新生成。
+- 可选 `--platform-installs N`：把前 N 个技能链接到 `<out>/home/.claude/skills`；`--project-installs N`：新增项目 `<out>/home/projects/perf-project`，并把前 N 个技能装入其 `.agents/skills`。N 不超过 `--count`，创建链接需要 Windows 符号链接权限。清单相应增加 `platform` / `project`；不带这两个参数时，生成内容不变。
 - `<out>` 必须为空或不存在，生成器拒绝写入非空目录。
 
 ### 3.2 `--perf-report`
@@ -82,8 +83,9 @@ skillport-desktop --data-dir <fixture>/home/.skillsmanage --perf-report <dir>/ru
 - W2-02 起，普通启动打开 Dashboard。测首页首帧时，在上面的命令末尾加 `--perf-manual`，不指定 `--perf-cards`。等首页显示后直接关窗，读取 `startup_first_frame_ms`。未打开 Central 时列表指标为空。
 - Central 列表场景使用同一应用外壳。默认脚本进入 Central，等待列表首屏出现后自动滚动 10 s，预热 5 s，再统计 60 s 空闲帧，写报表并退出。该场景的首帧单独标为 Central，不能代替 Dashboard 的启动数据。
 - 可选：`--perf-scroll-secs N`、`--perf-idle-secs N`（缩短调试运行）、`--perf-manual`（不自动滚动，手动滚轮，关窗时写报表，不统计空闲帧）。
-- 可选参数 `--perf-cards list|grid` 进入 Central 并指定真实列表的显示方式，也适用于手动模式。报表 `scenario.cards` 记录所选布局。W2-03 起，技能、标签、平台链接与更新状态均来自当前目标。测量 5k 默认列表时运行脚本化场景，省略该参数，使用全新的 fixture。
-- 可选：`--perf-search`（W1-08）：不跑滚动 / 空闲时间线；Central 加载并建好搜索索引后打开命令面板，经窗口真实按键分发逐字输入一组固定查询（键间隔 120 ms，查询之间清空），每次文本变化记一个搜索样本（输入 → 显示该输入结果的首帧），完成后写报表并退出；报表 `scenario.search = true`。查询脚本见 `crates/skillport-desktop/src/shell/palette/perf_drive.rs`。
+- 可选参数 `--perf-page central|platform|project`：选择被测页面，不指定时测 Central。`platform` / `project` 自动打开技能最多的平台或项目，找不到时说明原因并退出；行数与列表可交互时间写入报表 `page_list`，Central 两项留空。选定页面后不弹出首次引导，不能与 `--perf-dashboard` 同用。
+- 可选参数 `--perf-cards list|grid` 指定被测页面真实列表的显示方式，未选页面时进入 Central，也适用于手动模式。报表 `scenario.cards` 记录所选布局。W2-03 起，技能、标签、平台链接与更新状态均来自当前目标。测量 5k 默认列表时运行脚本化场景，省略该参数，使用全新的 fixture。
+- 可选：`--perf-search`（W1-08）：不跑滚动 / 空闲时间线；Central 加载并建好搜索索引后打开命令面板，经窗口真实按键分发逐字输入一组固定查询（键间隔 120 ms，查询之间清空），每次文本变化记一个搜索样本（输入 → 显示该输入结果的首帧），完成后写报表并退出；报表 `scenario.search = true`。查询脚本见 `crates/skillport-desktop/src/shell/palette/perf_drive.rs`。与 `--perf-page` 同用时，改在该页自己的搜索框输入同一脚本；项目页目前没有技能搜索框，会提示并留空搜索指标。
 - 输出：`run1.json`（`schema = skillport.perf-report.v1`）与 `run1.md`（§8 七行表，含状态：通过 / 超预算 / 未测）。
 - 不带 `--perf-report` 时不安装任何计时器、探针或监听（D17）。
 - 时间起点：Windows 上为内核记录的进程创建时间（`GetProcessTimes`），因此包含 `main` 之前的加载时间。
