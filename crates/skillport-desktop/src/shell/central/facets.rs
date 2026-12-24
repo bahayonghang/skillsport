@@ -1,9 +1,8 @@
 use super::*;
-use crate::theme::tokens::Tint;
 use crate::ui::skill_card::{repo_color_index, UNKNOWN_REPO_COLOR};
 use crate::ui::{
-    semantic_icons, FacetBadgeTone, FacetDivider, FacetHeaderButton, FacetIconButton, FacetLeading,
-    FacetRow, FacetSectionHeader, FacetSectionTier, FacetTreeBranch, Glyph,
+    semantic_icons, FacetBadgeTone, FacetLeading, FacetPanel, FacetRow, FacetSectionHeader,
+    FacetSectionTier, FacetTreeBranch, Glyph,
 };
 use crate::views::central::{Title, SMART};
 
@@ -20,15 +19,8 @@ fn facet_row(
         .active(active)
 }
 
-fn section_block(children: Vec<AnyElement>) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .flex_shrink_0()
-        .gap(spacing::XS)
-        .children(children)
-        .into_any_element()
-}
+/// The groups folded together by the panel's `Collapse all`.
+const GROUPS: &[&str] = &["smart", "saved", "repos", "tags"];
 
 impl CentralPage {
     fn section_header(
@@ -39,33 +31,14 @@ impl CentralPage {
         automation_id: SharedString,
         cx: &Context<Self>,
     ) -> FacetSectionHeader {
-        let key = id.to_string();
-        let expanded = !self.collapsed.contains(&key);
-        let action = t_with(
-            if expanded {
-                v::ownerCollapse
-            } else {
-                v::ownerExpand
-            },
-            &[("owner", &title)],
-        );
-        FacetSectionHeader::new(
-            SharedString::from(format!("section-{key}")),
-            title,
-            action,
-            expanded,
-        )
-        .tier(tier)
-        .automation_id(automation_id)
-        .on_toggle(cx.listener(move |this, _, _, cx| {
-            if !this.collapsed.remove(&key) {
-                this.collapsed.insert(key.clone());
-            }
-            cx.notify();
-        }))
+        FacetPanelState::section_header(&self.facet_panel, id, title, tier, automation_id, cx)
     }
 
-    fn smart_section(&self, cx: &Context<Self>) -> AnyElement {
+    fn collapsed(&self, id: &str, cx: &App) -> bool {
+        self.facet_panel.read(cx).is_collapsed(id)
+    }
+
+    fn smart_section(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let mut items = vec![self
             .section_header(
                 "smart",
@@ -75,7 +48,7 @@ impl CentralPage {
                 cx,
             )
             .into_any_element()];
-        if !self.collapsed.contains("smart") {
+        if !self.collapsed("smart", cx) {
             let specs = [
                 (v::allSkills, semantic_icons::SMART_ALL_SKILLS, None),
                 (v::uncategorized, semantic_icons::SMART_UNCATEGORIZED, None),
@@ -118,10 +91,10 @@ impl CentralPage {
                 items.push(entry.into_any_element());
             }
         }
-        section_block(items)
+        items
     }
 
-    fn saved_section(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
+    fn saved_section(&self, lib: &Library, cx: &Context<Self>) -> Vec<AnyElement> {
         let save = IconButton::new("save-view", IconName::Plus, t(v::savedViewsSaveCurrent))
             .disabled(!self.can_save(cx))
             .on_click(cx.listener(|this, _, window, cx| {
@@ -147,7 +120,7 @@ impl CentralPage {
                     .child(save),
             )
             .into_any_element()];
-        if !self.collapsed.contains("saved") {
+        if !self.collapsed("saved", cx) {
             let current = self.view.encode();
             for (index, view) in lib.views.iter().enumerate() {
                 let query = view.query.clone();
@@ -174,10 +147,10 @@ impl CentralPage {
                 items.push(hint(None, t(v::savedViewsEmpty), cx));
             }
         }
-        section_block(items)
+        items
     }
 
-    fn tags_section(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
+    fn tags_section(&self, lib: &Library, cx: &Context<Self>) -> Vec<AnyElement> {
         let new_group = IconButton::new("new-group", IconName::Plus, t(v::tagGroupsCreate))
             .disabled(self.central.read(cx).editing())
             .on_click(cx.listener(|this, _, window, cx| {
@@ -197,8 +170,8 @@ impl CentralPage {
                     .child(new_group),
             )
             .into_any_element()];
-        if self.collapsed.contains("tags") {
-            return section_block(items);
+        if self.collapsed("tags", cx) {
+            return items;
         }
         let mut members: HashMap<Option<&str>, Vec<_>> = HashMap::new();
         for tag in lib
@@ -237,7 +210,7 @@ impl CentralPage {
                 );
             }
             items.push(header.into_any_element());
-            if self.collapsed.contains(section) {
+            if self.collapsed(section, cx) {
                 continue;
             }
             for tag in tags {
@@ -298,10 +271,10 @@ impl CentralPage {
         {
             items.push(hint(None, t(v::tagGroupsEmpty), cx));
         }
-        section_block(items)
+        items
     }
 
-    fn repositories_section(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
+    fn repositories_section(&self, lib: &Library, cx: &Context<Self>) -> Vec<AnyElement> {
         let mut items = vec![self
             .section_header(
                 "repos",
@@ -311,8 +284,8 @@ impl CentralPage {
                 cx,
             )
             .into_any_element()];
-        if self.collapsed.contains("repos") {
-            return section_block(items);
+        if self.collapsed("repos", cx) {
+            return items;
         }
         items.push(
             div()
@@ -388,7 +361,7 @@ impl CentralPage {
                     ))
                     .into_any_element(),
             );
-            if self.collapsed.contains(section) {
+            if self.collapsed(section, cx) {
                 continue;
             }
             if !local {
@@ -409,7 +382,7 @@ impl CentralPage {
                         .count(owner_count)
                         .into_any_element(),
                     );
-                    if self.collapsed.contains(&group.key) {
+                    if self.collapsed(&group.key, cx) {
                         continue;
                     }
                     let children = self.repo_children(lib, group, searching, cx);
@@ -431,7 +404,7 @@ impl CentralPage {
                 }
             }
         }
-        section_block(items)
+        items
     }
 
     fn repo_children(
@@ -518,121 +491,21 @@ impl CentralPage {
             }))
     }
 
-    pub(super) fn facets(&self, lib: &Library, cx: &Context<Self>) -> AnyElement {
-        let tokens = theme::tokens(cx);
-        let pinned = self.settings.read(cx).central_sidebar_pinned();
-        let collapse = self.collapsed.is_empty();
-
-        let collapse_all = FacetHeaderButton::new(
-            "facet-collapse-all",
-            if collapse {
-                semantic_icons::COLLAPSE_ALL_GROUPS
-            } else {
-                semantic_icons::EXPAND_ALL_GROUPS
-            },
-            t(if collapse {
-                v::sidebarCollapseAllShort
-            } else {
-                v::sidebarExpandAllShort
-            }),
-            t(if collapse {
-                v::sidebarCollapseAllGroupsAria
-            } else {
-                v::sidebarExpandAllGroupsAria
-            }),
-            t(if collapse {
-                v::sidebarCollapseAllGroups
-            } else {
-                v::sidebarExpandAllGroups
-            }),
+    pub(super) fn facets(&self, lib: &Library, cx: &Context<Self>) -> FacetPanel {
+        FacetPanelState::panel(
+            &self.facet_panel,
+            "central",
+            GROUPS,
+            [
+                t(v::sidebarCollapseAllGroupsAria),
+                t(v::sidebarExpandAllGroupsAria),
+            ],
+            cx,
         )
-        .automation_id("facet-collapse-all")
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.collapsed.clear();
-            if collapse {
-                this.collapsed
-                    .extend(["smart", "saved", "repos", "tags"].map(String::from));
-            }
-            cx.notify();
-        }));
-
-        let pin = FacetIconButton::new(
-            "pin-facets",
-            if pinned {
-                semantic_icons::UNPIN
-            } else {
-                semantic_icons::PIN
-            },
-            t(if pinned {
-                v::sidebarUnpin
-            } else {
-                v::sidebarPin
-            }),
-        )
-        .automation_id("central-pin-facets")
-        .active(pinned)
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.settings.update(cx, |settings, cx| {
-                settings.set_central_sidebar_pinned(!pinned, cx)
-            });
-            this.facets_open = None;
-            cx.notify();
-        }));
-
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(spacing::XS)
-            .flex_shrink_0()
-            .px(spacing::SM)
-            .py(spacing::XS)
-            .border_b_1()
-            .border_color(tokens.divider)
-            .child(div().min_w_0().flex_1().child(collapse_all))
-            .child(pin);
-
-        // Sit directly on the parent `content_bg` canvas in Mica (avoiding a
-        // second translucent `content_bg` stack that would brighten to `card_bg`)
-        // and paint solid `content_bg` in opaque chains.
-        let panel_bg = if tokens.is_opaque_chain() {
-            tokens.content_bg
-        } else {
-            Tint::TRANSPARENT
-        };
-
-        div()
-            .id("central-facets")
-            .debug_selector(|| "central-facets".into())
-            .flex_shrink_0()
-            .w(size::FACET_PANEL_W)
-            .h_full()
-            .flex()
-            .flex_col()
-            .bg(panel_bg)
-            .border_r_1()
-            .border_color(tokens.divider)
-            .overflow_hidden()
-            .child(header)
-            .child(
-                div()
-                    .id("central-facets-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .overflow_y_scroll()
-                    .px(spacing::SM)
-                    .py(spacing::SM)
-                    .child(self.smart_section(cx))
-                    .child(FacetDivider::new().automation_id("central-facet-divider-0"))
-                    .child(self.saved_section(lib, cx))
-                    .child(FacetDivider::new().automation_id("central-facet-divider-1"))
-                    .child(self.tags_section(lib, cx))
-                    .child(FacetDivider::new().automation_id("central-facet-divider-2"))
-                    .child(self.repositories_section(lib, cx)),
-            )
-            .into_any_element()
+        .section(self.smart_section(cx))
+        .section(self.saved_section(lib, cx))
+        .section(self.tags_section(lib, cx))
+        .section(self.repositories_section(lib, cx))
     }
 }
 

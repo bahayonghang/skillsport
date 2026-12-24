@@ -11,6 +11,7 @@ use gpui::{
 };
 use skillport_core::targets::TargetKind;
 
+use super::facet_panel::FacetPanelState;
 use super::palette::{CentralCommand, CentralPaletteInput, GroupByMode, PaletteAction};
 use super::route::Route;
 use crate::i18n::{self, keys, keys::central as c, keys::central::v2 as v, t, t_with};
@@ -29,8 +30,8 @@ use crate::theme::{
 };
 use crate::ui::skill_card::{CardList, CardListEvent, CentralAction, CentralCard, Presentation};
 use crate::ui::{
-    self, Button, Dialog, DialogAction, EmptyState, IconButton, IconName, InputEvent, InputState,
-    Menu, MenuItem, PageHeader,
+    self, BulkDock, Button, Dialog, DialogAction, EmptyState, IconButton, IconName, InputEvent,
+    InputState, Menu, MenuItem, PageHeader,
 };
 use crate::views::central::{self, Installed, Projection, Sort, View};
 
@@ -88,11 +89,10 @@ pub struct CentralPage {
     generation: u64,
     current_target: String,
     retrying: bool,
-    facets_open: Option<bool>,
-    collapsed: HashSet<String>,
+    facet_panel: Entity<FacetPanelState>,
     feedback: ui::ActionFeedback,
     background: updates::background::Background,
-    dock_clearance: gpui::Pixels,
+    dock: Entity<BulkDock<CentralCard>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -151,10 +151,13 @@ impl CentralPage {
                 .actions(|action, enabled| action != CentralAction::Update || enabled)
                 .perf_hooks(true)
         });
+        let dock = cx.new(|cx| BulkDock::new(list.clone(), window, cx));
+        let facet_panel = cx.new(FacetPanelState::new);
         let input = ui::input_state(t(v::searchPlaceholder), window, cx);
         let repo_input = ui::input_state(t(v::repositorySearchPlaceholder), window, cx);
         let subscriptions = vec![
             cx.observe(&central, |this, _, cx| this.sync(cx)),
+            cx.observe(&facet_panel, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &central,
                 window,
@@ -285,7 +288,6 @@ impl CentralPage {
                             settings.set_presentation(ListPage::Central, *p, cx)
                         });
                     }
-                    this.sync_bulk_clearance(Some(window), cx);
                     cx.notify();
                 },
             ),
@@ -342,11 +344,10 @@ impl CentralPage {
             generation: 0,
             current_target,
             retrying: false,
-            facets_open: None,
-            collapsed: HashSet::new(),
+            facet_panel,
             feedback: Default::default(),
             background: Default::default(),
-            dock_clearance: gpui::Pixels::ZERO,
+            dock,
             _subscriptions: subscriptions,
         };
         page.sync_sources_observer(cx);
@@ -376,7 +377,8 @@ impl CentralPage {
             self.list.update(cx, |list, cx| list.clear_selection(cx));
             self.current_target = active;
             self.retrying = false;
-            self.collapsed.clear();
+            self.facet_panel
+                .update(cx, |panel, cx| panel.expand_groups(cx));
             self.feedback.reset();
             self.repo_input
                 .update(cx, |field, cx| field.set_value("", window, cx));
@@ -430,7 +432,8 @@ impl CentralPage {
                 });
             }
         }
-        self.sync_bulk_clearance(None, cx);
+        let ready = self.library.is_some();
+        self.dock.update(cx, |dock, cx| dock.set_ready(ready, cx));
         cx.notify();
     }
 
@@ -699,10 +702,7 @@ impl Render for CentralPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = theme::tokens(cx);
         let progress = self.central.read(cx).progress();
-        let open = self.facets_open.unwrap_or_else(|| {
-            self.settings.read(cx).central_sidebar_pinned()
-                || window.viewport_size().width >= size::CENTRAL_FACETS_BREAKPOINT
-        });
+        let open = self.facet_panel.read(cx).is_open(window, cx);
         let mut page = div()
             .flex()
             .flex_col()
@@ -720,7 +720,6 @@ impl Render for CentralPage {
         }
         let mut body = div().id("central-body").flex().flex_1().min_h_0();
         let mut results = div().flex().flex_col().flex_1().min_w_0().min_h_0();
-        let show_dock = self.library.is_some() && !self.list.read(cx).selection().is_empty();
         if let Some(lib) = &self.library {
             if open {
                 body = body.child(self.facets(lib, cx));
@@ -733,8 +732,7 @@ impl Render for CentralPage {
             .flex_1()
             .min_h_0()
             .child(self.body(cx))
-            .children(show_dock.then(|| self.bulk_dock(cx)));
-        ui::set_toast_bottom_offset(self.toast_bottom_offset(cx), window, cx);
+            .children(self.bulk_dock(cx));
         page.child(body.child(results.child(viewport)))
             .children(progress.map(|(ratio, failed)| {
                 div()

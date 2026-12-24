@@ -11,7 +11,11 @@ use std::path::Path;
 use gpui::{point, px, size, Modifiers, TestAppContext, VisualTestContext};
 use skillport_core::{db, operations, runtime, services, test_support};
 use skillport_desktop::core_state::CoreState;
+use skillport_desktop::models::settings::{SettingsDeps, SettingsModel};
+use skillport_desktop::shell::facet_panel::FacetPanelState;
+use skillport_desktop::shell::route::Route;
 use skillport_desktop::theme::tokens::size as token_size;
+use skillport_desktop::ui::{Button, FacetSectionTier};
 use support::shell::{mount_shell_with, settle, ShellOptions};
 use support::ui::{bounds, click, modal_ids, press, redraw};
 
@@ -665,4 +669,183 @@ fn conditional_hover_focus_overflow_menus_no_empty_triggers_and_zero_width_jitte
                 .any(|t| t.id == tag_id && t.group_id.as_deref() == Some(group_id.as_str()))
         })
     });
+}
+
+/// The one expansion rule, end to end: the page's manual toggle first, then the
+/// stored pin or a window of at least 1400 logical px. Pin and unpin both drop
+/// the manual toggle.
+#[gpui::test]
+fn facet_expansion_follows_manual_toggle_then_pin_or_breakpoint(cx: &mut TestAppContext) {
+    let (h, cx) = mount_shell_with(cx, ShellOptions::default());
+    let resize = |cx: &mut VisualTestContext, width: f32| {
+        cx.simulate_resize(size(px(width), px(800.)));
+        redraw(cx);
+        redraw(cx);
+    };
+    let open = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        cx.debug_bounds("central-facets").is_some()
+    };
+    wait_for(cx, "skill-card-alpha-skill");
+
+    // Narrow: closed by default. Manual open, pin, unpin.
+    resize(cx, 1000.);
+    assert!(!open(cx), "unpinned narrow window starts collapsed");
+    tap(cx, "central-facets-toggle");
+    assert!(open(cx), "manual toggle opens a narrow window");
+    tap(cx, "central-pin-facets");
+    settle(cx, |cx| h.settings.read(cx).central_sidebar_pinned());
+    assert!(open(cx), "pinning keeps the panel open");
+    tap(cx, "central-pin-facets");
+    settle(cx, |cx| !h.settings.read(cx).central_sidebar_pinned());
+    assert!(
+        !open(cx),
+        "unpinning dropped the manual toggle, so the narrow window collapses"
+    );
+
+    // The breakpoint is inclusive and only applies without a manual toggle.
+    resize(cx, 1399.);
+    assert!(!open(cx));
+    resize(cx, 1400.);
+    assert!(open(cx));
+    tap(cx, "central-facets-toggle");
+    assert!(!open(cx), "manual collapse beats the wide window");
+
+    // The manual choice lasts for the session, across navigation.
+    h.view
+        .update(cx, |shell, cx| shell.navigate(Route::Dashboard, cx));
+    redraw(cx);
+    h.view
+        .update(cx, |shell, cx| shell.navigate(Route::Central, cx));
+    wait_for(cx, "skill-card-alpha-skill");
+    assert!(!open(cx), "manual collapse survives leaving the page");
+
+    // A manual collapse also beats the pin, until the pin itself is clicked.
+    resize(cx, 1000.);
+    tap(cx, "central-facets-toggle");
+    tap(cx, "central-pin-facets");
+    settle(cx, |cx| h.settings.read(cx).central_sidebar_pinned());
+    tap(cx, "central-facets-toggle");
+    assert!(!open(cx), "manual collapse beats the pin");
+}
+
+/// Two pages that adopt the shared panel: neither knows the other, both read
+/// the one stored pin.
+struct TwoPages {
+    panels: [(&'static str, gpui::Entity<FacetPanelState>); 2],
+}
+
+impl TwoPages {
+    fn new(cx: &mut gpui::Context<Self>) -> Self {
+        use gpui::AppContext as _;
+        let panels = ["left", "right"].map(|scope| (scope, cx.new(FacetPanelState::new)));
+        for (_, panel) in &panels {
+            cx.observe(panel, |_, _, cx| cx.notify()).detach();
+        }
+        Self { panels }
+    }
+}
+
+impl gpui::Render for TwoPages {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _};
+        let pages = self.panels.iter().map(|(scope, panel)| {
+            let toggle = panel.clone();
+            let mut row = gpui::div().flex().items_start().w_full().h(px(300.)).child(
+                gpui::div()
+                    .debug_selector(move || format!("{scope}-toggle"))
+                    .child(
+                        Button::new(*scope, "Toggle").on_click(move |_, window, cx| {
+                            toggle.update(cx, |panel, cx| panel.toggle_open(window, cx))
+                        }),
+                    ),
+            );
+            if panel.read(cx).is_open(window, cx) {
+                let mut rows = vec![FacetPanelState::section_header(
+                    panel,
+                    "group",
+                    "Group".into(),
+                    FacetSectionTier::Group,
+                    format!("{scope}-group").into(),
+                    cx,
+                )
+                .into_any_element()];
+                if !panel.read(cx).is_collapsed("group") {
+                    rows.push(
+                        gpui::div()
+                            .debug_selector(move || format!("{scope}-row"))
+                            .child("Row")
+                            .into_any_element(),
+                    );
+                }
+                row = row.child(
+                    FacetPanelState::panel(
+                        panel,
+                        scope,
+                        &["group"],
+                        ["Collapse".into(), "Expand".into()],
+                        cx,
+                    )
+                    .section(rows),
+                );
+            }
+            row
+        });
+        gpui::div().size_full().flex().flex_col().children(pages)
+    }
+}
+
+#[gpui::test]
+fn manual_expansion_and_groups_stay_per_page_while_the_pin_is_shared(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let store = std::sync::Arc::new(support::shell::MemoryStore::default());
+    let settings = cx.update(|cx| {
+        SettingsModel::install(
+            SettingsDeps {
+                store: store.clone(),
+                system_language: skillport_desktop::i18n::Language::En,
+                apply_language: std::rc::Rc::new(|_, _| {}),
+                apply_fonts: std::rc::Rc::new(|_, _| {}),
+            },
+            cx,
+        )
+    });
+    let (_, cx) = support::ui::mount(cx, |_, cx| TwoPages::new(cx));
+    settle(cx, |cx| settings.read(cx).is_loaded());
+    cx.simulate_resize(size(px(1000.), px(700.)));
+    let shown = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        ["left-facets", "right-facets"].map(|id| cx.debug_bounds(id).is_some())
+    };
+    assert_eq!(shown(cx), [false, false]);
+    tap(cx, "left-toggle");
+    assert_eq!(shown(cx), [true, false], "a manual toggle is per page");
+
+    // Pinning one page opens the other through the stored preference only.
+    tap(cx, "left-pin-facets");
+    settle(cx, |cx| settings.read(cx).central_sidebar_pinned());
+    assert_eq!(shown(cx), [true, true]);
+    assert_eq!(
+        store.take(),
+        [("central_sidebar_pinned_v2".to_string(), "true".to_string())],
+        "the pin reuses the existing key"
+    );
+    tap(cx, "right-toggle");
+    assert_eq!(shown(cx), [true, false]);
+
+    // Collapsing groups is per page too.
+    tap(cx, "right-toggle");
+    tap(cx, "left-group");
+    redraw(cx);
+    assert!(cx.debug_bounds("left-row").is_none());
+    assert!(cx.debug_bounds("right-row").is_some());
+
+    // Unpinning on the left clears only the left page's manual choice.
+    tap(cx, "left-pin-facets");
+    settle(cx, |cx| !settings.read(cx).central_sidebar_pinned());
+    assert_eq!(shown(cx), [false, true]);
 }

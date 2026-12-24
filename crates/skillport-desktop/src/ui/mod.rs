@@ -13,6 +13,7 @@
 //! Call [`init`] once after `theme::init` and before the first window opens:
 //! it binds the menu / modal keys and registers the overlay layer.
 
+mod bulk_dock;
 mod button;
 mod chart;
 mod choice;
@@ -44,6 +45,7 @@ mod toggle;
 mod tooltip;
 mod virtual_list;
 
+pub use bulk_dock::{BulkDock, BulkDockFrame};
 pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
 pub use chart::activity_chart;
 pub use choice::{
@@ -59,8 +61,8 @@ pub use document::{
 };
 pub use empty::EmptyState;
 pub use facet::{
-    FacetBadgeTone, FacetDivider, FacetHeaderButton, FacetIconButton, FacetLeading, FacetRow,
-    FacetSectionHeader, FacetSectionTier, FacetTreeBranch,
+    FacetBadgeTone, FacetDivider, FacetHeaderButton, FacetIconButton, FacetLeading, FacetPanel,
+    FacetRow, FacetSectionHeader, FacetSectionTier, FacetTreeBranch,
 };
 pub use feedback::{report_failure, ActionFeedback};
 pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRow};
