@@ -3,12 +3,13 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
-use skillport_core::{db, runtime, test_support};
+use skillport_core::{db, test_support};
 use skillport_desktop::core_state::CoreState;
 use skillport_desktop::models::settings::ListPage;
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation;
 
+use super::fixture::{block, eventually, eventually_eq, DEADLINE};
 use super::support::shell::{mount_shell_with, ShellOptions};
 use super::support::ui::redraw;
 use super::wait;
@@ -117,15 +118,13 @@ fn list_and_grid_explain_the_order_with_the_same_recorded_calls(cx: &mut TestApp
     super::fixture::app_dir();
     let dir = tempfile::tempdir().unwrap();
     let core = CoreState::pending();
-    let state = cx
-        .foreground_executor()
-        .block_test(runtime::spawn(seed(dir.path().to_path_buf())))
-        .unwrap();
+    let state = block(seed(dir.path().to_path_buf()));
     assert!(core.install(state));
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
             central_core: Some(core),
+            patience: DEADLINE,
             ..Default::default()
         },
     );
@@ -145,16 +144,16 @@ fn list_and_grid_explain_the_order_with_the_same_recorded_calls(cx: &mut TestApp
             let origin = cx.debug_bounds(tag).unwrap().origin;
             (origin.y, origin.x)
         };
-        let order = [
-            at(cx, "skill-card-veteran"),
-            at(cx, "skill-card-rookie"),
-            at(cx, "skill-card-idle"),
-        ];
-        assert!(
-            order.is_sorted(),
-            "{presentation:?}: all recorded calls order the page: {order:?}"
+        eventually!(
+            cx,
+            [
+                at(cx, "skill-card-veteran"),
+                at(cx, "skill-card-rookie"),
+                at(cx, "skill-card-idle"),
+            ]
+            .is_sorted(),
+            "{presentation:?}: all recorded calls order the page"
         );
-        let names = names(cx);
         for expected in [
             "Rank 1 in the current list · 4 calls in all recorded history",
             "1 calls in the last 30 days",
@@ -163,10 +162,11 @@ fn list_and_grid_explain_the_order_with_the_same_recorded_calls(cx: &mut TestApp
             "No recorded usage in all recorded history",
             "No calls in the last 30 days",
         ] {
-            assert_eq!(
-                names.iter().filter(|name| *name == expected).count(),
+            eventually_eq!(
+                cx,
+                names(cx).iter().filter(|name| *name == expected).count(),
                 1,
-                "{presentation:?}: {expected:?} in {names:?}"
+                "{presentation:?}: {expected:?}"
             );
         }
         // The repository names the source; without one its category does.

@@ -8,8 +8,9 @@ use skillport_core::db;
 use skillport_desktop::models::platforms::PlatformModel;
 use skillport_desktop::shell::route::Route;
 
-use super::fixture::{cards, go, has_label, open, rest, shown, tab_to, tabs, Observed, Page};
-use super::support::shell::settle;
+use super::fixture::{
+    cards, eventually, eventually_eq, go, has_label, open, shown, tab_to, tabs, Observed, Page,
+};
 use super::support::ui::{bounds, press, redraw};
 use super::{tap, wait};
 
@@ -18,7 +19,7 @@ fn search(cx: &mut VisualTestContext, text: &str) {
     press(cx, "secondary-a backspace");
     cx.simulate_input(text);
     cx.executor().advance_clock(Duration::from_millis(60));
-    rest(cx);
+    redraw(cx);
 }
 
 /// The Universal count the sidebar shows, from its own model and on screen.
@@ -78,20 +79,22 @@ fn every_observed_row_is_in_one_tab_and_manageable_matches_the_sidebar(cx: &mut 
         "locked",
         "elsewhere",
     ];
-    assert_eq!(
+    eventually_eq!(
+        cx,
         tabs(cx),
         ["Manageable 2*", "Read-only 3"],
         "not every read-only row is a plugin, so the tab does not say so"
     );
-    assert_eq!(sidebar(&page, cx), 2);
-    assert_eq!(cards(cx, &all), ["copied", "linked"]);
+    eventually_eq!(cx, sidebar(&page, cx), 2);
+    eventually_eq!(cx, cards(cx, &all), ["copied", "linked"]);
     tap(cx, "platform-tabs-1");
-    assert_eq!(
+    eventually_eq!(
+        cx,
         cards(cx, &all),
         ["plugin-tool", "plugin-copied", "locked"],
         "each row once, and none is merged into its writable namesake"
     );
-    assert_eq!(tabs(cx), ["Manageable 2", "Read-only 3*"]);
+    eventually_eq!(cx, tabs(cx), ["Manageable 2", "Read-only 3*"]);
 
     // The one exception: a second writable folder of a skill is a row of its
     // own, while the sidebar counts installation records.
@@ -106,10 +109,10 @@ fn every_observed_row_is_in_one_tab_and_manageable_matches_the_sidebar(cx: &mut 
         })
         .await;
     });
-    assert_eq!(tabs(cx), ["Manageable 3", "Read-only 3*"]);
-    assert_eq!(sidebar(&page, cx), 2);
+    eventually_eq!(cx, tabs(cx), ["Manageable 3", "Read-only 3*"]);
+    eventually_eq!(cx, sidebar(&page, cx), 2);
     tap(cx, "platform-tabs-0");
-    assert_eq!(cards(cx, &all), ["copied", "linked", "elsewhere"]);
+    eventually_eq!(cx, cards(cx, &all), ["copied", "linked", "elsewhere"]);
 }
 
 #[gpui::test]
@@ -117,16 +120,16 @@ fn tabs_appear_only_with_read_only_skills_and_name_plugins(cx: &mut TestAppConte
     let (page, cx) = open(cx, "claude-code", |seed| async move {
         seed.user("mine", "mine").await;
     });
-    assert_eq!(cards(cx, &["mine"]), ["mine"]);
-    assert_eq!(tabs(cx), [""; 0], "nothing to choose between");
+    eventually_eq!(cx, cards(cx, &["mine"]), ["mine"]);
+    eventually_eq!(cx, tabs(cx), [""; 0], "nothing to choose between");
 
     page.change(cx, |seed| async move {
         seed.plugin("extra", "extra", "demo").await;
     });
-    assert_eq!(tabs(cx), ["Manageable 1*", "Read-only plugins 1"]);
-    assert_eq!(cards(cx, &["mine", "extra"]), ["mine"]);
+    eventually_eq!(cx, tabs(cx), ["Manageable 1*", "Read-only plugins 1"]);
+    eventually_eq!(cx, cards(cx, &["mine", "extra"]), ["mine"]);
     tap(cx, "platform-tabs-1");
-    assert_eq!(cards(cx, &["mine", "extra"]), ["extra"]);
+    eventually_eq!(cx, cards(cx, &["mine", "extra"]), ["extra"]);
 
     // The open tab loses its last skill.
     page.change(cx, |seed| async move {
@@ -134,8 +137,8 @@ fn tabs_appear_only_with_read_only_skills_and_name_plugins(cx: &mut TestAppConte
             .await
             .unwrap();
     });
-    assert_eq!(tabs(cx), [""; 0]);
-    assert_eq!(cards(cx, &["mine", "extra"]), ["mine"]);
+    eventually_eq!(cx, tabs(cx), [""; 0]);
+    eventually_eq!(cx, cards(cx, &["mine", "extra"]), ["mine"]);
 
     // Only read-only skills: Manageable stays first and says why it is empty.
     page.change(cx, |seed| async move {
@@ -144,8 +147,8 @@ fn tabs_appear_only_with_read_only_skills_and_name_plugins(cx: &mut TestAppConte
             .await
             .unwrap();
     });
-    assert_eq!(tabs(cx), ["Manageable 0*", "Read-only plugins 1"]);
-    assert!(shown(cx, "platform-empty-refresh"));
+    eventually_eq!(cx, tabs(cx), ["Manageable 0*", "Read-only plugins 1"]);
+    eventually!(cx, shown(cx, "platform-empty-refresh"));
 }
 
 #[gpui::test]
@@ -165,51 +168,52 @@ fn a_search_leads_to_matches_in_the_other_tab(cx: &mut TestAppContext) {
         "plugin-deploy",
         "plugin-deploy-two",
     ];
-    assert_eq!(cards(cx, &all), ["mine-review", "mine-notes"]);
+    eventually_eq!(cx, cards(cx, &all), ["mine-review", "mine-notes"]);
     assert!(!shown(cx, "platform-other-tab"), "no search yet");
 
     // Matches on both sides: a line above the results.
     search(cx, "review");
-    assert_eq!(cards(cx, &all), ["mine-review"]);
+    eventually_eq!(cx, cards(cx, &all), ["mine-review"]);
+    wait(cx, "platform-other-tab");
     let hint = bounds(cx, "platform-other-tab");
     assert!(hint.bottom() <= bounds(cx, "platform-results").top());
-    assert!(has_label(cx, "1 matching in “Read-only plugins”"));
+    eventually!(cx, has_label(cx, "1 matching in “Read-only plugins”"));
 
     // Matches only on the other side: the empty state leads there too.
     search(cx, "deploy");
-    assert_eq!(cards(cx, &all), [""; 0]);
-    assert!(has_label(cx, "2 matching in “Read-only plugins”"));
-    assert!(shown(cx, "platform-other-tab"));
-    assert!(shown(cx, "platform-clear"));
+    eventually_eq!(cx, cards(cx, &all), [""; 0]);
+    eventually!(cx, has_label(cx, "2 matching in “Read-only plugins”"));
+    eventually!(cx, shown(cx, "platform-other-tab"));
+    eventually!(cx, shown(cx, "platform-clear"));
     tap(cx, "platform-empty-other-tab");
-    assert_eq!(cards(cx, &all), ["plugin-deploy", "plugin-deploy-two"]);
-    assert_eq!(tabs(cx), ["Manageable 2", "Read-only plugins 3*"]);
+    eventually_eq!(cx, cards(cx, &all), ["plugin-deploy", "plugin-deploy-two"]);
+    eventually_eq!(cx, tabs(cx), ["Manageable 2", "Read-only plugins 3*"]);
     assert!(!shown(cx, "platform-other-tab"));
 
     // A package filter goes with the tab, the words stay.
     tap(cx, "platform-facet-package-org/ops");
-    assert_eq!(cards(cx, &all), ["plugin-deploy-two"]);
+    eventually_eq!(cx, cards(cx, &all), ["plugin-deploy-two"]);
     tap(cx, "platform-tabs-0");
     tap(cx, "platform-tabs-1");
-    assert_eq!(cards(cx, &all), ["plugin-deploy", "plugin-deploy-two"]);
+    eventually_eq!(cx, cards(cx, &all), ["plugin-deploy", "plugin-deploy-two"]);
 
     // The entry above the results works from the keyboard, and the list can
     // be used at once.
     search(cx, "review");
-    assert_eq!(cards(cx, &all), ["plugin-review"]);
+    eventually_eq!(cx, cards(cx, &all), ["plugin-review"]);
     tab_to(cx, "Show in “Manageable”");
     press(cx, "enter");
-    assert_eq!(cards(cx, &all), ["mine-review"]);
+    eventually_eq!(cx, cards(cx, &all), ["mine-review"]);
     press(cx, "down space");
     wait(cx, "platform-bulk-dock");
 
     // Nothing anywhere: only a way to clear.
     search(cx, "absent");
-    assert_eq!(cards(cx, &all), [""; 0]);
+    eventually_eq!(cx, cards(cx, &all), [""; 0]);
     assert!(!shown(cx, "platform-other-tab"));
     assert!(!shown(cx, "platform-empty-other-tab"));
     tap(cx, "platform-clear");
-    assert_eq!(cards(cx, &all), ["mine-review", "mine-notes"]);
+    eventually_eq!(cx, cards(cx, &all), ["mine-review", "mine-notes"]);
     drop(page);
 }
 
@@ -255,8 +259,9 @@ fn facets_list_origins_and_a_repository_tree_with_counts_of_the_tab(cx: &mut Tes
     let counts = |cx: &mut VisualTestContext, expected: &[(&str, usize)]| {
         for (id, count) in expected {
             let tag = format!("platform-facet-{id}");
-            assert!(shown(cx, &tag), "missing {tag}");
-            assert!(
+            eventually!(cx, shown(cx, &tag), "missing {tag}");
+            eventually!(
+                cx,
                 shown(cx, &format!("{tag}-count-{count}")),
                 "{tag} does not show {count}"
             );
@@ -273,16 +278,16 @@ fn facets_list_origins_and_a_repository_tree_with_counts_of_the_tab(cx: &mut Tes
     ];
     counts(cx, &manageable);
     assert!(!shown(cx, "platform-facet-cli"), "a zero row is left out");
-    assert!(shown(cx, "platform-facet-section-github"));
-    assert!(shown(cx, "platform-facet-repo-skills-dot"));
-    assert!(shown(cx, "platform-facet-section-local"));
+    eventually!(cx, shown(cx, "platform-facet-section-github"));
+    eventually!(cx, shown(cx, "platform-facet-repo-skills-dot"));
+    eventually!(cx, shown(cx, "platform-facet-section-local"));
     assert!(!shown(cx, "platform-facet-section-plugins"));
 
     // Filters narrow the list; search, sort and grouping leave the counts.
     tap(cx, "platform-facet-repo-skills");
-    assert_eq!(cards(cx, &all), ["alpha", "beta"]);
+    eventually_eq!(cx, cards(cx, &all), ["alpha", "beta"]);
     search(cx, "beta");
-    assert_eq!(cards(cx, &all), ["beta"]);
+    eventually_eq!(cx, cards(cx, &all), ["beta"]);
     counts(cx, &manageable);
     tap(cx, "platform-group");
     tap(cx, "menu-item-groups");
@@ -293,13 +298,13 @@ fn facets_list_origins_and_a_repository_tree_with_counts_of_the_tab(cx: &mut Tes
     // The keyboard reaches the rows as well.
     tap(cx, "platform-facet-all");
     press(cx, "tab enter");
-    assert_eq!(cards(cx, &all), ["alpha", "beta", "gamma", "delta"]);
+    eventually_eq!(cx, cards(cx, &all), ["alpha", "beta", "gamma", "delta"]);
     press(cx, "tab enter");
-    assert_eq!(cards(cx, &all), ["solo"]);
+    eventually_eq!(cx, cards(cx, &all), ["solo"]);
 
     // The read-only tab has its own rows.
     tap(cx, "platform-tabs-1");
-    assert_eq!(cards(cx, &all), ["p1", "p2", "locked"]);
+    eventually_eq!(cx, cards(cx, &all), ["p1", "p2", "locked"]);
     counts(
         cx,
         &[("all", 3), ("package-org/demo", 2), ("read-only-other", 1)],
@@ -307,28 +312,29 @@ fn facets_list_origins_and_a_repository_tree_with_counts_of_the_tab(cx: &mut Tes
     assert!(!shown(cx, "platform-facet-section-repos"));
     assert!(!shown(cx, "platform-facet-central"));
     tap(cx, "platform-facet-package-org/demo");
-    assert_eq!(cards(cx, &all), ["p1", "p2"]);
+    eventually_eq!(cx, cards(cx, &all), ["p1", "p2"]);
     tap(cx, "platform-facet-read-only-other");
-    assert_eq!(cards(cx, &all), ["locked"]);
+    eventually_eq!(cx, cards(cx, &all), ["locked"]);
 
     // The chosen repository disappears: the page shows everything again.
     tap(cx, "platform-tabs-0");
     tap(cx, "platform-facet-repo-tools");
-    assert_eq!(cards(cx, &all), ["gamma"]);
+    eventually_eq!(cx, cards(cx, &all), ["gamma"]);
     page.change(cx, |seed| async move {
         db::delete_agent_skill_observation(&seed.db, "gamma")
             .await
             .unwrap();
     });
-    assert_eq!(cards(cx, &all), ["alpha", "beta", "delta", "solo"]);
+    eventually_eq!(cx, cards(cx, &all), ["alpha", "beta", "delta", "solo"]);
     assert!(!shown(cx, "platform-facet-section-local"));
-    assert!(shown(cx, "platform-facet-all-active"));
+    eventually!(cx, shown(cx, "platform-facet-all-active"));
 
     // A closed panel stays closed on the next platform page.
     tap(cx, "platform-facets-toggle");
     assert!(!shown(cx, "platform-facets"));
     go(&page, cx, Route::Central);
-    assert!(
+    eventually!(
+        cx,
         shown(cx, "central-facets"),
         "each page keeps its own toggle"
     );
@@ -341,18 +347,12 @@ fn facets_list_origins_and_a_repository_tree_with_counts_of_the_tab(cx: &mut Tes
     assert!(!shown(cx, "platform-facet-all"));
     go(&page, cx, Route::Central);
     go(&page, cx, Route::Platform("claude-code".into()));
-    assert!(shown(cx, "platform-facet-section-source"));
+    eventually!(cx, shown(cx, "platform-facet-section-source"));
     assert!(!shown(cx, "platform-facet-all"));
     // Switching leads to Central, and the seeded database only answers for
     // the local target.
     for target in ["wsl-ubuntu", "local"] {
-        page.h
-            .target
-            .update(cx, |model, cx| model.switch(target, cx));
-        settle(cx, |cx| {
-            page.h.target.read(cx).state().active().id == target
-        });
-        rest(cx);
+        page.switch(cx, target);
         go(&page, cx, Route::Platform("claude-code".into()));
     }
     wait(cx, "platform-facet-all");

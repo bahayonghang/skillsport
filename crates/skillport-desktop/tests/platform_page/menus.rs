@@ -1,5 +1,6 @@
 //! The cleanup and selection menus, the bulk dock and the page header.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use gpui::{px, size, Pixels, TestAppContext, VisualTestContext};
@@ -8,19 +9,21 @@ use skillport_desktop::i18n::Language;
 use skillport_desktop::shell::route::Route;
 
 use super::fixture::{
-    block, cards, go, has_label, nodes, open, rest, shown, tab_to, tabs, tag_of, Observed, Page,
+    block, cards, eventually, eventually_eq, go, has_label, nodes, open, ready, shown, tab_to,
+    tabs, tag_of, until, Observed, Page,
 };
-use super::support::shell::settle;
 use super::support::ui::{bounds, click, modal_ids, press, redraw, toast_messages};
 use super::{tap, wait};
 
-fn choose(cx: &mut VisualTestContext, menu: &'static str, item: &'static str) {
+/// Choose an item of a page menu, which is disabled while the page is busy.
+fn choose(page: &Page, cx: &mut VisualTestContext, menu: &'static str, item: &'static str) {
+    ready(&page.h, cx);
     tap(cx, menu);
     tap(cx, item);
 }
 
 fn selected<'a>(cx: &mut VisualTestContext, keys: &[&'a str]) -> Vec<&'a str> {
-    rest(cx);
+    redraw(cx);
     keys.iter()
         .copied()
         .filter(|key| shown(cx, &format!("skill-card-bar-{key}")))
@@ -38,9 +41,9 @@ impl Drop for Held {
     }
 }
 
-fn hold(page: &Page, cx: &mut VisualTestContext) -> Held {
+fn hold(page: &Page) -> Held {
     let seed = page.seed.clone();
-    block(cx, async move {
+    block(async move {
         let mut held = Vec::new();
         for _ in 0..seed.db.options().get_max_connections() {
             held.push(seed.db.acquire().await.unwrap());
@@ -49,31 +52,37 @@ fn hold(page: &Page, cx: &mut VisualTestContext) -> Held {
     })
 }
 
+/// The open cleanup menu says that a scan runs.
+fn scanning(cx: &mut VisualTestContext) -> bool {
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+    tree.unwrap().contains("Scanning...")
+}
+
 #[gpui::test]
 fn one_cleanup_scan_runs_at_a_time_and_an_empty_result_is_said(cx: &mut TestAppContext) {
     let (page, cx) = open(cx, "claude-code", |seed| async move {
         seed.central("mine").await;
         seed.user("mine", "mine").await;
     });
-    assert_eq!(cards(cx, &["mine"]), ["mine"]);
-    let held = hold(&page, cx);
-    choose(cx, "platform-cleanup", "menu-item-removed");
+    eventually_eq!(cx, cards(cx, &["mine"]), ["mine"]);
+    let held = hold(&page);
+    choose(&page, cx, "platform-cleanup", "menu-item-removed");
     // The menu still opens and says what runs; its items do nothing.
     tap(cx, "platform-cleanup");
     wait(cx, "menu-item-duplicates");
-    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
-    assert!(tree.unwrap().contains("Scanning..."));
+    eventually!(cx, scanning(cx));
     tap(cx, "menu-item-duplicates");
     press(cx, "escape");
     assert!(!shown(cx, "platform-no-removed"));
     drop(held);
     wait(cx, "platform-no-removed");
-    rest(cx);
+    // Nothing runs any more, so a second scan would have left its notice.
+    ready(&page.h, cx);
     assert!(
         !shown(cx, "platform-no-duplicates"),
         "the second choice must not start a scan"
     );
-    assert!(has_label(cx, "No cleanable removed-skill copies found"));
+    eventually!(cx, has_label(cx, "No cleanable removed-skill copies found"));
     assert!(modal_ids(cx).is_empty());
 
     // The keyboard opens the menu and runs the other scan.
@@ -92,45 +101,51 @@ fn scan_results_go_to_update_center_and_never_reach_another_target(cx: &mut Test
         seed.user("mine", "review").await;
         seed.plugin("extra", "review", "demo").await;
     });
-    choose(cx, "platform-cleanup", "menu-item-duplicates");
+    choose(&page, cx, "platform-cleanup", "menu-item-duplicates");
     wait(cx, "update-tab-duplicates");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
 
-    let held = hold(&page, cx);
-    choose(cx, "platform-cleanup", "menu-item-duplicates");
+    // The result arrives while the switch is still running: the page is there
+    // and takes it, but it belongs to the target the user leaves.
+    let held = hold(&page);
+    choose(&page, cx, "platform-cleanup", "menu-item-duplicates");
+    tap(cx, "platform-cleanup");
+    page.hold_switch.store(true, Ordering::SeqCst);
     page.h
         .target
         .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
-    settle(cx, |cx| {
-        page.h.target.read(cx).state().active().id == "wsl-ubuntu"
-    });
+    eventually!(cx, scanning(cx));
     drop(held);
-    rest(cx);
-    rest(cx);
-    assert!(modal_ids(cx).is_empty(), "a result of the old target");
-    page.h
-        .target
-        .update(cx, |model, cx| model.switch("local", cx));
-    settle(cx, |cx| {
-        page.h.target.read(cx).state().active().id == "local"
-            && page.h.target.read(cx).state().switching().is_none()
+    until(cx, "the scan ends on the open page", |cx| {
+        shown(cx, "menu-item-duplicates") && !scanning(cx)
     });
-    rest(cx);
-    rest(cx);
+    assert!(page.h.target.read_with(cx, |model, _| {
+        model.state().switching() == Some("wsl-ubuntu")
+    }));
+    assert!(modal_ids(cx).is_empty(), "a result of the old target");
+    page.hold_switch.store(false, Ordering::SeqCst);
+    page.switch(cx, "wsl-ubuntu");
+    assert!(modal_ids(cx).is_empty(), "nor once the target is another");
+    page.switch(cx, "local");
     assert!(modal_ids(cx).is_empty(), "nor after coming back");
 
-    // An empty result is not carried over either.
+    // The switch is over before the scan is: the page has gone with its scan.
     go(&page, cx, Route::Platform("claude-code".into()));
-    choose(cx, "platform-cleanup", "menu-item-removed");
+    let held = hold(&page);
+    choose(&page, cx, "platform-cleanup", "menu-item-duplicates");
+    page.switch(cx, "wsl-ubuntu");
+    drop(held);
+    page.switch(cx, "local");
+    go(&page, cx, Route::Platform("claude-code".into()));
+    // This later scan of the same database ends, so the old one is over too.
+    choose(&page, cx, "platform-cleanup", "menu-item-removed");
     wait(cx, "platform-no-removed");
-    page.h
-        .target
-        .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
-    settle(cx, |cx| {
-        page.h.target.read(cx).state().active().id == "wsl-ubuntu"
-    });
-    rest(cx);
+    assert!(modal_ids(cx).is_empty(), "a result of the old page");
+
+    // An empty result is not carried over either.
+    page.switch(cx, "wsl-ubuntu");
+    go(&page, cx, Route::Platform("claude-code".into()));
     assert!(!shown(cx, "platform-no-removed"));
 }
 
@@ -151,21 +166,22 @@ fn the_select_menu_and_the_dock_act_on_the_current_manageable_results(cx: &mut T
     });
     let all = ["alpha", "beta", "solo", "extra"];
     assert!(!shown(cx, "platform-bulk-dock"));
-    choose(cx, "platform-select", "menu-item-select-results");
-    assert_eq!(selected(cx, &all), ["alpha", "beta", "solo"]);
+    choose(&page, cx, "platform-select", "menu-item-select-results");
+    eventually_eq!(cx, selected(cx, &all), ["alpha", "beta", "solo"]);
     for tag in [
         "platform-bulk-count",
         "platform-bulk-install",
         "platform-bulk-uninstall",
         "platform-bulk-clear",
     ] {
-        assert!(shown(cx, tag), "missing {tag}");
+        eventually!(cx, shown(cx, tag), "missing {tag}");
     }
     tap(cx, "platform-bulk-clear");
-    assert_eq!(selected(cx, &all), [""; 0]);
+    eventually_eq!(cx, selected(cx, &all), [""; 0]);
     assert!(!shown(cx, "platform-bulk-dock"));
-    choose(cx, "platform-select", "menu-item-select-universal");
-    assert_eq!(
+    choose(&page, cx, "platform-select", "menu-item-select-universal");
+    eventually_eq!(
+        cx,
         selected(cx, &all),
         ["alpha"],
         "installed on the most platforms"
@@ -173,26 +189,26 @@ fn the_select_menu_and_the_dock_act_on_the_current_manageable_results(cx: &mut T
 
     // Nothing can be selected in the other tab, and the dock goes away.
     tap(cx, "platform-tabs-1");
-    assert_eq!(cards(cx, &all), ["extra"]);
+    eventually_eq!(cx, cards(cx, &all), ["extra"]);
     assert!(!shown(cx, "platform-select"));
     assert!(!shown(cx, "platform-bulk-dock"));
     assert!(!shown(cx, "skill-card-select-extra"));
 
     // From the keyboard: the arrow keys change the tab, then Enter the menu.
     press(cx, "left");
-    assert_eq!(tabs(cx), ["Manageable 3*", "Read-only plugins 1"]);
+    eventually_eq!(cx, tabs(cx), ["Manageable 3*", "Read-only plugins 1"]);
     tab_to(cx, "Select");
     press(cx, "enter");
     wait(cx, "menu-item-select-results");
     press(cx, "enter");
-    assert_eq!(selected(cx, &all), ["alpha", "beta", "solo"]);
+    eventually_eq!(cx, selected(cx, &all), ["alpha", "beta", "solo"]);
 
     // Other categories only uninstall.
     go(&page, cx, Route::Platform("hermes".into()));
     wait(cx, "skill-card-gadget");
-    choose(cx, "platform-select", "menu-item-select-results");
+    choose(&page, cx, "platform-select", "menu-item-select-results");
     wait(cx, "platform-bulk-uninstall");
-    assert!(shown(cx, "platform-bulk-clear"));
+    eventually!(cx, shown(cx, "platform-bulk-clear"));
     assert!(!shown(cx, "platform-bulk-install"));
 }
 
@@ -208,28 +224,33 @@ fn a_transfer_counts_a_skill_once_and_keeps_every_row_of_a_failed_one(cx: &mut T
         }
     });
     let all = ["good", "shared-one", "shared-two"];
-    choose(cx, "platform-select", "menu-item-select-results");
-    assert_eq!(selected(cx, &all), all);
+    choose(&page, cx, "platform-select", "menu-item-select-results");
+    eventually_eq!(cx, selected(cx, &all), all);
+    ready(&page.h, cx);
     tap(cx, "platform-bulk-install");
     tap(cx, "install-copy");
     tap(cx, "install-target-codex");
-    assert!(
+    eventually!(
+        cx,
         nodes(cx)
             .iter()
             .any(|(role, label, _)| role == "Button" && label.contains("2 skill")),
-        "three rows are two skills: {:?}",
-        nodes(cx)
+        "three rows are two skills"
     );
     tap(cx, "central-confirm");
-    settle(cx, |cx| !page.h.central.read(cx).mutating());
-    rest(cx);
-    assert_eq!(modal_ids(cx), ["central-manage"], "the failure stays open");
+    ready(&page.h, cx);
+    eventually_eq!(
+        cx,
+        modal_ids(cx),
+        ["central-manage"],
+        "the failure stays open"
+    );
     assert!(page.root().join("kiro/good/SKILL.md").is_file());
     assert!(!page.root().join("kiro/shared").exists());
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
-    assert_eq!(selected(cx, &all), ["shared-one", "shared-two"]);
-    assert!(shown(cx, "platform-bulk-dock"));
+    eventually_eq!(cx, selected(cx, &all), ["shared-one", "shared-two"]);
+    eventually!(cx, shown(cx, "platform-bulk-dock"));
 }
 
 #[gpui::test]
@@ -241,26 +262,33 @@ fn toasts_rise_above_the_dock_until_it_hides_or_the_page_is_left(cx: &mut TestAp
         cx.update(|window, cx| {
             skillport_desktop::ui::Toast::error("still here").push(window, cx);
         });
-        rest(cx);
-        assert_eq!(toast_messages(cx), ["still here"]);
+        eventually_eq!(cx, toast_messages(cx), ["still here"]);
     };
-    choose(cx, "platform-select", "menu-item-select-results");
+    choose(&page, cx, "platform-select", "menu-item-select-results");
     wait(cx, "platform-bulk-dock");
     push(cx);
     let dock = bounds(cx, "platform-bulk-dock");
-    assert!(bounds(cx, "toast").bottom() <= dock.top() + px(0.5));
+    eventually!(cx, bounds(cx, "toast").bottom() <= dock.top() + px(0.5));
     for other in [Route::Central, Route::Platform("kiro".into())] {
         go(&page, cx, other);
-        assert!(bounds(cx, "toast").bottom() > dock.top(), "left the page");
+        eventually!(
+            cx,
+            bounds(cx, "toast").bottom() > dock.top(),
+            "left the page"
+        );
         go(&page, cx, Route::Platform("claude-code".into()));
-        choose(cx, "platform-select", "menu-item-select-results");
+        choose(&page, cx, "platform-select", "menu-item-select-results");
         wait(cx, "platform-bulk-dock");
-        assert!(bounds(cx, "toast").bottom() <= dock.top() + px(0.5));
+        eventually!(cx, bounds(cx, "toast").bottom() <= dock.top() + px(0.5));
     }
     wait(cx, "platform-bulk-dock");
-    assert!(bounds(cx, "toast").bottom() <= bounds(cx, "platform-bulk-dock").top() + px(0.5));
+    eventually!(
+        cx,
+        bounds(cx, "toast").bottom() <= bounds(cx, "platform-bulk-dock").top() + px(0.5)
+    );
     tap(cx, "platform-bulk-clear");
-    assert!(
+    eventually!(
+        cx,
         bounds(cx, "toast").bottom() > dock.top(),
         "the dock is gone"
     );
@@ -337,22 +365,29 @@ fn the_header_folds_step_by_step_and_keeps_every_action(cx: &mut TestAppContext)
     }
     tap(cx, "menu-item-removed");
     wait(cx, "platform-no-removed");
-    page.seed_later(cx);
-    choose(cx, "platform-more", "menu-item-overflow-refresh");
+    page.seed_later();
+    choose(&page, cx, "platform-more", "menu-item-overflow-refresh");
     wait(cx, "skill-card-late");
-    choose(cx, "platform-more", "menu-item-overflow-presentation");
+    choose(
+        &page,
+        cx,
+        "platform-more",
+        "menu-item-overflow-presentation",
+    );
     cx.simulate_resize(size(px(1400.), px(700.)));
-    rest(cx);
-    assert!(nodes(cx)
-        .iter()
-        .any(|(role, label, selected)| role == "Tab" && label == "Grid" && *selected));
+    eventually!(
+        cx,
+        nodes(cx)
+            .iter()
+            .any(|(role, label, selected)| role == "Tab" && label == "Grid" && *selected)
+    );
 }
 
 impl Page {
     /// A skill the page has not read yet.
-    fn seed_later(&self, cx: &mut VisualTestContext) {
+    fn seed_later(&self) {
         let seed = self.seed.clone();
-        block(cx, async move { seed.user("late", "late").await });
+        block(async move { seed.user("late", "late").await });
     }
 }
 
@@ -379,12 +414,12 @@ fn closing_a_detail_returns_to_its_card_in_either_tab(cx: &mut TestAppContext) {
         wait(cx, card);
         let at = bounds(cx, card).center();
         click(cx, at.x, at.y);
-        assert_eq!(modal_ids(cx), ["skill-detail"]);
+        eventually_eq!(cx, modal_ids(cx), ["skill-detail"]);
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty());
         cx.executor().advance_clock(Duration::from_millis(60));
         press(cx, "enter");
-        assert_eq!(modal_ids(cx), ["skill-detail"], "{card} has the focus");
+        eventually_eq!(cx, modal_ids(cx), ["skill-detail"], "{card} has the focus");
         press(cx, "escape");
     }
 }
