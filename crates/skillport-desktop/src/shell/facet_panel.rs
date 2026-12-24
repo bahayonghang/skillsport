@@ -1,7 +1,7 @@
 //! Expansion rule, stored pin and collapsed groups of an in-page facet panel.
 //!
 //! The panel is open when the user toggled it open in this session, otherwise
-//! when it is pinned or the window reaches [`size::CENTRAL_FACETS_BREAKPOINT`].
+//! when it is pinned or the window reaches [`size::FACETS_BREAKPOINT`].
 //! Each page holds its own entity, so a manual toggle never reaches another
 //! page; a page that is rebuilt on navigation keeps the entity in its `Slot`.
 //! The pin is one stored preference (`central_sidebar_pinned_v2`) for all pages.
@@ -36,8 +36,8 @@ impl FacetPanelState {
 
     pub fn is_open(&self, window: &Window, cx: &App) -> bool {
         self.manual.unwrap_or_else(|| {
-            self.settings.read(cx).central_sidebar_pinned()
-                || window.viewport_size().width >= size::CENTRAL_FACETS_BREAKPOINT
+            self.settings.read(cx).facets_pinned()
+                || window.viewport_size().width >= size::FACETS_BREAKPOINT
         })
     }
 
@@ -49,8 +49,8 @@ impl FacetPanelState {
     fn toggle_pin(&mut self, cx: &mut Context<Self>) {
         self.manual = None;
         self.settings.update(cx, |settings, cx| {
-            let pinned = settings.central_sidebar_pinned();
-            settings.set_central_sidebar_pinned(!pinned, cx)
+            let pinned = settings.facets_pinned();
+            settings.set_facets_pinned(!pinned, cx)
         });
         cx.notify();
     }
@@ -115,7 +115,7 @@ impl FacetPanelState {
     ) -> FacetPanel {
         let state = this.read(cx);
         let expanded = state.collapsed.is_empty();
-        let pinned = state.settings.read(cx).central_sidebar_pinned();
+        let pinned = state.settings.read(cx).facets_pinned();
         let [collapse, expand] = names;
         let (folding, pinning) = (this.clone(), this.clone());
         FacetPanel::new(scope)

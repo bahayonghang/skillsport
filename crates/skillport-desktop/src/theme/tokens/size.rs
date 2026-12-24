@@ -131,8 +131,8 @@ pub const GALLERY_LIST_H: Pixels = px(240.);
 // App shell (`DESIGN.md` "App Shell", "Sidebar"; spec D10).
 /// Default sidebar width.
 pub const SIDEBAR_W: Pixels = px(232.);
-/// 1.x Central's unpinned facets collapse below this viewport.
-pub const CENTRAL_FACETS_BREAKPOINT: Pixels = px(1400.);
+/// Below this window width an unpinned facet panel starts closed.
+pub const FACETS_BREAKPOINT: Pixels = px(1400.);
 /// Drag / keyboard resize range (also `policy::SIDEBAR_WIDTH_*`).
 pub const SIDEBAR_MIN_W: Pixels = px(200.);
 pub const SIDEBAR_MAX_W: Pixels = px(320.);

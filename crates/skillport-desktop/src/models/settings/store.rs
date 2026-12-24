@@ -21,7 +21,7 @@ use crate::models::appearance::StoreFuture;
 use crate::theme::typography::{FontPreference, FontScale, SOURCE_HAN_SERIF};
 
 pub const UI_LANGUAGE_KEY: &str = "ui_language_v2";
-pub const CENTRAL_SIDEBAR_PINNED_KEY: &str = "central_sidebar_pinned_v2";
+pub const FACETS_PINNED_KEY: &str = "central_sidebar_pinned_v2";
 pub const LOGS_DENSITY_KEY: &str = "logs_density_v2";
 pub const SECTIONS_COLLAPSED_KEY: &str = "settings_sections_collapsed_v2";
 pub const UI_FONT_KEY: &str = "ui_font_v3";
@@ -156,7 +156,7 @@ fn fallback_family(preset: Option<&str>, custom: Option<&str>) -> Option<SharedS
 pub struct StoredSettings {
     /// `None`: follow the system language (key absent or invalid).
     pub language: Option<Language>,
-    pub central_sidebar_pinned: bool,
+    pub facets_pinned: bool,
     pub logs_density: LogsDensity,
     pub sections_collapsed: SectionsCollapsed,
     pub font: FontPreference,
@@ -169,7 +169,7 @@ impl StoredSettings {
     /// Every key the model reads, in one `get_settings` call.
     pub const READ_KEYS: [&'static str; 17] = [
         UI_LANGUAGE_KEY,
-        CENTRAL_SIDEBAR_PINNED_KEY,
+        FACETS_PINNED_KEY,
         LOGS_DENSITY_KEY,
         SECTIONS_COLLAPSED_KEY,
         UI_FONT_KEY,
@@ -192,7 +192,7 @@ impl StoredSettings {
     pub fn from_settings<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Self {
         Self {
             language: get(UI_LANGUAGE_KEY).and_then(Language::from_code),
-            central_sidebar_pinned: get(CENTRAL_SIDEBAR_PINNED_KEY) == Some("true"),
+            facets_pinned: get(FACETS_PINNED_KEY) == Some("true"),
             logs_density: get(LOGS_DENSITY_KEY)
                 .and_then(LogsDensity::from_setting)
                 .unwrap_or_default(),
