@@ -5,16 +5,23 @@ use skillport_core::test_support::write_skill_md;
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation::{Grid, List};
 
-use crate::fixture::{bounds, gone, is_link, named, shown, tap, until, wait, Fixture};
+use crate::fixture::{bounds, gone, is_link, named, ready, shown, tap, until, wait, Fixture};
 use crate::support::ui::{modal_ids, press, redraw};
 
-/// The row end shows its actions while the mouse is on the row.
+/// The row end shows its actions while the mouse is on the row. The mouse
+/// follows the row: Central's answer can still move it.
+#[track_caller]
 fn act(cx: &mut VisualTestContext, card: &str, action: usize) {
-    let row = format!("skill-card-{card}");
-    wait(cx, row.clone());
-    let point = bounds(cx, row).center();
-    cx.simulate_mouse_move(point, None, gpui::Modifiers::default());
-    tap(cx, format!("skill-card-action-{card}-{action}"));
+    let action = format!("skill-card-action-{card}-{action}");
+    ready(cx);
+    until(cx, &action, |cx| {
+        if shown(cx, format!("skill-card-{card}")) {
+            let point = bounds(cx, format!("skill-card-{card}")).center();
+            cx.simulate_mouse_move(point, None, gpui::Modifiers::default());
+        }
+        shown(cx, action.clone())
+    });
+    tap(cx, action);
 }
 
 #[gpui::test]
@@ -49,6 +56,7 @@ fn removing_from_the_project_takes_every_location_despite_the_filter(cx: &mut Te
     until(cx, "both are gone", |cx| {
         fx.recorded(cx) == [".claude/skills/beta"]
     });
+    ready(cx);
     assert!(!is_link(&fx.path(".claude/skills/alpha")));
     assert!(!fx.path(".kiro/skills/alpha").exists());
     assert_eq!(fx.gate.writes(), 1);

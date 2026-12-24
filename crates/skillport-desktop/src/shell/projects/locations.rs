@@ -17,6 +17,23 @@ pub(super) struct Subject {
 }
 
 impl Subject {
+    /// Whether the project cannot be changed now, and if so tell the user. A
+    /// card drawn before another change began still looks ready.
+    pub fn refuses(&self, w: &mut Window, cx: &mut App) -> bool {
+        let model = self.model.read(cx);
+        if model.writable(&self.project) {
+            return false;
+        }
+        let reason = t(if model.is_scanning(&self.project) {
+            k::switches::waitScan
+        } else {
+            k::switches::waitWrite
+        });
+        let args = [("skill", self.name.as_ref()), ("reason", reason.as_ref())];
+        Toast::info(t_with(k::switches::waitToast, &args)).push(w, cx);
+        true
+    }
+
     /// One click on a switch: install, remove, or ask first. `closed` runs
     /// when a question is answered either way.
     fn run(
@@ -26,7 +43,7 @@ impl Subject {
         w: &mut Window,
         cx: &mut App,
     ) {
-        if !switch.enabled() {
+        if !switch.enabled() || self.refuses(w, cx) {
             return;
         }
         match &switch.op {
@@ -258,7 +275,7 @@ impl Page {
     }
 
     /// What a finished write has to say. Everything else shows on the cards.
-    pub(super) fn report(&mut self, event: &Finished, w: &mut Window, cx: &mut App) {
+    pub(super) fn report(&mut self, event: &Finished, w: &mut Window, cx: &mut Context<Self>) {
         match &event.0 {
             Ok(Changed::InstalledAt {
                 id,
@@ -279,6 +296,11 @@ impl Page {
             }) => {
                 let args = [("skill", skill.as_str()), ("path", &native(path))];
                 Toast::warning(t_with(k::switches::occupiedToast, &args)).push(w, cx);
+            }
+            // Its dialog says how it went.
+            Ok(Changed::Batch(batch)) if self.id.as_deref() == Some(&batch.id) => {
+                let failed = batch.failed.iter().map(|(step, _)| step.clone());
+                self.failed = Some(failed.collect());
             }
             Ok(Changed::RemovedLocations { skill, failed, .. }) if !failed.is_empty() => {
                 let layout = self.board.as_ref().map(|board| board.layout());

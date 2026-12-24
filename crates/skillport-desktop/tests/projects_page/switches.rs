@@ -6,9 +6,9 @@ use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation::Grid;
 
 use crate::fixture::{
-    enter_opens, gone, grouped, is_link, named, nodes, shown, tab_to, tap, until, wait, Fixture,
+    bounds, enter_opens, gone, grouped, is_link, named, nodes, ready, settle, shown, tab_to, tap,
+    tap_now, until, wait, Fixture,
 };
-use crate::support::shell::settle;
 use crate::support::ui::{modal_ids, press, redraw, toast_messages};
 
 #[gpui::test]
@@ -23,6 +23,7 @@ fn a_switch_links_a_skill_and_removes_the_link_again(cx: &mut TestAppContext) {
     until(cx, "kiro is recorded", |cx| {
         fx.recorded(cx) == [".claude/skills/alpha", ".kiro/skills/alpha"]
     });
+    ready(cx);
     assert!(is_link(&fx.path(".kiro/skills/alpha")));
     assert!(fx.path(".kiro/skills/alpha/SKILL.md").is_file());
     until(cx, "the header counts both", |cx| {
@@ -39,6 +40,7 @@ fn a_switch_links_a_skill_and_removes_the_link_again(cx: &mut TestAppContext) {
     until(cx, "claude is gone", |cx| {
         fx.recorded(cx) == [".kiro/skills/alpha"]
     });
+    ready(cx);
     assert!(!is_link(&fx.path(".claude/skills/alpha")));
     assert!(is_link(&fx.path(".kiro/skills/alpha")), "the other stays");
     assert!(fx.central("alpha").join("SKILL.md").is_file());
@@ -69,6 +71,8 @@ fn the_keyboard_stays_where_the_change_was_made(cx: &mut TestAppContext) {
             named(cx, "working").is_empty() && named(cx, "wait for").is_empty()
         });
     };
+    // The card can only change groups once Central is there.
+    grouped(cx, "gamma", "available");
     tap(cx, "skill-card-platform-alpha-kiro");
     until(cx, "kiro has it", |cx| fx.recorded(cx).len() == 3);
     settled(cx);
@@ -187,6 +191,7 @@ fn a_click_on_an_outdated_switch_replaces_nothing(cx: &mut TestAppContext) {
     for (count, platform) in [(1, "grok"), (2, "kiro")] {
         if platform == "kiro" {
             // The page has read this one as free twice by now.
+            fx.arrive(cx);
             std::fs::create_dir_all(fx.path(".kiro/skills")).unwrap();
             symlink_dir(&elsewhere, &fx.path(".kiro/skills/alpha"));
         }
@@ -239,6 +244,7 @@ fn a_copy_is_only_deleted_after_the_question(cx: &mut TestAppContext) {
     until(cx, "the copy is gone", |cx| {
         fx.recorded(cx) == [".claude/skills/alpha"]
     });
+    ready(cx);
     assert!(!fx.path(".kiro/skills/alpha").exists());
     assert!(is_link(&fx.path(".claude/skills/alpha")));
     assert!(modal_ids(cx).is_empty());
@@ -263,6 +269,7 @@ fn a_hidden_platform_asks_once_and_then_loses_its_switch(cx: &mut TestAppContext
     until(cx, "the copy is gone", |cx| {
         fx.recorded(cx) == [".claude/skills/alpha"]
     });
+    ready(cx);
     assert!(modal_ids(cx).is_empty(), "not a second question");
     gone(cx, "skill-card-platform-alpha-kiro");
     wait(cx, "skill-card-platform-alpha-grok");
@@ -327,8 +334,8 @@ fn a_write_shows_on_its_switch_and_blocks_the_others(cx: &mut TestAppContext) {
     until(cx, "the others wait", |cx| {
         named(cx, "wait for the current change").len() >= 7
     });
-    tap(cx, "skill-card-platform-alpha-grok");
-    tap(cx, "skill-card-platform-beta-claude-code");
+    tap_now(cx, "skill-card-platform-alpha-grok");
+    tap_now(cx, "skill-card-platform-beta-claude-code");
     assert_eq!(fx.gate.writes(), 1);
     fx.gate.fail_next("The disk is full.");
     fx.gate.release();
@@ -354,12 +361,75 @@ fn a_write_shows_on_its_switch_and_blocks_the_others(cx: &mut TestAppContext) {
     until(cx, "the switches wait", |cx| {
         !named(cx, "wait for the scan").is_empty()
     });
-    tap(cx, "skill-card-platform-alpha-grok");
+    tap_now(cx, "skill-card-platform-alpha-grok");
     assert_eq!(fx.gate.writes(), 2);
     fx.gate.release();
     until(cx, "the scan ends", |cx| {
         named(cx, "wait for the scan").is_empty()
     });
+}
+
+/// The cards are rebuilt off the UI thread, so a quick second click can reach
+/// a control that was drawn before the first one locked the project.
+#[gpui::test]
+fn a_click_that_comes_too_late_is_answered(cx: &mut TestAppContext) {
+    let fx = Fixture::new(cx, &["alpha", "beta"]);
+    fx.install(cx, "alpha", "claude-code", "symlink");
+    fx.install(cx, "beta", "claude-code", "symlink");
+    write_skill_md(&fx.path(".grok/skills/house"), "house", None);
+    fx.rescan(cx);
+    let house = format!("skill-card-action-{}-0", fx.own_key(cx, "house"));
+    let (_, cx) = fx.open(cx, Grid);
+    for (count, name, second) in [
+        (1, "beta", "skill-card-platform-beta-kiro"),
+        (2, "beta", "skill-card-platform-beta-claude-code"),
+        (3, "house", house.as_str()),
+    ] {
+        ready(cx);
+        wait(cx, second);
+        let first = bounds(cx, "skill-card-platform-alpha-kiro").center();
+        let second = bounds(cx, second).center();
+        fx.gate.hold();
+        cx.update(|window, cx| {
+            for position in [first, second] {
+                let (modifiers, button) = Default::default();
+                let down = gpui::MouseDownEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                    first_mouse: false,
+                };
+                let up = gpui::MouseUpEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                };
+                window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+                window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+            }
+        });
+        redraw(cx);
+        assert_eq!(fx.gate.writes(), count, "one write at a time");
+        assert!(modal_ids(cx).is_empty());
+        let told = toast_messages(cx);
+        let last = told.last().map(|message| message.as_ref());
+        let expected = "wait for the current change to finish";
+        assert!(last.is_some_and(|m| m.contains(name) && m.contains(expected)));
+        assert_eq!(told.len(), count);
+        fx.gate.release();
+    }
+    ready(cx);
+    assert_eq!(
+        fx.recorded(cx),
+        [
+            ".claude/skills/alpha",
+            ".claude/skills/beta",
+            ".grok/skills/house",
+            ".kiro/skills/alpha"
+        ]
+    );
 }
 
 #[gpui::test]
@@ -389,10 +459,8 @@ fn another_target_leaves_the_project_and_ignores_a_late_write(cx: &mut TestAppCo
     until(cx, "the old write lands on disk", |_| {
         is_link(&fx.path(".grok/skills/alpha"))
     });
-    for _ in 0..5 {
-        redraw(cx);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    until(cx, "the write has answered", |_| fx.gate.answered() == 1);
+    fx.arrive(cx);
     assert!(!shown(cx, "skill-card-alpha"));
     h.projects.read_with(cx, |model, _| {
         assert!(model.projects().is_empty());

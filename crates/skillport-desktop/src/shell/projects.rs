@@ -9,7 +9,7 @@ use crate::{
     models::{
         central::CentralModel,
         platforms::PlatformModel,
-        projects::{Changed, Finished, Listed, ProjectsModel, ProjectsPhase},
+        projects::{Changed, Finished, Listed, ProjectsModel, ProjectsPhase, Step},
         settings::{ListPage, SettingsModel},
     },
     perf::{self, PerfPage},
@@ -23,7 +23,8 @@ use crate::{
         skill_card::{
             presentation_toggle, CardList, CardListEvent, Presentation, ProjectAction, ProjectCard,
         },
-        Button, EmptyState, IconButton, IconName, InputEvent, InputState, PageHeader, Toast,
+        BulkDock, Button, EmptyState, IconButton, IconName, InputEvent, InputState, PageHeader,
+        Toast,
     },
     views::{
         platform_targets::CategoryVisibility,
@@ -38,6 +39,8 @@ use gpui::{
 use skillport_core::services::projects::ProjectDto;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+mod batch;
+mod bulk_dock;
 mod detail;
 mod groups;
 mod header;
@@ -83,6 +86,14 @@ impl Slot {
     pub fn search_field(&self, cx: &App) -> Option<Entity<InputState>> {
         self.page.as_ref().map(|page| page.read(cx).query.clone())
     }
+    /// Zero while another project, or none, is open.
+    pub fn toast_bottom_offset(&self, id: &SharedString, cx: &App) -> gpui::Pixels {
+        let page = self.page.as_ref().map(|page| page.read(cx));
+        page.filter(|page| page.id.as_ref() == Some(id))
+            .map_or(gpui::Pixels::ZERO, |page| {
+                page.dock.read(cx).toast_bottom_offset(cx)
+            })
+    }
     pub fn render(&mut self, route: &Route, w: &mut Window, cx: &mut App) -> AnyElement {
         let page = self
             .page
@@ -114,6 +125,7 @@ struct Page {
     query: Entity<InputState>,
     facet_panel: Entity<FacetPanelState>,
     list: Entity<CardList<ProjectCard>>,
+    dock: Entity<BulkDock<ProjectCard>>,
     /// The platform filter of each project.
     platform: HashMap<SharedString, SharedString>,
     facets: Vec<Facet>,
@@ -125,6 +137,8 @@ struct Page {
     /// What the cards on screen were drawn from: a click means what it shows.
     board: Option<Arc<Switchboard>>,
     held: Option<locations::Held>,
+    /// What failed of a batch, until the cards show the result.
+    failed: Option<Vec<Step>>,
     arrival: Option<locations::Arrival>,
     shown: Shown,
     task: Option<Task<()>>,
@@ -167,9 +181,11 @@ impl Page {
         let presentation = super::pages::presentation(PerfPage::Project, cx);
         let list = cx.new(|cx| {
             CardList::new("project-skills", presentation, cx)
+                .selectable()
                 .remember_folds()
                 .perf_hooks(perf::measures(PerfPage::Project))
         });
+        let dock = cx.new(|cx| BulkDock::new(list.clone(), w, cx));
         let search = ui::input_state(t(k::searchPlaceholder), w, cx);
         let query = ui::input_state(t(keys::platform::searchPlaceholder), w, cx);
         for field in [&search, &query] {
@@ -212,7 +228,7 @@ impl Page {
                         .update(cx, |m, cx| m.set_presentation(ListPage::Project, *mode, cx));
                     cx.notify();
                 }
-                CardListEvent::SelectionChanged => {}
+                CardListEvent::SelectionChanged => cx.notify(),
             },
         )
         .detach();
@@ -264,6 +280,7 @@ impl Page {
             query,
             facet_panel,
             list,
+            dock,
             platform: HashMap::new(),
             facets: vec![],
             active: 0,
@@ -272,6 +289,7 @@ impl Page {
             catalog: None,
             board: None,
             held: None,
+            failed: None,
             arrival: None,
             shown,
             task: None,
@@ -297,13 +315,16 @@ impl Page {
         self.board = None;
         self.blank = None;
         self.held = None;
+        self.failed = None;
         self.arrival = None;
         // Not `set_cards`: the folded groups stay folded.
         self.list.update(cx, |list, cx| list.set_groups(vec![], cx));
+        self.sync_dock(cx);
     }
     /// `typed`: a search changed, so wait for the next key.
     fn refresh(&mut self, typed: bool, cx: &mut Context<Self>) {
         self.task = None;
+        self.sync_dock(cx);
         cx.notify();
         if !self.deps.model.read(cx).local {
             return;
@@ -349,6 +370,8 @@ impl Page {
                 let groups = p.groups(shown.installed, shown.available, cx);
                 p.list.update(cx, |l, cx| l.set_groups(groups, cx));
                 p.task = None;
+                p.sync_dock(cx);
+                p.show_failed(cx);
                 if let Some(sample) = sample {
                     perf::search_results_applied(sample);
                 }

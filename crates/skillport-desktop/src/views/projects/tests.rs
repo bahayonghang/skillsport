@@ -387,3 +387,41 @@ fn an_empty_group_says_why_and_only_two_make_an_empty_page() {
         (None, Some(Blank::NoSkills))
     );
 }
+
+#[test]
+fn a_batch_takes_the_skills_each_action_applies_to() {
+    let board = board(None, HashSet::new());
+    let CentralSkills::Ready(catalog) = central(&["linked", "old", "new"]) else {
+        unreachable!()
+    };
+    let own = card_key(&board.layout().installed[3]);
+    let keys = [
+        SharedString::from("linked"),
+        own,
+        "new".into(),
+        "lost".into(),
+    ];
+    let ids = |chosen: &Chosen| -> Vec<String> {
+        chosen.install.iter().map(|s| s.id.to_string()).collect()
+    };
+
+    let chosen = board.chosen(Some(&catalog), &keys);
+    // `lost` is installed, but Central does not have it any more.
+    assert_eq!(ids(&chosen), ["linked", "new"]);
+    let leaving: Vec<_> = chosen
+        .remove
+        .iter()
+        .map(|card| (card.skill.as_str(), card.locations.len(), card.losing))
+        .collect();
+    // A shared directory is one location, and only the copy has files.
+    assert_eq!(leaving, [("linked", 2, 1), ("own", 1, 1), ("lost", 1, 0)]);
+    // Central is not read yet: what came from there is still known.
+    assert_eq!(ids(&board.chosen(None, &keys)), ["linked", "lost"]);
+
+    let old = board.chosen(Some(&catalog), &["old".into(), "new".into()]);
+    let taken = board.taken(&[chosen.install, old.install].concat());
+    let slots = board.slots().iter().map(|slot| slot.id.as_ref());
+    let taken: Vec<_> = slots.zip(taken).collect();
+    let expected = [("universal-agents", 1), ("claude-code", 0), ("kiro", 2)];
+    assert_eq!(taken, expected, "installed there, or occupied");
+}

@@ -317,6 +317,40 @@ fn hover_reveals_the_actions_without_moving_the_row(cx: &mut TestAppContext) {
     assert!(revealed(cx, "k4"));
 }
 
+/// A refresh under a mouse that does not move must not hide the actions it is
+/// about to click: GPUI only reports hover when it changes.
+#[gpui::test]
+fn new_cards_keep_the_actions_under_a_resting_mouse(cx: &mut TestAppContext) {
+    let (view, cx) = harness(cx, Presentation::List);
+    let row = get(cx, "skill-card-k1".into());
+    cx.simulate_mouse_move(row.center(), None, Modifiers::default());
+    assert!(revealed(cx, "k1"));
+    let list = list(&view, cx);
+    list.update(cx, |list, cx| list.set_cards(cards(8), cx));
+    assert!(revealed(cx, "k1"), "the mouse is still there");
+    cx.simulate_mouse_move(
+        row.center() + point(gpui::px(3.), gpui::px(0.)),
+        None,
+        Modifiers::default(),
+    );
+    assert!(revealed(cx, "k1"));
+    // Also when the row was away between two frames only.
+    list.update(cx, |list, cx| {
+        list.set_cards(vec![], cx);
+        list.set_cards(cards(8), cx);
+    });
+    assert!(revealed(cx, "k1"), "no frame was drawn without it");
+    // It leaves as usual, and comes back with a row that was not drawn.
+    let next = get(cx, "skill-card-k2".into()).center();
+    cx.simulate_mouse_move(next, None, Modifiers::default());
+    assert!(!revealed(cx, "k1") && revealed(cx, "k2"));
+    list.update(cx, |list, cx| list.set_cards(cards(2), cx));
+    redraw(cx);
+    list.update(cx, |list, cx| list.set_cards(cards(8), cx));
+    redraw(cx);
+    assert!(revealed(cx, "k2"), "GPUI reports a row that is drawn anew");
+}
+
 #[gpui::test]
 fn keyboard_focus_reveals_the_active_card_and_tabs_into_its_actions(cx: &mut TestAppContext) {
     let (view, cx) = harness(cx, Presentation::List);

@@ -492,6 +492,7 @@ impl Scenario for ProjectCard {
             None => source,
         });
         model.detail = Some(ProjectAction::Detail);
+        model.selectable = true;
         model.platforms = self.installed.clone();
         if self.origin != ProjectOrigin::Project {
             model.platform_toggles = self.switches.to_vec();

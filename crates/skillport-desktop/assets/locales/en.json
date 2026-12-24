@@ -3314,7 +3314,8 @@
       "busy": "working…",
       "waitWrite": "wait for the current change to finish",
       "waitScan": "wait for the scan to finish",
-      "occupiedToast": "“{{skill}}” was not installed, because something else is already at {{path}}. Nothing was replaced."
+      "occupiedToast": "“{{skill}}” was not installed, because something else is already at {{path}}. Nothing was replaced.",
+      "waitToast": "Nothing was changed for “{{skill}}”: {{reason}}."
     },
     "locations": {
       "title": "Install locations of “{{name}}”",
@@ -3329,6 +3330,30 @@
       "own": "The project's own folder and all its files are deleted.",
       "hidden": "The platform is hidden or disabled, so the skill cannot be installed here again until it is shown.",
       "failed": "“{{skill}}” could not be removed from every location:\n{{failed}}"
+    },
+    "batch": {
+      "install": "Install to platforms ({{count}})",
+      "remove": "Remove from project ({{count}})",
+      "clear": "Clear selection",
+      "unavailable": "Unavailable: {{reason}}",
+      "noneCentral": "none of the selected skills is in Central",
+      "noneInstalled": "none of the selected skills is installed in this project",
+      "installTitle_one": "Install {{count}} skill into this project",
+      "installTitle_other": "Install {{count}} skills into this project",
+      "skills": "Selected skills",
+      "neverReplaces": "A location that has the skill already, or something else with its name, is skipped. Nothing is replaced.",
+      "willSkip": "{{count}} of {{total}} will be skipped",
+      "removeTitle_one": "Remove {{count}} skill from this project?",
+      "removeTitle_other": "Remove {{count}} skills from this project?",
+      "removeLocations_one": "{{count}} install location is removed, whatever platform the page shows.",
+      "removeLocations_other": "{{count}} install locations are removed, whatever platform the page shows.",
+      "losing_one": "{{count}} of them holds real files. They are deleted, with any changes in them.",
+      "losing_other": "{{count}} of them hold real files. They are deleted, with any changes in them.",
+      "linksOnly": "They are all links. The files they point to stay.",
+      "installed": "Installed {{count}}, skipped {{skipped}}",
+      "removed": "Removed {{count}}, skipped {{skipped}}",
+      "partial": "{{succeeded}} succeeded, {{skipped}} skipped, {{failed}} failed",
+      "retry": "Retry failed ({{count}})"
     },
     "preview": {
       "unreadable": "SKILL.md could not be opened",

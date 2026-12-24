@@ -46,9 +46,11 @@ impl Page {
             .child(
                 div()
                     .debug_selector(|| "project-results".into())
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(self.results(scanning, cx)),
+                    .child(self.results(scanning, cx))
+                    .children(self.bulk_dock(cx)),
             );
         root.child(
             div()

@@ -9,10 +9,10 @@ use skillport_desktop::theme::{self, tokens::Mode, Appearance};
 use skillport_desktop::ui::skill_card::Presentation::{self, Grid, List};
 
 use crate::fixture::{
-    bounds, enter_opens, focused, gone, grouped, in_dialog, named, shown, tab_to, tap, until, wait,
-    Fixture,
+    bounds, enter_opens, focused, gone, grouped, in_dialog, named, settle, shown, tab_to, tap,
+    tap_enabled, until, wait, Fixture,
 };
-use crate::support::shell::{settle, Harness};
+use crate::support::shell::Harness;
 use crate::support::ui::{modal_ids, press, redraw};
 
 /// The card's text below its title, away from every control.
@@ -125,9 +125,9 @@ fn a_central_skill_opens_its_full_detail(cx: &mut TestAppContext) {
         wait(cx, part);
     }
     assert!(!shown(cx, "detail-installed-platform-kiro"));
-    tap(cx, "detail-modal-install");
+    tap_enabled(cx, "detail-modal-install", "Install to Platform");
     tap(cx, "install-copy");
-    tap(cx, "central-confirm");
+    tap_enabled(cx, "central-confirm", "Install 1 skill(s) to");
     // The detail reads back what the installation changed.
     wait(cx, "detail-installed-platform-kiro");
     let copy = fx.outside("platforms/kiro/alpha/SKILL.md");
@@ -142,14 +142,6 @@ fn a_central_skill_opens_its_full_detail(cx: &mut TestAppContext) {
     });
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
-}
-
-/// Give everything that is still on its way the time to arrive.
-fn arrive(cx: &mut VisualTestContext) {
-    for _ in 0..10 {
-        redraw(cx);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
 }
 
 #[gpui::test]
@@ -213,6 +205,7 @@ fn a_skill_of_the_project_is_shown_and_nothing_can_be_changed(cx: &mut TestAppCo
         std::fs::read_to_string(root.join("SKILL.md")).unwrap(),
         document
     );
+    settle(cx, |cx| h.central.read(cx).library().is_some());
     let library = h.central.read_with(cx, |central, _| {
         let library = central.library().unwrap();
         library
@@ -339,7 +332,7 @@ fn the_look_ends_with_what_it_shows(cx: &mut TestAppContext) {
         }
         until(cx, "the dialog leaves", |cx| modal_ids(cx).is_empty());
         fx.gate.answer_previews();
-        arrive(cx);
+        fx.arrive(cx);
         assert!(modal_ids(cx).is_empty(), "{end:?}: a late answer");
         for part in ["skill-loading", "skill-markdown", "project-preview-path"] {
             assert!(!shown(cx, part), "{end:?}: {part}");
@@ -395,7 +388,7 @@ fn an_answer_for_a_closed_look_is_dropped(cx: &mut TestAppContext) {
     tap(cx, "skill-card-name-alpha");
     wait(cx, "detail-modal-install");
     fx.gate.answer_previews();
-    arrive(cx);
+    fx.arrive(cx);
     assert!(shown(cx, "detail-modal-install"), "still the other skill");
     assert!(!shown(cx, "project-preview-path"));
 }

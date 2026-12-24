@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext};
 use skillport_core::db::DbPool;
@@ -25,18 +25,40 @@ use skillport_desktop::models::settings::ListPage;
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation;
 
-use crate::support::shell::{mount_shell_with, Harness, ShellOptions};
+use crate::support::shell::{mount_shell_with, settle_for, Harness, ShellOptions};
 use crate::support::ui::{click, modal_ids, press, redraw};
+
+/// How long something that must happen may take: these tests share the machine
+/// with others, so this is no measure of speed.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Counts a request once it is over, answered or dropped.
+struct Over(Arc<Gate>, fn(&Gate) -> &Mutex<usize>);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        *self.1(&self.0).lock().unwrap() += 1;
+    }
+}
 
 /// The core's writes, held back or failing on request.
 pub struct Gate {
     inner: CoreProjectsSource,
     open: Mutex<bool>,
     error: Mutex<Option<IpcError>>,
+    /// Skills that cannot be written to a directory.
+    broken: Mutex<Vec<(&'static str, &'static str)>>,
+    /// Every write to a location: the skill and its place in the project.
+    log: Mutex<Vec<String>>,
     pub writes: Mutex<usize>,
+    written: Mutex<usize>,
+    /// Lists and layouts asked for, and those that are over.
+    reads: Mutex<usize>,
+    read: Mutex<usize>,
     /// Previews asked for, and how many of them may be answered.
     previews: Mutex<usize>,
     answers: Mutex<usize>,
+    previewed: Mutex<usize>,
 }
 
 impl Gate {
@@ -61,8 +83,79 @@ impl Gate {
         *self.open.lock().unwrap() = true;
     }
 
+    /// Whether everything that was asked for is over.
+    fn idle(&self) -> bool {
+        let count = |counter: &Mutex<usize>| *counter.lock().unwrap();
+        count(&self.previewed) == self.previews()
+            && self.answered() == self.writes()
+            && count(&self.read) == count(&self.reads)
+    }
+
+    fn reading<T: 'static>(self: &Arc<Self>, read: CoreFuture<T>) -> CoreFuture<T> {
+        *self.reads.lock().unwrap() += 1;
+        let over = Over(self.clone(), |gate| &gate.read);
+        Box::pin(async move {
+            let _over = over;
+            read.await
+        })
+    }
+
     pub fn fail_next(&self, message: &'static str) {
         *self.error.lock().unwrap() = Some(IpcError::new("input.invalid", message, true));
+    }
+
+    /// From now on only these pairs of a skill and a directory fail.
+    pub fn break_only(&self, broken: &[(&'static str, &'static str)]) {
+        *self.broken.lock().unwrap() = broken.to_vec();
+        self.log.lock().unwrap().clear();
+    }
+
+    /// The writes to locations since the last [`Self::break_only`], sorted.
+    pub fn log(&self) -> Vec<String> {
+        let mut log = self.log.lock().unwrap().clone();
+        log.sort();
+        log
+    }
+
+    /// Note a write to a location; the error if it is a broken one.
+    fn note(&self, change: &Change) -> Option<IpcError> {
+        let (verb, skill, places): (_, _, Vec<&str>) = match change {
+            Change::InstallAt { skill, target, .. } => ("install", skill, vec![target.as_str()]),
+            Change::RemoveLocations {
+                skill, locations, ..
+            } => (
+                "remove",
+                skill,
+                locations.iter().map(|l| l.as_str()).collect(),
+            ),
+            _ => return None,
+        };
+        let mut failed = None;
+        for place in places {
+            let place = place.replace('\\', "/");
+            let place = place
+                .rsplit("/workspace/")
+                .next()
+                .unwrap_or(&place)
+                .to_owned();
+            let broken = self.broken.lock().unwrap();
+            if broken
+                .iter()
+                .any(|(s, dir)| s == skill && place.starts_with(dir))
+            {
+                failed = Some(IpcError::new("input.invalid", "The disk is full.", true));
+            }
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("{verb} {skill} {place}"));
+        }
+        failed
+    }
+
+    /// Writes that are over.
+    pub fn answered(&self) -> usize {
+        *self.written.lock().unwrap()
     }
 
     pub fn writes(&self) -> usize {
@@ -75,7 +168,7 @@ pub struct Gated(pub Arc<Gate>);
 
 impl ProjectsSource for Gated {
     fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
-        self.0.inner.list()
+        self.0.reading(self.0.inner.list())
     }
     fn set_pinned(&self, id: String, pinned: bool) -> CoreFuture<()> {
         self.0.inner.set_pinned(id, pinned)
@@ -90,7 +183,7 @@ impl ProjectsSource for Gated {
         })
     }
     fn details(&self, id: String) -> CoreFuture<Details> {
-        self.0.inner.details(id)
+        self.0.reading(self.0.inner.details(id))
     }
     fn preview(&self, id: String, location: SkillLocationId) -> CoreFuture<Preview> {
         let gate = self.0.clone();
@@ -99,7 +192,9 @@ impl ProjectsSource for Gated {
             *previews += 1;
             *previews
         };
+        let over = Over(gate.clone(), |gate| &gate.previewed);
         Box::pin(async move {
+            let _over = over;
             let read = gate.inner.preview(id, location).await;
             while *gate.answers.lock().unwrap() < mine {
                 tokio::time::sleep(Duration::from_millis(2)).await;
@@ -110,11 +205,16 @@ impl ProjectsSource for Gated {
     fn change(&self, change: Change) -> CoreFuture<Changed> {
         let gate = self.0.clone();
         *gate.writes.lock().unwrap() += 1;
+        let over = Over(gate.clone(), |gate| &gate.written);
         Box::pin(async move {
+            let _over = over;
             while !*gate.open.lock().unwrap() {
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
             if let Some(error) = gate.error.lock().unwrap().take() {
+                return Err(error);
+            }
+            if let Some(error) = gate.note(&change) {
                 return Err(error);
             }
             gate.inner.change(change).await
@@ -177,9 +277,12 @@ fn block<T: Send + 'static>(
     cx: &TestAppContext,
     task: impl std::future::Future<Output = T> + Send + 'static,
 ) -> T {
-    cx.foreground_executor()
-        .block_test(runtime::spawn(task))
-        .unwrap()
+    let (reply, answer) = std::sync::mpsc::channel();
+    let _work = runtime::spawn(async move { reply.send(task.await).ok() });
+    // Not `block_test`: that gives up after 15 seconds.
+    let answer = answer.recv_timeout(PATIENCE).expect("the core answers");
+    cx.run_until_parked();
+    answer
 }
 
 impl Fixture {
@@ -211,9 +314,15 @@ impl Fixture {
             inner: CoreProjectsSource::new(core.clone(), Arc::new(NoopEventSink)),
             open: Mutex::new(true),
             error: Mutex::new(None),
+            broken: Mutex::new(vec![]),
+            log: Mutex::new(vec![]),
             writes: Mutex::new(0),
+            written: Mutex::new(0),
+            reads: Mutex::new(0),
+            read: Mutex::new(0),
             previews: Mutex::new(0),
             answers: Mutex::new(usize::MAX),
+            previewed: Mutex::new(0),
         });
         Self {
             dir,
@@ -284,6 +393,21 @@ impl Fixture {
         })
     }
 
+    /// Everything the page asked for is over, and what it brought has reached
+    /// the page: what is not there now does not come any more.
+    #[track_caller]
+    pub fn arrive(&self, cx: &mut VisualTestContext) {
+        // The reply of a task that is over is sent right after it, and can
+        // make the page ask for more.
+        let mut quiet = 0;
+        until(cx, "everything is answered", |cx| {
+            block(cx, async {});
+            quiet = if self.gate.idle() { quiet + 1 } else { 0 };
+            quiet == 3
+        });
+        redraw(cx);
+    }
+
     /// Recorded skill directories relative to the project, sorted.
     pub fn recorded(&self, cx: &TestAppContext) -> Vec<String> {
         let root = paths::normalize_stored_path(&self.path("").to_string_lossy());
@@ -345,6 +469,7 @@ impl Fixture {
                 project_source: Some(Arc::new(Gated(self.gate.clone()))),
                 platform_source: Some(Arc::new(Agents(self.db.clone()))),
                 start: Route::Project(self.id.clone().into()),
+                patience: PATIENCE,
                 ..options
             },
         );
@@ -380,6 +505,11 @@ pub fn bounds(cx: &mut VisualTestContext, selector: impl Into<String>) -> Bounds
     cx.debug_bounds(selector).expect(selector)
 }
 
+/// Run until the models are as `done` says.
+pub fn settle(cx: &mut VisualTestContext, done: impl Fn(&gpui::App) -> bool) {
+    settle_for(cx, PATIENCE, done);
+}
+
 /// Wait until `done`; a page shows what the background tasks bring back.
 #[track_caller]
 pub fn until(
@@ -387,14 +517,17 @@ pub fn until(
     what: &str,
     mut done: impl FnMut(&mut VisualTestContext) -> bool,
 ) {
-    for _ in 0..400 {
+    let start = Instant::now();
+    loop {
         redraw(cx);
         if done(cx) {
             return;
         }
+        if start.elapsed() > PATIENCE {
+            panic!("never happened: {what}");
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("never happened: {what}");
 }
 
 #[track_caller]
@@ -411,19 +544,80 @@ pub fn gone(cx: &mut VisualTestContext, selector: impl Into<String>) {
     });
 }
 
+/// What is disabled while the project is written, read back or scanned.
+const LOCKED: [&str; 7] = [
+    "skill-card-platform-",
+    "skill-card-action-",
+    "project-location-",
+    "project-confirm",
+    "project-install",
+    "project-rescan",
+    "project-bulk-",
+];
+
+/// Click a control, once the project can be changed if it needs that.
 #[track_caller]
 pub fn tap(cx: &mut VisualTestContext, selector: impl Into<String>) {
+    let selector = selector.into();
+    if LOCKED.iter().any(|locked| selector.starts_with(locked)) {
+        ready(cx);
+    }
+    tap_now(cx, selector);
+}
+
+/// Click a control that may be disabled.
+#[track_caller]
+pub fn tap_now(cx: &mut VisualTestContext, selector: impl Into<String>) {
     let selector = tag(selector);
     wait(cx, selector);
     let point = cx.debug_bounds(selector).unwrap().center();
     click(cx, point.x, point.y);
 }
 
+/// Wait until the page does not wait for a write, its result or a scan.
+#[track_caller]
+pub fn ready(cx: &mut VisualTestContext) {
+    until(cx, "the project can be changed", |cx| {
+        !nodes(cx).iter().any(|node| {
+            let label = node["label"].as_str().unwrap_or_default();
+            let waits = [
+                "working…",
+                "wait for the current change",
+                "wait for the scan",
+            ];
+            (label == "Install from Central" && !clickable(node))
+                || (!label.starts_with("Nothing was changed")
+                    && waits.iter().any(|wait| label.contains(wait)))
+        })
+    });
+    // The cards follow the model by a frame.
+    redraw(cx);
+}
+
+/// Click a button once it is enabled; its label starts with `name` and is not
+/// `name: …`, which is how the detail calls the same command in a card.
+#[track_caller]
+pub fn tap_enabled(cx: &mut VisualTestContext, selector: &str, name: &str) {
+    until(cx, &format!("{name} is enabled"), |cx| {
+        nodes(cx).iter().any(|node| {
+            let label = node["label"].as_str().unwrap_or_default();
+            let own = label
+                .strip_prefix(name)
+                .is_some_and(|rest| !rest.starts_with(':'));
+            node["role"] == "Button" && own && clickable(node)
+        })
+    });
+    tap_now(cx, selector);
+}
+
 fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
     redraw(cx);
-    let tree = cx
-        .update(|window, _| window.debug_a11y_tree_json())
-        .expect("accessibility tree is active");
+    let read = |cx: &mut VisualTestContext| cx.update(|window, _| window.debug_a11y_tree_json());
+    let tree = read(cx).unwrap_or_else(|| {
+        cx.simulate_accessibility_activation();
+        redraw(cx);
+        read(cx).expect("accessibility tree is active")
+    });
     serde_json::from_str(&tree).unwrap()
 }
 
@@ -450,7 +644,13 @@ pub fn tab_to(cx: &mut VisualTestContext, part: &str) {
     panic!("Tab does not reach {part}: {seen:?}");
 }
 
-/// Every accessible node: role, name, and whether it is disabled.
+/// Whether the control of a node takes a click: a disabled one does not.
+pub fn clickable(node: &serde_json::Value) -> bool {
+    let mut actions = node["on_action"].as_array().into_iter().flatten();
+    actions.any(|action| action == "Click")
+}
+
+/// Every accessible node: role, name, and what it can do.
 pub fn nodes(cx: &mut VisualTestContext) -> Vec<serde_json::Value> {
     tree(cx)["nodes"]
         .as_object()
@@ -466,7 +666,10 @@ pub fn in_dialog(cx: &mut VisualTestContext, role: &str) -> Vec<String> {
     let nodes = tree["nodes"].as_object().unwrap();
     let mut open: Vec<_> = nodes
         .values()
-        .find(|node| node["aria"]["role"] == "Dialog")
+        .find(|node| {
+            let role = &node["aria"]["role"];
+            role == "Dialog" || role == "AlertDialog"
+        })
         .expect("a dialog is open")["children"]
         .as_array()
         .unwrap()

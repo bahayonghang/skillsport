@@ -160,6 +160,7 @@ impl Pages {
         let dock_offset = match route {
             Route::Central => self.central.read(cx).toast_bottom_offset(cx),
             Route::Platform(id) => self.platform.toast_bottom_offset(id, cx),
+            Route::Project(id) => self.projects.toast_bottom_offset(id, cx),
             _ => gpui::Pixels::ZERO,
         };
         crate::ui::set_toast_bottom_offset(dock_offset, window, cx);

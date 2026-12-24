@@ -80,9 +80,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   and the matching subdirectories. See [Local-only behavior](.trellis/spec/desktop/skills-cli.md)
   and `crates/skillport-desktop/tests/skills_cli_page.rs`.
 - GPUI Projects and Discover use `crates/skillport-desktop/src/shell/projects.rs`
-  and `shell/projects/{overview,detail,groups,header,locations,preview,removal,install,manage}.rs`.
+  and `shell/projects/{overview,detail,groups,header,locations,preview,removal,install,manage,bulk_dock,batch}.rs`.
   See `views/projects.rs` for the platform filter, search and cards,
   `views/projects/available.rs` for the Central skills that are not installed yet,
+  `views/projects/batch.rs` for what the bulk actions apply to,
+  `models/projects/batch.rs` for running and retrying them by skill and location,
   `views/projects/switches.rs` for the platform switches of cards and the locations dialog,
   `models/projects.rs` for scan events, `models/projects/source.rs` for core operations,
   `models/projects/preview.rs` and `views/detail/project.rs` for the read-only look at a project's

@@ -26,6 +26,10 @@ impl Prepared {
     pub fn name(&self, skill: &str) -> Option<&SharedString> {
         self.1.name(skill)
     }
+
+    pub fn catalog(&self) -> &Catalog {
+        &self.1
+    }
 }
 
 impl Library {

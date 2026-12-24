@@ -3314,7 +3314,8 @@
       "busy": "处理中…",
       "waitWrite": "请等待当前更改完成",
       "waitScan": "请等待扫描完成",
-      "occupiedToast": "未安装“{{skill}}”：{{path}} 已有其他内容，没有替换任何文件。"
+      "occupiedToast": "未安装“{{skill}}”：{{path}} 已有其他内容，没有替换任何文件。",
+      "waitToast": "未更改“{{skill}}”：{{reason}}。"
     },
     "locations": {
       "title": "“{{name}}”的安装位置",
@@ -3329,6 +3330,30 @@
       "own": "会删除项目自带的文件夹及其中的全部文件。",
       "hidden": "平台已隐藏或停用，重新显示前无法再安装到这里。",
       "failed": "未能从全部位置移除“{{skill}}”：\n{{failed}}"
+    },
+    "batch": {
+      "install": "安装到平台（{{count}}）",
+      "remove": "从项目移除（{{count}}）",
+      "clear": "清除选择",
+      "unavailable": "不可用：{{reason}}",
+      "noneCentral": "所选技能都不在中央技能库中",
+      "noneInstalled": "所选技能都没有安装在此项目中",
+      "installTitle_one": "将 {{count}} 个技能安装到此项目",
+      "installTitle_other": "将 {{count}} 个技能安装到此项目",
+      "skills": "已选技能",
+      "neverReplaces": "已安装该技能或已有同名内容的位置会跳过，不会替换任何文件。",
+      "willSkip": "将跳过 {{count}}/{{total}} 个技能",
+      "removeTitle_one": "从此项目移除 {{count}} 个技能？",
+      "removeTitle_other": "从此项目移除 {{count}} 个技能？",
+      "removeLocations_one": "将移除 {{count}} 个安装位置，不受当前平台筛选影响。",
+      "removeLocations_other": "将移除 {{count}} 个安装位置，不受当前平台筛选影响。",
+      "losing_one": "其中 {{count}} 个位置是真实目录，目录中的文件和改动会被删除。",
+      "losing_other": "其中 {{count}} 个位置是真实目录，目录中的文件和改动会被删除。",
+      "linksOnly": "全部是链接，链接指向的文件会保留。",
+      "installed": "已安装 {{count}} 处，跳过 {{skipped}} 处",
+      "removed": "已移除 {{count}} 处，跳过 {{skipped}} 处",
+      "partial": "成功 {{succeeded}} 处，跳过 {{skipped}} 处，失败 {{failed}} 处",
+      "retry": "重试失败项（{{count}}）"
     },
     "preview": {
       "unreadable": "无法打开 SKILL.md",

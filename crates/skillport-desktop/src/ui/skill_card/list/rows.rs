@@ -227,6 +227,11 @@ impl<S: Scenario> Render for CardList<S> {
         if let Some(listener) = perf::wheel_listener().filter(|_| self.perf_hooks) {
             root = root.on_scroll(listener);
         }
+        // GPUI reports hover only when it changes and forgets a row once a
+        // frame is drawn without it. Do the same: new cards do not end the
+        // hover of a mouse that rests.
+        let drawn = if self.loading { 0 } else { self.keys.len() };
+        self.hovered = self.hovered.filter(|index| *index < drawn);
         if self.loading {
             return root.child(self.render_skeleton());
         }

@@ -887,6 +887,7 @@ fn floating_bulk_dock_has_zero_outer_shadow_and_distinguishes_inset_rings_and_di
         "src/ui/bulk_dock.rs",
         "src/shell/central/bulk_dock.rs",
         "src/shell/platform/bulk_dock.rs",
+        "src/shell/projects/bulk_dock.rs",
     ] {
         let dock_outer = scan(
             path,

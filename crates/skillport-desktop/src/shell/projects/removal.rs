@@ -50,7 +50,7 @@ impl Page {
         let Some(subject) = self.subject(&skill.skill_id, &skill.name) else {
             return;
         };
-        if !subject.model.read(cx).writable(&subject.project) {
+        if subject.refuses(w, cx) {
             return;
         }
         self.hold(key, None, true, w, cx);
@@ -67,6 +67,9 @@ struct Question {
 
 impl Question {
     fn submit(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.subject.refuses(w, cx) {
+            return;
+        }
         let places = self.places.iter();
         let locations: Vec<_> = places.map(|place| place.location.clone()).collect();
         let Subject { project, skill, .. } = &self.subject;
