@@ -6,17 +6,25 @@
 //! 模块布局：
 //! - `types`：DTO（前端可见的结构）
 //! - `crud` ：add/list/rename/pin/remove + 扫描入口
+//! - `locations`：安装位置的识别、分组、计数与可安装位置
+//! - `location_ops`：按位置安装与移除
 //! - `scan` ：遍历已启用 agent，对每个项目内 skill 目录扫盘，UPSERT psi
 //!
 //! 命令层在 `crate::commands::projects`。
 
 pub mod crud;
 pub mod error;
+pub mod location_ops;
+pub mod locations;
 mod notify;
 pub mod record;
 pub mod scan;
 pub mod types;
 
+#[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
+mod location_tests;
 #[cfg(test)]
 mod tests;
 
@@ -24,9 +32,17 @@ pub use crud::{
     add_project_impl, get_project_skills_impl, install_skill_to_project_impl, list_projects_impl,
     list_projects_using_skill_impl, normalize_project_path, project_id_from_path,
     remove_project_impl, rename_project_impl, rescan_project_impl, set_project_pinned_impl,
-    uninstall_skill_from_project_impl,
 };
 pub use error::ProjectsError;
+pub use location_ops::{
+    install_project_skill_at_impl, remove_project_skill_location_impl,
+    uninstall_skill_from_project_impl, LocationInstall,
+};
+pub use locations::{
+    get_project_skill_layout_impl, ProjectInstallTarget, ProjectInstalledSkill, ProjectLinkType,
+    ProjectLocationMember, ProjectSkillLayout, ProjectSkillLocation, ProjectSkillOrigin,
+    SkillLocationId, SkillsDirId,
+};
 pub use notify::{background_rescan_project, rescan_project_and_notify};
 pub use record::{
     record_project_skill_from_central_install, ProjectRecordLocation,

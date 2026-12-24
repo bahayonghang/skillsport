@@ -19,9 +19,13 @@ Projects 提供「按项目逐个管理」的视图，覆盖那些活在代码�
 - Claude Code：`.claude/skills/`
 - 其他平台：`.kiro/skills/`、`.codex/skills/`、`.opencode/skills/`，以及 Universal Agents（包括全局同样共享 `~/.agents/skills/` 的 Antigravity）等 Universal-compatible agent 使用的共享 workspace 路径 `.agents/skills/`。Legacy Gemini CLI 行继续兼容；Google project / workspace skills 通过 `.agents/skills/` 表示。
 
-未启用的 agent 跳过；`central` agent 永远跳过（项目本身不是中央库）。
+未启用的 agent 不扫描，但它已有的记录会保留到目录消失为止；`central` agent 永远跳过（项目本身不是中央库）。
 
 每条 SKILL.md 写入 `project_skill_installations`，按 `(project, skill_id, agent)` 唯一。Symlink 标 `symlink`，实目录标 `copy`。
+
+项目旁的技能数统计的是技能，不是平台。同一个中央技能无论装到多少平台或目录都只算一个，项目自带的技能每个目录算一个。
+
+`.codex/skills/` 和 `.opencode/skills/` 是旧位置。同名技能同时在 `.agents/skills/` 中时只列出后者，移除后才会显示旧位置的那份。
 
 ## 视图布局
 
@@ -42,7 +46,7 @@ Projects 提供「按项目逐个管理」的视图，覆盖那些活在代码�
 
 ## 卸载
 
-点 skill 卡片上的垃圾桶。SkillPort 删盘上的目录（或 symlink），清掉 psi 行。中央库的 skill 本体不受影响。
+点 skill 卡片上的垃圾桶。SkillPort 删盘上的目录（或 symlink），并清掉共用该目录的所有平台记录。目录删除失败时记录保留，并提示错误。中央库的 skill 本体不受影响。
 
 ## 项目操作
 

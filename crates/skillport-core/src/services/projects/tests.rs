@@ -12,12 +12,12 @@ use super::crud::{
     add_project_impl, get_project_skills_impl, install_skill_to_project_impl, list_projects_impl,
     list_projects_using_skill_impl, normalize_project_path, project_id_from_path,
     rename_project_impl, rescan_project_impl, set_project_pinned_impl,
-    uninstall_skill_from_project_impl,
 };
 use super::record::{
     record_project_skill_from_central_install, ProjectRecordLocation,
     RecordProjectSkillFromCentralInstall,
 };
+use super::uninstall_skill_from_project_impl;
 
 use crate::test_support::mem_pool as setup_test_db;
 use crate::test_support::write_skill_md;

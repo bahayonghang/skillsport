@@ -632,7 +632,9 @@ fn installation_error_from_projects(error: ProjectsError) -> InstallationError {
         | ProjectsError::SkillNotCentralized(_)
         | ProjectsError::SkillNoCanonicalPath(_)
         | ProjectsError::CentralSkillDirMissing(_)
-        | ProjectsError::SkillNotInstalledInProject { .. }) => {
+        | ProjectsError::SkillNotInstalledInProject { .. }
+        | ProjectsError::LocationNotInstalled(_)
+        | ProjectsError::LocationNotInstallable(_)) => {
             InstallationError::ProjectInstallRecord(remaining.to_string())
         }
     }

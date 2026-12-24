@@ -19,9 +19,13 @@ For each project root, SkillPort walks the per-platform skill directories of **e
 - `.claude/skills/` for Claude Code
 - `.kiro/skills/`, `.codex/skills/`, `.opencode/skills/`, and the shared `.agents/skills/` workspace path used by Universal Agents (including Antigravity, which also shares `~/.agents/skills/` globally) and other Universal-compatible agents. Legacy Gemini CLI rows remain compatible, and Google project/workspace skills are represented through `.agents/skills/`.
 
-Disabled agents are skipped, and the `central` agent is always skipped (a project is never a global library by itself).
+Disabled agents are skipped, except that skills already recorded for an agent stay listed until their directory is gone. The `central` agent is always skipped (a project is never a global library by itself).
 
 Each discovered SKILL.md becomes a `project_skill_installations` row keyed by `(project, skill_id, agent)`. Symlinks are tagged as `symlink`, real directories as `copy`.
+
+The skill count next to a project counts skills, not platforms. A Central skill counts once however many platforms or directories have it; a skill that belongs to the project counts once per directory.
+
+`.codex/skills/` and `.opencode/skills/` are older locations. When a skill of the same name is also in `.agents/skills/`, only that one is listed. Remove it, and the older copy appears.
 
 ## Layout
 
@@ -42,7 +46,7 @@ Confirming the dialog runs `install_skill_to_project`, materialises the SKILL.md
 
 ## Uninstalling
 
-Click the trash button on a skill card. SkillPort deletes the on-disk directory (or symlink) and removes the psi row. The central skill itself is untouched.
+Click the trash button on a skill card. SkillPort deletes the on-disk directory (or symlink) and removes the records of every platform that shares it. If the directory cannot be deleted, the records stay and the error is shown. The central skill itself is untouched.
 
 ## Managing projects
 

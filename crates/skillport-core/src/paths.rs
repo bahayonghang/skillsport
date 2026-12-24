@@ -373,7 +373,7 @@ fn strip_macos_private_aliases(path: &str) -> String {
 }
 
 pub fn paths_equivalent(left: &Path, right: &Path) -> bool {
-    normalize_equivalence_path(left) == normalize_equivalence_path(right)
+    resolved_path_key(left) == resolved_path_key(right)
 }
 
 /// Like [`paths_equivalent`], but never follows the final component: a
@@ -527,7 +527,9 @@ fn lexical_normalize_slash_path(value: &str) -> String {
     format!("{prefix}{}", parts.join("/"))
 }
 
-fn normalize_equivalence_path(path: &Path) -> String {
+/// Comparison key behind [`paths_equivalent`]: every link is resolved, and a
+/// missing tail is kept. Reads the filesystem.
+pub(crate) fn resolved_path_key(path: &Path) -> String {
     let resolved = canonicalize_path_with_missing(path);
     let value = normalize_stored_path(&resolved.to_string_lossy());
 

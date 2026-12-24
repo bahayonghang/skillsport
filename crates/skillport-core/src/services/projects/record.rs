@@ -20,6 +20,7 @@ use super::crud::{
     restore_project_skill_symlink,
 };
 use super::error::ProjectsError;
+use super::locations::ProjectLinkType;
 
 /// Whether the project path is a local directory or an already-normalized
 /// remote POSIX path.
@@ -160,7 +161,8 @@ async fn compensate_local_project_target(
     previous_symlink_target: Option<&str>,
 ) -> Result<(), ProjectsError> {
     let target_path = PathBuf::from(installed_path);
-    remove_project_skill_target(target_path.clone(), link_type.to_string()).await?;
+    remove_project_skill_target(target_path.clone(), ProjectLinkType::from_stored(link_type))
+        .await?;
     if let Some(previous_target) = previous_symlink_target {
         restore_project_skill_symlink(target_path, PathBuf::from(previous_target)).await?;
     }
