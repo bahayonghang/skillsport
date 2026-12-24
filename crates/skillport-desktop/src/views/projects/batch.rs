@@ -40,13 +40,12 @@ impl Switchboard {
     /// `keys`: the selected cards. Until Central was read, what is installed
     /// from it still counts as a Central skill.
     pub fn chosen(&self, catalog: Option<&Catalog>, keys: &[SharedString]) -> Chosen {
-        let names = catalog.map(Catalog::names);
         let cards = self.cards();
         let mut chosen = Chosen::default();
         for key in keys {
             let installed = cards.get(key).copied();
-            let name = match &names {
-                Some(names) => names.get(key.as_ref()).map(|name| (*name).clone()),
+            let name = match catalog {
+                Some(catalog) => catalog.name(key).cloned(),
                 None => installed
                     .filter(|skill| skill.origin == ProjectSkillOrigin::Central)
                     .map(|skill| skill.name.clone().into()),

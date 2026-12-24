@@ -22,7 +22,11 @@ struct Entry {
 }
 
 /// The skills of the Central library by name.
-pub struct Catalog(Vec<Entry>);
+pub struct Catalog {
+    entries: Vec<Entry>,
+    /// Where each skill is in `entries`, by id.
+    index: HashMap<SharedString, usize>,
+}
 
 impl Catalog {
     pub fn new(rows: &[Row]) -> Self {
@@ -42,18 +46,14 @@ impl Catalog {
             })
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
-        Self(entries.into_iter().map(|(_, entry)| entry).collect())
-    }
-
-    /// The skills by id, for looking up many.
-    pub(super) fn names(&self) -> HashMap<&str, &SharedString> {
-        let entries = self.0.iter();
-        entries.map(|e| (e.id.as_ref(), &e.name)).collect()
+        let entries: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
+        let ids = entries.iter().map(|entry| entry.id.clone());
+        let index = ids.zip(0..).collect();
+        Self { entries, index }
     }
 
     pub fn name(&self, id: &str) -> Option<&SharedString> {
-        let entry = self.0.iter().find(|entry| entry.id.as_ref() == id);
-        entry.map(|entry| &entry.name)
+        self.index.get(id).map(|at| &self.entries[*at].name)
     }
 }
 
@@ -77,7 +77,7 @@ pub(super) fn group(board: &Switchboard, central: &CentralSkills, query: &str) -
         .map(|skill| skill.skill_id.as_str())
         .collect();
     let mut missing = catalog
-        .0
+        .entries
         .iter()
         .filter(|entry| !installed.contains(entry.id.as_ref()))
         .peekable();
@@ -86,7 +86,10 @@ pub(super) fn group(board: &Switchboard, central: &CentralSkills, query: &str) -
         let switches = board.switches(id, None);
         switches.into_iter().map(toggle).collect()
     };
-    let free = catalog.0.iter().find(|entry| board.all_free(&entry.id));
+    let free = catalog
+        .entries
+        .iter()
+        .find(|entry| board.all_free(&entry.id));
     let free = free.map(|entry| switches(&entry.id));
     let cards = missing
         .filter(|entry| query.is_empty() || entry.search.contains(query))

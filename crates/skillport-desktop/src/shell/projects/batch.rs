@@ -178,7 +178,7 @@ impl Page {
     /// “Remove from project” of the dock: every location of the selected
     /// cards, after one question.
     pub(super) fn remove_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let cards = self.chosen(cx).remove;
+        let cards = self.chosen.remove.clone();
         let Some(project) = self.id.clone().filter(|_| !cards.is_empty()) else {
             return;
         };

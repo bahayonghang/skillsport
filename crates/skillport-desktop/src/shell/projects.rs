@@ -26,7 +26,7 @@ use crate::{
     },
     views::{
         platform_targets::CategoryVisibility,
-        projects::{self as view, native, Blank, Facet, Lock, Switchboard, View},
+        projects::{self as view, native, Blank, Chosen, Facet, Lock, Switchboard, View},
     },
 };
 use gpui::{
@@ -136,6 +136,8 @@ struct Page {
     catalog: Option<groups::Prepared>,
     /// What the cards on screen were drawn from: a click means what it shows.
     board: Option<Arc<Switchboard>>,
+    /// The selected cards by what the dock can do with them.
+    chosen: Chosen,
     held: Option<locations::Held>,
     /// What failed of a batch, until the cards show the result.
     failed: Option<Vec<Step>>,
@@ -248,7 +250,10 @@ impl Page {
                         .update(cx, |m, cx| m.set_presentation(ListPage::Project, *mode, cx));
                     cx.notify();
                 }
-                CardListEvent::SelectionChanged => cx.notify(),
+                CardListEvent::SelectionChanged => {
+                    p.sort_chosen(cx);
+                    cx.notify();
+                }
             },
         )
         .detach();
@@ -308,6 +313,7 @@ impl Page {
             library,
             catalog: None,
             board: None,
+            chosen: Chosen::default(),
             held: None,
             failed: None,
             arrival: None,
@@ -339,6 +345,7 @@ impl Page {
         self.arrival = None;
         // Not `set_cards`: the folded groups stay folded.
         self.list.update(cx, |list, cx| list.set_groups(vec![], cx));
+        self.sort_chosen(cx);
         self.sync_dock(cx);
     }
     /// `typed`: a search changed, so wait for the next key.
@@ -389,6 +396,7 @@ impl Page {
                 p.catalog = catalog;
                 let groups = p.groups(shown.installed, shown.available, cx);
                 p.list.update(cx, |l, cx| l.set_groups(groups, cx));
+                p.sort_chosen(cx);
                 p.task = None;
                 p.sync_dock(cx);
                 p.show_failed(cx);

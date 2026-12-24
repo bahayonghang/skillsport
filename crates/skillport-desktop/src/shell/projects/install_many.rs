@@ -10,7 +10,7 @@ use k::batch as b;
 
 impl Page {
     pub(super) fn install_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let skills = self.chosen(cx).install;
+        let skills = self.chosen.install.clone();
         let Some(project) = self.id.clone().filter(|_| !skills.is_empty()) else {
             return;
         };
