@@ -19,7 +19,8 @@ use support::shell::{mount_shell_with, ShellOptions};
 use support::ui::{click, modal_ids, press, redraw};
 
 fn wait(cx: &mut VisualTestContext, id: &'static str) {
-    for _ in 0..240 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < support::shell::PATIENCE {
         redraw(cx);
         if cx.debug_bounds(id).is_some() {
             return;

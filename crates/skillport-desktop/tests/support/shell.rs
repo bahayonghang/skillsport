@@ -789,9 +789,13 @@ pub fn mount_shell_with(
     (harness, vcx)
 }
 
+/// How long something that must happen may take: the tests share the machine
+/// with others, so this is no measure of speed.
+pub const PATIENCE: Duration = Duration::from_secs(60);
+
 /// Run the executor (and the core runtime) until `done` holds.
 pub fn settle(cx: &mut VisualTestContext, done: impl Fn(&gpui::App) -> bool) {
-    settle_for(cx, Duration::ZERO, done);
+    settle_for(cx, PATIENCE, done);
 }
 
 /// [`settle`] that does not give up before `patience` is over.
