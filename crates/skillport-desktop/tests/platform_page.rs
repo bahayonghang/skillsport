@@ -272,6 +272,12 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     wait(cx, "central-confirm");
     wait(cx, "platform-removal-0");
     wait(cx, "platform-removal-1");
+    for label in [
+        "Uninstall selected platform skills (2)",
+        "Uninstall 2 platform install(s)",
+    ] {
+        assert!(fixture::has_label(cx, label), "missing {label:?}");
+    }
     assert!(cx.debug_bounds("platform-removal-2").is_none());
     press(cx, "escape");
     let second = dir.path().join("claude-code/second");
