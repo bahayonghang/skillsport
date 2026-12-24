@@ -50,11 +50,26 @@
 //! use skillport_desktop::ui::skill_card::{CardCore, PlatformCard};
 //! let _ = PlatformCard { core: CardCore::new("k", "n"), linked_projects: Vec::new(), ..Default::default() };
 //! ```
+//!
+//! A platform card has no platform switches:
+//!
+//! ```compile_fail,E0560
+//! use skillport_desktop::ui::skill_card::{CardCore, PlatformCard};
+//! let _ = PlatformCard { core: CardCore::new("k", "n"), platform_toggles: Vec::new(), ..Default::default() };
+//! ```
+//!
+//! A collection card has no calls or rank to show:
+//!
+//! ```compile_fail,E0560
+//! use skillport_desktop::ui::skill_card::{CardCore, CollectionCard};
+//! let _ = CollectionCard { core: CardCore::new("k", "n"), lifetime: None };
+//! ```
 
 use std::fmt::Debug;
 
 use gpui::SharedString;
 
+use super::columns::ListColumn;
 use super::model::CardModel;
 use crate::i18n::Language;
 use crate::ui::PlatformIconState;
@@ -259,8 +274,12 @@ pub struct PlatformCard {
     pub link_type: LinkType,
     pub install_origin: Option<InstallOrigin>,
     pub source_kind: SourceKind,
+    /// Name of the known source repository; without one the card shows how
+    /// the copy got here.
+    pub repository: Option<SharedString>,
     /// Native / plugin rows: no uninstall, no selection.
     pub read_only: bool,
+    /// Calls in the last 30 days; `None` = not loaded yet (nothing drawn).
     pub usage_30d: Option<u32>,
     /// `None` = not loaded yet (nothing drawn).
     pub lifetime: Option<LifetimeUsage>,
@@ -436,7 +455,19 @@ pub trait Scenario: sealed::Sealed + 'static {
     /// The actions this scenario offers.
     type Action: Copy + PartialEq + Debug + 'static;
 
+    /// The optional List columns this scenario can fill, in display order.
+    /// Only these take room, in every row of the list.
+    const LIST_COLUMNS: &'static [ListColumn];
+
+    /// Central's own column rule instead of the shared one: widths that do
+    /// not follow the font scale, and rows that size themselves when narrow.
+    const FIXED_COLUMNS: bool = false;
+
     fn core(&self) -> &CardCore;
+
+    /// Action buttons this card has. The list reserves the most any of its
+    /// cards needs, without materializing off-screen cards.
+    fn action_slots(&self) -> usize;
 
     /// Row-level opt-out, checked without materializing off-screen cards.
     fn selection_disabled(&self) -> bool {

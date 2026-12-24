@@ -173,16 +173,16 @@ impl PlatformPage {
         })
         .detach();
         cx.observe_in(&settings, window, |this, _, w, cx| {
+            let p = super::pages::presentation(PerfPage::Platform, cx);
+            this.list
+                .update(cx, |list, cx| list.show_presentation(p, cx));
             this.input.update(cx, |field, cx| {
                 field.set_placeholder(t(p::searchPlaceholder), w, cx)
             });
             this.project(false, cx);
         })
         .detach();
-        let presentation = super::pages::presentation(
-            PerfPage::Platform,
-            settings.read(cx).presentation(ListPage::Platform),
-        );
+        let presentation = super::pages::presentation(PerfPage::Platform, cx);
         let list = cx.new(|cx| {
             let mut list = CardList::new("platform-cards", presentation, cx)
                 .selectable()
@@ -322,10 +322,11 @@ impl PlatformPage {
                 } else {
                     SourceKind::User
                 };
-                card.usage_30d = rows
-                    .recent
-                    .get(&skill.name)
-                    .and_then(|c| u32::try_from(*c).ok());
+                card.repository = row.repository_label().map(Into::into);
+                card.usage_30d = rows.recent.as_ref().map(|recent| {
+                    let calls = recent.get(&skill.name).copied().unwrap_or_default();
+                    u32::try_from(calls.max(0)).unwrap_or(u32::MAX)
+                });
                 card.lifetime = results.usage.get(i).copied();
                 card
             };

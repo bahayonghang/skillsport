@@ -5,6 +5,7 @@ use super::dashboard::DashboardPage;
 use super::palette::PaletteAction;
 use super::route::Route;
 use super::settings::{SettingsPage, SettingsPageDeps};
+use crate::models::settings::{ListPage, SettingsModel};
 use crate::models::{central::CentralModel, platforms::PlatformModel, target::TargetModel};
 use crate::perf::{self, CardsLayout, PerfPage};
 use crate::ui::{skill_card::Presentation, InputState};
@@ -12,11 +13,15 @@ use gpui::{AnyElement, App, AppContext as _, Entity, IntoElement, Window};
 
 /// The layout of a page's list: the stored one, unless `--perf-cards` overrides
 /// the page this run measures.
-pub(super) fn presentation(page: PerfPage, stored: Presentation) -> Presentation {
+pub(super) fn presentation(page: PerfPage, cx: &App) -> Presentation {
     match perf::cards().filter(|_| perf::measures(page)) {
         Some(CardsLayout::Grid) => Presentation::Grid,
         Some(CardsLayout::List) => Presentation::List,
-        None => stored,
+        None => SettingsModel::global(cx).read(cx).presentation(match page {
+            PerfPage::Central => ListPage::Central,
+            PerfPage::Platform => ListPage::Platform,
+            PerfPage::Project => ListPage::Project,
+        }),
     }
 }
 

@@ -16,6 +16,7 @@ use super::super::platform_icon::{PlatformIcon, PlatformIconState};
 use super::super::state;
 use super::super::toggle::checkbox_box;
 use super::super::tooltip::flat_tooltip;
+use super::columns::actions_width;
 use super::layout::Presentation;
 use super::render::Parts;
 use super::scenario::PlatformToggle;
@@ -91,7 +92,10 @@ pub(super) fn actions<A: Copy + 'static>(parts: &Parts<A>, layout: Presentation)
         Presentation::List => actions.len(),
         Presentation::Grid => actions.len().min(2),
     };
-    let gaps = slots.saturating_sub(1) as f32;
+    let reserved = match layout {
+        Presentation::List => slots.max(parts.action_slots),
+        Presentation::Grid => slots,
+    };
     div()
         .id("actions")
         .debug_selector(move || format!("skill-card-actions-{key}"))
@@ -101,7 +105,7 @@ pub(super) fn actions<A: Copy + 'static>(parts: &Parts<A>, layout: Presentation)
         .items_center()
         .justify_end()
         .gap(geo::ACTION_GAP)
-        .w(geo::ACTION_SLOT * slots as f32 + geo::ACTION_GAP * gaps)
+        .w(actions_width(reserved))
         .children(actions.iter().take(slots).enumerate().map(|(i, spec)| {
             let key = parts.model.key.clone();
             if i > 0 && !parts.revealed() {

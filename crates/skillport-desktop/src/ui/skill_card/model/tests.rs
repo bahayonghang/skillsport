@@ -157,21 +157,63 @@ fn linked_projects_dedupe_by_id_and_show_basenames() {
 
 #[test]
 fn lifetime_rank_or_no_record() {
-    let rank = |rank, count| rank_chip(LifetimeUsage { rank, count }, EN);
+    let rank = |rank, count| rank_stat(LifetimeUsage { rank, count }, EN);
     assert_eq!(rank(Some(3), 41).label.as_ref(), "#3 · 41");
+    assert!(rank(Some(3), 41).recorded);
     assert_eq!(rank(None, 0).label.as_ref(), "No record");
     assert_eq!(rank(Some(0), 5).label.as_ref(), "No record");
+    assert!(!rank(None, 0).recorded);
 
     let mut card = PlatformCard::new(core(), platform("claude"));
-    assert!(
-        !labels(&card.model(EN).chips).contains(&"No record"),
-        "hidden until loaded"
-    );
+    assert_eq!(card.model(EN).rank, None, "hidden until loaded");
+    assert_eq!(card.model(EN).recent, None, "hidden until loaded");
     card.lifetime = Some(LifetimeUsage {
         rank: Some(1),
         count: 9,
     });
-    assert!(labels(&card.model(EN).chips).contains(&"#1 · 9"));
+    assert_eq!(card.model(EN).rank.unwrap().label.as_ref(), "#1 · 9");
+}
+
+#[test]
+fn recent_calls_name_their_period_and_never_show_a_zero() {
+    let calls = |count| recent_stat(count, EN);
+    assert_eq!(calls(12).label.as_ref(), "12× · 30d");
+    assert_eq!(calls(12).tooltip.as_ref(), "12 calls in the last 30 days");
+    assert!(calls(12).recorded);
+    assert_eq!(calls(0).label.as_ref(), "— · 30d");
+    assert_eq!(calls(0).tooltip.as_ref(), "No calls in the last 30 days");
+    assert!(!calls(0).recorded);
+}
+
+#[test]
+fn reserved_action_slots_match_the_drawn_actions() {
+    fn check<S: Scenario>(card: S) {
+        assert_eq!(card.action_slots(), card.model(EN).actions.len());
+    }
+    check(CentralCard::new(core()));
+    check(PlatformCard::new(core(), platform("claude")));
+    let mut locked = PlatformCard::new(core(), platform("claude"));
+    locked.read_only = true;
+    check(locked);
+    check(ProjectCard::new(
+        core(),
+        platform("claude"),
+        ProjectOrigin::Central,
+    ));
+    for installable in [true, false] {
+        let mut market = MarketplaceCard::new(core());
+        market.installable = installable;
+        check(market);
+    }
+    check(SkillsCliCard::new(core()));
+    check(CollectionCard::new(core()));
+    for central in [true, false] {
+        check(VaultCard {
+            core: core(),
+            vault: "notes".into(),
+            central,
+        });
+    }
 }
 
 #[test]
@@ -206,7 +248,7 @@ fn plugin_merges_into_one_chip_and_skips_read_only() {
         model.source.as_ref().unwrap().label.as_ref(),
         "Plugin source"
     );
-    assert!(!labels(&model.chips).contains(&"Read-only"));
+    assert_eq!(model.read_only, None, "the plugin source says it");
     assert!(!model.selectable);
     assert!(actions(&model).is_empty());
     assert_eq!(model.detail, Some(PlatformAction::Detail));
@@ -215,7 +257,37 @@ fn plugin_merges_into_one_chip_and_skips_read_only() {
     let model = card.model(EN);
     assert!(actions(&model).is_empty());
     assert_eq!(model.source.unwrap().label.as_ref(), "Standalone");
-    assert!(labels(&model.chips).contains(&"Read-only"));
+    assert_eq!(model.read_only.unwrap().label.as_ref(), "Read-only");
+}
+
+#[test]
+fn a_platform_repository_is_the_source_with_the_central_page_color() {
+    let mut card = PlatformCard::new(core(), platform("claude"));
+    card.repository = Some("anthropics/skills".into());
+    let mut central = CentralCard::new(core());
+    central.repository = card.repository.clone();
+    let model = card.model(EN);
+    let source = model.source.unwrap();
+    assert_eq!(source.label.as_ref(), "anthropics/skills");
+    assert_eq!(
+        source.tooltip.as_deref(),
+        Some("anthropics/skills · Standalone · copy"),
+        "the tooltip still says how the copy got here"
+    );
+    assert!(model.source_dot.is_some());
+    assert_eq!(model.source_dot, central.model(EN).source_dot);
+    assert_eq!(model.read_only, None);
+
+    card.source_kind = SourceKind::Plugin;
+    let model = card.model(EN);
+    assert_eq!(
+        model.read_only.unwrap().label.as_ref(),
+        "Read-only",
+        "the repository replaced the plugin source that said so"
+    );
+    card.repository = None;
+    let source = card.model(EN).source.unwrap();
+    assert_eq!(source.tooltip.as_deref(), Some("Plugin source · Read-only"));
 }
 
 #[test]

@@ -12,6 +12,7 @@ use gpui::{
 use skillport_core::targets::TargetKind;
 
 use super::facet_panel::FacetPanelState;
+use super::pages::presentation;
 use super::palette::{CentralCommand, CentralPaletteInput, GroupByMode, PaletteAction};
 use super::route::Route;
 use crate::i18n::{self, keys, keys::central as c, keys::central::v2 as v, t, t_with};
@@ -124,13 +125,6 @@ fn ssh_needs_a_current_successful_probe_even_when_there_is_a_cached_library() {
     assert_eq!(gate(&state), Gate::Live);
 }
 
-fn presentation(settings: &Entity<SettingsModel>, cx: &App) -> Presentation {
-    super::pages::presentation(
-        PerfPage::Central,
-        settings.read(cx).presentation(ListPage::Central),
-    )
-}
-
 impl CentralPage {
     pub fn new(
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
@@ -143,7 +137,7 @@ impl CentralPage {
     ) -> Self {
         let settings = SettingsModel::global(cx);
         let mut view = View::parse("");
-        view.presentation = presentation(&settings, cx);
+        view.presentation = presentation(PerfPage::Central, cx);
         let list = cx.new(|cx| {
             CardList::new("central-cards", view.presentation, cx)
                 .selectable()
@@ -223,7 +217,7 @@ impl CentralPage {
                 this.sync_sources_observer(cx);
                 cx.notify();
             }),
-            cx.observe_in(&settings, window, |this, settings, window, cx| {
+            cx.observe_in(&settings, window, |this, _, window, cx| {
                 if this.language != i18n::language() {
                     this.language = i18n::language();
                     this.project(false, cx);
@@ -234,7 +228,7 @@ impl CentralPage {
                 this.repo_input.update(cx, |field, cx| {
                     field.set_placeholder(t(v::repositorySearchPlaceholder), window, cx)
                 });
-                let p = presentation(&settings, cx);
+                let p = presentation(PerfPage::Central, cx);
                 this.list
                     .update(cx, |list, cx| list.set_presentation(p, cx));
                 this.view.presentation = p;
@@ -382,7 +376,7 @@ impl CentralPage {
             self.repo_input
                 .update(cx, |field, cx| field.set_value("", window, cx));
             self.view = View::parse("");
-            self.view.presentation = presentation(&self.settings, cx);
+            self.view.presentation = presentation(PerfPage::Central, cx);
             self.sync_field(window, cx);
         }
         if self.retrying && gate(self.target.read(cx).state()) == Gate::Live {

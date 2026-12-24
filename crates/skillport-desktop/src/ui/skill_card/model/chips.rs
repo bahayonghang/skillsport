@@ -2,7 +2,7 @@
 
 use gpui::SharedString;
 
-use super::{CardGlyph, Chip, Dots, MAX_DOTS};
+use super::{CardGlyph, Chip, Dots, Stat, MAX_DOTS};
 use crate::i18n::{catalog, keys, Language};
 use crate::ui::skill_card::scenario::{
     InstallOrigin, LifetimeUsage, LinkType, LinkedProject, Placement, PlacementState, PlatformCard,
@@ -92,11 +92,9 @@ pub fn platform_origin(origin: Option<InstallOrigin>, link_type: LinkType) -> In
 pub fn platform_source_chip(card: &PlatformCard, language: Language) -> Chip {
     let tr = |key| catalog().t(language, key);
     if card.source_kind == SourceKind::Plugin {
-        return Chip::new(
-            Tone::Info,
-            tr(keys::platform::originPlugin),
-            Some(CardGlyph::Plugin),
-        );
+        let label = tr(keys::platform::originPlugin);
+        let tooltip = format!("{label} · {}", tr(keys::platform::readOnly));
+        return Chip::new(Tone::Info, label, Some(CardGlyph::Plugin)).tooltip(tooltip);
     }
     let link = match card.link_type {
         LinkType::Symlink => keys::platform::sourceSymlinkLabel,
@@ -124,9 +122,8 @@ pub fn platform_source_chip(card: &PlatformCard, language: Language) -> Chip {
     Chip::new(tone, label, Some(icon)).tooltip(tooltip)
 }
 
-/// "N× · 30d" usage chip; `None` for 0 or unknown.
-pub fn usage_chip(calls: Option<u32>, language: Language) -> Option<Chip> {
-    let calls = calls.filter(|calls| *calls > 0)?;
+/// "N× · 30d" and what it covers.
+fn recent_calls(calls: u32, language: Language) -> (String, SharedString) {
     let count = calls.to_string();
     let c = catalog();
     let label = format!(
@@ -136,40 +133,71 @@ pub fn usage_chip(calls: Option<u32>, language: Language) -> Option<Chip> {
             keys::skillUsage::badge::countShort,
             &[("count", &count)]
         ),
-        c.t_with(
-            language,
-            keys::skillUsage::badge::periodShort,
-            &[("days", "30")]
-        ),
+        recent_period(language),
     );
     let tooltip = c.t_with(
         language,
         keys::skillUsage::badge::tooltip,
         &[("count", &count), ("days", "30")],
     );
+    (label, tooltip)
+}
+
+fn recent_period(language: Language) -> SharedString {
+    catalog().t_with(
+        language,
+        keys::skillUsage::badge::periodShort,
+        &[("days", "30")],
+    )
+}
+
+/// "N× · 30d" usage chip; `None` for 0 or unknown.
+pub fn usage_chip(calls: Option<u32>, language: Language) -> Option<Chip> {
+    let calls = calls.filter(|calls| *calls > 0)?;
+    let (label, tooltip) = recent_calls(calls, language);
     Some(Chip::new(Tone::Neutral, label, None).tooltip(tooltip))
 }
 
-/// Lifetime rank chip: `#N · count`, or "No record" when the rank is missing
-/// or below 1.
-pub fn rank_chip(usage: LifetimeUsage, language: Language) -> Chip {
+/// Loaded calls of the last 30 days: "N× · 30d", or a dash without any.
+pub fn recent_stat(calls: u32, language: Language) -> Stat {
+    if calls > 0 {
+        let (label, tooltip) = recent_calls(calls, language);
+        return Stat {
+            label: label.into(),
+            tooltip,
+            recorded: true,
+        };
+    }
+    Stat {
+        label: format!("— · {}", recent_period(language)).into(),
+        tooltip: catalog().t_with(
+            language,
+            keys::skillUsage::badge::tooltipNone,
+            &[("days", "30")],
+        ),
+        recorded: false,
+    }
+}
+
+/// Loaded all-time rank: `#N · count`, or "No record" when the rank is
+/// missing or below 1.
+pub fn rank_stat(usage: LifetimeUsage, language: Language) -> Stat {
     let c = catalog();
     match usage.rank.filter(|rank| *rank >= 1) {
         Some(rank) => {
             let (rank, count) = (rank.to_string(), usage.count.to_string());
             let args = [("rank", rank.as_str()), ("count", count.as_str())];
-            Chip::new(Tone::Neutral, format!("#{rank} · {count}"), None).tooltip(c.t_with(
-                language,
-                keys::platform::usageRank::tooltip,
-                &args,
-            ))
+            Stat {
+                label: format!("#{rank} · {count}").into(),
+                tooltip: c.t_with(language, keys::platform::usageRank::tooltip, &args),
+                recorded: true,
+            }
         }
-        None => Chip::new(
-            Tone::Neutral,
-            c.t(language, keys::platform::usageRank::noRecord),
-            None,
-        )
-        .tooltip(c.t(language, keys::platform::usageRank::tooltipNoRecord)),
+        None => Stat {
+            label: c.t(language, keys::platform::usageRank::noRecord),
+            tooltip: c.t(language, keys::platform::usageRank::tooltipNoRecord),
+            recorded: false,
+        },
     }
 }
 

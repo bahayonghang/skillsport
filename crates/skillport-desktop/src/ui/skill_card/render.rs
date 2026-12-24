@@ -14,9 +14,10 @@ use super::super::icon::Icon;
 use super::super::state::{self, Preview};
 use super::super::status::Tone;
 use super::super::tooltip::flat_tooltip;
+use super::columns::{column, RowColumns};
 use super::controls;
 use super::layout::Presentation;
-use super::model::{install_dots, visible, CardModel, Chip, Dots, Summary, MAX_TAGS};
+use super::model::{install_dots, visible, CardModel, Chip, Dots, Summary};
 use super::selection::BarJoin;
 use crate::i18n::{keys, t, t_with};
 use crate::theme;
@@ -39,6 +40,10 @@ pub(super) struct Parts<A: 'static> {
     pub model: Rc<CardModel<A>>,
     /// Available width in grid columns. List rows share the list's measurement.
     pub columns: usize,
+    /// The optional columns of the List row.
+    pub list_columns: RowColumns,
+    /// Action slots to reserve in the List row (at least its own actions).
+    pub action_slots: usize,
     /// `Some(checked)` when the card shows its checkbox.
     pub checked: Option<bool>,
     pub on_toggle: Option<ClickHandler>,
@@ -99,8 +104,8 @@ impl<A: Copy + 'static> Parts<A> {
     }
 }
 
-/// A list row: bar, checkbox, name + source + summary, tags, install dots,
-/// status, actions (`DESIGN.md` "列表行").
+/// A list row: bar, checkbox, name + source + read-only mark + summary, the
+/// scenario's columns, actions (`DESIGN.md` "List 行").
 pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyElement {
     let tokens = theme::tokens(cx);
     let model = parts.model.clone();
@@ -111,8 +116,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
     } else {
         Tint::TRANSPARENT
     };
-    // Prioritize identity, selection and actions. At one grid column even
-    // empty metadata slots otherwise consume all the space for the name.
+    // Prioritize identity, selection and actions.
     let compact = parts.columns == 1;
     parts
         .root(&tokens)
@@ -151,6 +155,13 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                                 .flex_shrink(SOURCE_SHRINK)
                         }),
                 )
+                .children(model.read_only.as_ref().map(|c| {
+                    let key = model.key.clone();
+                    chip("read-only", c, geo::STATUS_W, &tokens)
+                        .debug_selector(move || format!("skill-card-read-only-{key}"))
+                        .min_w_0()
+                        .flex_shrink(SOURCE_SHRINK)
+                }))
                 .children(model.summary.as_ref().map(|s| {
                     let key = model.key.clone();
                     summary(s, &tokens)
@@ -159,34 +170,12 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                         .truncate()
                 })),
         )
-        .children((parts.columns >= 3).then(|| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(spacing::XS)
-                .w(geo::TAGS_W)
-                .flex_shrink_0()
-                .overflow_hidden()
-                .children(tag_chips(&model, MAX_TAGS, geo::TAG_MAX_W, &tokens))
-        }))
-        .children((!compact || model.status.is_none()).then(|| {
-            div()
-                .w(geo::DOTS_W)
-                .flex_shrink_0()
-                .children(dots(&model, &tokens))
-        }))
-        .children((!compact || model.status.is_some()).then(|| {
-            let key = model.key.clone();
-            div()
-                .w(geo::STATUS_W)
-                .flex_shrink_0()
-                .overflow_hidden()
-                .children(model.status.as_ref().map(|c| {
-                    chip("status", c, geo::STATUS_W, &tokens)
-                        .debug_selector(move || format!("skill-card-status-{key}"))
-                }))
-        }))
+        .children(
+            parts
+                .list_columns
+                .iter()
+                .map(|(kind, width)| column(*kind, *width, &model, &tokens)),
+        )
         .child(controls::actions(&parts, Presentation::List))
         .into_any_element()
 }
@@ -232,6 +221,10 @@ pub(super) fn name<A: Copy + 'static>(
         .semibold()
         .text_color(tokens.ink)
         .child(model.name.clone());
+    if model.name_tooltip {
+        let full = model.name.clone();
+        name = name.tooltip(move |window, cx| flat_tooltip(full.clone(), window, cx));
+    }
     if let Some(detail) = model.detail {
         let accent = tokens.accent_text;
         let has_root_click = parts.on_click.is_some();
@@ -377,7 +370,7 @@ pub(super) fn platform_names<A>(model: &CardModel<A>) -> String {
 
 /// Install dots (6 px each, at most six) or the count, with the platform
 /// names in the tooltip.
-fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
+pub(super) fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
     let names = platform_names(model);
     let tip = t_with(keys::skillCard::installedOn, &[("platforms", &names)]);
     let key = model.key.clone();

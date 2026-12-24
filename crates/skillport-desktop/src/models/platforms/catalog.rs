@@ -151,7 +151,7 @@ async fn read(core: CoreState, target: String, agent: String) -> IpcResult<Rows>
         names.dedup();
         let recent = usage::usage_get_skill_counts(&state, names.clone(), 30)
             .await
-            .unwrap_or_default();
+            .ok();
         let history = usage::usage_get_skill_usage_stats(&state, names, None)
             .await
             .ok();

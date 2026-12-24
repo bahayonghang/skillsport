@@ -143,10 +143,7 @@ fn row() -> Div {
 impl Page {
     fn new(deps: Deps, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
-        let presentation = super::pages::presentation(
-            PerfPage::Project,
-            settings.read(cx).presentation(ListPage::Project),
-        );
+        let presentation = super::pages::presentation(PerfPage::Project, cx);
         let list = cx.new(|cx| {
             CardList::new("project-skills", presentation, cx)
                 .perf_hooks(perf::measures(PerfPage::Project))
@@ -159,6 +156,9 @@ impl Page {
         })
         .detach();
         cx.observe_in(&settings, w, |p, _, w, cx| {
+            let view = super::pages::presentation(PerfPage::Project, cx);
+            p.list
+                .update(cx, |list, cx| list.show_presentation(view, cx));
             p.search.update(cx, |s, cx| {
                 s.set_placeholder(t(k::searchPlaceholder), w, cx)
             });

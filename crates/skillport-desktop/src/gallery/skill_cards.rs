@@ -136,6 +136,8 @@ fn scenario_cards(presentation: Presentation) -> Vec<AnyElement> {
     );
     linked.link_type = LinkType::Symlink;
     linked.install_origin = Some(InstallOrigin::Central);
+    linked.repository = Some("anthropics/skills".into());
+    linked.usage_30d = Some(6);
     linked.lifetime = Some(LifetimeUsage {
         rank: Some(2),
         count: 41,
@@ -146,6 +148,11 @@ fn scenario_cards(presentation: Presentation) -> Vec<AnyElement> {
     );
     plugin.source_kind = SourceKind::Plugin;
     plugin.read_only = true;
+    plugin.usage_30d = Some(0);
+    plugin.lifetime = Some(LifetimeUsage {
+        rank: None,
+        count: 0,
+    });
 
     let project = ProjectCard::new(
         CardCore::new("project-a", "deploy-checklist").description("Pre-deploy checks"),

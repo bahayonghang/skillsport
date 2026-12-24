@@ -190,3 +190,89 @@ fn skill_card_badges_scale_in_grid_and_stay_within_list_column_at_150_percent(
         "list status chip must stay within its 132 px column at 150% scale: {list_status:?}"
     );
 }
+
+/// Platform cards at every font scale and language: nothing leaves the row or
+/// the card, a figure that is cut off explains itself, and the name keeps room.
+#[gpui::test]
+fn platform_figures_stay_inside_rows_and_cards_at_high_scale_in_both_languages(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::i18n::{set_language, Language};
+    use skillport_desktop::ui::skill_card::{LifetimeUsage, PlatformCard, PlatformRef};
+    let _guard = FONT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (list, cx) = mount(cx, |_, cx| {
+        CardList::new("figures", Presentation::List, cx).selectable()
+    });
+    let mut wrong = Vec::new();
+    for language in [Language::En, Language::Zh] {
+        for percent in [100, 150] {
+            cx.update(|_, cx| {
+                set_language(language);
+                theme::set_font_preference(
+                    FontPreference {
+                        scale: FontScale::from_percent(percent).unwrap(),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            });
+            let mut card = PlatformCard::new(
+                CardCore::new("p", "audit-invoice-00118").description("Checks an invoice"),
+                PlatformRef::new("claude-code", "Claude Code"),
+            );
+            card.repository = Some("a-long-organisation/a-long-repository-name".into());
+            card.usage_30d = Some(1234);
+            card.lifetime = Some(LifetimeUsage {
+                rank: Some(123),
+                count: 12345,
+            });
+            list.update(cx, |list, cx| list.set_cards(vec![card], cx));
+            // 352 px leaves a single grid card at its 320 px minimum.
+            for (view, width) in [
+                (Presentation::Grid, 352.),
+                (Presentation::List, 352.),
+                (Presentation::List, 640.),
+                (Presentation::List, 1200.),
+            ] {
+                list.update(cx, |list, cx| list.set_presentation(view, cx));
+                cx.simulate_resize(gpui::size(px(width), px(400.)));
+                redraw(cx);
+                redraw(cx);
+                let outer = bounds(cx, "skill-card-p");
+                let mut check = |part: &'static str, least: f32, required: bool| {
+                    let Some(area) = cx.debug_bounds(part) else {
+                        if required {
+                            wrong.push(format!(
+                                "{language:?} {percent}% {view:?} {width}: no {part}"
+                            ));
+                        }
+                        return;
+                    };
+                    if area.left() < outer.left()
+                        || area.right() > outer.right()
+                        || area.top() < outer.top()
+                        || area.bottom() > outer.bottom()
+                        || area.size.width < px(least)
+                    {
+                        wrong.push(format!(
+                            "{language:?} {percent}% {view:?} {width}: {part} {area:?} in {outer:?}"
+                        ));
+                    }
+                };
+                let grid = view == Presentation::Grid;
+                check("skill-card-name-p", 120., true);
+                check("skill-card-select-p", 16., true);
+                check("skill-card-actions-p", 68., true);
+                check("skill-card-source-p", 40., grid);
+                check("skill-card-recent-p", 40., grid || width >= 1200.);
+                check("skill-card-rank-p", 40., grid || width >= 1200.);
+            }
+        }
+    }
+    // Always restore the process-wide values before the assertion can panic.
+    cx.update(|_, cx| {
+        set_language(Language::En);
+        theme::set_font_preference(FontPreference::default(), cx);
+    });
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
