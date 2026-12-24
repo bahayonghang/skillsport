@@ -9,7 +9,8 @@
 //! - `selection`, `layout`: selection, the joined bar, keyboard targets and
 //!   grid packing (pure).
 //! - `card`, `render`, `render_grid`: the element and its two layouts.
-//! - `controls`: embedded pointer targets; `list`: body clicks and keyboard input.
+//! - `controls`: embedded pointer targets; `list`: body clicks and keyboard input
+//!   (`list::rows` draws them).
 
 mod card;
 mod controls;
