@@ -3275,6 +3275,14 @@
     "expandPlatforms": "展开平台列表",
     "clearFilter": "显示全部平台",
     "removeSkillLabel": "从项目移除 {{name}}",
+    "groups": {
+      "installed": "已安装",
+      "available": "中央技能库中尚未安装",
+      "loading": "正在加载中央技能库…",
+      "installedToast": "已将“{{skill}}”安装到 {{platform}}：{{path}}",
+      "centralEmpty": "中央技能库也没有技能，暂时没有可以安装的内容。",
+      "openCentral": "打开中央技能页"
+    },
     "switches": {
       "all": "{{name}} 的全部安装位置",
       "label": "{{platforms}} · {{state}}",

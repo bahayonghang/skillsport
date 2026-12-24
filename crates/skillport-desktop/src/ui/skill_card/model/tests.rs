@@ -197,6 +197,7 @@ fn reserved_action_slots_match_the_drawn_actions() {
     check(locked);
     check(ProjectCard::new(core(), ProjectOrigin::Central));
     check(ProjectCard::new(core(), ProjectOrigin::Project));
+    check(ProjectCard::new(core(), ProjectOrigin::Available));
     for installable in [true, false] {
         let mut market = MarketplaceCard::new(core());
         market.installable = installable;
@@ -349,7 +350,8 @@ fn project_marketplace_and_collection_offer_only_their_actions() {
     project.switches = vec![PlatformToggle::new(
         platform("claude"),
         PlatformIconState::Installed,
-    )];
+    )]
+    .into();
     let model = project.model(EN);
     assert_eq!(actions(&model), [ProjectAction::Remove]);
     assert_eq!(model.detail, None);
@@ -372,6 +374,10 @@ fn project_marketplace_and_collection_offer_only_their_actions() {
     let model = project.model(EN);
     assert!(model.actions[0].enabled && !model.actions[1].enabled);
     assert_eq!(model.actions[1].tooltip.as_deref(), Some("wait"));
+    project.origin = ProjectOrigin::Available;
+    let model = project.model(EN);
+    assert_eq!(actions(&model), [ProjectAction::Locations]);
+    assert_eq!(model.platform_toggles.len(), 1, "one click installs it");
 
     let mut market = MarketplaceCard::new(core());
     market.publisher = Some("acme".into());

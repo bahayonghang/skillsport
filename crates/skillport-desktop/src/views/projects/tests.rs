@@ -10,6 +10,7 @@ use skillport_core::services::projects::{
 
 use super::*;
 use crate::ui::PlatformIconState;
+use crate::views::central::Row;
 
 const ROOT: &str = "Z:/nowhere/garden";
 
@@ -131,7 +132,26 @@ fn board(lock: Option<Lock>, pending: HashSet<(String, SkillsDirId)>) -> Switchb
     Switchboard::new(Arc::new(layout()), lock, pending)
 }
 
+/// Central as a library of these skills.
+fn central(ids: &[&str]) -> CentralSkills {
+    let row = |id: &&str| {
+        let skill = serde_json::json!({
+            "id": id, "uid": id, "name": id, "description": format!("About {id}"),
+            "file_path": "/x", "is_central": true, "scanned_at": "", "created_at": "",
+            "updated_at": "", "linked_agents": [], "shared_root_agents": [], "tags": [],
+            "is_source_unknown": true
+        });
+        Row::new(serde_json::from_value(skill).unwrap(), None, false)
+    };
+    let rows: Vec<_> = ids.iter().map(row).collect();
+    CentralSkills::Ready(Arc::new(Catalog::new(&rows)))
+}
+
 fn view(platform: &str, query: &str) -> Projection {
+    view_with(&central(&[]), platform, query)
+}
+
+fn view_with(central: &CentralSkills, platform: &str, query: &str) -> Projection {
     let view = View {
         platform: Some(platform.to_owned().into()),
         query: query.into(),
@@ -140,12 +160,20 @@ fn view(platform: &str, query: &str) -> Projection {
         ("lost".to_owned(), "Finds a way home".to_owned()),
         ("own".to_owned(), "Of the skill in Central".to_owned()),
     ]);
-    project(&board(None, HashSet::new()), &Arc::new(summaries), &view)
+    let board = board(None, HashSet::new());
+    project(&board, &Arc::new(summaries), central, &view)
 }
 
 fn names(projection: &Projection) -> Vec<&str> {
-    let cards = projection.cards.iter();
+    let cards = cards(&projection.installed).iter();
     cards.map(|card| card.core.name.as_ref()).collect()
+}
+
+fn cards(group: &Option<Group>) -> &[ProjectCard] {
+    match group {
+        Some(Group::Cards(cards)) => cards,
+        _ => &[],
+    }
 }
 
 fn ids(switches: &[Switch]) -> Vec<&str> {
@@ -174,7 +202,7 @@ fn the_filter_keeps_empty_platforms_and_counts_a_skill_once_per_row() {
     assert_eq!(names(&view("universal-agents", "")), ["linked", "old"]);
     assert_eq!(names(&view("other", "")), ["lost"]);
     let gone = view("trae", "");
-    assert_eq!((gone.active, gone.cards.len()), (0, 5), "an unknown row");
+    assert_eq!((gone.active, names(&gone).len()), (0, 5), "an unknown row");
 }
 
 #[test]
@@ -184,31 +212,24 @@ fn the_search_reads_name_description_and_summary_of_what_is_filtered() {
     assert_eq!(names(&view(ALL, "way home")), ["lost"]);
     assert_eq!(names(&view("kiro", "about")), ["linked", "own"]);
     // A summary describes the Central skill, not the project's namesake.
-    assert!(view(ALL, "in central").cards.is_empty());
+    assert!(names(&view(ALL, "in central")).is_empty());
 }
 
 #[test]
 fn cards_are_keyed_by_skill_and_own_ones_by_directory_too() {
     let shown = view(ALL, "");
-    let keys: HashSet<_> = shown.cards.iter().map(|card| &card.core.key).collect();
+    let shown = cards(&shown.installed);
+    let keys: HashSet<_> = shown.iter().map(|card| &card.core.key).collect();
     assert_eq!(keys.len(), 5);
     assert!(keys.contains(&SharedString::from("linked")));
-    let own: Vec<_> = shown
-        .cards
-        .iter()
-        .filter(|c| c.core.name == "own")
-        .collect();
+    let own: Vec<_> = shown.iter().filter(|c| c.core.name == "own").collect();
     for card in &own {
         assert!(card.core.key.starts_with("own@"), "{}", card.core.key);
         assert!(card.switches.is_empty());
         assert_eq!(card.installed.len(), 1);
         assert!(card.path.is_some());
     }
-    let linked = shown
-        .cards
-        .iter()
-        .find(|c| c.core.name == "linked")
-        .unwrap();
+    let linked = shown.iter().find(|c| c.core.name == "linked").unwrap();
     // The List dots stand for these two.
     let installed: Vec<_> = linked.installed.iter().map(|p| p.id.as_ref()).collect();
     assert_eq!(installed, ["universal-agents", "kiro"]);
@@ -271,4 +292,98 @@ fn a_write_shows_on_its_own_switch_and_locks_the_others() {
     assert!(!switches[1].status.contains(reason.as_ref()));
     let other = board.switches("old", board.installed("old"));
     assert!(other.iter().all(|s| s.state != PlatformIconState::Busy));
+}
+
+#[test]
+fn what_is_not_installed_from_central_is_the_second_group() {
+    // `linked` is installed; `own` only as the project's own skill.
+    let library = central(&["zeta", "linked", "own", "Alpha", "old"]);
+    let shown = view_with(&library, "kiro", "");
+    let ids = |projection: &Projection| -> Vec<String> {
+        let cards = cards(&projection.available).iter();
+        cards.map(|card| card.core.key.to_string()).collect()
+    };
+    assert_eq!(ids(&shown), ["Alpha", "own", "zeta"], "whatever the filter");
+    assert_eq!(names(&shown), ["linked", "own"]);
+    for card in cards(&shown.available) {
+        assert_eq!(card.origin, ProjectOrigin::Available);
+        assert!(card.installed.is_empty());
+        let platforms: Vec<_> = card
+            .switches
+            .iter()
+            .map(|s| s.platform.id.as_ref())
+            .collect();
+        assert_eq!(platforms, ["universal-agents", "claude-code", "kiro"]);
+    }
+    let shown = view_with(&library, ALL, "ABOUT z");
+    assert_eq!(ids(&shown), ["zeta"]);
+    assert_eq!(shown.installed, Some(Group::NoMatch));
+    assert_eq!(shown.blank, None);
+    // Everything installed: no second group.
+    assert_eq!(
+        view_with(&central(&["linked", "old"]), ALL, "").available,
+        None
+    );
+}
+
+#[test]
+fn an_occupied_place_only_changes_the_switches_of_that_skill() {
+    let mut layout = layout();
+    // What the core lists in .kiro: a folder for `old`, now one for `taken`.
+    layout.targets[2].occupy("taken", ProjectOccupant::ProjectSkill);
+    let claude = SkillsDirId::of(Path::new(&format!("{ROOT}/.claude/skills")));
+    let pending = HashSet::from([("busy".to_owned(), claude)]);
+    let board = Switchboard::new(Arc::new(layout), Some(Lock::Write), pending);
+    let library = central(&["busy", "free", "taken"]);
+    let shown = project(&board, &Default::default(), &library, &View::default());
+    let states: Vec<Vec<_>> = cards(&shown.available)
+        .iter()
+        .map(|card| card.switches.iter().map(|s| s.state).collect())
+        .collect();
+    use PlatformIconState::{Busy, Occupied, Uninstalled};
+    assert_eq!(
+        states,
+        [
+            [Uninstalled, Busy, Uninstalled],
+            [Uninstalled, Uninstalled, Uninstalled],
+            [Uninstalled, Uninstalled, Occupied],
+        ]
+    );
+}
+
+#[test]
+fn an_empty_group_says_why_and_only_two_make_an_empty_page() {
+    let library = central(&["zeta"]);
+    let shown = view_with(&library, "other", "zeta");
+    assert_eq!(shown.installed, Some(Group::NoMatch));
+    let nothing = view_with(&library, ALL, "nothing");
+    assert_eq!(nothing.blank, Some(Blank::NoMatch));
+    // The answer is not known while Central is not read.
+    for central in [
+        CentralSkills::Loading,
+        CentralSkills::Failed(IpcError::new("input.invalid", "x", true)),
+    ] {
+        let shown = view_with(&central, ALL, "nothing");
+        assert_eq!((shown.installed, shown.blank), (Some(Group::NoMatch), None));
+    }
+
+    let mut empty = layout();
+    empty.installed.clear();
+    let board = Switchboard::new(Arc::new(empty), None, HashSet::new());
+    let view = |platform: &str, central| {
+        let view = View {
+            platform: Some(platform.to_owned().into()),
+            query: String::new(),
+        };
+        project(&board, &Default::default(), central, &view)
+    };
+    let shown = view(ALL, &library);
+    assert_eq!((shown.installed, shown.blank), (None, None));
+    let shown = view("kiro", &library);
+    assert_eq!(shown.installed, Some(Group::NoneOn("KIRO".into())));
+    let shown = view("kiro", &central(&[]));
+    assert_eq!(
+        (shown.installed, shown.blank),
+        (None, Some(Blank::NoSkills))
+    );
 }

@@ -274,14 +274,31 @@ impl Fixture {
         cx: &'a mut TestAppContext,
         view: Presentation,
     ) -> (Harness, &'a mut VisualTestContext) {
+        let central_core = Some(self.core.clone());
+        self.open_with(
+            cx,
+            view,
+            ShellOptions {
+                central_core,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// [`Self::open`], with Central (and everything else) as `options` has it.
+    pub fn open_with<'a>(
+        &self,
+        cx: &'a mut TestAppContext,
+        view: Presentation,
+        options: ShellOptions,
+    ) -> (Harness, &'a mut VisualTestContext) {
         let (h, cx) = mount_shell_with(
             cx,
             ShellOptions {
                 project_source: Some(Arc::new(Gated(self.gate.clone()))),
-                central_core: Some(self.core.clone()),
                 platform_source: Some(Arc::new(Agents(self.db.clone()))),
                 start: Route::Project(self.id.clone().into()),
-                ..Default::default()
+                ..options
             },
         );
         h.settings.update(cx, |settings, cx| {
@@ -369,6 +386,26 @@ pub fn named(cx: &mut VisualTestContext, part: &str) -> Vec<String> {
         .filter(|label| label.contains(part))
         .map(ToOwned::to_owned)
         .collect()
+}
+
+/// The group of the page a card is in: the last heading above it.
+pub fn group_of(cx: &mut VisualTestContext, card: &str) -> Option<&'static str> {
+    redraw(cx);
+    let top = cx.debug_bounds(tag(format!("skill-card-{card}")))?.top();
+    let mut above = ["installed", "available"].into_iter().filter_map(|group| {
+        let heading = cx.debug_bounds(tag(format!("skill-group-{group}")))?;
+        (heading.top() <= top).then_some((heading.top(), group))
+    });
+    let first = above.next();
+    above.next().or(first).map(|(_, group)| group)
+}
+
+/// Wait until the page shows `card` in `group`.
+#[track_caller]
+pub fn grouped(cx: &mut VisualTestContext, card: &str, group: &str) {
+    until(cx, &format!("{card} is in {group}"), |cx| {
+        group_of(cx, card) == Some(group)
+    });
 }
 
 pub fn is_link(path: &Path) -> bool {

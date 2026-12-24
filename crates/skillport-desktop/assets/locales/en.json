@@ -3275,6 +3275,14 @@
     "expandPlatforms": "Expand the platform list",
     "clearFilter": "Show all platforms",
     "removeSkillLabel": "Remove {{name}} from project",
+    "groups": {
+      "installed": "Installed",
+      "available": "In Central, not installed here",
+      "loading": "Loading Central skills…",
+      "installedToast": "Installed “{{skill}}” for {{platform}}: {{path}}",
+      "centralEmpty": "Central Skills is empty too, so there is nothing to install from here yet.",
+      "openCentral": "Open Central Skills"
+    },
     "switches": {
       "all": "All install locations of {{name}}",
       "label": "{{platforms}} · {{state}}",

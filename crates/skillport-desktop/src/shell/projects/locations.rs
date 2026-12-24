@@ -4,7 +4,7 @@ use super::*;
 use crate::ui::{Dialog, PlatformIcon, Switch as SwitchControl};
 use crate::views::projects::{Op, Switch};
 use gpui::FocusHandle;
-use skillport_core::services::projects::LocationInstall;
+use skillport_core::services::projects::{LocationInstall, ProjectInstalledSkill, SkillLocationId};
 
 const KEY: &str = "project-locations";
 
@@ -51,6 +51,12 @@ impl Subject {
     }
 }
 
+/// An install through a switch, until the cards show it.
+pub(super) struct Arrival {
+    skill: SharedString,
+    location: SkillLocationId,
+}
+
 /// Where the keyboard was when a card was acted on. The write can take away
 /// the switch or the whole card; the focus then goes back to the list.
 pub(super) struct Held {
@@ -71,6 +77,30 @@ impl Page {
             skill: skill.to_owned(),
             name: name.to_owned().into(),
         })
+    }
+
+    /// The skill of the card keyed `key`, with its installs if it has any. The
+    /// key of a Central skill is its id, installed or not.
+    fn installed(&self, key: &str) -> Option<&ProjectInstalledSkill> {
+        self.board.as_ref()?.installed(key)
+    }
+
+    fn card_subject(&self, key: &SharedString) -> Option<Subject> {
+        if let Some(skill) = self.installed(key) {
+            return self.subject(&skill.skill_id, &skill.name);
+        }
+        let name = self.catalog.as_ref()?.name(key)?;
+        self.subject(key, name)
+    }
+
+    /// The switches of a card, as it was drawn.
+    fn switches(&self, key: &SharedString) -> Vec<Switch> {
+        let Some(board) = &self.board else {
+            return vec![];
+        };
+        let installed = self.installed(key);
+        let skill = installed.map_or(key.as_ref(), |skill| &skill.skill_id);
+        board.switches(skill, installed)
     }
 
     pub(super) fn hold(
@@ -114,15 +144,11 @@ impl Page {
         let Some(held) = self.held.take_if(|held| !held.dialog && !waiting) else {
             return;
         };
-        let there = self.list.read(cx).keys().contains(&held.key)
+        // A card that moved, to the other group for example, was drawn anew.
+        let there = self.list.read(cx).keys().get(held.index) == Some(&held.key)
             && held.platform.as_ref().is_none_or(|platform| {
-                self.board.as_ref().is_some_and(|board| {
-                    let skill = board.installed(&held.key);
-                    skill.is_some_and(|skill| {
-                        let mut switches = board.switches(&skill.skill_id, Some(skill)).into_iter();
-                        switches.any(|switch| switch.platform.id == *platform)
-                    })
-                })
+                let mut switches = self.switches(&held.key).into_iter();
+                switches.any(|switch| switch.platform.id == *platform)
             });
         let now = w.focused(cx);
         if there || now.is_some() && now != held.focus {
@@ -142,17 +168,11 @@ impl Page {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(board) = self.board.clone() else {
-            return;
-        };
-        let Some(skill) = board.installed(key) else {
-            return;
-        };
-        let mut switches = board.switches(&skill.skill_id, Some(skill)).into_iter();
+        let mut switches = self.switches(key).into_iter();
         let Some(switch) = switches.find(|switch| switch.platform.id == *platform) else {
             return;
         };
-        let Some(subject) = self.subject(&skill.skill_id, &skill.name) else {
+        let Some(subject) = self.card_subject(key) else {
             return;
         };
         let asks = matches!(&switch.op, Op::Remove(place) if place.ask);
@@ -162,15 +182,11 @@ impl Page {
 
     /// The dialog with every install location of a Central skill.
     pub(super) fn locations(&mut self, key: &SharedString, w: &mut Window, cx: &mut Context<Self>) {
-        let board = self.board.clone();
-        let Some(skill) = board.as_ref().and_then(|board| board.installed(key)) else {
-            return;
-        };
-        let Some(subject) = self.subject(&skill.skill_id, &skill.name) else {
+        let Some(subject) = self.card_subject(key) else {
             return;
         };
         self.hold(key, None, true, w, cx);
-        let title = t_with(k::locations::title, &[("name", &skill.name)]);
+        let title = t_with(k::locations::title, &[("name", &subject.name)]);
         let epoch = subject.model.read(cx).epoch;
         let body = cx.new(|cx| {
             cx.observe_in(&subject.model, w, move |_, model, w, cx| {
@@ -192,9 +208,51 @@ impl Page {
             .open(w, cx);
     }
 
+    /// Once the write is read back, say where a skill went if its card is in
+    /// a folded group or filtered out.
+    pub(super) fn tell_arrival(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = &self.id else {
+            return;
+        };
+        let waiting = self.task.is_some() || self.deps.model.read(cx).writing(id);
+        let Some(arrival) = self.arrival.take_if(|_| !waiting) else {
+            return;
+        };
+        if self.list.read(cx).keys().contains(&arrival.skill) {
+            return;
+        }
+        let place = self.switches(&arrival.skill).into_iter().find_map(|s| {
+            let Op::Remove(place) = s.op else {
+                return None;
+            };
+            (place.location == arrival.location).then_some(place)
+        });
+        if let (Some(place), Some(skill)) = (place, self.installed(&arrival.skill)) {
+            let args = [
+                ("skill", skill.name.as_str()),
+                ("platform", &place.platform),
+                ("path", &place.path),
+            ];
+            let text = t_with(k::groups::installedToast, &args);
+            w.defer(cx, move |w, cx| Toast::success(text).push(w, cx));
+        }
+    }
+
     /// What a finished write has to say. Everything else shows on the cards.
-    pub(super) fn report(&self, event: &Finished, w: &mut Window, cx: &mut App) {
+    pub(super) fn report(&mut self, event: &Finished, w: &mut Window, cx: &mut App) {
         match &event.0 {
+            Ok(Changed::InstalledAt {
+                id,
+                skill,
+                outcome:
+                    LocationInstall::Installed { location, .. }
+                    | LocationInstall::AlreadyInstalled { location },
+            }) if self.id.as_deref() == Some(id) => {
+                self.arrival = Some(Arrival {
+                    skill: skill.clone().into(),
+                    location: location.clone(),
+                });
+            }
             Ok(Changed::InstalledAt {
                 skill,
                 outcome: LocationInstall::Occupied { path },

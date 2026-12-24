@@ -66,6 +66,7 @@
 //! ```
 
 use std::fmt::Debug;
+use std::sync::Arc;
 
 use gpui::SharedString;
 
@@ -320,6 +321,8 @@ pub enum ProjectOrigin {
     Central,
     /// A skill of the project itself: one card per location.
     Project,
+    /// In Central and not installed in the project from there.
+    Available,
 }
 
 /// A skill of a project, with every place it is installed in.
@@ -330,8 +333,9 @@ pub struct ProjectCard {
     /// The install locations (one dot each in List view).
     pub installed: Vec<PlatformRef>,
     /// The platform switches in the Grid footer; empty for a skill of the
-    /// project itself, which is installed nowhere else.
-    pub switches: Vec<PlatformToggle>,
+    /// project itself, which is installed nowhere else. Thousands of cards of
+    /// skills that are not installed share the same ones.
+    pub switches: Arc<[PlatformToggle]>,
     /// Where a skill of the project itself is; the source chip's tooltip.
     pub path: Option<SharedString>,
     /// Why nothing can be removed for now (disables it, shown as its tooltip).

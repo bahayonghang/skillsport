@@ -3,7 +3,7 @@
 use gpui::TestAppContext;
 use skillport_desktop::ui::skill_card::Presentation::Grid;
 
-use crate::fixture::{gone, is_link, named, shown, tap, until, wait, Fixture};
+use crate::fixture::{grouped, is_link, named, shown, tap, until, wait, Fixture};
 use crate::support::ui::{modal_ids, press, redraw};
 
 /// Enough platforms for more locations than a card shows.
@@ -79,7 +79,7 @@ fn more_platforms_than_fit_are_all_managed_in_the_dialog(cx: &mut TestAppContext
     until(cx, "read back", |cx| named(cx, "working").is_empty());
     tap(cx, "project-location-claude-code");
     until(cx, "nothing is installed", |cx| fx.recorded(cx).is_empty());
-    gone(cx, "skill-card-alpha");
+    grouped(cx, "alpha", "available");
     assert_eq!(modal_ids(cx), ["project-locations"]);
     until(cx, "read back", |cx| named(cx, "working").is_empty());
     tap(cx, "project-location-kiro");
@@ -87,7 +87,7 @@ fn more_platforms_than_fit_are_all_managed_in_the_dialog(cx: &mut TestAppContext
         fx.recorded(cx) == [".kiro/skills/alpha"]
     });
     press(cx, "escape");
-    wait(cx, "skill-card-alpha");
+    grouped(cx, "alpha", "installed");
 }
 
 #[gpui::test]
