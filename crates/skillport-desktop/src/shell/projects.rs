@@ -27,7 +27,7 @@ use crate::{
     },
     views::{
         platform_targets::CategoryVisibility,
-        projects::{self as view, native, Facet, Lock, Switchboard, View},
+        projects::{self as view, native, Blank, Facet, Lock, Switchboard, View},
     },
 };
 use gpui::{
@@ -39,6 +39,7 @@ use skillport_core::services::projects::ProjectDto;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 mod detail;
+mod groups;
 mod header;
 mod install;
 mod locations;
@@ -117,9 +118,14 @@ struct Page {
     platform: HashMap<SharedString, SharedString>,
     facets: Vec<Facet>,
     active: usize,
+    blank: Option<Blank>,
+    /// Central as the cards were last asked for, and what was made of it.
+    library: groups::Library,
+    catalog: Option<groups::Prepared>,
     /// What the cards on screen were drawn from: a click means what it shows.
     board: Option<Arc<Switchboard>>,
     held: Option<locations::Held>,
+    arrival: Option<locations::Arrival>,
     shown: Shown,
     task: Option<Task<()>>,
     /// The page itself, for when what had the keyboard is not drawn any more.
@@ -161,6 +167,7 @@ impl Page {
         let presentation = super::pages::presentation(PerfPage::Project, cx);
         let list = cx.new(|cx| {
             CardList::new("project-skills", presentation, cx)
+                .remember_folds()
                 .perf_hooks(perf::measures(PerfPage::Project))
         });
         let search = ui::input_state(t(k::searchPlaceholder), w, cx);
@@ -219,9 +226,20 @@ impl Page {
             if !model.read(cx).local {
                 p.rows.clear();
                 p.platform.clear();
+                p.catalog = None;
                 p.clear_cards(cx);
             }
             p.refresh(false, cx);
+        })
+        .detach();
+        cx.observe(&deps.central, |p, central, cx| {
+            let library = groups::Library::of(central.read(cx));
+            if !p.library.same(&library) {
+                p.library = library;
+                if p.id.is_some() {
+                    p.refresh(false, cx);
+                }
+            }
         })
         .detach();
         // The core decides which locations there are from these settings.
@@ -235,6 +253,7 @@ impl Page {
         .detach();
         cx.on_focus_lost(w, Self::take_focus).detach();
         let shown = shown(deps.platforms.read(cx));
+        let library = groups::Library::of(deps.central.read(cx));
         let mut page = Self {
             deps,
             id: None,
@@ -248,8 +267,12 @@ impl Page {
             platform: HashMap::new(),
             facets: vec![],
             active: 0,
+            blank: None,
+            library,
+            catalog: None,
             board: None,
             held: None,
+            arrival: None,
             shown,
             task: None,
             focus: cx.focus_handle(),
@@ -272,8 +295,11 @@ impl Page {
     fn clear_cards(&mut self, cx: &mut Context<Self>) {
         self.facets.clear();
         self.board = None;
+        self.blank = None;
         self.held = None;
-        self.list.update(cx, |list, cx| list.set_cards(vec![], cx));
+        self.arrival = None;
+        // Not `set_cards`: the folded groups stay folded.
+        self.list.update(cx, |list, cx| list.set_groups(vec![], cx));
     }
     /// `typed`: a search changed, so wait for the next key.
     fn refresh(&mut self, typed: bool, cx: &mut Context<Self>) {
@@ -294,6 +320,7 @@ impl Page {
             return;
         };
         let summaries = model.summaries(id);
+        let (library, catalog) = (self.library.clone(), self.catalog.clone());
         let filter = View {
             platform: self.platform.get(id).cloned(),
             query: self.query.read(cx).value().to_string(),
@@ -306,16 +333,21 @@ impl Page {
             if let Some(timer) = timer {
                 timer.await;
             }
-            let shown = view::project(&board, &summaries, &filter);
-            (board, shown)
+            let catalog = library.prepare(catalog);
+            let central = library.central(catalog.as_ref());
+            let shown = view::project(&board, &summaries, &central, &filter);
+            (board, catalog, shown)
         });
         self.task = Some(cx.spawn(async move |this, cx| {
-            let (board, shown) = work.await;
+            let (board, catalog, shown) = work.await;
             this.update(cx, |p, cx| {
                 p.board = Some(Arc::new(board));
                 p.facets = shown.facets;
                 p.active = shown.active;
-                p.list.update(cx, |l, cx| l.set_cards(shown.cards, cx));
+                p.blank = shown.blank;
+                p.catalog = catalog;
+                let groups = p.groups(shown.installed, shown.available, cx);
+                p.list.update(cx, |l, cx| l.set_groups(groups, cx));
                 p.task = None;
                 if let Some(sample) = sample {
                     perf::search_results_applied(sample);
@@ -348,6 +380,7 @@ fn shown(platforms: &PlatformModel) -> Shown {
 
 impl Render for Page {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.tell_arrival(w, cx);
         self.keep_focus(w, cx);
         self.content(w, cx).track_focus(&self.focus)
     }

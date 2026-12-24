@@ -9,7 +9,8 @@ use skillport_desktop::theme::{self, tokens::Mode, Appearance};
 use skillport_desktop::ui::skill_card::Presentation::{self, Grid, List};
 
 use crate::fixture::{
-    bounds, focused, gone, in_dialog, named, shown, tab_to, tap, until, wait, Fixture,
+    bounds, enter_opens, focused, gone, grouped, in_dialog, named, shown, tab_to, tap, until, wait,
+    Fixture,
 };
 use crate::support::shell::{settle, Harness};
 use crate::support::ui::{modal_ids, press, redraw};
@@ -79,6 +80,34 @@ fn a_plain_click_on_a_list_row_opens_one_detail(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_plain_click_on_a_grid_card_opens_one_detail(cx: &mut TestAppContext) {
     a_plain_click_opens_one_detail(cx, Grid);
+}
+
+#[gpui::test]
+fn a_skill_that_is_not_installed_here_opens_its_full_detail(cx: &mut TestAppContext) {
+    for view in [List, Grid] {
+        let fx = Fixture::new(cx, &["alpha", "beta", "gamma"]);
+        fx.install(cx, "alpha", "claude-code", "symlink");
+        let (_, cx) = fx.open(cx, view);
+        // Neither the first card of its group nor of the page.
+        grouped(cx, "gamma", "available");
+        let at = body(cx, "gamma");
+        click(cx, at, Modifiers::default());
+        assert_eq!(modal_ids(cx), ["skill-detail"], "{view:?}");
+        for part in [
+            "skill-markdown",
+            "detail-modal-install",
+            "detail-collections",
+        ] {
+            wait(cx, part);
+        }
+        assert!(!shown(cx, "project-preview-path"), "{view:?}");
+        assert!(in_dialog(cx, "Heading").contains(&"gamma".to_owned()));
+        press(cx, "escape");
+        assert!(modal_ids(cx).is_empty(), "exactly one: {view:?}");
+        enter_opens(cx, "gamma");
+        grouped(cx, "gamma", "available");
+        assert_eq!(fx.gate.writes(), 0);
+    }
 }
 
 #[gpui::test]

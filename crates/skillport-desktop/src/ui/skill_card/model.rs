@@ -463,7 +463,7 @@ impl Scenario for ProjectCard {
     fn action_slots(&self) -> usize {
         match self.origin {
             ProjectOrigin::Central => 2,
-            ProjectOrigin::Project => 1,
+            ProjectOrigin::Project | ProjectOrigin::Available => 1,
         }
     }
 
@@ -476,7 +476,7 @@ impl Scenario for ProjectCard {
         let name = self.core.name.as_ref();
         let mut model = CardModel::new(&self.core);
         let source = match self.origin {
-            ProjectOrigin::Central => Chip::new(
+            ProjectOrigin::Central | ProjectOrigin::Available => Chip::new(
                 Tone::Info,
                 c.t(language, keys::platform::sourceCentral),
                 Some(CardGlyph::Central),
@@ -493,14 +493,17 @@ impl Scenario for ProjectCard {
         });
         model.detail = Some(ProjectAction::Detail);
         model.platforms = self.installed.clone();
-        if self.origin == ProjectOrigin::Central {
-            model.platform_toggles = self.switches.clone();
+        if self.origin != ProjectOrigin::Project {
+            model.platform_toggles = self.switches.to_vec();
             model.all_platforms = Some(named(language, keys::projects::switches::all, name));
             model.actions.push(ActionSpec::new(
                 ProjectAction::Locations,
                 CardGlyph::Plus,
                 named(language, keys::central::installLabel, name),
             ));
+        }
+        if self.origin == ProjectOrigin::Available {
+            return model;
         }
         let mut remove = ActionSpec::new(
             ProjectAction::Remove,

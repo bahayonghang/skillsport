@@ -1,7 +1,7 @@
 //! One project: the platform filter, the search and the skill cards.
 use super::*;
 use crate::ui::{CommandBar, FacetLeading, FacetPanel, FacetRow, FacetSectionTier, Glyph};
-use crate::views::projects::{ALL, OTHER};
+use crate::views::projects::{Blank, ALL, OTHER};
 
 /// The one group of the filter panel.
 const GROUPS: &[&str] = &["platforms"];
@@ -32,10 +32,9 @@ impl Page {
                     ),
             );
         }
-        let Some(board) = &self.board else {
+        if self.board.is_none() {
             return root.child(ui::skeleton_rows("project-loading", 5, size::LIST_ROW));
-        };
-        let empty = board.layout().installed.is_empty();
+        }
         let scanning = model.is_scanning(id);
         let results = div()
             .flex()
@@ -49,7 +48,7 @@ impl Page {
                     .debug_selector(|| "project-results".into())
                     .flex_1()
                     .min_h_0()
-                    .child(self.results(empty, scanning, cx)),
+                    .child(self.results(scanning, cx)),
             );
         root.child(
             div()
@@ -83,46 +82,42 @@ impl Page {
     }
 
     /// The cards, or why there are none.
-    fn results(&self, empty: bool, scanning: bool, cx: &Context<Self>) -> AnyElement {
-        if self.task.is_some() || !self.list.read(cx).is_empty() {
-            return self.list.clone().into_any_element();
+    fn results(&self, scanning: bool, cx: &Context<Self>) -> AnyElement {
+        match self.blank {
+            None => self.list.clone().into_any_element(),
+            Some(Blank::NoSkills) => {
+                let title = if scanning { k::scanning } else { k::noSkills };
+                let state = EmptyState::new("project-empty", t(title))
+                    .description(t(k::groups::centralEmpty))
+                    .action(
+                        div()
+                            .debug_selector(|| "project-open-central".into())
+                            .child(
+                                Button::new("open-central", t(k::groups::openCentral))
+                                    .on_click(cx.listener(|p, _, _, cx| p.go(Route::Central, cx))),
+                            ),
+                    );
+                blank("project-empty", state)
+            }
+            Some(Blank::NoMatch) => {
+                let query = self.query.read(cx).value();
+                let title = t_with(keys::platform::noMatch, &[("query", query.trim())]);
+                let clear = Button::new("clear-search", t(k::clearSearch)).on_click(cx.listener(
+                    |p, _, w, cx| {
+                        p.query.update(cx, |s, cx| s.set_value("", w, cx));
+                        p.refresh(false, cx);
+                    },
+                ));
+                let clear = div()
+                    .debug_selector(|| "project-clear-search".into())
+                    .child(clear);
+                let state = EmptyState::new("project-no-match", title).action(clear);
+                blank("project-no-match", state)
+            }
         }
-        if empty {
-            let title = if scanning { k::scanning } else { k::noSkills };
-            let state = EmptyState::new("project-empty", t(title)).description(t(k::noSkillsHint));
-            return blank("project-empty", state);
-        }
-        let query = self.query.read(cx).value();
-        if !query.trim().is_empty() {
-            let title = t_with(keys::platform::noMatch, &[("query", query.trim())]);
-            let state =
-                EmptyState::new("project-no-match", title).action(
-                    div()
-                        .debug_selector(|| "project-clear-search".into())
-                        .child(Button::new("clear-search", t(k::clearSearch)).on_click(
-                            cx.listener(|p, _, w, cx| {
-                                p.query.update(cx, |s, cx| s.set_value("", w, cx));
-                                p.refresh(false, cx);
-                            }),
-                        )),
-                );
-            return blank("project-no-match", state);
-        }
-        let platform = self.facets.get(self.active).map(|facet| facet.name.clone());
-        let platform = platform.unwrap_or_default();
-        let state = EmptyState::new(
-            "project-empty",
-            t_with(k::noSkillsForCli, &[("cli", &platform)]),
-        )
-        .description(t(k::noSkillsHint))
-        .action(
-            Button::new("clear-filter", t(k::clearFilter))
-                .on_click(cx.listener(|p, _, _, cx| p.filter(ALL.into(), cx))),
-        );
-        blank("project-empty", state)
     }
 
-    fn filter(&mut self, platform: SharedString, cx: &mut Context<Self>) {
+    pub(super) fn filter(&mut self, platform: SharedString, cx: &mut Context<Self>) {
         if let Some(id) = self.id.clone() {
             self.platform.insert(id, platform);
             self.refresh(false, cx);

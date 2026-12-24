@@ -463,6 +463,8 @@ pub struct ShellOptions {
     pub system: SystemSettings,
     /// Central loads fail with this message (until the test clears it).
     pub central_error: Option<&'static str>,
+    /// While `false`, Central loads wait.
+    pub central_open: Option<Arc<Mutex<bool>>>,
     /// Override the installed font catalog for Settings › Appearance › Fonts.
     pub fonts: Option<FontCatalog>,
     /// Extra persisted settings pre-seeded before `SettingsModel` loads.
@@ -486,6 +488,7 @@ impl Default for ShellOptions {
             onboarding_completed: true,
             system: SystemSettings::WINDOWS_11_DEFAULTS,
             central_error: None,
+            central_open: None,
             dashboard: None,
             usage: None,
             obsidian: None,
@@ -575,6 +578,7 @@ pub fn mount_shell_with(
             let loads = central_loads.clone();
             let failing = central_error.clone();
             let empty = central_empty.clone();
+            let open = options.central_open;
             let central = cx.new(|cx| {
                 if let Some(core) = options.central_core {
                     let model=CentralModel::production(core,cx);
@@ -588,7 +592,11 @@ pub fn mount_shell_with(
                         loads.fetch_add(1, Ordering::SeqCst);
                         let error = *failing.lock().unwrap();
                         let empty = empty.load(Ordering::SeqCst);
+                        let open = open.clone();
                         Box::pin(async move {
+                            while open.as_ref().is_some_and(|gate| !*gate.lock().unwrap()) {
+                                tokio::time::sleep(Duration::from_millis(2)).await;
+                            }
                             match error {
                                 Some(error) => Err(skillport_core::ipc_error::IpcError::new(
                                     "internal.unexpected",

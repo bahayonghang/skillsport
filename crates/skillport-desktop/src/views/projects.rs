@@ -1,17 +1,21 @@
 //! What the project page shows of a [`ProjectSkillLayout`]: the platform
-//! filter, the search and one card per skill. The core has already grouped
-//! records into locations; nothing here merges platforms again.
+//! filter, the search and one card per skill, then the Central skills that are
+//! not installed. The core has already grouped records into locations; nothing
+//! here merges platforms again.
+mod available;
 mod switches;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::SharedString;
+use skillport_core::ipc_error::IpcError;
 use skillport_core::services::projects::{ProjectInstalledSkill, ProjectSkillOrigin};
 
 use super::platform_targets::compare_names;
 use crate::i18n::{keys::projects as k, t};
 use crate::ui::skill_card::{CardCore, PlatformToggle, ProjectCard, ProjectOrigin};
+pub use available::{Catalog, CentralSkills};
 pub use switches::{Lock, Op, Place, Slot, Switch, Switchboard};
 
 /// The filter row of all platforms.
@@ -40,7 +44,45 @@ pub struct Projection {
     pub facets: Vec<Facet>,
     /// The filter in effect: an index into `facets`.
     pub active: usize,
-    pub cards: Vec<ProjectCard>,
+    /// `None`: nothing is installed at all.
+    pub installed: Option<Group>,
+    /// `None`: Central has nothing the project does not have.
+    pub available: Option<Group>,
+    /// Both groups together have nothing to show.
+    pub blank: Option<Blank>,
+}
+
+/// The cards of one group, or why it has none.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Group {
+    Cards(Vec<ProjectCard>),
+    /// Nothing installed on the platform of the filter, by name.
+    NoneOn(SharedString),
+    NoMatch,
+    Loading,
+    Failed(IpcError),
+}
+
+impl Group {
+    fn of(cards: Vec<ProjectCard>) -> Self {
+        if cards.is_empty() {
+            Self::NoMatch
+        } else {
+            Self::Cards(cards)
+        }
+    }
+
+    fn settled_empty(&self) -> bool {
+        matches!(self, Self::NoneOn(_) | Self::NoMatch)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blank {
+    /// The search finds nothing in either group.
+    NoMatch,
+    /// Nothing is installed, and Central is empty.
+    NoSkills,
 }
 
 /// A card's key: a Central skill is one card wherever it is installed, a
@@ -68,6 +110,7 @@ pub fn native(path: &str) -> String {
 pub fn project(
     board: &Switchboard,
     summaries: &Arc<HashMap<String, String>>,
+    central: &CentralSkills,
     view: &View,
 ) -> Projection {
     let skills = &board.layout().installed;
@@ -140,9 +183,25 @@ pub fn project(
         }
         card
     };
+    let cards: Vec<_> = shown.into_iter().map(card).collect();
+    let available = available::group(board, central, &query);
+    let mut installed = (!skills.is_empty() || active > 0).then(|| match &facets[active] {
+        facet if facet.count == 0 => Group::NoneOn(facet.name.clone()),
+        _ => Group::of(cards),
+    });
+    let none = |group: &Option<Group>| group.as_ref().is_none_or(Group::settled_empty);
+    let blank = if skills.is_empty() && available.is_none() {
+        installed = None;
+        Some(Blank::NoSkills)
+    } else {
+        let nothing = !query.is_empty() && none(&installed) && none(&available);
+        nothing.then_some(Blank::NoMatch)
+    };
     Projection {
         active,
-        cards: shown.into_iter().map(card).collect(),
+        installed,
+        available,
+        blank,
         facets,
     }
 }

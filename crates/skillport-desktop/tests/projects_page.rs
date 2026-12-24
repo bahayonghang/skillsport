@@ -1,4 +1,6 @@
 //! Projects, opened from the actual shell and routed through the shared model.
+#[path = "projects_page/available.rs"]
+mod available;
 #[path = "projects_page/detail.rs"]
 mod detail;
 #[path = "projects_page/dialog.rs"]
@@ -194,7 +196,7 @@ fn project_install_copies_to_universal_and_uninstalls_only_that_skill(cx: &mut T
     tap(cx, "project-target-kiro");
     tap(cx, "project-copy");
     tap(cx, "project-install-confirm");
-    wait(cx, "skill-card-alpha-skill");
+    fixture::grouped(cx, "alpha-skill", "installed");
     assert!(file.is_file());
     assert!(!dir
         .path()

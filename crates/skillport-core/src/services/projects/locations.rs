@@ -185,6 +185,10 @@ impl ProjectInstallTarget {
     /// What installing `skill_id` here would find in the way. Ask only for a
     /// skill without a location in this directory: its own files count too.
     pub fn occupant(&self, skill_id: &str) -> Option<ProjectOccupant> {
+        // Asked for every skill of Central; most directories are empty.
+        if self.entries.is_empty() {
+            return None;
+        }
         self.entries.get(&slot_name(skill_id)).copied()
     }
 }

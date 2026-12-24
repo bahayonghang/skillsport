@@ -253,6 +253,15 @@ impl Switchboard {
         switches
     }
 
+    /// Whether every switch of a Central skill that is not installed is free,
+    /// as [`Self::switches`] has them for a name nothing is known about.
+    pub(super) fn all_free(&self, skill_id: &str) -> bool {
+        self.slots.iter().all(|slot| {
+            let target = &self.layout.targets[slot.target];
+            target.occupant(skill_id).is_none() && !self.busy(skill_id, &slot.dir)
+        })
+    }
+
     /// The platforms a skill is installed on, in the order of its switches.
     pub fn platforms(&self, skill: &ProjectInstalledSkill) -> Vec<PlatformRef> {
         let switches = self.places(skill).into_iter();

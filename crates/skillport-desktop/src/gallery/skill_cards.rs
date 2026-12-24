@@ -165,7 +165,8 @@ fn scenario_cards(presentation: Presentation) -> Vec<AnyElement> {
         PlatformToggle::new(platform("grok", "Grok"), PlatformIconState::Occupied),
         PlatformToggle::new(platform("trae", "Trae"), PlatformIconState::Uninstalled)
             .enabled(false),
-    ];
+    ]
+    .into();
     let mut market = MarketplaceCard::new(
         CardCore::new("market-a", "data-analysis").description("Explore CSV and Parquet data"),
     );

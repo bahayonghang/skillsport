@@ -5,7 +5,9 @@ use skillport_core::test_support::{symlink_dir, write_skill_md};
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation::Grid;
 
-use crate::fixture::{gone, is_link, named, nodes, shown, tab_to, tap, until, wait, Fixture};
+use crate::fixture::{
+    enter_opens, gone, grouped, is_link, named, nodes, shown, tab_to, tap, until, wait, Fixture,
+};
 use crate::support::shell::settle;
 use crate::support::ui::{modal_ids, press, redraw, toast_messages};
 
@@ -52,13 +54,13 @@ fn a_switch_links_a_skill_and_removes_the_link_again(cx: &mut TestAppContext) {
     settle(cx, linked);
     wait(cx, "skill-card-platform-alpha-kiro");
     tap(cx, "skill-card-platform-alpha-kiro");
-    gone(cx, "skill-card-alpha");
+    grouped(cx, "alpha", "available");
     settle(cx, |cx| !linked(cx));
 }
 
 #[gpui::test]
 fn the_keyboard_stays_where_the_change_was_made(cx: &mut TestAppContext) {
-    let fx = Fixture::new(cx, &["alpha", "beta"]);
+    let fx = Fixture::new(cx, &["alpha", "beta", "gamma"]);
     fx.install(cx, "alpha", "claude-code", "symlink");
     fx.install(cx, "beta", "claude-code", "symlink");
     let (_, cx) = fx.open(cx, Grid);
@@ -75,7 +77,16 @@ fn the_keyboard_stays_where_the_change_was_made(cx: &mut TestAppContext) {
         fx.recorded(cx).len() == 2
     });
     settled(cx);
-    // Its last location takes the card away: the next one has the keyboard.
+    // Its last location takes the card out of the installed ones, and the
+    // keyboard goes along. Folded away, the next card has it.
+    tap(cx, "skill-card-platform-alpha-claude-code");
+    grouped(cx, "alpha", "available");
+    settled(cx);
+    enter_opens(cx, "alpha");
+    tap(cx, "skill-card-platform-alpha-claude-code");
+    grouped(cx, "alpha", "installed");
+    settled(cx);
+    tap(cx, "skill-group-available");
     tap(cx, "skill-card-platform-alpha-claude-code");
     gone(cx, "skill-card-alpha");
     settled(cx);

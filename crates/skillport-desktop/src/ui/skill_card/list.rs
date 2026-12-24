@@ -23,7 +23,7 @@ use gpui::{
 };
 
 use super::columns::RowColumns;
-use super::groups::{CardGroup, Layout, Section};
+use super::groups::{CardGroup, Layout};
 use super::layout::Presentation;
 use super::model::CardModel;
 use super::scenario::{Scenario, SelectableScenario};
@@ -58,6 +58,7 @@ type GroupActions<S> = Box<dyn Fn(usize, bool, &Context<CardList<S>>) -> AnyElem
 
 pub struct CardList<S: Scenario> {
     group_actions: Option<GroupActions<S>>,
+    remember_folds: bool,
     id: SharedString,
     cards: Vec<S>,
     keys: Vec<SharedString>,
@@ -102,6 +103,7 @@ impl<S: Scenario> CardList<S> {
     ) -> Self {
         Self {
             group_actions: None,
+            remember_folds: false,
             id: id.into(),
             cards: Vec::new(),
             keys: Vec::new(),
@@ -136,6 +138,7 @@ impl<S: Scenario> CardList<S> {
 
     pub fn set_cards(&mut self, cards: Vec<S>, cx: &mut Context<Self>) {
         self.layout.sections.clear();
+        self.layout.collapsed.clear();
         self.cards = cards;
         self.replace(cx);
     }
@@ -147,6 +150,12 @@ impl<S: Scenario> CardList<S> {
 
     pub fn actions(mut self, keep: fn(S::Action, bool) -> bool) -> Self {
         self.action_filter = keep;
+        self
+    }
+
+    /// A group that is away for a while comes back folded if it was.
+    pub fn remember_folds(mut self) -> Self {
+        self.remember_folds = true;
         self
     }
 
@@ -177,10 +186,8 @@ impl<S: Scenario> CardList<S> {
         if keys.is_empty() {
             return;
         }
-        if self.layout.sections[index].collapsed {
-            self.layout.sections[index].collapsed = false;
-            self.replace(cx);
-        }
+        let group = self.layout.sections[index].key.clone();
+        self.set_collapsed(&group, false, cx);
         if keys.iter().all(|k| self.selection.is_selected(k)) {
             for key in keys {
                 self.selection.toggle(&key);
@@ -193,24 +200,37 @@ impl<S: Scenario> CardList<S> {
     }
 
     pub fn set_groups(&mut self, groups: Vec<CardGroup<S>>, cx: &mut Context<Self>) {
-        let previous = std::mem::take(&mut self.layout.sections);
-        let collapsed: HashSet<_> = previous
-            .into_iter()
-            .filter(|s| s.collapsed)
-            .map(|s| s.key)
-            .collect();
+        self.layout.sections.clear();
         self.cards.clear();
         for group in groups {
             let start = self.cards.len();
-            self.cards.extend(group.cards);
-            self.layout.sections.push(Section {
-                collapsed: collapsed.contains(&group.key),
-                key: group.key,
-                label: group.label,
-                source: start..self.cards.len(),
-            });
+            let end = start + group.cards.len();
+            let (section, cards) = group.section(start..end);
+            self.cards.extend(cards);
+            self.layout.sections.push(section);
+        }
+        if !self.remember_folds {
+            let sections = &self.layout.sections;
+            let shown = |key: &SharedString| sections.iter().any(|s| s.key == *key);
+            self.layout.collapsed.retain(shown);
         }
         self.replace(cx);
+    }
+
+    /// Whether the group keyed `key` is folded, shown right now or not.
+    pub fn is_collapsed(&self, key: &str) -> bool {
+        self.layout.collapsed.contains(key)
+    }
+
+    pub fn set_collapsed(&mut self, key: &SharedString, collapsed: bool, cx: &mut Context<Self>) {
+        let changed = if collapsed {
+            self.layout.collapsed.insert(key.clone())
+        } else {
+            self.layout.collapsed.remove(key)
+        };
+        if changed {
+            self.replace(cx);
+        }
     }
 
     fn repack(&mut self) {
@@ -317,6 +337,9 @@ impl<S: Scenario> CardList<S> {
     ) {
         let found = self.keys.iter().position(|k| k.as_ref() == key);
         self.active = found.or_else(|| self.keys.len().checked_sub(1).map(|last| index.min(last)));
+        if let Some(active) = self.active {
+            self.scroll_to(active);
+        }
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -544,10 +567,11 @@ impl<S: SelectableScenario> CardList<S> {
     /// matches so the entire resulting selection can be reviewed.
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
         if self.selectable {
-            if self.layout.sections.iter().any(|section| section.collapsed) {
-                for section in &mut self.layout.sections {
-                    section.collapsed = false;
-                }
+            let sections = &self.layout.sections;
+            let shown = |key: &SharedString| sections.iter().any(|s| s.key == *key);
+            let folded = self.layout.collapsed.len();
+            self.layout.collapsed.retain(|key| !shown(key));
+            if self.layout.collapsed.len() != folded {
                 self.replace(cx);
             }
             self.selection.select_all(&self.keys);
