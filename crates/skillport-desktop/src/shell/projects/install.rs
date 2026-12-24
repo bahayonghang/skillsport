@@ -70,14 +70,15 @@ impl Page {
                 p.follow(cx);
             })
             .detach();
-            cx.subscribe_in(&deps.model, w, |p, _, event: &Finished, w, cx| {
+            cx.subscribe_in(&deps.model, w, |p, model, event: &Finished, w, cx| {
                 if let Some(many) = &mut p.many {
                     if let Some(done) = many.run.finished(event) {
                         done.close(KEY, b::installed, w, cx);
                     }
                     return cx.notify();
                 }
-                if !p.locked.replace(false) {
+                // Failed pins and scans arrive here too, while it still runs.
+                if model.read(cx).busy() || !p.locked.replace(false) {
                     return;
                 }
                 if let Ok(Changed::Installed {

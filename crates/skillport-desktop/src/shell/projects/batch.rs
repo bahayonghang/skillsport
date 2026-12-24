@@ -63,14 +63,15 @@ impl Run {
         });
     }
 
-    /// Take over how the batch went; whether all of it is done.
+    /// Take over how the batch went; whether all of it is done. The model
+    /// also tells of failed pins and scans: they do not end the batch.
     pub fn finished(&mut self, event: &Finished) -> Option<Done> {
-        if !self.locked.replace(false) {
-            return None;
-        }
         let Ok(Changed::Batch(batch)) = &event.0 else {
             return None;
         };
+        if self.project != batch.id || !self.locked.replace(false) {
+            return None;
+        }
         let done = Done {
             succeeded: batch.succeeded,
             skipped: batch.skipped,
