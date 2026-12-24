@@ -59,12 +59,20 @@ Several coding platforms—including Antigravity (Desktop 2.36.0+ and CLI `agy`)
 
 ## Platform view
 
-Each platform shows the skills currently visible in its directory. The view supports:
+A platform page lists the skills SkillPort finds in that platform's directories. When some of them are read-only, the page has two tabs:
 
-- **Search** with deferred queries.
-- **Inline install/uninstall** through the platform icon row on each skill card.
-- **Source label** that distinguishes symlinked installs from independent copies.
-- **Marketplace plugin rows** for Claude Code: read-only entries surfaced from `~/.claude/plugins/marketplaces/*` for transparency. Those rows are not managed like native skills.
+- **Manageable** opens first. It holds the skills you can install elsewhere or uninstall; its number matches the sidebar.
+- **Read-only plugins** holds skills that come from plugins, such as the Claude Code marketplaces under `~/.claude/plugins/marketplaces/*`. They are shown for reference and cannot be selected or changed. The tab is called **Read-only** when it also holds other read-only skills.
+
+The panel on the left filters the open tab. **Manageable** is filtered by source (Central Skills, Standalone, Skills CLI) and by the repository of Central installs, **Read-only plugins** by plugin package. The search looks at the open tab and tells you when the other one has matches.
+
+Cards show where a skill comes from, its calls in the last 30 days, and its rank and total over all recorded history. The default order follows that rank. They have no platform switches: to change where a skill is installed, use the install action on the card or open its detail.
+
+Two menus and a bar work on several skills:
+
+- **Clean up** scans for writable copies that duplicate a plugin skill, and for skills whose upstream source is gone. Results open in the Update Center for review; nothing is deleted by the scan.
+- **Select** selects the current results. On coding platforms it can also select the **Most universal** ones, which are installed on the most platforms.
+- The bar at the bottom appears with a selection. It uninstalls the selected skills and, on coding platforms, installs them to other platforms.
 
 ## Custom platforms
 
@@ -88,4 +96,4 @@ You can hide platforms you do not use from Settings → Platform Visibility. Hid
 
 ---
 
-Last reviewed: 2026-11-27
+Last reviewed: 2026-12-24

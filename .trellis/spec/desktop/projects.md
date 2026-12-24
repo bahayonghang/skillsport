@@ -37,7 +37,7 @@ GPUI 的项目列表和详情共用侧栏的 `ProjectsModel`。Discover 在项�
 
 ## 多选与批量
 
-- 两组卡片共用一套选择，规则与 Central 相同（复选框、Shift 范围、Ctrl+A、Esc），按卡片键保存，切换视图、在两组间移动、打开和关闭详情都不改变选择；被折叠或筛选隐藏的卡片不保留选择。底部操作条复用 `ui::BulkDock`，没有主色按钮。“安装到平台”只取中央技能库中的技能，“从项目移除”只取已安装的卡片，各自显示适用数量，没有适用项或项目正在写入时不可用并说明原因。取舍在 `views/projects/batch.rs`。
+- 两组卡片共用一套选择，规则与 Central 相同（复选框、Shift 范围、Ctrl+A、Esc），按卡片键保存，切换视图、在两组间移动、打开和关闭详情都不改变选择；被折叠或筛选隐藏的卡片不保留选择。底部操作条复用 `ui::BulkDock`，没有主色按钮。“安装到平台”只取中央技能库中的技能，“从项目移除”只取已安装的卡片，各自显示适用数量，没有适用项或项目正在写入时不可用并说明原因。取舍在 `views/projects/batch.rs`，只在选择、位置或技能目录变化时重算。
 - 批量的单位是“技能 + 安装位置”（`models/projects/batch.rs` 的 `Step`），共用位置只算一次。`ProjectsModel::run_batch` 占用同一个写入槽，逐个交给 Core，单个失败不影响其余；结果 `Changed::Batch` 汇总成功、跳过和失败。离开本机目标后不再开始下一步，已完成的一步也不回写页面。
 - 操作条的安装始终用 `install_project_skill_at`，只选一个技能时也一样：已安装或被占用的位置跳过，不替换。弹窗事先按位置说明会跳过几个技能。“从中央安装”的单技能流程仍可替换。
 - 批量移除作用于所选卡片的全部位置，不受平台筛选影响，始终先确认，列出技能数、位置数和会丢失文件的位置数（真实目录，不含链接）。
@@ -45,7 +45,7 @@ GPUI 的项目列表和详情共用侧栏的 `ProjectsModel`。Discover 在项�
 
 ## 从 Central 安装与移除项目
 
-- “从中央安装”一次安装一个技能，与批量安装共用 `shell/projects/install.rs` 的弹窗。目标就是可见的可安装位置，提交该位置的写入代表，每个目标独立执行。默认使用符号链接，复制需显式选择。此入口可替换已有安装，并提前提示。若仅部分失败，保留失败目标供重试。所有安装和移除完成后都刷新项目技能、数量和 Central 关联。另见 [Central 反查约定](../backend/central-project-install-visibility.md)。
+- “从中央安装”一次安装一个技能（`shell/projects/install.rs`），批量安装另有弹窗（`install_many.rs`），两者只共用目标列表与安装方式（`targets.rs`）。目标就是可见的可安装位置，提交该位置的写入代表，每个目标独立执行。默认使用符号链接，复制需显式选择。此入口可替换已有安装，并提前提示。若仅部分失败，保留失败目标供重试。所有安装和移除完成后都刷新项目技能、数量和 Central 关联。另见 [Central 反查约定](../backend/central-project-install-visibility.md)。
 - 移除项目默认保留文件。勾选同时卸载时，core 尽力清理，移除成功不能证明文件全部删除。
 
 `crates/skillport-core/src/services/projects/{location,layout,removal}_tests.rs` 用真实目录和链接覆盖位置规则与过期移除，`file_tests.rs` 逐项覆盖只读读取的拒绝情形。在 `crates/skillport-desktop` 下，`src/models/projects/tests.rs` 覆盖事件时序、各处计数一致与隔离目录读写，`src/views/projects/tests.rs` 覆盖筛选、搜索、分组、开关投影与批量取舍，`tests/projects_page/` 用真实目录和链接覆盖开关、弹窗、确认、详情与预览、焦点、两组间移动、多选与批量、过期页面的移除、写入弹窗的解锁、切换目标，`tests/projects_page.rs` 和 `tests/shell_palette.rs` 覆盖页面与命令面板。
