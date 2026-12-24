@@ -35,6 +35,12 @@ mod usage;
 
 use gpui::{InteractiveElement as _, ParentElement as _};
 
+/// Search wait of the Central and platform pages: keys typed closer together
+/// than this share one search. Keep it below one Windows timer tick (~15.6 ms):
+/// the wait ends on a tick, so a longer one spans two and spends most of the
+/// 50 ms search budget.
+const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(10);
+
 /// `element` under a debug selector (tests click it).
 fn tagged(selector: &'static str, element: impl gpui::IntoElement) -> gpui::Div {
     gpui::div()

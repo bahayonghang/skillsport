@@ -46,11 +46,6 @@ pub(super) mod manage;
 mod toolbar;
 pub(super) mod updates;
 
-/// Keys typed closer together than this share one search. Keep it below one
-/// Windows timer tick (~15.6 ms): the wait ends on a tick, so a longer one
-/// spans two and spends most of the 50 ms search budget.
-const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(10);
-
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub(super) enum Gate {
     Pending,
@@ -518,7 +513,7 @@ impl CentralPage {
         let sample = debounce
             .then(|| perf::page_search_input(PerfPage::Central))
             .flatten();
-        let timer = debounce.then(|| cx.background_executor().timer(SEARCH_DEBOUNCE));
+        let timer = debounce.then(|| cx.background_executor().timer(super::SEARCH_DEBOUNCE));
         let prepare = cx.background_spawn(async move {
             if let Some(timer) = timer {
                 timer.await;

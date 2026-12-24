@@ -325,10 +325,7 @@ impl PlatformPage {
         let sample = debounce
             .then(|| perf::page_search_input(PerfPage::Platform))
             .flatten();
-        let timer = debounce.then(|| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(25))
-        });
+        let timer = debounce.then(|| cx.background_executor().timer(super::SEARCH_DEBOUNCE));
         let prepare = cx.background_spawn(async move {
             if let Some(timer) = timer {
                 timer.await;
