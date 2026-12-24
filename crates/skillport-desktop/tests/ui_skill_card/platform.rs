@@ -149,3 +149,63 @@ fn a_narrow_list_gives_up_secondary_figures_before_name_selection_and_actions(
         );
     }
 }
+
+/// The tooltip text, if any, that hovering `selector` brings up.
+fn hover_tip(cx: &mut VisualTestContext, selector: String, tip: &str) -> Option<Bounds<Pixels>> {
+    let at = get(cx, selector);
+    cx.simulate_mouse_move(
+        point(at.left() + gpui::px(20.), at.top() + gpui::px(4.)),
+        None,
+        Modifiers::default(),
+    );
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    let shown = find(cx, format!("flat-tooltip:{tip}"));
+    cx.simulate_mouse_move(
+        point(gpui::px(1.), gpui::px(590.)),
+        None,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    shown
+}
+
+#[gpui::test]
+fn hovering_a_description_shows_all_of_it_outside_central(cx: &mut TestAppContext) {
+    let long = "Reviews a diff for bugs, then for style, then for tests. ".repeat(8);
+    let long = long.trim();
+    for presentation in Presentation::ALL {
+        let mut plain = card("plain");
+        plain.core.description = Some(long.to_string().into());
+        let mut ai = card("ai");
+        ai.core.ai_summary = Some(long.to_string().into());
+        let (_view, cx) = mount_cards(cx, presentation, vec![plain, ai], CardList::selectable);
+        let tip = hover_tip(cx, "skill-card-summary-plain".into(), long)
+            .unwrap_or_else(|| panic!("{presentation:?}: the full description"));
+        assert!(
+            tip.size.width <= gpui::px(360.) && tip.size.height > gpui::px(60.),
+            "{presentation:?}: it wraps: {tip:?}"
+        );
+        assert!(
+            hover_tip(
+                cx,
+                "skill-card-summary-ai".into(),
+                &format!("AI summary · {long}")
+            )
+            .is_some(),
+            "{presentation:?}: an AI summary stays labelled as one"
+        );
+
+        let core = CardCore::new("k", "k-skill").description(long.to_string());
+        let (_view, cx) = mount_cards(
+            cx,
+            presentation,
+            vec![CentralCard::new(core)],
+            CardList::selectable,
+        );
+        assert!(
+            hover_tip(cx, "skill-card-summary-k".into(), long).is_none(),
+            "{presentation:?}: Central is unchanged"
+        );
+    }
+}
