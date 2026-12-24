@@ -1,5 +1,5 @@
 //! Local Projects and Discover share the sidebar model. Mount on first use.
-use super::{app_shell::AppShell, facet_panel::FacetPanelState, route::Route};
+use super::{app_shell::AppShell, facet_panel::FacetPanelState, route::Route, SEARCH_DEBOUNCE};
 use crate::{
     i18n::{
         self,
@@ -35,7 +35,7 @@ use gpui::{
     Task, WeakEntity, Window,
 };
 use skillport_core::services::projects::ProjectDto;
-use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc};
 
 mod batch;
 mod bulk_dock;
@@ -50,8 +50,6 @@ mod overview;
 mod preview;
 mod removal;
 mod targets;
-
-const DEBOUNCE: Duration = Duration::from_millis(25);
 
 #[derive(Clone)]
 struct Deps {
@@ -376,7 +374,7 @@ impl Page {
         let sample = typed
             .then(|| perf::page_search_input(PerfPage::Project))
             .flatten();
-        let timer = typed.then(|| cx.background_executor().timer(DEBOUNCE));
+        let timer = typed.then(|| cx.background_executor().timer(SEARCH_DEBOUNCE));
         let work = cx.background_spawn(async move {
             if let Some(timer) = timer {
                 timer.await;

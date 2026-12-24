@@ -137,7 +137,7 @@ impl Install {
             return;
         };
         let query = self.input.read(cx).value().trim().to_lowercase();
-        let timer = debounce.then(|| cx.background_executor().timer(DEBOUNCE));
+        let timer = debounce.then(|| cx.background_executor().timer(SEARCH_DEBOUNCE));
         let work = cx.background_spawn(async move {
             if let Some(t) = timer {
                 t.await;

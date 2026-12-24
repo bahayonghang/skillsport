@@ -7,7 +7,7 @@ impl Page {
     pub(super) fn list_projects(&mut self, debounce: bool, cx: &mut Context<Self>) {
         let projects = self.deps.model.read(cx).projects().to_vec();
         let q = self.search.read(cx).value().trim().to_lowercase();
-        let timer = debounce.then(|| cx.background_executor().timer(DEBOUNCE));
+        let timer = debounce.then(|| cx.background_executor().timer(SEARCH_DEBOUNCE));
         let work = cx.background_spawn(async move {
             if let Some(t) = timer {
                 t.await;
