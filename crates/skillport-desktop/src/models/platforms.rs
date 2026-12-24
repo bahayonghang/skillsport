@@ -25,7 +25,7 @@ use crate::views::platform_targets::CategoryVisibility;
 pub mod catalog;
 
 /// The setting 1.x stores the category filter under.
-pub const CATEGORY_VISIBILITY_KEY: &str = "platform_category_visibility";
+pub use skillport_core::services::agents::visibility::CATEGORY_VISIBILITY_KEY;
 const CENTRAL_ID: &str = "central";
 
 /// What the sidebar needs from one bootstrap snapshot.

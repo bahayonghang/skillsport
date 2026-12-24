@@ -3,18 +3,21 @@
 //! 与旧 Discover 的 `services::discovery::scan` 的区别：
 //! - 不再做全盘递归遍历，只在「项目根 / agent.project_skills_dir」下做一级扫描
 //! - 不再走 `discovered_skills` 表，直接 UPSERT 到 `project_skill_installations`
-//! - reconcile 范围限制在当前 project_id，不影响其它项目
+//! - reconcile 范围限制在当前 project_id，不影响其它项目；停用平台已有的记录在
+//!   目录仍存在时保留
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 
+use crate::db::repos::{agents_repo, projects_repo};
 use crate::db::{self, DbPool, ProjectSkillInstallation};
 use crate::services::installation::project::project_relative_skills_dir;
 use crate::services::scanner::scan_directory;
 
 use super::error::ProjectsError;
+use super::locations::{installed_skill_count, locate_rows_blocking, ORIGIN_CENTRAL};
 
 const UNIVERSAL_LEGACY_PROJECT_SKILLS_DIRS: [&str; 2] = [".codex/skills", ".opencode/skills"];
 
@@ -41,23 +44,37 @@ fn detect_project_link_type(path: &Path) -> (String, Option<String>) {
     }
 }
 
-fn select_universal_representative(agents: &[db::Agent]) -> Option<db::Agent> {
-    for preferred_id in db::UNIVERSAL_PROJECT_REPRESENTATIVE_AGENT_IDS {
-        if let Some(agent) = agents.iter().find(|agent| agent.id == preferred_id) {
-            return Some(agent.clone());
-        }
-    }
-
-    agents
+/// The member a Universal directory is recorded for.
+pub(super) fn select_universal_representative<'a>(
+    agents: impl Iterator<Item = &'a db::Agent> + Clone,
+) -> Option<&'a db::Agent> {
+    db::UNIVERSAL_PROJECT_REPRESENTATIVE_AGENT_IDS
         .iter()
-        .find(|agent| db::is_universal_project_agent(&agent.id))
-        .cloned()
+        .find_map(|id| agents.clone().find(|agent| agent.id == *id))
+        .or_else(|| {
+            agents
+                .clone()
+                .find(|agent| db::is_universal_project_agent(&agent.id))
+        })
+}
+
+/// `.agents/skills`, then the legacy directories it hides.
+fn universal_scan_targets(agent: &db::Agent) -> Vec<ProjectScanTarget> {
+    std::iter::once(db::UNIVERSAL_PROJECT_SKILLS_DIR)
+        .chain(UNIVERSAL_LEGACY_PROJECT_SKILLS_DIRS)
+        .enumerate()
+        .map(|(priority, rel)| ProjectScanTarget {
+            agent: agent.clone(),
+            rel: PathBuf::from(rel),
+            priority,
+        })
+        .collect()
 }
 
 fn build_project_scan_targets(enabled_agents: &[db::Agent]) -> Vec<ProjectScanTarget> {
     let mut targets = Vec::new();
     let mut seen = HashSet::<(String, PathBuf)>::new();
-    let universal_representative = select_universal_representative(enabled_agents);
+    let universal_representative = select_universal_representative(enabled_agents.iter());
 
     for agent in enabled_agents {
         if agent.id == "central" {
@@ -82,30 +99,11 @@ fn build_project_scan_targets(enabled_agents: &[db::Agent]) -> Vec<ProjectScanTa
         }
     }
 
-    let Some(universal_agent) = universal_representative else {
-        return targets;
-    };
-
-    let canonical = PathBuf::from(db::UNIVERSAL_PROJECT_SKILLS_DIR);
-    if seen.insert((universal_agent.id.clone(), canonical.clone())) {
-        targets.push(ProjectScanTarget {
-            agent: universal_agent.clone(),
-            rel: canonical,
-            priority: 0,
-        });
-    }
-
-    for (index, legacy_rel) in UNIVERSAL_LEGACY_PROJECT_SKILLS_DIRS.iter().enumerate() {
-        let rel = PathBuf::from(legacy_rel);
-        if seen.insert((universal_agent.id.clone(), rel.clone())) {
-            targets.push(ProjectScanTarget {
-                agent: universal_agent.clone(),
-                rel,
-                priority: index + 1,
-            });
-        }
-    }
-
+    targets.extend(
+        universal_representative
+            .into_iter()
+            .flat_map(universal_scan_targets),
+    );
     targets
 }
 
@@ -147,20 +145,17 @@ fn scan_project_target(
         .collect()
 }
 
-/// 阻塞地扫一个项目根：遍历已启用 agent，逐个 agent 的 project_skills_dir 做扫描。
-///
-/// 返回该项目下所有 (psi_row, agent_id_seen) 的列表，调用方负责落库与 reconcile。
-fn scan_project_blocking(
-    project_id: String,
-    project_root: PathBuf,
-    enabled_agents: Vec<db::Agent>,
-    now: String,
+/// 阻塞地扫一个项目根下的 `targets`；同一平台的同名技能只留优先级最高的一份。
+fn scan_targets_blocking(
+    project_id: &str,
+    project_root: &Path,
+    targets: &[ProjectScanTarget],
+    now: &str,
 ) -> Vec<ProjectSkillInstallation> {
-    let targets = build_project_scan_targets(&enabled_agents);
     let mut found_by_key = HashMap::<(String, String), (usize, ProjectSkillInstallation)>::new();
 
     for target in targets {
-        for psi in scan_project_target(&project_id, &project_root, &target, &now) {
+        for psi in scan_project_target(project_id, project_root, target, now) {
             let key = (psi.skill_id.clone(), psi.agent_id.clone());
             let should_replace = match found_by_key.get(&key) {
                 Some((existing_priority, _existing)) => target.priority < *existing_priority,
@@ -175,20 +170,107 @@ fn scan_project_blocking(
     found_by_key.into_values().map(|(_, psi)| psi).collect()
 }
 
-/// 扫描指定项目并落 psi。
+/// The copy of `skill_id` a scan would now report from the Universal
+/// directories, recorded for an enabled member or else for `fallback_agent`.
+pub(super) async fn find_universal_copy(
+    pool: &DbPool,
+    project: &db::Project,
+    skill_id: &str,
+    fallback_agent: &str,
+) -> Result<Option<ProjectSkillInstallation>, ProjectsError> {
+    let agents = agents_repo::get_all_agents(pool).await?;
+    let enabled = agents.iter().filter(|agent| agent.is_enabled);
+    let Some(agent) = select_universal_representative(enabled)
+        .or_else(|| agents.iter().find(|agent| agent.id == fallback_agent))
+    else {
+        return Ok(None);
+    };
+    let targets = universal_scan_targets(agent);
+    let project_id = project.id.clone();
+    let root = PathBuf::from(&project.path);
+    let skill_id = skill_id.to_string();
+    let mut found = crate::fs_util::run_blocking_fs_with(
+        "project legacy skill lookup",
+        move || {
+            let mut found =
+                scan_targets_blocking(&project_id, &root, &targets, &Utc::now().to_rfc3339());
+            found.retain(|psi| psi.skill_id == skill_id);
+            Ok(found)
+        },
+        ProjectsError::task_join,
+    )
+    .await?;
+    mark_central_links(pool, &mut found).await?;
+    Ok(found.pop())
+}
+
+/// What a project scan learned from the disk.
+struct ScanResult {
+    found: Vec<ProjectSkillInstallation>,
+    /// `(skill_id, agent_id)` of disabled platforms' rows to leave alone.
+    kept: Vec<(String, String)>,
+}
+
+/// 扫描已启用平台的目录。停用平台的目录不扫描，但它已有的记录只要目录还在就保留。
+/// 来源以位置为准：位置已登记为中央来源时，换到另一个共用平台名下仍是中央来源。
+fn scan_project_blocking(
+    project: &db::Project,
+    agents: &[db::Agent],
+    existing: Vec<ProjectSkillInstallation>,
+    now: &str,
+) -> ScanResult {
+    let (enabled, disabled): (Vec<_>, Vec<_>) = agents
+        .iter()
+        .filter(|agent| agent.id != "central")
+        .cloned()
+        .partition(|agent| agent.is_enabled);
+    let disabled: HashSet<&str> = disabled.iter().map(|agent| agent.id.as_str()).collect();
+
+    let kept = existing
+        .iter()
+        .filter(|row| disabled.contains(row.agent_id.as_str()))
+        .filter(|row| skill_dir_may_exist(Path::new(&row.installed_path)))
+        .map(|row| (row.skill_id.clone(), row.agent_id.clone()))
+        .collect();
+
+    let central: HashSet<_> = locate_rows_blocking(existing)
+        .into_iter()
+        .filter(|located| located.row.source_origin == ORIGIN_CENTRAL)
+        .map(|located| (located.id, located.row.skill_id))
+        .collect();
+    let targets = build_project_scan_targets(&enabled);
+    let found = scan_targets_blocking(&project.id, Path::new(&project.path), &targets, now);
+    let found = locate_rows_blocking(found)
+        .into_iter()
+        .map(|located| {
+            let mut row = located.row;
+            if central.contains(&(located.id, row.skill_id.clone())) {
+                row.source_origin = ORIGIN_CENTRAL.to_string();
+            }
+            row
+        })
+        .collect();
+    ScanResult { found, kept }
+}
+
+/// Like the scan itself, a link counts only while it leads somewhere. A path
+/// that cannot be inspected is not proof that the skill is gone.
+fn skill_dir_may_exist(path: &Path) -> bool {
+    match std::fs::metadata(path) {
+        Ok(metadata) => metadata.is_dir(),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// 扫描指定项目并落 psi，返回扫描后的技能数（分组后的卡片数）。
 pub async fn rescan_project(pool: &DbPool, project_id: &str) -> Result<usize, ProjectsError> {
     let project = db::get_project_by_id(pool, project_id)
         .await?
         .ok_or_else(|| ProjectsError::ProjectNotFound(project_id.to_string()))?;
 
     let agents = db::get_all_agents(pool).await?;
-    let enabled: Vec<db::Agent> = agents
-        .into_iter()
-        .filter(|a| a.is_enabled && a.id != "central")
-        .collect();
 
-    let project_root = PathBuf::from(&project.path);
-    if !project_root.exists() {
+    if !Path::new(&project.path).exists() {
         // 项目根盘已不存在：清空 psi 并仍然刷 last_scanned_at，让前端能感知。
         db::delete_stale_project_skill_installations(pool, project_id, &[]).await?;
         let now = Utc::now().to_rfc3339();
@@ -197,37 +279,40 @@ pub async fn rescan_project(pool: &DbPool, project_id: &str) -> Result<usize, Pr
     }
 
     let now = Utc::now().to_rfc3339();
-    let project_id_owned = project_id.to_string();
-    let now_clone = now.clone();
-    let found = crate::fs_util::run_blocking_fs_with(
+    let existing = projects_repo::list_project_skill_installations(pool, project_id).await?;
+    let scanned_at = now.clone();
+    let ScanResult { mut found, kept } = crate::fs_util::run_blocking_fs_with(
         "project scan",
         move || {
             Ok(scan_project_blocking(
-                project_id_owned,
-                project_root,
-                enabled,
-                now_clone,
+                &project,
+                &agents,
+                existing,
+                &scanned_at,
             ))
         },
         ProjectsError::task_join,
     )
     .await?;
+    mark_central_links(pool, &mut found).await?;
 
-    let central_skills = central_skill_map_for_project_scan(pool, &found).await?;
-    let rows = found
-        .iter()
-        .cloned()
-        .map(|mut psi| {
-            if has_central_match(&central_skills, &psi) {
-                psi.source_origin = "central".to_string();
-            }
-            psi
-        })
-        .collect::<Vec<_>>();
+    projects_repo::persist_project_skill_scan(pool, project_id, &found, &kept, &now).await?;
 
-    db::persist_project_skill_scan(pool, project_id, &rows, &now).await?;
+    installed_skill_count(pool, project_id).await
+}
 
-    Ok(found.len())
+/// A link to a Central skill directory is a Central install.
+async fn mark_central_links(
+    pool: &DbPool,
+    rows: &mut [ProjectSkillInstallation],
+) -> Result<(), ProjectsError> {
+    let central_skills = central_skill_map_for_project_scan(pool, rows).await?;
+    for psi in rows {
+        if has_central_match(&central_skills, psi) {
+            psi.source_origin = ORIGIN_CENTRAL.to_string();
+        }
+    }
+    Ok(())
 }
 
 async fn central_skill_map_for_project_scan(

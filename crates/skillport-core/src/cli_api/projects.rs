@@ -7,6 +7,7 @@ use crate::db::{Agent, DbPool, Project};
 use crate::paths::{path_to_string, paths_equivalent};
 use crate::services::installation::project::project_relative_skills_dir;
 use crate::services::projects::crud::project_name_from_path;
+use crate::services::projects::locations::ProjectLocations;
 use crate::services::projects::{
     add_project_impl, get_project_skills_impl, install_skill_to_project_impl, list_projects_impl,
     normalize_project_path, project_id_from_path, rescan_project_impl,
@@ -55,7 +56,8 @@ pub struct ProjectAddPlan {
 pub struct ProjectAddResult {
     pub created: bool,
     pub project: CliProject,
-    /// Skills found by the post-add scan. `None` when the scan failed; the
+    /// Skills in the project after the post-add scan, as the project list
+    /// counts them: not one per platform. `None` when the scan failed; the
     /// project row is still registered.
     pub skill_count: Option<usize>,
 }
@@ -73,7 +75,8 @@ pub struct ProjectInstallPlan {
     pub action: &'static str,
     /// Resolved install method (`symlink` or `copy`); `None` for uninstall.
     pub method: Option<&'static str>,
-    /// A project install row already exists for this skill and agent.
+    /// The skill is already installed in the directory this agent uses, by
+    /// this agent or by another one sharing it.
     pub already_installed: bool,
 }
 
@@ -97,8 +100,8 @@ pub struct ProjectInstallFailure {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectInstallResult {
     pub succeeded: Vec<ProjectInstallSuccess>,
-    /// Skill ids with nothing to do (uninstall of a skill that has no project
-    /// install row for this agent).
+    /// Skill ids with nothing to do (uninstall of a skill that is not in the
+    /// directory this agent uses).
     pub skipped: Vec<String>,
     pub failed: Vec<ProjectInstallFailure>,
 }
@@ -245,15 +248,12 @@ impl CliContext {
         let agent = resolve_target_agent(&self.db, request.agent_id, true).await?;
         let skills = resolve_skills(&self.db, request.skill_refs).await?;
         let skills_dir = project_skills_dir(&project, &agent)?;
+        let locations = ProjectLocations::load(&self.db, &project).await?;
         let mut plans = Vec::with_capacity(skills.len());
         for skill in &skills {
-            let installed = projects_repo::get_project_skill_installation(
-                &self.db,
-                &project.id,
-                &skill.id,
-                &agent.id,
-            )
-            .await?;
+            let installed = locations
+                .for_agent(&skill.id, &agent.id, Some(&agent))
+                .await?;
             plans.push(ProjectInstallPlan {
                 project_id: project.id.clone(),
                 project_path: project.path.clone(),
@@ -263,7 +263,7 @@ impl CliContext {
                 target_path: path_to_string(&skills_dir.join(&skill.id)),
                 action: "install",
                 method: Some(method),
-                already_installed: installed.is_some(),
+                already_installed: !installed.is_empty(),
             });
         }
         let needs_confirmation = plans.len() > 1 || plans.iter().any(|plan| plan.already_installed);
@@ -316,8 +316,9 @@ impl CliContext {
 
     /// Remove skills from one project for one agent through
     /// `uninstall_skill_from_project_impl`. Always needs `--yes`. Like the GUI
-    /// command, this takes no Central mutation lock. Skills with no project
-    /// install row for the agent are reported in `skipped`.
+    /// command, this takes no Central mutation lock. A directory shared with
+    /// other agents is removed for all of them. Skills that are not in the
+    /// agent's directory are reported in `skipped`.
     pub async fn uninstall_from_project(
         &self,
         project_ref: &str,
@@ -331,16 +332,13 @@ impl CliContext {
         let agent = resolve_target_agent(&self.db, agent_id, false).await?;
         let skills = resolve_skills(&self.db, skill_refs).await?;
         let skills_dir = project_skills_dir(&project, &agent).ok();
+        let locations = ProjectLocations::load(&self.db, &project).await?;
         let mut plans = Vec::with_capacity(skills.len());
         for skill in &skills {
-            let installed = projects_repo::get_project_skill_installation(
-                &self.db,
-                &project.id,
-                &skill.id,
-                &agent.id,
-            )
-            .await?;
-            let target_path = match (&installed, &skills_dir) {
+            let installed = locations
+                .for_agent(&skill.id, &agent.id, Some(&agent))
+                .await?;
+            let target_path = match (installed.first(), &skills_dir) {
                 (Some(row), _) => row.installed_path.clone(),
                 (None, Some(dir)) => path_to_string(&dir.join(&skill.id)),
                 (None, None) => String::new(),
@@ -354,7 +352,7 @@ impl CliContext {
                 target_path,
                 action: "uninstall",
                 method: None,
-                already_installed: installed.is_some(),
+                already_installed: !installed.is_empty(),
             });
         }
         if confirm::require(&plans, true, yes, dry_run)? == ConfirmDecision::DryRun {

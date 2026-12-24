@@ -12,6 +12,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 mod error;
+pub mod visibility;
 pub use error::AgentsError;
 
 /// An agent enriched with a live `is_detected` flag derived from the file
