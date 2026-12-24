@@ -3353,7 +3353,6 @@
     "noMatch": "No project matches \"{{query}}\"",
     "noSelection": "Select a project on the left to see its skills",
     "noSkills": "No skills installed in this project yet",
-    "noSkillsHint": "Install a skill from the Central library or drop one into the platform directory and re-scan.",
     "noSkillsForCli": "No skills installed for {{cli}} in this project yet",
     "noSkillsForCliHint": "Install from Central into {{cli}}, or add a skill under that project's CLI skills folder and re-scan.",
     "cliSidebarTitle": "CLI",
