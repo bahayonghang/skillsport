@@ -76,6 +76,7 @@ fn open(h: &Harness, cx: &mut VisualTestContext, route: &Route) {
 
 #[gpui::test]
 fn open_pages_follow_central_without_storing_a_view_of_their_own(cx: &mut TestAppContext) {
+    super::fixture::app_dir();
     let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {

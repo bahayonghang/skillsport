@@ -1,10 +1,11 @@
 use super::*;
-use crate::ui::skill_card::{repo_color_index, UNKNOWN_REPO_COLOR};
+use crate::shell::repository_tree::RepositoryTree;
+use crate::ui::skill_card::UNKNOWN_REPO_COLOR;
 use crate::ui::{
     semantic_icons, FacetBadgeTone, FacetLeading, FacetPanel, FacetRow, FacetSectionHeader,
-    FacetSectionTier, FacetTreeBranch, Glyph,
+    FacetSectionTier, Glyph,
 };
-use crate::views::central::{Title, SMART};
+use crate::views::central::SMART;
 
 fn facet_row(
     id: &str,
@@ -329,10 +330,8 @@ impl CentralPage {
                 if id == "unassigned" && count == 0 {
                     continue;
                 }
-                items.push(
-                    self.repo_row(id, leading, label.clone(), label, count, cx)
-                        .into_any_element(),
-                );
+                let row = RepositoryTree::row("central", id, leading, label, count);
+                items.push(self.filter_repository(id, row, cx).into_any_element());
             }
         } else if tree.is_empty() {
             items.push(hint(
@@ -341,115 +340,20 @@ impl CentralPage {
                 cx,
             ));
         }
-        for (section, label, local) in [
-            ("github", v::githubSection, false),
-            ("local", v::localSection, true),
-        ] {
-            if !tree.iter().any(|g| (g.title == Title::Local) == local) {
-                continue;
-            }
-            items.push(
-                div()
-                    .pt(spacing::XS)
-                    .flex_shrink_0()
-                    .child(self.section_header(
-                        section,
-                        t(label),
-                        FacetSectionTier::Sub,
-                        SharedString::from(format!("central-facet-section-{section}")),
-                        cx,
-                    ))
-                    .into_any_element(),
-            );
-            if self.collapsed(section, cx) {
-                continue;
-            }
-            if !local {
-                for group in tree.iter().filter(|g| g.title != Title::Local) {
-                    let owner_count = group.filtered_count(
-                        &lib.repositories,
-                        &self.results.counts.repositories,
-                        searching,
-                    );
-                    items.push(
-                        self.section_header(
-                            &group.key,
-                            cards::title(&group.title),
-                            FacetSectionTier::Owner,
-                            SharedString::from(format!("central-facet-owner-{}", group.key)),
-                            cx,
-                        )
-                        .count(owner_count)
-                        .into_any_element(),
-                    );
-                    if self.collapsed(&group.key, cx) {
-                        continue;
-                    }
-                    let children = self.repo_children(lib, group, searching, cx);
-                    if !children.is_empty() {
-                        items.push(
-                            FacetTreeBranch::new(children)
-                                .with_guide(group.key.clone())
-                                .into_any_element(),
-                        );
-                    }
-                }
-            } else {
-                let mut children = Vec::new();
-                for group in tree.iter().filter(|g| g.title == Title::Local) {
-                    children.extend(self.repo_children(lib, group, searching, cx));
-                }
-                if !children.is_empty() {
-                    items.push(FacetTreeBranch::new(children).into_any_element());
-                }
-            }
+        let rows = RepositoryTree {
+            scope: "central",
+            panel: &self.facet_panel,
+            repositories: &lib.repositories,
+            counts: &self.results.counts.repositories,
+            include_unknown: searching,
         }
-        items
-    }
-
-    fn repo_children(
-        &self,
-        lib: &Library,
-        group: &central::Group,
-        searching: bool,
-        cx: &Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut children = Vec::new();
-        for &i in &group.indices {
-            let repo = &lib.repositories[i].repository;
-            if repo.is_unknown && !searching {
-                continue;
-            }
-            let count = self
-                .results
-                .counts
-                .repositories
-                .get(&repo.id)
-                .copied()
-                .unwrap_or_default();
-            let (display_label, full_label, dot_index) = if repo.is_unknown {
-                let unassigned = t(c::unassignedSource);
-                (unassigned.clone(), unassigned, UNKNOWN_REPO_COLOR)
-            } else {
-                let short = group.short_repo_name(&repo.name).to_string();
-                (
-                    SharedString::from(short),
-                    SharedString::from(repo.name.clone()),
-                    repo_color_index(&repo.name),
-                )
-            };
-            let mut entry = self.repo_row(
-                &repo.id,
-                FacetLeading::RepoDot(dot_index),
-                display_label,
-                full_label.clone(),
-                count,
-                cx,
-            );
-            if repo.pinned {
-                entry = entry.marker(Glyph::Pin, t(v::sidebarPinRepo));
-            }
-            if !repo.is_unknown {
+        .rows(
+            &tree,
+            |repo, row| {
+                let row = self.filter_repository(&repo.id, row, cx);
+                if repo.is_unknown {
+                    return row;
+                }
                 let options = vec![self.edit_item(
                     "pin-repo",
                     t(if repo.pinned {
@@ -460,31 +364,24 @@ impl CentralPage {
                     Edit::PinRepository(repo.id.clone(), !repo.pinned),
                     cx,
                 )];
-                entry = entry.overflow(
+                row.overflow(
                     format!("repo-{}", repo.id),
-                    edits::more(&repo.id, &full_label, options),
-                );
-            }
-            children.push(entry.into_any_element());
-        }
-        children
+                    edits::more(&repo.id, &repo.name, options),
+                )
+            },
+            cx,
+        );
+        items.extend(rows);
+        items
     }
 
-    fn repo_row(
-        &self,
-        id: &str,
-        leading: FacetLeading,
-        label: SharedString,
-        full_label: SharedString,
-        count: usize,
-        cx: &Context<Self>,
-    ) -> FacetRow {
+    /// Make a repository row toggle its filter.
+    fn filter_repository(&self, id: &str, row: FacetRow, cx: &Context<Self>) -> FacetRow {
         // Default unfiltered `All repositories` stays calm/neutral so active
         // narrowing filters and specific repositories lead visually.
         let active = id != "all" && self.view.repo.as_deref() == Some(id);
         let next = (!active && id != "all").then(|| id.to_string());
-        facet_row(&format!("repo-{id}"), leading, label, Some(count), active)
-            .full_label(full_label)
+        row.active(active)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.view.repo = next.clone();
                 this.project(false, cx);

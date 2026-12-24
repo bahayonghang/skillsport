@@ -17,6 +17,7 @@ pub mod pages;
 pub mod palette;
 mod platform;
 mod projects;
+mod repository_tree;
 pub mod route;
 mod rules;
 pub mod search;

@@ -883,7 +883,11 @@ fn floating_bulk_dock_has_zero_outer_shadow_and_distinguishes_inset_rings_and_di
         "centered Dialog keeps the app's sole legal outer shadow: {dialog_shadow:?}"
     );
 
-    for path in ["src/ui/bulk_dock.rs", "src/shell/central/bulk_dock.rs"] {
+    for path in [
+        "src/ui/bulk_dock.rs",
+        "src/shell/central/bulk_dock.rs",
+        "src/shell/platform/bulk_dock.rs",
+    ] {
         let dock_outer = scan(
             path,
             "dock.shadow(shadow.map(dialog_shadow).unwrap_or_default())",
