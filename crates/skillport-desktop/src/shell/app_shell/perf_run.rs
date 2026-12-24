@@ -7,6 +7,7 @@ use std::time::Duration;
 use gpui::{Context, SharedString, Window};
 
 use super::AppShell;
+use crate::models::central::CentralListState;
 use crate::models::platforms::PlatformPhase;
 use crate::models::projects::ProjectsPhase;
 use crate::perf::{self, PerfPage, ScenarioMode};
@@ -68,6 +69,10 @@ impl AppShell {
             PerfPage::Project => {
                 let model = self.projects.read(cx);
                 if !model.local || matches!(model.phase(), ProjectsPhase::Loading) {
+                    return;
+                }
+                // Most of the page's rows are Central skills.
+                if matches!(self.central.read(cx).state(), CentralListState::Loading) {
                     return;
                 }
                 let projects = model.projects().iter();
