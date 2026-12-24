@@ -39,6 +39,7 @@ pub struct PageHeader {
     title: SharedString,
     subtitle: Option<SharedString>,
     stacked: bool,
+    path: Option<SharedString>,
     actions: Vec<AnyElement>,
     responsive_actions: Option<ResponsiveActions>,
 }
@@ -50,6 +51,7 @@ impl PageHeader {
             title: title.into(),
             subtitle: None,
             stacked: false,
+            path: None,
             actions: Vec::new(),
             responsive_actions: None,
         }
@@ -64,6 +66,13 @@ impl PageHeader {
     pub fn stacked_subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.stacked = true;
         self.subtitle(subtitle)
+    }
+
+    /// A path after the subtitle. It only gets the room the actions leave, and
+    /// is shown in full as a tooltip.
+    pub fn path(mut self, path: impl Into<SharedString>) -> Self {
+        self.path = Some(path.into());
+        self
     }
 
     /// A right-side action. Use at most one primary button per header.
@@ -221,6 +230,39 @@ impl RenderOnce for GlyphIconButton {
     }
 }
 
+/// The subtitle in full, then as much of the path as fits.
+fn summary_with_path(
+    subtitle: SharedString,
+    path: SharedString,
+    tokens: &theme::tokens::Tokens,
+) -> AnyElement {
+    let tip = path.clone();
+    gpui::div()
+        .id("page-header-path")
+        .role(Role::Label)
+        .aria_label(SharedString::from(format!("{subtitle} · {path}")))
+        .debug_selector(|| "page-header-summary".into())
+        .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
+        .flex()
+        .flex_row()
+        .gap(spacing::SM)
+        .w_full()
+        .min_w_0()
+        .text_role(TextRole::Meta)
+        .text_color(tokens.muted)
+        .whitespace_nowrap()
+        .child(gpui::div().flex_shrink_0().child(subtitle))
+        .child(
+            gpui::div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(path),
+        )
+        .into_any_element()
+}
+
 impl RenderOnce for PageHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
@@ -308,17 +350,24 @@ impl RenderOnce for PageHeader {
                             .text_ellipsis()
                             .child(self.title),
                     )
-                    .children(self.subtitle.map(|subtitle| {
-                        gpui::div()
-                            .debug_selector(|| "page-header-summary".into())
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_role(TextRole::Meta)
-                            .text_color(tokens.muted)
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(subtitle)
-                    })),
+                    .children(match (self.subtitle, self.path) {
+                        (Some(subtitle), Some(path)) => {
+                            Some(summary_with_path(subtitle, path, &tokens))
+                        }
+                        (Some(text), None) | (None, Some(text)) => Some(
+                            gpui::div()
+                                .debug_selector(|| "page-header-summary".into())
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_role(TextRole::Meta)
+                                .text_color(tokens.muted)
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(text)
+                                .into_any_element(),
+                        ),
+                        (None, None) => None,
+                    }),
             )
             .child(
                 gpui::div()
