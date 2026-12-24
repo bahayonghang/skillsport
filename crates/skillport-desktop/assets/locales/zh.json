@@ -3314,7 +3314,8 @@
       "busy": "处理中…",
       "waitWrite": "请等待当前更改完成",
       "waitScan": "请等待扫描完成",
-      "occupiedToast": "未安装“{{skill}}”：{{path}} 已有其他内容，没有替换任何文件。"
+      "occupiedToast": "未安装“{{skill}}”：{{path}} 已有其他内容，没有替换任何文件。",
+      "waitToast": "未更改“{{skill}}”：{{reason}}。"
     },
     "locations": {
       "title": "“{{name}}”的安装位置",

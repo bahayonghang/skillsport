@@ -261,7 +261,6 @@ impl<S: Scenario> CardList<S> {
         );
         self.selection.retain(&self.keys);
         self.active = active.and_then(|key| self.keys.iter().position(|k| *k == key));
-        self.hovered = None;
         if self.selection.len() != before {
             cx.emit(CardListEvent::SelectionChanged);
         }

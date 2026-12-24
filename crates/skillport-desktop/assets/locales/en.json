@@ -3314,7 +3314,8 @@
       "busy": "working…",
       "waitWrite": "wait for the current change to finish",
       "waitScan": "wait for the scan to finish",
-      "occupiedToast": "“{{skill}}” was not installed, because something else is already at {{path}}. Nothing was replaced."
+      "occupiedToast": "“{{skill}}” was not installed, because something else is already at {{path}}. Nothing was replaced.",
+      "waitToast": "Nothing was changed for “{{skill}}”: {{reason}}."
     },
     "locations": {
       "title": "Install locations of “{{name}}”",

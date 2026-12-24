@@ -8,7 +8,7 @@
 - 视图选择由 `src/models/settings/presentation.rs::ListPresentations::get` 解析：本页存储值、中央技能页存储值、页面默认值依次生效，非法值按缺失处理。页面观察 `SettingsModel` 后调用 `CardList::show_presentation`，该方法不发出事件，因此跟随中央技能页时不写设置；用户切换走 `set_presentation`，只写本页。回归见 `tests/platform_page/presentation.rs`。
 
 
-- 只有实现 `SelectableScenario` 的场景允许多选。`CardList` 复用行身份、选择、分组折叠和虚拟滚动。列表与网格使用同一组数据与操作，切换视图不得改变业务状态。`CardGroup::note` 给没有卡片的组提供标题下的一行说明，`uncounted` 用于数量未知时。`set_groups` 默认忘记已消失分组的折叠状态，需要保留的页面用 `remember_folds`。
+- 只有实现 `SelectableScenario` 的场景允许多选。`CardList` 复用行身份、选择、分组折叠和虚拟滚动。列表与网格使用同一组数据与操作，切换视图不得改变业务状态。`CardGroup::note` 给没有卡片的组提供标题下的一行说明，`uncounted` 用于数量未知时。`set_groups` 默认忘记已消失分组的折叠状态，需要保留的页面用 `remember_folds`。GPUI 只在悬停变化时通知，因此刷新卡片不清除悬停，只有该行不再绘制时才清除；鼠标停住时刷新不会收起行尾操作。
 - `ProjectOrigin::Available` 是中央技能库中尚未装入该项目的技能：有平台开关和安装位置操作，没有移除操作。`ProjectCard::switches` 为共享切片，上万张卡片不各存一份。
 - 2.5 整卡点击（`src/ui/skill_card/{list,render,render_grid}.rs`、`src/shell/obsidian.rs`）：Central、Platform、Projects、Collections、Marketplace、Skills CLI 和 Obsidian 的 List/Grid 主体显示指针手势，普通左键单击先聚焦，再派发一次 `model.detail`，保留多选。`ProjectCard` 的各种来源都有 `ProjectAction::Detail`，`Enter` 同样打开详情；安装位置弹窗由操作按钮或 Grid 的 `+N` 打开。Obsidian 导入中仅拦截写动作（`VaultAction::Central`/`Platform`），仍允许只读 `VaultAction::Detail`。标题（`skill-card-name-<key>`）保留 `Role::Link`、可访问名称与强调悬停色，普通点击只打开一次。标题和主体上的 `Shift+点击`、`Ctrl/Cmd+点击` 均交给 `CardList` 聚焦与选择，不选中不可选行，也不打开详情。
 - 卡内控件由 `src/ui/skill_card/controls.rs` 构造，List/Grid 不另补事件拦截。勾选框只按原修饰键规则改变选择与焦点。操作槽、快捷加标签、更多菜单及平台切换圆点只执行自身动作；禁用、锁定、忙碌时即使没有点击回调，命中区仍隔离左键按下和抬起。平台 `+N` 仅在切换条首动作可用时执行一次该动作；首动作禁用、缺失或静态条都只吸收点击。相邻静态图标、List 展示圆点、摘要、来源、状态、标签及未显现的操作占位仍属主体。`tests/ui_skill_card.rs` 挂载卡片，分别点击控件与相邻主体，并交叉按下、抬起；`tests/obsidian_page.rs` 在导入中验证锁定、只读查看与关闭后键盘焦点恢复。

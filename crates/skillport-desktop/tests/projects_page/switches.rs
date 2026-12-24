@@ -6,8 +6,8 @@ use skillport_desktop::shell::route::Route;
 use skillport_desktop::ui::skill_card::Presentation::Grid;
 
 use crate::fixture::{
-    enter_opens, gone, grouped, is_link, named, nodes, ready, settle, shown, tab_to, tap, tap_now,
-    until, wait, Fixture,
+    bounds, enter_opens, gone, grouped, is_link, named, nodes, ready, settle, shown, tab_to, tap,
+    tap_now, until, wait, Fixture,
 };
 use crate::support::ui::{modal_ids, press, redraw, toast_messages};
 
@@ -367,6 +367,69 @@ fn a_write_shows_on_its_switch_and_blocks_the_others(cx: &mut TestAppContext) {
     until(cx, "the scan ends", |cx| {
         named(cx, "wait for the scan").is_empty()
     });
+}
+
+/// The cards are rebuilt off the UI thread, so a quick second click can reach
+/// a control that was drawn before the first one locked the project.
+#[gpui::test]
+fn a_click_that_comes_too_late_is_answered(cx: &mut TestAppContext) {
+    let fx = Fixture::new(cx, &["alpha", "beta"]);
+    fx.install(cx, "alpha", "claude-code", "symlink");
+    fx.install(cx, "beta", "claude-code", "symlink");
+    write_skill_md(&fx.path(".grok/skills/house"), "house", None);
+    fx.rescan(cx);
+    let house = format!("skill-card-action-{}-0", fx.own_key(cx, "house"));
+    let (_, cx) = fx.open(cx, Grid);
+    for (count, name, second) in [
+        (1, "beta", "skill-card-platform-beta-kiro"),
+        (2, "beta", "skill-card-platform-beta-claude-code"),
+        (3, "house", house.as_str()),
+    ] {
+        ready(cx);
+        wait(cx, second);
+        let first = bounds(cx, "skill-card-platform-alpha-kiro").center();
+        let second = bounds(cx, second).center();
+        fx.gate.hold();
+        cx.update(|window, cx| {
+            for position in [first, second] {
+                let (modifiers, button) = Default::default();
+                let down = gpui::MouseDownEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                    first_mouse: false,
+                };
+                let up = gpui::MouseUpEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                };
+                window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+                window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+            }
+        });
+        redraw(cx);
+        assert_eq!(fx.gate.writes(), count, "one write at a time");
+        assert!(modal_ids(cx).is_empty());
+        let told = toast_messages(cx);
+        let last = told.last().map(|message| message.as_ref());
+        let expected = "wait for the current change to finish";
+        assert!(last.is_some_and(|m| m.contains(name) && m.contains(expected)));
+        assert_eq!(told.len(), count);
+        fx.gate.release();
+    }
+    ready(cx);
+    assert_eq!(
+        fx.recorded(cx),
+        [
+            ".claude/skills/alpha",
+            ".claude/skills/beta",
+            ".grok/skills/house",
+            ".kiro/skills/alpha"
+        ]
+    );
 }
 
 #[gpui::test]
