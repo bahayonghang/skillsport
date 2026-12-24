@@ -191,6 +191,55 @@ fn skill_card_badges_scale_in_grid_and_stay_within_list_column_at_150_percent(
     );
 }
 
+/// The count that replaces more than six dots is wider than its column. It
+/// runs into the gap behind the column and is not cut off.
+#[gpui::test]
+fn a_long_install_count_is_not_cut_off_at_any_scale(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::skill_card::PlatformRef;
+    let _guard = FONT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut card = CentralCard::new(CardCore::new("many", "audit-invoice-00118"));
+    card.installed = (0..10)
+        .map(|i| PlatformRef::new(format!("p{i}"), format!("P{i}")))
+        .collect();
+    let (_list, cx) = mount(cx, move |_, cx| {
+        let mut list = CardList::new("installs", Presentation::List, cx).selectable();
+        list.set_cards(vec![card], cx);
+        list
+    });
+    let mut seen = Vec::new();
+    for percent in [100, 125] {
+        let scale = FontScale::from_percent(percent).unwrap();
+        cx.update(|_, cx| {
+            theme::set_font_preference(
+                FontPreference {
+                    scale,
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        redraw(cx);
+        let count = bounds(cx, "skill-card-dots-many");
+        // A clipped element does not react to the pointer where it is cut.
+        let end = gpui::point(count.right() - px(1.), count.center().y);
+        cx.simulate_mouse_move(end, None, gpui::Modifiers::default());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        redraw(cx);
+        let tip = "flat-tooltip:Installed on: P0, P1, P2, P3, P4, P5, P6, P7, P8, P9";
+        seen.push((percent, count, cx.debug_bounds(tip).is_some()));
+        cx.simulate_mouse_move(gpui::point(px(1.), px(500.)), None, Default::default());
+        redraw(cx);
+    }
+    // Always restore default font preference before any assertion can panic.
+    cx.update(|_, cx| theme::set_font_preference(FontPreference::default(), cx));
+    redraw(cx);
+    for (percent, count, reachable) in seen {
+        assert!(count.size.width > px(64.), "{percent}%: {count:?}");
+        assert!(reachable, "{percent}%: the end of the count is cut off");
+    }
+}
+
 /// Platform cards at every font scale and language: nothing leaves the row or
 /// the card, a figure that is cut off explains itself, and the name keeps room.
 #[gpui::test]

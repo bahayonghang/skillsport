@@ -140,21 +140,25 @@ pub(super) fn column<A>(
         .items_center()
         .gap(spacing::XS)
         .w(width)
-        .flex_shrink_0()
-        .overflow_hidden();
+        .flex_shrink_0();
     let key = model.key.clone();
     match column {
         ListColumn::Tags => {
             let max_w = geo::TAG_MAX_W * (width / geo::TAGS_W);
-            slot.children(tag_chips(model, MAX_TAGS, max_w, tokens))
+            slot.overflow_hidden()
+                .children(tag_chips(model, MAX_TAGS, max_w, tokens))
         }
+        // Not clipped: a long count runs into the gap behind the column.
         ListColumn::Installs => slot.children(dots(model, tokens)),
-        ListColumn::Status => slot.children(model.status.as_ref().map(|status| {
-            chip("status", status, width, tokens)
-                .debug_selector(move || format!("skill-card-status-{key}"))
-        })),
-        ListColumn::Recent => slot.children(recent(model, tokens)),
-        ListColumn::Rank => slot.children(rank(model, tokens)),
+        ListColumn::Status => {
+            slot.overflow_hidden()
+                .children(model.status.as_ref().map(|status| {
+                    chip("status", status, width, tokens)
+                        .debug_selector(move || format!("skill-card-status-{key}"))
+                }))
+        }
+        ListColumn::Recent => slot.overflow_hidden().children(recent(model, tokens)),
+        ListColumn::Rank => slot.overflow_hidden().children(rank(model, tokens)),
     }
     .into_any_element()
 }

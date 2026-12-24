@@ -395,6 +395,7 @@ pub(super) fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElemen
                 .text_color(tokens.muted)
                 .child(t_with(keys::skillCard::platformCount, &[("count", &count)]))
         }
+        .flex_grow_1()
     };
     Some(group.into_any_element())
 }
