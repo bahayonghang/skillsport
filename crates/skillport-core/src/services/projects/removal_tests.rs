@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::operations::projects as api;
 use crate::test_support::{app_state, write_skill_md};
 
+use super::location_ops::undo;
 use super::location_tests::Fixture;
 use super::*;
 
@@ -121,6 +122,29 @@ async fn a_rescan_shows_what_became_of_a_link_on_a_disabled_platform() {
     fx.remove_shown(relative, location.link_type).await.unwrap();
     assert!(!path.exists());
     assert!(fx.path(".kiro/skills/stray/SKILL.md").is_file());
+}
+
+#[tokio::test]
+async fn a_failed_cleanup_does_not_hide_why_the_install_failed() {
+    let fx = Fixture::new().await;
+    // Every platform refuses to stat a name this long.
+    let skills = fx.path(".claude/skills");
+    std::fs::create_dir_all(&skills).unwrap();
+    let stuck = skills.join("x".repeat(300));
+
+    let error = undo(
+        &fx.project.id,
+        "swapped",
+        stuck,
+        ProjectLinkType::Copy,
+        ProjectsError::SkillNotFoundInCentral("the reason".into()),
+    )
+    .await;
+
+    assert!(
+        matches!(error, ProjectsError::SkillNotFoundInCentral(_)),
+        "{error}"
+    );
 }
 
 /// What the page shows and the log keeps: a reviewed reason, never a path.

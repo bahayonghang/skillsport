@@ -216,8 +216,7 @@ pub async fn install_project_skill_at_impl(
         Slot::Directory => {
             if let Err(error) = copy_dir_all_blocking(&dir, &path).await {
                 // The directory is ours: `create_slot` made it.
-                remove_project_skill_target(path, link_type).await?;
-                return Err(error.into());
+                return Err(undo(&project.id, skill_id, path, link_type, error.into()).await);
             }
             None
         }
@@ -237,14 +236,32 @@ pub async fn install_project_skill_at_impl(
         created_at: chrono::Utc::now().to_rfc3339(),
     };
     if let Err(error) = projects_repo::upsert_project_skill_installation(pool, &row).await {
-        remove_project_skill_target(path, link_type).await?;
-        return Err(error.into());
+        return Err(undo(&project.id, skill_id, path, link_type, error.into()).await);
     }
     Ok(LocationInstall::Installed {
         location,
         installed_path: stored_path,
         link_type,
     })
+}
+
+/// Take back what a failed install left at `path`. The user learns why the
+/// install failed, whether or not that works.
+pub(super) async fn undo(
+    project_id: &str,
+    skill_id: &str,
+    path: PathBuf,
+    link_type: ProjectLinkType,
+    error: ProjectsError,
+) -> ProjectsError {
+    if let Err(_cleanup) = remove_project_skill_target(path, link_type).await {
+        tracing::error!(
+            project_id,
+            skill_id,
+            "Failed to remove the target of a project skill whose install failed"
+        );
+    }
+    error
 }
 
 /// Nothing at `path`, not even a dangling link.

@@ -15,8 +15,8 @@ GPUI 的项目列表和详情共用侧栏的 `ProjectsModel`。Discover 在项�
 - 位置按规范化路径识别，Windows 忽略大小写与分隔符差异。只解析上级目录的链接，不解析技能目录自身：同一 Central 技能链接到 `.agents/skills` 和 `.claude/skills` 是两个位置，两个上级目录互相链接则是同一位置。`SkillLocationId` 标识一个已安装目录，用于读取和移除。`SkillsDirId` 标识一个平台技能目录，用于安装，与位置的 `skills_dir` 对应。
 - `get_project_skill_layout` 返回卡片和可安装位置。同一 Central 技能合成一张卡，列出全部位置；项目自带技能每个位置一张卡；同 ID 两种来源是两张卡。位置上任一记录来自 Central，该位置就是 Central。可安装位置在没有安装记录时也完整，含全部共用成员、写入代表和成员可见性；代表取已启用成员，没有已启用成员的目录不列出。每个可安装位置只列一次目录，`occupant` 回答某技能的位置上是否已有项目自带技能、文件夹、链接或文件。它只供显示，安装时仍以写入那一刻的检查为准。
 - 技能数就是卡片数。项目列表、侧栏、排序、`CoreEvent::ProjectScanned`、重扫返回值和命令行 `projects add` 的 `skillCount` 用同一个数。扫描失败时的事件、错误和空值不受此约束。
-- `remove_project_skill_location` 清理该位置的全部平台记录，目录只删一次。删除失败时恢复全部记录并返回原错误。只有确认目录不存在才只清记录，读取状态失败算删除失败。沿用平台标识的接口和命令行接受任一共用成员，按它的位置处理。
-- `install_project_skill_at` 不替换任何内容。目标是别的目录、链接或文件时返回 `Occupied`，文件与记录不变；已装有同一 Central 技能时返回 `AlreadyInstalled`。按平台标识安装的旧接口行为不变。
+- `remove_project_skill_location` 清理该位置的全部平台记录，目录只删一次。删除失败时恢复全部记录并返回原错误。只有确认目录不存在才只清记录，读取状态失败算删除失败。调用方传入界面当时显示的链接方式：显示为链接、或记录仍是链接，而磁盘上已是真实目录或文件（空目录也算）时拒绝移除，返回 `projects.location_changed`，文件和记录都保留，提示重新扫描。沿用平台标识的接口和命令行接受任一共用成员，按它的位置处理。
+- `install_project_skill_at` 不替换任何内容。目标是别的目录、链接或文件时返回 `Occupied`，文件与记录不变；已装有同一 Central 技能时返回 `AlreadyInstalled`。安装中途失败时清理自己创建的内容，清理也失败则记日志，返回的仍是安装失败的原因。按平台标识安装的旧接口行为不变。
 - `read_project_skill_file` 和 `list_project_skill_files` 只读，调用方给出项目 ID、`SkillLocationId` 和位置内的相对路径，不能给目录。边界由 Core 从该项目已登记的位置得出，位置自身是链接时以解析后的目录为边界。绝对路径、`..`、盘符、UNC 与逐字前缀、备用数据流一律拒绝，位置内的链接解析后不得离开边界，读取使用校验过的解析后路径。文件大小、文件数和层级沿用 Central 技能文件的限制，共用 `services/central_skills/local_files.rs`。失败返回 `projects.skill_*` 等稳定错误码，不带路径。
 - `.codex/skills` 和 `.opencode/skills` 是旧目录，只能移除。同名技能同时在 `.agents/skills` 时只记录后者，移除后再读回旧目录中的那份。
 - 重扫不收录停用平台的新技能，但它已有的记录在目录存在时保留并计数，链接方式按磁盘现状更新，目录消失后清理。记录换到另一共用成员名下时保留 Central 来源；没有 Central 记录的同名目录仍归项目。
