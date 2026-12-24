@@ -93,7 +93,13 @@ impl Page {
             },
         )
         .detach();
-        cx.observe(&settings, |p, _, cx| p.refresh(cx)).detach();
+        cx.observe(&settings, |p, settings, cx| {
+            let view = settings.read(cx).presentation(ListPage::Marketplace);
+            p.list
+                .update(cx, |list, cx| list.show_presentation(view, cx));
+            p.refresh(cx);
+        })
+        .detach();
         cx.observe(&shared.model, |p, _, cx| p.refresh(cx)).detach();
         shared.model.update(cx, |m, cx| m.registries(cx));
         let mut p = Self {

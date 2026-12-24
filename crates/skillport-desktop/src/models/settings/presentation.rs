@@ -1,6 +1,7 @@
 //! `skill_list_presentation_v2` (W2-01): the list / grid choice each skill
-//! list page remembers. New in 2.0 (1.x had no grid), so absent pages take
-//! the defaults: grid for the Marketplace, list everywhere else.
+//! list page remembers. A page without a choice shows what the Central page
+//! shows; while Central has none either, the defaults apply: grid for the
+//! Marketplace, list everywhere else.
 
 use std::collections::BTreeMap;
 
@@ -44,6 +45,7 @@ impl ListPage {
         Self::ALL.into_iter().find(|page| page.id() == id)
     }
 
+    /// Used while neither the page nor Central has a stored choice.
     pub fn default_presentation(self) -> Presentation {
         match self {
             ListPage::Marketplace => Presentation::Grid,
@@ -52,7 +54,7 @@ impl ListPage {
     }
 }
 
-/// Every page's stored choice; pages without one use their default.
+/// Every page's stored choice; pages without one follow Central.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ListPresentations(BTreeMap<ListPage, Presentation>);
 
@@ -80,6 +82,7 @@ impl ListPresentations {
     pub fn get(&self, page: ListPage) -> Presentation {
         self.0
             .get(&page)
+            .or_else(|| self.0.get(&ListPage::Central))
             .copied()
             .unwrap_or_else(|| page.default_presentation())
     }
@@ -139,21 +142,38 @@ mod tests {
         assert_eq!(read.get(ListPage::Central), Presentation::Grid);
         assert_eq!(
             read.get(ListPage::Platform),
-            Presentation::List,
-            "illegal value"
-        );
-        assert_eq!(read.get(ListPage::Project), Presentation::List);
-        assert_eq!(
-            read.get(ListPage::Marketplace),
             Presentation::Grid,
-            "default"
+            "an illegal value follows Central"
         );
+        assert_eq!(read.get(ListPage::Project), Presentation::Grid);
         for junk in ["", "grid", "[]", "{"] {
             assert_eq!(
                 ListPresentations::from_setting(junk),
                 ListPresentations::default()
             );
         }
+    }
+
+    #[test]
+    fn pages_without_a_choice_follow_central_then_their_default() {
+        let read = |value| {
+            let choices = ListPresentations::from_setting(value);
+            ListPage::ALL.map(|page| choices.get(page))
+        };
+        use Presentation::{Grid, List};
+        // Order: central, platform, project, marketplace, skills_cli, collection, obsidian.
+        assert_eq!(read("{}"), [List, List, List, Grid, List, List, List]);
+        assert_eq!(
+            read(r#"{"central":"table"}"#),
+            [List, List, List, Grid, List, List, List],
+            "an illegal Central value is no choice"
+        );
+        assert_eq!(read(r#"{"central":"grid"}"#), [Grid; 7]);
+        assert_eq!(
+            read(r#"{"central":"list","project":"grid"}"#),
+            [List, List, Grid, List, List, List, List],
+            "only the Marketplace default is overridden, a stored choice is not"
+        );
     }
 
     #[test]

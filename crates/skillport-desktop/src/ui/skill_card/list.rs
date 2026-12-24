@@ -275,6 +275,15 @@ impl<S: Scenario> CardList<S> {
     /// Switch list / grid (from the page's toggle; also emits the change so
     /// the page can persist it).
     pub fn set_presentation(&mut self, presentation: Presentation, cx: &mut Context<Self>) {
+        if self.presentation != presentation {
+            self.show_presentation(presentation, cx);
+            cx.emit(CardListEvent::PresentationChanged(presentation));
+        }
+    }
+
+    /// Take the presentation the settings now give this page. Nothing is
+    /// emitted: a page that follows Central must not store a choice itself.
+    pub fn show_presentation(&mut self, presentation: Presentation, cx: &mut Context<Self>) {
         if self.presentation == presentation {
             return;
         }
@@ -282,7 +291,6 @@ impl<S: Scenario> CardList<S> {
         self.presentation = presentation;
         self.repack();
         self.scroll_to(anchor);
-        cx.emit(CardListEvent::PresentationChanged(presentation));
         cx.notify();
     }
 

@@ -168,7 +168,10 @@ impl PlatformPage {
             }
         })
         .detach();
-        cx.observe_in(&settings, window, |this, _, w, cx| {
+        cx.observe_in(&settings, window, |this, settings, w, cx| {
+            let p = settings.read(cx).presentation(ListPage::Platform);
+            this.list
+                .update(cx, |list, cx| list.show_presentation(p, cx));
             this.input.update(cx, |field, cx| {
                 field.set_placeholder(t(p::searchPlaceholder), w, cx)
             });

@@ -696,18 +696,18 @@ fn each_page_remembers_its_presentation(cx: &mut TestAppContext) {
         assert_eq!(
             model.presentation(ListPage::Marketplace),
             Presentation::Grid,
-            "default"
+            "follows Central"
         );
         assert_eq!(
             model.presentation(ListPage::SkillsCli),
-            Presentation::List,
-            "default"
+            Presentation::Grid,
+            "follows Central"
         );
     });
     harness.store.take_writes();
     harness.model.update(cx, |model, cx| {
-        model.set_presentation(ListPage::SkillsCli, Presentation::Grid, cx);
-        model.set_presentation(ListPage::SkillsCli, Presentation::Grid, cx);
+        model.set_presentation(ListPage::SkillsCli, Presentation::List, cx);
+        model.set_presentation(ListPage::SkillsCli, Presentation::List, cx);
     });
     cx.run_until_parked();
     let writes: Vec<(&str, String)> = harness.store.take_writes().into_iter().flatten().collect();
@@ -715,7 +715,7 @@ fn each_page_remembers_its_presentation(cx: &mut TestAppContext) {
         writes,
         [(
             "skill_list_presentation_v2",
-            r#"{"central":"grid","platform":"list","skills_cli":"grid"}"#.to_string()
+            r#"{"central":"grid","platform":"list","skills_cli":"list"}"#.to_string()
         )],
         "one write, the whole map, the repeat skipped"
     );
