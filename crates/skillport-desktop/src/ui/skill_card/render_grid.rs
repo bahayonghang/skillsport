@@ -283,6 +283,7 @@ fn footer_source(
     let scale = typography::fonts().scale;
     chip("source", source, geo::status_max_w(scale), tokens)
         .debug_selector(move || format!("skill-card-source-{selector_key}"))
+        .flex_shrink(1.)
         .min_w_0()
         .into_any_element()
 }

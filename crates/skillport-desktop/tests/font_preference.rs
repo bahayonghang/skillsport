@@ -254,7 +254,12 @@ fn platform_figures_stay_inside_rows_and_cards_at_high_scale_in_both_languages(
     });
     let mut wrong = Vec::new();
     for language in [Language::En, Language::Zh] {
-        for percent in [100, 150] {
+        for (percent, repository) in [
+            (100, Some("a-long-organisation/a-long-repository-name")),
+            (150, Some("a-long-organisation/a-long-repository-name")),
+            // Without a repository the footer holds the source category.
+            (150, None),
+        ] {
             cx.update(|_, cx| {
                 set_language(language);
                 theme::set_font_preference(
@@ -269,7 +274,7 @@ fn platform_figures_stay_inside_rows_and_cards_at_high_scale_in_both_languages(
                 CardCore::new("p", "audit-invoice-00118").description("Checks an invoice"),
                 PlatformRef::new("claude-code", "Claude Code"),
             );
-            card.repository = Some("a-long-organisation/a-long-repository-name".into());
+            card.repository = repository.map(Into::into);
             card.usage_30d = Some(1234);
             card.lifetime = Some(LifetimeUsage {
                 rank: Some(123),
@@ -315,6 +320,16 @@ fn platform_figures_stay_inside_rows_and_cards_at_high_scale_in_both_languages(
                 check("skill-card-source-p", 40., grid);
                 check("skill-card-recent-p", 40., grid || width >= 1200.);
                 check("skill-card-rank-p", 40., grid || width >= 1200.);
+                let source = cx.debug_bounds("skill-card-source-p");
+                let recent = cx.debug_bounds("skill-card-recent-p");
+                if let (true, Some(source), Some(recent)) = (grid, source, recent) {
+                    // What reaches under the figures is cut off without "…".
+                    if source.right() > recent.left() {
+                        wrong.push(format!(
+                            "{language:?} {percent}%: {source:?} is cut off at {recent:?}"
+                        ));
+                    }
+                }
             }
         }
     }
