@@ -1,5 +1,9 @@
 //! Platform actions use an in-memory database, fake secrets and redirected roots.
+#[path = "platform_page/presentation.rs"]
+mod presentation;
 mod support;
+#[path = "platform_page/usage.rs"]
+mod usage;
 use gpui::{TestAppContext, VisualTestContext};
 use skillport_core::{db, paths, runtime, test_support};
 use skillport_desktop::{

@@ -15,29 +15,25 @@
 //! Shift+click extends; the checkbox toggles (Shift extends).
 
 use std::collections::HashSet;
-use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    div, AnyElement, App, ClickEvent, Context, ElementId, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    ScrollStrategy, SharedString, Styled as _, Window,
+    AnyElement, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
+    Pixels, ScrollStrategy, SharedString, Window,
 };
-use gpui_base::ElementExt as _;
 
-use super::card::SkillCard;
-use super::groups::{CardGroup, Layout, Line, Section};
-use super::layout::{grid_columns, Presentation};
+use super::columns::RowColumns;
+use super::groups::{CardGroup, Layout, Section};
+use super::layout::Presentation;
 use super::model::CardModel;
 use super::scenario::{Scenario, SelectableScenario};
-use super::selection::{bar_join, Nav, Selection};
-use crate::i18n::{self, keys, t, Language};
-use crate::perf;
-use crate::theme::tokens::{radius, skill_card as geo, spacing};
+use super::selection::{Nav, Selection};
+use crate::i18n::{self, Language};
 use crate::theme::typography::{self, FontScale};
-use crate::ui::{
-    skeleton_rows, virtual_list, Button, IconName, Segmented, Skeleton, VirtualListScrollHandle,
-};
+use crate::ui::VirtualListScrollHandle;
+
+mod rows;
+pub use rows::presentation_toggle;
 
 /// Skeleton rows / cards shown while a page loads.
 pub const SKELETON_COUNT: usize = 6;
@@ -81,6 +77,10 @@ pub struct CardList<S: Scenario> {
     scroll: VirtualListScrollHandle,
     layout: Layout,
     columns: usize,
+    /// The List columns that fit; every row draws the same ones.
+    list_columns: RowColumns,
+    /// The most action buttons any card has, so rows reserve the same room.
+    action_slots: usize,
     font_scale: FontScale,
     bottom_clearance: Pixels,
 }
@@ -120,6 +120,8 @@ impl<S: Scenario> CardList<S> {
             scroll: VirtualListScrollHandle::new(),
             layout: Layout::default(),
             columns: 1,
+            list_columns: Vec::new(),
+            action_slots: 0,
             font_scale: typography::fonts().scale,
             bottom_clearance: Pixels::ZERO,
         }
@@ -224,6 +226,7 @@ impl<S: Scenario> CardList<S> {
     fn replace(&mut self, cx: &mut Context<Self>) {
         let active = self.active.and_then(|i| self.keys.get(i).cloned());
         self.repack();
+        self.action_slots = self.cards.iter().map(S::action_slots).max().unwrap_or(0);
         self.keys = (0..self.layout.row_of.len())
             .map(|i| self.cards[self.layout.source(i)].core().key.clone())
             .collect();
@@ -280,6 +283,15 @@ impl<S: Scenario> CardList<S> {
     /// Switch list / grid (from the page's toggle; also emits the change so
     /// the page can persist it).
     pub fn set_presentation(&mut self, presentation: Presentation, cx: &mut Context<Self>) {
+        if self.presentation != presentation {
+            self.show_presentation(presentation, cx);
+            cx.emit(CardListEvent::PresentationChanged(presentation));
+        }
+    }
+
+    /// Take the presentation the settings now give this page. Nothing is
+    /// emitted: a page that follows Central must not store a choice itself.
+    pub fn show_presentation(&mut self, presentation: Presentation, cx: &mut Context<Self>) {
         if self.presentation == presentation {
             return;
         }
@@ -287,7 +299,6 @@ impl<S: Scenario> CardList<S> {
         self.presentation = presentation;
         self.repack();
         self.scroll_to(anchor);
-        cx.emit(CardListEvent::PresentationChanged(presentation));
         cx.notify();
     }
 
@@ -474,171 +485,6 @@ impl<S: Scenario> CardList<S> {
         cx.stop_propagation();
         cx.notify();
     }
-
-    fn card(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> SkillCard<S> {
-        let model = self.model(index);
-        let key = self.keys[index].clone();
-        let focused = self.focus.contains_focused(window, cx) && self.active == Some(index);
-        let ring = focused && self.focus.is_focused(window) && window.last_input_was_keyboard();
-        let view = cx.entity().downgrade();
-        let (on_action, on_platform, on_click, on_hover, on_box) =
-            (view.clone(), view.clone(), view.clone(), view.clone(), view);
-        let mut card = SkillCard::<S>::from_model(("card", index), model.clone())
-            .available_columns(self.columns)
-            .presentation(self.presentation)
-            .hovered(self.hovered == Some(index))
-            .focus_within(focused, ring)
-            .busy(self.busy.contains(&key))
-            .on_action(move |action, _, cx| {
-                on_action
-                    .update(cx, |this, cx| this.emit_action(index, action, cx))
-                    .ok();
-            })
-            .on_platform_toggle(move |platform_id, _, cx| {
-                on_platform
-                    .update(cx, |this, cx| {
-                        this.emit_platform_toggle(index, platform_id, cx)
-                    })
-                    .ok();
-            })
-            .on_click(move |event, window, cx| {
-                on_click
-                    .update(cx, |this, cx| this.on_row_click(index, event, window, cx))
-                    .ok();
-            })
-            .on_hover(move |hovered, _, cx| {
-                on_hover
-                    .update(cx, |this, cx| this.on_hover(index, hovered, cx))
-                    .ok();
-            });
-        if self.selectable && model.selectable {
-            let checked = self.selection.is_selected(&key);
-            card = card.checkbox(checked, move |event, window, cx| {
-                on_box
-                    .update(cx, |this, cx| this.on_box_click(index, event, window, cx))
-                    .ok();
-            });
-            if self.presentation == Presentation::List {
-                let selection = &self.selection;
-                let keys = &self.keys;
-                card = card.bar(bar_join(
-                    |i| self.layout.adjacent(index, i) && selection.is_selected(&keys[i]),
-                    index,
-                    keys.len(),
-                ));
-            }
-        }
-        card
-    }
-
-    fn render_rows(
-        &mut self,
-        rows: Range<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        rows.map(|row| match self.layout.lines[row].clone() {
-            Line::Heading(index) => {
-                let group = &self.layout.sections[index];
-                let key = group.key.clone();
-                let icon = if group.collapsed {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                };
-                let view = cx.entity().downgrade();
-                let controls = self.group_actions.as_ref().map(|render| {
-                    let selected = self.cards[group.source.clone()]
-                        .iter()
-                        .all(|c| self.selection.is_selected(&c.core().key));
-                    render(index, selected, cx)
-                });
-                let title = if controls.is_some() {
-                    group.label.clone()
-                } else {
-                    format!("{}  {}", group.label, group.source.len()).into()
-                };
-                div()
-                    .debug_selector(move || format!("skill-group-{key}"))
-                    .w_full()
-                    .h(geo::ROW_H)
-                    .flex()
-                    .items_center()
-                    .px(geo::GRID_PAD)
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Button::new(("skill-group", index), title)
-                                .ghost()
-                                .full_width()
-                                .icon(icon)
-                                .expanded(!group.collapsed)
-                                .on_click(move |_, _, cx| {
-                                    view.update(cx, |this, cx| {
-                                        let group = &mut this.layout.sections[index];
-                                        group.collapsed = !group.collapsed;
-                                        this.replace(cx);
-                                    })
-                                    .ok();
-                                }),
-                        ),
-                    )
-                    .children(controls)
-                    .into_any_element()
-            }
-            Line::Cards(items) if self.presentation == Presentation::List => {
-                self.card(items.start, window, cx).into_any_element()
-            }
-            Line::Cards(items) => {
-                let columns = self.columns;
-                let filler = columns - items.len();
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(geo::GRID_GAP)
-                    .w_full()
-                    .h(Presentation::Grid.row_height_at(self.font_scale))
-                    .px(geo::GRID_PAD)
-                    .pb(geo::GRID_GAP)
-                    .children(items.map(|index| self.card(index, window, cx)))
-                    .children((0..filler).map(|_| div().flex_1().min_w(geo::GRID_MIN_W)))
-                    .into_any_element()
-            }
-            Line::Spacer => div().w_full().h(self.bottom_clearance).into_any_element(),
-        })
-        .collect()
-    }
-
-    fn render_skeleton(&self) -> AnyElement {
-        match self.presentation {
-            Presentation::List => skeleton_rows(
-                ElementId::Name(format!("{}-loading", self.id).into()),
-                SKELETON_COUNT,
-                geo::ROW_H,
-            )
-            .into_any_element(),
-            Presentation::Grid => div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap(geo::GRID_GAP)
-                .p(geo::GRID_PAD)
-                .children((0..SKELETON_COUNT).map(|_| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(spacing::SM)
-                        .flex_1()
-                        .min_w(geo::GRID_MIN_W)
-                        .h(geo::grid_height(self.font_scale))
-                        .p(geo::GRID_PAD)
-                        .rounded(radius::CARD)
-                        .child(Skeleton::new(geo::DOT * 3.).w(gpui::relative(0.5)))
-                        .child(Skeleton::new(geo::DOT * 2.))
-                        .child(Skeleton::new(geo::DOT * 2.).w(gpui::relative(0.7)))
-                }))
-                .into_any_element(),
-        }
-    }
 }
 
 impl<S: SelectableScenario> CardList<S> {
@@ -694,84 +540,4 @@ impl<S: SelectableScenario> CardList<S> {
             cx.notify();
         }
     }
-}
-
-impl<S: Scenario> Render for CardList<S> {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let language = i18n::language();
-        if language != self.language {
-            self.language = language;
-            self.models.iter_mut().for_each(|model| *model = None);
-        }
-        let font_scale = typography::fonts().scale;
-        if font_scale != self.font_scale {
-            self.font_scale = font_scale;
-            if self.presentation == Presentation::Grid {
-                self.repack();
-            }
-        }
-        let mut root = div()
-            .id(self.id.clone())
-            .key_context("SkillCardList")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key_down))
-            .relative()
-            .size_full();
-        if let Some(listener) = perf::wheel_listener().filter(|_| self.perf_hooks) {
-            root = root.on_scroll(listener);
-        }
-        if self.loading {
-            return root.child(self.render_skeleton());
-        }
-        if self.cards.is_empty() {
-            return root;
-        }
-        let count = self.cards.len();
-        let sizes = self.layout.sizes.clone();
-        let step = self.presentation.row_height_at(self.font_scale);
-        if self.perf_hooks {
-            perf::list_rendered(count, window, cx);
-            perf::drive_autoscroll(&self.scroll, step * 3.0, window);
-        }
-        let list = virtual_list(
-            cx.entity(),
-            ElementId::Name(format!("{}-rows", self.id).into()),
-            sizes,
-            |this, rows, window, cx| this.render_rows(rows, window, cx),
-        )
-        .track_scroll(&self.scroll)
-        .size_full();
-        // The grid packs as many >= 260 px columns as the width allows; the
-        // width is known after layout, so a change re-renders once the frame
-        // is done (`defer`: a notify while drawing is dropped).
-        let view = cx.entity().downgrade();
-        let columns = self.columns;
-        root.child(list).on_prepaint(move |bounds, _, cx| {
-            let fit = grid_columns((bounds.size.width - geo::GRID_PAD * 2.).max(Pixels::ZERO));
-            if fit != columns {
-                cx.defer(move |cx| {
-                    view.update(cx, |this, cx| {
-                        this.columns = fit;
-                        if this.presentation == Presentation::Grid {
-                            this.repack();
-                        }
-                        cx.notify();
-                    })
-                    .ok();
-                });
-            }
-        })
-    }
-}
-
-/// The presentation switch for a page header ("List" / "Grid").
-pub fn presentation_toggle(
-    id: impl Into<gpui::ElementId>,
-    current: Presentation,
-    on_change: impl Fn(Presentation, &mut Window, &mut App) + 'static,
-) -> Segmented {
-    Segmented::new(id, t(keys::skillCard::presentation))
-        .items([t(keys::skillCard::list), t(keys::skillCard::grid)])
-        .selected(current.index())
-        .on_change(move |index, window, cx| on_change(Presentation::ALL[index.min(1)], window, cx))
 }

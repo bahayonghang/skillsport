@@ -924,7 +924,8 @@
     "badge": {
       "countShort": "{{count}} 次",
       "periodShort": "近 {{days}} 天",
-      "tooltip": "最近 {{days}} 天调用 {{count}} 次"
+      "tooltip": "最近 {{days}} 天调用 {{count}} 次",
+      "tooltipNone": "最近 {{days}} 天无调用记录"
     },
     "unused": {
       "title": "未使用技能",

@@ -6,12 +6,13 @@
 mod chips;
 pub use chips::{
     install_dots, path_basename, placement_status, platform_origin, platform_source_chip,
-    project_chips, rank_chip, repo_color_index, unique_projects, update_chip, usage_chip,
-    UNKNOWN_REPO_COLOR,
+    project_chips, rank_stat, recent_stat, repo_color_index, unique_projects, update_chip,
+    usage_chip, UNKNOWN_REPO_COLOR,
 };
 
 use gpui::SharedString;
 
+use super::columns::ListColumn;
 use super::scenario::{
     CardCore, CentralAction, CentralCard, CollectionAction, CollectionCard, MarketplaceAction,
     MarketplaceCard, PlacementState, PlatformAction, PlatformCard, PlatformRef, PlatformToggle,
@@ -112,6 +113,16 @@ impl Chip {
     }
 }
 
+/// A usage figure of a platform card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stat {
+    pub label: SharedString,
+    /// The full figure and the period it covers.
+    pub tooltip: SharedString,
+    /// `false` = loaded, but no call on record: drawn muted.
+    pub recorded: bool,
+}
+
 /// The description line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
@@ -170,13 +181,22 @@ pub enum Dots {
 pub struct CardModel<A> {
     pub key: SharedString,
     pub name: SharedString,
+    /// Hovering the name shows all of it. Off in Central, whose behaviour
+    /// 2.6 leaves alone.
+    pub name_tooltip: bool,
     pub summary: Option<Summary>,
     /// Right after the name (list) / in the footer (grid).
     pub source: Option<Chip>,
     /// Optional repository color dot bucket for the grid footer.
     pub source_dot: Option<usize>,
-    /// Further meta chips (read-only, usage, projects, rank).
+    /// The row cannot be managed; shown in both presentations.
+    pub read_only: Option<Chip>,
+    /// Further meta chips (usage, projects), drawn in Grid.
     pub chips: Vec<Chip>,
+    /// Calls in the last 30 days; `None` = not loaded.
+    pub recent: Option<Stat>,
+    /// Rank and calls over all recorded history; `None` = not loaded.
+    pub rank: Option<Stat>,
     pub status: Option<Chip>,
     pub tags: Vec<SharedString>,
     /// Optional quick `+` add-tag action in the grid tag row.
@@ -198,10 +218,14 @@ impl<A> CardModel<A> {
         Self {
             key: core.key.clone(),
             name: core.name.clone(),
+            name_tooltip: true,
             summary: summary(core),
             source: None,
             source_dot: None,
+            read_only: None,
             chips: Vec::new(),
+            recent: None,
+            rank: None,
             status: None,
             tags: Vec::new(),
             add_tag: None,
@@ -269,6 +293,14 @@ fn named(language: Language, key: Key, name: &str) -> SharedString {
 impl Scenario for CentralCard {
     type Action = CentralAction;
 
+    const LIST_COLUMNS: &'static [ListColumn] =
+        &[ListColumn::Tags, ListColumn::Installs, ListColumn::Status];
+    const FIXED_COLUMNS: bool = true;
+
+    fn action_slots(&self) -> usize {
+        5
+    }
+
     fn core(&self) -> &CardCore {
         &self.core
     }
@@ -278,6 +310,7 @@ impl Scenario for CentralCard {
         let mut model = CardModel::new(&self.core);
         model.selectable = true;
         model.detail = Some(CentralAction::Detail);
+        model.name_tooltip = false;
         model.add_tag = Some(CentralAction::Tags);
         model.tags = self.tags.clone();
         model.platforms = self.installed.clone();
@@ -353,6 +386,16 @@ impl Scenario for CentralCard {
 impl Scenario for PlatformCard {
     type Action = PlatformAction;
 
+    const LIST_COLUMNS: &'static [ListColumn] = &[ListColumn::Recent, ListColumn::Rank];
+
+    fn action_slots(&self) -> usize {
+        if self.selection_disabled() {
+            0
+        } else {
+            2
+        }
+    }
+
     fn selection_disabled(&self) -> bool {
         self.read_only || self.source_kind == SourceKind::Plugin
     }
@@ -367,18 +410,28 @@ impl Scenario for PlatformCard {
         let mut model = CardModel::new(&self.core);
         model.selectable = !self.selection_disabled();
         model.detail = Some(PlatformAction::Detail);
-        model.source = Some(platform_source_chip(self, language));
-        if self.read_only && self.source_kind != SourceKind::Plugin {
-            model.chips.push(Chip::new(
+        let category = platform_source_chip(self, language);
+        let mut says_read_only = self.source_kind == SourceKind::Plugin;
+        model.source = Some(match &self.repository {
+            Some(repository) => {
+                says_read_only = false;
+                model.source_dot = Some(repo_color_index(repository));
+                let how = category.tooltip.as_ref().unwrap_or(&category.label);
+                Chip::new(Tone::Neutral, repository.clone(), None)
+                    .mono()
+                    .tooltip(format!("{repository} · {how}"))
+            }
+            None => category,
+        });
+        if self.selection_disabled() && !says_read_only {
+            model.read_only = Some(Chip::new(
                 Tone::Info,
                 c.t(language, keys::platform::readOnly),
                 Some(CardGlyph::ReadOnly),
             ));
         }
-        model.chips.extend(usage_chip(self.usage_30d, language));
-        model
-            .chips
-            .extend(self.lifetime.map(|usage| rank_chip(usage, language)));
+        model.recent = self.usage_30d.map(|calls| recent_stat(calls, language));
+        model.rank = self.lifetime.map(|usage| rank_stat(usage, language));
         if model.selectable {
             model.actions.push(ActionSpec::new(
                 PlatformAction::InstallTo,
@@ -400,6 +453,12 @@ impl Scenario for PlatformCard {
 
 impl Scenario for ProjectCard {
     type Action = ProjectAction;
+
+    const LIST_COLUMNS: &'static [ListColumn] = &[ListColumn::Installs];
+
+    fn action_slots(&self) -> usize {
+        1
+    }
 
     fn core(&self) -> &CardCore {
         &self.core
@@ -437,6 +496,16 @@ impl Scenario for ProjectCard {
 
 impl Scenario for VaultCard {
     type Action = VaultAction;
+
+    const LIST_COLUMNS: &'static [ListColumn] = &[ListColumn::Status];
+
+    fn action_slots(&self) -> usize {
+        if self.central {
+            1
+        } else {
+            2
+        }
+    }
     fn core(&self) -> &CardCore {
         &self.core
     }
@@ -475,6 +544,12 @@ impl Scenario for VaultCard {
 impl Scenario for MarketplaceCard {
     type Action = MarketplaceAction;
 
+    const LIST_COLUMNS: &'static [ListColumn] = &[ListColumn::Tags];
+
+    fn action_slots(&self) -> usize {
+        usize::from(self.installable)
+    }
+
     fn core(&self) -> &CardCore {
         &self.core
     }
@@ -500,6 +575,12 @@ impl Scenario for MarketplaceCard {
 
 impl Scenario for SkillsCliCard {
     type Action = SkillsCliAction;
+
+    const LIST_COLUMNS: &'static [ListColumn] = &[ListColumn::Installs, ListColumn::Status];
+
+    fn action_slots(&self) -> usize {
+        2
+    }
 
     fn core(&self) -> &CardCore {
         &self.core
@@ -569,6 +650,12 @@ impl Scenario for SkillsCliCard {
 
 impl Scenario for CollectionCard {
     type Action = CollectionAction;
+
+    const LIST_COLUMNS: &'static [ListColumn] = &[];
+
+    fn action_slots(&self) -> usize {
+        2
+    }
 
     fn core(&self) -> &CardCore {
         &self.core

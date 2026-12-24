@@ -2,15 +2,17 @@
 //! Band 1 (checkbox + uncluttered readable title + actions),
 //! Band 2 (3-line body description / AI summary),
 //! Band 3 (single-line status chip, meta/tags + quick `+` add-tag button),
-//! Band 4 (1 px top divider footer with repo color dot/source + circular `PlatformIcon` toggles).
+//! Band 4 (1 px top divider footer with repo color dot/source on the left, and circular
+//! `PlatformIcon` toggles or a platform card's usage figures on the right).
 
 use gpui::{
-    div, AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    div, AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
 };
 
 use super::super::platform_icon::{PlatformIcon, PlatformIconState};
 use super::super::tooltip::flat_tooltip;
+use super::columns;
 use super::controls;
 use super::layout::Presentation;
 use super::model::{visible, CardModel, Chip, Summary, MAX_GRID_TAGS, MAX_PLATFORM_ICONS};
@@ -42,6 +44,7 @@ pub(super) fn grid_card<A: Copy + 'static>(
     };
     let scale = typography::fonts().scale;
     let show_tag_band = model.status.is_some()
+        || model.read_only.is_some()
         || !model.tags.is_empty()
         || !model.chips.is_empty()
         || model.add_tag.is_some();
@@ -154,6 +157,12 @@ fn band_tags<A: Copy + 'static>(
                         .debug_selector(move || format!("skill-card-status-{key}"))
                         .into_any_element()
                 }))
+                .children(model.read_only.as_ref().map(|c| {
+                    let key = status_key.clone();
+                    chip("read-only", c, status_max_w, tokens)
+                        .debug_selector(move || format!("skill-card-read-only-{key}"))
+                        .into_any_element()
+                }))
                 .children(
                     model.chips.iter().enumerate().map(|(i, c)| {
                         chip(("chip", i), c, status_max_w, tokens).into_any_element()
@@ -168,7 +177,8 @@ fn band_tags<A: Copy + 'static>(
         )
 }
 
-/// Band 4: footer with 1 px divider, left repository dot/source, right platform toggles.
+/// Band 4: footer with 1 px divider, left repository dot/source, right platform toggles
+/// or usage figures.
 fn band_footer<A: Copy + 'static>(
     parts: &Parts<A>,
     model: &CardModel<A>,
@@ -177,6 +187,7 @@ fn band_footer<A: Copy + 'static>(
     cx: &mut App,
 ) -> Div {
     let right = platform_strip(parts, tokens, window, cx);
+    let figures = usage_figures(model, tokens);
     div()
         .flex()
         .flex_row()
@@ -194,7 +205,11 @@ fn band_footer<A: Copy + 'static>(
                 .flex_row()
                 .items_center()
                 .flex_1()
-                .min_w_0()
+                .min_w(if figures.is_some() {
+                    geo::FOOTER_SOURCE_MIN_W
+                } else {
+                    Pixels::ZERO
+                })
                 .overflow_hidden()
                 .children(
                     model
@@ -203,7 +218,27 @@ fn band_footer<A: Copy + 'static>(
                         .map(|source| footer_source(&model.key, source, model.source_dot, tokens)),
                 ),
         )
+        .children(figures)
         .children(right)
+}
+
+/// Calls in the last 30 days, then the all-time rank. They give way to the
+/// source, whose first characters always show.
+fn usage_figures<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<Div> {
+    if model.recent.is_none() && model.rank.is_none() {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_end()
+            .gap(spacing::SM)
+            .min_w_0()
+            .children(columns::recent(model, tokens))
+            .children(columns::rank(model, tokens)),
+    )
 }
 
 fn footer_source(
@@ -212,7 +247,7 @@ fn footer_source(
     dot_index: Option<usize>,
     tokens: &Tokens,
 ) -> AnyElement {
-    let selector_key = key.clone();
+    let (selector_key, dot_key) = (key.clone(), key.clone());
     if let Some(index) = dot_index {
         let tip = source
             .tooltip
@@ -230,6 +265,7 @@ fn footer_source(
             .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
             .child(
                 div()
+                    .debug_selector(move || format!("skill-card-source-dot-{dot_key}"))
                     .flex_shrink_0()
                     .size(geo::REPO_DOT)
                     .rounded(radius::PILL)

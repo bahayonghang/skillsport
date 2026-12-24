@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window};
 
+use super::columns::{self, RowColumns};
 use super::layout::Presentation;
 use super::model::CardModel;
 use super::render::{self, Parts};
@@ -12,6 +13,7 @@ use super::render_grid;
 use super::scenario::{Scenario, SelectableScenario};
 use super::selection::BarJoin;
 use crate::i18n;
+use crate::theme::typography;
 use crate::ui::Preview;
 
 /// One skill card. The scenario type decides the fields and actions it can
@@ -38,6 +40,8 @@ impl<S: Scenario> SkillCard<S> {
                 id: id.into(),
                 model,
                 columns: 3,
+                list_columns: columns::all::<S>(typography::fonts().scale),
+                action_slots: 0,
                 checked: None,
                 on_toggle: None,
                 on_action: None,
@@ -64,8 +68,17 @@ impl<S: Scenario> SkillCard<S> {
         self
     }
 
-    pub(super) fn available_columns(mut self, columns: usize) -> Self {
+    /// What the list measured: how many grid cards fit side by side, the
+    /// List columns of this row, and the action slots all rows reserve.
+    pub(super) fn measured(
+        mut self,
+        columns: usize,
+        list_columns: RowColumns,
+        action_slots: usize,
+    ) -> Self {
         self.parts.columns = columns;
+        self.parts.list_columns = list_columns;
+        self.parts.action_slots = action_slots;
         self
     }
 
