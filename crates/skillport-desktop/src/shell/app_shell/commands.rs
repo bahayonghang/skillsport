@@ -1,5 +1,5 @@
 //! The shell's side of the command palette and the shortcuts sheet: opening
-//! them, the shell commands, the skills index and the `--perf-search` run.
+//! them, the shell commands, and the skills index.
 
 use std::rc::Rc;
 
@@ -8,11 +8,8 @@ use gpui::{App, AppContext as _, Context, Entity, Window};
 use super::AppShell;
 use crate::i18n::{keys, t};
 use crate::models::settings::SettingsModel;
-use crate::perf;
 use crate::shell::layout::SidebarMode;
-use crate::shell::palette::{
-    self, perf_drive, skill_docs, CommandPalette, PaletteAction, PaletteInput,
-};
+use crate::shell::palette::{self, skill_docs, CommandPalette, PaletteAction, PaletteInput};
 use crate::shell::shortcuts_sheet::{self, SHEET_KEY};
 use crate::shell::title_bar::theme_toggle;
 use crate::ui::{IconName, OverlayLayer};
@@ -167,19 +164,5 @@ impl AppShell {
             })
             .ok();
         }));
-    }
-
-    pub(super) fn maybe_start_perf_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.perf_search_started || !perf::search_script() {
-            return;
-        }
-        let Some(skills) = self.central.read(cx).skills().cloned() else {
-            return;
-        };
-        if self.skill_index.cached(&skills).is_none() {
-            return;
-        }
-        self.perf_search_started = true;
-        perf_drive::start(skills.len(), window, cx);
     }
 }

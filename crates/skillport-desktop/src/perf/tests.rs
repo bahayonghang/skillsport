@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::args::{parse, PerfArgs, PerfArgsError};
-use super::recorder::{CardsLayout, PerfRecorder, Scenario, ScenarioMode};
+use super::recorder::{CardsLayout, PerfPage, PerfRecorder, Scenario, ScenarioMode};
 use super::report::{percentile, summary_markdown, ReportMeta, Status};
 
 fn ms(value: u64) -> Duration {
@@ -329,6 +329,98 @@ fn dashboard_flag_scripts_the_dashboard_scroll_and_idle_run() {
 }
 
 #[test]
+fn page_flag_picks_the_measured_page() {
+    let plain = args(&["--perf-report", "r.json"])
+        .unwrap()
+        .unwrap()
+        .scenario;
+    assert_eq!(plain.page, None);
+    assert!(plain.measures(PerfPage::Central), "Central is the default");
+    assert!(!plain.measures(PerfPage::Platform));
+    assert!(serde_json::to_value(plain).unwrap().get("page").is_none());
+    for (value, page) in [
+        ("central", PerfPage::Central),
+        ("platform", PerfPage::Platform),
+        ("project", PerfPage::Project),
+    ] {
+        let scenario = args(&["--perf-report", "r.json", "--perf-page", value])
+            .unwrap()
+            .unwrap()
+            .scenario;
+        assert_eq!(scenario.page, Some(page));
+        assert_eq!(serde_json::to_value(scenario).unwrap()["page"], value);
+        let measured: Vec<_> = [PerfPage::Central, PerfPage::Platform, PerfPage::Project]
+            .into_iter()
+            .filter(|page| scenario.measures(*page))
+            .collect();
+        assert_eq!(measured, [page], "one list per run is measured");
+    }
+    // The page combines with the search run and the card layout.
+    let search = args(&[
+        "--perf-report=r.json",
+        "--perf-page=platform",
+        "--perf-search",
+        "--perf-cards=grid",
+    ])
+    .unwrap()
+    .unwrap()
+    .scenario;
+    assert!(search.search && search.measures(PerfPage::Platform));
+    assert_eq!(search.cards, Some(CardsLayout::Grid));
+
+    assert_eq!(
+        args(&["--perf-report", "r.json", "--perf-page", "usage"]),
+        Err(PerfArgsError::InvalidPage)
+    );
+    assert_eq!(
+        args(&["--perf-page", "platform"]),
+        Err(PerfArgsError::MissingReport)
+    );
+    assert_eq!(
+        args(&[
+            "--perf-report=r.json",
+            "--perf-page=central",
+            "--perf-dashboard"
+        ]),
+        Err(PerfArgsError::PageWithDashboard)
+    );
+}
+
+#[test]
+fn another_page_reports_its_own_list_and_leaves_the_central_budget_unmeasured() {
+    let run = |page| {
+        let mut recorder = PerfRecorder::default();
+        frame(&mut recorder, 100, 120);
+        recorder.list_rendered(1_000);
+        frame(&mut recorder, 300, 320);
+        let mut meta = meta();
+        meta.scenario.page = page;
+        recorder.report(meta)
+    };
+    let platform = run(Some(PerfPage::Platform));
+    let json = serde_json::to_value(&platform).unwrap();
+    assert_eq!(json["page_list"]["rows"], 1_000);
+    assert_eq!(json["page_list"]["interactive_ms"], 200.0);
+    assert!(json["central_rows"].is_null());
+    assert_eq!(platform.budgets[1].key, "central_list_interactive");
+    assert_eq!(platform.budgets[1].status, Status::NotMeasured);
+    let summary = summary_markdown(&platform);
+    assert!(
+        summary.contains("measured page: Platform；rows: 1000"),
+        "{summary}"
+    );
+
+    for page in [None, Some(PerfPage::Central)] {
+        let central = run(page);
+        let json = serde_json::to_value(&central).unwrap();
+        assert!(json.get("page_list").is_none());
+        assert_eq!(central.central_rows, Some(1_000));
+        assert_eq!(central.central_list_interactive_ms, Some(200.0));
+    }
+    assert!(!summary_markdown(&run(None)).contains("measured page"));
+}
+
+#[test]
 fn perf_flags_without_a_report_or_value_are_errors() {
     assert_eq!(args(&["--perf-manual"]), Err(PerfArgsError::MissingReport));
     assert_eq!(
@@ -354,6 +446,9 @@ fn hooks_are_inert_without_a_recorder() {
     assert!(super::frame_probe().is_none());
     assert!(super::wheel_listener().is_none());
     assert_eq!(super::write_report(), None);
+    assert_eq!(super::page(), None);
+    assert_eq!(super::page_search_input(PerfPage::Central), None);
+    assert!(!super::list_ready());
     let generation = super::search_input();
     super::search_results_applied(generation);
     assert!(!super::enabled());

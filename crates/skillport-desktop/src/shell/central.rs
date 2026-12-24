@@ -22,7 +22,7 @@ use crate::models::central::{
 use crate::models::platforms::PlatformModel;
 use crate::models::settings::{ListPage, SettingsModel};
 use crate::models::target::{Reachability, TargetModel, TargetState};
-use crate::perf::{self, CardsLayout};
+use crate::perf::{self, PerfPage};
 use crate::theme::{
     self,
     tokens::{size, skill_card as geo, spacing},
@@ -125,11 +125,10 @@ fn ssh_needs_a_current_successful_probe_even_when_there_is_a_cached_library() {
 }
 
 fn presentation(settings: &Entity<SettingsModel>, cx: &App) -> Presentation {
-    match perf::cards() {
-        Some(CardsLayout::Grid) => Presentation::Grid,
-        Some(CardsLayout::List) => Presentation::List,
-        None => settings.read(cx).presentation(ListPage::Central),
-    }
+    super::pages::presentation(
+        PerfPage::Central,
+        settings.read(cx).presentation(ListPage::Central),
+    )
 }
 
 impl CentralPage {
@@ -149,7 +148,7 @@ impl CentralPage {
             CardList::new("central-cards", view.presentation, cx)
                 .selectable()
                 .actions(|action, enabled| action != CentralAction::Update || enabled)
-                .perf_hooks(true)
+                .perf_hooks(perf::measures(PerfPage::Central))
         });
         let dock = cx.new(|cx| BulkDock::new(list.clone(), window, cx));
         let facet_panel = cx.new(FacetPanelState::new);
@@ -510,6 +509,9 @@ impl CentralPage {
         })
         .collect();
         let toggling = self.central.read(cx).active_toggles();
+        let sample = debounce
+            .then(|| perf::page_search_input(PerfPage::Central))
+            .flatten();
         let timer = debounce.then(|| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(25))
@@ -531,11 +533,18 @@ impl CentralPage {
                 page.list.update(cx, |list, cx| cards.install(list, cx));
                 page.projecting = None;
                 page.central.update(cx, |m, cx| m.set_projecting(false, cx));
+                if let Some(sample) = sample {
+                    perf::search_results_applied(sample);
+                }
                 cx.notify();
             })
             .ok();
         }));
         cx.notify();
+    }
+
+    pub(super) fn search_field(&self) -> &Entity<InputState> {
+        &self.input
     }
 
     pub fn palette_actions(page: &Entity<Self>, cx: &App) -> Vec<PaletteAction> {

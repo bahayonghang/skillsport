@@ -50,6 +50,7 @@ actions!(
 );
 
 mod commands;
+mod perf_run;
 
 const CONTEXT: &str = shortcuts::context::SHELL;
 
@@ -137,8 +138,8 @@ pub struct AppShell {
     skill_index_task: Option<gpui::Task<()>>,
     /// The open (or last) command palette.
     palette: Option<gpui::WeakEntity<palette::CommandPalette>>,
-    /// `--perf-search`: the scripted typing run has started.
-    perf_search_started: bool,
+    /// The scripted page or search run of `--perf-report` has started.
+    perf_started: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -372,7 +373,7 @@ impl AppShell {
             skill_index: SkillIndex::default(),
             skill_index_task: None,
             palette: None,
-            perf_search_started: false,
+            perf_started: false,
             _subscriptions: subscriptions,
         }
     }
@@ -405,7 +406,9 @@ impl AppShell {
     /// settings say it never finished. Once per window.
     fn offer_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx);
-        let due = settings.is_loaded() && !settings.onboarding_completed();
+        // A dialog would cover the page a `--perf-page` run measures.
+        let due =
+            settings.is_loaded() && !settings.onboarding_completed() && perf::page().is_none();
         if !self.onboarding_offered && due && self.startup.read(cx).state().is_ready() {
             self.show_onboarding(window, cx);
         }
@@ -634,6 +637,7 @@ impl Render for AppShell {
         // ends when the probe (last child) paints. No-ops otherwise.
         perf::frame_begin();
         perf::mark("shell-render");
+        self.drive_perf(window, cx);
         let tokens = theme::tokens(cx);
         let viewport = window.viewport_size();
         let window_width = viewport.width;
@@ -652,8 +656,6 @@ impl Render for AppShell {
             )),
             _ => None,
         };
-        // `--perf-search` (W1-08): scripted typing once the skills are indexed.
-        self.maybe_start_perf_search(window, cx);
 
         // Start-up needs recovery: the recovery view replaces sidebar and
         // content; the title bar stays.

@@ -7,7 +7,7 @@
 //! With the flag, the process records (all times from process creation, see
 //! [`clock`]):
 //! - start -> first shell frame (end of the first paint),
-//! - first frame -> first frame showing the Central list rows,
+//! - first frame -> first frame showing the rows of the measured list,
 //! - CPU frame time (root render start -> probe paint) of frames that follow
 //!   a scroll input,
 //! - search input -> first frame showing its results ([`search_input`] /
@@ -17,10 +17,17 @@
 //! and writes `<path>` (JSON) plus `<path>` with `.md` (spec §8 table). The
 //! default scenario is scripted: once the list shows, auto-scroll for 10 s,
 //! wait 5 s, count idle frames for 60 s, write the report and quit.
-//! `--perf-manual` records until the window closes instead. `--perf-cards
-//! list|grid` overrides the presentation of the real Central list for the run.
-//! `--perf-search` replaces the scroll/idle timeline with a typed query
-//! script in the command palette (W1-08), then writes the report and quits.
+//! `--perf-manual` records until the window closes instead. `--perf-page
+//! central|platform|project` selects the measured page (Central by default);
+//! platform and project open the one with the most skills. `--perf-cards
+//! list|grid` overrides the presentation of the measured list for the run.
+//! `--perf-search` replaces the scroll/idle timeline with a typed query script
+//! in the selected page's search field, or in the command palette without
+//! `--perf-page` (W1-08), then writes the report and quits.
+//!
+//! A page takes part with `CardList::perf_hooks(perf::measures(page))`,
+//! [`page_search_input`] / [`search_results_applied`] around its search, and
+//! an arm in `shell::pages::Pages::search_field`.
 //!
 //! How a page adds markers: see `skillport-gpui-notes/w0-07.md` and
 //! `docs/specs/2.0-gpui/perf-baseline.md`.
@@ -42,7 +49,7 @@ pub use probe::{
     autoscroll_active, dashboard_rendered, drive_autoscroll, frame_probe, install, list_rendered,
     wheel_listener,
 };
-pub use recorder::{CardsLayout, Scenario, ScenarioMode};
+pub use recorder::{CardsLayout, PerfPage, Scenario, ScenarioMode};
 
 use recorder::PerfRecorder;
 use report::{PerfReport, ReportMeta};
@@ -99,14 +106,29 @@ pub(crate) fn scenario() -> Option<Scenario> {
     state().map(|state| state.args.scenario)
 }
 
-/// `--perf-cards`: the SkillCard layout the Central route measures, or
+/// `--perf-cards`: the SkillCard layout of the measured list, or
 /// `None` to respect the stored page preference (the default).
 pub fn cards() -> Option<CardsLayout> {
     state()?.args.scenario.cards
 }
 
+/// The page selected with `--perf-page`.
+pub fn page() -> Option<PerfPage> {
+    scenario()?.page
+}
+
+/// Whether this run measures the list of `page`.
+pub fn measures(page: PerfPage) -> bool {
+    scenario().is_some_and(|scenario| scenario.measures(page))
+}
+
+/// Whether the measured list has shown its rows.
+pub fn list_ready() -> bool {
+    record(|recorder, _| recorder.list_ready_at().is_some()) == Some(true)
+}
+
 /// `--perf-search` in the scripted mode: the shell types the query script
-/// into the command palette once Central is indexed (W1-08).
+/// into the selected page, or the command palette (W1-08).
 pub fn search_script() -> bool {
     state().is_some_and(|state| {
         state.args.scenario.search && state.args.scenario.mode == ScenarioMode::Script
@@ -158,6 +180,12 @@ pub fn scroll_input() {
 /// text changes and keep the returned generation with the query.
 pub fn search_input() -> u64 {
     record(|recorder, at| recorder.search_input(at)).unwrap_or(0)
+}
+
+/// Search hook of a page's own search field: a sample only when `--perf-page`
+/// selected `page`. Pass the generation to [`search_results_applied`].
+pub fn page_search_input(page: PerfPage) -> Option<u64> {
+    (self::page() == Some(page)).then(search_input)
 }
 
 /// Search hook: the results for `generation` were applied to the model (call

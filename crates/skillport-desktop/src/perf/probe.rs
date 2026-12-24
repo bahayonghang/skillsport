@@ -48,7 +48,7 @@ pub fn wheel_listener() -> Option<impl Fn(&ScrollEvent, &mut Window, &mut App) +
     Some(|_: &ScrollEvent, _: &mut Window, _: &mut App| scroll_input())
 }
 
-/// The Central list rendered `rows` rows. The first call marks "list
+/// The measured list rendered `rows` rows. The first call marks "list
 /// interactive" and, in the scripted scenario, starts the timeline:
 /// auto-scroll -> idle warm-up -> idle window -> write the report -> quit.
 pub fn list_rendered<V: 'static>(rows: usize, window: &mut Window, cx: &mut Context<V>) {
@@ -90,7 +90,7 @@ fn mark_ready_and_schedule<V: 'static>(
         return false;
     };
     let scenario = state.args.scenario;
-    // `--perf-search` drives its own script (the shell's palette run).
+    // `--perf-search` drives its own script (`shell/app_shell/perf_run.rs`).
     if scenario.mode != ScenarioMode::Script || scenario.search {
         return true;
     }

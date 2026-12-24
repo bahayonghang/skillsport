@@ -54,10 +54,14 @@ impl Route {
     /// The scripted timeline needs Central's list-rendered signal, unless
     /// `--perf-dashboard` targets the Dashboard scroll/idle timeline. A manual
     /// report with no explicit card layout measures ordinary startup.
+    /// `--perf-page platform|project` waits here until the shell knows its target.
     pub(crate) fn startup(scenario: Option<crate::perf::Scenario>) -> Self {
-        if scenario.is_some_and(|s| {
-            !s.dashboard && (s.mode == crate::perf::ScenarioMode::Script || s.cards.is_some())
-        }) {
+        use crate::perf::{PerfPage, ScenarioMode};
+        let central = scenario.is_some_and(|s| match s.page {
+            Some(page) => page == PerfPage::Central,
+            None => !s.dashboard && (s.mode == ScenarioMode::Script || s.cards.is_some()),
+        });
+        if central {
             Self::Central
         } else {
             Self::Dashboard
