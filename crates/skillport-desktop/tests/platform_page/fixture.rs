@@ -24,7 +24,7 @@ use super::support::ui::{press, redraw};
 
 /// How long the core runtime may take on a busy machine. Only a failing test
 /// waits this long.
-pub const DEADLINE: Duration = Duration::from_secs(60);
+pub const DEADLINE: Duration = Duration::from_secs(180);
 
 /// Draw frames until `done` holds.
 #[track_caller]

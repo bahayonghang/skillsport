@@ -30,7 +30,7 @@ use crate::support::ui::{click, modal_ids, press, redraw};
 
 /// How long something that must happen may take: these tests share the machine
 /// with others, so this is no measure of speed.
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_secs(180);
 
 /// Counts a request once it is over, answered or dropped.
 struct Over(Arc<Gate>, fn(&Gate) -> &Mutex<usize>);
@@ -311,7 +311,7 @@ fn isolate() {
     });
 }
 
-fn block<T: Send + 'static>(
+pub fn block<T: Send + 'static>(
     cx: &TestAppContext,
     task: impl std::future::Future<Output = T> + Send + 'static,
 ) -> T {

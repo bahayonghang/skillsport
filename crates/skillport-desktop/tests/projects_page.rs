@@ -136,7 +136,7 @@ fn folder_picker_cancel_add_rename_and_remove_with_files_kept(cx: &mut TestAppCo
 #[gpui::test]
 fn project_install_copies_to_universal_and_uninstalls_only_that_skill(cx: &mut TestAppContext) {
     use skillport_core::{
-        events::NoopEventSink, runtime, services::projects::add_project_impl, test_support,
+        events::NoopEventSink, services::projects::add_project_impl, test_support,
     };
     use skillport_desktop::{core_state::CoreState, models::projects::CoreProjectsSource};
     use std::sync::Arc;
@@ -147,24 +147,21 @@ fn project_install_copies_to_universal_and_uninstalls_only_that_skill(cx: &mut T
     let file = workspace.join(".agents/skills/alpha-skill/SKILL.md");
     std::fs::create_dir(&workspace).unwrap();
     let central = dir.path().join("central/alpha-skill");
-    let (state, id) = cx
-        .foreground_executor()
-        .block_test(runtime::spawn(async move {
-            let state = test_support::app_state(test_support::mem_pool().await);
-            test_support::seed_central_skill(
-                &state.db,
-                &central,
-                "alpha-skill",
-                "Reviews pull requests",
-            )
-            .await;
-            let id = add_project_impl(&state.db, &workspace.to_string_lossy())
-                .await
-                .unwrap()
-                .id;
-            (state, id)
-        }))
-        .unwrap();
+    let (state, id) = fixture::block(cx, async move {
+        let state = test_support::app_state(test_support::mem_pool().await);
+        test_support::seed_central_skill(
+            &state.db,
+            &central,
+            "alpha-skill",
+            "Reviews pull requests",
+        )
+        .await;
+        let id = add_project_impl(&state.db, &workspace.to_string_lossy())
+            .await
+            .unwrap()
+            .id;
+        (state, id)
+    });
     let core = CoreState::pending();
     assert!(core.install(state));
     let source = Arc::new(CoreProjectsSource::new(core, Arc::new(NoopEventSink)));
