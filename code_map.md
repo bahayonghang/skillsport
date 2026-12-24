@@ -82,6 +82,8 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 - GPUI Projects and Discover use `crates/skillport-desktop/src/shell/projects.rs`
   and `shell/projects/{manage,install}.rs`. See `views/projects.rs` for CLI groups,
   `models/projects.rs` for scan events, `models/projects/source.rs` for core operations,
+  `crates/skillport-core/src/services/projects/{locations,location_ops}.rs` for install
+  locations, card grouping, skill counts and install/remove by location,
   [Projects data contract](.trellis/spec/desktop/projects.md) and `tests/projects_page.rs`.
 - GPUI Central card and bulk actions live under `crates/skillport-desktop/src/`.
   See `shell/central/bulk_dock.rs` (Layer 4 bottom floating capsule bulk dock with

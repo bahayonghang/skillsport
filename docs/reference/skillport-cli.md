@@ -249,6 +249,15 @@ existing project when the path is already registered. `projects install` accepts
 `--method auto|symlink|copy`; it needs `--yes` for more than one skill or when the skill is
 already installed. `projects uninstall` always needs `--yes`.
 
+Several agents can share one project directory: Codex, Antigravity, OpenCode, and other
+universal agents all use `.agents/skills`. Both commands act on that directory, so any of
+these agent ids finds the same skill. `alreadyInstalled` is `true` when the skill is
+already in the directory, and an uninstall removes it for every agent that shares it.
+
+`skillCount` in the result of `projects add` counts skills, not platforms. A Central skill
+counts once however many agents or directories have it. A skill that belongs to the
+project counts once per directory. It is `null` when the scan failed.
+
 ## Tags
 
 ```powershell
