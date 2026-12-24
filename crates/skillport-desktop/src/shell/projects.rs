@@ -43,11 +43,13 @@ mod detail;
 mod groups;
 mod header;
 mod install;
+mod install_many;
 mod locations;
 mod manage;
 mod overview;
 mod preview;
 mod removal;
+mod targets;
 
 const DEBOUNCE: Duration = Duration::from_millis(25);
 
@@ -157,8 +159,6 @@ fn row() -> Div {
     div().flex().items_center().gap(spacing::SM).min_w_0()
 }
 
-/// The project's locations as they can be used now.
-fn board(model: &ProjectsModel, id: &str) -> Option<Switchboard> {
 /// For the body of the dialog keyed `key`: close it, though it is `locked`,
 /// once another target's projects are shown, and draw it again with the model.
 fn close_with_target<V: 'static>(
@@ -179,6 +179,8 @@ fn close_with_target<V: 'static>(
     .detach();
 }
 
+/// The project's locations as they can be used now.
+fn board(model: &ProjectsModel, id: &str) -> Option<Switchboard> {
     let lock = if model.settling(id) {
         Some(Lock::Scan)
     } else {
