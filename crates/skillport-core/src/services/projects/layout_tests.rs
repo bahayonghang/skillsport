@@ -400,3 +400,41 @@ async fn a_failed_install_leaves_neither_files_nor_records() {
     }
     assert_eq!(fx.records().await, []);
 }
+
+/// The page disables a switch from this, before anyone tries to install.
+#[tokio::test]
+async fn targets_name_what_already_occupies_a_skill_directory() {
+    let fx = Fixture::new().await;
+    fx.central("busy").await;
+    write_skill_md(&fx.path(".claude/skills/busy"), "busy", Some("project"));
+    fx.rescan().await;
+    // Nothing below is recorded: it appeared after the scan.
+    std::fs::create_dir_all(fx.path(".agents/skills/busy")).unwrap();
+    let elsewhere = fx.tmp.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::create_dir_all(fx.path(".kiro/skills")).unwrap();
+    symlink_dir(&elsewhere, &fx.path(".kiro/skills/busy"));
+    std::fs::create_dir_all(fx.path(".grok/skills")).unwrap();
+    std::fs::write(fx.path(".grok/skills/busy"), "a file").unwrap();
+
+    let layout = fx.layout().await;
+
+    for (dir, occupant) in [
+        (".claude/skills", ProjectOccupant::ProjectSkill),
+        (".agents/skills", ProjectOccupant::Directory),
+        (".kiro/skills", ProjectOccupant::Link),
+        (".grok/skills", ProjectOccupant::File),
+    ] {
+        let target = target(&layout, &fx.dir_id(dir));
+        assert_eq!(target.occupant("busy"), Some(occupant), "{dir}");
+        assert_eq!(target.occupant("other"), None, "{dir}");
+        // The answer agrees with what an install would do.
+        let refused = fx.install_at("busy", dir, "symlink").await.unwrap();
+        assert!(matches!(refused, LocationInstall::Occupied { .. }), "{dir}");
+    }
+    #[cfg(windows)]
+    assert_eq!(
+        target(&layout, &fx.dir_id(".kiro/skills")).occupant("BUSY"),
+        Some(ProjectOccupant::Link)
+    );
+}

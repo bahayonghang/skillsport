@@ -40,8 +40,8 @@ pub use location_ops::{
 };
 pub use locations::{
     get_project_skill_layout_impl, ProjectInstallTarget, ProjectInstalledSkill, ProjectLinkType,
-    ProjectLocationMember, ProjectSkillLayout, ProjectSkillLocation, ProjectSkillOrigin,
-    SkillLocationId, SkillsDirId,
+    ProjectLocationMember, ProjectOccupant, ProjectSkillLayout, ProjectSkillLocation,
+    ProjectSkillOrigin, SkillLocationId, SkillsDirId,
 };
 pub use notify::{background_rescan_project, rescan_project_and_notify};
 pub use record::{
