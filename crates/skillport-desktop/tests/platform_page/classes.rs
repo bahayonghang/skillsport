@@ -294,6 +294,13 @@ fn facets_list_origins_and_a_repository_tree_with_counts_of_the_tab(cx: &mut Tes
     counts(cx, &manageable);
     tap(cx, "platform-group");
     tap(cx, "menu-item-none");
+    for order in ["menu-item-name", "menu-item-asc", "menu-item-desc"] {
+        tap(cx, "platform-sort");
+        tap(cx, order);
+        counts(cx, &manageable);
+    }
+    tap(cx, "platform-sort");
+    tap(cx, "menu-item-calls");
     search(cx, "");
     // The keyboard reaches the rows as well.
     tap(cx, "platform-facet-all");

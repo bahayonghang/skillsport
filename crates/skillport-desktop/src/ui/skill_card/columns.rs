@@ -206,6 +206,29 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_figure_without_a_record_is_muted() {
+        use super::super::model::{rank_stat, recent_stat};
+        use super::super::LifetimeUsage;
+        use crate::i18n::Language;
+        let tokens = Tokens::light();
+        let color = |stat: Stat| {
+            usage("rank", &"key".into(), &stat, &tokens)
+                .style()
+                .text
+                .color
+        };
+        let used = |rank, count| rank_stat(LifetimeUsage { rank, count }, Language::En);
+        assert_ne!(tokens.ink, tokens.muted);
+        assert_eq!(color(recent_stat(3, Language::En)), Some(tokens.ink.into()));
+        assert_eq!(color(used(Some(2), 41)), Some(tokens.ink.into()));
+        assert_eq!(
+            color(recent_stat(0, Language::En)),
+            Some(tokens.muted.into())
+        );
+        assert_eq!(color(used(None, 0)), Some(tokens.muted.into()));
+    }
+
     fn kinds(columns: &RowColumns) -> Vec<ListColumn> {
         columns.iter().map(|(column, _)| *column).collect()
     }
