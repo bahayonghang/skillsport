@@ -206,7 +206,14 @@ fn the_select_menu_and_the_dock_act_on_the_current_manageable_results(cx: &mut T
     // Other categories only uninstall.
     go(&page, cx, Route::Platform("hermes".into()));
     wait(cx, "skill-card-gadget");
-    choose(&page, cx, "platform-select", "menu-item-select-results");
+    ready(&page.h, cx);
+    tap(cx, "platform-select");
+    wait(cx, "menu-item-select-results");
+    assert!(
+        !shown(cx, "menu-item-select-universal"),
+        "only coding platforms compare installs"
+    );
+    tap(cx, "menu-item-select-results");
     wait(cx, "platform-bulk-uninstall");
     eventually!(cx, shown(cx, "platform-bulk-clear"));
     assert!(!shown(cx, "platform-bulk-install"));
