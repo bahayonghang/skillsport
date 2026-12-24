@@ -333,17 +333,26 @@ impl Fixture {
         std::fs::create_dir(&root).unwrap();
         let central_dir = dir.path().join("central");
         std::fs::create_dir(&central_dir).unwrap();
-        let skills: Vec<String> = central.iter().map(ToString::to_string).collect();
-        let (state, id) = block(cx, async move {
+        let folder = central_dir.clone();
+        let state = block(cx, async move {
             let state = test_support::app_state(test_support::mem_pool().await);
-            test_support::set_agent_dir(&state.db, "central", &central_dir).await;
-            for skill in &skills {
+            test_support::set_agent_dir(&state.db, "central", &folder).await;
+            state
+        });
+        // One wait each: together many skills can take a busy machine longer
+        // than one wait allows.
+        for skill in central {
+            let (db, skill) = (state.db.clone(), skill.to_string());
+            let folder = central_dir.join(&skill);
+            block(cx, async move {
                 let about = format!("About {skill}");
-                let dir = central_dir.join(skill);
-                test_support::seed_central_skill(&state.db, &dir, skill, &about).await;
-            }
-            let project = add_project_impl(&state.db, &root.to_string_lossy()).await;
-            (state, project.unwrap().id)
+                test_support::seed_central_skill(&db, &folder, &skill, &about).await;
+            });
+        }
+        let db = state.db.clone();
+        let id = block(cx, async move {
+            let project = add_project_impl(&db, &root.to_string_lossy()).await;
+            project.unwrap().id
         });
         let db = state.db.clone();
         let core = CoreState::pending();
