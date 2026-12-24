@@ -38,6 +38,7 @@ struct Toggle {
     label: Option<SharedString>,
     accessible_name: Option<SharedString>,
     disabled: bool,
+    keep_focusable: bool,
     preview: Preview,
     focus: Option<FocusHandle>,
     on_change: Option<ToggleHandler>,
@@ -52,6 +53,7 @@ impl Toggle {
             label: None,
             accessible_name: None,
             disabled: false,
+            keep_focusable: false,
             preview: Preview::Live,
             focus: None,
             on_change: None,
@@ -61,7 +63,8 @@ impl Toggle {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
         let focus = state::keyed_focus(&self.id, self.focus.clone(), window, cx);
-        let ring = !self.disabled
+        let focusable = !self.disabled || self.keep_focusable;
+        let ring = focusable
             && (self.preview == Preview::FocusVisible || state::focus_visible(&focus, window));
         let hovered = self.preview == Preview::Hover;
         let role = match self.kind {
@@ -109,8 +112,10 @@ impl Toggle {
         if ring {
             row = row.shadow(state::ring(tokens.accent));
         }
-        if !self.disabled {
+        if focusable {
             row = row.track_focus(&focus.clone().tab_stop(true));
+        }
+        if !self.disabled {
             if let Some(on_change) = self.on_change {
                 let checked = self.checked;
                 // A selected radio stays selected when activated again.
@@ -273,6 +278,13 @@ macro_rules! toggle_builder {
 
             pub fn disabled(mut self, disabled: bool) -> Self {
                 self.0.disabled = disabled;
+                self
+            }
+
+            /// Stay in the Tab order while disabled, so that the keyboard
+            /// can wait on the control or reach the reason in its name.
+            pub fn keep_focusable(mut self) -> Self {
+                self.0.keep_focusable = true;
                 self
             }
 

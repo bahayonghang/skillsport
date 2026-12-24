@@ -696,7 +696,6 @@ fn project_card_plain_click_only_activates_focus_without_pointer_cursor_or_actio
     for presentation in Presentation::ALL {
         let card = ProjectCard::new(
             CardCore::new("proj0", "Project Skill").description("Project body copy"),
-            PlatformRef::new("codex", "Codex"),
             ProjectOrigin::Project,
         );
         let (view, cx) = mount_cards(cx, presentation, vec![card], |list| list);

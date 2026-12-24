@@ -1,0 +1,376 @@
+//! A project on disk behind the real core, opened in the real shell. The
+//! gate holds writes back so a test can look at the page meanwhile.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext};
+use skillport_core::db::DbPool;
+use skillport_core::ipc_error::IpcError;
+use skillport_core::services::agents::AgentWithStatus;
+use skillport_core::services::projects::{
+    add_project_impl, get_project_skill_layout_impl, install_skill_to_project_impl,
+    rescan_project_impl, ProjectDto, ProjectSkillLayout, ProjectSkillOrigin,
+};
+use skillport_core::{db, events::NoopEventSink, paths, runtime, test_support};
+use skillport_desktop::core_state::CoreState;
+use skillport_desktop::models::core_future::CoreFuture;
+use skillport_desktop::models::platforms::{PlatformSnapshot, PlatformSource};
+use skillport_desktop::models::projects::{
+    Change, Changed, CoreProjectsSource, Details, ProjectsSource,
+};
+use skillport_desktop::models::settings::ListPage;
+use skillport_desktop::shell::route::Route;
+use skillport_desktop::ui::skill_card::Presentation;
+
+use crate::support::shell::{mount_shell_with, Harness, ShellOptions};
+use crate::support::ui::{click, redraw};
+
+/// The core's writes, held back or failing on request.
+pub struct Gate {
+    inner: CoreProjectsSource,
+    open: Mutex<bool>,
+    error: Mutex<Option<IpcError>>,
+    pub writes: Mutex<usize>,
+}
+
+impl Gate {
+    pub fn hold(&self) {
+        *self.open.lock().unwrap() = false;
+    }
+
+    pub fn release(&self) {
+        *self.open.lock().unwrap() = true;
+    }
+
+    pub fn fail_next(&self, message: &'static str) {
+        *self.error.lock().unwrap() = Some(IpcError::new("input.invalid", message, true));
+    }
+
+    pub fn writes(&self) -> usize {
+        *self.writes.lock().unwrap()
+    }
+}
+
+/// The source the shell gets; the test keeps the gate.
+pub struct Gated(pub Arc<Gate>);
+
+impl ProjectsSource for Gated {
+    fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
+        self.0.inner.list()
+    }
+    fn set_pinned(&self, id: String, pinned: bool) -> CoreFuture<()> {
+        self.0.inner.set_pinned(id, pinned)
+    }
+    fn rescan(&self, id: String) -> CoreFuture<u32> {
+        let gate = self.0.clone();
+        Box::pin(async move {
+            while !*gate.open.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            gate.inner.rescan(id).await
+        })
+    }
+    fn details(&self, id: String) -> CoreFuture<Details> {
+        self.0.inner.details(id)
+    }
+    fn change(&self, change: Change) -> CoreFuture<Changed> {
+        let gate = self.0.clone();
+        *gate.writes.lock().unwrap() += 1;
+        Box::pin(async move {
+            while !*gate.open.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            if let Some(error) = gate.error.lock().unwrap().take() {
+                return Err(error);
+            }
+            gate.inner.change(change).await
+        })
+    }
+}
+
+/// The core's platforms without the scan of their global directories.
+struct Agents(DbPool);
+
+impl PlatformSource for Agents {
+    fn snapshot(&self) -> CoreFuture<PlatformSnapshot> {
+        let db = self.0.clone();
+        Box::pin(async move {
+            let agents = db::get_all_agents(&db).await.unwrap().into_iter();
+            Ok(PlatformSnapshot {
+                agents: agents
+                    .map(|agent| AgentWithStatus {
+                        id: agent.id,
+                        display_name: agent.display_name,
+                        category: agent.category,
+                        global_skills_dir: agent.global_skills_dir,
+                        project_skills_dir: agent.project_skills_dir,
+                        icon_name: agent.icon_name,
+                        is_detected: true,
+                        is_builtin: agent.is_builtin,
+                        is_enabled: agent.is_enabled,
+                    })
+                    .collect(),
+                counts: [("central".to_owned(), 0)].into(),
+                ..PlatformSnapshot::default()
+            })
+        })
+    }
+
+    fn scan(&self) -> CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+pub struct Fixture {
+    dir: tempfile::TempDir,
+    db: DbPool,
+    core: CoreState,
+    pub id: String,
+    pub gate: Arc<Gate>,
+}
+
+/// The app data directory of the whole test process, never the user's.
+fn isolate() {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        paths::set_app_data_dir_override(dir.path()).unwrap();
+        dir
+    });
+}
+
+fn block<T: Send + 'static>(
+    cx: &TestAppContext,
+    task: impl std::future::Future<Output = T> + Send + 'static,
+) -> T {
+    cx.foreground_executor()
+        .block_test(runtime::spawn(task))
+        .unwrap()
+}
+
+impl Fixture {
+    /// A project without skills, and `central` skills in Central.
+    pub fn new(cx: &mut TestAppContext, central: &[&str]) -> Self {
+        isolate();
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        std::fs::create_dir(&root).unwrap();
+        let central_dir = dir.path().join("central");
+        std::fs::create_dir(&central_dir).unwrap();
+        let skills: Vec<String> = central.iter().map(ToString::to_string).collect();
+        let (state, id) = block(cx, async move {
+            let state = test_support::app_state(test_support::mem_pool().await);
+            test_support::set_agent_dir(&state.db, "central", &central_dir).await;
+            for skill in &skills {
+                let about = format!("About {skill}");
+                let dir = central_dir.join(skill);
+                test_support::seed_central_skill(&state.db, &dir, skill, &about).await;
+            }
+            let project = add_project_impl(&state.db, &root.to_string_lossy()).await;
+            (state, project.unwrap().id)
+        });
+        let db = state.db.clone();
+        let core = CoreState::pending();
+        assert!(core.install(state));
+        let gate = Arc::new(Gate {
+            inner: CoreProjectsSource::new(core.clone(), Arc::new(NoopEventSink)),
+            open: Mutex::new(true),
+            error: Mutex::new(None),
+            writes: Mutex::new(0),
+        });
+        Self {
+            dir,
+            db,
+            core,
+            id,
+            gate,
+        }
+    }
+
+    /// A path inside the project.
+    pub fn path(&self, relative: &str) -> PathBuf {
+        self.dir.path().join("workspace").join(relative)
+    }
+
+    pub fn central(&self, skill: &str) -> PathBuf {
+        self.dir.path().join("central").join(skill)
+    }
+
+    /// A directory next to the project.
+    pub fn outside(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    pub fn install(&self, cx: &TestAppContext, skill: &str, agent: &str, method: &str) {
+        let (db, id) = (self.db.clone(), self.id.clone());
+        let [skill, agent, method] = [skill, agent, method].map(ToOwned::to_owned);
+        block(cx, async move {
+            install_skill_to_project_impl(&db, &id, &skill, &agent, &method)
+                .await
+                .unwrap();
+        });
+    }
+
+    pub fn enable(&self, cx: &TestAppContext, agent: &str, enabled: bool) {
+        let (db, agent) = (self.db.clone(), agent.to_owned());
+        block(cx, async move {
+            db::update_agent_enabled(&db, &agent, enabled)
+                .await
+                .unwrap();
+        });
+    }
+
+    pub fn rescan(&self, cx: &TestAppContext) {
+        let (db, id) = (self.db.clone(), self.id.clone());
+        block(cx, async move {
+            rescan_project_impl(&db, &id).await.unwrap();
+        });
+    }
+
+    pub fn layout(&self, cx: &TestAppContext) -> ProjectSkillLayout {
+        let (db, id) = (self.db.clone(), self.id.clone());
+        block(cx, async move {
+            get_project_skill_layout_impl(&db, &id).await.unwrap()
+        })
+    }
+
+    /// Recorded skill directories relative to the project, sorted.
+    pub fn recorded(&self, cx: &TestAppContext) -> Vec<String> {
+        let root = paths::normalize_stored_path(&self.path("").to_string_lossy());
+        let root = root.trim_end_matches(['/', '\\']).to_owned();
+        let mut found: Vec<String> = self
+            .layout(cx)
+            .installed
+            .iter()
+            .flat_map(|skill| &skill.locations)
+            .map(|location| {
+                let relative = location.path.strip_prefix(&root).unwrap_or(&location.path);
+                relative
+                    .replace('\\', "/")
+                    .trim_start_matches('/')
+                    .to_owned()
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// The key of the project's own skill in `directory`.
+    pub fn own_key(&self, cx: &TestAppContext, directory: &str) -> String {
+        let layout = self.layout(cx);
+        let own = layout.installed.iter().find(|skill| {
+            let path = skill.locations[0].path.replace('\\', "/");
+            skill.origin == ProjectSkillOrigin::Project && path.ends_with(directory)
+        });
+        let own = own.unwrap_or_else(|| panic!("no own skill in {directory}"));
+        format!("{}@{}", own.skill_id, own.locations[0].id.as_str())
+    }
+
+    pub fn open<'a>(
+        &self,
+        cx: &'a mut TestAppContext,
+        view: Presentation,
+    ) -> (Harness, &'a mut VisualTestContext) {
+        let (h, cx) = mount_shell_with(
+            cx,
+            ShellOptions {
+                project_source: Some(Arc::new(Gated(self.gate.clone()))),
+                central_core: Some(self.core.clone()),
+                platform_source: Some(Arc::new(Agents(self.db.clone()))),
+                start: Route::Project(self.id.clone().into()),
+                ..Default::default()
+            },
+        );
+        h.settings.update(cx, |settings, cx| {
+            settings.set_presentation(ListPage::Project, view, cx)
+        });
+        cx.simulate_accessibility_activation();
+        redraw(cx);
+        (h, cx)
+    }
+}
+
+fn tag(text: impl Into<String>) -> &'static str {
+    Box::leak(text.into().into_boxed_str())
+}
+
+pub fn shown(cx: &mut VisualTestContext, selector: impl Into<String>) -> bool {
+    redraw(cx);
+    cx.debug_bounds(tag(selector)).is_some()
+}
+
+pub fn bounds(cx: &mut VisualTestContext, selector: impl Into<String>) -> Bounds<Pixels> {
+    let selector = tag(selector);
+    cx.debug_bounds(selector).expect(selector)
+}
+
+/// Wait until `done`; a page shows what the background tasks bring back.
+#[track_caller]
+pub fn until(
+    cx: &mut VisualTestContext,
+    what: &str,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    for _ in 0..400 {
+        redraw(cx);
+        if done(cx) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("never happened: {what}");
+}
+
+#[track_caller]
+pub fn wait(cx: &mut VisualTestContext, selector: impl Into<String>) {
+    let selector = tag(selector);
+    until(cx, selector, |cx| cx.debug_bounds(selector).is_some());
+}
+
+#[track_caller]
+pub fn gone(cx: &mut VisualTestContext, selector: impl Into<String>) {
+    let selector = tag(selector);
+    until(cx, &format!("{selector} leaves"), |cx| {
+        cx.debug_bounds(selector).is_none()
+    });
+}
+
+#[track_caller]
+pub fn tap(cx: &mut VisualTestContext, selector: impl Into<String>) {
+    let selector = tag(selector);
+    wait(cx, selector);
+    let point = cx.debug_bounds(selector).unwrap().center();
+    click(cx, point.x, point.y);
+}
+
+/// Every accessible node: role, name, and whether it is disabled.
+pub fn nodes(cx: &mut VisualTestContext) -> Vec<serde_json::Value> {
+    redraw(cx);
+    let tree = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree is active");
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|node| node["aria"].clone())
+        .collect()
+}
+
+/// The accessible names that contain `part`.
+pub fn named(cx: &mut VisualTestContext, part: &str) -> Vec<String> {
+    nodes(cx)
+        .iter()
+        .filter_map(|node| node["label"].as_str())
+        .filter(|label| label.contains(part))
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+pub fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}

@@ -32,6 +32,7 @@ use gpui::{
 };
 
 use super::icon::{Glyph, Icon};
+use super::platform_icon::PlatformIcon;
 use super::state;
 use super::tooltip::flat_tooltip;
 use crate::theme;
@@ -80,6 +81,8 @@ pub enum FacetLeading {
     Glyph(Glyph),
     /// Deterministic 8 px repository color dot matching skill card footers.
     RepoDot(usize),
+    /// Brand icon of the platform with this id.
+    Platform(SharedString),
 }
 
 struct FacetRowState {
@@ -203,6 +206,13 @@ fn leading_slot(
             slot.child(Icon::new(glyph).size(size::ICON).text_color(fg))
                 .into_any_element()
         }
+        FacetLeading::Platform(id) => slot
+            .child(PlatformIcon::new(id).size(size::ICON).color(if active {
+                tokens.accent_text
+            } else {
+                tokens.muted
+            }))
+            .into_any_element(),
         FacetLeading::RepoDot(index) => {
             let mut dot = div()
                 .flex_shrink_0()

@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use gpui::{size, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use skillport_core::services::agents::AgentWithStatus;
-use skillport_core::services::projects::ProjectDto;
+use skillport_core::services::projects::{
+    ProjectDto, ProjectInstallTarget, ProjectLocationMember, ProjectSkillLayout, SkillsDirId,
+};
 use skillport_core::services::startup::StartupStatus;
 use skillport_core::targets::{TargetKind, TargetSummary};
 use skillport_desktop::i18n::Language;
@@ -255,6 +257,27 @@ fn project(id: &str, pinned: bool, count: u32) -> ProjectDto {
     }
 }
 
+/// Nothing installed; the shared directory and Kiro's to install into.
+pub fn project_layout() -> ProjectSkillLayout {
+    let target = |dir: &str, agent: &str, name: &str| {
+        let path = format!("C:/work/alpha/{dir}/skills");
+        let member = ProjectLocationMember {
+            agent_id: agent.into(),
+            display_name: name.into(),
+            visible: true,
+        };
+        let id = SkillsDirId::of(std::path::Path::new(&path));
+        ProjectInstallTarget::new(id, path, agent.into(), vec![member])
+    };
+    ProjectSkillLayout {
+        installed: vec![],
+        targets: vec![
+            target(".agents", "codex", "Codex CLI"),
+            target(".kiro", "kiro", "Kiro"),
+        ],
+    }
+}
+
 /// alpha (2), beta (7, pinned), gamma (9).
 #[derive(Default)]
 pub struct Projects(Option<Arc<Mutex<bool>>>);
@@ -264,7 +287,7 @@ impl ProjectsSource for Projects {
         Box::pin(async {
             Ok(Details {
                 summaries: Default::default(),
-                skills: vec![],
+                layout: project_layout(),
                 last_scanned_at: None,
             })
         })

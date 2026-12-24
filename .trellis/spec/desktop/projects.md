@@ -1,6 +1,6 @@
 # Projects 与 Discover
 
-GPUI 的项目列表和详情共用侧栏的 `ProjectsModel`。Discover 在项目内扫描。数据来自 `skillport-core::operations::projects`，项目路径和索引都属于本机。目标尚未解析、正在切换或为 SSH / WSL 时，页面、侧栏和命令面板不提供本机项目。离开本机会清空列表、详情、平台选择和在途读取，旧写入的回调不能切回旧项目。
+GPUI 的项目列表和详情共用侧栏的 `ProjectsModel`。Discover 在项目内扫描。数据来自 `skillport-core::operations::projects`，项目路径和索引都属于本机。目标尚未解析、正在切换或为 SSH / WSL 时，页面、侧栏和命令面板不提供本机项目。离开本机会关闭项目弹窗，清空列表、详情、平台选择、等待中的开关和在途读取，旧写入的回调不能切回旧项目。
 
 ## 后台扫描
 
@@ -13,17 +13,25 @@ GPUI 的项目列表和详情共用侧栏的 `ProjectsModel`。Discover 在项�
 多个平台可以共用一个目录，`project_skill_installations` 仍是每个平台一行。以下规则都在 `skillport-core` 的 `services/projects/{locations,location_ops}.rs`，页面和命令行只用结果，不自己按行分组。
 
 - 位置按规范化路径识别，Windows 忽略大小写与分隔符差异。只解析上级目录的链接，不解析技能目录自身：同一 Central 技能链接到 `.agents/skills` 和 `.claude/skills` 是两个位置，两个上级目录互相链接则是同一位置。`SkillLocationId` 标识一个已安装目录，用于读取和移除。`SkillsDirId` 标识一个平台技能目录，用于安装，与位置的 `skills_dir` 对应。
-- `get_project_skill_layout` 返回卡片和可安装位置。同一 Central 技能合成一张卡，列出全部位置；项目自带技能每个位置一张卡；同 ID 两种来源是两张卡。位置上任一记录来自 Central，该位置就是 Central。可安装位置在没有安装记录时也完整，含全部共用成员、写入代表和成员可见性；代表取已启用成员，没有已启用成员的目录不列出。
+- `get_project_skill_layout` 返回卡片和可安装位置。同一 Central 技能合成一张卡，列出全部位置；项目自带技能每个位置一张卡；同 ID 两种来源是两张卡。位置上任一记录来自 Central，该位置就是 Central。可安装位置在没有安装记录时也完整，含全部共用成员、写入代表和成员可见性；代表取已启用成员，没有已启用成员的目录不列出。每个可安装位置只列一次目录，`occupant` 回答某技能的位置上是否已有项目自带技能、文件夹、链接或文件。它只供显示，安装时仍以写入那一刻的检查为准。
 - 技能数就是卡片数。项目列表、侧栏、排序、`CoreEvent::ProjectScanned`、重扫返回值和命令行 `projects add` 的 `skillCount` 用同一个数。扫描失败时的事件、错误和空值不受此约束。
 - `remove_project_skill_location` 清理该位置的全部平台记录，目录只删一次。删除失败时恢复全部记录并返回原错误。只有确认目录不存在才只清记录，读取状态失败算删除失败。沿用平台标识的接口和命令行接受任一共用成员，按它的位置处理。
 - `install_project_skill_at` 不替换任何内容。目标是别的目录、链接或文件时返回 `Occupied`，文件与记录不变；已装有同一 Central 技能时返回 `AlreadyInstalled`。按平台标识安装的旧接口行为不变。
 - `.codex/skills` 和 `.opencode/skills` 是旧目录，只能移除。同名技能同时在 `.agents/skills` 时只记录后者，移除后再读回旧目录中的那份。
 - 重扫不收录停用平台的新技能，但它已有的记录在目录存在时保留并计数，目录消失后清理。记录换到另一共用成员名下时保留 Central 来源；没有 Central 记录的同名目录仍归项目。
 
-## 分组与写入
+## 项目页
 
-- `views/projects.rs` 沿用侧栏可见顺序，保留有项目路径且计数为零的 CLI。Universal 合并代表和历史成员，其他不可见成员进入兜底组。展示采用组名，卸载仍使用原始 `agent_id` 和 `skill_id`。
-- 从 Central 安装时每个目标独立执行，Universal 提交代表。默认使用符号链接，复制需显式选择。若仅部分失败，保留失败目标供重试。安装和卸载后刷新项目技能、数量和 Central 关联。另见 [Central 反查约定](../backend/central-project-install-visibility.md)。
+- 卡片、位置和共用成员都取自 `get_project_skill_layout`，`views/projects.rs` 只做筛选、搜索和文案，不再合并平台或去重。Central 卡片的键是 `skill_id`，项目自带技能的键是 `skill_id@位置`，安装或移除平台不改变 Central 卡片的键。平台显示设置变化后重新读取布局。
+- `views/projects/switches.rs` 的 `Switchboard` 把一个项目的位置投影成开关，Grid 卡片与安装位置弹窗共用。可见目录各有一个开关，共用目录一个，提示和可访问名称列出全部成员。含 Universal 成员的共用目录以 `universal-agents` 排在最前。隐藏或停用平台上的安装和旧目录只在装有该技能时出现开关，移除后消失。项目自带技能没有开关。
+- 筛选栏为“全部”、每个可见目录（计数为零也保留）和“其他平台”（有安装时才出现）。旧目录归入其平台所在的行，同一技能在一行只计一次。筛选按项目分别记住，对应的行不存在时显示全部。搜索匹配名称、描述，以及 Central 技能的 AI 摘要。
+- 点未安装的开关以符号链接安装到该位置，点已安装的链接直接移除，每次点击只派发一次写入。移除独立副本、项目自带技能、隐藏或停用平台上的安装前确认一次，列出路径、平台和后果，多个原因合并在同一次确认中。项目自带技能是链接时说明只移除链接。“从项目移除”始终确认，处理该技能的全部位置，不受筛选影响。
+- 位置被占用时开关不可用并说明原因。界面过期时点击也不替换内容，Core 返回 `Occupied` 后提示并重新读取。
+- 写入从开始到读回结果期间，当前开关显示处理中，同一项目的其他写入和扫描期间的写入不可用并说明原因。失败后重新读取磁盘状态。部分位置移除失败时其余位置照常移除，并列出失败原因。读回后开关或卡片消失时，焦点回到原卡片，卡片也不在时到相邻卡片。
+
+## 从 Central 安装与移除项目
+
+- “从中央安装”弹窗的目标就是可见的可安装位置，提交该位置的写入代表，每个目标独立执行。默认使用符号链接，复制需显式选择。此入口可替换已有安装，并提前提示。若仅部分失败，保留失败目标供重试。所有安装和移除完成后都刷新项目技能、数量和 Central 关联。另见 [Central 反查约定](../backend/central-project-install-visibility.md)。
 - 移除项目默认保留文件。勾选同时卸载时，core 尽力清理，移除成功不能证明文件全部删除。
 
-`crates/skillport-core/src/services/projects/{location,layout}_tests.rs` 用真实目录和链接覆盖位置规则。在 `crates/skillport-desktop` 下，`src/models/projects/tests.rs` 覆盖事件时序、各处计数一致与隔离目录读写，`src/views/projects/tests.rs` 覆盖分组，`tests/projects_page.rs` 和 `tests/shell_palette.rs` 覆盖页面与命令面板。
+`crates/skillport-core/src/services/projects/{location,layout}_tests.rs` 用真实目录和链接覆盖位置规则。在 `crates/skillport-desktop` 下，`src/models/projects/tests.rs` 覆盖事件时序、各处计数一致与隔离目录读写，`src/views/projects/tests.rs` 覆盖筛选、搜索与开关投影，`tests/projects_page/` 用真实目录和链接覆盖开关、弹窗、确认、焦点与切换目标，`tests/projects_page.rs` 和 `tests/shell_palette.rs` 覆盖页面与命令面板。

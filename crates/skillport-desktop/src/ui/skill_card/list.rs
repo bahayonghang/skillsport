@@ -306,6 +306,21 @@ impl<S: Scenario> CardList<S> {
         self.active
     }
 
+    /// Give the keyboard back to the card keyed `key`, or without it to the
+    /// one now at `index` (else the last): its focused control went away.
+    pub fn focus_card(
+        &mut self,
+        key: &str,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let found = self.keys.iter().position(|k| k.as_ref() == key);
+        self.active = found.or_else(|| self.keys.len().checked_sub(1).map(|last| index.min(last)));
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
     pub fn scroll_handle(&self) -> &VirtualListScrollHandle {
         &self.scroll
     }

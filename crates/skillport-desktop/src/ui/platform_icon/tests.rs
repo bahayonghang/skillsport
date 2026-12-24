@@ -136,6 +136,10 @@ fn locked_circle_uses_dashed_accent_border_and_opaque_chain_stays_solid() {
         assert_eq!(locked.svg_fg, tokens.accent_text);
         assert_eq!(locked.png_dim, 1.0);
 
+        let occupied = circle_style(PlatformIconState::Occupied, &tokens);
+        assert!(occupied.dashed, "Occupied is no plain uninstalled circle");
+        assert_eq!(occupied.border, tokens.border);
+
         for state in [
             PlatformIconState::Neutral,
             PlatformIconState::Installed,
@@ -155,6 +159,7 @@ fn locked_circle_uses_dashed_accent_border_and_opaque_chain_stays_solid() {
                 PlatformIconState::Uninstalled,
                 PlatformIconState::Locked,
                 PlatformIconState::Busy,
+                PlatformIconState::Occupied,
             ] {
                 let style = circle_style(state, &tokens);
                 assert!(style.bg.is_opaque(), "{state:?} bg must be opaque");

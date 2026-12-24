@@ -487,7 +487,7 @@ impl ProjectsSource for LongProjects {
         Box::pin(async {
             Ok(Details {
                 summaries: Default::default(),
-                skills: vec![],
+                layout: support::shell::project_layout(),
                 last_scanned_at: None,
             })
         })

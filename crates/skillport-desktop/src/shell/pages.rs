@@ -129,6 +129,7 @@ impl Pages {
         match route {
             Route::Central => Some(self.central.read(cx).search_field().clone()),
             Route::Platform(_) => self.platform.search_field(cx),
+            Route::Project(_) => self.projects.search_field(cx),
             _ => None,
         }
     }

@@ -130,6 +130,17 @@ pub struct ProjectInstalledSkill {
     pub locations: Vec<ProjectSkillLocation>,
 }
 
+/// What keeps an install out of a directory's slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectOccupant {
+    /// A recorded skill that belongs to the project, a directory or a link.
+    ProjectSkill,
+    Directory,
+    Link,
+    File,
+}
+
 /// A directory of the project that skills can be installed into.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,13 +150,71 @@ pub struct ProjectInstallTarget {
     /// The enabled platform an install is recorded for.
     pub writer_agent_id: String,
     pub members: Vec<ProjectLocationMember>,
+    /// What the directory holds, by [`slot_name`].
+    #[serde(skip)]
+    entries: HashMap<String, ProjectOccupant>,
 }
 
 impl ProjectInstallTarget {
+    /// A target whose directory holds nothing yet.
+    pub fn new(
+        id: SkillsDirId,
+        path: String,
+        writer_agent_id: String,
+        members: Vec<ProjectLocationMember>,
+    ) -> Self {
+        Self {
+            id,
+            path,
+            writer_agent_id,
+            members,
+            entries: HashMap::new(),
+        }
+    }
+
+    /// Record what the directory holds under `name`.
+    pub fn occupy(&mut self, name: &str, occupant: ProjectOccupant) {
+        self.entries.insert(slot_name(name), occupant);
+    }
+
     /// Whether any platform using this directory is shown to the user.
     pub fn visible(&self) -> bool {
         self.members.iter().any(|member| member.visible)
     }
+
+    /// What installing `skill_id` here would find in the way. Ask only for a
+    /// skill without a location in this directory: its own files count too.
+    pub fn occupant(&self, skill_id: &str) -> Option<ProjectOccupant> {
+        self.entries.get(&slot_name(skill_id)).copied()
+    }
+}
+
+/// How an entry of a skills directory is compared: Windows ignores case.
+fn slot_name(name: &str) -> String {
+    if cfg!(windows) {
+        name.to_lowercase()
+    } else {
+        name.to_string()
+    }
+}
+
+/// The entries of a skills directory, listed once for all skills. A directory
+/// that cannot be read reports none; an install then gives the reason.
+fn entries_blocking(dir: &Path) -> HashMap<String, ProjectOccupant> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| {
+            let kind = entry.file_type().ok()?;
+            let occupant = if kind.is_symlink() {
+                ProjectOccupant::Link
+            } else if kind.is_dir() {
+                ProjectOccupant::Directory
+            } else {
+                ProjectOccupant::File
+            };
+            Some((slot_name(&entry.file_name().to_string_lossy()), occupant))
+        })
+        .collect()
 }
 
 /// Everything installed in a project, and everywhere it can be installed.
@@ -176,10 +245,8 @@ impl LocationKeys {
         let dir = self.dir(skill_dir.parent().unwrap_or(skill_dir));
         let name = skill_dir
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+            .map(|name| slot_name(&name.to_string_lossy()))
             .unwrap_or_default();
-        #[cfg(windows)]
-        let name = name.to_lowercase();
         let id = SkillLocationId(format!("{}/{name}", dir.0));
         (dir, id)
     }
@@ -191,6 +258,14 @@ pub(crate) struct LocatedRow {
     pub(super) id: SkillLocationId,
     skills_dir: SkillsDirId,
     pub(crate) row: ProjectSkillInstallation,
+}
+
+impl LocatedRow {
+    fn slot(&self) -> String {
+        let name = Path::new(&self.row.installed_path).file_name();
+        name.map(|name| slot_name(&name.to_string_lossy()))
+            .unwrap_or_default()
+    }
 }
 
 pub(super) fn locate_rows_blocking(rows: Vec<ProjectSkillInstallation>) -> Vec<LocatedRow> {
@@ -447,12 +522,12 @@ impl Platforms {
     fn target(&self, dir: &WriteDir) -> Option<ProjectInstallTarget> {
         let writer = dir.writer(&self.visible)?;
         let ids = dir.agents.iter().map(|agent| agent.id.as_str()).collect();
-        Some(ProjectInstallTarget {
-            id: dir.id.clone(),
-            path: crate::paths::normalize_stored_path(&dir.path.to_string_lossy()),
-            writer_agent_id: writer.id.clone(),
-            members: self.members(&ids),
-        })
+        Some(ProjectInstallTarget::new(
+            dir.id.clone(),
+            crate::paths::normalize_stored_path(&dir.path.to_string_lossy()),
+            writer.id.clone(),
+            self.members(&ids),
+        ))
     }
 }
 
@@ -508,7 +583,18 @@ pub async fn get_project_skill_layout_impl(
         });
         let targets = dirs
             .iter()
-            .filter_map(|dir| platforms.target(dir))
+            .filter_map(|dir| {
+                let mut target = platforms.target(dir)?;
+                target.entries = entries_blocking(&dir.path);
+                for row in rows.iter().filter(|row| row.skills_dir == dir.id) {
+                    if row.row.source_origin != ORIGIN_CENTRAL {
+                        target
+                            .entries
+                            .insert(row.slot(), ProjectOccupant::ProjectSkill);
+                    }
+                }
+                Some(target)
+            })
             .collect();
         ProjectSkillLayout { installed, targets }
     })
