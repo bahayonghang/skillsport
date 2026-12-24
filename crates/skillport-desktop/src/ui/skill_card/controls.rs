@@ -239,10 +239,11 @@ pub(super) fn platform_toggle<A: Copy + 'static>(
 ) -> AnyElement {
     let key = parts.model.key.clone();
     let platform = toggle.platform.id.clone();
-    let interactive = matches!(
+    let usable = matches!(
         toggle.state,
         PlatformIconState::Installed | PlatformIconState::Uninstalled
     );
+    let interactive = usable && toggle.enabled;
     let click = interactive.then(|| {
         let handler = parts.on_platform_toggle.clone();
         let platform_id = platform.clone();
@@ -254,9 +255,11 @@ pub(super) fn platform_toggle<A: Copy + 'static>(
     });
     let tip = toggle_tooltip(toggle, &parts.model.name);
     let icon_id = toggle.icon_id.clone().unwrap_or_else(|| platform.clone());
-    let target = button(
+    let selector = format!("skill-card-platform-{key}-{platform}");
+    let focus_id = ElementId::Name(selector.clone().into());
+    let mut target = button(
         ("platform-toggle", index),
-        move || format!("skill-card-platform-{key}-{platform}"),
+        move || selector.clone(),
         click,
         tokens,
         window,
@@ -274,6 +277,16 @@ pub(super) fn platform_toggle<A: Copy + 'static>(
             .size(size::PLATFORM_ICON_SM)
             .circle(toggle.state),
     );
+    if !toggle.enabled {
+        let focus = state::keyed_focus(&focus_id, None, window, cx);
+        target = target.track_focus(&focus.clone().tab_stop(true));
+        if state::focus_visible(&focus, window) {
+            target = target.shadow(state::ring(tokens.accent));
+        }
+        if usable {
+            target = target.opacity(geo::WAITING_TOGGLE_OPACITY);
+        }
+    }
     if interactive {
         target
             .aria_toggled(if toggle.state == PlatformIconState::Installed {
@@ -299,6 +312,7 @@ fn toggle_tooltip(toggle: &PlatformToggle, skill_name: &str) -> SharedString {
         PlatformIconState::Uninstalled => t(keys::central::notLinked),
         PlatformIconState::Locked => t(keys::platformTargets::alwaysIncluded),
         PlatformIconState::Busy => t(keys::common::loading),
+        PlatformIconState::Occupied => t(keys::projects::switches::occupiedDirectory),
         PlatformIconState::Neutral => {
             return t_with(
                 keys::central::toggleInstallLabel,
@@ -339,11 +353,17 @@ pub(super) fn platform_overflow<A: Copy + 'static>(
             .map(|p| p.platform.name.as_ref())
             .collect::<Vec<_>>()
             .join(", ");
+        let opens = parts.model.all_platforms.as_ref();
+        let tip = match opens {
+            Some(what) => SharedString::from(format!("{what} · {rest}")),
+            None => rest.clone().into(),
+        };
         if primary.is_some() {
-            let label = t_with(keys::skillCard::installedOn, &[("platforms", &rest)]);
-            badge = badge.aria_label(label);
+            badge = badge.aria_label(match opens {
+                Some(_) => tip.clone(),
+                None => t_with(keys::skillCard::installedOn, &[("platforms", &rest)]),
+            });
         }
-        let tip = SharedString::from(rest);
         badge = badge
             .flex()
             .flex_shrink_0()

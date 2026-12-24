@@ -17,10 +17,10 @@ use crate::theme::tokens::{radius, size, skill_card as geo, spacing};
 use crate::ui::skill_card::{
     presentation_toggle, BarJoin, CardCore, CardList, CentralCard, CollectionCard, InstallOrigin,
     LifetimeUsage, LinkType, LinkedProject, MarketplaceCard, Placement, PlacementState,
-    PlatformCard, PlatformRef, Presentation, ProjectCard, ProjectOrigin, SkillCard, SkillsCliCard,
-    SourceKind, UpdateState, UpdateStatus,
+    PlatformCard, PlatformRef, PlatformToggle, Presentation, ProjectCard, ProjectOrigin, SkillCard,
+    SkillsCliCard, SourceKind, UpdateState, UpdateStatus,
 };
-use crate::ui::Preview;
+use crate::ui::{PlatformIconState, Preview};
 
 /// Cards in the live list.
 const LIVE_CARDS: usize = 200;
@@ -154,11 +154,18 @@ fn scenario_cards(presentation: Presentation) -> Vec<AnyElement> {
         count: 0,
     });
 
-    let project = ProjectCard::new(
+    let mut project = ProjectCard::new(
         CardCore::new("project-a", "deploy-checklist").description("Pre-deploy checks"),
-        platform("codex", "Codex"),
-        ProjectOrigin::Project,
+        ProjectOrigin::Central,
     );
+    project.installed = vec![platform("codex", "Codex")];
+    project.switches = vec![
+        PlatformToggle::new(platform("codex", "Codex"), PlatformIconState::Installed),
+        PlatformToggle::new(platform("kiro", "Kiro"), PlatformIconState::Uninstalled),
+        PlatformToggle::new(platform("grok", "Grok"), PlatformIconState::Occupied),
+        PlatformToggle::new(platform("trae", "Trae"), PlatformIconState::Uninstalled)
+            .enabled(false),
+    ];
     let mut market = MarketplaceCard::new(
         CardCore::new("market-a", "data-analysis").description("Explore CSV and Parquet data"),
     );

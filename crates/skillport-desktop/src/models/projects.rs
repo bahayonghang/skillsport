@@ -1,7 +1,6 @@
 //! Local project inventory, per-project discovery jobs and detail caches.
 mod source;
 use gpui::EventEmitter;
-use skillport_core::services::projects::ProjectSkillDto;
 pub use source::{Change, Changed, CoreProjectsSource, Details, ProjectsSource};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -10,7 +9,9 @@ use gpui::{App, AppContext as _, Context, Entity, Task};
 use skillport_core::events::EventSink;
 use skillport_core::ipc_error::IpcError;
 
-use skillport_core::services::projects::{ProjectDto, ProjectScannedPayload};
+use skillport_core::services::projects::{
+    ProjectDto, ProjectScannedPayload, ProjectSkillLayout, SkillLocationId, SkillsDirId,
+};
 
 use super::core_future::{state_error, task_error, CoreFuture};
 use crate::bridge::spawn_core;
@@ -30,12 +31,22 @@ pub enum ProjectsPhase {
     Failed(IpcError),
 }
 
+/// A location being written to. It stays busy until the project was read back,
+/// so that no control offers what the write has just done.
+struct Pending {
+    project: String,
+    skill: String,
+    dir: SkillsDirId,
+    written: bool,
+}
+
 pub struct ProjectsModel {
     pub local: bool,
     pub epoch: u64,
     write: Option<Task<()>>,
     early_scans: Option<HashMap<String, u32>>,
-    details: HashMap<String, Arc<[ProjectSkillDto]>>,
+    details: HashMap<String, Arc<ProjectSkillLayout>>,
+    pending: Vec<Pending>,
     summaries: HashMap<String, Arc<HashMap<String, String>>>,
     reads: HashMap<String, Task<()>>,
     pub read_errors: HashMap<String, IpcError>,
@@ -58,6 +69,7 @@ impl ProjectsModel {
             write: None,
             early_scans: None,
             details: HashMap::new(),
+            pending: Vec::new(),
             summaries: HashMap::new(),
             reads: HashMap::new(),
             read_errors: HashMap::new(),
@@ -99,6 +111,7 @@ impl ProjectsModel {
         self.epoch += 1;
         self.reads.clear();
         self.details.clear();
+        self.pending.clear();
         self.summaries.clear();
         self.read_errors.clear();
         self.early_scans = None;
@@ -259,12 +272,31 @@ impl ProjectsModel {
     pub fn summaries(&self, id: &str) -> Arc<HashMap<String, String>> {
         self.summaries.get(id).cloned().unwrap_or_default()
     }
-    pub fn skills(&self, id: &str) -> Option<&Arc<[ProjectSkillDto]>> {
+
+    /// The project's installed skills and install targets, once read.
+    pub fn layout(&self, id: &str) -> Option<&Arc<ProjectSkillLayout>> {
         self.details.get(id)
+    }
+
+    /// The locations of project `id` being written to, by skill and directory.
+    pub fn pending<'a>(&'a self, id: &'a str) -> impl Iterator<Item = (&'a str, &'a SkillsDirId)> {
+        let own = self.pending.iter().filter(move |p| p.project == id);
+        own.map(|p| (p.skill.as_str(), &p.dir))
+    }
+
+    /// Whether anything of project `id` can be written now.
+    pub fn writable(&self, id: &str) -> bool {
+        self.local && !self.writing(id) && !self.is_scanning(id)
+    }
+
+    /// Whether a write runs, or its result in project `id` is not read yet.
+    pub fn writing(&self, id: &str) -> bool {
+        self.busy() || self.pending(id).next().is_some()
     }
 
     pub fn load_skills(&mut self, id: &str, cx: &mut Context<Self>) {
         if !self.projects.iter().any(|p| p.id == id) {
+            self.pending.retain(|p| p.project != id);
             return;
         }
         self.read_errors.remove(id);
@@ -276,11 +308,12 @@ impl ProjectsModel {
                 let reply = work.await.unwrap_or_else(|_| Err(task_error()));
                 this.update(cx, |m, cx| {
                     m.reads.remove(&id);
+                    m.pending.retain(|p| p.project != id || !p.written);
                     match reply {
                         Ok(data) => {
                             if m.update_project(&id, |p| p.last_scanned_at = data.last_scanned_at) {
                                 m.summaries.insert(id.clone(), Arc::new(data.summaries));
-                                m.details.insert(id, data.skills.into());
+                                m.details.insert(id, Arc::new(data.layout));
                             }
                         }
                         Err(e) => {
@@ -321,7 +354,7 @@ impl ProjectsModel {
         symlink: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_scanning(id) && self.skills(id).is_some() && !agents.is_empty() {
+        if !self.is_scanning(id) && self.layout(id).is_some() && !agents.is_empty() {
             self.change(
                 Change::Install {
                     id: id.into(),
@@ -333,16 +366,68 @@ impl ProjectsModel {
             );
         }
     }
-    pub fn uninstall(&mut self, id: &str, skill: &str, agent: &str, cx: &mut Context<Self>) {
-        if !self.is_scanning(id)
-            && self.skills(id).is_some_and(|rows| {
-                rows.iter()
-                    .any(|row| row.skill_id == skill && row.agent_id == agent)
-            })
-        {
-            self.change(Change::Uninstall(id.into(), skill.into(), agent.into()), cx);
+
+    /// Link a Central skill into one directory of the project.
+    pub fn install_at(
+        &mut self,
+        id: &str,
+        skill: &str,
+        target: &SkillsDirId,
+        cx: &mut Context<Self>,
+    ) {
+        let known =
+            |layout: &Arc<ProjectSkillLayout>| layout.targets.iter().any(|t| t.id == *target);
+        if !self.writable(id) || !self.layout(id).is_some_and(known) {
+            return;
         }
+        self.begin(id, skill, [target.clone()]);
+        let change = Change::InstallAt {
+            id: id.into(),
+            skill: skill.into(),
+            target: target.clone(),
+        };
+        self.change(change, cx);
     }
+
+    /// Remove a skill from these locations. Locations that are not on record
+    /// any more are left out.
+    pub fn remove_locations(
+        &mut self,
+        id: &str,
+        skill: &str,
+        locations: &[SkillLocationId],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(layout) = self.layout(id).filter(|_| self.writable(id)) else {
+            return;
+        };
+        let cards = layout.installed.iter().filter(|s| s.skill_id == skill);
+        let (locations, dirs): (Vec<_>, Vec<_>) = cards
+            .flat_map(|card| &card.locations)
+            .filter(|location| locations.contains(&location.id))
+            .map(|location| (location.id.clone(), location.skills_dir.clone()))
+            .unzip();
+        if locations.is_empty() {
+            return;
+        }
+        self.begin(id, skill, dirs);
+        let change = Change::RemoveLocations {
+            id: id.into(),
+            skill: skill.into(),
+            locations,
+        };
+        self.change(change, cx);
+    }
+
+    fn begin(&mut self, id: &str, skill: &str, dirs: impl IntoIterator<Item = SkillsDirId>) {
+        self.pending.extend(dirs.into_iter().map(|dir| Pending {
+            project: id.into(),
+            skill: skill.into(),
+            dir,
+            written: false,
+        }));
+    }
+
     fn change(&mut self, change: Change, cx: &mut Context<Self>) {
         if !self.local || self.busy() {
             return;
@@ -359,6 +444,7 @@ impl ProjectsModel {
                     return;
                 }
                 m.write = None;
+                m.pending.iter_mut().for_each(|p| p.written = true);
                 let early = m.early_scans.take();
                 match &reply {
                     Ok(change) => {
@@ -379,7 +465,9 @@ impl ProjectsModel {
                             Changed::Renamed(id, name) => {
                                 m.update_project(id, |p| p.name = name.clone());
                             }
-                            Changed::Installed { id, .. } | Changed::Uninstalled(id, ..) => {
+                            Changed::Installed { id, .. }
+                            | Changed::InstalledAt { id, .. }
+                            | Changed::RemovedLocations { id, .. } => {
                                 m.load_skills(id, cx);
                                 m.reload(cx);
                             }
@@ -392,10 +480,17 @@ impl ProjectsModel {
                                 m.rescans.remove(id);
                                 m.pins.remove(id);
                                 m.scanning.remove(id);
+                                m.pending.retain(|p| p.project != *id);
                             }
                         }
                     }
-                    Err(e) => m.last_error = Some(e.clone()),
+                    Err(e) => {
+                        m.last_error = Some(e.clone());
+                        // The write may have got somewhere: show what is there.
+                        if let Some(id) = m.pending.first().map(|p| p.project.clone()) {
+                            m.load_skills(&id, cx);
+                        }
+                    }
                 }
                 cx.emit(Finished(reply));
                 cx.notify();

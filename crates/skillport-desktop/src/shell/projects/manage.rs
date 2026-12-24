@@ -1,13 +1,13 @@
+//! Adding, renaming and removing a project.
 use super::*;
 use gpui::Focusable as _;
-use ui::{Checkbox, Dialog, TextInput};
+use ui::{Checkbox, Dialog, MenuItem, TextInput};
 
 const KEY: &str = "project-edit";
 #[derive(Clone, Copy)]
 enum Mode {
     Rename,
     Remove,
-    Uninstall,
 }
 
 struct Edit {
@@ -16,7 +16,6 @@ struct Edit {
     mode: Mode,
     input: Entity<InputState>,
     uninstall: bool,
-    skill: Option<ProjectSkillDto>,
 }
 impl Edit {
     fn submit(&self, w: &mut Window, cx: &mut Context<Self>) {
@@ -25,11 +24,6 @@ impl Edit {
         self.model.update(cx, |m, cx| match self.mode {
             Mode::Rename => m.rename(id, &name, cx),
             Mode::Remove => m.remove(id, self.uninstall, cx),
-            Mode::Uninstall => {
-                if let Some(s) = &self.skill {
-                    m.uninstall(id, &s.skill_id, &s.agent_id, cx)
-                }
-            }
         });
         ui::close_dialog(KEY, w, cx);
     }
@@ -48,18 +42,6 @@ impl Render for Edit {
                         .child(TextInput::new("name", &self.input).label(t(k::renamePlaceholder))),
                 );
                 t(k::renameSave)
-            }
-            Mode::Uninstall => {
-                if let Some(skill) = &self.skill {
-                    col = col
-                        .child(t_with(k::uninstallWarning, &[("skill", &skill.name)]))
-                        .child(
-                            div()
-                                .text_role(TextRole::Code)
-                                .child(native(&skill.installed_path)),
-                        );
-                }
-                t(keys::common::uninstall)
             }
             Mode::Remove => {
                 disabled |= self.model.read(cx).is_scanning(&self.project.id);
@@ -91,7 +73,7 @@ impl Render for Edit {
             .on_click(cx.listener(|form, _, w, cx| form.submit(w, cx)));
         let confirm = match self.mode {
             Mode::Rename => confirm.primary(),
-            Mode::Remove | Mode::Uninstall => confirm.destructive(),
+            Mode::Remove => confirm.destructive(),
         };
         col.child(
             row()
@@ -153,64 +135,33 @@ impl Page {
         )
     }
 
-    pub(super) fn management(&self, p: &ProjectDto, cx: &Context<Self>) -> impl IntoElement {
-        let model = self.deps.model.read(cx);
-        let button = |mode: Mode, selector: &'static str, label| {
-            let project = p.clone();
-            let disabled = model.busy() || matches!(mode, Mode::Remove) && model.is_scanning(&p.id);
-            div().debug_selector(move || selector.into()).child(
-                Button::new(selector, label)
-                    .ghost()
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |page, _, w, cx| {
-                        page.edit(project.clone(), mode, None, w, cx)
-                    })),
-            )
+    /// “More” of an open project: what is done to the project itself.
+    pub(super) fn menu_items(
+        &self,
+        project: &ProjectDto,
+        locked: bool,
+        writing: bool,
+        cx: &Context<Self>,
+    ) -> Vec<MenuItem> {
+        let item = |id: &'static str, label, mode| {
+            let (page, project) = (cx.weak_entity(), project.clone());
+            MenuItem::new(id, t(label), move |w, cx| {
+                page.update(cx, |page, cx| page.edit(project.clone(), mode, w, cx))
+                    .ok();
+            })
         };
-        row()
-            .child(button(Mode::Rename, "project-rename", t(k::rename)))
-            .child(button(Mode::Remove, "project-remove", t(k::remove)))
+        vec![
+            item("rename", k::rename, Mode::Rename).disabled(writing),
+            item("remove", k::remove, Mode::Remove)
+                .danger(true)
+                .disabled(locked),
+        ]
     }
 
-    pub(super) fn uninstall(&self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = &self.id else {
-            return;
-        };
-        let m = self.deps.model.read(cx);
-        if m.busy() || m.is_scanning(id) {
-            return;
-        }
-        let Some(p) = m.projects().iter().find(|p| p.id == id.as_ref()) else {
-            return;
-        };
-        if let Some(s) = m
-            .skills(id)
-            .and_then(|rows| rows.iter().find(|s| card_key(s) == key))
-        {
-            self.edit(p.clone(), Mode::Uninstall, Some(s.clone()), w, cx);
-        }
-    }
-    fn edit(
-        &self,
-        project: ProjectDto,
-        mode: Mode,
-        skill: Option<ProjectSkillDto>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn edit(&self, project: ProjectDto, mode: Mode, w: &mut Window, cx: &mut Context<Self>) {
         let model = self.deps.model.clone();
         let epoch = model.read(cx).epoch;
         let title = match mode {
-            Mode::Uninstall => t_with(
-                k::uninstallFromAgent,
-                &[(
-                    "agent",
-                    &self
-                        .current()
-                        .map(label)
-                        .unwrap_or_else(|| t(k::otherPlatforms)),
-                )],
-            ),
             Mode::Rename => t(k::renameTitle),
             Mode::Remove => t_with(k::removeTitle, &[("name", &project.name)]),
         };
@@ -232,7 +183,6 @@ impl Page {
                 mode,
                 input: input.clone(),
                 uninstall: false,
-                skill,
             }
         });
         Dialog::new(KEY, title)

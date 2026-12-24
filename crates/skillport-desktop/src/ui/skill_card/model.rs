@@ -202,8 +202,11 @@ pub struct CardModel<A> {
     /// Optional quick `+` add-tag action in the grid tag row.
     pub add_tag: Option<A>,
     pub platforms: Vec<PlatformRef>,
-    /// Interactive platform toggles in the grid footer (Central).
+    /// Interactive platform toggles in the grid footer (Central, project).
     pub platform_toggles: Vec<PlatformToggle>,
+    /// What the grid's +N opens. Without it the badge only names the
+    /// platforms it stands for, as in Central.
+    pub all_platforms: Option<SharedString>,
     /// Action buttons, the primary one first. The primary one is always
     /// shown; the rest appear on hover / focus / selection.
     pub actions: Vec<ActionSpec<A>>,
@@ -231,6 +234,7 @@ impl<A> CardModel<A> {
             add_tag: None,
             platforms: Vec::new(),
             platform_toggles: Vec::new(),
+            all_platforms: None,
             actions: Vec::new(),
             detail: None,
             selectable: false,
@@ -457,7 +461,10 @@ impl Scenario for ProjectCard {
     const LIST_COLUMNS: &'static [ListColumn] = &[ListColumn::Installs];
 
     fn action_slots(&self) -> usize {
-        1
+        match self.origin {
+            ProjectOrigin::Central => 2,
+            ProjectOrigin::Project => 1,
+        }
     }
 
     fn core(&self) -> &CardCore {
@@ -466,8 +473,9 @@ impl Scenario for ProjectCard {
 
     fn model(&self, language: Language) -> CardModel<ProjectAction> {
         let c = catalog();
+        let name = self.core.name.as_ref();
         let mut model = CardModel::new(&self.core);
-        model.source = Some(match self.origin {
+        let source = match self.origin {
             ProjectOrigin::Central => Chip::new(
                 Tone::Info,
                 c.t(language, keys::platform::sourceCentral),
@@ -478,18 +486,32 @@ impl Scenario for ProjectCard {
                 c.t(language, keys::central::linkedProjectFallback),
                 Some(CardGlyph::Folder),
             ),
+        };
+        model.source = Some(match &self.path {
+            Some(path) => source.tooltip(path.clone()),
+            None => source,
         });
-        model.platforms = vec![self.platform.clone()];
-        let label = c.t_with(
-            language,
-            keys::platform::uninstallFromLabel,
-            &[
-                ("skill", &self.core.name),
-                ("platform", &self.platform.name),
-            ],
-        );
-        model.actions =
-            vec![ActionSpec::new(ProjectAction::Uninstall, CardGlyph::Close, label).danger()];
+        model.platforms = self.installed.clone();
+        if self.origin == ProjectOrigin::Central {
+            model.platform_toggles = self.switches.clone();
+            model.all_platforms = Some(named(language, keys::projects::switches::all, name));
+            model.actions.push(ActionSpec::new(
+                ProjectAction::Locations,
+                CardGlyph::Plus,
+                named(language, keys::central::installLabel, name),
+            ));
+        }
+        let mut remove = ActionSpec::new(
+            ProjectAction::Remove,
+            CardGlyph::Close,
+            named(language, keys::projects::removeSkillLabel, name),
+        )
+        .danger();
+        if let Some(reason) = &self.lock {
+            remove.enabled = false;
+            remove.tooltip = Some(reason.clone());
+        }
+        model.actions.push(remove);
         model
     }
 }

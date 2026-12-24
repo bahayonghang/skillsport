@@ -1,34 +1,26 @@
+//! Installing a Central skill into several platforms at once.
 use super::*;
-use crate::models::{
-    central::{CentralListState, CentralSkillSummary},
-    projects::{Changed, Finished},
-};
+use crate::models::central::{CentralListState, CentralSkillSummary};
+use crate::views::projects::Slot;
 use keys::{installDialog as method, projectInstall as i};
+use skillport_core::services::projects::ProjectLinkType;
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 use ui::{Checkbox, Dialog, Radio};
 
 const KEY: &str = "project-install";
 
 impl Page {
-    pub(super) fn install_button(
-        &self,
-        project: &ProjectDto,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let p = project.clone();
-        let m = self.deps.model.read(cx);
-        let disabled = m.busy() || m.is_scanning(&p.id) || self.data.is_none();
-        div().debug_selector(|| "project-install".into()).child(
-            Button::new("install", t(k::installFromCentral))
-                .primary()
-                .disabled(disabled)
-                .on_click(cx.listener(move |page, _, w, cx| page.install(p.clone(), w, cx))),
-        )
-    }
-
-    fn install(&self, project: ProjectDto, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn install(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let deps = self.deps.clone();
-        let Some(data) = deps.model.read(cx).skills(&project.id).cloned() else {
+        let model = deps.model.read(cx);
+        let project = model
+            .projects()
+            .iter()
+            .find(|p| self.id.as_ref().is_some_and(|id| id == p.id.as_str()));
+        let Some(project) = project.cloned() else {
+            return;
+        };
+        let Some(board) = board(model, &project.id) else {
             return;
         };
         let epoch = deps.model.read(cx).epoch;
@@ -41,11 +33,9 @@ impl Page {
                     p.locked.set(false);
                     ui::close_dialog(KEY, w, cx);
                 }
-                cx.notify();
+                p.follow(cx);
             })
             .detach();
-            cx.observe(&deps.platforms, |p, _, cx| p.targets(cx))
-                .detach();
             cx.subscribe_in(&deps.model, w, |p, _, event: &Finished, w, cx| {
                 if !p.locked.replace(false) {
                     return;
@@ -88,17 +78,17 @@ impl Page {
             .detach();
             cx.observe(&deps.central, |p, _, cx| p.filter(false, cx))
                 .detach();
+            let checked = writers(&board);
             let mut panel = Install {
                 deps,
                 project,
-                data,
+                board,
                 locked: locked.clone(),
                 input,
                 skill: None,
-                checked: HashSet::new(),
+                checked,
                 symlink: true,
                 candidates: vec![],
-                groups: vec![],
                 work: None,
                 error: None,
                 sizes: ui::FixedRows::new(size::LIST_ROW),
@@ -106,7 +96,6 @@ impl Page {
                 target_sizes: ui::FixedRows::new(size::LIST_ROW),
                 target_scroll: ui::VirtualListScrollHandle::new(),
             };
-            panel.targets(cx);
             panel.filter(false, cx);
             panel
         });
@@ -120,14 +109,13 @@ impl Page {
 struct Install {
     deps: Deps,
     project: ProjectDto,
-    data: Arc<[ProjectSkillDto]>,
+    board: Switchboard,
     locked: Rc<Cell<bool>>,
     input: Entity<InputState>,
     skill: Option<String>,
     checked: HashSet<String>,
     symlink: bool,
     candidates: Vec<CentralSkillSummary>,
-    groups: Vec<Group>,
     work: Option<Task<()>>,
     error: Option<SharedString>,
     sizes: ui::FixedRows,
@@ -136,19 +124,24 @@ struct Install {
     target_scroll: ui::VirtualListScrollHandle,
 }
 
+/// The platforms an install is recorded for, one per location.
+fn writers(board: &Switchboard) -> HashSet<String> {
+    let slots = board.slots().iter();
+    slots.map(|slot| slot.writer.clone()).collect()
+}
+
 impl Install {
-    fn targets(&mut self, cx: &mut Context<Self>) {
-        let a = self.deps.platforms.read(cx);
-        self.groups = groups(a.agents(), a.visibility(), &self.data)
-            .into_iter()
-            .filter(|g| g.install.is_some())
-            .collect();
-        self.checked = self
-            .groups
-            .iter()
-            .filter_map(|g| g.install.clone())
-            .collect();
+    /// Take over a new layout; another set of targets starts all checked.
+    fn follow(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+        let Some(board) = board(self.deps.model.read(cx), &self.project.id) else {
+            return;
+        };
+        let targets = writers(&board);
+        if targets != writers(&self.board) {
+            self.checked = targets;
+        }
+        self.board = board;
     }
     fn filter(&mut self, debounce: bool, cx: &mut Context<Self>) {
         self.work = None;
@@ -213,24 +206,31 @@ impl Install {
             .into_any_element()
     }
     fn target(&self, index: usize, cx: &Context<Self>) -> AnyElement {
-        let g = &self.groups[index];
-        let agent = g.install.clone().expect("eligible target");
+        let slot: &Slot = &self.board.slots()[index];
+        let agent = slot.writer.clone();
         let handle = cx.entity();
-        let existing = g
-            .rows
-            .iter()
-            .map(|&i| &self.data[i])
-            .find(|s| self.skill.as_ref() == Some(&s.skill_id));
+        let mut skills = self.board.layout().installed.iter();
+        let existing = skills.find_map(|skill| {
+            let mut locations = skill.locations.iter();
+            let here = locations.find(|location| location.skills_dir == *slot.dir);
+            here.filter(|_| self.skill.as_ref() == Some(&skill.skill_id))
+        });
         let hint = existing
-            .map(|s| t_with(i::willReplace, &[("type", &s.link_type)]))
+            .map(|location| {
+                let kind = match location.link_type {
+                    ProjectLinkType::Symlink => "symlink",
+                    ProjectLinkType::Copy => "copy",
+                };
+                t_with(i::willReplace, &[("type", kind)])
+            })
             .unwrap_or_else(|| t(i::willCreate));
-        let tag = format!("project-target-{}", g.id);
+        let tag = format!("project-target-{}", slot.id);
         row()
             .h(size::LIST_ROW)
             .child(
                 div().debug_selector(move || tag.clone()).child(
                     Checkbox::new(("target", index), self.checked.contains(&agent))
-                        .label(label(g))
+                        .label(slot.name.clone())
                         .disabled(self.locked.get())
                         .on_change(move |yes, _, cx| {
                             handle.update(cx, |p, cx| {
@@ -267,9 +267,10 @@ impl Install {
             return;
         };
         let agents = self
-            .groups
+            .board
+            .slots()
             .iter()
-            .filter_map(|g| g.install.as_ref())
+            .map(|slot| &slot.writer)
             .filter(|a| self.checked.contains(*a))
             .cloned()
             .collect();
@@ -338,17 +339,17 @@ impl Render for Install {
             );
         }
         root = root.child(t(i::pickAgents));
-        if self.groups.is_empty() {
+        if self.board.slots().is_empty() {
             root = root.child(t(i::noEligibleAgents));
         } else {
             root = root.child(
                 div()
-                    .h(size::LIST_ROW * self.groups.len().min(5) as f32)
+                    .h(size::LIST_ROW * self.board.slots().len().min(5) as f32)
                     .child(
                         ui::virtual_list(
                             cx.entity(),
                             "targets",
-                            self.target_sizes.sizes(self.groups.len()),
+                            self.target_sizes.sizes(self.board.slots().len()),
                             |p, range, _, cx| range.map(|i| p.target(i, cx)).collect(),
                         )
                         .track_scroll(&self.target_scroll)

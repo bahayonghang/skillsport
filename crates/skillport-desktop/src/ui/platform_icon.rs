@@ -179,6 +179,8 @@ pub enum PlatformIconState {
     Uninstalled,
     Locked,
     Busy,
+    /// Something else is where the skill would go.
+    Occupied,
 }
 
 /// Presentation frame of a [`PlatformIcon`].
@@ -300,6 +302,13 @@ pub(crate) fn circle_style(state: PlatformIconState, tokens: &Tokens) -> CircleS
             dashed: false,
             svg_fg: tokens.accent_text,
             png_dim: 1.0,
+        },
+        PlatformIconState::Occupied => CircleStyle {
+            bg: tokens.tile_surface(tokens.hover),
+            border: tokens.border,
+            dashed: true,
+            svg_fg: tokens.muted,
+            png_dim: 0.45,
         },
     }
 }

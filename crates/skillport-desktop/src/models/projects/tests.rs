@@ -29,7 +29,10 @@ impl ProjectsSource for FakeSource {
         Box::pin(async {
             Ok(Details {
                 summaries: HashMap::from([("grow".into(), "Plant seeds".into())]),
-                skills: vec![],
+                layout: ProjectSkillLayout {
+                    installed: vec![],
+                    targets: vec![],
+                },
                 last_scanned_at: None,
             })
         })
@@ -224,12 +227,12 @@ fn add_tracks_discovery_even_if_the_event_arrives_before_the_reply(cx: &mut Test
     let id = &event.project_id;
     model.update(cx, |m, cx| m.on_scanned(&event, cx));
     settle(cx, &model, |m| {
-        m.skills(id).is_some() && m.projects()[0].last_scanned_at.is_some()
+        m.layout(id).is_some() && m.projects()[0].last_scanned_at.is_some()
     });
     model.read_with(cx, |m, _| {
         assert!(!m.is_scanning(id));
         assert_eq!(m.projects()[0].skill_count, 1);
-        assert_eq!(m.skills(id).unwrap()[0].name, "plant");
+        assert_eq!(m.layout(id).unwrap().installed[0].name, "plant");
     });
     model.update(cx, |m, cx| m.rename(id, "  Garden tools  ", cx));
     settle(cx, &model, |m| m.projects()[0].name == "Garden tools");
@@ -237,9 +240,15 @@ fn add_tracks_discovery_even_if_the_event_arrives_before_the_reply(cx: &mut Test
     settle(cx, &model, |m| m.projects().is_empty());
     model.update(cx, |m, cx| m.on_scanned(&event, cx));
     model.read_with(cx, |m, _| {
-        assert!(m.skills(id).is_none() && m.projects().is_empty())
+        assert!(m.layout(id).is_none() && m.projects().is_empty())
     });
     assert!(file.join("SKILL.md").is_file());
+}
+
+/// How many install locations of project `id` were read.
+fn located(model: &ProjectsModel, id: &str) -> Option<usize> {
+    let layout = model.layout(id)?;
+    Some(layout.installed.iter().map(|s| s.locations.len()).sum())
 }
 
 /// The number is the cards of the project page, whatever changed it last. The
@@ -297,7 +306,7 @@ fn every_change_leaves_the_same_skill_count_everywhere(cx: &mut TestAppContext) 
     let id = added.project_id.as_str();
     assert_eq!(added.skill_count, 2);
     model.update(cx, |m, cx| m.on_scanned(&added, cx));
-    settle(cx, &model, |m| m.skills(id).is_some());
+    settle(cx, &model, |m| m.layout(id).is_some());
     model.read_with(cx, |m, _| assert_eq!(m.projects()[0].skill_count, 2));
     assert_eq!(cards(cx, id), 2);
 
@@ -305,7 +314,7 @@ fn every_change_leaves_the_same_skill_count_everywhere(cx: &mut TestAppContext) 
     let agents = ["codex", "claude-code", "kiro"].map(String::from).to_vec();
     model.update(cx, |m, cx| m.install(id, "grow".into(), agents, true, cx));
     settle(cx, &model, |m| {
-        m.skills(id).is_some_and(|rows| rows.len() == 5) && m.projects()[0].skill_count == 3
+        located(m, id) == Some(5) && m.projects()[0].skill_count == 3
     });
     assert_eq!(cards(cx, id), 3);
 
@@ -317,11 +326,20 @@ fn every_change_leaves_the_same_skill_count_everywhere(cx: &mut TestAppContext) 
     assert_eq!(cards(cx, id), 3);
 
     // Still a skill of the project until its last directory is gone.
-    settle(cx, &model, |m| m.skills(id).is_some_and(|r| r.len() == 5));
+    settle(cx, &model, |m| located(m, id) == Some(5));
     for (agent, rows, count) in [("codex", 4, 3), ("claude-code", 3, 3), ("kiro", 2, 2)] {
-        model.update(cx, |m, cx| m.uninstall(id, "grow", agent, cx));
+        model.update(cx, |m, cx| {
+            let layout = m.layout(id).unwrap().clone();
+            let grow = layout.installed.iter().find(|s| s.skill_id == "grow");
+            let mut locations = grow.unwrap().locations.iter();
+            let used = |l: &&skillport_core::services::projects::ProjectSkillLocation| {
+                l.members.iter().any(|member| member.agent_id == agent)
+            };
+            let location = locations.find(used).unwrap().id.clone();
+            m.remove_locations(id, "grow", &[location], cx)
+        });
         settle(cx, &model, |m| {
-            !m.busy() && m.load_task.is_none() && m.skills(id).is_some_and(|r| r.len() == rows)
+            !m.busy() && m.load_task.is_none() && located(m, id) == Some(rows)
         });
         model.read_with(cx, |m, _| assert_eq!(m.projects()[0].skill_count, count));
         assert_eq!(cards(cx, id), count);
@@ -329,7 +347,7 @@ fn every_change_leaves_the_same_skill_count_everywhere(cx: &mut TestAppContext) 
 }
 
 #[tokio::test]
-async fn partial_project_install_and_raw_uninstall_refresh_central_reverse_lookup() {
+async fn partial_project_install_and_removal_refresh_central_reverse_lookup() {
     use skillport_core::{
         events::NoopEventSink, operations::projects::list_projects_using_skill,
         test_support::seed_central_skill,
@@ -368,8 +386,9 @@ async fn partial_project_install_and_raw_uninstall_refresh_central_reverse_looku
     assert_eq!(failed[0].0, "invalid");
     let file = path.join(".claude/skills/grow/SKILL.md");
     assert!(file.is_file());
-    let rows = source.details(id.clone()).await.unwrap().skills;
-    assert_eq!(rows[0].agent_id, "claude-code");
+    let rows = source.details(id.clone()).await.unwrap().layout.installed;
+    let location = &rows[0].locations[0];
+    assert_eq!(location.members[0].agent_id, "claude-code");
     assert_eq!(
         list_projects_using_skill(&state, "grow".into())
             .await
@@ -377,17 +396,29 @@ async fn partial_project_install_and_raw_uninstall_refresh_central_reverse_looku
             .project_id,
         id
     );
-    source
-        .change(Change::Uninstall(
-            id.clone(),
-            rows[0].skill_id.clone(),
-            rows[0].agent_id.clone(),
-        ))
+    let gone = SkillLocationId::of(&path.join(".claude/skills/other"));
+    let reply = source
+        .change(Change::RemoveLocations {
+            id: id.clone(),
+            skill: rows[0].skill_id.clone(),
+            locations: vec![gone.clone(), location.id.clone()],
+        })
         .await
         .unwrap();
+    let Changed::RemovedLocations { failed, .. } = reply else {
+        panic!()
+    };
+    assert_eq!(failed.len(), 1, "one failure does not stop the others");
+    assert_eq!(failed[0].0, gone);
     assert!(!file.exists());
     assert!(canonical.join("SKILL.md").is_file());
-    assert!(source.details(id).await.unwrap().skills.is_empty());
+    assert!(source
+        .details(id)
+        .await
+        .unwrap()
+        .layout
+        .installed
+        .is_empty());
     assert!(list_projects_using_skill(&state, "grow".into())
         .await
         .unwrap()
@@ -400,7 +431,7 @@ fn cached_explanations_are_available_after_scan_and_cleared_on_target_change(
 ) {
     let (model, _) = create(cx, false);
     model.update(cx, |m, cx| m.load_skills("a", cx));
-    settle(cx, &model, |m| m.skills("a").is_some());
+    settle(cx, &model, |m| m.layout("a").is_some());
     model.read_with(cx, |m, _| {
         assert_eq!(
             m.summaries("a").get("grow").map(String::as_str),

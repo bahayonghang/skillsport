@@ -38,9 +38,9 @@
 //!
 //! ```compile_fail,E0631
 //! use skillport_desktop::ui::skill_card::{
-//!     CardCore, CentralAction, PlatformRef, ProjectCard, ProjectOrigin, SkillCard,
+//!     CardCore, CentralAction, ProjectCard, ProjectOrigin, SkillCard,
 //! };
-//! let card = ProjectCard::new(CardCore::new("k", "n"), PlatformRef::new("a", "A"), ProjectOrigin::Central);
+//! let card = ProjectCard::new(CardCore::new("k", "n"), ProjectOrigin::Central);
 //! let _ = SkillCard::new(card).on_action(|_: CentralAction, _, _| {});
 //! ```
 //!
@@ -122,7 +122,8 @@ impl PlatformRef {
     }
 }
 
-/// Interactive platform toggle state rendered in the Central Grid card footer.
+/// Interactive platform toggle state rendered in the footer of a Central or
+/// project Grid card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatformToggle {
     pub platform: PlatformRef,
@@ -131,6 +132,9 @@ pub struct PlatformToggle {
     pub state: PlatformIconState,
     /// Optional tooltip override (e.g., explaining why a shared-root platform is locked).
     pub tooltip: Option<SharedString>,
+    /// `false`: not clickable for now. It stays in the Tab order, so that the
+    /// keyboard reaches the tooltip's reason and focus survives a write.
+    pub enabled: bool,
 }
 
 impl PlatformToggle {
@@ -140,7 +144,13 @@ impl PlatformToggle {
             icon_id: None,
             state,
             tooltip: None,
+            enabled: true,
         }
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 
     pub fn icon_id(mut self, icon_id: impl Into<SharedString>) -> Self {
@@ -305,34 +315,45 @@ pub enum PlatformAction {
 /// Where a project skill comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProjectOrigin {
-    /// Linked from Central Skills.
+    /// Installed from Central Skills: one card for all its locations.
     #[default]
     Central,
-    /// A folder inside the project.
+    /// A skill of the project itself: one card per location.
     Project,
 }
 
-/// A skill inside a project directory, for one enabled agent.
+/// A skill of a project, with every place it is installed in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectCard {
     pub core: CardCore,
-    pub platform: PlatformRef,
     pub origin: ProjectOrigin,
+    /// The install locations (one dot each in List view).
+    pub installed: Vec<PlatformRef>,
+    /// The platform switches in the Grid footer; empty for a skill of the
+    /// project itself, which is installed nowhere else.
+    pub switches: Vec<PlatformToggle>,
+    /// Where a skill of the project itself is; the source chip's tooltip.
+    pub path: Option<SharedString>,
+    /// Why nothing can be removed for now (disables it, shown as its tooltip).
+    pub lock: Option<SharedString>,
 }
 
 impl ProjectCard {
-    pub fn new(core: CardCore, platform: PlatformRef, origin: ProjectOrigin) -> Self {
+    pub fn new(core: CardCore, origin: ProjectOrigin) -> Self {
         Self {
             core,
-            platform,
             origin,
+            ..Self::default()
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectAction {
-    Uninstall,
+    /// Every install location, one by one.
+    Locations,
+    /// Remove the skill from all its locations in the project.
+    Remove,
 }
 
 /// A remote skill to browse and install.

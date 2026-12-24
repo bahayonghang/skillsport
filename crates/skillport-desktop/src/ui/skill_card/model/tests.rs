@@ -195,11 +195,8 @@ fn reserved_action_slots_match_the_drawn_actions() {
     let mut locked = PlatformCard::new(core(), platform("claude"));
     locked.read_only = true;
     check(locked);
-    check(ProjectCard::new(
-        core(),
-        platform("claude"),
-        ProjectOrigin::Central,
-    ));
+    check(ProjectCard::new(core(), ProjectOrigin::Central));
+    check(ProjectCard::new(core(), ProjectOrigin::Project));
     for installable in [true, false] {
         let mut market = MarketplaceCard::new(core());
         market.installable = installable;
@@ -347,12 +344,34 @@ fn central_card_maps_every_field() {
 
 #[test]
 fn project_marketplace_and_collection_offer_only_their_actions() {
-    let project = ProjectCard::new(core(), platform("claude"), ProjectOrigin::Project);
+    let mut project = ProjectCard::new(core(), ProjectOrigin::Project);
+    project.installed = vec![platform("claude")];
+    project.switches = vec![PlatformToggle::new(
+        platform("claude"),
+        PlatformIconState::Installed,
+    )];
     let model = project.model(EN);
-    assert_eq!(actions(&model), [ProjectAction::Uninstall]);
+    assert_eq!(actions(&model), [ProjectAction::Remove]);
     assert_eq!(model.detail, None);
     assert!(!model.selectable);
     assert_eq!(model.platforms, [platform("claude")]);
+    assert!(
+        model.platform_toggles.is_empty(),
+        "it is installed nowhere else"
+    );
+    project.origin = ProjectOrigin::Central;
+    let model = project.model(EN);
+    assert_eq!(
+        actions(&model),
+        [ProjectAction::Locations, ProjectAction::Remove]
+    );
+    assert_eq!(model.platform_toggles.len(), 1);
+    assert!(model.all_platforms.is_some(), "+N opens the locations");
+    assert!(model.actions[1].enabled);
+    project.lock = Some("wait".into());
+    let model = project.model(EN);
+    assert!(model.actions[0].enabled && !model.actions[1].enabled);
+    assert_eq!(model.actions[1].tooltip.as_deref(), Some("wait"));
 
     let mut market = MarketplaceCard::new(core());
     market.publisher = Some("acme".into());

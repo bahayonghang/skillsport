@@ -73,14 +73,10 @@ fn scenarios_reserve_no_column_they_do_not_declare(cx: &mut TestAppContext) {
         description_edges(
             cx,
             W,
-            vec![ProjectCard::new(
-                core("a"),
-                claude(),
-                ProjectOrigin::Central
-            )],
+            vec![ProjectCard::new(core("a"), ProjectOrigin::Central)],
             |l| l
         ),
-        [one_action - 64. - 8.],
+        [two_actions - 64. - 8.],
         "project: install dots"
     );
     assert_eq!(

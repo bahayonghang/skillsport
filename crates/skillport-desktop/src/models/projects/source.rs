@@ -1,6 +1,7 @@
 use super::*;
 use crate::models::central::library::check_target;
 use skillport_core::operations::projects as api;
+use skillport_core::services::projects::{LocationInstall, ProjectSkillOrigin};
 
 pub enum Change {
     Add(std::path::PathBuf),
@@ -12,7 +13,17 @@ pub enum Change {
         agents: Vec<String>,
         symlink: bool,
     },
-    Uninstall(String, String, String),
+    /// Link one skill into one directory; nothing there is replaced.
+    InstallAt {
+        id: String,
+        skill: String,
+        target: SkillsDirId,
+    },
+    RemoveLocations {
+        id: String,
+        skill: String,
+        locations: Vec<SkillLocationId>,
+    },
 }
 
 #[derive(Debug)]
@@ -26,7 +37,16 @@ pub enum Changed {
         installed: usize,
         failed: Vec<(String, IpcError)>,
     },
-    Uninstalled(String, String, String),
+    InstalledAt {
+        id: String,
+        skill: String,
+        outcome: LocationInstall,
+    },
+    RemovedLocations {
+        id: String,
+        skill: String,
+        failed: Vec<(SkillLocationId, IpcError)>,
+    },
 }
 
 pub trait ProjectsSource: Send + Sync + 'static {
@@ -39,7 +59,7 @@ pub trait ProjectsSource: Send + Sync + 'static {
 
 pub struct Details {
     pub summaries: HashMap<String, String>,
-    pub skills: Vec<ProjectSkillDto>,
+    pub layout: ProjectSkillLayout,
     pub last_scanned_at: Option<String>,
 }
 
@@ -81,15 +101,16 @@ impl ProjectsSource for CoreProjectsSource {
         let local = self.local();
         Box::pin(async move {
             let state = local.await?;
-            let skills = api::get_project_skills(&state, id.clone()).await?;
+            let layout = api::get_project_skill_layout(&state, id.clone()).await?;
             let last_scanned_at = api::list_projects(&state)
                 .await?
                 .into_iter()
                 .find(|p| p.id == id)
                 .and_then(|p| p.last_scanned_at);
-            let ids = skills
+            let ids = layout
+                .installed
                 .iter()
-                .filter(|s| s.source_origin == "central")
+                .filter(|s| s.origin == ProjectSkillOrigin::Central)
                 .map(|s| s.skill_id.clone())
                 .collect::<Vec<_>>();
             // Like the 1.x card, read only cached Chinese summaries. Failure must not hide a project.
@@ -112,7 +133,7 @@ impl ProjectsSource for CoreProjectsSource {
             };
             Ok(Details {
                 summaries,
-                skills,
+                layout,
                 last_scanned_at,
             })
         })
@@ -169,15 +190,35 @@ impl ProjectsSource for CoreProjectsSource {
                         failed,
                     })
                 }
-                Change::Uninstall(id, skill, agent) => {
-                    api::uninstall_skill_from_project(
+                Change::InstallAt { id, skill, target } => {
+                    let outcome = api::install_project_skill_at(
                         &state,
                         id.clone(),
                         skill.clone(),
-                        agent.clone(),
+                        target,
+                        "symlink".into(),
                     )
                     .await?;
-                    Ok(Changed::Uninstalled(id, skill, agent))
+                    Ok(Changed::InstalledAt { id, skill, outcome })
+                }
+                Change::RemoveLocations {
+                    id,
+                    skill,
+                    locations,
+                } => {
+                    let mut failed = Vec::new();
+                    for location in locations {
+                        let result = async {
+                            check_target(&state, "local").await?;
+                            api::remove_project_skill_location(&state, id.clone(), location.clone())
+                                .await
+                        }
+                        .await;
+                        if let Err(e) = result {
+                            failed.push((location, e));
+                        }
+                    }
+                    Ok(Changed::RemovedLocations { id, skill, failed })
                 }
                 Change::Remove(id, uninstall) => {
                     api::remove_project(&state, id.clone(), uninstall).await?;

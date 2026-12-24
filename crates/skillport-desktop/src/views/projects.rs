@@ -1,88 +1,166 @@
-//! Project-scope targets use the full Universal registry, including Gemini CLI.
-//! Rows always identify the original installation, even in a merged group.
-use super::{
-    central::actions::has_project_pattern,
-    platform_targets::{
-        compare_names, install_agent, visible_agents, CategoryVisibility, UNIVERSAL_REGISTRY,
-        UNIVERSAL_TARGET_ID,
-    },
-};
-use skillport_core::services::{agents::AgentWithStatus, projects::ProjectSkillDto};
+//! What the project page shows of a [`ProjectSkillLayout`]: the platform
+//! filter, the search and one card per skill. The core has already grouped
+//! records into locations; nothing here merges platforms again.
+mod switches;
 
-pub const OTHER: &str = "project-skill-hidden-platforms";
-pub struct Group {
-    pub id: String,
-    pub name: Option<String>,
-    pub install: Option<String>,
-    pub rows: Vec<usize>,
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui::SharedString;
+use skillport_core::services::projects::{ProjectInstalledSkill, ProjectSkillOrigin};
+
+use super::platform_targets::compare_names;
+use crate::i18n::{keys::projects as k, t};
+use crate::ui::skill_card::{CardCore, PlatformToggle, ProjectCard, ProjectOrigin};
+pub use switches::{Lock, Op, Place, Slot, Switch, Switchboard};
+
+/// The filter row of all platforms.
+pub const ALL: &str = "all";
+/// The filter row of installs on platforms that are not shown.
+pub const OTHER: &str = "other";
+
+/// The page's filter and search.
+#[derive(Debug, Clone, Default)]
+pub struct View {
+    /// A [`Facet::id`]; one that does not exist (any more) shows everything.
+    pub platform: Option<SharedString>,
+    pub query: String,
 }
 
-fn universal(id: &str) -> bool {
-    UNIVERSAL_REGISTRY.iter().any(|a| a.id == id)
+/// One row of the platform filter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facet {
+    pub id: SharedString,
+    pub name: SharedString,
+    /// Skills with an install there, whatever the search says.
+    pub count: usize,
 }
 
-pub fn groups(
-    agents: &[AgentWithStatus],
-    visibility: CategoryVisibility,
-    rows: &[ProjectSkillDto],
-) -> Vec<Group> {
-    let visible = visible_agents(agents, visibility);
-    let members: Vec<_> = agents.iter().filter(|a| universal(&a.id)).collect();
-    let shown: Vec<_> = visible
+pub struct Projection {
+    pub facets: Vec<Facet>,
+    /// The filter in effect: an index into `facets`.
+    pub active: usize,
+    pub cards: Vec<ProjectCard>,
+}
+
+/// A card's key: a Central skill is one card wherever it is installed, a
+/// skill of the project is one card per directory.
+pub fn card_key(skill: &ProjectInstalledSkill) -> SharedString {
+    match skill.origin {
+        ProjectSkillOrigin::Central => skill.skill_id.clone().into(),
+        ProjectSkillOrigin::Project => {
+            let location = skill.locations.first().map(|location| location.id.as_str());
+            format!("{}@{}", skill.skill_id, location.unwrap_or_default()).into()
+        }
+    }
+}
+
+/// A stored path as this system writes it.
+pub fn native(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('/', "\\")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// Runs off the UI thread: one pass over the skills.
+pub fn project(
+    board: &Switchboard,
+    summaries: &Arc<HashMap<String, String>>,
+    view: &View,
+) -> Projection {
+    let skills = &board.layout().installed;
+    let homes: Vec<Vec<usize>> = skills.iter().map(|skill| board.homes(skill)).collect();
+    let slots = board.slots();
+    let mut counts = vec![0; slots.len() + 1];
+    for home in homes.iter().flatten() {
+        counts[*home] += 1;
+    }
+    let other = counts.pop().unwrap_or_default();
+    let mut facets = vec![Facet {
+        id: ALL.into(),
+        name: t(k::allPlatforms),
+        count: skills.len(),
+    }];
+    facets.extend(slots.iter().zip(counts).map(|(slot, count)| Facet {
+        id: slot.id.clone(),
+        name: slot.name.clone(),
+        count,
+    }));
+    if other > 0 {
+        facets.push(Facet {
+            id: OTHER.into(),
+            name: t(k::otherPlatforms),
+            count: other,
+        });
+    }
+    let chosen = |facet: &Facet| Some(&facet.id) == view.platform.as_ref();
+    let active = facets.iter().position(chosen).unwrap_or(0);
+
+    let query = view.query.trim().to_lowercase();
+    let summary = |skill: &ProjectInstalledSkill| {
+        let central = skill.origin == ProjectSkillOrigin::Central;
+        summaries.get(&skill.skill_id).filter(|_| central)
+    };
+    let matches = |skill: &ProjectInstalledSkill| {
+        let hit = |text: &str| text.to_lowercase().contains(&query);
+        query.is_empty()
+            || hit(&skill.name)
+            || skill.description.as_deref().is_some_and(hit)
+            || summary(skill).is_some_and(|text| hit(text))
+    };
+    let mut shown: Vec<&ProjectInstalledSkill> = skills
         .iter()
-        .filter(|a| universal(&a.id))
-        .map(|a| a.id.as_str())
+        .zip(&homes)
+        .filter(|(_, homes)| active == 0 || homes.contains(&(active - 1)))
+        .map(|(skill, _)| skill)
+        .filter(|skill| matches(skill))
         .collect();
-    let mut groups = Vec::new();
-    if !shown.is_empty() {
-        // A disabled preferred representative cannot accept project writes.
-        let enabled: Vec<_> = members.into_iter().filter(|a| a.is_enabled).collect();
-        groups.push(Group {
-            id: UNIVERSAL_TARGET_ID.into(),
-            name: None,
-            install: Some(install_agent(&enabled, &shown).into()),
-            rows: vec![],
-        });
-    }
-    for a in visible
-        .into_iter()
-        .filter(|a| !universal(&a.id) && has_project_pattern(a))
-    {
-        groups.push(Group {
-            id: a.id.clone(),
-            name: Some(a.display_name.clone()),
-            install: Some(a.id.clone()),
-            rows: vec![],
-        });
-    }
-    groups.push(Group {
-        id: OTHER.into(),
-        name: None,
-        install: None,
-        rows: vec![],
+    shown.sort_by(|a, b| {
+        compare_names(&a.name, &b.name)
+            .then_with(|| a.origin.cmp(&b.origin))
+            .then_with(|| a.locations[0].path.cmp(&b.locations[0].path))
     });
-    for (i, row) in rows.iter().enumerate() {
-        let id = if universal(&row.agent_id) {
-            UNIVERSAL_TARGET_ID
-        } else {
-            &row.agent_id
-        };
-        let index = groups
-            .iter()
-            .position(|g| g.id == id)
-            .unwrap_or(groups.len() - 1);
-        groups[index].rows.push(i);
+    let card = |skill: &ProjectInstalledSkill| {
+        let mut core = CardCore::new(card_key(skill), skill.name.clone());
+        core.description = skill.description.clone().map(Into::into);
+        core.ai_summary = summary(skill).cloned().map(Into::into);
+        let mut card = ProjectCard::new(core, origin(skill));
+        card.installed = board.platforms(skill);
+        card.lock = board.lock_reason();
+        match skill.origin {
+            ProjectSkillOrigin::Central => {
+                let switches = board.switches(&skill.skill_id, Some(skill));
+                card.switches = switches.into_iter().map(toggle).collect();
+            }
+            ProjectSkillOrigin::Project => {
+                card.path = skill.locations.first().map(|l| native(&l.path).into());
+            }
+        }
+        card
+    };
+    Projection {
+        active,
+        cards: shown.into_iter().map(card).collect(),
+        facets,
     }
-    groups.retain(|g| g.install.is_some() || !g.rows.is_empty());
-    for group in &mut groups {
-        group.rows.sort_by(|&left, &right| {
-            let (a, b) = (&rows[left], &rows[right]);
-            compare_names(&a.name, &b.name)
-                .then_with(|| a.source_origin.cmp(&b.source_origin))
-                .then_with(|| compare_names(&a.agent_display_name, &b.agent_display_name))
-        });
+}
+
+fn origin(skill: &ProjectInstalledSkill) -> ProjectOrigin {
+    match skill.origin {
+        ProjectSkillOrigin::Central => ProjectOrigin::Central,
+        ProjectSkillOrigin::Project => ProjectOrigin::Project,
     }
-    groups
+}
+
+/// The switch as a card draws it.
+pub fn toggle(switch: Switch) -> PlatformToggle {
+    let (hint, enabled) = (switch.hint(), switch.enabled());
+    PlatformToggle::new(switch.platform, switch.state)
+        .icon_id(switch.icon)
+        .enabled(enabled)
+        .hint(hint)
 }
 
 #[cfg(test)]

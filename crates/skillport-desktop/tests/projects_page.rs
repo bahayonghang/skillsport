@@ -1,5 +1,13 @@
 //! Projects, opened from the actual shell and routed through the shared model.
+#[path = "projects_page/dialog.rs"]
+mod dialog;
+#[path = "projects_page/fixture.rs"]
+mod fixture;
+#[path = "projects_page/list.rs"]
+mod list;
 mod support;
+#[path = "projects_page/switches.rs"]
+mod switches;
 use gpui::{TestAppContext, VisualTestContext};
 use skillport_desktop::shell::route::Route;
 use support::{
@@ -21,6 +29,21 @@ fn tap(cx: &mut VisualTestContext, tag: &'static str) {
     wait(cx, tag);
     let p = cx.debug_bounds(tag).unwrap().center();
     click(cx, p.x, p.y);
+}
+
+/// The platform filter starts folded in a window of this width.
+fn open_filter(cx: &mut VisualTestContext) {
+    wait(cx, "project-facets-toggle");
+    if cx.debug_bounds("project-facets").is_none() {
+        tap(cx, "project-facets-toggle");
+    }
+    wait(cx, "project-cli-universal-agents");
+}
+
+/// “More” of the open project: Rename, then Remove.
+fn more(cx: &mut VisualTestContext, keys: &str) {
+    tap(cx, "project-more");
+    support::ui::press(cx, keys);
 }
 
 #[gpui::test]
@@ -47,7 +70,9 @@ fn projects_list_opens_detail_keeps_empty_targets_and_rescans(cx: &mut TestAppCo
         h.view.read_with(cx, |s, _| s.route().clone()),
         Route::Project("alpha".into())
     );
+    open_filter(cx);
     tap(cx, "project-cli-kiro");
+    wait(cx, "project-empty");
     tap(cx, "project-rescan");
     settle(cx, |cx| {
         h.projects
@@ -88,7 +113,8 @@ fn folder_picker_cancel_add_rename_and_remove_with_files_kept(cx: &mut TestAppCo
             cx,
         )
     });
-    tap(cx, "project-rename");
+    assert!(cx.debug_bounds("project-rename").is_none());
+    more(cx, "home enter");
     tap(cx, "project-new-name");
     press(cx, "secondary-a");
     cx.simulate_input("  Spring  ");
@@ -100,7 +126,7 @@ fn folder_picker_cancel_add_rename_and_remove_with_files_kept(cx: &mut TestAppCo
             .iter()
             .any(|p| p.id == "garden" && p.name == "Spring")
     });
-    tap(cx, "project-remove");
+    more(cx, "end enter");
     tap(cx, "project-confirm");
     wait(cx, "projects-open-alpha");
     assert_eq!(h.projects.read_with(cx, |m, _| m.projects().len()), 3);
@@ -155,7 +181,7 @@ fn project_install_copies_to_universal_and_uninstalls_only_that_skill(cx: &mut T
     h.view.update(cx, |s, cx| {
         s.navigate(Route::Project(id.clone().into()), cx)
     });
-    wait(cx, "project-cli-universal-agents");
+    open_filter(cx);
     tap(cx, "project-install");
     tap(cx, "project-install-confirm");
     tap(cx, "project-install-search");
@@ -166,27 +192,25 @@ fn project_install_copies_to_universal_and_uninstalls_only_that_skill(cx: &mut T
     tap(cx, "project-target-kiro");
     tap(cx, "project-copy");
     tap(cx, "project-install-confirm");
-    wait(cx, "skill-card-5:codex:alpha-skill");
+    wait(cx, "skill-card-alpha-skill");
     assert!(file.is_file());
     assert!(!dir
         .path()
         .join("workspace/.kiro/skills/alpha-skill")
         .exists());
     assert!(!file.parent().unwrap().is_symlink());
-    let pos = cx
-        .debug_bounds("skill-card-5:codex:alpha-skill")
-        .unwrap()
-        .center();
+    let pos = cx.debug_bounds("skill-card-alpha-skill").unwrap().center();
     click(cx, pos.x, pos.y);
     assert!(support::ui::modal_ids(cx).is_empty());
     cx.simulate_mouse_move(pos, None, gpui::Modifiers::default());
-    tap(cx, "skill-card-action-5:codex:alpha-skill-0");
+    tap(cx, "skill-card-action-alpha-skill-1");
+    assert_eq!(support::ui::modal_ids(cx), ["project-removal"]);
     tap(cx, "project-confirm");
     settle(cx, |cx| {
         h.projects
             .read(cx)
-            .skills(&id)
-            .is_some_and(|rows| rows.is_empty())
+            .layout(&id)
+            .is_some_and(|layout| layout.installed.is_empty())
     });
     assert!(!file.exists());
 }
@@ -207,7 +231,7 @@ fn opening_detail_while_the_sidebar_is_still_loading_reads_the_arriving_project(
         },
     );
     *gate.lock().unwrap() = true;
-    wait(cx, "project-cli-universal-agents");
+    open_filter(cx);
 }
 
 #[gpui::test]

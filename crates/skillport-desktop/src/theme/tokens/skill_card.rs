@@ -73,3 +73,6 @@ pub const TAG_MAX_W: Pixels = px(96.);
 pub fn tag_max_w(scale: FontScale) -> Pixels {
     px((f32::from(TAG_MAX_W) * scale.factor()).round())
 }
+
+/// A platform switch that has to wait for a running scan or write.
+pub const WAITING_TOGGLE_OPACITY: f32 = 0.5;
