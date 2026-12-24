@@ -102,6 +102,27 @@ async fn what_replaced_a_recorded_link_survives_its_removal() {
     }
 }
 
+#[tokio::test]
+async fn a_rescan_shows_what_became_of_a_link_on_a_disabled_platform() {
+    let relative = ".kiro/skills/swapped";
+    let (fx, path) = swapped("kiro", relative, with_files).await;
+    write_skill_md(&fx.path(".kiro/skills/stray"), "stray", None);
+    fx.disable("kiro").await;
+
+    assert_eq!(fx.rescan().await, 1, "nothing new is taken in there");
+
+    let layout = fx.layout().await;
+    let location = &layout.installed[0].locations[0];
+    assert_eq!(location.link_type, ProjectLinkType::Copy);
+    assert_eq!(location.symlink_target, None);
+    let row = &fx.rows().await[0];
+    assert_eq!((&*row.agent_id, &*row.source_origin), ("kiro", "central"));
+
+    fx.remove_shown(relative, location.link_type).await.unwrap();
+    assert!(!path.exists());
+    assert!(fx.path(".kiro/skills/stray/SKILL.md").is_file());
+}
+
 /// What the page shows and the log keeps: a reviewed reason, never a path.
 #[tokio::test]
 async fn the_operations_say_that_the_location_changed() {

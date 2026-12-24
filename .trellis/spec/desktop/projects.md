@@ -19,7 +19,7 @@ GPUI 的项目列表和详情共用侧栏的 `ProjectsModel`。Discover 在项�
 - `install_project_skill_at` 不替换任何内容。目标是别的目录、链接或文件时返回 `Occupied`，文件与记录不变；已装有同一 Central 技能时返回 `AlreadyInstalled`。按平台标识安装的旧接口行为不变。
 - `read_project_skill_file` 和 `list_project_skill_files` 只读，调用方给出项目 ID、`SkillLocationId` 和位置内的相对路径，不能给目录。边界由 Core 从该项目已登记的位置得出，位置自身是链接时以解析后的目录为边界。绝对路径、`..`、盘符、UNC 与逐字前缀、备用数据流一律拒绝，位置内的链接解析后不得离开边界，读取使用校验过的解析后路径。文件大小、文件数和层级沿用 Central 技能文件的限制，共用 `services/central_skills/local_files.rs`。失败返回 `projects.skill_*` 等稳定错误码，不带路径。
 - `.codex/skills` 和 `.opencode/skills` 是旧目录，只能移除。同名技能同时在 `.agents/skills` 时只记录后者，移除后再读回旧目录中的那份。
-- 重扫不收录停用平台的新技能，但它已有的记录在目录存在时保留并计数，目录消失后清理。记录换到另一共用成员名下时保留 Central 来源；没有 Central 记录的同名目录仍归项目。
+- 重扫不收录停用平台的新技能，但它已有的记录在目录存在时保留并计数，链接方式按磁盘现状更新，目录消失后清理。记录换到另一共用成员名下时保留 Central 来源；没有 Central 记录的同名目录仍归项目。
 
 ## 项目页
 
