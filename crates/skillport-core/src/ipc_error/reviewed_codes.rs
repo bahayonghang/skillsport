@@ -127,6 +127,11 @@ pub const REVIEWED_IPC_ERROR_CODES: &[&str] = &[
     "portable_bundle.target_io",
     "portable_bundle.unsafe_entry",
     "portable_bundle.unsupported_version",
+    "projects.skill_file_invalid_utf8",
+    "projects.skill_file_missing",
+    "projects.skill_file_too_large",
+    "projects.skill_path_refused",
+    "projects.skill_tree_too_large",
     "recovery.reconcile_guard_unavailable",
     "recovery.reconcile_preflight_blocked",
     "resource.conflict",
@@ -237,6 +242,17 @@ pub(super) fn direct_public_message(code: &str) -> Option<&'static str> {
         "portable_bundle.target_io" => Some("Skill files on the active target could not be read or written."),
         "portable_bundle.unsafe_entry" => Some("The bundle contains an unsafe or unsupported entry."),
         "portable_bundle.unsupported_version" => Some("The bundle was created by a newer SkillPort version."),
+        "projects.skill_file_invalid_utf8" => Some("The file is not UTF-8 text."),
+        "projects.skill_file_missing" => {
+            Some("There is no such file or folder in the skill directory.")
+        }
+        "projects.skill_file_too_large" => Some("The file is too large to open."),
+        "projects.skill_path_refused" => {
+            Some("The path leads outside the skill directory and was not opened.")
+        }
+        "projects.skill_tree_too_large" => {
+            Some("The skill directory has too many files or levels to list.")
+        }
         "resource.conflict" => Some("The requested resource conflicts with existing data."),
         "resource.not_found" => Some("The requested resource was not found."),
         "runtime.desktop_required" => Some("This operation requires the Tauri desktop runtime."),
