@@ -156,6 +156,27 @@ pub struct ProjectInstallTarget {
 }
 
 impl ProjectInstallTarget {
+    /// A target whose directory holds nothing yet.
+    pub fn new(
+        id: SkillsDirId,
+        path: String,
+        writer_agent_id: String,
+        members: Vec<ProjectLocationMember>,
+    ) -> Self {
+        Self {
+            id,
+            path,
+            writer_agent_id,
+            members,
+            entries: HashMap::new(),
+        }
+    }
+
+    /// Record what the directory holds under `name`.
+    pub fn occupy(&mut self, name: &str, occupant: ProjectOccupant) {
+        self.entries.insert(slot_name(name), occupant);
+    }
+
     /// Whether any platform using this directory is shown to the user.
     pub fn visible(&self) -> bool {
         self.members.iter().any(|member| member.visible)
@@ -501,13 +522,12 @@ impl Platforms {
     fn target(&self, dir: &WriteDir) -> Option<ProjectInstallTarget> {
         let writer = dir.writer(&self.visible)?;
         let ids = dir.agents.iter().map(|agent| agent.id.as_str()).collect();
-        Some(ProjectInstallTarget {
-            id: dir.id.clone(),
-            path: crate::paths::normalize_stored_path(&dir.path.to_string_lossy()),
-            writer_agent_id: writer.id.clone(),
-            members: self.members(&ids),
-            entries: HashMap::new(),
-        })
+        Some(ProjectInstallTarget::new(
+            dir.id.clone(),
+            crate::paths::normalize_stored_path(&dir.path.to_string_lossy()),
+            writer.id.clone(),
+            self.members(&ids),
+        ))
     }
 }
 
