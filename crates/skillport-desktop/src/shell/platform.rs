@@ -313,10 +313,11 @@ impl PlatformPage {
                 } else {
                     SourceKind::User
                 };
-                card.usage_30d = rows
-                    .recent
-                    .get(&skill.name)
-                    .and_then(|c| u32::try_from(*c).ok());
+                card.repository = row.repository_label().map(Into::into);
+                card.usage_30d = rows.recent.as_ref().map(|recent| {
+                    let calls = recent.get(&skill.name).copied().unwrap_or_default();
+                    u32::try_from(calls.max(0)).unwrap_or(u32::MAX)
+                });
                 card.lifetime = results.usage.get(i).copied();
                 card
             };

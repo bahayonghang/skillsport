@@ -22,6 +22,7 @@ use gpui::{
     Pixels, ScrollStrategy, SharedString, Window,
 };
 
+use super::columns::RowColumns;
 use super::groups::{CardGroup, Layout, Section};
 use super::layout::Presentation;
 use super::model::CardModel;
@@ -76,6 +77,10 @@ pub struct CardList<S: Scenario> {
     scroll: VirtualListScrollHandle,
     layout: Layout,
     columns: usize,
+    /// The List columns that fit; every row draws the same ones.
+    list_columns: RowColumns,
+    /// The most action buttons any card has, so rows reserve the same room.
+    action_slots: usize,
     font_scale: FontScale,
     bottom_clearance: Pixels,
 }
@@ -115,6 +120,8 @@ impl<S: Scenario> CardList<S> {
             scroll: VirtualListScrollHandle::new(),
             layout: Layout::default(),
             columns: 1,
+            list_columns: Vec::new(),
+            action_slots: 0,
             font_scale: typography::fonts().scale,
             bottom_clearance: Pixels::ZERO,
         }
@@ -219,6 +226,7 @@ impl<S: Scenario> CardList<S> {
     fn replace(&mut self, cx: &mut Context<Self>) {
         let active = self.active.and_then(|i| self.keys.get(i).cloned());
         self.repack();
+        self.action_slots = self.cards.iter().map(S::action_slots).max().unwrap_or(0);
         self.keys = (0..self.layout.row_of.len())
             .map(|i| self.cards[self.layout.source(i)].core().key.clone())
             .collect();

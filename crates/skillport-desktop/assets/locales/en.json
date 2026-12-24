@@ -924,7 +924,8 @@
     "badge": {
       "countShort": "{{count}}×",
       "periodShort": "{{days}}d",
-      "tooltip": "{{count}} calls in the last {{days}} days"
+      "tooltip": "{{count}} calls in the last {{days}} days",
+      "tooltipNone": "No calls in the last {{days}} days"
     },
     "unused": {
       "title": "Unused skills",

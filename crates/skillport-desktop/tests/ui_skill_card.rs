@@ -2,6 +2,10 @@
 //! keyboard focus without the row changing width, checkbox and Shift ranges
 //! join the selection bar, and the keyboard moves, selects and opens cards.
 
+#[path = "ui_skill_card/columns.rs"]
+mod columns;
+#[path = "ui_skill_card/platform.rs"]
+mod platform;
 mod support;
 
 use gpui::{

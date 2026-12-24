@@ -10,6 +10,7 @@ use gpui::{
 use gpui_base::ElementExt as _;
 
 use super::super::card::SkillCard;
+use super::super::columns;
 use super::super::groups::Line;
 use super::super::layout::{grid_columns, Presentation};
 use super::super::scenario::Scenario;
@@ -30,8 +31,13 @@ impl<S: Scenario> CardList<S> {
         let view = cx.entity().downgrade();
         let (on_action, on_platform, on_click, on_hover, on_box) =
             (view.clone(), view.clone(), view.clone(), view.clone(), view);
+        let (list_columns, action_slots) = if S::FIXED_COLUMNS {
+            (columns::central(self.columns, model.status.is_some()), 0)
+        } else {
+            (self.list_columns.clone(), self.action_slots)
+        };
         let mut card = SkillCard::<S>::from_model(("card", index), model.clone())
-            .available_columns(self.columns)
+            .measured(self.columns, list_columns, action_slots)
             .presentation(self.presentation)
             .hovered(self.hovered == Some(index))
             .focus_within(focused, ring)
@@ -233,17 +239,22 @@ impl<S: Scenario> Render for CardList<S> {
         )
         .track_scroll(&self.scroll)
         .size_full();
-        // The grid packs as many >= 260 px columns as the width allows; the
-        // width is known after layout, so a change re-renders once the frame
-        // is done (`defer`: a notify while drawing is dropped).
+        // The grid packs as many >= 320 px columns as the width allows, and a
+        // list row the declared columns that fit; the width is known after
+        // layout, so a change re-renders once the frame is done (`defer`: a
+        // notify while drawing is dropped).
         let view = cx.entity().downgrade();
         let columns = self.columns;
+        let list_columns = self.list_columns.clone();
+        let action_slots = self.action_slots;
         root.child(list).on_prepaint(move |bounds, _, cx| {
             let fit = grid_columns((bounds.size.width - geo::GRID_PAD * 2.).max(Pixels::ZERO));
-            if fit != columns {
+            let row = columns::fit(S::LIST_COLUMNS, bounds.size.width, action_slots, font_scale);
+            if fit != columns || row != list_columns {
                 cx.defer(move |cx| {
                     view.update(cx, |this, cx| {
                         this.columns = fit;
+                        this.list_columns = row;
                         if this.presentation == Presentation::Grid {
                             this.repack();
                         }

@@ -31,6 +31,8 @@ pub fn grid_height(scale: FontScale) -> Pixels {
 pub const REPO_DOT: Pixels = px(8.);
 /// Minimum height of the grid card footer band (divider + top padding + icons).
 pub const GRID_FOOTER_MIN_H: Pixels = px(32.);
+/// Room the source keeps in a grid footer that also shows usage figures.
+pub const FOOTER_SOURCE_MIN_W: Pixels = px(72.);
 /// One install dot.
 pub const DOT: Pixels = px(6.);
 /// Gap between install dots.
@@ -49,6 +51,12 @@ pub const TAGS_W: Pixels = px(176.);
 pub const DOTS_W: Pixels = px(64.);
 /// Status column of a list row.
 pub const STATUS_W: Pixels = px(132.);
+/// Recent-calls column of a list row ("123 次 · 近 30 天").
+pub const RECENT_W: Pixels = px(112.);
+/// All-time rank column of a list row ("#123 · 12345").
+pub const RANK_W: Pixels = px(88.);
+/// Room a list row keeps for its name before optional columns may take any.
+pub const IDENTITY_MIN_W: Pixels = px(200.);
 /// Status chip max width scaled with `FontScale` so labels do not prematurely truncate at 150%.
 pub fn status_max_w(scale: FontScale) -> Pixels {
     px((f32::from(STATUS_W) * scale.factor()).round())
