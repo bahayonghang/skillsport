@@ -286,8 +286,10 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
                         } else {
                             item.icon.clone()
                         };
+                        let selector = format!("menu-item-{}", item.id);
                         let mut row = gpui::div()
                             .id(item.id.clone())
+                            .debug_selector(move || selector)
                             .role(Role::MenuItem)
                             .aria_label(item.label.clone())
                             .h(size::NAV_ROW)
