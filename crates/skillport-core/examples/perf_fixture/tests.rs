@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use skillport_core::services::scanner::parse_skill_md_content;
 
 use super::{
-    ensure_empty_target, generate, parse_args, write_skills, Args, SplitMix64, DEFAULT_SEED,
+    ensure_empty_target, generate, parse_args, run, write_skills, Args, SplitMix64, DEFAULT_SEED,
 };
 
 #[test]
@@ -103,7 +103,9 @@ fn arguments_need_a_count_and_an_output() {
         Ok(Args {
             count: 5000,
             seed: DEFAULT_SEED,
-            out: "x".into()
+            out: "x".into(),
+            platform_installs: 0,
+            project_installs: 0,
         })
     );
     assert_eq!(
@@ -115,4 +117,71 @@ fn arguments_need_a_count_and_an_output() {
     assert!(args(&["--count", "5"]).is_err());
     assert!(args(&["--count", "five", "--out", "x"]).is_err());
     assert!(args(&["--bogus"]).is_err());
+}
+
+#[test]
+fn install_counts_are_optional_and_bounded_by_the_skill_count() {
+    let args = |values: &[&str]| {
+        let base = ["--count", "5", "--out", "x"];
+        parse_args(base.iter().chain(values).map(|v| v.to_string()))
+            .map(|a| (a.platform_installs, a.project_installs))
+    };
+    assert_eq!(args(&["--platform-installs", "5"]), Ok((5, 0)));
+    assert_eq!(args(&["--project-installs", "2"]), Ok((0, 2)));
+    assert!(args(&["--platform-installs", "6"]).is_err());
+    assert!(args(&["--project-installs", "6"]).is_err());
+    assert!(args(&["--project-installs", "many"]).is_err());
+}
+
+/// The only test that calls `run`: it redirects the home of the whole process.
+#[test]
+fn platform_and_project_installs_are_indexed_next_to_the_same_central_skills() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("fixture");
+    let manifest = run(Args {
+        count: 12,
+        seed: 7,
+        out: out.clone(),
+        platform_installs: 5,
+        project_installs: 3,
+    })
+    .unwrap();
+
+    let plain = tempfile::tempdir().unwrap();
+    assert_eq!(
+        manifest["content_sha256"],
+        write_skills(plain.path(), &generate(7, 12)).unwrap(),
+        "installs do not change the Central content"
+    );
+    assert_eq!(manifest["central_rows"], 12);
+    assert_eq!(manifest["platform"]["agent_id"], "claude-code");
+    assert_eq!(manifest["platform"]["skills"], 5);
+    assert_eq!(manifest["project"]["skills"], 3);
+
+    // What the app will read: real links on disk and rows in the database.
+    let entries = |path: std::path::PathBuf| std::fs::read_dir(path).unwrap().count();
+    assert_eq!(entries(out.join("home/.claude/skills")), 5);
+    let project = std::path::PathBuf::from(manifest["project"]["path"].as_str().unwrap());
+    assert!(project.starts_with(out.join("home")));
+    assert_eq!(entries(project.join(".agents/skills")), 3);
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let pool = skillport_core::db::open_database(&skillport_core::paths::app_database_path())
+            .await
+            .unwrap();
+        let projects = skillport_core::services::projects::list_projects_impl(&pool)
+            .await
+            .unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].skill_count, 3);
+        let installed =
+            skillport_core::services::projects::get_project_skills_impl(&pool, &projects[0].id)
+                .await
+                .unwrap();
+        assert!(installed.iter().all(|s| s.source_origin == "central"));
+        let platform = skillport_core::db::get_skills_by_agent(&pool, "claude-code")
+            .await
+            .unwrap();
+        assert_eq!(platform.len(), 5);
+        pool.close().await;
+    });
 }

@@ -15,11 +15,13 @@
 //!   right-edge overlay with zero horizontal label width jitter.
 
 mod chrome;
+mod panel;
 
 pub use chrome::{
     FacetDivider, FacetHeaderButton, FacetIconButton, FacetSectionHeader, FacetSectionTier,
     FacetTreeBranch,
 };
+pub use panel::FacetPanel;
 
 use std::rc::Rc;
 

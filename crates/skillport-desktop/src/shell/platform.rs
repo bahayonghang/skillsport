@@ -10,6 +10,7 @@ use crate::{
         settings::{ListPage, SettingsModel},
         target::TargetModel,
     },
+    perf::{self, PerfPage},
     ui::{
         self,
         skill_card::{
@@ -72,6 +73,9 @@ impl Slot {
             },
             page: None,
         }
+    }
+    pub fn search_field(&self, cx: &App) -> Option<Entity<InputState>> {
+        self.page.as_ref().map(|page| page.read(cx).input.clone())
     }
     pub fn clear(&mut self) {
         self.page = None;
@@ -168,8 +172,8 @@ impl PlatformPage {
             }
         })
         .detach();
-        cx.observe_in(&settings, window, |this, settings, w, cx| {
-            let p = settings.read(cx).presentation(ListPage::Platform);
+        cx.observe_in(&settings, window, |this, _, w, cx| {
+            let p = super::pages::presentation(PerfPage::Platform, cx);
             this.list
                 .update(cx, |list, cx| list.show_presentation(p, cx));
             this.input.update(cx, |field, cx| {
@@ -178,9 +182,11 @@ impl PlatformPage {
             this.project(false, cx);
         })
         .detach();
-        let presentation = settings.read(cx).presentation(ListPage::Platform);
+        let presentation = super::pages::presentation(PerfPage::Platform, cx);
         let list = cx.new(|cx| {
-            let mut list = CardList::new("platform-cards", presentation, cx).selectable();
+            let mut list = CardList::new("platform-cards", presentation, cx)
+                .selectable()
+                .perf_hooks(perf::measures(PerfPage::Platform));
             list.set_loading(true, cx);
             list
         });
@@ -288,6 +294,9 @@ impl PlatformPage {
         self.generation += 1;
         let revision = self.generation;
         let platform = PlatformRef::new(self.agent.id.clone(), self.title());
+        let sample = debounce
+            .then(|| perf::page_search_input(PerfPage::Platform))
+            .flatten();
         let timer = debounce.then(|| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(25))
@@ -357,6 +366,9 @@ impl PlatformPage {
                     }
                 });
                 page.projecting = None;
+                if let Some(sample) = sample {
+                    perf::search_results_applied(sample);
+                }
                 cx.notify();
             })
             .ok();

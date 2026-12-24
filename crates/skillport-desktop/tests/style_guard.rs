@@ -883,31 +883,30 @@ fn floating_bulk_dock_has_zero_outer_shadow_and_distinguishes_inset_rings_and_di
         "centered Dialog keeps the app's sole legal outer shadow: {dialog_shadow:?}"
     );
 
-    let dock_outer = scan(
-        "src/shell/central/bulk_dock.rs",
-        "dock.shadow(shadow.map(dialog_shadow).unwrap_or_default())",
-    );
-    assert!(
-        dock_outer
-            .iter()
-            .any(|v| v.rule == "outer-shadow" && !allowed(v)),
-        "floating bulk dock must reject outer drop shadows: {dock_outer:?}"
-    );
+    for path in ["src/ui/bulk_dock.rs", "src/shell/central/bulk_dock.rs"] {
+        let dock_outer = scan(
+            path,
+            "dock.shadow(shadow.map(dialog_shadow).unwrap_or_default())",
+        );
+        assert!(
+            dock_outer
+                .iter()
+                .any(|v| v.rule == "outer-shadow" && !allowed(v)),
+            "floating bulk dock must reject outer drop shadows: {dock_outer:?}"
+        );
 
-    let dock_tailwind = scan("src/shell/central/bulk_dock.rs", "dock.shadow_md()");
-    assert!(
-        dock_tailwind
-            .iter()
-            .any(|v| v.rule == "outer-shadow" && !allowed(v)),
-        "floating bulk dock must reject Tailwind outer shadow helpers: {dock_tailwind:?}"
-    );
+        let dock_tailwind = scan(path, "dock.shadow_md()");
+        assert!(
+            dock_tailwind
+                .iter()
+                .any(|v| v.rule == "outer-shadow" && !allowed(v)),
+            "floating bulk dock must reject Tailwind outer shadow helpers: {dock_tailwind:?}"
+        );
 
-    let dock_ring = scan(
-        "src/shell/central/bulk_dock.rs",
-        "btn.shadow(ui::ring(tokens.accent)).shadow_none()",
-    );
-    assert!(
-        dock_ring.is_empty(),
-        "inset focus ring and .shadow_none() must remain allowed: {dock_ring:?}"
-    );
+        let dock_ring = scan(path, "btn.shadow(ui::ring(tokens.accent)).shadow_none()");
+        assert!(
+            dock_ring.is_empty(),
+            "inset focus ring and .shadow_none() must remain allowed: {dock_ring:?}"
+        );
+    }
 }

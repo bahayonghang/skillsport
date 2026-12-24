@@ -5,6 +5,7 @@ pub mod app_shell;
 pub mod central;
 pub(crate) mod collections;
 pub mod dashboard;
+pub mod facet_panel;
 pub mod import_notice;
 pub mod layout;
 mod logs;

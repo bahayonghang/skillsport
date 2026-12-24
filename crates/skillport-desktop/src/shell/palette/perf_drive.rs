@@ -1,7 +1,8 @@
 //! `--perf-report <path> --perf-search`: the scripted search run (W1-08).
 //!
 //! Once Central has loaded and its skills are indexed, open the command
-//! palette and type a fixed query script one key at a time through the
+//! palette (or, with `--perf-page`, focus the page's search field; see
+//! `shell/app_shell/perf_run.rs`) and type a fixed query script one key at a time through the
 //! window's real key dispatch (the same path as a keyboard), clearing the
 //! field between queries. Every text change is one perf search sample
 //! (input -> first frame showing its results). Then write the report and
@@ -9,13 +10,13 @@
 
 use std::time::Duration;
 
-use gpui::{Context, Keystroke, Modifiers, Window};
+use gpui::{AsyncWindowContext, Context, Keystroke, Modifiers, Window};
 
 use crate::perf;
 use crate::shell::AppShell;
 
 /// Let the first frames and the skills index settle before typing.
-const WARM_UP: Duration = Duration::from_secs(1);
+pub(in crate::shell) const WARM_UP: Duration = Duration::from_secs(1);
 /// Between two keys: a fast typist, slower than one search.
 const KEY_GAP: Duration = Duration::from_millis(120);
 /// After a query (and after clearing it), before the next one.
@@ -51,31 +52,36 @@ fn chord(source: &'static str) -> Keystroke {
     Keystroke::parse(source).expect("a valid perf keystroke")
 }
 
+/// Type the query script into the focused field.
+pub(in crate::shell) async fn type_queries(cx: &mut AsyncWindowContext) {
+    let executor = cx.background_executor().clone();
+    let timer = move |duration| executor.timer(duration);
+    for query in QUERIES {
+        for ch in query.chars() {
+            cx.update(|window, cx| window.dispatch_keystroke(key(ch), cx))
+                .ok();
+            timer(KEY_GAP).await;
+        }
+        timer(SETTLE).await;
+        cx.update(|window, cx| {
+            window.dispatch_keystroke(chord("ctrl-a"), cx);
+            window.dispatch_keystroke(chord("backspace"), cx);
+        })
+        .ok();
+        timer(SETTLE).await;
+    }
+}
+
 pub fn start(skill_count: usize, window: &mut Window, cx: &mut Context<AppShell>) {
     eprintln!("skillport: --perf-search over {skill_count} skills");
     cx.spawn_in(window, async move |shell, cx| {
-        let executor = cx.background_executor().clone();
-        let timer = move |duration| executor.timer(duration);
-        timer(WARM_UP).await;
+        cx.background_executor().timer(WARM_UP).await;
         let opened = shell
             .update_in(cx, |shell, window, cx| shell.open_palette(window, cx))
             .ok()
             .flatten();
         if opened.is_some() {
-            for query in QUERIES {
-                for ch in query.chars() {
-                    cx.update(|window, cx| window.dispatch_keystroke(key(ch), cx))
-                        .ok();
-                    timer(KEY_GAP).await;
-                }
-                timer(SETTLE).await;
-                cx.update(|window, cx| {
-                    window.dispatch_keystroke(chord("ctrl-a"), cx);
-                    window.dispatch_keystroke(chord("backspace"), cx);
-                })
-                .ok();
-                timer(SETTLE).await;
-            }
+            type_queries(cx).await;
         } else {
             eprintln!("skillport: --perf-search could not open the palette");
         }

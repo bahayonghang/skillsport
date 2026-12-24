@@ -72,6 +72,14 @@ pub struct IdleResult {
     pub frames: u64,
 }
 
+/// The first rows of the list measured by `--perf-page platform|project`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PageList {
+    pub rows: usize,
+    /// First shell frame -> first frame showing the rows.
+    pub interactive_ms: f64,
+}
+
 /// What the recorder measured.
 #[derive(Debug, Clone, Default)]
 pub struct Measured {
@@ -82,6 +90,7 @@ pub struct Measured {
     pub central_rows: Option<usize>,
     pub startup_first_frame_ms: Option<f64>,
     pub central_list_interactive_ms: Option<f64>,
+    pub page_list: Option<PageList>,
     pub scroll: Option<Stats>,
     pub search: Option<Stats>,
     pub idle: Option<IdleResult>,
@@ -135,6 +144,8 @@ pub struct PerfReport {
     pub central_rows: Option<usize>,
     pub startup_first_frame_ms: Option<f64>,
     pub central_list_interactive_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_list: Option<PageList>,
     pub scroll: Option<Stats>,
     pub search: Option<Stats>,
     pub idle: Option<IdleResult>,
@@ -161,6 +172,7 @@ impl PerfReport {
             central_rows: measured.central_rows,
             startup_first_frame_ms: measured.startup_first_frame_ms,
             central_list_interactive_ms: measured.central_list_interactive_ms,
+            page_list: measured.page_list,
             scroll: measured.scroll,
             search: measured.search,
             idle: measured.idle,
@@ -302,6 +314,13 @@ pub fn summary_markdown(report: &PerfReport) -> String {
         opt(report.central_rows.map(|rows| rows.to_string())),
         report.frames_total
     );
+    if let Some((page, list)) = report.scenario.page.zip(report.page_list.as_ref()) {
+        let _ = writeln!(
+            out,
+            "- measured page: {page:?}；rows: {}；first frame -> list: {:.1} ms",
+            list.rows, list.interactive_ms
+        );
+    }
     let _ = writeln!(
         out,
         "- scenario: {:?}，scroll {} s，idle warm-up {} s + window {} s{}\n",

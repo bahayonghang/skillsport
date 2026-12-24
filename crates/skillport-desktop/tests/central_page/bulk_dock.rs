@@ -1065,3 +1065,36 @@ fn ai_suggest_failure_after_closing_categorize_drawer_still_pushes_error_toast(
     settle(cx, |cx| !h.central.read(cx).mutating());
     wait_for(cx, "toast");
 }
+
+/// Leaving the page and coming back drops and restores the toast lift; clearing
+/// the selection drops it at once.
+#[gpui::test]
+fn toast_lift_follows_the_dock_across_navigation_and_clear(cx: &mut TestAppContext) {
+    use skillport_desktop::shell::route::Route;
+    let (h, cx) = mount_shell(cx, Platforms::default());
+    wait_for(cx, "skill-card-alpha-skill");
+    cx.update(|window, cx| skillport_desktop::ui::Toast::success("Installed").push(window, cx));
+    wait_for(cx, "toast");
+    let resting = bounds(cx, "toast");
+    let go = |cx: &mut VisualTestContext, route: Route| {
+        h.view.update(cx, |shell, cx| shell.navigate(route, cx));
+        redraw(cx);
+        redraw(cx);
+    };
+
+    tap(cx, "skill-card-select-alpha-skill");
+    wait_for(cx, "central-bulk-dock");
+    redraw(cx);
+    let lifted = bounds(cx, "toast");
+    assert!(lifted.bottom() <= bounds(cx, "central-bulk-dock").top() + px(0.5));
+
+    go(cx, Route::Dashboard);
+    assert_eq!(bounds(cx, "toast"), resting, "leaving resets the lift");
+    go(cx, Route::Central);
+    wait_for(cx, "central-bulk-dock");
+    assert_eq!(bounds(cx, "toast"), lifted, "the dock lifts it again");
+
+    tap(cx, "central-bulk-clear");
+    assert!(cx.debug_bounds("central-bulk-dock").is_none());
+    assert_eq!(bounds(cx, "toast"), resting, "clearing resets the lift");
+}

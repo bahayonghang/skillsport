@@ -11,6 +11,8 @@ use gpui::{
 };
 use skillport_core::targets::TargetKind;
 
+use super::facet_panel::FacetPanelState;
+use super::pages::presentation;
 use super::palette::{CentralCommand, CentralPaletteInput, GroupByMode, PaletteAction};
 use super::route::Route;
 use crate::i18n::{self, keys, keys::central as c, keys::central::v2 as v, t, t_with};
@@ -21,7 +23,7 @@ use crate::models::central::{
 use crate::models::platforms::PlatformModel;
 use crate::models::settings::{ListPage, SettingsModel};
 use crate::models::target::{Reachability, TargetModel, TargetState};
-use crate::perf::{self, CardsLayout};
+use crate::perf::{self, PerfPage};
 use crate::theme::{
     self,
     tokens::{size, skill_card as geo, spacing},
@@ -29,8 +31,8 @@ use crate::theme::{
 };
 use crate::ui::skill_card::{CardList, CardListEvent, CentralAction, CentralCard, Presentation};
 use crate::ui::{
-    self, Button, Dialog, DialogAction, EmptyState, IconButton, IconName, InputEvent, InputState,
-    Menu, MenuItem, PageHeader,
+    self, BulkDock, Button, Dialog, DialogAction, EmptyState, IconButton, IconName, InputEvent,
+    InputState, Menu, MenuItem, PageHeader,
 };
 use crate::views::central::{self, Installed, Projection, Sort, View};
 
@@ -88,11 +90,10 @@ pub struct CentralPage {
     generation: u64,
     current_target: String,
     retrying: bool,
-    facets_open: Option<bool>,
-    collapsed: HashSet<String>,
+    facet_panel: Entity<FacetPanelState>,
     feedback: ui::ActionFeedback,
     background: updates::background::Background,
-    dock_clearance: gpui::Pixels,
+    dock: Entity<BulkDock<CentralCard>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -124,14 +125,6 @@ fn ssh_needs_a_current_successful_probe_even_when_there_is_a_cached_library() {
     assert_eq!(gate(&state), Gate::Live);
 }
 
-fn presentation(settings: &Entity<SettingsModel>, cx: &App) -> Presentation {
-    match perf::cards() {
-        Some(CardsLayout::Grid) => Presentation::Grid,
-        Some(CardsLayout::List) => Presentation::List,
-        None => settings.read(cx).presentation(ListPage::Central),
-    }
-}
-
 impl CentralPage {
     pub fn new(
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
@@ -144,17 +137,20 @@ impl CentralPage {
     ) -> Self {
         let settings = SettingsModel::global(cx);
         let mut view = View::parse("");
-        view.presentation = presentation(&settings, cx);
+        view.presentation = presentation(PerfPage::Central, cx);
         let list = cx.new(|cx| {
             CardList::new("central-cards", view.presentation, cx)
                 .selectable()
                 .actions(|action, enabled| action != CentralAction::Update || enabled)
-                .perf_hooks(true)
+                .perf_hooks(perf::measures(PerfPage::Central))
         });
+        let dock = cx.new(|cx| BulkDock::new(list.clone(), window, cx));
+        let facet_panel = cx.new(FacetPanelState::new);
         let input = ui::input_state(t(v::searchPlaceholder), window, cx);
         let repo_input = ui::input_state(t(v::repositorySearchPlaceholder), window, cx);
         let subscriptions = vec![
             cx.observe(&central, |this, _, cx| this.sync(cx)),
+            cx.observe(&facet_panel, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &central,
                 window,
@@ -221,7 +217,7 @@ impl CentralPage {
                 this.sync_sources_observer(cx);
                 cx.notify();
             }),
-            cx.observe_in(&settings, window, |this, settings, window, cx| {
+            cx.observe_in(&settings, window, |this, _, window, cx| {
                 if this.language != i18n::language() {
                     this.language = i18n::language();
                     this.project(false, cx);
@@ -232,7 +228,7 @@ impl CentralPage {
                 this.repo_input.update(cx, |field, cx| {
                     field.set_placeholder(t(v::repositorySearchPlaceholder), window, cx)
                 });
-                let p = presentation(&settings, cx);
+                let p = presentation(PerfPage::Central, cx);
                 this.list
                     .update(cx, |list, cx| list.set_presentation(p, cx));
                 this.view.presentation = p;
@@ -285,7 +281,6 @@ impl CentralPage {
                             settings.set_presentation(ListPage::Central, *p, cx)
                         });
                     }
-                    this.sync_bulk_clearance(Some(window), cx);
                     cx.notify();
                 },
             ),
@@ -342,11 +337,10 @@ impl CentralPage {
             generation: 0,
             current_target,
             retrying: false,
-            facets_open: None,
-            collapsed: HashSet::new(),
+            facet_panel,
             feedback: Default::default(),
             background: Default::default(),
-            dock_clearance: gpui::Pixels::ZERO,
+            dock,
             _subscriptions: subscriptions,
         };
         page.sync_sources_observer(cx);
@@ -376,12 +370,13 @@ impl CentralPage {
             self.list.update(cx, |list, cx| list.clear_selection(cx));
             self.current_target = active;
             self.retrying = false;
-            self.collapsed.clear();
+            self.facet_panel
+                .update(cx, |panel, cx| panel.expand_groups(cx));
             self.feedback.reset();
             self.repo_input
                 .update(cx, |field, cx| field.set_value("", window, cx));
             self.view = View::parse("");
-            self.view.presentation = presentation(&self.settings, cx);
+            self.view.presentation = presentation(PerfPage::Central, cx);
             self.sync_field(window, cx);
         }
         if self.retrying && gate(self.target.read(cx).state()) == Gate::Live {
@@ -430,7 +425,8 @@ impl CentralPage {
                 });
             }
         }
-        self.sync_bulk_clearance(None, cx);
+        let ready = self.library.is_some();
+        self.dock.update(cx, |dock, cx| dock.set_ready(ready, cx));
         cx.notify();
     }
 
@@ -507,6 +503,9 @@ impl CentralPage {
         })
         .collect();
         let toggling = self.central.read(cx).active_toggles();
+        let sample = debounce
+            .then(|| perf::page_search_input(PerfPage::Central))
+            .flatten();
         let timer = debounce.then(|| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(25))
@@ -528,11 +527,18 @@ impl CentralPage {
                 page.list.update(cx, |list, cx| cards.install(list, cx));
                 page.projecting = None;
                 page.central.update(cx, |m, cx| m.set_projecting(false, cx));
+                if let Some(sample) = sample {
+                    perf::search_results_applied(sample);
+                }
                 cx.notify();
             })
             .ok();
         }));
         cx.notify();
+    }
+
+    pub(super) fn search_field(&self) -> &Entity<InputState> {
+        &self.input
     }
 
     pub fn palette_actions(page: &Entity<Self>, cx: &App) -> Vec<PaletteAction> {
@@ -699,10 +705,7 @@ impl Render for CentralPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = theme::tokens(cx);
         let progress = self.central.read(cx).progress();
-        let open = self.facets_open.unwrap_or_else(|| {
-            self.settings.read(cx).central_sidebar_pinned()
-                || window.viewport_size().width >= size::CENTRAL_FACETS_BREAKPOINT
-        });
+        let open = self.facet_panel.read(cx).is_open(window, cx);
         let mut page = div()
             .flex()
             .flex_col()
@@ -720,7 +723,6 @@ impl Render for CentralPage {
         }
         let mut body = div().id("central-body").flex().flex_1().min_h_0();
         let mut results = div().flex().flex_col().flex_1().min_w_0().min_h_0();
-        let show_dock = self.library.is_some() && !self.list.read(cx).selection().is_empty();
         if let Some(lib) = &self.library {
             if open {
                 body = body.child(self.facets(lib, cx));
@@ -733,8 +735,7 @@ impl Render for CentralPage {
             .flex_1()
             .min_h_0()
             .child(self.body(cx))
-            .children(show_dock.then(|| self.bulk_dock(cx)));
-        ui::set_toast_bottom_offset(self.toast_bottom_offset(cx), window, cx);
+            .children(self.bulk_dock(cx));
         page.child(body.child(results.child(viewport)))
             .children(progress.map(|(ratio, failed)| {
                 div()

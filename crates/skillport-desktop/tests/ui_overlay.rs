@@ -15,9 +15,12 @@ use gpui::{
 use skillport_desktop::platform::material::Backdrop;
 use skillport_desktop::theme::tokens::{size, Mode};
 use skillport_desktop::theme::{set_appearance, Appearance};
+use skillport_desktop::ui::skill_card::{
+    CardCore, CardList, PlatformCard, PlatformRef, Presentation,
+};
 use skillport_desktop::ui::{
-    clamp_dialog_size, dialog_close_button, notify_modal, report_failure, ActionFeedback, Button,
-    Dialog, DialogAction, Toast, MAX_TOASTS,
+    clamp_dialog_size, dialog_close_button, notify_modal, report_failure, ActionFeedback, BulkDock,
+    Button, Dialog, DialogAction, Toast, MAX_TOASTS,
 };
 use support::ui::{
     bounds, click, focus, is_focused, modal_ids, mount, press, redraw, toast_messages, Log,
@@ -994,4 +997,136 @@ fn merged_header_dialog_clamps_highlights_traps_focus_locks_and_restores_focus(
             );
         }
     }
+}
+
+/// A page other than Central on the shared bulk dock: a platform list, a count
+/// and two actions.
+struct DockPage {
+    list: gpui::Entity<CardList<PlatformCard>>,
+    dock: gpui::Entity<BulkDock<PlatformCard>>,
+    log: Log,
+}
+
+impl DockPage {
+    fn new(log: Log, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let cards = (0..30)
+            .map(|index| {
+                PlatformCard::new(
+                    CardCore::new(format!("k{index}"), format!("Skill {index}")),
+                    PlatformRef::new("claude-code", "Claude Code"),
+                )
+            })
+            .collect();
+        let list = cx.new(|cx| {
+            let mut list = CardList::new("dock-cards", Presentation::List, cx).selectable();
+            list.set_cards(cards, cx);
+            list
+        });
+        let dock = cx.new(|cx| BulkDock::new(list.clone(), window, cx));
+        dock.update(cx, |dock, cx| dock.set_ready(true, cx));
+        cx.observe(&list, |_, _, cx| cx.notify()).detach();
+        Self { list, dock, log }
+    }
+}
+
+impl Render for DockPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let log = self.log.clone();
+        let list = self.list.clone();
+        let dock = BulkDock::frame(&self.dock, "demo", "Bulk actions", cx).map(|frame| {
+            frame
+                .count("Selected")
+                .action(
+                    "install",
+                    Button::new("install", "Install the selected skills")
+                        .on_click(move |_, window, cx| log.recorder("install")(window, cx)),
+                )
+                .divider()
+                .action(
+                    "clear",
+                    Button::new("clear", "Clear the current selection")
+                        .on_click(move |_, _, cx| list.update(cx, |l, cx| l.clear_selection(cx))),
+                )
+        });
+        gpui::div()
+            .debug_selector(|| "demo-results".into())
+            .relative()
+            .size_full()
+            .child(self.list.clone())
+            .children(dock)
+    }
+}
+
+#[gpui::test]
+fn bulk_dock_frame_serves_any_card_list_with_clearance_and_toast_lift(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let page_log = log.clone();
+    let (page, cx) = mount(cx, |window, cx| DockPage::new(page_log, window, cx));
+    cx.simulate_resize(gpui::size(px(700.), px(600.)));
+    let tap = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+        let center = bounds(cx, id).center();
+        click(cx, center.x, center.y);
+    };
+    let clearance = |cx: &mut gpui::VisualTestContext| {
+        page.read_with(cx, |page, cx| page.list.read(cx).bottom_clearance())
+    };
+    cx.update(|window, cx| Toast::success("Saved").persistent().push(window, cx));
+    let resting = bounds(cx, "toast");
+    assert!(cx.debug_bounds("demo-bulk-dock").is_none());
+    assert_eq!(clearance(cx), Pixels::ZERO);
+
+    tap(cx, "skill-card-select-k0");
+    let dock = bounds(cx, "demo-bulk-dock");
+    let results = bounds(cx, "demo-results");
+    assert_eq!(results.bottom() - dock.bottom(), px(16.));
+    assert!((f32::from(dock.center().x) - f32::from(results.center().x)).abs() <= 1.);
+    assert_eq!(clearance(cx), size::BULK_DOCK_CLEARANCE);
+    assert!(bounds(cx, "toast").bottom() <= dock.top());
+    assert!(
+        bounds(cx, "demo-bulk-count").right() <= bounds(cx, "demo-bulk-install").left()
+            && bounds(cx, "demo-bulk-install").right() <= bounds(cx, "demo-bulk-clear").left()
+    );
+    tap(cx, "demo-bulk-install");
+    assert_eq!(log.take(), ["install"]);
+
+    // Narrow: the actions wrap inside the inset and the clearance grows.
+    cx.simulate_resize(gpui::size(px(260.), px(600.)));
+    redraw(cx);
+    redraw(cx);
+    let wrapped = bounds(cx, "demo-bulk-dock");
+    assert!(wrapped.left() >= px(16.) - px(0.5) && wrapped.right() <= px(244.5));
+    assert!(wrapped.size.height > dock.size.height);
+    assert!(clearance(cx) > size::BULK_DOCK_CLEARANCE);
+    assert!(
+        clearance(cx) >= results.bottom() - wrapped.top(),
+        "the last card can scroll clear of the wrapped dock"
+    );
+    cx.simulate_resize(gpui::size(px(700.), px(600.)));
+    redraw(cx);
+    redraw(cx);
+
+    // Any modal resets the toast; closing it lifts the toast again.
+    cx.update(|window, cx| {
+        Dialog::new("confirm", "Sure?")
+            .action(DialogAction::cancel())
+            .open(window, cx)
+    });
+    assert_eq!(bounds(cx, "toast").bottom(), resting.bottom());
+    press(cx, "escape");
+    assert!(bounds(cx, "toast").bottom() <= bounds(cx, "demo-bulk-dock").top());
+
+    // Losing the data hides the dock even with a selection; clearing does too.
+    page.update(cx, |page, cx| {
+        page.dock.update(cx, |dock, cx| dock.set_ready(false, cx))
+    });
+    redraw(cx);
+    assert!(cx.debug_bounds("demo-bulk-dock").is_none());
+    assert_eq!(clearance(cx), Pixels::ZERO);
+    page.update(cx, |page, cx| {
+        page.dock.update(cx, |dock, cx| dock.set_ready(true, cx))
+    });
+    tap(cx, "demo-bulk-clear");
+    assert!(cx.debug_bounds("demo-bulk-dock").is_none());
+    assert_eq!(clearance(cx), Pixels::ZERO);
+    assert_eq!(bounds(cx, "toast"), resting);
 }

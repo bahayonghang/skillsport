@@ -16,7 +16,7 @@ pub enum ScenarioMode {
     Manual,
 }
 
-/// `--perf-cards` selects the presentation for the real Central records.
+/// `--perf-cards` selects the presentation of the measured page's real list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardsLayout {
@@ -34,6 +34,28 @@ impl CardsLayout {
     }
 }
 
+/// `--perf-page`: the page whose skill list the run opens and measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PerfPage {
+    Central,
+    /// The platform with the most skills.
+    Platform,
+    /// The project with the most skills.
+    Project,
+}
+
+impl PerfPage {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "central" => Some(Self::Central),
+            "platform" => Some(Self::Platform),
+            "project" => Some(Self::Project),
+            _ => None,
+        }
+    }
+}
+
 /// The measurement run (spec §8: scroll 10 s, idle 5 s warm-up + 60 s).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Scenario {
@@ -46,8 +68,12 @@ pub struct Scenario {
     pub idle_window: Duration,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cards: Option<CardsLayout>,
+    /// `--perf-page`; `None` measures Central, with search in the palette.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<PerfPage>,
     /// `--perf-search`: instead of the scroll/idle timeline, type a fixed
-    /// query script into the command palette (W1-08), then write and quit.
+    /// query script into the selected page's search field, or into the command
+    /// palette (W1-08) when no page is selected, then write and quit.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub search: bool,
     /// `--perf-dashboard`: start on Dashboard and run the scripted scroll and
@@ -64,9 +90,17 @@ impl Default for Scenario {
             idle_warmup: Duration::from_secs(5),
             idle_window: Duration::from_secs(60),
             cards: None,
+            page: None,
             search: false,
             dashboard: false,
         }
+    }
+}
+
+impl Scenario {
+    /// Whether the list of `page` is the one this run measures.
+    pub fn measures(&self, page: PerfPage) -> bool {
+        self.page.unwrap_or(PerfPage::Central) == page
     }
 }
 
@@ -77,7 +111,7 @@ pub struct PerfRecorder {
     frame_begin: Option<Duration>,
     first_frame_end: Option<Duration>,
     viewport: Option<(f32, f32, f32)>,
-    /// Rows of the first rendered Central list, closed by the next frame end.
+    /// Rows of the first rendered measured list, closed by the next frame end.
     list_pending: Option<usize>,
     list_ready: Option<(Duration, usize)>,
     scroll_pending: bool,
@@ -145,7 +179,7 @@ impl PerfRecorder {
         self.scroll_pending = true;
     }
 
-    /// The Central list rendered with its rows; only the first call counts.
+    /// The measured list rendered with its rows; only the first call counts.
     pub fn list_rendered(&mut self, rows: usize) {
         if self.list_ready.is_none() && self.list_pending.is_none() {
             self.list_pending = Some(rows);
@@ -206,18 +240,28 @@ impl PerfRecorder {
             _ => None,
         };
         let first = self.first_frame_end.map(millis);
+        let rows = self.list_ready.map(|(_, rows)| rows);
+        let interactive = self
+            .list_ready
+            .zip(self.first_frame_end)
+            .map(|((ready, _), first)| millis(ready.saturating_sub(first)));
+        // The Central row of the budget table stays unmeasured on other pages.
+        let central = meta.scenario.measures(PerfPage::Central);
         PerfReport::new(
             meta,
             report::Measured {
                 scale_factor: self.viewport.map(|(scale, _, _)| scale),
                 viewport: self.viewport.map(|(_, w, h)| [w, h]),
                 main_entry_ms: self.main_entry.map(millis),
-                central_rows: self.list_ready.map(|(_, rows)| rows),
+                central_rows: rows.filter(|_| central),
                 startup_first_frame_ms: first,
-                central_list_interactive_ms: self
-                    .list_ready
-                    .zip(self.first_frame_end)
-                    .map(|((ready, _), first)| millis(ready.saturating_sub(first))),
+                central_list_interactive_ms: interactive.filter(|_| central),
+                page_list: rows.zip(interactive).filter(|_| !central).map(
+                    |(rows, interactive_ms)| report::PageList {
+                        rows,
+                        interactive_ms,
+                    },
+                ),
                 scroll: Stats::of(&self.scroll_ms),
                 search: Stats::of(&self.search_ms),
                 idle,

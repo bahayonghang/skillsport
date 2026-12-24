@@ -5,8 +5,25 @@ use super::dashboard::DashboardPage;
 use super::palette::PaletteAction;
 use super::route::Route;
 use super::settings::{SettingsPage, SettingsPageDeps};
+use crate::models::settings::{ListPage, SettingsModel};
 use crate::models::{central::CentralModel, platforms::PlatformModel, target::TargetModel};
+use crate::perf::{self, CardsLayout, PerfPage};
+use crate::ui::{skill_card::Presentation, InputState};
 use gpui::{AnyElement, App, AppContext as _, Entity, IntoElement, Window};
+
+/// The layout of a page's list: the stored one, unless `--perf-cards` overrides
+/// the page this run measures.
+pub(super) fn presentation(page: PerfPage, cx: &App) -> Presentation {
+    match perf::cards().filter(|_| perf::measures(page)) {
+        Some(CardsLayout::Grid) => Presentation::Grid,
+        Some(CardsLayout::List) => Presentation::List,
+        None => SettingsModel::global(cx).read(cx).presentation(match page {
+            PerfPage::Central => ListPage::Central,
+            PerfPage::Platform => ListPage::Platform,
+            PerfPage::Project => ListPage::Project,
+        }),
+    }
+}
 
 /// The page views the shell keeps alive.
 pub struct Pages {
@@ -102,6 +119,16 @@ impl Pages {
             Route::Central => CentralPage::palette_actions(&self.central, cx),
             Route::SkillsCli => self.skills_cli.actions(cx),
             _ => Vec::new(),
+        }
+    }
+
+    /// The search field of the page shown for `route`, which `--perf-page
+    /// --perf-search` types into. A page with its own search adds an arm.
+    pub(super) fn search_field(&self, route: &Route, cx: &App) -> Option<Entity<InputState>> {
+        match route {
+            Route::Central => Some(self.central.read(cx).search_field().clone()),
+            Route::Platform(_) => self.platform.search_field(cx),
+            _ => None,
         }
     }
 

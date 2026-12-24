@@ -100,6 +100,7 @@ impl CentralPage {
         let more_items = self.more_items(cx);
         let overflow_items = self.overflow_menu_items(presentation, center_disabled, cx);
         let page = cx.weak_entity();
+        let facet_panel = self.facet_panel.clone();
         let cards = self.list.clone();
 
         header.responsive_actions(move |available, window, cx| {
@@ -141,19 +142,13 @@ impl CentralPage {
             let tier =
                 available.map_or(HeaderTier::Full, |avail| select_header_tier(avail, widths));
 
-            let page_toggle = page.clone();
             let facets_toggle = div()
                 .debug_selector(|| "central-facets-toggle".into())
                 .child(
                     IconButton::new("central-toggle", toggle.0, t(toggle.1))
                         .expanded(open)
-                        .on_click(move |_, _, cx| {
-                            page_toggle
-                                .update(cx, |this, cx| {
-                                    this.facets_open = Some(!open);
-                                    cx.notify();
-                                })
-                                .ok();
+                        .on_click(move |_, window, cx| {
+                            facet_panel.update(cx, |panel, cx| panel.toggle_open(window, cx))
                         }),
                 )
                 .into_any_element();

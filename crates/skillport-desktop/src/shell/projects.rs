@@ -12,6 +12,7 @@ use crate::{
         projects::{ProjectsModel, ProjectsPhase},
         settings::{ListPage, SettingsModel},
     },
+    perf::{self, PerfPage},
     theme::{
         self,
         tokens::{size, spacing},
@@ -142,8 +143,11 @@ fn row() -> Div {
 impl Page {
     fn new(deps: Deps, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
-        let presentation = settings.read(cx).presentation(ListPage::Project);
-        let list = cx.new(|cx| CardList::new("project-skills", presentation, cx));
+        let presentation = super::pages::presentation(PerfPage::Project, cx);
+        let list = cx.new(|cx| {
+            CardList::new("project-skills", presentation, cx)
+                .perf_hooks(perf::measures(PerfPage::Project))
+        });
         let search = ui::input_state(t(k::searchPlaceholder), w, cx);
         cx.subscribe(&search, |p, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -151,8 +155,8 @@ impl Page {
             }
         })
         .detach();
-        cx.observe_in(&settings, w, |p, settings, w, cx| {
-            let view = settings.read(cx).presentation(ListPage::Project);
+        cx.observe_in(&settings, w, |p, _, w, cx| {
+            let view = super::pages::presentation(PerfPage::Project, cx);
             p.list
                 .update(cx, |list, cx| list.show_presentation(view, cx));
             p.search.update(cx, |s, cx| {

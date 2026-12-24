@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::recorder::{CardsLayout, Scenario, ScenarioMode};
+use super::recorder::{CardsLayout, PerfPage, Scenario, ScenarioMode};
 
 pub const REPORT_FLAG: &str = "--perf-report";
 pub const FIXTURE_FLAG: &str = "--perf-fixture";
@@ -15,6 +15,8 @@ pub const IDLE_SECS_FLAG: &str = "--perf-idle-secs";
 pub const CARDS_FLAG: &str = "--perf-cards";
 /// Type a query script into the command palette and measure search (W1-08).
 pub const SEARCH_FLAG: &str = "--perf-search";
+/// `central`, `platform` or `project`: the page whose list is measured.
+pub const PAGE_FLAG: &str = "--perf-page";
 /// Start on Dashboard and run scripted scroll + idle measurement on it.
 pub const DASHBOARD_FLAG: &str = "--perf-dashboard";
 
@@ -36,6 +38,10 @@ pub enum PerfArgsError {
     InvalidSeconds(&'static str),
     #[error("--perf-cards needs list or grid")]
     InvalidCards,
+    #[error("--perf-page needs central, platform or project")]
+    InvalidPage,
+    #[error("--perf-page and --perf-dashboard select different pages; use one of them")]
+    PageWithDashboard,
     #[error("--perf-* scenario flags need --perf-report <path>")]
     MissingReport,
 }
@@ -79,9 +85,16 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<PerfArgs
                     CardsLayout::parse(&value(CARDS_FLAG)?).ok_or(PerfArgsError::InvalidCards)?,
                 )
             }
+            PAGE_FLAG => {
+                scenario.page =
+                    Some(PerfPage::parse(&value(PAGE_FLAG)?).ok_or(PerfArgsError::InvalidPage)?)
+            }
             _ => continue,
         }
         any_flag = true;
+    }
+    if scenario.dashboard && scenario.page.is_some() {
+        return Err(PerfArgsError::PageWithDashboard);
     }
     match report {
         Some(_) if fixture && data_dir.is_none() => Err(PerfArgsError::MissingFixture),

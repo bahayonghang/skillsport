@@ -35,6 +35,24 @@ fn dashboard_is_home_except_for_central_list_benchmarks() {
 }
 
 #[test]
+fn a_selected_perf_page_decides_the_first_route() {
+    use crate::perf::{PerfPage, Scenario, ScenarioMode};
+    for mode in [ScenarioMode::Script, ScenarioMode::Manual] {
+        let start = |page| {
+            Route::startup(Some(Scenario {
+                mode,
+                page: Some(page),
+                ..Default::default()
+            }))
+        };
+        assert_eq!(start(PerfPage::Central), Route::Central);
+        // Their target is known only once the models are loaded.
+        assert_eq!(start(PerfPage::Platform), Route::Dashboard);
+        assert_eq!(start(PerfPage::Project), Route::Dashboard);
+    }
+}
+
+#[test]
 fn skill_history_restores_the_selected_observation_for_duplicate_names() {
     use crate::models::detail::SkillKey;
     let mut history = NavHistory::new(Route::Platform("claude".into()));
