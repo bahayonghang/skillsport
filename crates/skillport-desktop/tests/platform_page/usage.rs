@@ -114,6 +114,7 @@ fn names(cx: &mut VisualTestContext) -> Vec<String> {
 #[gpui::test]
 fn list_and_grid_explain_the_order_with_the_same_recorded_calls(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
+    super::fixture::app_dir();
     let dir = tempfile::tempdir().unwrap();
     let core = CoreState::pending();
     let state = cx

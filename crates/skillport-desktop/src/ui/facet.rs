@@ -259,13 +259,16 @@ fn count_slot(
     } else {
         tokens.muted
     };
-    div()
+    let mut value = div()
         .flex_shrink_0()
         .text_role(TextRole::Meta)
         .regular()
         .text_color(color)
-        .child(count.to_string())
-        .into_any_element()
+        .child(count.to_string());
+    if let Some(id) = automation_id.cloned() {
+        value = value.debug_selector(move || format!("{id}-count-{count}"));
+    }
+    value.into_any_element()
 }
 
 impl RenderOnce for FacetRow {

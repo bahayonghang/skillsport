@@ -1,20 +1,36 @@
-//! Platform rows. Source tabs limit the navigation counts, while origin and
-//! free text narrow only the result list (1.x platformSkillViewModel).
+//! Platform rows. The tab limits the navigation counts, while origin and
+//! free text narrow only the result list.
 use super::central::{natural, query::timestamp};
 use crate::ui::skill_card::{platform_origin, InstallOrigin, LifetimeUsage, LinkType};
-use skillport_core::db::{SkillForAgent, SkillRepository};
+use skillport_core::db::{SkillForAgent, SkillRepository, SkillRepositoryWithStats};
 use skillport_core::services::usage::refresh_page::SkillUsageStat;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 mod batch;
 pub use batch::{writable, Batch};
 
+/// The two tabs of the page. [`writable`] alone decides which one holds a row,
+/// so each observed row is in exactly one of them.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
+pub enum Tab {
     #[default]
-    All,
-    User,
-    Plugin,
+    Manageable,
+    ReadOnly,
+}
+
+impl Tab {
+    pub const ALL: [Self; 2] = [Self::Manageable, Self::ReadOnly];
+
+    pub fn other(self) -> Self {
+        match self {
+            Self::Manageable => Self::ReadOnly,
+            Self::ReadOnly => Self::Manageable,
+        }
+    }
+
+    fn holds(self, row: &Row) -> bool {
+        writable(&row.skill) == (self == Self::Manageable)
+    }
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +60,35 @@ pub struct Group {
     sort: String,
 }
 
+/// The plugin package a read-only skill comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Package {
+    /// One package keeps its key across cached versions.
+    pub key: String,
+    /// `None` when the source folder is not known.
+    pub label: Option<String>,
+}
+
+impl Package {
+    fn new(root: &str) -> Self {
+        let parts: Vec<_> = root
+            .split(['\\', '/'])
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect();
+        let cached = parts
+            .windows(4)
+            .find(|w| w[..2] == ["plugins", "cache"])
+            .map(|w| w[2..].join("/"));
+        let key = cached.as_deref().unwrap_or(root).to_lowercase();
+        let label = cached.or_else(|| {
+            let tail = &parts[parts.len().saturating_sub(2)..];
+            (!tail.is_empty()).then(|| tail.join("/"))
+        });
+        Self { key, label }
+    }
+}
+
 impl Group {
     fn for_skill(skill: &SkillForAgent, plugin: bool) -> Self {
         let (key, title, order) =
@@ -51,21 +96,7 @@ impl Group {
                 (format!("repo:{}", repo.id), Title::Label(label(repo)), 1)
             } else if plugin {
                 let root = skill.source_root.as_deref().unwrap_or_default();
-                let parts: Vec<_> = root
-                    .split(['\\', '/'])
-                    .map(str::trim)
-                    .filter(|p| !p.is_empty())
-                    .collect();
-                let slug = parts
-                    .windows(4)
-                    .find(|w| w[..2] == ["plugins", "cache"])
-                    .map(|w| &w[2..])
-                    .unwrap_or(&parts[parts.len().saturating_sub(2)..]);
-                let title = if slug.is_empty() {
-                    Title::Plugin
-                } else {
-                    Title::Label(slug.join("/"))
-                };
+                let title = Package::new(root).label.map_or(Title::Plugin, Title::Label);
                 (format!("plugin:{}", root.to_lowercase()), title, 2)
             } else if skill.source_kind.as_deref() == Some("user")
                 || !skill.dir_path.is_empty()
@@ -103,11 +134,15 @@ pub enum Origin {
     Unassigned,
     Cli,
     Standalone,
+    /// A [`Package`] key.
+    Package(String),
+    /// Read-only, but not from a plugin.
+    OtherReadOnly,
 }
 
 #[derive(Default, Clone)]
 pub struct View {
-    pub source: Source,
+    pub tab: Tab,
     pub origin: Origin,
     pub query: String,
     pub sort: Sort,
@@ -119,7 +154,8 @@ pub struct Row {
     pub skill: SkillForAgent,
     pub link: LinkType,
     pub origin: InstallOrigin,
-    pub plugin: bool,
+    /// `None` = not a plugin skill.
+    pub package: Option<Package>,
     search: String,
     name: String,
     group: Group,
@@ -129,7 +165,8 @@ pub struct Row {
 
 impl Row {
     fn new(skill: SkillForAgent) -> Self {
-        let plugin = skill.source_kind.as_deref() == Some("plugin");
+        let package = (skill.source_kind.as_deref() == Some("plugin"))
+            .then(|| Package::new(skill.source_root.as_deref().unwrap_or_default()));
         let link = match skill.link_type.as_str() {
             "symlink" => LinkType::Symlink,
             "native" => LinkType::Native,
@@ -167,7 +204,7 @@ impl Row {
         .join(" ")
         .to_lowercase();
         let name = skill.name.to_lowercase();
-        let group = Group::for_skill(&skill, plugin);
+        let group = Group::for_skill(&skill, package.is_some());
         let installed = timestamp(
             skill
                 .installed_at
@@ -182,7 +219,7 @@ impl Row {
             skill,
             link,
             origin,
-            plugin,
+            package,
             search,
             name,
             group,
@@ -213,6 +250,8 @@ impl Row {
                 self.origin == InstallOrigin::Central
                     && self.repository().is_some_and(|repo| &repo.id == id)
             }
+            Origin::Package(key) => self.package.as_ref().is_some_and(|p| &p.key == key),
+            Origin::OtherReadOnly => self.package.is_none() && !writable(&self.skill),
         }
     }
 }
@@ -241,15 +280,21 @@ pub struct Navigation {
     pub cli: usize,
     pub standalone: usize,
     pub unassigned: usize,
-    pub repos: Vec<(String, String, usize)>,
+    /// Repositories of Central installs, named as on the cards and in name order.
+    pub repos: Vec<SkillRepositoryWithStats>,
+    /// Plugin packages in name order.
+    pub packages: Vec<(Package, usize)>,
+    pub other_read_only: usize,
 }
 
 #[derive(Default)]
 pub struct Projection {
+    /// The tab these results belong to.
+    pub tab: Tab,
     pub nav: Navigation,
-    pub before_search: usize,
     pub visible: Vec<usize>,
-    pub selectable: usize,
+    /// Matches of the search in the other tab; zero without a search.
+    pub other_tab: usize,
     pub groups: Vec<Group>,
     pub usage: HashMap<usize, LifetimeUsage>,
 }
@@ -257,8 +302,6 @@ pub struct Projection {
 #[derive(Default)]
 pub struct Rows {
     pub items: Vec<Row>,
-    users: usize,
-    plugins: usize,
     /// Calls in the last 30 days; `None` = could not be read.
     pub recent: Option<HashMap<String, i64>>,
     pub history: Option<HashMap<String, SkillUsageStat>>,
@@ -266,46 +309,75 @@ pub struct Rows {
 
 impl Rows {
     pub fn new(skills: Vec<SkillForAgent>) -> Self {
-        let mut rows = Self::default();
-        rows.items.reserve(skills.len());
-        for skill in skills {
-            match skill.source_kind.as_deref() {
-                Some("user") => rows.users += 1,
-                Some("plugin") => rows.plugins += 1,
-                _ => {}
-            }
-            rows.items.push(Row::new(skill));
+        Self {
+            items: skills.into_iter().map(Row::new).collect(),
+            ..Self::default()
         }
-        rows
     }
 
-    /// Unknown sources belong to All alone, just as they do in the filter.
-    pub fn counts(&self) -> [usize; 3] {
-        [self.items.len(), self.users, self.plugins]
+    /// Rows per tab, in the order of [`Tab::ALL`].
+    pub fn counts(&self) -> [usize; 2] {
+        Tab::ALL.map(|tab| self.items.iter().filter(|row| tab.holds(row)).count())
+    }
+
+    /// Whether every read-only row comes from a plugin.
+    pub fn read_only_is_plugins(&self) -> bool {
+        !self
+            .items
+            .iter()
+            .any(|row| row.matches(&Origin::OtherReadOnly))
+    }
+
+    /// Leave a tab or an origin that has no rows any more.
+    pub fn settle(&self, view: &mut View) {
+        if view.tab == Tab::ReadOnly && self.counts()[1] == 0 {
+            view.tab = Tab::Manageable;
+            view.origin = Origin::All;
+        }
+        if !self
+            .items
+            .iter()
+            .any(|row| view.tab.holds(row) && row.matches(&view.origin))
+        {
+            view.origin = Origin::All;
+        }
     }
 
     pub fn project(&self, view: &View) -> Projection {
-        let mut page = Projection::default();
+        let mut page = Projection {
+            tab: view.tab,
+            ..Projection::default()
+        };
         let query = view.query.trim().to_lowercase();
         let mut repos = HashMap::new();
+        let mut packages = HashMap::new();
         let nav = &mut page.nav;
         for (i, row) in self.items.iter().enumerate() {
-            if !match view.source {
-                Source::All => true,
-                Source::User => row.skill.source_kind.as_deref() == Some("user"),
-                Source::Plugin => row.plugin,
-            } {
+            if !view.tab.holds(row) {
+                page.other_tab += usize::from(!query.is_empty() && row.search.contains(&query));
                 continue;
             }
             nav.total += 1;
+            if let Some(package) = &row.package {
+                packages.entry(&package.key).or_insert((package, 0)).1 += 1;
+            } else if view.tab == Tab::ReadOnly {
+                nav.other_read_only += 1;
+            }
             match row.origin {
                 InstallOrigin::Central => {
                     nav.central += 1;
                     if let Some(repo) = row.repository() {
-                        let entry = repos
+                        let stats: &mut SkillRepositoryWithStats = repos
                             .entry(&repo.id)
-                            .or_insert_with(|| (repo.id.clone(), label(repo), 0));
-                        entry.2 += 1;
+                            .or_insert_with(|| SkillRepositoryWithStats {
+                                repository: SkillRepository {
+                                    name: label(repo),
+                                    ..repo.clone()
+                                },
+                                skill_count: 0,
+                                unknown_skill_count: 0,
+                            });
+                        stats.skill_count += 1;
                     } else {
                         nav.unassigned += 1;
                     }
@@ -313,17 +385,23 @@ impl Rows {
                 InstallOrigin::SkillsCli => nav.cli += 1,
                 InstallOrigin::Standalone => nav.standalone += 1,
             }
-            if row.matches(&view.origin) {
-                page.before_search += 1;
-                if row.search.contains(&query) {
-                    page.visible.push(i);
-                    page.selectable += usize::from(writable(&row.skill));
-                }
+            if row.matches(&view.origin) && row.search.contains(&query) {
+                page.visible.push(i);
             }
         }
         nav.repos = repos.into_values().collect();
-        nav.repos
-            .sort_by(|a, b| natural(&a.1.to_lowercase(), &b.1.to_lowercase()).then(a.0.cmp(&b.0)));
+        nav.repos.sort_by(|a, b| {
+            let (a, b) = (&a.repository, &b.repository);
+            natural(&a.name.to_lowercase(), &b.name.to_lowercase()).then(a.id.cmp(&b.id))
+        });
+        nav.packages = packages
+            .into_values()
+            .map(|(package, count)| (package.clone(), count))
+            .collect();
+        nav.packages.sort_by(|(a, _), (b, _)| {
+            let name = |p: &Package| p.label.as_deref().unwrap_or_default().to_lowercase();
+            natural(&name(a), &name(b)).then(a.key.cmp(&b.key))
+        });
         let stats: Vec<_> = self
             .history
             .as_ref()

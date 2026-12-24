@@ -29,7 +29,7 @@ fn groups_repository_plugin_local_unknown_with_sorted_filtered_rows() {
             ..skill("tools2")
         },
     ]);
-    assert_eq!(rows.counts(), [5, 3, 1], "unknown rows belong only to All");
+    assert_eq!(rows.counts(), [4, 1], "an unknown source is manageable");
     let mut view = View {
         grouped: true,
         ..View::default()
@@ -37,21 +37,25 @@ fn groups_repository_plugin_local_unknown_with_sorted_filtered_rows() {
     let page = rows.project(&view);
     assert_eq!(
         page.groups.iter().map(|g| &g.rows).collect::<Vec<_>>(),
-        [&vec![4, 3], &vec![2], &vec![1], &vec![0]]
+        [&vec![4, 3], &vec![1], &vec![0]]
     );
     assert_eq!(page.groups[0].title, Title::Label("team/skills".into()));
-    assert_eq!(page.groups[1].title, Title::Label("team/extension".into()));
     view.sort = Sort::Repository;
-    assert_eq!(rows.project(&view).visible, [0, 1, 2, 4, 3]);
+    assert_eq!(rows.project(&view).visible, [0, 1, 4, 3]);
     view.query = "team".into();
     view.sort = Sort::Installed;
-    assert_eq!(rows.project(&view).visible, [3, 4, 2]);
+    assert_eq!(rows.project(&view).visible, [3, 4]);
     view.sort = Sort::Updated;
-    assert_eq!(rows.project(&view).visible, [4, 3, 2]);
+    assert_eq!(rows.project(&view).visible, [4, 3]);
     view.sort = Sort::Name;
-    assert_eq!(rows.project(&view).visible, [3, 4, 2]);
-    view.source = Source::Plugin;
-    assert_eq!(rows.project(&view).visible, [2]);
+    let page = rows.project(&view);
+    assert_eq!(page.visible, [3, 4]);
+    assert_eq!(page.other_tab, 1);
+    view.tab = Tab::ReadOnly;
+    let page = rows.project(&view);
+    assert_eq!(page.visible, [2]);
+    assert_eq!(page.other_tab, 2);
+    assert_eq!(page.groups[0].title, Title::Label("team/extension".into()));
 }
 
 #[test]
@@ -65,7 +69,7 @@ fn all_history_counts_break_ties_on_last_use_and_rank_per_group_by_row() {
         SkillForAgent {
             id: "a".into(),
             name: "a".into(),
-            source_kind: Some("plugin".into()),
+            repository: Some(repo("core", "")),
             ..skill("duplicate")
         },
     ]);
@@ -204,7 +208,7 @@ fn repo(id: &str, label: &str) -> SkillRepository {
 }
 
 #[test]
-fn navigation_counts_only_central_repositories_after_source_tabs_before_search() {
+fn navigation_counts_only_central_repositories_of_the_tab_before_search() {
     let link = |id, repository| SkillForAgent {
         link_type: "symlink".into(),
         repository,
@@ -236,7 +240,6 @@ fn navigation_counts_only_central_repositories_after_source_tabs_before_search()
     ];
     let rows = Rows::new(rows);
     let view = View {
-        source: Source::User,
         origin: Origin::Repository("b".into()),
         query: "BETA".into(),
         ..View::default()
@@ -253,14 +256,23 @@ fn navigation_counts_only_central_repositories_after_source_tabs_before_search()
     );
     assert_eq!(page.nav.unassigned, 2);
     assert_eq!(
-        page.nav.repos,
-        [
-            ("b".into(), "Tools 2".into(), 2),
-            ("a".into(), "Tools 10".into(), 1)
-        ]
+        page.nav
+            .repos
+            .iter()
+            .map(|r| (
+                r.repository.id.as_str(),
+                r.repository.name.as_str(),
+                r.skill_count
+            ))
+            .collect::<Vec<_>>(),
+        [("b", "Tools 2", 2), ("a", "Tools 10", 1)]
     );
-    assert_eq!(page.before_search, 2);
     assert_eq!(page.visible, [1]);
+    let unsearched = View {
+        query: String::new(),
+        ..view
+    };
+    assert_eq!(rows.project(&unsearched).visible, [1, 2]);
     for (origin, expected) in [
         (Origin::Cli, vec![5]),
         (Origin::Standalone, vec![7, 6]),
@@ -268,10 +280,55 @@ fn navigation_counts_only_central_repositories_after_source_tabs_before_search()
         (Origin::Central, vec![0, 1, 2, 3, 4]),
     ] {
         let page = rows.project(&View {
-            source: Source::User,
             origin,
             ..View::default()
         });
         assert_eq!(page.visible, expected);
     }
+}
+
+#[test]
+fn read_only_rows_count_by_package_and_a_lost_choice_falls_back() {
+    let read_only = |id: &str, kind: &str, root: &str| SkillForAgent {
+        source_kind: Some(kind.into()),
+        source_root: Some(root.into()),
+        is_read_only: true,
+        ..skill(id)
+    };
+    let rows = Rows::new(vec![
+        skill("mine"),
+        read_only("a", "plugin", r"D:\plugins\cache\Team\kit\1.0\skills"),
+        read_only("b", "plugin", "D:/plugins/cache/team/kit/2.0/skills"),
+        read_only("c", "plugin", "D:/tools/extension"),
+        read_only("d", "user", "D:/managed"),
+    ]);
+    assert_eq!(rows.counts(), [1, 4]);
+    assert!(!rows.read_only_is_plugins());
+    let mut view = View {
+        tab: Tab::ReadOnly,
+        origin: Origin::Package("team/kit".into()),
+        ..View::default()
+    };
+    let page = rows.project(&view);
+    assert_eq!(page.visible, [1, 2], "both cached versions");
+    assert_eq!((page.nav.total, page.nav.other_read_only), (4, 1));
+    assert_eq!(
+        page.nav
+            .packages
+            .iter()
+            .map(|(p, count)| (p.label.as_deref().unwrap(), *count))
+            .collect::<Vec<_>>(),
+        [("Team/kit", 2), ("tools/extension", 1)]
+    );
+    rows.settle(&mut view);
+    assert_eq!(view.origin, Origin::Package("team/kit".into()));
+    Rows::new(vec![skill("mine"), read_only("d", "user", "D:/managed")]).settle(&mut view);
+    assert_eq!(
+        (view.tab, view.origin.clone()),
+        (Tab::ReadOnly, Origin::All)
+    );
+    let writable = Rows::new(vec![skill("mine")]);
+    assert!(writable.read_only_is_plugins());
+    writable.settle(&mut view);
+    assert_eq!(view.tab, Tab::Manageable);
 }

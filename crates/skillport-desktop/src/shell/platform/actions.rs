@@ -1,6 +1,5 @@
 use super::*;
 use crate::shell::central::manage::PlatformSource;
-use crate::theme::typography::{TextRole, TypographyExt as _};
 
 impl PlatformPage {
     pub(super) fn busy(&self, cx: &App) -> bool {
@@ -50,17 +49,42 @@ impl PlatformPage {
         );
     }
 
-    fn most(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(rows) = &self.rows else {
-            return;
-        };
-        let Some(library) = self
-            .deps
+    /// Central's installs per platform, which `Most universal` compares.
+    fn library<'a>(
+        &self,
+        cx: &'a App,
+    ) -> Option<&'a Arc<crate::models::central::library::Library>> {
+        self.deps
             .central
             .read(cx)
             .library()
             .filter(|l| l.target == self.catalog.read(cx).target)
-        else {
+    }
+
+    pub(super) fn selection_items(&self, cx: &Context<Self>) -> Vec<MenuItem> {
+        let empty = self.busy(cx) || self.results.visible.is_empty();
+        let list = self.list.clone();
+        let page = cx.weak_entity();
+        vec![
+            MenuItem::new(
+                "select-results",
+                t(p::transferSelectCurrent),
+                move |_, cx| list.update(cx, |list, cx| list.select_all(cx)),
+            )
+            .disabled(empty),
+            MenuItem::new(
+                "select-universal",
+                t(p::transferSelectMostUniversal),
+                move |window, cx| {
+                    page.update(cx, |page, cx| page.most(window, cx)).ok();
+                },
+            )
+            .disabled(empty || self.library(cx).is_none()),
+        ]
+    }
+
+    fn most(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(rows), Some(library)) = (&self.rows, self.library(cx)) else {
             return;
         };
         let keys: Vec<_> = rows
@@ -76,88 +100,5 @@ impl PlatformPage {
             list.select_all(cx);
             list.retain_selection(&keys, cx);
         });
-    }
-
-    pub(super) fn rail(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        if self.results.selectable == 0 || self.rows.is_none() {
-            return None;
-        }
-        let coding = self.agent.category == "coding";
-        let n = self.list.read(cx).selection().len();
-        let summary = t_with(
-            if coding {
-                p::transferSelectionSummary
-            } else {
-                p::batchSelectionSummary
-            },
-            &[
-                ("selectedCount", &n.to_string()),
-                ("selectableCount", &self.results.selectable.to_string()),
-            ],
-        );
-        let busy = self.busy(cx);
-        let mut rail = div()
-            .flex()
-            .items_center()
-            .flex_wrap()
-            .gap(spacing::XS)
-            .px(spacing::MD)
-            .pb(spacing::SM)
-            .flex_shrink_0()
-            .child(
-                div()
-                    .text_role(TextRole::Meta)
-                    .text_color(theme::tokens(cx).muted)
-                    .child(summary),
-            )
-            .child(
-                div().debug_selector(|| "platform-select-all".into()).child(
-                    Button::new("all-results", t(p::transferSelectCurrent))
-                        .ghost()
-                        .disabled(busy)
-                        .on_click(cx.listener(|page, _, _, cx| {
-                            page.list.update(cx, |list, cx| list.select_all(cx))
-                        })),
-                ),
-            );
-        if coding {
-            rail = rail.child(
-                div().debug_selector(|| "platform-most".into()).child(
-                    Button::new("most-covered", t(p::transferSelectMostUniversal))
-                        .ghost()
-                        .disabled(busy)
-                        .on_click(cx.listener(|page, _, w, cx| page.most(w, cx))),
-                ),
-            );
-        }
-        if n > 0 {
-            rail = rail.child(
-                Button::new("clear-selection", t(p::transferClear))
-                    .ghost()
-                    .on_click(cx.listener(|page, _, _, cx| {
-                        page.list.update(cx, |l, cx| l.clear_selection(cx))
-                    })),
-            );
-            if coding {
-                rail = rail.child(
-                    div().debug_selector(|| "platform-transfer".into()).child(
-                        Button::new("transfer", t(p::transferInstall))
-                            .primary()
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|page, _, w, cx| page.manage(None, false, w, cx)),
-                            ),
-                    ),
-                );
-            }
-            rail = rail.child(
-                div().debug_selector(|| "platform-delete".into()).child(
-                    Button::new("remove", t(p::batchDelete))
-                        .disabled(busy)
-                        .on_click(cx.listener(|page, _, w, cx| page.manage(None, true, w, cx))),
-                ),
-            );
-        }
-        Some(rail)
     }
 }

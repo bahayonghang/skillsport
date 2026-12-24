@@ -1,4 +1,10 @@
 //! Platform actions use an in-memory database, fake secrets and redirected roots.
+#[path = "platform_page/classes.rs"]
+mod classes;
+#[path = "platform_page/fixture.rs"]
+mod fixture;
+#[path = "platform_page/menus.rs"]
+mod menus;
 #[path = "platform_page/presentation.rs"]
 mod presentation;
 mod support;
@@ -28,11 +34,20 @@ fn tap(cx: &mut VisualTestContext, tag: &'static str) {
     click(cx, p.x, p.y);
 }
 
+/// The skills that this page can change, and those from plugins.
+const MANAGEABLE: &str = "platform-tabs-0";
+const PLUGINS: &str = "platform-tabs-1";
+
+/// Choose an item of a menu on the page.
+fn choose(cx: &mut VisualTestContext, menu: &'static str, item: &'static str) {
+    tap(cx, menu);
+    tap(cx, item);
+}
+
 #[gpui::test]
 fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let dir = tempfile::tempdir().unwrap();
-    paths::set_app_data_dir_override(dir.path()).unwrap();
+    let dir = fixture::app_dir();
     let core = CoreState::pending();
     let state = cx
         .foreground_executor()
@@ -129,6 +144,8 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         v.navigate(Route::Platform("claude-code".into()), cx)
     });
     wait(cx, "skill-card-user");
+    assert!(cx.debug_bounds("skill-card-plugin").is_none());
+    tap(cx, PLUGINS);
     wait(cx, "skill-card-plugin");
     assert!(cx.debug_bounds("skill-card-select-plugin").is_none());
     assert!(cx.debug_bounds("skill-card-action-plugin-0").is_none());
@@ -151,6 +168,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     );
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+    tap(cx, MANAGEABLE);
     // Non-read-only Central-backed skill opened from Platform page shows enabled header install button.
     tap(cx, "skill-card-user");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
@@ -167,6 +185,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     press(cx, "escape");
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+    tap(cx, PLUGINS);
     tap(cx, "skill-card-plugin");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
@@ -187,9 +206,15 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         "platform detail modal must be centered: {detail_surface:?}"
     );
     press(cx, "escape");
+    tap(cx, MANAGEABLE);
     wait(cx, "skill-card-select-user");
     tap(cx, "skill-card-select-user");
-    tap(cx, "platform-origin-central");
+    wait(cx, "skill-card-bar-user");
+    // No result in the open tab: the search leads to the plugin skill.
+    tap(cx, "platform-search");
+    cx.simulate_keystrokes("p l u g i n");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(60));
     wait(cx, "platform-clear");
     assert!(cx.debug_bounds("skill-card-plugin").is_none());
     tap(cx, "platform-clear");
@@ -199,6 +224,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     cx.simulate_keystrokes("p l u g i n");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(60));
+    tap(cx, "platform-empty-other-tab");
     wait(cx, "skill-card-plugin");
     for _ in 0..50 {
         redraw(cx);
@@ -214,14 +240,15 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     press(cx, "secondary-a backspace");
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(60));
+    tap(cx, MANAGEABLE);
     wait(cx, "skill-card-user");
     tap(cx, "platform-group");
     press(cx, "down enter");
     wait(cx, "skill-group-local");
-    tap(cx, "platform-select-all");
+    choose(cx, "platform-select", "menu-item-select-results");
     wait(cx, "skill-card-bar-user");
     assert!(cx.debug_bounds("skill-card-bar-plugin").is_none());
-    tap(cx, "platform-transfer");
+    tap(cx, "platform-bulk-install");
     tap(cx, "install-copy");
     tap(cx, "install-target-codex");
     tap(cx, "central-confirm");
@@ -241,13 +268,13 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
             .contains("user")
     );
     wait(cx, "skill-card-user");
-    tap(cx, "platform-most");
+    choose(cx, "platform-select", "menu-item-select-universal");
     wait(cx, "skill-card-bar-user");
     assert!(cx.debug_bounds("skill-card-bar-plugin").is_none());
     tap(cx, "skill-card-action-user-0");
     wait(cx, "central-confirm");
     press(cx, "escape");
-    tap(cx, "platform-delete");
+    tap(cx, "platform-bulk-uninstall");
     wait(cx, "central-confirm");
     wait(cx, "platform-removal-0");
     wait(cx, "platform-removal-1");
@@ -255,7 +282,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     press(cx, "escape");
     let second = dir.path().join("claude-code/second");
     assert!(second.is_dir());
-    tap(cx, "platform-delete");
+    tap(cx, "platform-bulk-uninstall");
     tap(cx, "central-confirm");
     support::shell::settle(cx, |cx| !second.exists() && !h.central.read(cx).mutating());
     press(cx, "escape");
@@ -278,7 +305,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     assert!(paths::central_skills_dir()
         .join("shared/SKILL.md")
         .is_file());
-    tap(cx, "platform-removed");
+    choose(cx, "platform-cleanup", "menu-item-removed");
     wait(cx, "platform-no-removed");
     assert!(modal_ids(cx).is_empty());
     // Let earlier transfer/delete success toasts expire so the bottom-right toast stack
@@ -286,7 +313,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(5));
     redraw(cx);
-    tap(cx, "platform-duplicates");
+    choose(cx, "platform-cleanup", "menu-item-duplicates");
     wait(cx, "update-tab-duplicates");
     tap(cx, "edit-cleanup-0");
     wait(cx, "cleanup-path-0");
@@ -304,6 +331,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
         modal_ids(cx).is_empty(),
         "cleanup review must not trap focus"
     );
+    tap(cx, PLUGINS);
     tap(cx, "skill-card-plugin");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     wait(cx, "skill-tabs");
@@ -347,7 +375,7 @@ fn platform_cards_use_live_observations_and_source_specific_details(cx: &mut Tes
                 .unwrap();
         }))
         .unwrap();
-    tap(cx, "platform-duplicates");
+    choose(cx, "platform-cleanup", "menu-item-duplicates");
     wait(cx, "edit-cleanup-0");
     h.target.update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
     support::shell::settle(cx, |cx| {

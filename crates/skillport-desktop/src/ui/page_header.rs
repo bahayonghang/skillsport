@@ -18,7 +18,7 @@ use gpui::{
     Styled as _, TextRun, Window,
 };
 
-use gpui_base::A11yDisabledExt as _;
+use gpui_base::{A11yDisabledExt as _, Selectable};
 
 use super::button::{Button, ButtonVariant, IconButton};
 use super::icon::{Glyph, Icon, IconName};
@@ -110,6 +110,7 @@ impl PageHeader {
             label: label.into(),
             variant: ButtonVariant::Ghost,
             disabled: false,
+            selected: false,
             on_click: None,
         }
     }
@@ -123,6 +124,7 @@ pub struct GlyphIconButton {
     label: SharedString,
     variant: ButtonVariant,
     disabled: bool,
+    selected: bool,
     on_click: Option<super::button::ClickHandler>,
 }
 
@@ -143,6 +145,18 @@ impl GlyphIconButton {
     ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
+    }
+}
+
+/// Selected while the menu it opens is shown.
+impl Selectable for GlyphIconButton {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
     }
 }
 
@@ -189,6 +203,8 @@ impl RenderOnce for GlyphIconButton {
                 ButtonVariant::Ghost => Tint::TRANSPARENT,
                 _ => tokens.hover,
             }
+        } else if self.selected {
+            active
         } else {
             bg
         };

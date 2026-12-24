@@ -144,9 +144,14 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `tests/design_drift.rs`, `tests/contrast.rs`, and `tests/platform_page.rs`.
 - GPUI platform pages start at `crates/skillport-desktop/src/shell/platform.rs`.
   `models/platforms/catalog.rs` scopes reads and cleanup scans to one target and agent.
-  `views/platform.rs` handles source filters, grouping, sorting and usage ranks.
+  `views/platform.rs` splits rows into the Manageable and Read-only tabs and handles
+  origin filters, grouping, sorting and usage ranks. `shell/platform/` holds the header,
+  facet panel, toolbar, cleanup menu and bulk dock; the repository rows come from
+  `shell/repository_tree.rs`, shared with Central.
   `views/platform/batch.rs` validates observations before the shared Central dialogs run.
   `tests/platform_page.rs` exercises the route with an isolated library and agent roots;
+  `tests/platform_page/classes.rs` covers tabs, cross-tab search and facets,
+  `tests/platform_page/menus.rs` the menus, bulk dock and header, and
   `tests/platform_page/{usage,presentation}.rs` cover recorded calls and the List / Grid default
   that pages without a stored choice take from Central (`models/settings/presentation.rs`).
 - GPUI skill details live under `crates/skillport-desktop/src/`. Global search opens

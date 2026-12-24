@@ -1,56 +1,60 @@
 //! Send nonempty, agent-scoped scans directly to Update Center for review.
 use super::*;
 use crate::models::platforms::catalog::Scan;
-use crate::theme::typography::{TextRole, TypographyExt as _};
 
 impl PlatformPage {
-    pub(super) fn cleanup(&self, cx: &Context<Self>) -> gpui::Div {
+    /// One scan at a time: while one runs, or the page is busy, neither starts.
+    pub(super) fn cleanup_items(&self, cx: &Context<Self>) -> Vec<MenuItem> {
         let scanning = self.catalog.read(cx).scanning;
-        let button = |kind, tag: &'static str, label, aria| {
-            div().debug_selector(move || tag.into()).child(
-                Button::new(tag, t(label))
-                    .ghost()
-                    .loading(scanning == Some(kind))
-                    .disabled(self.busy(cx))
-                    .accessible_name(t_with(aria, &[("platform", &self.title())]))
-                    .on_click(cx.listener(move |page, _, _, cx| {
-                        if !page.busy(cx) {
-                            page.empty_scan = None;
-                            page.catalog
-                                .update(cx, |catalog, cx| catalog.scan(kind, cx));
-                        }
-                    })),
-            )
-        };
-        div()
-            .flex()
-            .items_center()
-            .flex_wrap()
-            .gap(spacing::XS)
-            .child(button(
+        let busy = self.busy(cx);
+        [
+            (
                 ScanKind::Duplicates,
-                "platform-duplicates",
+                "duplicates",
                 p::scanDuplicates,
-                p::scanDuplicatesLabel,
-            ))
-            .child(button(
+                p::scanningDuplicates,
+            ),
+            (
                 ScanKind::Removed,
-                "platform-removed",
+                "removed",
                 p::scanDeleted,
-                p::scanDeletedLabel,
-            ))
-            .children(self.empty_scan.map(|kind| {
-                let (tag, label) = if kind == ScanKind::Duplicates {
-                    ("platform-no-duplicates", p::duplicatesNone)
-                } else {
-                    ("platform-no-removed", p::deletedNone)
-                };
-                div()
-                    .debug_selector(move || tag.into())
-                    .text_role(TextRole::Meta)
-                    .text_color(theme::tokens(cx).muted)
-                    .child(t(label))
-            }))
+                p::scanningDeleted,
+            ),
+        ]
+        .map(|(kind, id, label, running)| {
+            let page = cx.weak_entity();
+            let item = MenuItem::new(id, t(label), move |_, cx| {
+                page.update(cx, |page, cx| {
+                    if !page.busy(cx) {
+                        page.empty_scan = None;
+                        page.catalog
+                            .update(cx, |catalog, cx| catalog.scan(kind, cx));
+                    }
+                })
+                .ok();
+            })
+            .disabled(busy);
+            if scanning == Some(kind) {
+                item.detail(t(running))
+            } else {
+                item
+            }
+        })
+        .into()
+    }
+
+    /// The last scan found nothing. The notice lives as long as the rows it is about.
+    pub(super) fn scan_notice(&self, cx: &App) -> Option<impl IntoElement> {
+        let (tag, label) = match self.empty_scan? {
+            ScanKind::Duplicates => ("platform-no-duplicates", p::duplicatesNone),
+            ScanKind::Removed => ("platform-no-removed", p::deletedNone),
+        };
+        Some(
+            div()
+                .px(spacing::PAGE)
+                .pb(spacing::SM)
+                .child(toolbar::status(tag, t(label), cx)),
+        )
     }
 
     pub(super) fn scanned(&mut self, event: &Scanned, w: &mut Window, cx: &mut Context<Self>) {
