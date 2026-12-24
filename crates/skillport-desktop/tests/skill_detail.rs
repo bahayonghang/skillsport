@@ -1334,6 +1334,7 @@ fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_r
     settle(cx, |cx| !h.central.read(cx).mutating());
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     // Scroll inspector down to reveal Projects section if needed.
+    shown(cx, "detail-inspector");
     let inspector = bounds(cx, "detail-inspector");
     cx.simulate_event(ScrollEvent {
         position: inspector.center(),
