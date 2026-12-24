@@ -163,9 +163,9 @@ fn facet_pane_geometry_header_controls_dividers_and_bar_free_selection(cx: &mut 
 
     // Pin toggle persists setting on and off.
     tap(cx, "central-pin-facets");
-    settle(cx, |cx| h.settings.read(cx).central_sidebar_pinned());
+    settle(cx, |cx| h.settings.read(cx).facets_pinned());
     tap(cx, "central-pin-facets");
-    settle(cx, |cx| !h.settings.read(cx).central_sidebar_pinned());
+    settle(cx, |cx| !h.settings.read(cx).facets_pinned());
 }
 
 #[gpui::test]
@@ -694,10 +694,10 @@ fn facet_expansion_follows_manual_toggle_then_pin_or_breakpoint(cx: &mut TestApp
     tap(cx, "central-facets-toggle");
     assert!(open(cx), "manual toggle opens a narrow window");
     tap(cx, "central-pin-facets");
-    settle(cx, |cx| h.settings.read(cx).central_sidebar_pinned());
+    settle(cx, |cx| h.settings.read(cx).facets_pinned());
     assert!(open(cx), "pinning keeps the panel open");
     tap(cx, "central-pin-facets");
-    settle(cx, |cx| !h.settings.read(cx).central_sidebar_pinned());
+    settle(cx, |cx| !h.settings.read(cx).facets_pinned());
     assert!(
         !open(cx),
         "unpinning dropped the manual toggle, so the narrow window collapses"
@@ -724,7 +724,7 @@ fn facet_expansion_follows_manual_toggle_then_pin_or_breakpoint(cx: &mut TestApp
     resize(cx, 1000.);
     tap(cx, "central-facets-toggle");
     tap(cx, "central-pin-facets");
-    settle(cx, |cx| h.settings.read(cx).central_sidebar_pinned());
+    settle(cx, |cx| h.settings.read(cx).facets_pinned());
     tap(cx, "central-facets-toggle");
     assert!(!open(cx), "manual collapse beats the pin");
 }
@@ -827,7 +827,7 @@ fn manual_expansion_and_groups_stay_per_page_while_the_pin_is_shared(cx: &mut Te
 
     // Pinning one page opens the other through the stored preference only.
     tap(cx, "left-pin-facets");
-    settle(cx, |cx| settings.read(cx).central_sidebar_pinned());
+    settle(cx, |cx| settings.read(cx).facets_pinned());
     assert_eq!(shown(cx), [true, true]);
     assert_eq!(
         store.take(),
@@ -846,6 +846,6 @@ fn manual_expansion_and_groups_stay_per_page_while_the_pin_is_shared(cx: &mut Te
 
     // Unpinning on the left clears only the left page's manual choice.
     tap(cx, "left-pin-facets");
-    settle(cx, |cx| !settings.read(cx).central_sidebar_pinned());
+    settle(cx, |cx| !settings.read(cx).facets_pinned());
     assert_eq!(shown(cx), [false, true]);
 }

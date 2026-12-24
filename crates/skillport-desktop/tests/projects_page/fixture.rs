@@ -30,7 +30,7 @@ use crate::support::ui::{click, modal_ids, press, redraw};
 
 /// How long something that must happen may take: these tests share the machine
 /// with others, so this is no measure of speed.
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_secs(180);
 
 /// Counts a request once it is over, answered or dropped.
 struct Over(Arc<Gate>, fn(&Gate) -> &Mutex<usize>);
@@ -55,6 +55,12 @@ pub struct Gate {
     /// Lists and layouts asked for, and those that are over.
     reads: Mutex<usize>,
     read: Mutex<usize>,
+    /// Layouts are not answered while this is set.
+    reads_held: Mutex<bool>,
+    /// The next pin fails.
+    pin_error: Mutex<Option<IpcError>>,
+    /// A scan of this project runs until it is told to fail.
+    lost_scan: Mutex<Option<String>>,
     /// Previews asked for, and how many of them may be answered.
     previews: Mutex<usize>,
     answers: Mutex<usize>,
@@ -81,6 +87,24 @@ impl Gate {
 
     pub fn release(&self) {
         *self.open.lock().unwrap() = true;
+    }
+
+    /// Whether layouts asked for from now on stay unanswered.
+    pub fn hold_reads(&self, held: bool) {
+        *self.reads_held.lock().unwrap() = held;
+    }
+
+    pub fn fail_next_pin(&self, message: &'static str) {
+        *self.pin_error.lock().unwrap() = Some(IpcError::new("input.invalid", message, true));
+    }
+
+    /// Scans of `project` run until [`Self::fail_scan`], whatever else is held.
+    pub fn lose_scan(&self, project: &str) {
+        *self.lost_scan.lock().unwrap() = Some(project.to_owned());
+    }
+
+    pub fn fail_scan(&self) {
+        *self.lost_scan.lock().unwrap() = None;
     }
 
     /// Whether everything that was asked for is over.
@@ -121,12 +145,10 @@ impl Gate {
     fn note(&self, change: &Change) -> Option<IpcError> {
         let (verb, skill, places): (_, _, Vec<&str>) = match change {
             Change::InstallAt { skill, target, .. } => ("install", skill, vec![target.as_str()]),
-            Change::RemoveLocations {
-                skill, locations, ..
-            } => (
+            Change::RemoveLocations { skill, seen, .. } => (
                 "remove",
                 skill,
-                locations.iter().map(|l| l.as_str()).collect(),
+                seen.iter().map(|seen| seen.location.as_str()).collect(),
             ),
             _ => return None,
         };
@@ -171,11 +193,21 @@ impl ProjectsSource for Gated {
         self.0.reading(self.0.inner.list())
     }
     fn set_pinned(&self, id: String, pinned: bool) -> CoreFuture<()> {
-        self.0.inner.set_pinned(id, pinned)
+        match self.0.pin_error.lock().unwrap().take() {
+            Some(error) => Box::pin(async move { Err(error) }),
+            None => self.0.inner.set_pinned(id, pinned),
+        }
     }
     fn rescan(&self, id: String) -> CoreFuture<u32> {
         let gate = self.0.clone();
+        let lost = gate.lost_scan.lock().unwrap().as_ref() == Some(&id);
         Box::pin(async move {
+            if lost {
+                while gate.lost_scan.lock().unwrap().is_some() {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+                return Err(IpcError::new("input.invalid", "The drive is gone.", true));
+            }
             while !*gate.open.lock().unwrap() {
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
@@ -183,7 +215,13 @@ impl ProjectsSource for Gated {
         })
     }
     fn details(&self, id: String) -> CoreFuture<Details> {
-        self.0.reading(self.0.inner.details(id))
+        let gate = self.0.clone();
+        self.0.reading(Box::pin(async move {
+            while *gate.reads_held.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            gate.inner.details(id).await
+        }))
     }
     fn preview(&self, id: String, location: SkillLocationId) -> CoreFuture<Preview> {
         let gate = self.0.clone();
@@ -273,7 +311,7 @@ fn isolate() {
     });
 }
 
-fn block<T: Send + 'static>(
+pub fn block<T: Send + 'static>(
     cx: &TestAppContext,
     task: impl std::future::Future<Output = T> + Send + 'static,
 ) -> T {
@@ -295,17 +333,26 @@ impl Fixture {
         std::fs::create_dir(&root).unwrap();
         let central_dir = dir.path().join("central");
         std::fs::create_dir(&central_dir).unwrap();
-        let skills: Vec<String> = central.iter().map(ToString::to_string).collect();
-        let (state, id) = block(cx, async move {
+        let folder = central_dir.clone();
+        let state = block(cx, async move {
             let state = test_support::app_state(test_support::mem_pool().await);
-            test_support::set_agent_dir(&state.db, "central", &central_dir).await;
-            for skill in &skills {
+            test_support::set_agent_dir(&state.db, "central", &folder).await;
+            state
+        });
+        // One wait each: together many skills can take a busy machine longer
+        // than one wait allows.
+        for skill in central {
+            let (db, skill) = (state.db.clone(), skill.to_string());
+            let folder = central_dir.join(&skill);
+            block(cx, async move {
                 let about = format!("About {skill}");
-                let dir = central_dir.join(skill);
-                test_support::seed_central_skill(&state.db, &dir, skill, &about).await;
-            }
-            let project = add_project_impl(&state.db, &root.to_string_lossy()).await;
-            (state, project.unwrap().id)
+                test_support::seed_central_skill(&db, &folder, &skill, &about).await;
+            });
+        }
+        let db = state.db.clone();
+        let id = block(cx, async move {
+            let project = add_project_impl(&db, &root.to_string_lossy()).await;
+            project.unwrap().id
         });
         let db = state.db.clone();
         let core = CoreState::pending();
@@ -320,6 +367,9 @@ impl Fixture {
             written: Mutex::new(0),
             reads: Mutex::new(0),
             read: Mutex::new(0),
+            reads_held: Mutex::new(false),
+            pin_error: Mutex::new(None),
+            lost_scan: Mutex::new(None),
             previews: Mutex::new(0),
             answers: Mutex::new(usize::MAX),
             previewed: Mutex::new(0),
@@ -345,6 +395,16 @@ impl Fixture {
     /// A directory next to the project.
     pub fn outside(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
+    }
+
+    /// Another project next to this one.
+    pub fn other_project(&self, cx: &TestAppContext) -> String {
+        let (db, root) = (self.db.clone(), self.outside("other"));
+        std::fs::create_dir(&root).unwrap();
+        block(cx, async move {
+            let project = add_project_impl(&db, &root.to_string_lossy()).await;
+            project.unwrap().id
+        })
     }
 
     pub fn install(&self, cx: &TestAppContext, skill: &str, agent: &str, method: &str) {

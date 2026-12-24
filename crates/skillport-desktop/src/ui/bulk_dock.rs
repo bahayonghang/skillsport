@@ -4,11 +4,11 @@
 //! `radius::DIALOG` corners, no outer shadow).
 //!
 //! [`BulkDock`] owns when the dock shows, the trailing scroll clearance of the
-//! list and the toast lift. The page supplies the count and the actions, mounts
-//! the frame inside its `relative` results viewport, and reports
-//! [`BulkDock::toast_bottom_offset`] for its route in `shell/pages.rs`, which
-//! drops the lift when another page is shown. An open modal suspends the lift
-//! (`ui/layer.rs`).
+//! list and the toast lift, and it draws the button that clears the selection.
+//! The page supplies the count and the actions, mounts the frame inside its
+//! `relative` results viewport, and reports [`BulkDock::toast_bottom_offset`]
+//! for its route in `shell/pages.rs`, which drops the lift when another page is
+//! shown. An open modal suspends the lift (`ui/layer.rs`).
 
 use gpui::{
     canvas, div, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
@@ -18,6 +18,8 @@ use gpui::{
 
 use super::layer::set_toast_bottom_offset;
 use super::skill_card::{CardList, CardListEvent, SelectableScenario};
+use super::{Button, IconName};
+use crate::i18n::{keys::central as c, t};
 use crate::theme;
 use crate::theme::tokens::{radius, size, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -102,6 +104,12 @@ impl<S: SelectableScenario> BulkDock<S> {
             return None;
         }
         let measured = state.measured;
+        let list = state.list.clone();
+        let clear = Button::new("clear-selection", t(c::bulkBarClearSelection))
+            .ghost()
+            .icon(IconName::Close)
+            .accessible_name(t(c::bulkBarClearSelectionLabel))
+            .on_click(move |_, _, cx| list.update(cx, |list, cx| list.clear_selection(cx)));
         let dock = this.downgrade();
         let measure = canvas(
             move |bounds, window, cx| {
@@ -122,6 +130,7 @@ impl<S: SelectableScenario> BulkDock<S> {
             label: label.into(),
             measure: measure.into_any_element(),
             items: Vec::new(),
+            clear,
         })
     }
 }
@@ -132,13 +141,15 @@ enum Item {
     Action(&'static str, AnyElement),
 }
 
-/// The dock surface; its items run left to right and wrap when narrow.
+/// The dock surface; its items run left to right and wrap when narrow. Behind
+/// them it always offers to clear the selection.
 #[derive(IntoElement)]
 pub struct BulkDockFrame {
     scope: &'static str,
     label: SharedString,
     measure: AnyElement,
     items: Vec<Item>,
+    clear: Button,
 }
 
 impl BulkDockFrame {
@@ -148,7 +159,7 @@ impl BulkDockFrame {
         self.divider()
     }
 
-    pub fn divider(mut self) -> Self {
+    fn divider(mut self) -> Self {
         self.items.push(Item::Divider);
         self
     }
@@ -164,7 +175,12 @@ impl RenderOnce for BulkDockFrame {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
         let scope = self.scope;
-        let items = self.items.into_iter().map(|item| match item {
+        let clear = [
+            Item::Divider,
+            Item::Action("clear", self.clear.into_any_element()),
+        ];
+        let items = self.items.into_iter().chain(clear);
+        let items = items.map(|item| match item {
             Item::Count(text) => div()
                 .debug_selector(move || format!("{scope}-bulk-count"))
                 .flex()

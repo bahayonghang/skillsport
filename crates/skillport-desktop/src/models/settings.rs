@@ -23,7 +23,7 @@ pub use sidebar::{
 };
 pub use store::{
     custom_family, CoreSettingsStore, LogsDensity, SectionsCollapsed, SettingWrites, SettingsStore,
-    StoredSettings, CENTRAL_SIDEBAR_PINNED_KEY, LOGS_DENSITY_KEY, ONBOARDING_COMPLETED_KEY,
+    StoredSettings, FACETS_PINNED_KEY, LOGS_DENSITY_KEY, ONBOARDING_COMPLETED_KEY,
     SECTIONS_COLLAPSED_KEY, UI_FONT_CUSTOM_KEY, UI_FONT_FALLBACK_CUSTOM_KEY, UI_FONT_FALLBACK_KEY,
     UI_FONT_KEY, UI_LANGUAGE_KEY,
 };
@@ -148,8 +148,8 @@ impl SettingsModel {
         self.stored.language.unwrap_or(self.deps.system_language)
     }
 
-    pub fn central_sidebar_pinned(&self) -> bool {
-        self.stored.central_sidebar_pinned
+    pub fn facets_pinned(&self) -> bool {
+        self.stored.facets_pinned
     }
 
     pub fn logs_density(&self) -> LogsDensity {
@@ -218,10 +218,10 @@ impl SettingsModel {
         cx.notify();
     }
 
-    pub fn set_central_sidebar_pinned(&mut self, pinned: bool, cx: &mut Context<Self>) {
+    pub fn set_facets_pinned(&mut self, pinned: bool, cx: &mut Context<Self>) {
         self.touch(Field::SidebarPinned);
-        self.stored.central_sidebar_pinned = pinned;
-        self.save(vec![(CENTRAL_SIDEBAR_PINNED_KEY, pinned.to_string())], cx);
+        self.stored.facets_pinned = pinned;
+        self.save(vec![(FACETS_PINNED_KEY, pinned.to_string())], cx);
         cx.notify();
     }
 
@@ -445,7 +445,7 @@ impl SettingsModel {
             current.language = loaded.language;
         }
         if untouched(Field::SidebarPinned) {
-            current.central_sidebar_pinned = loaded.central_sidebar_pinned;
+            current.facets_pinned = loaded.facets_pinned;
         }
         if untouched(Field::LogsDensity) {
             current.logs_density = loaded.logs_density;

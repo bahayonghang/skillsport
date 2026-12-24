@@ -1,7 +1,9 @@
 //! The header of a project. Its commands move into “More” when it is narrow;
 //! installing from Central always stays.
 use super::*;
-use crate::i18n::{keys::central as c, t_count};
+use crate::i18n::t_count;
+use crate::shell::tagged;
+use crate::ui::skill_card::{presentation_item, presentation_toggle, presentation_toggle_width};
 use crate::ui::{ButtonVariant, Glyph, Menu, MenuItem};
 use gpui::Pixels;
 
@@ -43,11 +45,10 @@ impl Page {
         };
         let model = self.deps.model.read(cx);
         let scanning = model.is_scanning(&project.id);
-        let locked = model.writing(&project.id) || scanning;
+        let locked = !model.writable(&project.id);
         let cannot_install = locked || self.board.is_none();
         let presentation = self.list.read(cx).presentation();
         let install = t(k::installFromCentral);
-        let views = [t(keys::skillCard::list), t(keys::skillCard::grid)];
         let menu = self.menu_items(project, locked, model.writing(&project.id), cx);
         let folded = self.folded_items(presentation, locked, cx);
         let panel = self.facet_panel.clone();
@@ -55,26 +56,14 @@ impl Page {
         let page = cx.weak_entity();
 
         header.responsive_actions(move |available, window, cx| {
-            let text = |text: &SharedString| PageHeader::measure_text_width(text, window, cx);
             let icon = size::CONTROL_H;
-            let button = spacing::MD * 2.0 + spacing::XS + text(&install);
-            let switch = spacing::XS * 4.0 + spacing::MD * 4.0 + text(&views[0]) + text(&views[1]);
+            let text = PageHeader::measure_text_width(&install, window, cx);
+            let button = spacing::MD * 2.0 + spacing::XS + text;
+            let switch = presentation_toggle_width(window, cx);
             let full = icon * 4.0 + switch + button + spacing::SM * 5.0;
             let tier = tier(available, full, icon * 2.0 + button + spacing::SM * 2.0);
 
-            let toggle = if open {
-                (IconName::PanelLeftClose, c::v2::sidebarCollapse)
-            } else {
-                (IconName::PanelLeftOpen, c::v2::sidebarExpand)
-            };
-            let facets = tagged(
-                "project-facets-toggle",
-                IconButton::new("project-toggle", toggle.0, t(toggle.1))
-                    .expanded(open)
-                    .on_click(move |_, window, cx| {
-                        panel.update(cx, |panel, cx| panel.toggle_open(window, cx))
-                    }),
-            );
+            let facets = FacetPanelState::toggle_button(&panel, "project", open);
             let act = {
                 let page = page.clone();
                 move |act: fn(&mut Page, &mut Window, &mut Context<Page>)| {
@@ -115,7 +104,7 @@ impl Page {
                 .label(label),
             );
             if tier != Tier::Full {
-                return vec![facets, install, more];
+                return Vec::from([facets, install, more].map(Div::into_any_element));
             }
             let back = tagged(
                 "project-back",
@@ -135,7 +124,8 @@ impl Page {
                     .disabled(locked)
                     .on_click(act(Page::rescan)),
             );
-            vec![back, facets, view, rescan, install, more]
+            let controls = [back, facets, view, rescan, install, more];
+            Vec::from(controls.map(Div::into_any_element))
         })
     }
 
@@ -152,11 +142,6 @@ impl Page {
         locked: bool,
         cx: &Context<Self>,
     ) -> Vec<MenuItem> {
-        let (next, label) = match presentation {
-            Presentation::List => (Presentation::Grid, c::actions::switchToGrid),
-            Presentation::Grid => (Presentation::List, c::actions::switchToList),
-        };
-        let list = self.list.clone();
         let (back, scan) = (cx.weak_entity(), cx.weak_entity());
         vec![
             MenuItem::new("back", t(k::title), move |_, cx| {
@@ -169,18 +154,9 @@ impl Page {
             })
             .icon(IconName::RefreshCw)
             .disabled(locked),
-            MenuItem::new("presentation", t(label), move |_, cx| {
-                list.update(cx, |list, cx| list.set_presentation(next, cx))
-            }),
+            presentation_item(presentation, self.list.clone()),
         ]
     }
-}
-
-fn tagged(tag: &'static str, control: impl IntoElement) -> AnyElement {
-    div()
-        .debug_selector(move || tag.into())
-        .child(control)
-        .into_any_element()
 }
 
 #[cfg(test)]

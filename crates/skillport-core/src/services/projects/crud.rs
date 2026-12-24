@@ -31,39 +31,44 @@ where
 
 /// Delete the directory or link at `target`. Only a path that is known not to
 /// exist counts as already deleted; one that cannot be inspected is an error.
+/// Whatever is in the place of an `expected` link is not ours to delete, not
+/// even an empty directory.
+fn remove_target_blocking(target: &Path, expected: ProjectLinkType) -> Result<(), ProjectsError> {
+    let is_link = match std::fs::symlink_metadata(target) {
+        Ok(metadata) => metadata.file_type().is_symlink(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(ProjectsError::io(
+                format!("Failed to inspect '{}'", target.display()),
+                error,
+            ));
+        }
+    };
+    if is_link {
+        #[cfg(windows)]
+        let removed = std::fs::remove_dir(target).or_else(|_| std::fs::remove_file(target));
+        #[cfg(not(windows))]
+        let removed = std::fs::remove_file(target);
+        return removed.map_err(|e| {
+            ProjectsError::io(
+                format!("Failed to remove symlink '{}'", target.display()),
+                e,
+            )
+        });
+    }
+    if expected == ProjectLinkType::Symlink {
+        return Err(ProjectsError::LocationChanged(target.display().to_string()));
+    }
+    std::fs::remove_dir_all(target)
+        .map_err(|e| ProjectsError::io(format!("Failed to remove '{}'", target.display()), e))
+}
+
 pub(super) async fn remove_project_skill_target(
     target: PathBuf,
-    recorded: ProjectLinkType,
+    expected: ProjectLinkType,
 ) -> Result<(), ProjectsError> {
     run_blocking_fs("project skill removal", move || {
-        let is_link = match std::fs::symlink_metadata(&target) {
-            Ok(metadata) => metadata.file_type().is_symlink(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => {
-                return Err(ProjectsError::io(
-                    format!("Failed to inspect '{}'", target.display()),
-                    error,
-                ));
-            }
-        };
-        // A directory that replaced a recorded link is not ours to delete:
-        // removing it as a link fails unless it is empty.
-        if is_link || recorded == ProjectLinkType::Symlink {
-            #[cfg(windows)]
-            let removed = std::fs::remove_dir(&target).or_else(|_| std::fs::remove_file(&target));
-            #[cfg(not(windows))]
-            let removed = std::fs::remove_file(&target);
-            removed.map_err(|e| {
-                ProjectsError::io(
-                    format!("Failed to remove symlink '{}'", target.display()),
-                    e,
-                )
-            })
-        } else {
-            std::fs::remove_dir_all(&target).map_err(|e| {
-                ProjectsError::io(format!("Failed to remove '{}'", target.display()), e)
-            })
-        }
+        remove_target_blocking(&target, expected)
     })
     .await
 }
@@ -286,20 +291,8 @@ pub async fn remove_project_impl(
             for psi in psi_rows {
                 // 删盘上文件失败不要让整个 remove 中断：路径可能已被外部清理，
                 // 表里的 psi 行还是要清掉。失败原因吞掉，只 log。
-                let target = PathBuf::from(&psi.installed_path);
-                let result = if psi.link_type == "symlink" {
-                    #[cfg(windows)]
-                    {
-                        std::fs::remove_dir(&target).or_else(|_| std::fs::remove_file(&target))
-                    }
-                    #[cfg(not(windows))]
-                    {
-                        std::fs::remove_file(&target)
-                    }
-                } else {
-                    std::fs::remove_dir_all(&target)
-                };
-                if result.is_err() {
+                let expected = ProjectLinkType::from_stored(&psi.link_type);
+                if remove_target_blocking(Path::new(&psi.installed_path), expected).is_err() {
                     tracing::warn!(
                         project_id = %project_id_for_log,
                         "Failed to remove project skill on project removal; ignoring"

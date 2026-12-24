@@ -6,14 +6,14 @@ use std::path::PathBuf;
 use crate::events::EventSink;
 use crate::ipc_error::{public_message_for_code, IpcError};
 use crate::observability::{
-    OperationContext, OperationSubjectKind, OperationTarget, ReviewedDiagnostic, ReviewedFailure,
-    SafeDetailKey, SafeIdentifier, SafeOperationResult,
+    OperationContext, OperationDefinition, OperationSubjectKind, OperationTarget,
+    ReviewedDiagnostic, ReviewedFailure, SafeDetailKey, SafeIdentifier, SafeOperationResult,
 };
 use crate::services::central_skills::DirectoryTreeEntry;
 use crate::services::projects;
 use crate::services::projects::{
-    LocationInstall, ProjectDto, ProjectSkillDto, ProjectSkillLayout, ProjectUsingSkillDto,
-    SkillLocationId, SkillsDirId,
+    LocationInstall, ProjectDto, ProjectLinkType, ProjectSkillDto, ProjectSkillLayout,
+    ProjectUsingSkillDto, SkillLocationId, SkillsDirId,
 };
 use crate::AppState;
 use std::sync::Arc;
@@ -245,6 +245,26 @@ fn read_failure(error: projects::ProjectsError) -> IpcError {
     IpcError::new(code, message, false)
 }
 
+/// A removal that found files where a link was shown says so; every other
+/// failure stays unexpected.
+fn removal_failure(
+    definition: OperationDefinition,
+    error: projects::ProjectsError,
+) -> ReviewedFailure {
+    const CHANGED: &str = "projects.location_changed";
+    let message = public_message_for_code(CHANGED).unwrap_or_default();
+    ReviewedFailure::new(match error {
+        projects::ProjectsError::LocationChanged(_) => ReviewedDiagnostic::new(
+            CHANGED,
+            definition.category().as_str(),
+            definition.default_phase(),
+            message,
+            false,
+        ),
+        _ => ReviewedDiagnostic::unexpected(definition),
+    })
+}
+
 /// The text of one file of an installed skill. `relative_path` is a path
 /// inside the location; everything that leads out of it is refused.
 pub async fn read_project_skill_file(
@@ -359,7 +379,7 @@ pub async fn uninstall_skill_from_project(
         );
         state
             .operations()
-            .run_reviewed(
+            .run_operation(
                 definition,
                 context,
                 |_| {
@@ -374,6 +394,7 @@ pub async fn uninstall_skill_from_project(
                         &agent_id,
                     )
                     .await
+                    .map_err(|error| removal_failure(definition, error))
                 },
             )
             .await
@@ -431,10 +452,13 @@ pub async fn install_project_skill_at(
 }
 
 /// Remove one installed directory or link, for every platform sharing it.
+/// `shown` is what the user was told is there: files in place of a link that
+/// was shown are not removed.
 pub async fn remove_project_skill_location(
     state: &AppState,
     project_id: String,
     location: SkillLocationId,
+    shown: ProjectLinkType,
 ) -> crate::ipc_error::IpcResult<()> {
     crate::ipc_boundary_async!("remove_project_skill_location", {
         let definition = OperationRunner::definition("remove_project_skill_location");
@@ -445,7 +469,7 @@ pub async fn remove_project_skill_location(
         );
         state
             .operations()
-            .run_reviewed(
+            .run_operation(
                 definition,
                 context,
                 |_| {
@@ -453,8 +477,14 @@ pub async fn remove_project_skill_location(
                         .count(SafeDetailKey::AffectedCount, 1)
                 },
                 || async move {
-                    projects::remove_project_skill_location_impl(&pool, &project_id, &location)
-                        .await
+                    projects::remove_project_skill_location_impl(
+                        &pool,
+                        &project_id,
+                        &location,
+                        shown,
+                    )
+                    .await
+                    .map_err(|error| removal_failure(definition, error))
                 },
             )
             .await

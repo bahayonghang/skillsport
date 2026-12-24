@@ -98,7 +98,7 @@ fn search_and_palette_control_the_retained_central_page(cx: &mut TestAppContext)
     tap(cx, "central-facet-uncategorized");
     wait_for(cx, "skill-card-alpha-skill");
     tap(cx, "central-pin-facets");
-    support::shell::settle(cx, |cx| h.settings.read(cx).central_sidebar_pinned());
+    support::shell::settle(cx, |cx| h.settings.read(cx).facets_pinned());
 }
 
 #[gpui::test]

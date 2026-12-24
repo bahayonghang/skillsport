@@ -37,10 +37,15 @@ pub enum LocationInstall {
 
 /// Remove one location: every platform record of it, then its directory or
 /// link, once. If the directory cannot be removed all records come back.
+///
+/// `shown` is what the user was told is there. The records can have changed
+/// since then, so they do not decide alone: files in place of a link that was
+/// shown or recorded stay, with [`ProjectsError::LocationChanged`].
 pub async fn remove_project_skill_location_impl(
     pool: &DbPool,
     project_id: &str,
     location: &SkillLocationId,
+    shown: ProjectLinkType,
 ) -> Result<(), ProjectsError> {
     let project = require_project(pool, project_id).await?;
     let locations = ProjectLocations::load(pool, &project).await?;
@@ -50,7 +55,11 @@ pub async fn remove_project_skill_location_impl(
             location.as_str().to_string(),
         ));
     }
-    remove_rows(pool, &project, rows).await
+    let expected = match shown {
+        ProjectLinkType::Symlink => shown,
+        ProjectLinkType::Copy => link_type(rows.iter()),
+    };
+    remove_rows(pool, &project, rows, expected).await
 }
 
 /// Remove a skill for one platform: the whole location that platform uses,
@@ -80,7 +89,8 @@ pub async fn uninstall_skill_from_project_impl(
     if rows.is_empty() {
         return Err(not_installed());
     }
-    remove_rows(pool, &project, rows).await
+    let recorded = link_type(rows.iter());
+    remove_rows(pool, &project, rows, recorded).await
 }
 
 /// `rows` are all the records of one location.
@@ -88,6 +98,7 @@ async fn remove_rows(
     pool: &DbPool,
     project: &Project,
     rows: Vec<ProjectSkillInstallation>,
+    expected: ProjectLinkType,
 ) -> Result<(), ProjectsError> {
     let keys: Vec<_> = rows
         .iter()
@@ -102,7 +113,7 @@ async fn remove_rows(
     projects_repo::delete_project_skill_installations_batch(pool, &keys).await?;
 
     let target = PathBuf::from(&rows[0].installed_path);
-    if let Err(fs_error) = remove_project_skill_target(target, link_type(rows.iter())).await {
+    if let Err(fs_error) = remove_project_skill_target(target, expected).await {
         if let Err(db_error) =
             projects_repo::upsert_project_skill_installations_batch(pool, &rows).await
         {
@@ -205,8 +216,7 @@ pub async fn install_project_skill_at_impl(
         Slot::Directory => {
             if let Err(error) = copy_dir_all_blocking(&dir, &path).await {
                 // The directory is ours: `create_slot` made it.
-                remove_project_skill_target(path, link_type).await?;
-                return Err(error.into());
+                return Err(undo(&project.id, skill_id, path, link_type, error.into()).await);
             }
             None
         }
@@ -226,14 +236,32 @@ pub async fn install_project_skill_at_impl(
         created_at: chrono::Utc::now().to_rfc3339(),
     };
     if let Err(error) = projects_repo::upsert_project_skill_installation(pool, &row).await {
-        remove_project_skill_target(path, link_type).await?;
-        return Err(error.into());
+        return Err(undo(&project.id, skill_id, path, link_type, error.into()).await);
     }
     Ok(LocationInstall::Installed {
         location,
         installed_path: stored_path,
         link_type,
     })
+}
+
+/// Take back what a failed install left at `path`. The user learns why the
+/// install failed, whether or not that works.
+pub(super) async fn undo(
+    project_id: &str,
+    skill_id: &str,
+    path: PathBuf,
+    link_type: ProjectLinkType,
+    error: ProjectsError,
+) -> ProjectsError {
+    if let Err(_cleanup) = remove_project_skill_target(path, link_type).await {
+        tracing::error!(
+            project_id,
+            skill_id,
+            "Failed to remove the target of a project skill whose install failed"
+        );
+    }
+    error
 }
 
 /// Nothing at `path`, not even a dangling link.

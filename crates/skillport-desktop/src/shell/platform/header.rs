@@ -1,9 +1,10 @@
 //! The page header: no primary action, and the controls fold by measured width.
 
 use super::*;
-use crate::ui::skill_card::{presentation_toggle, Presentation};
+use crate::shell::tagged;
+use crate::ui::skill_card::{presentation_item, presentation_toggle, presentation_toggle_width};
 use crate::ui::{Glyph, Icon};
-use gpui::Pixels;
+use gpui::{Div, Pixels};
 
 /// How far the header has folded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,33 +56,18 @@ impl PlatformPage {
             .subtitle(subtitle)
             .responsive_actions(move |available, window, cx| {
                 let label = t(p::cleanup);
-                let text = |text: &SharedString| PageHeader::measure_text_width(text, window, cx);
-                let views = [t(keys::skillCard::list), t(keys::skillCard::grid)];
                 let icons = size::CONTROL_H * 3.0
-                    + spacing::XS * 4.0
-                    + spacing::MD * 4.0
-                    + views.iter().map(text).fold(Pixels::ZERO, |a, b| a + b)
+                    + presentation_toggle_width(window, cx)
                     + spacing::SM * 3.0;
-                let cleanup_w =
-                    (spacing::MD + size::ICON + spacing::SM) * 2.0 + spacing::XS + text(&label);
+                let cleanup_w = (spacing::MD + size::ICON + spacing::SM) * 2.0
+                    + spacing::XS
+                    + PageHeader::measure_text_width(&label, window, cx);
                 let full = icons - size::CONTROL_H + cleanup_w;
                 let tier = available.map_or(Tier::Full, |width| tier(width, full, icons));
 
-                let (glyph, toggle) = if open {
-                    (IconName::PanelLeftClose, keys::central::v2::sidebarCollapse)
-                } else {
-                    (IconName::PanelLeftOpen, keys::central::v2::sidebarExpand)
-                };
-                let facets = tagged(
-                    "platform-facets-toggle",
-                    IconButton::new("platform-facets-toggle", glyph, t(toggle))
-                        .expanded(open)
-                        .on_click(move |_, window, cx| {
-                            facet_panel.update(cx, |panel, cx| panel.toggle_open(window, cx))
-                        }),
-                );
+                let facets = FacetPanelState::toggle_button(&facet_panel, "platform", open);
                 if tier == Tier::Overflow {
-                    let mut items = vec![view_item(presentation, list)];
+                    let mut items = vec![presentation_item(presentation, list)];
                     items.extend(cleanup);
                     items.push(
                         MenuItem::new(
@@ -99,7 +85,8 @@ impl PlatformPage {
                         IconButton::new("platform-more-trigger", IconName::Ellipsis, label.clone())
                             .loading(scanning);
                     let more = Menu::new("platform-more", trigger, items).label(label);
-                    return vec![facets, tagged("platform-more", more)];
+                    let more = tagged("platform-more", more);
+                    return Vec::from([facets, more].map(Div::into_any_element));
                 }
 
                 let view = presentation_toggle(
@@ -118,7 +105,7 @@ impl PlatformPage {
                 .on_click(move |_, _, cx| {
                     page.update(cx, |page, cx| page.refresh(cx)).ok();
                 });
-                vec![
+                let controls = [
                     facets,
                     tagged("platform-presentation", view),
                     tagged(
@@ -126,28 +113,10 @@ impl PlatformPage {
                         cleanup_menu(tier, scanning, label, cleanup),
                     ),
                     tagged("platform-refresh", refresh),
-                ]
+                ];
+                Vec::from(controls.map(Div::into_any_element))
             })
     }
-}
-
-fn tagged(tag: &'static str, control: impl IntoElement) -> AnyElement {
-    div()
-        .debug_selector(move || tag.into())
-        .child(control)
-        .into_any_element()
-}
-
-/// Choose the other layout.
-fn view_item(current: Presentation, list: Entity<CardList<PlatformCard>>) -> MenuItem {
-    use keys::central::actions as a;
-    let (next, label) = match current {
-        Presentation::List => (Presentation::Grid, a::switchToGrid),
-        Presentation::Grid => (Presentation::List, a::switchToList),
-    };
-    MenuItem::new("overflow-presentation", t(label), move |_, cx| {
-        list.update(cx, |list, cx| list.set_presentation(next, cx))
-    })
 }
 
 fn cleanup_menu(

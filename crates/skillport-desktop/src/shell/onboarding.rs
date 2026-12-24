@@ -9,7 +9,7 @@ use gpui::{
     ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Window,
 };
 
-use super::startup_view::tagged;
+use super::tagged;
 use crate::i18n::{keys, t, t_with, Key};
 use crate::models::settings::SettingsModel;
 use crate::theme;

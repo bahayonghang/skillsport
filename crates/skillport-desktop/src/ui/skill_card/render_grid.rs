@@ -16,8 +16,8 @@ use super::columns;
 use super::controls;
 use super::layout::Presentation;
 use super::model::{visible, CardModel, Chip, Summary, MAX_GRID_TAGS, MAX_PLATFORM_ICONS};
-use super::render::{chip, name, platform_names, tag_chips, Parts};
-use crate::i18n::{keys, t, t_with};
+use super::render::{chip, explain_summary, name, platform_names, tag_chips, Parts};
+use crate::i18n::{keys, t_with};
 use crate::theme;
 use crate::theme::tokens::{radius, size, skill_card as geo, spacing, Tokens};
 use crate::theme::typography::{self, TextRole, TypographyExt as _};
@@ -91,15 +91,20 @@ fn band_body<A>(model: &CardModel<A>, tokens: &Tokens) -> Div {
         .min_h_0()
         .overflow_hidden()
         .children(model.summary.as_ref().map(|s| {
-            grid_summary(s, &key, tokens)
+            grid_summary(s, model.full_text_tooltips, &key, tokens)
                 .line_clamp(3)
                 .into_any_element()
         }))
 }
 
-fn grid_summary(summary: &Summary, key: &SharedString, tokens: &Tokens) -> Stateful<Div> {
+fn grid_summary(
+    summary: &Summary,
+    full: bool,
+    key: &SharedString,
+    tokens: &Tokens,
+) -> Stateful<Div> {
     let key = key.clone();
-    let mut text = div()
+    let text = div()
         .id("summary")
         .debug_selector(move || format!("skill-card-summary-{key}"))
         .min_w_0()
@@ -112,13 +117,7 @@ fn grid_summary(summary: &Summary, key: &SharedString, tokens: &Tokens) -> State
         })
         .text_color(tokens.muted)
         .child(summary.text.clone());
-    if summary.ai {
-        let label: SharedString = t(keys::common::aiSummaryLabel);
-        text = text
-            .aria_label(label.clone())
-            .tooltip(move |window, cx| flat_tooltip(label.clone(), window, cx));
-    }
-    text
+    explain_summary(text, summary, full)
 }
 
 /// Band 3: single-line status/tag/meta chips + quick `+` add-tag button.

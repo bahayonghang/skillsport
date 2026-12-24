@@ -11,7 +11,7 @@ use crate::support::ui::{modal_ids, press, redraw};
 /// The row end shows its actions while the mouse is on the row. The mouse
 /// follows the row: Central's answer can still move it.
 #[track_caller]
-fn act(cx: &mut VisualTestContext, card: &str, action: usize) {
+pub fn act(cx: &mut VisualTestContext, card: &str, action: usize) {
     let action = format!("skill-card-action-{card}-{action}");
     ready(cx);
     until(cx, &action, |cx| {
@@ -111,6 +111,31 @@ fn the_filter_keeps_empty_platforms_and_gathers_hidden_ones(cx: &mut TestAppCont
     for key in ["alpha", "beta", &old] {
         wait(cx, format!("skill-card-{key}"));
     }
+}
+
+#[gpui::test]
+fn the_filter_stays_with_its_project(cx: &mut TestAppContext) {
+    let fx = Fixture::new(cx, &["alpha"]);
+    fx.install(cx, "alpha", "claude-code", "symlink");
+    let other = fx.other_project(cx);
+    write_skill_md(&fx.outside("other/.claude/skills/gem"), "gem", None);
+    let (h, cx) = fx.open(cx, List);
+    wait(cx, "skill-card-alpha");
+    tap(cx, "project-facets-toggle");
+    tap(cx, "project-cli-kiro");
+    gone(cx, "skill-card-alpha");
+    wait(cx, "project-empty");
+
+    h.view.update(cx, |view, cx| {
+        view.navigate(Route::Project(other.into()), cx)
+    });
+    ready(cx);
+    tap(cx, "project-rescan");
+    // Under the filter of the first project nothing would be listed here.
+    until(cx, "the skill of the other project", |cx| {
+        !named(cx, "View details for gem").is_empty()
+    });
+    assert!(shown(cx, "project-cli-kiro") && !shown(cx, "project-empty"));
 }
 
 #[gpui::test]

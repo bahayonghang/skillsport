@@ -274,9 +274,9 @@ fn first_run_onboarding_can_be_skipped_and_stays_closed(cx: &mut TestAppContext)
         [("onboarding_completed_v2".to_string(), "true".to_string())]
     );
     // Later settings / start-up notifications do not reopen it.
-    harness.settings.update(cx, |settings, cx| {
-        settings.set_central_sidebar_pinned(true, cx)
-    });
+    harness
+        .settings
+        .update(cx, |settings, cx| settings.set_facets_pinned(true, cx));
     assert!(!onboarding_open(cx));
 }
 

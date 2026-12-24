@@ -30,6 +30,8 @@ mod layout_tests;
 #[cfg(test)]
 mod location_tests;
 #[cfg(test)]
+mod removal_tests;
+#[cfg(test)]
 mod tests;
 
 pub use crud::{

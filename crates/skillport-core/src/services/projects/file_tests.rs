@@ -330,7 +330,7 @@ async fn unknown_projects_and_locations_are_refused() {
     assert!(matches!(read(other.id, theirs).await, (Ok(()), Ok(()))));
 
     // Removed, although the caller still holds the id.
-    remove_project_skill_location_impl(&fx.pool, &own_project, &own)
+    remove_project_skill_location_impl(&fx.pool, &own_project, &own, ProjectLinkType::Copy)
         .await
         .unwrap();
     write_skill_md(&fx.path(OWN), "own", None);

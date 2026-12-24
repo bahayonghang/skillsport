@@ -65,22 +65,25 @@ impl PlatformPage {
         let empty = self.busy(cx) || self.results.visible.is_empty();
         let list = self.list.clone();
         let page = cx.weak_entity();
-        vec![
-            MenuItem::new(
-                "select-results",
-                t(p::transferSelectCurrent),
-                move |_, cx| list.update(cx, |list, cx| list.select_all(cx)),
-            )
-            .disabled(empty),
-            MenuItem::new(
-                "select-universal",
-                t(p::transferSelectMostUniversal),
-                move |window, cx| {
-                    page.update(cx, |page, cx| page.most(window, cx)).ok();
-                },
-            )
-            .disabled(empty || self.library(cx).is_none()),
-        ]
+        let mut items = vec![MenuItem::new(
+            "select-results",
+            t(p::transferSelectCurrent),
+            move |_, cx| list.update(cx, |list, cx| list.select_all(cx)),
+        )
+        .disabled(empty)];
+        if self.agent.category == "coding" {
+            items.push(
+                MenuItem::new(
+                    "select-universal",
+                    t(p::transferSelectMostUniversal),
+                    move |window, cx| {
+                        page.update(cx, |page, cx| page.most(window, cx)).ok();
+                    },
+                )
+                .disabled(empty || self.library(cx).is_none()),
+            );
+        }
+        items
     }
 
     fn most(&self, window: &mut Window, cx: &mut Context<Self>) {

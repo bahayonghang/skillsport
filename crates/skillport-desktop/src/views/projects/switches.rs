@@ -8,8 +8,7 @@ use std::sync::Arc;
 use gpui::SharedString;
 use skillport_core::services::projects::{
     ProjectInstallTarget, ProjectInstalledSkill, ProjectLinkType, ProjectLocationMember,
-    ProjectOccupant, ProjectSkillLayout, ProjectSkillLocation, ProjectSkillOrigin, SkillLocationId,
-    SkillsDirId,
+    ProjectOccupant, ProjectSkillLayout, ProjectSkillLocation, ProjectSkillOrigin, SkillsDirId,
 };
 
 use super::native;
@@ -17,6 +16,7 @@ use crate::i18n::{
     keys::{self, projects::removal, projects::switches as s},
     t, t_with,
 };
+use crate::models::projects::Seen;
 use crate::ui::skill_card::PlatformRef;
 use crate::ui::PlatformIconState;
 use crate::views::platform_targets::{UNIVERSAL_REGISTRY, UNIVERSAL_TARGET_ID};
@@ -48,7 +48,7 @@ pub struct Slot {
 /// One place a skill is removed from, and what that does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
-    pub location: SkillLocationId,
+    pub seen: Seen,
     pub platform: SharedString,
     pub members: SharedString,
     pub path: SharedString,
@@ -438,13 +438,20 @@ impl Switchboard {
             consequences.push(t(removal::hidden));
         }
         Place {
-            location: location.id.clone(),
+            seen: seen(location),
             platform,
             members: names(&location.members),
             path: native(&location.path).into(),
             consequences,
             ask: own || !link || hidden,
         }
+    }
+}
+
+pub(super) fn seen(location: &ProjectSkillLocation) -> Seen {
+    Seen {
+        location: location.id.clone(),
+        link_type: location.link_type,
     }
 }
 

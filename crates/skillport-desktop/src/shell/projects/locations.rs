@@ -24,7 +24,7 @@ impl Subject {
         if model.writable(&self.project) {
             return false;
         }
-        let reason = t(if model.is_scanning(&self.project) {
+        let reason = t(if model.settling(&self.project) {
             k::switches::waitScan
         } else {
             k::switches::waitWrite
@@ -51,8 +51,8 @@ impl Subject {
                 m.install_at(&self.project, &self.skill, dir, cx)
             }),
             Op::Remove(place) if !place.ask => self.model.update(cx, |m, cx| {
-                let location = std::slice::from_ref(&place.location);
-                m.remove_locations(&self.project, &self.skill, location, cx)
+                let seen = std::slice::from_ref(&place.seen);
+                m.remove_locations(&self.project, &self.skill, seen, cx)
             }),
             Op::Remove(place) => {
                 let args = [
@@ -223,15 +223,8 @@ impl Page {
         };
         self.hold(key, None, true, w, cx);
         let title = t_with(k::locations::title, &[("name", &subject.name)]);
-        let epoch = subject.model.read(cx).epoch;
         let body = cx.new(|cx| {
-            cx.observe_in(&subject.model, w, move |_, model, w, cx| {
-                if model.read(cx).epoch != epoch {
-                    ui::close_dialog(KEY, w, cx);
-                }
-                cx.notify();
-            })
-            .detach();
+            close_with_target(&subject.model, KEY, Rc::default(), w, cx);
             Locations {
                 subject,
                 focus: HashMap::new(),
@@ -261,7 +254,7 @@ impl Page {
             let Op::Remove(place) = s.op else {
                 return None;
             };
-            (place.location == arrival.location).then_some(place)
+            (place.seen.location == arrival.location).then_some(place)
         });
         if let (Some(place), Some(skill)) = (place, self.installed(&arrival.skill)) {
             let args = [

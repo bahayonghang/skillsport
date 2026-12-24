@@ -36,7 +36,7 @@ fn family(name: &str) -> Option<SharedString> {
 fn no_stored_keys_give_the_section_6_2_defaults() {
     let stored = parse(&[]);
     assert_eq!(stored.language, None, "follow the system");
-    assert!(!stored.central_sidebar_pinned);
+    assert!(!stored.facets_pinned);
     assert_eq!(stored.logs_density, LogsDensity::Comfortable);
     assert!(stored.sections_collapsed.is_empty(), "all expanded");
     assert_eq!(stored.font, FontPreference::default());
@@ -60,7 +60,7 @@ fn ui_language_v2_present_missing_illegal() {
 
 #[test]
 fn central_sidebar_pinned_v2_present_missing_illegal() {
-    let pinned = |pairs: &[(&str, &str)]| parse(pairs).central_sidebar_pinned;
+    let pinned = |pairs: &[(&str, &str)]| parse(pairs).facets_pinned;
     assert!(pinned(&[("central_sidebar_pinned_v2", "true")]));
     assert!(!pinned(&[("central_sidebar_pinned_v2", "false")]));
     assert!(!pinned(&[]));
@@ -344,7 +344,7 @@ fn stored_preferences_apply_after_load(cx: &mut TestAppContext) {
     };
     harness.model.read_with(cx, |model, _| {
         assert_eq!(model.language(), Language::Zh);
-        assert!(model.central_sidebar_pinned());
+        assert!(model.facets_pinned());
         assert_eq!(model.logs_density(), LogsDensity::Compact);
         assert!(model.is_section_collapsed("ai-provider"));
         assert_eq!(model.font(), &expected_font);
@@ -429,7 +429,7 @@ fn changes_persist_and_take_effect_at_once(cx: &mut TestAppContext) {
         assert!(model.set_font_family(Some(" Fira Sans "), cx));
         assert!(model.set_fallback_family(Some("LXGW WenKai"), cx));
         assert!(model.set_font_family(None, cx));
-        model.set_central_sidebar_pinned(true, cx);
+        model.set_facets_pinned(true, cx);
         model.set_logs_density(LogsDensity::Compact, cx);
         assert!(model.set_section_collapsed("ai-provider", true, cx));
         assert!(model.set_section_collapsed("ai-provider", false, cx));

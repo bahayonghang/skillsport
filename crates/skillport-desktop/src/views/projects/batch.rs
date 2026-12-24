@@ -9,7 +9,8 @@ use skillport_core::services::projects::{
     ProjectLinkType, ProjectSkillLocation, ProjectSkillOrigin, SkillLocationId,
 };
 
-use super::{native, Catalog, Switchboard};
+use super::{native, switches::seen, Catalog, Switchboard};
+use crate::models::projects::Seen;
 
 /// A Central skill to install.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub struct Leaving {
     pub skill: String,
     pub name: SharedString,
     /// Each with its path.
-    pub locations: Vec<(SkillLocationId, SharedString)>,
+    pub locations: Vec<(Seen, SharedString)>,
     /// The locations that are real directories: their files are deleted.
     pub losing: usize,
 }
@@ -39,13 +40,12 @@ impl Switchboard {
     /// `keys`: the selected cards. Until Central was read, what is installed
     /// from it still counts as a Central skill.
     pub fn chosen(&self, catalog: Option<&Catalog>, keys: &[SharedString]) -> Chosen {
-        let names = catalog.map(Catalog::names);
         let cards = self.cards();
         let mut chosen = Chosen::default();
         for key in keys {
             let installed = cards.get(key).copied();
-            let name = match &names {
-                Some(names) => names.get(key.as_ref()).map(|name| (*name).clone()),
+            let name = match catalog {
+                Some(catalog) => catalog.name(key).cloned(),
                 None => installed
                     .filter(|skill| skill.origin == ProjectSkillOrigin::Central)
                     .map(|skill| skill.name.clone().into()),
@@ -63,7 +63,7 @@ impl Switchboard {
                     name: skill.name.clone().into(),
                     losing: locations.clone().filter(files).count(),
                     locations: locations
-                        .map(|location| (location.id.clone(), native(&location.path).into()))
+                        .map(|location| (seen(location), native(&location.path).into()))
                         .collect(),
                 }
             }));

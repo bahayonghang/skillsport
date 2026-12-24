@@ -4,11 +4,11 @@
 use super::*;
 use crate::i18n::t_count;
 use crate::models::projects::{Batch, Step};
+use crate::shell::tagged;
 use crate::ui::Dialog;
 use crate::views::projects::{Leaving, ALL};
 use gpui::{Role, StatefulInteractiveElement as _};
 use k::batch as b;
-use std::{cell::Cell, rc::Rc};
 
 const KEY: &str = "project-batch-removal";
 
@@ -63,14 +63,15 @@ impl Run {
         });
     }
 
-    /// Take over how the batch went; whether all of it is done.
+    /// Take over how the batch went; whether all of it is done. The model
+    /// also tells of failed pins and scans: they do not end the batch.
     pub fn finished(&mut self, event: &Finished) -> Option<Done> {
-        if !self.locked.replace(false) {
-            return None;
-        }
         let Ok(Changed::Batch(batch)) = &event.0 else {
             return None;
         };
+        if self.project != batch.id || !self.locked.replace(false) {
+            return None;
+        }
         let done = Done {
             succeeded: batch.succeeded,
             skipped: batch.skipped,
@@ -173,32 +174,20 @@ impl Done {
     }
 }
 
-fn tagged(tag: &'static str, control: impl IntoElement) -> Div {
-    div().debug_selector(move || tag.into()).child(control)
-}
-
 impl Page {
     /// “Remove from project” of the dock: every location of the selected
     /// cards, after one question.
     pub(super) fn remove_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let cards = self.chosen(cx).remove;
+        let cards = self.chosen.remove.clone();
         let Some(project) = self.id.clone().filter(|_| !cards.is_empty()) else {
             return;
         };
         let model = self.deps.model.clone();
-        let epoch = model.read(cx).epoch;
         let title = t_count(b::removeTitle, cards.len(), &[]);
         let run = Run::new(model.clone(), project);
         let locked = run.locked.clone();
         let body = cx.new(|cx: &mut Context<Removal>| {
-            cx.observe_in(&model, w, move |view, model, w, cx| {
-                if model.read(cx).epoch != epoch {
-                    view.run.locked.set(false);
-                    ui::close_dialog(KEY, w, cx);
-                }
-                cx.notify();
-            })
-            .detach();
+            close_with_target(&model, KEY, run.locked.clone(), w, cx);
             cx.subscribe_in(&model, w, |view, _, event: &Finished, w, cx| {
                 if let Some(done) = view.run.finished(event) {
                     done.close(KEY, b::removed, w, cx);
@@ -230,7 +219,7 @@ impl Page {
         };
         let cards = steps.iter().filter_map(|step| match step {
             Step::Install { skill, .. } => Some(skill.clone().into()),
-            Step::Remove { location, .. } => board.holder(location),
+            Step::Remove { seen, .. } => board.holder(&seen.location),
         });
         let cards: Vec<SharedString> = cards.collect();
         let shown = self
@@ -253,10 +242,10 @@ struct Removal {
 impl Removal {
     fn submit(&mut self, cx: &mut Context<Self>) {
         let steps = self.cards.iter().flat_map(|card| {
-            card.locations.iter().map(|(location, path)| {
+            card.locations.iter().map(|(seen, path)| {
                 let step = Step::Remove {
                     skill: card.skill.clone(),
-                    location: location.clone(),
+                    seen: seen.clone(),
                 };
                 (step, format!("{} · {path}", card.name).into())
             })

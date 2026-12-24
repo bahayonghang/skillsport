@@ -29,26 +29,50 @@ The skill count next to a project counts skills, not platforms. A Central skill 
 
 ## Layout
 
-The page is split:
+**Projects** in the sidebar lists the projects you track, with search and a pin button on each row. Open one to see its skills. The header shows how many skills it has and in how many install locations, and holds the list/grid switch, **Re-scan**, **Install from Central** and a **More** menu for renaming or removing the project. In a narrow window the other commands move into **More**.
 
-- **Left panel** — list of tracked projects, with search and a pin toggle. Hovering a row reveals quick actions for pin / rename / remove.
-- **Right panel** — details of the selected project: its installed skills, the agent each one belongs to, and the install method (symlink badge in green, copy badge in amber). Each card has a one-click uninstall.
+The panel on the left filters by platform. A visible platform keeps its row even when nothing is installed there; hidden platforms are gathered under **Other platforms**. SkillPort remembers the filter of each project.
 
-Below the installed skills, **In Central, not installed here** lists every Central skill the project does not have. Click a platform on such a card to link the skill there; the card then moves up to **Installed**. Both groups can be folded until you close SkillPort. The platform filter only applies to installed skills; the search covers both groups.
+The skills come in two groups:
 
-## Installing a skill from Central
+- **Installed** — what the project has. A Central skill is one card, however many platforms have it. A skill that belongs to the project itself has one card per directory.
+- **In Central, not installed here** — every Central skill the project does not have. The platform filter does not apply to this group; the search covers both.
 
-The right panel's **Install from Central** button opens a dialog that:
+Both groups can be folded until you close SkillPort.
 
-1. Lists central skills with search.
-2. Lists enabled agents that declare a project-skill directory. Universal workspace targets are grouped together; selecting Universal installs through a representative member into `.agents/skills/`.
-3. Offers symlink (default) or copy.
+Clicking a card opens its detail. A Central skill opens the full detail, installed or not. A skill of the project itself opens a read-only preview with its document, its files, and the platforms that can use it.
 
-Confirming the dialog runs `install_skill_to_project`, materialises the SKILL.md folder under the project's per-agent path, and writes the psi row.
+## Installing and removing with the platform switches
 
-## Uninstalling
+In grid view a card from Central has one switch per install location. Platforms that share a directory, such as the Universal ones, share a switch. When there are more than fit, **+N** opens a dialog with all of them; in list view the first action of a row opens the same dialog.
 
-Click the trash button on a skill card. SkillPort deletes the on-disk directory (or symlink) and removes the records of every platform that shares it. If the directory cannot be deleted, the records stay and the error is shown. The central skill itself is untouched.
+- Click a platform that does not have the skill to link it there. In the second group, the card then moves up to **Installed**.
+- Click a linked platform to remove the link. The skill in Central is not touched.
+- SkillPort asks first when more than a link is at stake: an independent copy, a skill of the project itself, or a platform that is hidden or disabled. It lists the paths and what is lost.
+- A switch with a dashed outline is unavailable because something else with that name is already there. Nothing is replaced; the tooltip says what is in the way.
+
+**Remove from project** on a card always asks, and removes the skill from every location whatever the filter shows. If a directory cannot be deleted, its records stay and the error is shown. If a link was replaced by a real folder since the last scan, SkillPort leaves the folder alone and asks you to scan again.
+
+A skill of the project itself has no switches. It can only be removed.
+
+## Installing one skill from Central
+
+**Install from Central** opens a dialog in which you:
+
+1. Pick a Central skill; there is a search.
+2. Check the target platforms. Universal targets are one row and go to `.agents/skills/`.
+3. Choose symlink (default) or copy.
+
+A platform switch always links; use this dialog when you want a copy. It is also the only one that replaces an installation that is already there, and it marks the targets where that would happen.
+
+## Working on several skills
+
+Select cards with their checkbox, `Shift`-click for a range, or `Ctrl`+`A`. The bar at the bottom offers:
+
+- **Install to platforms** — takes the selected skills that are in Central, installed or not. You choose the platforms and the method. A location that already has the skill, or something else with its name, is skipped.
+- **Remove from project** — takes the selected skills that are installed, from every location. One question shows how many locations are affected and how many hold real files.
+
+If some of it fails, the dialog lists every failure with its reason. **Retry failed** repeats only those, and after you close it only the failed skills stay selected.
 
 ## Managing projects
 
@@ -77,4 +101,4 @@ Visiting `/discover` now redirects to `/projects` and shows a one-time banner. O
 
 ---
 
-Last reviewed: 2026-11-27
+Last reviewed: 2026-12-24

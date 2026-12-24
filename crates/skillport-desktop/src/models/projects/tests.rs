@@ -137,6 +137,24 @@ fn the_scanned_event_ends_the_scan(cx: &mut TestAppContext) {
     model.read_with(cx, |m, _| assert_eq!(m.projects()[1].skill_count, 4));
 }
 
+/// What is shown is from before the scan until the project is read again.
+#[gpui::test]
+fn a_scanned_project_cannot_be_written_before_it_is_read_back(cx: &mut TestAppContext) {
+    let (model, _) = create(cx, false);
+    let scanned = |id: &str| ProjectScannedPayload {
+        project_id: id.to_string(),
+        skill_count: 4,
+    };
+    model.update(cx, |m, cx| {
+        m.load_skills("a", cx);
+        m.on_scanned(&scanned("b"), cx);
+        assert!(!m.is_scanning("b") && m.settling("b") && !m.writable("b"));
+        assert!(m.writable("a"), "another project is not concerned");
+    });
+    settle(cx, &model, |m| m.writable("b"));
+    model.read_with(cx, |m, _| assert!(m.layout("b").is_some()));
+}
+
 #[gpui::test]
 fn a_pending_pin_guards_just_its_own_project(cx: &mut TestAppContext) {
     let (model, _) = create(cx, false);
@@ -254,6 +272,13 @@ fn located(model: &ProjectsModel, id: &str) -> Option<usize> {
     Some(layout.installed.iter().map(|s| s.locations.len()).sum())
 }
 
+fn seen(location: &skillport_core::services::projects::ProjectSkillLocation) -> Seen {
+    Seen {
+        location: location.id.clone(),
+        link_type: location.link_type,
+    }
+}
+
 /// The number is the cards of the project page, whatever changed it last. The
 /// sidebar, the project list and its sorting all read `skill_count`.
 #[gpui::test]
@@ -329,7 +354,7 @@ fn every_change_leaves_the_same_skill_count_everywhere(cx: &mut TestAppContext) 
     assert_eq!(cards(cx, id), 3);
 
     // Still a skill of the project until its last directory is gone.
-    settle(cx, &model, |m| located(m, id) == Some(5));
+    settle(cx, &model, |m| m.writable(id) && located(m, id) == Some(5));
     for (agent, rows, count) in [("codex", 4, 3), ("claude-code", 3, 3), ("kiro", 2, 2)] {
         model.update(cx, |m, cx| {
             let layout = m.layout(id).unwrap().clone();
@@ -338,7 +363,7 @@ fn every_change_leaves_the_same_skill_count_everywhere(cx: &mut TestAppContext) 
             let used = |l: &&skillport_core::services::projects::ProjectSkillLocation| {
                 l.members.iter().any(|member| member.agent_id == agent)
             };
-            let location = locations.find(used).unwrap().id.clone();
+            let location = seen(locations.find(used).unwrap());
             m.remove_locations(id, "grow", &[location], cx)
         });
         settle(cx, &model, |m| {
@@ -404,7 +429,13 @@ async fn partial_project_install_and_removal_refresh_central_reverse_lookup() {
         .change(Change::RemoveLocations {
             id: id.clone(),
             skill: rows[0].skill_id.clone(),
-            locations: vec![gone.clone(), location.id.clone()],
+            seen: vec![
+                Seen {
+                    location: gone.clone(),
+                    link_type: ProjectLinkType::Symlink,
+                },
+                seen(location),
+            ],
         })
         .await
         .unwrap();

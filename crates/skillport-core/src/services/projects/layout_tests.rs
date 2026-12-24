@@ -9,7 +9,7 @@ use super::location_tests::Fixture;
 use super::*;
 
 impl Fixture {
-    async fn layout(&self) -> ProjectSkillLayout {
+    pub(super) async fn layout(&self) -> ProjectSkillLayout {
         get_project_skill_layout_impl(&self.pool, &self.project.id)
             .await
             .unwrap()
@@ -33,9 +33,23 @@ impl Fixture {
         install_project_skill_at_impl(&self.pool, &self.project.id, skill, &id, method).await
     }
 
+    /// As the user does it: what the page read last is what is agreed to.
     async fn remove_at(&self, relative: &str) -> Result<(), ProjectsError> {
+        let layout = self.layout().await;
         let id = self.location_id(relative);
-        remove_project_skill_location_impl(&self.pool, &self.project.id, &id).await
+        let mut locations = layout.installed.iter().flat_map(|skill| &skill.locations);
+        let shown = locations.find(|location| location.id == id);
+        let shown = shown.map_or(ProjectLinkType::Symlink, |location| location.link_type);
+        self.remove_shown(relative, shown).await
+    }
+
+    pub(super) async fn remove_shown(
+        &self,
+        relative: &str,
+        shown: ProjectLinkType,
+    ) -> Result<(), ProjectsError> {
+        let id = self.location_id(relative);
+        remove_project_skill_location_impl(&self.pool, &self.project.id, &id, shown).await
     }
 
     /// A path as it is stored and shown.
@@ -244,7 +258,7 @@ async fn windows_paths_name_one_location_in_any_case_and_separator() {
 
     assert_eq!(id, SkillLocationId::of(&path));
     assert_eq!(id, fx.layout().await.installed[0].locations[0].id);
-    remove_project_skill_location_impl(&fx.pool, &fx.project.id, &id)
+    remove_project_skill_location_impl(&fx.pool, &fx.project.id, &id, ProjectLinkType::Copy)
         .await
         .unwrap();
     assert!(!path.exists());

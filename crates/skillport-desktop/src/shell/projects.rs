@@ -20,15 +20,13 @@ use crate::{
     },
     ui::{
         self,
-        skill_card::{
-            presentation_toggle, CardList, CardListEvent, Presentation, ProjectAction, ProjectCard,
-        },
+        skill_card::{CardList, CardListEvent, Presentation, ProjectAction, ProjectCard},
         BulkDock, Button, EmptyState, IconButton, IconName, InputEvent, InputState, PageHeader,
         Toast,
     },
     views::{
         platform_targets::CategoryVisibility,
-        projects::{self as view, native, Blank, Facet, Lock, Switchboard, View},
+        projects::{self as view, native, Blank, Chosen, Facet, Lock, Switchboard, View},
     },
 };
 use gpui::{
@@ -37,7 +35,7 @@ use gpui::{
     Task, WeakEntity, Window,
 };
 use skillport_core::services::projects::ProjectDto;
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc, time::Duration};
 
 mod batch;
 mod bulk_dock;
@@ -45,11 +43,13 @@ mod detail;
 mod groups;
 mod header;
 mod install;
+mod install_many;
 mod locations;
 mod manage;
 mod overview;
 mod preview;
 mod removal;
+mod targets;
 
 const DEBOUNCE: Duration = Duration::from_millis(25);
 
@@ -136,6 +136,8 @@ struct Page {
     catalog: Option<groups::Prepared>,
     /// What the cards on screen were drawn from: a click means what it shows.
     board: Option<Arc<Switchboard>>,
+    /// The selected cards by what the dock can do with them.
+    chosen: Chosen,
     held: Option<locations::Held>,
     /// What failed of a batch, until the cards show the result.
     failed: Option<Vec<Step>>,
@@ -159,9 +161,29 @@ fn row() -> Div {
     div().flex().items_center().gap(spacing::SM).min_w_0()
 }
 
+/// For the body of the dialog keyed `key`: close it, though it is `locked`,
+/// once another target's projects are shown, and draw it again with the model.
+fn close_with_target<V: 'static>(
+    model: &Entity<ProjectsModel>,
+    key: &'static str,
+    locked: Rc<Cell<bool>>,
+    w: &mut Window,
+    cx: &mut Context<V>,
+) {
+    let epoch = model.read(cx).epoch;
+    cx.observe_in(model, w, move |_, model, w, cx| {
+        if model.read(cx).epoch != epoch {
+            locked.set(false);
+            ui::close_dialog(key, w, cx);
+        }
+        cx.notify();
+    })
+    .detach();
+}
+
 /// The project's locations as they can be used now.
 fn board(model: &ProjectsModel, id: &str) -> Option<Switchboard> {
-    let lock = if model.is_scanning(id) {
+    let lock = if model.settling(id) {
         Some(Lock::Scan)
     } else {
         model.writing(id).then_some(Lock::Write)
@@ -178,7 +200,7 @@ fn board(model: &ProjectsModel, id: &str) -> Option<Switchboard> {
 impl Page {
     fn new(deps: Deps, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
-        let presentation = super::pages::presentation(PerfPage::Project, cx);
+        let presentation = super::pages::presentation(ListPage::Project, cx);
         let list = cx.new(|cx| {
             CardList::new("project-skills", presentation, cx)
                 .selectable()
@@ -197,7 +219,7 @@ impl Page {
             .detach();
         }
         cx.observe_in(&settings, w, |p, _, w, cx| {
-            let view = super::pages::presentation(PerfPage::Project, cx);
+            let view = super::pages::presentation(ListPage::Project, cx);
             p.list
                 .update(cx, |list, cx| list.show_presentation(view, cx));
             for (field, text) in [
@@ -228,7 +250,10 @@ impl Page {
                         .update(cx, |m, cx| m.set_presentation(ListPage::Project, *mode, cx));
                     cx.notify();
                 }
-                CardListEvent::SelectionChanged => cx.notify(),
+                CardListEvent::SelectionChanged => {
+                    p.sort_chosen(cx);
+                    cx.notify();
+                }
             },
         )
         .detach();
@@ -288,6 +313,7 @@ impl Page {
             library,
             catalog: None,
             board: None,
+            chosen: Chosen::default(),
             held: None,
             failed: None,
             arrival: None,
@@ -319,6 +345,7 @@ impl Page {
         self.arrival = None;
         // Not `set_cards`: the folded groups stay folded.
         self.list.update(cx, |list, cx| list.set_groups(vec![], cx));
+        self.sort_chosen(cx);
         self.sync_dock(cx);
     }
     /// `typed`: a search changed, so wait for the next key.
@@ -369,6 +396,7 @@ impl Page {
                 p.catalog = catalog;
                 let groups = p.groups(shown.installed, shown.available, cx);
                 p.list.update(cx, |l, cx| l.set_groups(groups, cx));
+                p.sort_chosen(cx);
                 p.task = None;
                 p.sync_dock(cx);
                 p.show_failed(cx);

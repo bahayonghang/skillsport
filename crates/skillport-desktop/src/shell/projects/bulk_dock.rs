@@ -3,7 +3,6 @@
 use super::*;
 use crate::i18n::{keys::central as c, Key};
 use crate::ui::{BulkDockFrame, Glyph, Icon};
-use crate::views::projects::Chosen;
 use k::batch as b;
 
 impl Page {
@@ -15,18 +14,19 @@ impl Page {
         self.dock.update(cx, |dock, cx| dock.set_ready(ready, cx));
     }
 
-    /// The selected cards by what can be done with them.
-    pub(super) fn chosen(&self, cx: &App) -> Chosen {
+    /// Sort the selected cards by what can be done with them. Call it when the
+    /// selection, the board or the catalog changed.
+    pub(super) fn sort_chosen(&mut self, cx: &App) {
         let keys = self.list.read(cx).selected_keys();
         let catalog = self.catalog.as_ref().map(groups::Prepared::catalog);
         let board = self.board.as_ref();
-        board.map_or_else(Chosen::default, |board| board.chosen(catalog, &keys))
+        self.chosen = board.map_or_else(Chosen::default, |board| board.chosen(catalog, &keys));
     }
 
     pub(super) fn bulk_dock(&self, cx: &Context<Self>) -> Option<BulkDockFrame> {
         let dock = BulkDock::frame(&self.dock, "project", t(c::bulkBarAriaLabel), cx)?;
         let selected = self.list.read(cx).selection().len().to_string();
-        let chosen = self.chosen(cx);
+        let chosen = &self.chosen;
         let wait = self.board.as_ref()?.lock_reason();
         let install = write(
             "project-bulk-install",
@@ -48,19 +48,10 @@ impl Page {
                 button.icon(IconName::Minus).on_click(ask)
             },
         );
-        let clear = Button::new("project-bulk-clear", t(b::clear))
-            .ghost()
-            .icon(IconName::Close)
-            .accessible_name(t(c::bulkBarClearSelectionLabel))
-            .on_click(cx.listener(|page, _, _, cx| {
-                page.list.update(cx, |list, cx| list.clear_selection(cx))
-            }));
         Some(
             dock.count(t_with(c::bulkBarSelectedCount, &[("count", &selected)]))
                 .action("install", install)
-                .action("remove", remove)
-                .divider()
-                .action("clear", clear),
+                .action("remove", remove),
         )
     }
 }

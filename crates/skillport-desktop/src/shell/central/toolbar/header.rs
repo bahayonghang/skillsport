@@ -5,7 +5,7 @@ use gpui::Pixels;
 
 use super::super::*;
 use super::{icon_menu, menu, secondary_add_menu};
-use crate::ui::skill_card::presentation_toggle;
+use crate::ui::skill_card::{presentation_item, presentation_toggle, presentation_toggle_width};
 use crate::ui::{semantic_icons, ButtonVariant, Icon};
 
 /// Measured-width progressive degradation tiers for the Central header action strip.
@@ -82,19 +82,12 @@ impl CentralPage {
         let check_disabled = resolved.check_disabled;
         let center_disabled = resolved.center_disabled;
 
-        let toggle = if open {
-            (IconName::PanelLeftClose, v::sidebarCollapse)
-        } else {
-            (IconName::PanelLeftOpen, v::sidebarExpand)
-        };
         let add_full = t(c::addSkillLauncher::label);
         let add_short = t(c::actions::addSkillShort);
         let center_full = t(c::updateCenter::openButton);
         let center_short = t(c::actions::updateCenterShort);
         let more_label = self.more_label(cx);
         let presentation = self.view.presentation;
-        let list_label = t(keys::skillCard::list);
-        let grid_label = t(keys::skillCard::grid);
 
         let add_items = self.add_menu_items(cx);
         let more_items = self.more_items(cx);
@@ -110,8 +103,7 @@ impl CentralPage {
             let btn_chrome = spacing::MD * 2.0 + size::ICON + spacing::SM + spacing::XS;
             let menu_icon_chrome = btn_chrome + size::ICON + spacing::SM;
             let menu_text_chrome = spacing::MD * 2.0 + size::ICON + spacing::SM + spacing::XS;
-            let presentation_w =
-                spacing::XS * 4.0 + spacing::MD * 4.0 + mw(&list_label) + mw(&grid_label);
+            let presentation_w = presentation_toggle_width(window, cx);
             let widths = HeaderWidths {
                 full: icon_w
                     + presentation_w
@@ -142,16 +134,8 @@ impl CentralPage {
             let tier =
                 available.map_or(HeaderTier::Full, |avail| select_header_tier(avail, widths));
 
-            let facets_toggle = div()
-                .debug_selector(|| "central-facets-toggle".into())
-                .child(
-                    IconButton::new("central-toggle", toggle.0, t(toggle.1))
-                        .expanded(open)
-                        .on_click(move |_, window, cx| {
-                            facet_panel.update(cx, |panel, cx| panel.toggle_open(window, cx))
-                        }),
-                )
-                .into_any_element();
+            let facets_toggle =
+                FacetPanelState::toggle_button(&facet_panel, "central", open).into_any_element();
 
             let check_cta =
                 header_check_cta(tier, check_full, check_short, check_disabled, page.clone());
@@ -313,23 +297,7 @@ impl CentralPage {
         center_disabled: bool,
         cx: &Context<Self>,
     ) -> Vec<MenuItem> {
-        let mut items = Vec::new();
-        let next_presentation = match presentation {
-            Presentation::List => Presentation::Grid,
-            Presentation::Grid => Presentation::List,
-        };
-        let view_key = match next_presentation {
-            Presentation::List => c::actions::switchToList,
-            Presentation::Grid => c::actions::switchToGrid,
-        };
-        let cards = self.list.clone();
-        items.push(MenuItem::new(
-            "overflow-presentation",
-            t(view_key),
-            move |_, cx| {
-                cards.update(cx, |list, cx| list.set_presentation(next_presentation, cx));
-            },
-        ));
+        let mut items = vec![presentation_item(presentation, self.list.clone())];
         items.extend(self.add_menu_items(cx));
         let page_center = cx.weak_entity();
         items.push(

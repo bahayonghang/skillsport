@@ -181,9 +181,9 @@ pub enum Dots {
 pub struct CardModel<A> {
     pub key: SharedString,
     pub name: SharedString,
-    /// Hovering the name shows all of it. Off in Central, whose behaviour
-    /// 2.6 leaves alone.
-    pub name_tooltip: bool,
+    /// Hovering the name or the description shows all of it. Off in Central,
+    /// whose behaviour 2.6 leaves alone.
+    pub full_text_tooltips: bool,
     pub summary: Option<Summary>,
     /// Right after the name (list) / in the footer (grid).
     pub source: Option<Chip>,
@@ -221,7 +221,7 @@ impl<A> CardModel<A> {
         Self {
             key: core.key.clone(),
             name: core.name.clone(),
-            name_tooltip: true,
+            full_text_tooltips: true,
             summary: summary(core),
             source: None,
             source_dot: None,
@@ -314,7 +314,7 @@ impl Scenario for CentralCard {
         let mut model = CardModel::new(&self.core);
         model.selectable = true;
         model.detail = Some(CentralAction::Detail);
-        model.name_tooltip = false;
+        model.full_text_tooltips = false;
         model.add_tag = Some(CentralAction::Tags);
         model.tags = self.tags.clone();
         model.platforms = self.installed.clone();

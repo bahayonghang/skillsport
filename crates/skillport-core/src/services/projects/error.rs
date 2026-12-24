@@ -83,6 +83,13 @@ pub enum ProjectsError {
     #[error("No project skill is installed at '{0}'")]
     LocationNotInstalled(String),
 
+    /// Files are where a link was shown or recorded. Their owner was not told
+    /// that a removal deletes them, so it is refused.
+    #[error(
+        "'{0}' has changed: a real folder or file is there instead of a link. Nothing was removed; rescan the project"
+    )]
+    LocationChanged(String),
+
     #[error("Skills cannot be installed into '{0}'")]
     LocationNotInstallable(String),
 

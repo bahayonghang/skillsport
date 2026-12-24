@@ -13,15 +13,20 @@ use gpui::{AnyElement, App, AppContext as _, Entity, IntoElement, Window};
 
 /// The layout of a page's list: the stored one, unless `--perf-cards` overrides
 /// the page this run measures.
-pub(super) fn presentation(page: PerfPage, cx: &App) -> Presentation {
-    match perf::cards().filter(|_| perf::measures(page)) {
+pub(super) fn presentation(page: ListPage, cx: &App) -> Presentation {
+    let measured = match page {
+        ListPage::Central => Some(PerfPage::Central),
+        ListPage::Platform => Some(PerfPage::Platform),
+        ListPage::Project => Some(PerfPage::Project),
+        _ => None,
+    };
+    match measured
+        .filter(|page| perf::measures(*page))
+        .and_then(|_| perf::cards())
+    {
         Some(CardsLayout::Grid) => Presentation::Grid,
         Some(CardsLayout::List) => Presentation::List,
-        None => SettingsModel::global(cx).read(cx).presentation(match page {
-            PerfPage::Central => ListPage::Central,
-            PerfPage::Platform => ListPage::Platform,
-            PerfPage::Project => ListPage::Project,
-        }),
+        None => SettingsModel::global(cx).read(cx).presentation(page),
     }
 }
 

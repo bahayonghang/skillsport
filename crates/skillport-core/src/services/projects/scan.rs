@@ -207,11 +207,28 @@ pub(super) async fn find_universal_copy(
 /// What a project scan learned from the disk.
 struct ScanResult {
     found: Vec<ProjectSkillInstallation>,
-    /// `(skill_id, agent_id)` of disabled platforms' rows to leave alone.
+    /// `(skill_id, agent_id)` of disabled platforms' rows that stay.
     kept: Vec<(String, String)>,
+    /// Those of them where a link or a directory took the other's place.
+    changed: Vec<ProjectSkillInstallation>,
 }
 
-/// 扫描已启用平台的目录。停用平台的目录不扫描，但它已有的记录只要目录还在就保留。
+/// `row` as it is on disk now, if a link or a directory took the other's
+/// place or the link leads elsewhere. What cannot be inspected is as recorded.
+fn relinked(row: &ProjectSkillInstallation) -> Option<ProjectSkillInstallation> {
+    let path = Path::new(&row.installed_path);
+    std::fs::symlink_metadata(path).ok()?;
+    let (link_type, symlink_target) = detect_project_link_type(path);
+    let same = row.link_type == link_type && row.symlink_target == symlink_target;
+    (!same).then(|| ProjectSkillInstallation {
+        link_type,
+        symlink_target,
+        ..row.clone()
+    })
+}
+
+/// 扫描已启用平台的目录。停用平台的目录不扫描，但它已有的记录只要目录还在就保留，
+/// 并按磁盘现状更新链接方式：移除时靠它判断要不要先确认。
 /// 来源以位置为准：位置已登记为中央来源时，换到另一个共用平台名下仍是中央来源。
 fn scan_project_blocking(
     project: &db::Project,
@@ -226,12 +243,16 @@ fn scan_project_blocking(
         .partition(|agent| agent.is_enabled);
     let disabled: HashSet<&str> = disabled.iter().map(|agent| agent.id.as_str()).collect();
 
-    let kept = existing
+    let staying: Vec<_> = existing
         .iter()
         .filter(|row| disabled.contains(row.agent_id.as_str()))
         .filter(|row| skill_dir_may_exist(Path::new(&row.installed_path)))
+        .collect();
+    let kept = staying
+        .iter()
         .map(|row| (row.skill_id.clone(), row.agent_id.clone()))
         .collect();
+    let changed = staying.into_iter().filter_map(relinked).collect();
 
     let central: HashSet<_> = locate_rows_blocking(existing)
         .into_iter()
@@ -250,7 +271,11 @@ fn scan_project_blocking(
             row
         })
         .collect();
-    ScanResult { found, kept }
+    ScanResult {
+        found,
+        kept,
+        changed,
+    }
 }
 
 /// Like the scan itself, a link counts only while it leads somewhere. A path
@@ -281,7 +306,11 @@ pub async fn rescan_project(pool: &DbPool, project_id: &str) -> Result<usize, Pr
     let now = Utc::now().to_rfc3339();
     let existing = projects_repo::list_project_skill_installations(pool, project_id).await?;
     let scanned_at = now.clone();
-    let ScanResult { mut found, kept } = crate::fs_util::run_blocking_fs_with(
+    let ScanResult {
+        mut found,
+        kept,
+        changed,
+    } = crate::fs_util::run_blocking_fs_with(
         "project scan",
         move || {
             Ok(scan_project_blocking(
@@ -295,6 +324,7 @@ pub async fn rescan_project(pool: &DbPool, project_id: &str) -> Result<usize, Pr
     )
     .await?;
     mark_central_links(pool, &mut found).await?;
+    found.extend(changed);
 
     projects_repo::persist_project_skill_scan(pool, project_id, &found, &kept, &now).await?;
 

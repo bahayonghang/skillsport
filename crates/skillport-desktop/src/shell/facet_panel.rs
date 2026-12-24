@@ -1,19 +1,22 @@
 //! Expansion rule, stored pin and collapsed groups of an in-page facet panel.
 //!
 //! The panel is open when the user toggled it open in this session, otherwise
-//! when it is pinned or the window reaches [`size::CENTRAL_FACETS_BREAKPOINT`].
+//! when it is pinned or the window reaches [`size::FACETS_BREAKPOINT`].
 //! Each page holds its own entity, so a manual toggle never reaches another
 //! page; a page that is rebuilt on navigation keeps the entity in its `Slot`.
 //! The pin is one stored preference (`central_sidebar_pinned_v2`) for all pages.
 
 use std::collections::HashSet;
 
-use gpui::{App, Context, Entity, SharedString, Subscription, Window};
+use gpui::{
+    App, Context, Div, Entity, InteractiveElement as _, ParentElement as _, SharedString,
+    Subscription, Window,
+};
 
-use crate::i18n::{keys::central::v2 as v, t_with};
+use crate::i18n::{keys::central::v2 as v, t, t_with};
 use crate::models::settings::SettingsModel;
 use crate::theme::tokens::size;
-use crate::ui::{FacetPanel, FacetSectionHeader, FacetSectionTier};
+use crate::ui::{FacetPanel, FacetSectionHeader, FacetSectionTier, IconButton, IconName};
 
 pub struct FacetPanelState {
     settings: Entity<SettingsModel>,
@@ -36,8 +39,8 @@ impl FacetPanelState {
 
     pub fn is_open(&self, window: &Window, cx: &App) -> bool {
         self.manual.unwrap_or_else(|| {
-            self.settings.read(cx).central_sidebar_pinned()
-                || window.viewport_size().width >= size::CENTRAL_FACETS_BREAKPOINT
+            self.settings.read(cx).facets_pinned()
+                || window.viewport_size().width >= size::FACETS_BREAKPOINT
         })
     }
 
@@ -46,11 +49,31 @@ impl FacetPanelState {
         cx.notify();
     }
 
+    /// The button of a page header that opens and closes the panel, tagged
+    /// `<scope>-facets-toggle`. `open` is what the page drew.
+    pub fn toggle_button(this: &Entity<Self>, scope: &'static str, open: bool) -> Div {
+        let (icon, label) = if open {
+            (IconName::PanelLeftClose, v::sidebarCollapse)
+        } else {
+            (IconName::PanelLeftOpen, v::sidebarExpand)
+        };
+        let panel = this.clone();
+        let id = SharedString::from(format!("{scope}-facets-toggle"));
+        let tag = id.to_string();
+        let button =
+            IconButton::new(id, icon, t(label))
+                .expanded(open)
+                .on_click(move |_, window, cx| {
+                    panel.update(cx, |panel, cx| panel.toggle_open(window, cx))
+                });
+        gpui::div().debug_selector(move || tag).child(button)
+    }
+
     fn toggle_pin(&mut self, cx: &mut Context<Self>) {
         self.manual = None;
         self.settings.update(cx, |settings, cx| {
-            let pinned = settings.central_sidebar_pinned();
-            settings.set_central_sidebar_pinned(!pinned, cx)
+            let pinned = settings.facets_pinned();
+            settings.set_facets_pinned(!pinned, cx)
         });
         cx.notify();
     }
@@ -115,7 +138,7 @@ impl FacetPanelState {
     ) -> FacetPanel {
         let state = this.read(cx);
         let expanded = state.collapsed.is_empty();
-        let pinned = state.settings.read(cx).central_sidebar_pinned();
+        let pinned = state.settings.read(cx).facets_pinned();
         let [collapse, expand] = names;
         let (folding, pinning) = (this.clone(), this.clone());
         FacetPanel::new(scope)

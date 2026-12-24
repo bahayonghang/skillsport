@@ -29,7 +29,10 @@ pub use card::SkillCard;
 pub use columns::ListColumn;
 pub use groups::CardGroup;
 pub use layout::{grid_columns, grid_rows, row_items, row_of, Presentation};
-pub use list::{presentation_toggle, CardList, CardListEvent, SKELETON_COUNT};
+pub use list::{
+    presentation_item, presentation_toggle, presentation_toggle_width, CardList, CardListEvent,
+    SKELETON_COUNT,
+};
 pub use model::{
     install_dots, path_basename, placement_status, platform_origin, repo_color_index, summary,
     unique_projects, visible, ActionSpec, CardGlyph, CardModel, Chip, Dots, Stat, Summary,

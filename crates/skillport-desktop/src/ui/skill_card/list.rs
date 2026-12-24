@@ -33,7 +33,7 @@ use crate::theme::typography::{self, FontScale};
 use crate::ui::VirtualListScrollHandle;
 
 mod rows;
-pub use rows::presentation_toggle;
+pub use rows::{presentation_item, presentation_toggle, presentation_toggle_width};
 
 /// Skeleton rows / cards shown while a page loads.
 pub const SKELETON_COUNT: usize = 6;

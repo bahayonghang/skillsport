@@ -7,6 +7,7 @@ use gpui::{px, size, Pixels, TestAppContext, VisualTestContext};
 use skillport_core::{db, runtime};
 use skillport_desktop::i18n::Language;
 use skillport_desktop::shell::route::Route;
+use skillport_desktop::theme::{self, tokens};
 
 use super::fixture::{
     block, cards, eventually, eventually_eq, go, has_label, nodes, open, ready, shown, tab_to,
@@ -206,10 +207,54 @@ fn the_select_menu_and_the_dock_act_on_the_current_manageable_results(cx: &mut T
     // Other categories only uninstall.
     go(&page, cx, Route::Platform("hermes".into()));
     wait(cx, "skill-card-gadget");
-    choose(&page, cx, "platform-select", "menu-item-select-results");
+    ready(&page.h, cx);
+    tap(cx, "platform-select");
+    wait(cx, "menu-item-select-results");
+    assert!(
+        !shown(cx, "menu-item-select-universal"),
+        "only coding platforms compare installs"
+    );
+    tap(cx, "menu-item-select-results");
     wait(cx, "platform-bulk-uninstall");
     eventually!(cx, shown(cx, "platform-bulk-clear"));
     assert!(!shown(cx, "platform-bulk-install"));
+}
+
+/// Whether something as large as a button is filled like a primary one.
+fn primary(cx: &mut VisualTestContext) -> bool {
+    redraw(cx);
+    cx.update(|window, cx| {
+        let accent = theme::tokens(cx).accent.into();
+        let scale = window.scale_factor();
+        let least = (f32::from(tokens::size::CONTROL_H) - 4.) * scale;
+        window.painted_quads().iter().any(|quad| {
+            let area = quad.bounds.size;
+            quad.background.as_solid() == Some(accent)
+                && area.width.as_f32() >= least
+                && area.height.as_f32() >= least
+        })
+    })
+}
+
+#[gpui::test]
+fn the_page_and_its_dock_have_no_primary_button(cx: &mut TestAppContext) {
+    let (page, cx) = open(cx, "claude-code", |seed| async move {
+        seed.central("alpha").await;
+        seed.user("alpha", "alpha").await;
+        seed.plugin("extra", "extra", "demo").await;
+    });
+    for width in [1440., 760.] {
+        cx.simulate_resize(size(px(width), px(900.)));
+        choose(&page, cx, "platform-select", "menu-item-select-results");
+        wait(cx, "platform-bulk-install");
+        assert!(!primary(cx), "{width}: nothing outranks the other commands");
+        tap(cx, "platform-bulk-clear");
+    }
+    choose(&page, cx, "platform-select", "menu-item-select-results");
+    ready(&page.h, cx);
+    tap(cx, "platform-bulk-install");
+    tap(cx, "install-target-codex");
+    eventually!(cx, primary(cx), "the dialog of the action has one");
 }
 
 #[gpui::test]

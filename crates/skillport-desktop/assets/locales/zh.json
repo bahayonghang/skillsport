@@ -342,6 +342,7 @@
       "denied": "没有访问权限。"
     },
     "projects": {
+      "location_changed": "这个位置已经变了：原来的链接变成了真实文件夹或文件。没有移除任何内容，请重新扫描项目后再试。",
       "skill_file_invalid_utf8": "文件不是 UTF-8 文本。",
       "skill_file_missing": "技能目录中没有这个文件或文件夹。",
       "skill_file_too_large": "文件过大，无法打开。",
@@ -3334,7 +3335,6 @@
     "batch": {
       "install": "安装到平台（{{count}}）",
       "remove": "从项目移除（{{count}}）",
-      "clear": "清除选择",
       "unavailable": "不可用：{{reason}}",
       "noneCentral": "所选技能都不在中央技能库中",
       "noneInstalled": "所选技能都没有安装在此项目中",

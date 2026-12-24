@@ -247,6 +247,8 @@ skillport-cli projects uninstall . <uid> --agent claude-code --yes
 多个 Agent 可以共用一个项目目录：Codex、Antigravity、OpenCode 等 Universal Agent 都使用
 `.agents/skills`。这两个命令按目录处理，传入其中任一 Agent 的 `id` 都会找到同一份技能。
 技能已在该目录中时 `alreadyInstalled` 为 `true`；卸载会对共用该目录的所有 Agent 生效。
+记录为链接的位置如果已变成真实文件夹或文件，卸载会失败且不删除任何内容；请先在桌面应用中重新扫描
+项目再试。
 
 `projects add` 结果中的 `skillCount` 是技能数，不是平台数。同一个中央技能无论装到多少 Agent
 或目录都只算一个，项目自带的技能每个目录算一个。扫描失败时为 `null`。

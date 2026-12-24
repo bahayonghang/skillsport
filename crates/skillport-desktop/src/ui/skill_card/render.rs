@@ -164,7 +164,7 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 }))
                 .children(model.summary.as_ref().map(|s| {
                     let key = model.key.clone();
-                    summary(s, &tokens)
+                    summary(s, model.full_text_tooltips, &tokens)
                         .debug_selector(move || format!("skill-card-summary-{key}"))
                         .flex_1()
                         .truncate()
@@ -221,7 +221,7 @@ pub(super) fn name<A: Copy + 'static>(
         .semibold()
         .text_color(tokens.ink)
         .child(model.name.clone());
-    if model.name_tooltip {
+    if model.full_text_tooltips {
         let full = model.name.clone();
         name = name.tooltip(move |window, cx| flat_tooltip(full.clone(), window, cx));
     }
@@ -254,8 +254,8 @@ pub(super) fn name<A: Copy + 'static>(
     name
 }
 
-fn summary(summary: &Summary, tokens: &Tokens) -> Stateful<Div> {
-    let mut text = div()
+fn summary(summary: &Summary, full: bool, tokens: &Tokens) -> Stateful<Div> {
+    let text = div()
         .id("summary")
         .min_w_0()
         .text_role(if summary.mono {
@@ -265,13 +265,27 @@ fn summary(summary: &Summary, tokens: &Tokens) -> Stateful<Div> {
         })
         .text_color(tokens.muted)
         .child(summary.text.clone());
-    if summary.ai {
-        let label: SharedString = t(keys::common::aiSummaryLabel);
-        text = text
-            .aria_label(label.clone())
-            .tooltip(move |window, cx| flat_tooltip(label.clone(), window, cx));
+    explain_summary(text, summary, full)
+}
+
+/// What hovering the summary says: that it is an AI summary, and with `full`
+/// the text its lines cut off.
+pub(super) fn explain_summary(
+    mut text: Stateful<Div>,
+    summary: &Summary,
+    full: bool,
+) -> Stateful<Div> {
+    let label = summary.ai.then(|| t(keys::common::aiSummaryLabel));
+    if let Some(label) = &label {
+        text = text.aria_label(label.clone());
     }
-    text
+    let tip: SharedString = match (label, full) {
+        (Some(label), true) => format!("{label} · {}", summary.text).into(),
+        (Some(label), false) => label,
+        (None, true) => summary.text.clone(),
+        (None, false) => return text,
+    };
+    text.tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
 }
 
 /// A wash chip with an optional glyph; truncates, the tooltip has the rest.
@@ -381,6 +395,7 @@ pub(super) fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElemen
         .flex_row()
         .items_center()
         .gap(geo::DOT_GAP)
+        .flex_grow_1()
         .h(size::BADGE_H)
         .aria_label(tip.clone())
         .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx));

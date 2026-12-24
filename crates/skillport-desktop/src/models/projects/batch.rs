@@ -7,10 +7,13 @@ use skillport_core::services::projects::LocationInstall;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Step {
     /// Never replaces anything.
-    Install { skill: String, target: SkillsDirId },
+    Install {
+        skill: String,
+        target: SkillsDirId,
+    },
     Remove {
         skill: String,
-        location: SkillLocationId,
+        seen: Seen,
     },
 }
 
@@ -57,10 +60,10 @@ impl Step {
                 target,
                 symlink,
             },
-            Self::Remove { skill, location } => Change::RemoveLocations {
+            Self::Remove { skill, seen } => Change::RemoveLocations {
                 id,
                 skill,
-                locations: vec![location],
+                seen: vec![seen],
             },
         }
     }
@@ -90,14 +93,14 @@ impl ProjectsModel {
             .into_iter()
             .filter(|step| match step {
                 Step::Install { .. } => true,
-                Step::Remove { location, .. } => dirs.contains_key(location),
+                Step::Remove { seen, .. } => dirs.contains_key(&seen.location),
             })
             .collect();
         batch.skipped = all - steps.len();
         for step in &steps {
             let (skill, dir) = match step {
                 Step::Install { skill, target } => (skill, target.clone()),
-                Step::Remove { skill, location } => (skill, dirs[location].clone()),
+                Step::Remove { skill, seen } => (skill, dirs[&seen.location].clone()),
             };
             self.begin(id, skill, [dir]);
         }

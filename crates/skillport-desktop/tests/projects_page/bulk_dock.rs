@@ -112,6 +112,9 @@ fn a_selection_spans_both_groups_and_outlives_view_detail_and_moves(cx: &mut Tes
     tap(cx, "skill-card-platform-beta-kiro");
     grouped(cx, "beta", "installed");
     acts_on(cx, 2, 3);
+    view(cx, List);
+    wait(cx, "skill-card-bar-beta");
+    view(cx, Grid);
     tap(cx, "skill-card-platform-beta-kiro");
     grouped(cx, "beta", "available");
     acts_on(cx, 2, 2);

@@ -140,21 +140,25 @@ pub(super) fn column<A>(
         .items_center()
         .gap(spacing::XS)
         .w(width)
-        .flex_shrink_0()
-        .overflow_hidden();
+        .flex_shrink_0();
     let key = model.key.clone();
     match column {
         ListColumn::Tags => {
             let max_w = geo::TAG_MAX_W * (width / geo::TAGS_W);
-            slot.children(tag_chips(model, MAX_TAGS, max_w, tokens))
+            slot.overflow_hidden()
+                .children(tag_chips(model, MAX_TAGS, max_w, tokens))
         }
+        // Not clipped: a long count runs into the gap behind the column.
         ListColumn::Installs => slot.children(dots(model, tokens)),
-        ListColumn::Status => slot.children(model.status.as_ref().map(|status| {
-            chip("status", status, width, tokens)
-                .debug_selector(move || format!("skill-card-status-{key}"))
-        })),
-        ListColumn::Recent => slot.children(recent(model, tokens)),
-        ListColumn::Rank => slot.children(rank(model, tokens)),
+        ListColumn::Status => {
+            slot.overflow_hidden()
+                .children(model.status.as_ref().map(|status| {
+                    chip("status", status, width, tokens)
+                        .debug_selector(move || format!("skill-card-status-{key}"))
+                }))
+        }
+        ListColumn::Recent => slot.overflow_hidden().children(recent(model, tokens)),
+        ListColumn::Rank => slot.overflow_hidden().children(rank(model, tokens)),
     }
     .into_any_element()
 }
@@ -201,6 +205,29 @@ mod tests {
     use gpui::px;
 
     use super::*;
+
+    #[test]
+    fn a_figure_without_a_record_is_muted() {
+        use super::super::model::{rank_stat, recent_stat};
+        use super::super::LifetimeUsage;
+        use crate::i18n::Language;
+        let tokens = Tokens::light();
+        let color = |stat: Stat| {
+            usage("rank", &"key".into(), &stat, &tokens)
+                .style()
+                .text
+                .color
+        };
+        let used = |rank, count| rank_stat(LifetimeUsage { rank, count }, Language::En);
+        assert_ne!(tokens.ink, tokens.muted);
+        assert_eq!(color(recent_stat(3, Language::En)), Some(tokens.ink.into()));
+        assert_eq!(color(used(Some(2), 41)), Some(tokens.ink.into()));
+        assert_eq!(
+            color(recent_stat(0, Language::En)),
+            Some(tokens.muted.into())
+        );
+        assert_eq!(color(used(None, 0)), Some(tokens.muted.into()));
+    }
 
     fn kinds(columns: &RowColumns) -> Vec<ListColumn> {
         columns.iter().map(|(column, _)| *column).collect()
