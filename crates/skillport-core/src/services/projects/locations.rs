@@ -68,7 +68,7 @@ pub enum ProjectSkillOrigin {
     Project,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProjectLinkType {
     Symlink,

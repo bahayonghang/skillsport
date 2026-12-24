@@ -13,6 +13,8 @@ mod dialog;
 mod fixture;
 #[path = "projects_page/list.rs"]
 mod list;
+#[path = "projects_page/stale.rs"]
+mod stale;
 mod support;
 #[path = "projects_page/switches.rs"]
 mod switches;

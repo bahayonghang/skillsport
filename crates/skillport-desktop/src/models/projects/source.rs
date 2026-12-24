@@ -24,7 +24,7 @@ pub enum Change {
     RemoveLocations {
         id: String,
         skill: String,
-        locations: Vec<SkillLocationId>,
+        seen: Vec<Seen>,
     },
 }
 
@@ -227,16 +227,17 @@ impl ProjectsSource for CoreProjectsSource {
                     .await?;
                     Ok(Changed::InstalledAt { id, skill, outcome })
                 }
-                Change::RemoveLocations {
-                    id,
-                    skill,
-                    locations,
-                } => {
+                Change::RemoveLocations { id, skill, seen } => {
                     let mut failed = Vec::new();
-                    for location in locations {
+                    for Seen {
+                        location,
+                        link_type,
+                    } in seen
+                    {
                         let result = async {
                             check_target(&state, "local").await?;
-                            api::remove_project_skill_location(&state, id.clone(), location.clone())
+                            let (id, location) = (id.clone(), location.clone());
+                            api::remove_project_skill_location(&state, id, location, link_type)
                                 .await
                         }
                         .await;

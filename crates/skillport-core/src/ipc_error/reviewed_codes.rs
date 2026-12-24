@@ -127,6 +127,7 @@ pub const REVIEWED_IPC_ERROR_CODES: &[&str] = &[
     "portable_bundle.target_io",
     "portable_bundle.unsafe_entry",
     "portable_bundle.unsupported_version",
+    "projects.location_changed",
     "projects.skill_file_invalid_utf8",
     "projects.skill_file_missing",
     "projects.skill_file_too_large",
@@ -242,6 +243,7 @@ pub(super) fn direct_public_message(code: &str) -> Option<&'static str> {
         "portable_bundle.target_io" => Some("Skill files on the active target could not be read or written."),
         "portable_bundle.unsafe_entry" => Some("The bundle contains an unsafe or unsupported entry."),
         "portable_bundle.unsupported_version" => Some("The bundle was created by a newer SkillPort version."),
+        "projects.location_changed" => Some("This location has changed: a real folder or file is there instead of a link. Nothing was removed. Rescan the project and try again."),
         "projects.skill_file_invalid_utf8" => Some("The file is not UTF-8 text."),
         "projects.skill_file_missing" => {
             Some("There is no such file or folder in the skill directory.")

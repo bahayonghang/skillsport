@@ -489,7 +489,7 @@ impl Render for Install {
             skill.is_some_and(|(id, skills)| skills.iter().any(|s| &s.id == id))
         };
         let disabled = m.busy()
-            || m.is_scanning(&self.project.id)
+            || m.settling(&self.project.id)
             || self.checked.is_empty()
             || match &self.many {
                 Some(many) => !many.run.writable(cx),

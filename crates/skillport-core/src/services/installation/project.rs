@@ -635,6 +635,7 @@ fn installation_error_from_projects(error: ProjectsError) -> InstallationError {
         | ProjectsError::SkillNotInstalledInProject { .. }
         | ProjectsError::LocationNotInstalled(_)
         | ProjectsError::LocationNotInstallable(_)
+        | ProjectsError::LocationChanged(_)
         | ProjectsError::SkillPathRefused(_)
         | ProjectsError::Files(_)) => {
             InstallationError::ProjectInstallRecord(remaining.to_string())

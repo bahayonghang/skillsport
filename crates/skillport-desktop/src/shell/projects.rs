@@ -161,7 +161,7 @@ fn row() -> Div {
 
 /// The project's locations as they can be used now.
 fn board(model: &ProjectsModel, id: &str) -> Option<Switchboard> {
-    let lock = if model.is_scanning(id) {
+    let lock = if model.settling(id) {
         Some(Lock::Scan)
     } else {
         model.writing(id).then_some(Lock::Write)

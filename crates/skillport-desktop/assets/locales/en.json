@@ -342,6 +342,7 @@
       "denied": "Permission was denied."
     },
     "projects": {
+      "location_changed": "This location has changed: a real folder or file is there instead of a link. Nothing was removed. Rescan the project and try again.",
       "skill_file_invalid_utf8": "The file is not UTF-8 text.",
       "skill_file_missing": "There is no such file or folder in the skill directory.",
       "skill_file_too_large": "The file is too large to open.",

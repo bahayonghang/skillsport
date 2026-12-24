@@ -43,7 +43,7 @@ impl Page {
         };
         let model = self.deps.model.read(cx);
         let scanning = model.is_scanning(&project.id);
-        let locked = model.writing(&project.id) || scanning;
+        let locked = !model.writable(&project.id);
         let cannot_install = locked || self.board.is_none();
         let presentation = self.list.read(cx).presentation();
         let install = t(k::installFromCentral);

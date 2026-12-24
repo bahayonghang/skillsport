@@ -230,7 +230,7 @@ impl Page {
         };
         let cards = steps.iter().filter_map(|step| match step {
             Step::Install { skill, .. } => Some(skill.clone().into()),
-            Step::Remove { location, .. } => board.holder(location),
+            Step::Remove { seen, .. } => board.holder(&seen.location),
         });
         let cards: Vec<SharedString> = cards.collect();
         let shown = self
@@ -253,10 +253,10 @@ struct Removal {
 impl Removal {
     fn submit(&mut self, cx: &mut Context<Self>) {
         let steps = self.cards.iter().flat_map(|card| {
-            card.locations.iter().map(|(location, path)| {
+            card.locations.iter().map(|(seen, path)| {
                 let step = Step::Remove {
                     skill: card.skill.clone(),
-                    location: location.clone(),
+                    seen: seen.clone(),
                 };
                 (step, format!("{} · {path}", card.name).into())
             })

@@ -71,11 +71,11 @@ impl Question {
             return;
         }
         let places = self.places.iter();
-        let locations: Vec<_> = places.map(|place| place.location.clone()).collect();
+        let seen: Vec<_> = places.map(|place| place.seen.clone()).collect();
         let Subject { project, skill, .. } = &self.subject;
-        self.subject.model.update(cx, |m, cx| {
-            m.remove_locations(project, skill, &locations, cx)
-        });
+        self.subject
+            .model
+            .update(cx, |m, cx| m.remove_locations(project, skill, &seen, cx));
         ui::close_dialog(KEY, w, cx);
     }
 

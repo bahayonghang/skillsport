@@ -11,7 +11,7 @@ use crate::support::ui::{modal_ids, press, redraw};
 /// The row end shows its actions while the mouse is on the row. The mouse
 /// follows the row: Central's answer can still move it.
 #[track_caller]
-fn act(cx: &mut VisualTestContext, card: &str, action: usize) {
+pub fn act(cx: &mut VisualTestContext, card: &str, action: usize) {
     let action = format!("skill-card-action-{card}-{action}");
     ready(cx);
     until(cx, &action, |cx| {

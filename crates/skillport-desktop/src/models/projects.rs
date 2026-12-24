@@ -14,7 +14,8 @@ use skillport_core::events::EventSink;
 use skillport_core::ipc_error::IpcError;
 
 use skillport_core::services::projects::{
-    ProjectDto, ProjectScannedPayload, ProjectSkillLayout, SkillLocationId, SkillsDirId,
+    ProjectDto, ProjectLinkType, ProjectScannedPayload, ProjectSkillLayout, SkillLocationId,
+    SkillsDirId,
 };
 
 use super::core_future::{state_error, task_error, CoreFuture};
@@ -33,6 +34,15 @@ pub enum ProjectsPhase {
     Loading,
     Ready,
     Failed(IpcError),
+}
+
+/// An installed location as the user saw it. Only a link goes without a
+/// question, so a removal says what it was agreed to for: the core keeps files
+/// that have taken the place of a link since.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Seen {
+    pub location: SkillLocationId,
+    pub link_type: ProjectLinkType,
 }
 
 /// A location being written to. It stays busy until the project was read back,
@@ -57,6 +67,8 @@ pub struct ProjectsModel {
     phase: ProjectsPhase,
     projects: Vec<ProjectDto>,
     scanning: HashSet<String>,
+    /// Scanned, but not read back yet: what is shown can be out of date.
+    unread: HashSet<String>,
     rescans: HashMap<String, Task<()>>,
     last_error: Option<IpcError>,
     source: Arc<dyn ProjectsSource>,
@@ -80,6 +92,7 @@ impl ProjectsModel {
             phase: ProjectsPhase::Loading,
             projects: Vec::new(),
             scanning: HashSet::new(),
+            unread: HashSet::new(),
             rescans: HashMap::new(),
             last_error: None,
             source,
@@ -99,6 +112,11 @@ impl ProjectsModel {
 
     pub fn is_scanning(&self, id: &str) -> bool {
         self.scanning.contains(id)
+    }
+
+    /// Whether a scan of project `id` runs, or its result is not read yet.
+    pub fn settling(&self, id: &str) -> bool {
+        self.is_scanning(id) || self.unread.contains(id)
     }
 
     /// The last failed pin / rescan, for a toast.
@@ -126,6 +144,7 @@ impl ProjectsModel {
         self.load_task = None;
         self.projects.clear();
         self.scanning.clear();
+        self.unread.clear();
         self.rescans.clear();
         self.pins.clear();
         self.last_error = None;
@@ -263,6 +282,7 @@ impl ProjectsModel {
     fn finish_scan(&mut self, id: &str, count: u32, cx: &mut Context<Self>) {
         self.scanning.remove(id);
         if self.update_project(id, |p| p.skill_count = count) {
+            self.unread.insert(id.to_owned());
             self.invalidate_list();
             self.load_skills(id, cx);
         }
@@ -290,7 +310,7 @@ impl ProjectsModel {
 
     /// Whether anything of project `id` can be written now.
     pub fn writable(&self, id: &str) -> bool {
-        self.local && !self.writing(id) && !self.is_scanning(id)
+        self.local && !self.writing(id) && !self.settling(id)
     }
 
     /// Whether a write runs, or its result in project `id` is not read yet.
@@ -312,6 +332,7 @@ impl ProjectsModel {
                 let reply = work.await.unwrap_or_else(|_| Err(task_error()));
                 this.update(cx, |m, cx| {
                     m.reads.remove(&id);
+                    m.unread.remove(&id);
                     m.pending.retain(|p| p.project != id || !p.written);
                     match reply {
                         Ok(data) => {
@@ -358,7 +379,7 @@ impl ProjectsModel {
         symlink: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_scanning(id) && self.layout(id).is_some() && !agents.is_empty() {
+        if !self.settling(id) && self.layout(id).is_some() && !agents.is_empty() {
             self.change(
                 Change::Install {
                     id: id.into(),
@@ -400,26 +421,28 @@ impl ProjectsModel {
         &mut self,
         id: &str,
         skill: &str,
-        locations: &[SkillLocationId],
+        seen: &[Seen],
         cx: &mut Context<Self>,
     ) {
         let Some(layout) = self.layout(id).filter(|_| self.writable(id)) else {
             return;
         };
         let cards = layout.installed.iter().filter(|s| s.skill_id == skill);
-        let (locations, dirs): (Vec<_>, Vec<_>) = cards
+        let (seen, dirs): (Vec<_>, Vec<_>) = cards
             .flat_map(|card| &card.locations)
-            .filter(|location| locations.contains(&location.id))
-            .map(|location| (location.id.clone(), location.skills_dir.clone()))
+            .filter_map(|location| {
+                let seen = seen.iter().find(|seen| seen.location == location.id)?;
+                Some((seen.clone(), location.skills_dir.clone()))
+            })
             .unzip();
-        if locations.is_empty() {
+        if seen.is_empty() {
             return;
         }
         self.begin(id, skill, dirs);
         let change = Change::RemoveLocations {
             id: id.into(),
             skill: skill.into(),
-            locations,
+            seen,
         };
         self.change(change, cx);
     }
@@ -487,6 +510,7 @@ impl ProjectsModel {
                                 m.rescans.remove(id);
                                 m.pins.remove(id);
                                 m.scanning.remove(id);
+                                m.unread.remove(id);
                                 m.pending.retain(|p| p.project != *id);
                             }
                         }
