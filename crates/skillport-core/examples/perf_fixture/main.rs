@@ -11,6 +11,17 @@
 //! <out>/fixture.json                manifest (seed, count, content digest)
 //! ```
 //!
+//! Two options add install records for the platform and project pages; without
+//! them the output is the same as before they existed:
+//!
+//! ```text
+//! --platform-installs <n>   link the first n skills into Claude Code
+//!                           (<out>/home/.claude/skills)
+//! --project-installs <n>    add one project with the first n skills installed
+//!                           into the shared .agents/skills directory
+//!                           (<out>/home/projects/perf-project)
+//! ```
+//!
 //! The database is not written by hand: the generator opens it with
 //! `db::open_database` (migrations and agent seeding exactly as the apps do)
 //! and indexes the skill folders with the real scanner, so the rows are what
@@ -25,6 +36,7 @@
 //!
 //! ```sh
 //! cargo run -p skillport-core --example perf_fixture --release -- --count 5000 --seed 20261209 --out D:/perf/fixture-5k
+//! cargo run -p skillport-core --example perf_fixture --release -- --count 5000 --platform-installs 1000 --project-installs 1000 --out D:/perf/fixture-pages
 //! ```
 
 use std::collections::BTreeMap;
@@ -36,6 +48,12 @@ use sha2::{Digest, Sha256};
 
 const SCHEMA: &str = "skillport.perf-fixture.v1";
 const DEFAULT_SEED: u64 = 20_261_209;
+/// `--platform-installs`: the platform and its skills folder under the home.
+const PLATFORM_AGENT: &str = "claude-code";
+const PLATFORM_DIR: &str = ".claude/skills";
+/// `--project-installs`: a platform that uses a project's `.agents/skills`,
+/// the location every project page shows first.
+const PROJECT_AGENT: &str = "codex";
 
 const VERBS: &[&str] = &[
     "analyze",
@@ -245,6 +263,41 @@ fn write_skills(skills_dir: &Path, skills: &[FixtureSkill]) -> std::io::Result<S
         .collect())
 }
 
+/// Link `skills` into `dir`, as a platform install with the symlink method does.
+fn link_skills(dir: &Path, skills_dir: &Path, skills: &[FixtureSkill]) -> Result<(), String> {
+    use skillport_core::services::installation::{create_symlink, symlink_target_path};
+    fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    for skill in skills {
+        let target = symlink_target_path(dir, &skills_dir.join(&skill.name));
+        create_symlink(&target, &dir.join(&skill.name)).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Add the project and install `skills` from Central; returns what a scan of
+/// the project finds.
+async fn install_project(
+    pool: &skillport_core::db::DbPool,
+    dir: &Path,
+    skills: &[FixtureSkill],
+) -> Result<usize, String> {
+    use skillport_core::services::projects::{
+        add_project_impl, install_skill_to_project_impl, rescan_project_impl,
+    };
+    fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    let project = add_project_impl(pool, &dir.to_string_lossy())
+        .await
+        .map_err(|error| error.to_string())?;
+    for skill in skills {
+        install_skill_to_project_impl(pool, &project.id, &skill.name, PROJECT_AGENT, "symlink")
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    rescan_project_impl(pool, &project.id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 /// `<out>` must not hold anything yet: the generator never mixes with or
 /// overwrites existing data.
 fn ensure_empty_target(out: &Path) -> Result<(), String> {
@@ -266,12 +319,18 @@ struct Args {
     count: usize,
     seed: u64,
     out: PathBuf,
+    /// Skills linked into [`PLATFORM_AGENT`]; 0 leaves the platforms empty.
+    platform_installs: usize,
+    /// Skills installed into one project; 0 adds no project.
+    project_installs: usize,
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut count = None;
     let mut seed = DEFAULT_SEED;
     let mut out = None;
+    let mut platform_installs = 0;
+    let mut project_installs = 0;
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -279,15 +338,31 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--count" => count = Some(value()?.parse().map_err(|_| "--count must be a number")?),
             "--seed" => seed = value()?.parse().map_err(|_| "--seed must be a number")?,
             "--out" => out = Some(PathBuf::from(value()?)),
+            "--platform-installs" => {
+                platform_installs = value()?
+                    .parse()
+                    .map_err(|_| "--platform-installs must be a number")?
+            }
+            "--project-installs" => {
+                project_installs = value()?
+                    .parse()
+                    .map_err(|_| "--project-installs must be a number")?
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
+    let count = count
+        .filter(|count| *count > 0)
+        .ok_or("--count <n> (> 0) is required")?;
+    if platform_installs > count || project_installs > count {
+        return Err("installs cannot exceed --count".into());
+    }
     Ok(Args {
-        count: count
-            .filter(|count| *count > 0)
-            .ok_or("--count <n> (> 0) is required")?,
+        count,
         seed,
         out: out.ok_or("--out <dir> is required")?,
+        platform_installs,
+        project_installs,
     })
 }
 
@@ -308,12 +383,17 @@ fn run(args: Args) -> Result<serde_json::Value, String> {
 
     let skills = generate(args.seed, args.count);
     let digest = write_skills(&skills_dir, &skills).map_err(|error| error.to_string())?;
+    if args.platform_installs > 0 {
+        let installs = &skills[..args.platform_installs];
+        link_skills(&home.join(PLATFORM_DIR), &skills_dir, installs)?;
+    }
+    let project_dir = home.join("projects").join("perf-project");
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|error| error.to_string())?;
-    let indexed = runtime.block_on(async {
+    let (indexed, platform_rows, project_rows) = runtime.block_on(async {
         let pool = skillport_core::db::open_database(&skillport_core::paths::app_database_path())
             .await
             .map_err(|error| error.to_string())?;
@@ -323,8 +403,16 @@ fn run(args: Args) -> Result<serde_json::Value, String> {
         let rows = skillport_core::services::central_skills::get_central_skills_impl(&pool)
             .await
             .map_err(|error| error.to_string())?;
+        let platform = skillport_core::db::get_skills_by_agent(&pool, PLATFORM_AGENT)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut project_rows = 0;
+        if args.project_installs > 0 {
+            let installs = &skills[..args.project_installs];
+            project_rows = install_project(&pool, &project_dir, installs).await?;
+        }
         pool.close().await;
-        Ok::<usize, String>(rows.len())
+        Ok::<_, String>((rows.len(), platform.len(), project_rows))
     })?;
     if indexed != args.count {
         return Err(format!(
@@ -332,8 +420,14 @@ fn run(args: Args) -> Result<serde_json::Value, String> {
             args.count
         ));
     }
+    if (platform_rows, project_rows) != (args.platform_installs, args.project_installs) {
+        return Err(format!(
+            "indexed {platform_rows} platform and {project_rows} project installs, expected {} and {}",
+            args.platform_installs, args.project_installs
+        ));
+    }
 
-    let manifest = serde_json::json!({
+    let mut manifest = serde_json::json!({
         "schema": SCHEMA,
         "seed": args.seed,
         "count": args.count,
@@ -344,6 +438,13 @@ fn run(args: Args) -> Result<serde_json::Value, String> {
         "central_rows": indexed,
         "generated_at": chrono::Utc::now().to_rfc3339(),
     });
+    if args.platform_installs > 0 {
+        manifest["platform"] =
+            serde_json::json!({ "agent_id": PLATFORM_AGENT, "skills": platform_rows });
+    }
+    if args.project_installs > 0 {
+        manifest["project"] = serde_json::json!({ "path": project_dir, "skills": project_rows });
+    }
     let text = serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
     fs::write(out.join("fixture.json"), text + "\n").map_err(|error| error.to_string())?;
     Ok(manifest)
@@ -354,7 +455,7 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(error) => {
             eprintln!("perf_fixture: {error}");
-            eprintln!("usage: perf_fixture --count <n> --out <empty dir> [--seed <u64>]");
+            eprintln!("usage: perf_fixture --count <n> --out <empty dir> [--seed <u64>] [--platform-installs <n>] [--project-installs <n>]");
             return ExitCode::from(2);
         }
     };
