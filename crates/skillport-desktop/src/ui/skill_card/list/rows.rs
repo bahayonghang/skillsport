@@ -164,7 +164,14 @@ impl<S: Scenario> CardList<S> {
                     .px(geo::GRID_PAD)
                     .pb(geo::GRID_GAP)
                     .children(items.map(|index| self.card(index, window, cx)))
-                    .children((0..filler).map(|_| div().flex_1().min_w(geo::GRID_MIN_W)))
+                    // The box of a card, so that a short row keeps the columns.
+                    .children((0..filler).map(|_| {
+                        div()
+                            .flex_1()
+                            .min_w(geo::GRID_MIN_W)
+                            .p(geo::GRID_PAD)
+                            .border_1()
+                    }))
                     .into_any_element()
             }
             Line::Spacer => div().w_full().h(self.bottom_clearance).into_any_element(),

@@ -481,6 +481,20 @@ fn grid_navigation_follows_columns(cx: &mut TestAppContext) {
     );
     assert!(revealed_grid(cx, &format!("k{}", expected.min(7))));
 
+    // A row that is not full keeps the columns of the others.
+    let cards = |n: usize| (0..n).map(|i| CentralCard::new(CardCore::new(format!("s{i}"), "s")));
+    list.update(cx, |list, cx| {
+        list.set_cards(cards(same_row + 1).collect(), cx)
+    });
+    redraw(cx);
+    let (above, last) = (
+        get(cx, "skill-card-s0".into()),
+        format!("skill-card-s{same_row}"),
+    );
+    let last = get(cx, last);
+    assert!(last.top() > above.top());
+    assert_eq!((last.left(), last.right()), (above.left(), above.right()));
+
     list.update(cx, |list, cx| list.set_presentation(Presentation::List, cx));
     assert_eq!(events(&view, cx), ["presentation:List"]);
 }
