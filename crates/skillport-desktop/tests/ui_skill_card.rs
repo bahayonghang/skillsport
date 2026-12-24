@@ -688,9 +688,7 @@ fn whole_card_click_opens_detail_with_pointer_cursor_across_all_six_scenarios(
 }
 
 #[gpui::test]
-fn project_card_plain_click_only_activates_focus_without_pointer_cursor_or_action(
-    cx: &mut TestAppContext,
-) {
+fn project_card_plain_click_takes_focus_and_opens_its_detail_once(cx: &mut TestAppContext) {
     use skillport_desktop::ui::skill_card::{ProjectCard, ProjectOrigin};
 
     for presentation in Presentation::ALL {
@@ -700,22 +698,24 @@ fn project_card_plain_click_only_activates_focus_without_pointer_cursor_or_actio
         );
         let (view, cx) = mount_cards(cx, presentation, vec![card], |list| list);
         let body = card_body_point(cx, "proj0", presentation);
-        assert_ne!(
+        assert_eq!(
             hovered_cursor(cx, body).as_deref(),
             Some("PointingHand"),
-            "ProjectCard ({presentation:?}) has no detail action and must not show pointer cursor"
+            "ProjectCard ({presentation:?}) opens its detail and must show it"
         );
+        let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+        for modifiers in [Modifiers::shift(), secondary] {
+            cx.simulate_click(body, modifiers);
+            redraw(cx);
+            assert!(events(&view, cx).is_empty(), "{presentation:?}");
+        }
         cx.simulate_click(body, Modifiers::default());
         redraw(cx);
         let list = cx.update(|_, cx| view.read(cx).list.clone());
         let handle = cx.update(|_, cx| list.focus_handle(cx));
         assert_eq!(cx.update(|_, cx| list.read(cx).active()), Some(0));
         assert!(is_focused(cx, &handle));
-        let events = events(&view, cx);
-        assert!(
-            events.is_empty(),
-            "ProjectCard ({presentation:?}) plain click must emit no action, got {events:?}"
-        );
+        assert_eq!(events(&view, cx), ["proj0:Detail"], "{presentation:?}");
     }
 }
 

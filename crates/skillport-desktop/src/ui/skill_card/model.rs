@@ -491,6 +491,7 @@ impl Scenario for ProjectCard {
             Some(path) => source.tooltip(path.clone()),
             None => source,
         });
+        model.detail = Some(ProjectAction::Detail);
         model.platforms = self.installed.clone();
         if self.origin == ProjectOrigin::Central {
             model.platform_toggles = self.switches.clone();

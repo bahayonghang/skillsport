@@ -1,6 +1,8 @@
 //! Local project inventory, per-project discovery jobs and detail caches.
+mod preview;
 mod source;
 use gpui::EventEmitter;
+pub use preview::{Preview, PreviewModel};
 pub use source::{Change, Changed, CoreProjectsSource, Details, ProjectsSource};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

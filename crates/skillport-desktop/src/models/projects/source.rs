@@ -1,5 +1,6 @@
 use super::*;
 use crate::models::central::library::check_target;
+use crate::views::skill_document::SkillDocument;
 use skillport_core::operations::projects as api;
 use skillport_core::services::projects::{LocationInstall, ProjectSkillOrigin};
 
@@ -54,6 +55,8 @@ pub trait ProjectsSource: Send + Sync + 'static {
     fn set_pinned(&self, id: String, pinned: bool) -> CoreFuture<()>;
     fn rescan(&self, id: String) -> CoreFuture<u32>;
     fn details(&self, id: String) -> CoreFuture<Details>;
+    /// Read the skill of the project at `location`; nothing is written.
+    fn preview(&self, id: String, location: SkillLocationId) -> CoreFuture<Preview>;
     fn change(&self, change: Change) -> CoreFuture<Changed>;
 }
 
@@ -135,6 +138,21 @@ impl ProjectsSource for CoreProjectsSource {
                 summaries,
                 layout,
                 last_scanned_at,
+            })
+        })
+    }
+    fn preview(&self, id: String, location: SkillLocationId) -> CoreFuture<Preview> {
+        let local = self.local();
+        Box::pin(async move {
+            let state = local.await?;
+            let document = "SKILL.md".to_owned();
+            let (document, files) = tokio::join!(
+                api::read_project_skill_file(&state, id.clone(), location.clone(), document),
+                api::list_project_skill_files(&state, id.clone(), location.clone())
+            );
+            Ok(Preview {
+                document: document.map(SkillDocument::parse),
+                files: files.map(Arc::new),
             })
         })
     }

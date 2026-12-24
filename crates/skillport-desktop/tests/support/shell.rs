@@ -10,7 +10,8 @@ use std::time::Duration;
 use gpui::{size, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use skillport_core::services::agents::AgentWithStatus;
 use skillport_core::services::projects::{
-    ProjectDto, ProjectInstallTarget, ProjectLocationMember, ProjectSkillLayout, SkillsDirId,
+    ProjectDto, ProjectInstallTarget, ProjectLocationMember, ProjectSkillLayout, SkillLocationId,
+    SkillsDirId,
 };
 use skillport_core::services::startup::StartupStatus;
 use skillport_core::targets::{TargetKind, TargetSummary};
@@ -25,7 +26,7 @@ use skillport_desktop::models::data_watch::{DataWatchModel, MarkerSource};
 use skillport_desktop::models::import_intent::ImportIntentModel;
 use skillport_desktop::models::platforms::{PlatformModel, PlatformSnapshot, PlatformSource};
 use skillport_desktop::models::projects::{
-    Change, Changed, Details, ProjectsModel, ProjectsSource,
+    Change, Changed, Details, Preview, ProjectsModel, ProjectsSource,
 };
 use skillport_desktop::models::settings::{
     SettingWrites, SettingsDeps, SettingsModel, SettingsStore,
@@ -291,6 +292,9 @@ impl ProjectsSource for Projects {
                 last_scanned_at: None,
             })
         })
+    }
+    fn preview(&self, _: String, _: SkillLocationId) -> CoreFuture<Preview> {
+        Box::pin(async { unreachable!("nothing is installed here") })
     }
     fn change(&self, change: Change) -> CoreFuture<Changed> {
         Box::pin(async move {

@@ -1,5 +1,5 @@
 //! One detail reader shared by the standalone history route and the centered
-//! glass skill detail modal.
+//! glass skill detail modal, and the read-only modal for a project's own skill.
 use gpui::StatefulInteractiveElement as _;
 
 use crate::{
@@ -31,10 +31,13 @@ pub const DRAWER: &str = "skill-detail";
 
 mod explanation;
 mod files;
+mod frame;
 mod metadata;
 pub(crate) use metadata::github_url;
 mod observation;
 mod platforms;
+mod project;
+pub(crate) use project::open_project_preview;
 
 enum Origin<'a> {
     History,
@@ -43,8 +46,17 @@ enum Origin<'a> {
 }
 
 pub fn open_drawer(key: SkillKey, window: &mut Window, cx: &mut App) {
+    open_drawer_then(key, |_, _| {}, window, cx);
+}
+/// [`open_drawer`] for a page that has something to do once it is closed.
+pub(crate) fn open_drawer_then(
+    key: SkillKey,
+    closed: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let view = SkillDetailView::create(key, Origin::Drawer, window, cx);
-    show_drawer(view, window, cx);
+    show_drawer(view, closed, window, cx);
 }
 pub(crate) fn open_platform_drawer(
     key: SkillKey,
@@ -53,10 +65,15 @@ pub(crate) fn open_platform_drawer(
     cx: &mut App,
 ) {
     let view = SkillDetailView::create(key, Origin::Platform(catalog), window, cx);
-    show_drawer(view, window, cx);
+    show_drawer(view, |_, _| {}, window, cx);
 }
 
-fn show_drawer(view: Entity<SkillDetailView>, window: &mut Window, cx: &mut App) {
+fn show_drawer<V: Render>(
+    view: Entity<V>,
+    closed: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
     Dialog::new(DRAWER, t(strings::preview))
         .fixed_height()
         .merged_header()
@@ -65,6 +82,7 @@ fn show_drawer(view: Entity<SkillDetailView>, window: &mut Window, cx: &mut App)
         .width(size::DETAIL_DIALOG_W)
         .max_height(size::DETAIL_DIALOG_H)
         .body(view)
+        .on_close(closed)
         .open(window, cx);
 }
 
@@ -95,7 +113,7 @@ impl SkillDetailView {
             let mut subscriptions = observation::watch(origin, window, cx);
             subscriptions.push(cx.observe(&model, |this, model, cx| {
                 if let DetailState::Ready(detail) = model.read(cx).state() {
-                    this.files.load(detail);
+                    this.files.load(&detail.files);
                 }
                 cx.notify();
             }));
@@ -112,115 +130,15 @@ impl SkillDetailView {
     }
 
     pub(super) fn card_border(&self, cx: &App) -> Tint {
-        let tokens = theme::tokens(cx);
         if self.drawer {
-            tokens.surface_hairline(tokens.step_back_ground())
+            frame::border(cx)
         } else {
-            tokens.border
+            theme::tokens(cx).border
         }
     }
 
     pub(super) fn section(&self, title: SharedString, cx: &App) -> Div {
-        let tokens = theme::tokens(cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(spacing::SM)
-            .p(spacing::LG)
-            .bg(tokens.card_bg)
-            .border_1()
-            .border_color(self.card_border(cx))
-            .rounded(radius::CARD)
-            .flex_shrink_0()
-            .child(div().text_role(TextRole::Title).child(title))
-    }
-
-    fn modal_header(
-        &self,
-        title: SharedString,
-        subtitle: Option<SharedString>,
-        actions: Vec<AnyElement>,
-        window: &Window,
-        cx: &App,
-    ) -> Div {
-        let tokens = theme::tokens(cx);
-        let title_el = with_tooltip(
-            "detail-modal-title",
-            title.clone(),
-            div()
-                .debug_selector(|| "detail-modal-title".into())
-                .w_full()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_role(TextRole::Title)
-                .text_color(tokens.ink)
-                .child(title.clone()),
-        )
-        .w_full()
-        .min_w_0()
-        .overflow_hidden();
-
-        let subtitle_el = subtitle.filter(|s| !s.trim().is_empty()).map(|subtitle| {
-            with_tooltip(
-                "detail-modal-subtitle",
-                subtitle.clone(),
-                div()
-                    .debug_selector(|| "detail-modal-subtitle".into())
-                    .w_full()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_role(TextRole::Meta)
-                    .text_color(tokens.muted)
-                    .child(subtitle.clone()),
-            )
-            .w_full()
-            .min_w_0()
-            .overflow_hidden()
-        });
-
-        let heading = div()
-            .id("detail-modal-heading")
-            .role(Role::Heading)
-            .aria_label(title)
-            .flex()
-            .flex_col()
-            .justify_center()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .child(title_el)
-            .children(subtitle_el);
-
-        let right = div()
-            .debug_selector(|| "detail-modal-actions".into())
-            .flex()
-            .flex_row()
-            .flex_shrink_0()
-            .items_center()
-            .gap(spacing::SM)
-            .children(actions)
-            .child(dialog_close_button(DRAWER, window, cx));
-
-        div()
-            .debug_selector(|| "detail-modal-header".into())
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(spacing::MD)
-            .min_h(size::DIALOG_HEADER_H)
-            .flex_shrink_0()
-            .pl(spacing::XL)
-            .pr(spacing::MD)
-            .py(spacing::XS)
-            .border_b_1()
-            .border_color(tokens.divider)
-            .child(heading)
-            .child(right)
+        frame::section(title, self.card_border(cx), cx)
     }
 
     fn header_install_action(&self, detail: &Detail, cx: &App) -> Option<AnyElement> {
@@ -278,15 +196,8 @@ impl SkillDetailView {
     }
 
     fn ready(&mut self, detail: &Detail, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let tokens = theme::tokens(cx);
         let split = if self.drawer {
-            clamp_dialog_size(
-                window.viewport_size(),
-                size::DETAIL_DIALOG_W,
-                Some(size::DETAIL_DIALOG_H),
-            )
-            .width
-                >= size::DETAIL_SPLIT
+            frame::split(window)
         } else {
             window.viewport_size().width - size::SIDEBAR_MAX_W >= size::DETAIL_SPLIT
         };
@@ -326,53 +237,8 @@ impl SkillDetailView {
                 .flex_col()
                 .child(self.reader.preview(&document.markdown, cx)),
         };
-        let left = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .min_h_0()
-            .gap(spacing::SM)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .debug_selector(|| "skill-tabs".into())
-                    .child(controls),
-            )
-            .child(
-                reader
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .bg(tokens.card_bg)
-                    .border_1()
-                    .border_color(self.card_border(cx))
-                    .rounded(radius::CARD)
-                    .p(spacing::LG)
-                    .overflow_hidden(),
-            );
-        let mut body = div()
-            .flex()
-            .flex_row()
-            .gap(spacing::LG)
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .overflow_hidden()
-            .child(left);
-        if split {
-            body = body.child(
-                div()
-                    .w(size::DETAIL_ASIDE)
-                    .flex_shrink_0()
-                    .h_full()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(self.inspector(detail, cx)),
-            );
-        }
-        body
+        let aside = split.then(|| self.inspector(detail, cx));
+        frame::columns(controls, reader, aside, self.card_border(cx), cx)
     }
 }
 
@@ -438,26 +304,7 @@ impl Render for SkillDetailView {
             }
         };
         if self.drawer {
-            return div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .min_h_0()
-                .overflow_hidden()
-                .child(self.modal_header(title, subtitle, header_actions, window, cx))
-                .child(
-                    div()
-                        .debug_selector(|| "detail-modal-content".into())
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .overflow_hidden()
-                        .px(spacing::XL)
-                        .py(spacing::LG)
-                        .child(body),
-                );
+            return frame::modal(title, subtitle, header_actions, body, window, cx);
         }
         let mut header = PageHeader::new("detail-header", title);
         if let Some(description) = subtitle {
@@ -494,43 +341,9 @@ impl Render for SkillDetailView {
 
 impl SkillDetailView {
     fn inspector(&mut self, detail: &Detail, cx: &mut Context<Self>) -> AnyElement {
-        let document = &detail.document;
-        let mut aside = div()
-            .id("detail-inspector")
-            .debug_selector(|| "detail-inspector".into())
-            .flex()
-            .flex_col()
-            .gap(spacing::LG)
-            .size_full()
-            .min_h_0()
-            .overflow_y_scroll();
-        if !document.yaml.is_empty() {
-            let mut frontmatter = self
-                .section(t(strings::frontmatter), cx)
-                .debug_selector(|| "skill-frontmatter".into());
-            if document.malformed {
-                frontmatter = frontmatter
-                    .child(t(strings::frontmatterRawFallback))
-                    .child(div().text_role(TextRole::Code).child(document.yaml.clone()));
-            } else {
-                for (name, value) in &document.fields {
-                    let value = value
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| serde_norway::to_string(value).unwrap_or_default());
-                    frontmatter = frontmatter
-                        .child(
-                            div()
-                                .text_role(TextRole::Meta)
-                                .text_color(theme::tokens(cx).muted)
-                                .child(name.clone()),
-                        )
-                        .child(div().text_role(TextRole::Body).child(value));
-                }
-            }
-            aside = aside.child(frontmatter);
-        }
-        aside = aside
+        let border = self.card_border(cx);
+        let mut aside = frame::aside()
+            .children(frame::frontmatter(&detail.document, border, cx))
             .child(self.platforms(detail, cx))
             .child(self.file_tree(detail, cx))
             .child(self.metadata(detail, cx))

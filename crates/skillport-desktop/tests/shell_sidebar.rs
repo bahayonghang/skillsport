@@ -14,10 +14,10 @@ use gpui::{
     TestAppContext, VisualTestContext,
 };
 use skillport_core::services::agents::AgentWithStatus;
-use skillport_core::services::projects::ProjectDto;
+use skillport_core::services::projects::{ProjectDto, SkillLocationId};
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::platforms::{PlatformSnapshot, PlatformSource};
-use skillport_desktop::models::projects::{Change, Changed, Details, ProjectsSource};
+use skillport_desktop::models::projects::{Change, Changed, Details, Preview, ProjectsSource};
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::theme::tokens::{size as token_size, spacing};
 use support::shell::{
@@ -491,6 +491,9 @@ impl ProjectsSource for LongProjects {
                 last_scanned_at: None,
             })
         })
+    }
+    fn preview(&self, _: String, _: SkillLocationId) -> CoreFuture<Preview> {
+        Box::pin(async { unreachable!("nothing is installed here") })
     }
     fn change(&self, _: Change) -> CoreFuture<Changed> {
         Box::pin(async { unreachable!("read-only fixture") })
