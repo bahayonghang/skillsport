@@ -230,6 +230,62 @@ fn grouped_cards_share_selection_across_tags_and_repack_after_collapse(cx: &mut 
 }
 
 #[gpui::test]
+fn a_group_without_cards_says_why_and_can_stay_folded(cx: &mut TestAppContext) {
+    use gpui::InteractiveElement as _;
+    use skillport_desktop::ui::skill_card::CardGroup;
+    let groups = |away: bool| {
+        let note = CardGroup::new("one", "One", vec![]).note(|_, _| {
+            gpui::div()
+                .debug_selector(|| "why-empty".into())
+                .size_full()
+                .into_any_element()
+        });
+        let other = CardGroup::new("two", "Two", cards(2));
+        if away {
+            vec![note]
+        } else {
+            vec![note, other]
+        }
+    };
+    for remember in [true, false] {
+        let (view, cx) = mount_cards(cx, Presentation::List, vec![], move |list| {
+            if remember {
+                list.remember_folds()
+            } else {
+                list
+            }
+        });
+        let list = list(&view, cx);
+        let show = |cx: &mut VisualTestContext, away| {
+            list.update(cx, |list, cx| list.set_groups(groups(away), cx));
+            redraw(cx);
+        };
+        show(cx, false);
+        let (heading, note) = (
+            get(cx, "skill-group-one".into()),
+            get(cx, "why-empty".into()),
+        );
+        assert_eq!(note.top(), heading.bottom());
+        assert!(get(cx, "skill-group-two".into()).top() >= note.bottom());
+        // The keyboard only knows cards.
+        let handle = list_focus(&view, cx);
+        focus(cx, &handle);
+        press(cx, "home enter");
+        assert_eq!(events(&view, cx).last().unwrap(), "k0:Detail");
+
+        click_with(cx, heading, Modifiers::default());
+        assert!(find(cx, "why-empty".into()).is_none());
+        let second = get(cx, "skill-group-two".into());
+        click_with(cx, second, Modifiers::default());
+        assert!(find(cx, "skill-card-k0".into()).is_none());
+        show(cx, true);
+        show(cx, false);
+        let folded = find(cx, "skill-card-k0".into()).is_none();
+        assert_eq!(folded, remember, "after the group was away");
+    }
+}
+
+#[gpui::test]
 fn hover_reveals_the_actions_without_moving_the_row(cx: &mut TestAppContext) {
     let (_view, cx) = harness(cx, Presentation::List);
     assert!(!revealed(cx, "k1"), "only the primary action at rest");

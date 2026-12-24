@@ -93,8 +93,9 @@ impl<S: Scenario> CardList<S> {
         rows.map(|row| match self.layout.lines[row].clone() {
             Line::Heading(index) => {
                 let group = &self.layout.sections[index];
-                let key = group.key.clone();
-                let icon = if group.collapsed {
+                let (key, tag) = (group.key.clone(), group.key.clone());
+                let collapsed = self.layout.collapsed.contains(&key);
+                let icon = if collapsed {
                     IconName::ChevronRight
                 } else {
                     IconName::ChevronDown
@@ -106,13 +107,13 @@ impl<S: Scenario> CardList<S> {
                         .all(|c| self.selection.is_selected(&c.core().key));
                     render(index, selected, cx)
                 });
-                let title = if controls.is_some() {
+                let title = if controls.is_some() || !group.counted {
                     group.label.clone()
                 } else {
                     format!("{}  {}", group.label, group.source.len()).into()
                 };
                 div()
-                    .debug_selector(move || format!("skill-group-{key}"))
+                    .debug_selector(move || format!("skill-group-{tag}"))
                     .w_full()
                     .h(geo::ROW_H)
                     .flex()
@@ -124,18 +125,26 @@ impl<S: Scenario> CardList<S> {
                                 .ghost()
                                 .full_width()
                                 .icon(icon)
-                                .expanded(!group.collapsed)
+                                .expanded(!collapsed)
                                 .on_click(move |_, _, cx| {
                                     view.update(cx, |this, cx| {
-                                        let group = &mut this.layout.sections[index];
-                                        group.collapsed = !group.collapsed;
-                                        this.replace(cx);
+                                        let folded = this.is_collapsed(&key);
+                                        this.set_collapsed(&key, !folded, cx);
                                     })
                                     .ok();
                                 }),
                         ),
                     )
                     .children(controls)
+                    .into_any_element()
+            }
+            Line::Note(index) => {
+                let note = self.layout.sections[index].note.clone();
+                div()
+                    .w_full()
+                    .h(geo::ROW_H)
+                    .px(geo::GRID_PAD)
+                    .children(note.map(|draw| draw(window, cx)))
                     .into_any_element()
             }
             Line::Cards(items) if self.presentation == Presentation::List => {
@@ -221,13 +230,13 @@ impl<S: Scenario> Render for CardList<S> {
         if self.loading {
             return root.child(self.render_skeleton());
         }
-        if self.cards.is_empty() {
+        let count = self.cards.len();
+        if count == 0 && self.layout.sections.iter().all(|s| s.note.is_none()) {
             return root;
         }
-        let count = self.cards.len();
         let sizes = self.layout.sizes.clone();
         let step = self.presentation.row_height_at(self.font_scale);
-        if self.perf_hooks {
+        if self.perf_hooks && count > 0 {
             perf::list_rendered(count, window, cx);
             perf::drive_autoscroll(&self.scroll, step * 3.0, window);
         }

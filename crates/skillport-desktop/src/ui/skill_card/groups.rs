@@ -1,18 +1,25 @@
 //! One virtual scroll surface, including collapsible group headings. A
 //! displayed index maps to an underlying card and a packed virtual row.
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui::{size, Pixels, SharedString, Size};
+use gpui::{size, AnyElement, App, Pixels, SharedString, Size, Window};
 
 use super::{nav_target, Nav, Presentation};
 use crate::theme::tokens::skill_card as geo;
 use crate::theme::typography::FontScale;
 
+/// Draws the one row a group without cards can have below its heading.
+pub type GroupNote = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement + Send + Sync>;
+
 pub struct CardGroup<S> {
     pub key: SharedString,
     pub label: SharedString,
     pub cards: Vec<S>,
+    note: Option<GroupNote>,
+    counted: bool,
 }
 
 impl<S> CardGroup<S> {
@@ -25,7 +32,35 @@ impl<S> CardGroup<S> {
             key: key.into(),
             label: label.into(),
             cards,
+            note: None,
+            counted: true,
         }
+    }
+
+    /// Why the group has no cards, as one list row high element.
+    pub fn note(
+        mut self,
+        note: impl Fn(&mut Window, &mut App) -> AnyElement + Send + Sync + 'static,
+    ) -> Self {
+        self.note = Some(Arc::new(note));
+        self
+    }
+
+    /// The number of cards is not known (yet): no number in the heading.
+    pub fn uncounted(mut self) -> Self {
+        self.counted = false;
+        self
+    }
+
+    pub(super) fn section(self, source: Range<usize>) -> (Section, Vec<S>) {
+        let section = Section {
+            key: self.key,
+            label: self.label,
+            source,
+            note: self.note.filter(|_| self.cards.is_empty()),
+            counted: self.counted,
+        };
+        (section, self.cards)
     }
 }
 
@@ -33,12 +68,14 @@ pub(super) struct Section {
     pub key: SharedString,
     pub label: SharedString,
     pub source: Range<usize>,
-    pub collapsed: bool,
+    pub note: Option<GroupNote>,
+    pub counted: bool,
 }
 
 #[derive(Clone)]
 pub(super) enum Line {
     Heading(usize),
+    Note(usize),
     Cards(Range<usize>),
     Spacer,
 }
@@ -46,6 +83,8 @@ pub(super) enum Line {
 #[derive(Default)]
 pub(super) struct Layout {
     pub sections: Vec<Section>,
+    /// The keys of the groups the user folded.
+    pub collapsed: HashSet<SharedString>,
     pub lines: Vec<Line>,
     pub sizes: Rc<Vec<Size<Pixels>>>,
     source: Vec<usize>,
@@ -77,8 +116,12 @@ impl Layout {
             let range = if let Some(group) = self.sections.get(section) {
                 self.lines.push(Line::Heading(section));
                 sizes.push(size(Pixels::ZERO, geo::ROW_H));
-                if group.collapsed {
+                if self.collapsed.contains(&group.key) {
                     continue;
+                }
+                if group.note.is_some() {
+                    self.lines.push(Line::Note(section));
+                    sizes.push(size(Pixels::ZERO, geo::ROW_H));
                 }
                 let start = self.source.len();
                 self.source.extend(group.source.clone());
@@ -126,7 +169,7 @@ impl Layout {
 
 fn cards(line: &Line) -> Option<&Range<usize>> {
     match line {
-        Line::Heading(_) | Line::Spacer => None,
+        Line::Heading(_) | Line::Note(_) | Line::Spacer => None,
         Line::Cards(range) => Some(range),
     }
 }
