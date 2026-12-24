@@ -178,7 +178,7 @@ fn board(model: &ProjectsModel, id: &str) -> Option<Switchboard> {
 impl Page {
     fn new(deps: Deps, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = SettingsModel::global(cx);
-        let presentation = super::pages::presentation(PerfPage::Project, cx);
+        let presentation = super::pages::presentation(ListPage::Project, cx);
         let list = cx.new(|cx| {
             CardList::new("project-skills", presentation, cx)
                 .selectable()
@@ -197,7 +197,7 @@ impl Page {
             .detach();
         }
         cx.observe_in(&settings, w, |p, _, w, cx| {
-            let view = super::pages::presentation(PerfPage::Project, cx);
+            let view = super::pages::presentation(ListPage::Project, cx);
             p.list
                 .update(cx, |list, cx| list.show_presentation(view, cx));
             for (field, text) in [

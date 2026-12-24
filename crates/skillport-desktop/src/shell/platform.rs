@@ -199,7 +199,7 @@ impl PlatformPage {
         })
         .detach();
         cx.observe_in(&settings, window, |this, _, w, cx| {
-            let p = super::pages::presentation(PerfPage::Platform, cx);
+            let p = super::pages::presentation(ListPage::Platform, cx);
             this.list
                 .update(cx, |list, cx| list.show_presentation(p, cx));
             this.input.update(cx, |field, cx| {
@@ -208,7 +208,7 @@ impl PlatformPage {
             this.project(false, cx);
         })
         .detach();
-        let presentation = super::pages::presentation(PerfPage::Platform, cx);
+        let presentation = super::pages::presentation(ListPage::Platform, cx);
         let list = cx.new(|cx| {
             let mut list = CardList::new("platform-cards", presentation, cx)
                 .selectable()

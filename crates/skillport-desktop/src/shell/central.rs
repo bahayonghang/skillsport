@@ -137,7 +137,7 @@ impl CentralPage {
     ) -> Self {
         let settings = SettingsModel::global(cx);
         let mut view = View::parse("");
-        view.presentation = presentation(PerfPage::Central, cx);
+        view.presentation = presentation(ListPage::Central, cx);
         let list = cx.new(|cx| {
             CardList::new("central-cards", view.presentation, cx)
                 .selectable()
@@ -228,7 +228,7 @@ impl CentralPage {
                 this.repo_input.update(cx, |field, cx| {
                     field.set_placeholder(t(v::repositorySearchPlaceholder), window, cx)
                 });
-                let p = presentation(PerfPage::Central, cx);
+                let p = presentation(ListPage::Central, cx);
                 this.list
                     .update(cx, |list, cx| list.set_presentation(p, cx));
                 this.view.presentation = p;
@@ -376,7 +376,7 @@ impl CentralPage {
             self.repo_input
                 .update(cx, |field, cx| field.set_value("", window, cx));
             self.view = View::parse("");
-            self.view.presentation = presentation(PerfPage::Central, cx);
+            self.view.presentation = presentation(ListPage::Central, cx);
             self.sync_field(window, cx);
         }
         if self.retrying && gate(self.target.read(cx).state()) == Gate::Live {
