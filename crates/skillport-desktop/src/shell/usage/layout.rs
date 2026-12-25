@@ -8,13 +8,27 @@ use super::*;
 use crate::i18n::Key;
 use gpui::Bounds;
 
-/// The tabs with a list. The third one, for the activity, exists only while
-/// there is no room for it beside them ([`Page::activity`]).
+/// The tabs with a list.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
     Ranking,
     Unused,
 }
+
+/// What can be chosen from the tabs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    List(Tab),
+    /// Only while there is no room for it beside the lists.
+    Activity,
+}
+
+/// In the order of the page.
+const CHOICES: [Choice; 3] = [
+    Choice::List(Tab::Ranking),
+    Choice::List(Tab::Unused),
+    Choice::Activity,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
@@ -271,17 +285,15 @@ impl Page {
             )
     }
 
-    fn choose_tab(&mut self, i: usize, cx: &mut Context<Self>) {
+    fn choose_tab(&mut self, choice: Choice, cx: &mut Context<Self>) {
         // In the list's place it is part of the tab it was opened on.
         if self.pane(cx) == Pane::Detail {
             self.model.update(cx, |m, cx| m.close_detail(cx));
         }
-        match i {
-            0 => self.tab = Tab::Ranking,
-            1 => self.tab = Tab::Unused,
-            _ => {}
+        self.activity = choice == Choice::Activity;
+        if let Choice::List(tab) = choice {
+            self.tab = tab
         }
-        self.activity = i == 2;
         // The keyboard may have come to them from below.
         self.sight = Some(Sight::Tabs);
         cx.notify()
@@ -295,20 +307,26 @@ impl Page {
         };
         let ranked = self.snapshot.as_ref().map(|p| p.overview.top_skills.len());
         let page = cx.entity();
-        let lists = [
-            label(k::tabs::ranking, ranked),
-            label(k::tabs::unused, self.unused_total(cx)),
-        ];
-        let activity = (!self.split()).then(|| t(k::tabs::activity));
+        let split = self.split();
+        let there = CHOICES
+            .iter()
+            .filter(|choice| !split || **choice != Choice::Activity);
+        let names = there.map(|choice| match choice {
+            Choice::List(Tab::Ranking) => label(k::tabs::ranking, ranked),
+            Choice::List(Tab::Unused) => label(k::tabs::unused, self.unused_total(cx)),
+            Choice::Activity => t(k::tabs::activity),
+        });
+        let open = if self.activity && !split {
+            Choice::Activity
+        } else {
+            Choice::List(self.tab)
+        };
+        let open = CHOICES.iter().position(|choice| *choice == open);
         let tabs = Segmented::tabs("usage-tabs", t(k::tabs::label))
-            .items(lists.into_iter().chain(activity))
-            .selected(if self.activity && !self.split() {
-                2
-            } else {
-                self.tab as usize
-            })
+            .items(names)
+            .selected(open.unwrap_or_default())
             .wraps()
-            .on_change(move |i, _, cx| page.update(cx, |p, cx| p.choose_tab(i, cx)));
+            .on_change(move |i, _, cx| page.update(cx, |p, cx| p.choose_tab(CHOICES[i], cx)));
         // They are about a list that is there.
         let filters = (self.pane(cx) == Pane::List).then(|| match self.tab {
             Tab::Ranking => self.rank_filters(cx),
