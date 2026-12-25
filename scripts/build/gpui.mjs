@@ -200,7 +200,7 @@ export function planGpuiBuild({
       ? SMOKE_IDENTITY_PATH
       : (identityPath ?? RELEASE_IDENTITY_PATH);
     const needsCli = only.some((kind) => kind !== "zip");
-    // Build desktop and CLI separately so gpui-pre's serde_json `preserve_order`
+    // Build desktop and CLI separately so gpui's serde_json `preserve_order`
     // feature does not unify into the CLI binary.
     const cargoCommands = [
       [

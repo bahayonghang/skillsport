@@ -62,7 +62,7 @@ SkillPort 1.x 是 Tauri v2 + React 19 应用：
 | D24 | 生成文档 | 删除 IPC 字典生成器与 `ipc:codegen`；保留 schema 表生成；AGENTS 规则改为「改 `db/schema` 后跑 `docs:gen`」。 |
 | D25 | tickets 规范 | 中文正文，标题 `[2.0][Wn] …`；标签 `gpui-2.0`、`wave-0`…`wave-3`、`ready-for-agent` / `ready-for-human`、`needs-triage`。 |
 | D26 | 1.x 维护 | 2026-12-08 从 `dev@f5f35c1a`（1.1.3）切出 `release/1.x`；1.1.4 桥接与严重 / 安全修复从该分支发布；2.0 正式版后 3 个月停止维护。 |
-| D27 | 引擎版本 | gpui-kit v0.13.0 + `gpui-pre =0.3.16`，全部 `gpui*` 精确锁定；Rust 1.98.0 → 1.100.0；只在阶段边界单独开票升级。 |
+| D27 | 引擎版本 | 官方 `gpui =0.3.0` + gpui-kit v1.1.0（2.7 起；2.0 至 2.6 为 gpui-kit v0.13.0 + `gpui-pre =0.3.16`），全部 `gpui*` 精确锁定；Rust 1.98.0 → 1.100.0；每个新版本开工时检查一次上游版本，需要时单独开票升级，不在开发途中变动。 |
 | D28 | Windows 安装包 | vendored 1.x 所用 tauri-bundler 版本的 NSIS / WiX 模板，makensis / WiX 直接打包 GPUI exe，保证安装目录、卸载注册表键、`/P /UPDATE /R /ARGS` 处理与 MSI `upgradeCode` 不变；macOS / Linux 用 cargo-packager（`.rpm` 用 cargo-generate-rpm，cargo-packager 0.11.8 没有 rpm 格式）；继续发布 NSIS / MSI / ZIP。 |
 | D29 | 更新器 | 自研 `updater` 模块：读同一份 Tauri 格式 `latest.json`，`minisign-verify` + 同一公钥验签，静默运行 NSIS；CI 只用 `tauri signer sign`（npx）；签名顺序 Authenticode → `.sig` → `latest.json` 不变。 |
 | D30 | tokio 桥接 | core 拥有独立的多线程 tokio runtime；desktop 提供把 tokio 任务包成 GPUI `Task` 的薄适配层（丢弃即中止）；tokio 依赖的 future 不得在 `cx.spawn` 中直接 await。 |
@@ -343,7 +343,7 @@ Windows release 构建、125% 缩放、热磁盘、5k / 10k 技能 fixture 数�
 
 ## 10. 工具链与 CI
 
-- `rust-toolchain.toml`：1.100.0（gpui-pre-macros 0.3.16 依赖 `str::trim_prefix`）。Windows 构建需要 MSVC、Windows SDK、CMake。
+- `rust-toolchain.toml`：1.100.0（gpui-base 1.1.0 依赖的 gpui-pre-macros 0.3.16 用到 `str::trim_prefix`）。Windows 构建需要 MSVC、Windows SDK、CMake。
 - `just ci`（切换后）：`cargo fmt --check` → `cargo clippy --workspace -D warnings` → `cargo test --workspace` → 门禁 → `pnpm docs:build`。Node / pnpm 只服务于 VitePress 文档站与 `scripts/release`、`scripts/check`。
 - 切换时删除 vite、react、vitest、eslint、tsc 及相关前端依赖；删除 `ipc:codegen` 与 IPC 字典生成；保留 `docs:gen` 的 schema 表生成。
 
@@ -371,7 +371,7 @@ Windows release 构建、125% 缩放、热磁盘、5k / 10k 技能 fixture 数�
 
 | 风险 | 影响 | 缓解 |
 | --- | --- | --- |
-| GPUI 未到 1.0，小版本常有破坏性改动（如 0.13 窗口创建改为异步） | 升级成本、行为漂移 | 精确锁定；只在阶段边界开票升级；`ui` 封装层隔离库 API |
+| GPUI 未到 1.0，小版本常有破坏性改动（如 0.13 窗口创建改为异步） | 升级成本、行为漂移 | 精确锁定；按 D27 的规则检查和升级；`ui` 封装层隔离库 API |
 | design-atlas 的 run 证据锚定 gpui-kit 0.12 / gpui-pre 0.3.15 | 0.13 上 Mica 根插件、菜单阴影等做法可能变化 | W0-06 骨架重新验证并记录 |
 | Windows 已知问题：IME 取消（zed#67180）、候选窗位置（#64850）、`WM_NCHITTEST` 过期坐标（#67622）、透明弹层边框（#61508）、`WM_PAINT` 饥饿（#61469） | 输入与标题栏体验 | 记入 Known Gaps；搜索框与编辑器的 IME 走查进人工检查清单；不 fork 引擎 |
 | 1.x updater 只认 NSIS 参数语义 | 原地升级失败或重复安装 | vendored Tauri 模板 + 真机验收票（W3-06） |
@@ -385,4 +385,4 @@ Windows release 构建、125% 缩放、热磁盘、5k / 10k 技能 fixture 数�
 - OLED 纯黑主题（token 已在 `DESIGN.md`）。
 - Acrylic、HyperGlass、macOS vibrancy / Liquid Glass。
 - macOS / Linux 自动更新替换安装。
-- 引擎升级到更新的 gpui-kit 版本（按阶段边界单独开票）。
+- 引擎升级到更新的 gpui-kit 版本（规则见 D27；2.7 已升级到官方 gpui 0.3.0 与 gpui-kit 1.1.0）。
