@@ -9,13 +9,13 @@ use crate::{
     theme::{
         self,
         tokens::{radius, size, spacing, usage as geo},
-        typography::{TextRole, TypographyExt as _},
+        typography::{fonts, TextRole, TypographyExt as _},
     },
     ui::{
         self, Button, Icon, IconButton, IconName, PageHeader, Segmented, Skeleton, Toast,
         VirtualListScrollHandle,
     },
-    views::usage::{self as view, Filter, Order, Sort},
+    views::usage::{self as view, layout::card_edges, Filter, Order, Sort},
 };
 use gpui::{
     div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, Entity, EventEmitter,
@@ -122,10 +122,6 @@ fn card(cx: &App) -> Div {
         .p(spacing::LG)
         .gap(spacing::MD)
 }
-/// The padding of a card and the line around it, on both sides together.
-fn card_edges() -> Pixels {
-    (spacing::LG + size::HAIRLINE) * 2.
-}
 fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_role(TextRole::Meta)
@@ -176,10 +172,6 @@ fn scroll_area(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
                 cx.stop_propagation()
             }
         })
-}
-/// Height of a line of `role`, at any text size.
-fn line(role: TextRole) -> Pixels {
-    role.scaled_size() * role.line_height()
 }
 fn time(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)

@@ -273,7 +273,7 @@ impl Page {
     }
 
     pub(super) fn ranking(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let table = TABLE.fit(self.list_width());
+        let table = TABLE.fit(self.list_w());
         let page = cx.entity();
         let header = table.header(
             self.order,

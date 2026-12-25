@@ -68,17 +68,6 @@ impl Page {
             .child(list.flex_1())
     }
 
-    /// The width the card has for the list.
-    pub(super) fn list_width(&self) -> Pixels {
-        let column = if self.split() {
-            self.aside_w() + spacing::XL
-        } else {
-            Pixels::ZERO
-        };
-        // The workspace starts with a line.
-        self.content_width() - size::HAIRLINE - column - card_edges()
-    }
-
     /// The `count` rows of a table, of which only those in sight exist. `draw`
     /// gets the number of a row and the height they all have.
     pub(super) fn rows(
@@ -222,6 +211,7 @@ impl Page {
         let tokens = theme::tokens(cx);
         let figure = |id: &'static str, role: TextRole, label, n: Option<i64>| {
             let label = t(label);
+            let line = view::layout::line_h(role, fonts().scale);
             let figure = row()
                 .id(id)
                 .debug_selector(move || id.into())
@@ -242,9 +232,7 @@ impl Page {
                         .relative()
                         .w(size::STAT_TILE_SKELETON_W)
                         .child("\u{a0}")
-                        .child(
-                            cover(Skeleton::new(role.scaled_size() * role.line_height())).top_0(),
-                        )
+                        .child(cover(Skeleton::new(line)).top_0())
                         .into_any_element(),
                 ),
             };
@@ -354,33 +342,24 @@ impl Page {
             .child(rows_area().child(message(state)))
     }
 
-    fn content_width(&self) -> Pixels {
-        self.width - spacing::PAGE * 2.
+    pub(super) fn content_w(&self) -> Pixels {
+        view::layout::content_w(self.width)
     }
 
-    /// Whether there is room for a column beside the list.
     pub(super) fn split(&self) -> bool {
-        self.content_width() >= geo::SPLIT_MIN_W
+        view::layout::is_split(self.content_w())
     }
 
-    /// Whether what takes the list's place is wide enough for two parts next to
-    /// each other, both at least as wide as the column.
     pub(super) fn paired(&self) -> bool {
-        !self.split() && self.content_width() >= geo::ASIDE_MIN_W * 2. + spacing::XL
+        view::layout::is_paired(self.content_w())
     }
 
-    /// The width of a card with a heatmap: that of the column, or half of the
-    /// list's place. Below each other the cards span the page, but the heatmap
-    /// is no larger than in the widest column.
     pub(super) fn aside_w(&self) -> Pixels {
-        let content = self.content_width();
-        if self.split() {
-            geo::aside_w(content)
-        } else if self.paired() {
-            ((content - spacing::XL) / 2.).floor()
-        } else {
-            content.min(geo::ASIDE_MAX_W)
-        }
+        view::layout::aside_w(self.content_w())
+    }
+
+    pub(super) fn list_w(&self) -> Pixels {
+        view::layout::list_w(self.content_w())
     }
 
     /// What is in the list's place.

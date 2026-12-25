@@ -83,7 +83,7 @@ impl Page {
         let width = self.aside_w() - card_edges();
         let body = stack().gap(spacing::MD);
         let body = match data {
-            None => body.child(Skeleton::new(chart::compact_height(width))),
+            None => body.child(Skeleton::new(view::layout::compact_heat_h(width))),
             Some(Err(e)) => body.child(
                 spoken("usage-detail-failed", Role::Alert, format_backend_error(e))
                     .text_color(theme::tokens(cx).danger),

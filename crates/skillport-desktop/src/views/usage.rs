@@ -1,5 +1,6 @@
 //! Usage view projections. No GPUI state, clock or I/O.
 
+pub mod layout;
 mod order;
 pub use order::{by_name, grouped, Direction, Order, SortKey};
 

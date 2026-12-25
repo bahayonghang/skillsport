@@ -4,35 +4,7 @@
 use super::*;
 use gpui::{canvas, fill, point, size, Bounds};
 use skillport_core::services::usage::aggregate::DayCount;
-
-const WEEKS: f32 = 16.;
-
-/// Side of the square a day has when the chart is `width` wide.
-fn step(compact: bool, width: Pixels) -> Pixels {
-    let axis = if compact {
-        Pixels::ZERO
-    } else {
-        geo::HEAT_AXIS_W
-    };
-    (width - axis) / WEEKS
-}
-
-/// Where day `i` goes in the grid, both to be painted and to be clicked. On
-/// whole pixels, or some of the squares would come out blurred.
-fn corner(step: Pixels, i: usize) -> Point<Pixels> {
-    let at = |n: usize| (step * n as f32).round();
-    point(at(i / 7), at(i % 7))
-}
-
-pub(super) fn compact_height(width: Pixels) -> Pixels {
-    step(true, width) * 7.
-}
-
-/// Height of a chart that is not compact: the days, and a line each for the
-/// months, the key and the day under the cursor.
-pub(super) fn height(width: Pixels) -> Pixels {
-    step(false, width) * 7. + (line(TextRole::Meta) + spacing::XS) * 3.
-}
+use view::layout::{heat_corner, heat_step, HEAT_WEEKS};
 
 pub(super) struct Chart {
     days: Vec<DayCount>,
@@ -68,7 +40,7 @@ impl Chart {
         if self.days.is_empty() {
             return muted(t(k::empty::noActivity), cx);
         }
-        let step = step(compact, width);
+        let step = heat_step(compact, width);
         let tokens = theme::tokens(cx);
         let colors = tokens.usage_levels();
         let levels = self.levels.clone();
@@ -78,7 +50,7 @@ impl Chart {
             |_, _, _| (),
             move |bounds, _, w, _| {
                 for (i, &level) in levels.iter().enumerate() {
-                    let origin = bounds.origin + corner(step, i);
+                    let origin = bounds.origin + heat_corner(step, i);
                     let inset = size::FOCUS_RING;
                     if i == active && focus.is_focused(w) {
                         w.paint_quad(fill(
@@ -112,7 +84,7 @@ impl Chart {
             .role(Role::Grid)
             .aria_label(format!("{} · {}", t(k::heatmap::ariaLabel), readout))
             .track_focus(&self.focus)
-            .w(step * WEEKS)
+            .w(step * HEAT_WEEKS)
             .h(step * 7.)
             .relative()
             .bg(tokens.chart_canvas())
@@ -155,7 +127,7 @@ impl Chart {
                         chart.focus.focus(w, cx);
                         cx.notify()
                     }));
-                let corner = corner(step, i);
+                let corner = heat_corner(step, i);
                 div()
                     .absolute()
                     .left(corner.x)

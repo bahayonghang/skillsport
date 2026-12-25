@@ -7,11 +7,6 @@ use super::*;
 /// The most calls the core reports.
 const RECENT_MAX: usize = 20;
 
-/// One call: two lines and their padding, at any text size.
-fn call_height() -> Pixels {
-    (line(TextRole::Body) + line(TextRole::Meta) + spacing::SM + size::HAIRLINE).ceil()
-}
-
 impl Page {
     /// The keyboard came to the days, which may be out of sight.
     pub(super) fn chart_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -40,20 +35,18 @@ impl Page {
 
     pub(super) fn aside(&self, cx: &Context<Self>) -> Div {
         let width = self.aside_w() - card_edges();
-        let title = card_edges() + line(TextRole::Title) + spacing::MD;
-        let heatmap = title + chart::height(width);
-        let calls = title + call_height() * geo::RECENT_MIN_ROWS;
-        let (cards, height) = if self.paired() {
-            (row().items_stretch(), heatmap.max(calls))
+        let scale = fonts().scale;
+        let cards = if self.paired() {
+            row().items_stretch()
         } else {
-            (stack(), heatmap + spacing::XL + calls)
+            stack()
         };
         // The page is no shorter while a detail is open: a list beside it, which
         // is as tall as this column, must not move when one opens or closes.
         let column = cards
             .debug_selector(|| "usage-aside".into())
             .gap(spacing::XL)
-            .min_h(height);
+            .min_h(view::layout::aside_min_h(self.content_w(), scale));
         if let Some((skill, data)) = &self.model.read(cx).detail {
             return column.child(self.details(skill, data.as_ref(), cx));
         }
@@ -70,12 +63,12 @@ impl Page {
                 self.recent(page, cx),
             ),
             None => (
-                heatmap.child(Skeleton::new(chart::height(width))),
+                heatmap.child(Skeleton::new(view::layout::heat_h(width, scale))),
                 None,
                 cover(ui::skeleton_rows(
                     "usage-recent-loading",
                     RECENT_MAX,
-                    call_height(),
+                    view::layout::call_h(scale),
                 ))
                 .overflow_hidden()
                 .into_any_element(),
@@ -190,7 +183,7 @@ impl Page {
             None => div().w(size::CONTROL_H),
         };
         row()
-            .h(call_height())
+            .h(view::layout::call_h(fonts().scale))
             .flex_shrink_0()
             .border_b_1()
             .border_color(tokens.divider)

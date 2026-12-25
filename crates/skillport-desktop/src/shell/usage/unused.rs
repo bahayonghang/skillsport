@@ -174,7 +174,7 @@ impl Page {
     }
 
     pub(super) fn unused_list(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let table = TABLE.fit(self.list_width());
+        let table = TABLE.fit(self.list_w());
         let page = cx.entity();
         let header = table.header(
             self.unused.filters.order,
