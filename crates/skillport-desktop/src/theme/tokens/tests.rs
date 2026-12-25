@@ -43,6 +43,23 @@ fn filled_button_states_stay_opaque_distinct_and_readable() {
 }
 
 #[test]
+fn a_day_without_calls_differs_from_the_chart_and_from_a_day_with_some() {
+    use crate::theme::contrast::contrast_ratio;
+    for tokens in [
+        Tokens::light(),
+        Tokens::dark(),
+        Tokens::light().opaque(),
+        Tokens::dark().opaque(),
+    ] {
+        let [none, few, ..] = tokens.usage_levels();
+        for other in [tokens.chart_canvas(), few] {
+            let ratio = contrast_ratio(none, other);
+            assert!(ratio >= 1.15, "{none} next to {other}: {ratio:.2}");
+        }
+    }
+}
+
+#[test]
 fn scrim_is_translucent_in_mica_and_opaque_in_opaque_chains() {
     for (tokens, want_alpha, want_opaque) in [
         (Tokens::light(), 0.32, "#A5A5A5"),
