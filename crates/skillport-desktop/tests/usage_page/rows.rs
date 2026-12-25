@@ -65,12 +65,10 @@ fn lined_up(
 #[gpui::test]
 fn rows_span_their_list_and_line_up_their_buttons_at_every_width(cx: &mut TestAppContext) {
     let (_, cx) = open(cx, &Usage::new(uneven()));
-    tap(cx, "usage-rank-1");
-    wait(cx, "usage-detail-ready");
+    wait(cx, "usage-rank-1");
     for width in [760., 1100., 1440., 2048.] {
-        // Tall enough to show the detail and the list without scrolling the page.
+        // Tall enough to show the detail without scrolling the page.
         resize(cx, width, 2400.);
-        tap(cx, "usage-tabs-0");
         lined_up(
             cx,
             "usage-ranking",
@@ -81,12 +79,15 @@ fn rows_span_their_list_and_line_up_their_buttons_at_every_width(cx: &mut TestAp
             ],
             &[["usage-open-1", "usage-open-2"]],
         );
+        tap(cx, "usage-rank-1");
+        wait(cx, "usage-detail-ready");
         lined_up(
             cx,
             "usage-projects",
             &["usage-project-0", "usage-project-1"],
             &[],
         );
+        tap(cx, "usage-close");
         tap(cx, "usage-tabs-1");
         wait(cx, "usage-unused-1");
         lined_up(
@@ -98,5 +99,6 @@ fn rows_span_their_list_and_line_up_their_buttons_at_every_width(cx: &mut TestAp
                 ["usage-unlink-0", "usage-unlink-1"],
             ],
         );
+        tap(cx, "usage-tabs-0");
     }
 }

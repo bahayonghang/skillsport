@@ -146,7 +146,7 @@ fn a_platform_that_lost_its_calls_gives_way_to_all_of_them(cx: &mut TestAppConte
 fn a_detail_opens_in_sight_and_closes_to_where_it_came_from(cx: &mut TestAppContext) {
     let (h, cx) = open(cx, &Usage::new(Data::skills(1000)));
     wait(cx, "usage-rank-0");
-    // Without a column beside the list it comes up above the tabs.
+    // Without a column beside the list it comes up in the list's place.
     resize(cx, 1000., 480.);
     wheel_page(cx, px(-200.));
     let row = bounds(cx, "usage-rank-3");
@@ -161,7 +161,7 @@ fn a_detail_opens_in_sight_and_closes_to_where_it_came_from(cx: &mut TestAppCont
     assert_eq!(bounds(cx, "usage-rank-3"), row);
 
     // Its row is on the other tab: the list that is there gets the focus.
-    resize(cx, 1200., 800.);
+    resize(cx, 1280., 800.);
     tap(cx, "usage-rank-0");
     wait(cx, "usage-detail-ready");
     tap(cx, "usage-tabs-1");

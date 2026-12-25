@@ -859,7 +859,8 @@
     "tabs": {
       "label": "技能列表",
       "ranking": "调用排名",
-      "unused": "未使用"
+      "unused": "未使用",
+      "activity": "活动"
     },
     "platformFilter": {
       "all": "全部平台"

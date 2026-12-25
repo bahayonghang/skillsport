@@ -125,17 +125,9 @@ impl Page {
     /// The keyboard came to a button of the list, which may be out of sight.
     pub(super) fn unused_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // A press of the mouse is for a row in sight, which has to stay there.
-        if w.last_input_was_keyboard() {
-            self.reveal(&self.unused.scroll);
+        if !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard() {
+            self.reveal(self.unused.scroll.bounds());
             cx.notify()
-        }
-    }
-
-    /// The button that had the focus is gone, for example because a scan in the
-    /// background no longer found its skill. The next Tab goes on in the list.
-    pub(super) fn unused_focus_lost(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if w.focus_lost_restore_target(cx).as_ref() == Some(&self.unused.focus) {
-            self.unused.focus.focus(w, cx)
         }
     }
 
@@ -182,7 +174,7 @@ impl Page {
     }
 
     pub(super) fn unused_list(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let table = TABLE.fit(self.list_width);
+        let table = TABLE.fit(self.list_width());
         let page = cx.entity();
         let header = table.header(
             self.unused.filters.order,

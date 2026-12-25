@@ -1,16 +1,35 @@
 //! The page from top to bottom: header, notice, figures, platforms, tabs and
 //! the main area. The main area takes the height that is left: the list, and
-//! beside it the activity or the open detail, scroll in there. Only a window
-//! too short for what they keep in sight, or one so narrow that the activity
-//! goes below the list, scrolls the page.
+//! beside it the activity or the open detail, scroll in there. A narrow page
+//! shows one of the three at a time ([`Pane`]). Only a window too short for
+//! what they keep in sight scrolls the page.
 
 use super::*;
 use crate::i18n::Key;
+use gpui::Bounds;
 
+/// The tabs with a list. The third one, for the activity, exists only while
+/// there is no room for it beside them ([`Page::activity`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
     Ranking,
     Unused,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pane {
+    /// Of the open [`Tab`].
+    List,
+    Activity,
+    /// Of the skill that was opened, for as long as it is.
+    Detail,
+}
+
+/// What a choice brings into the part of the page that the window shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sight {
+    Tabs,
+    Main,
 }
 
 /// Room for the rows of a list: what its card has left. The rows go into a
@@ -41,34 +60,23 @@ pub(super) fn list_note(key: Key, left: usize, total: usize, cx: &App) -> Statef
 }
 
 impl Page {
-    /// The card around the open tab's list. It measures the room for the list
-    /// ([`Page::list_width`]), which is known only after layout: a change draws
-    /// the page once more.
+    /// The card around the open tab's list.
     pub(super) fn list_card(&self, list: Div, cx: &Context<Self>) -> Div {
-        let (page, known) = (cx.weak_entity(), self.list_width);
-        let measure = gpui::canvas(
-            move |bounds, _, cx| {
-                let width = bounds.size.width;
-                if width != known {
-                    cx.defer(move |cx| {
-                        page.update(cx, |p, cx| {
-                            p.list_width = width;
-                            cx.notify()
-                        })
-                        .ok();
-                    })
-                }
-            },
-            |_, _, _, _| {},
-        );
         card(cx)
             .debug_selector(|| "usage-list".into())
             .flex_1()
-            .child(
-                list.relative()
-                    .flex_1()
-                    .child(measure.absolute().top_0().left_0().size_full()),
-            )
+            .child(list.flex_1())
+    }
+
+    /// The width the card has for the list.
+    pub(super) fn list_width(&self) -> Pixels {
+        let column = if self.split() {
+            self.aside_w() + spacing::XL
+        } else {
+            Pixels::ZERO
+        };
+        // The workspace starts with a line.
+        self.content_width() - size::HAIRLINE - column - card_edges()
     }
 
     /// The `count` rows of a table, of which only those in sight exist. `draw`
@@ -96,20 +104,50 @@ impl Page {
         )
     }
 
-    /// Scrolls the page until the list is in sight, for a keyboard that moves
-    /// in a list the window shows only a part of.
-    pub(super) fn reveal(&self, list: &VirtualListScrollHandle) {
-        let (page, list) = (self.page_scroll.bounds(), list.bounds());
-        let above = page.top() - list.top();
-        let below = list.bottom() - page.bottom();
+    /// Scrolls the page until `area` is in sight, or from its top on what the
+    /// window has room for.
+    pub(super) fn reveal(&self, area: Bounds<Pixels>) {
+        let page = self.page_scroll.bounds();
+        let above = page.top() - area.top();
+        let below = area.bottom() - page.bottom();
         let by = if above > Pixels::ZERO {
             above
         } else {
             -below.max(Pixels::ZERO).min(-above)
         };
-        if by != Pixels::ZERO && list.size.height > Pixels::ZERO {
+        if by != Pixels::ZERO && area.size.height > Pixels::ZERO {
             let at = self.page_scroll.offset();
             self.page_scroll.set_offset(Point::new(at.x, at.y + by));
+        }
+    }
+
+    /// Goes into the element that is `what`: if the page is to scroll there, it
+    /// does so when the element has its place.
+    fn sighted(&self, what: Sight, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let page = cx.weak_entity();
+        let measure = move |place, _: &mut Window, cx: &mut App| {
+            cx.defer(move |cx| {
+                page.update(cx, |p, cx| {
+                    p.sight = None;
+                    p.reveal(place);
+                    cx.notify()
+                })
+                .ok();
+            })
+        };
+        (self.sight == Some(what)).then(|| {
+            gpui::canvas(measure, |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+        })
+    }
+
+    /// The list is back, where it was before the detail took its place.
+    pub(super) fn uncover_list(&mut self) {
+        if let Some(at) = self.list_at.take() {
+            self.page_scroll.set_offset(at);
         }
     }
 
@@ -245,6 +283,22 @@ impl Page {
             )
     }
 
+    fn choose_tab(&mut self, i: usize, cx: &mut Context<Self>) {
+        // In the list's place it is part of the tab it was opened on.
+        if self.pane(cx) == Pane::Detail {
+            self.model.update(cx, |m, cx| m.close_detail(cx));
+        }
+        match i {
+            0 => self.tab = Tab::Ranking,
+            1 => self.tab = Tab::Unused,
+            _ => {}
+        }
+        self.activity = i == 2;
+        // The keyboard may have come to them from below.
+        self.sight = Some(Sight::Tabs);
+        cx.notify()
+    }
+
     fn tabs(&self, cx: &Context<Self>) -> Div {
         // The count of what the tab holds, whatever its filters show of it.
         let label = |key, count: Option<usize>| match count {
@@ -253,28 +307,33 @@ impl Page {
         };
         let ranked = self.snapshot.as_ref().map(|p| p.overview.top_skills.len());
         let page = cx.entity();
+        let lists = [
+            label(k::tabs::ranking, ranked),
+            label(k::tabs::unused, self.unused_total(cx)),
+        ];
+        let activity = (!self.split()).then(|| t(k::tabs::activity));
         let tabs = Segmented::tabs("usage-tabs", t(k::tabs::label))
-            .items([
-                label(k::tabs::ranking, ranked),
-                label(k::tabs::unused, self.unused_total(cx)),
-            ])
-            .selected(self.tab as usize)
-            .on_change(move |i, _, cx| {
-                page.update(cx, |p, cx| {
-                    p.tab = [Tab::Ranking, Tab::Unused][i];
-                    cx.notify()
-                })
-            });
-        let filters = match self.tab {
+            .items(lists.into_iter().chain(activity))
+            .selected(if self.activity && !self.split() {
+                2
+            } else {
+                self.tab as usize
+            })
+            .wraps()
+            .on_change(move |i, _, cx| page.update(cx, |p, cx| p.choose_tab(i, cx)));
+        // They are about a list that is there.
+        let filters = (self.pane(cx) == Pane::List).then(|| match self.tab {
             Tab::Ranking => self.rank_filters(cx),
             Tab::Unused => self.unused_filters(cx),
-        };
+        });
         row()
             .debug_selector(|| "usage-tabs".into())
+            .relative()
+            .children(self.sighted(Sight::Tabs, cx))
             .flex_wrap()
             .justify_between()
             .child(tabs)
-            .child(filters)
+            .children(filters)
     }
 
     /// No snapshot, and none on its way.
@@ -295,54 +354,103 @@ impl Page {
             .child(rows_area().child(message(state)))
     }
 
-    /// Whether there is room for a column beside the list.
-    pub(super) fn split(&self) -> bool {
-        self.width >= geo::SPLIT_MIN_W
+    fn content_width(&self) -> Pixels {
+        self.width - spacing::PAGE * 2.
     }
 
-    /// The width of that column. Below the list its cards span the page, and
-    /// their content stays as wide as in the widest column.
+    /// Whether there is room for a column beside the list.
+    pub(super) fn split(&self) -> bool {
+        self.content_width() >= geo::SPLIT_MIN_W
+    }
+
+    /// Whether what takes the list's place is wide enough for two parts next to
+    /// each other, both at least as wide as the column.
+    pub(super) fn paired(&self) -> bool {
+        !self.split() && self.content_width() >= geo::ASIDE_MIN_W * 2. + spacing::XL
+    }
+
+    /// The width of a card with a heatmap: that of the column, or half of the
+    /// list's place. Below each other the cards span the page, but the heatmap
+    /// is no larger than in the widest column.
     pub(super) fn aside_w(&self) -> Pixels {
-        let page = self.width - spacing::PAGE * 2.;
+        let content = self.content_width();
         if self.split() {
-            geo::aside_w(page)
+            geo::aside_w(content)
+        } else if self.paired() {
+            ((content - spacing::XL) / 2.).floor()
         } else {
-            page.min(geo::ASIDE_MAX_W)
+            content.min(geo::ASIDE_MAX_W)
+        }
+    }
+
+    /// What is in the list's place.
+    pub(super) fn pane(&self, cx: &App) -> Pane {
+        if self.split() {
+            Pane::List
+        } else if self.model.read(cx).detail.is_some() {
+            Pane::Detail
+        } else if self.activity {
+            Pane::Activity
+        } else {
+            Pane::List
+        }
+    }
+
+    /// The keyboard goes on in what is in the list's place.
+    pub(super) fn focus_main(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let place = match (self.pane(cx), self.tab) {
+            (Pane::Detail, _) => &self.close,
+            (Pane::Activity, _) => &self.chart.focus,
+            (Pane::List, Tab::Ranking) => &self.rank_focus,
+            (Pane::List, Tab::Unused) => &self.unused.focus,
+        };
+        place.focus(w, cx)
+    }
+
+    /// The control that had the focus is gone: with its column or its tab as the
+    /// window or the sidebar got another width, or with its row as a scan in the
+    /// background no longer found the skill.
+    pub(super) fn focus_lost(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let row = w.focus_lost_restore_target(cx).as_ref() == Some(&self.unused.focus);
+        if self.visible && (self.moved || row) {
+            self.handed_over = self.pane(cx) == Pane::List;
+            self.focus_main(w, cx);
+            // GPUI does not redraw for focus moved by a focus-lost listener.
+            w.defer(cx, |w, _| w.refresh())
         }
     }
 
     pub(super) fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let list = if self.failed(cx) {
-            self.failure(cx)
-        } else {
-            match self.tab {
-                Tab::Ranking => self.ranking(window, cx),
-                Tab::Unused => self.unused_list(window, cx),
-            }
-        };
-        let model = self.model.read(cx);
-        let detail = model
-            .detail
-            .as_ref()
-            .map(|(skill, data)| self.details(skill, data.as_ref(), cx));
-        // Without a column beside the list the detail goes above the tabs.
-        let (inside, above) = if self.split() {
-            (detail, None)
-        } else {
-            (None, detail)
-        };
-        let aside = (!self.failed(cx)).then(|| self.aside(inside, cx));
-        let (beside, below) = if self.split() {
-            (aside, None)
-        } else {
-            (None, aside)
-        };
+        let pane = self.pane(cx);
+        let shape = (self.width, pane);
+        self.moved = std::mem::replace(&mut self.shape, shape) != shape;
+        if pane != Pane::Detail {
+            self.list_at = None;
+        } else if self.list_at.is_none() {
+            // The list may have been in sight only in part, at its end.
+            self.list_at = Some(self.page_scroll.offset());
+            self.sight = Some(Sight::Main);
+        }
         let main = row()
+            .relative()
+            .children(self.sighted(Sight::Main, cx))
             .items_stretch()
             .flex_1()
-            .gap(spacing::XL)
-            .child(list)
-            .children(beside.map(|aside| aside.flex_shrink_0().w(self.aside_w())));
+            .gap(spacing::XL);
+        let main = if self.failed(cx) {
+            main.child(self.failure(cx))
+        } else if pane != Pane::List {
+            main.child(self.aside(cx).flex_1())
+        } else {
+            let list = match self.tab {
+                Tab::Ranking => self.ranking(window, cx),
+                Tab::Unused => self.unused_list(window, cx),
+            };
+            let column = self
+                .split()
+                .then(|| self.aside(cx).flex_shrink_0().w(self.aside_w()));
+            main.child(list).children(column)
+        };
         // As tall as the window, so that the list ends with it.
         let screen = stack()
             .min_h_full()
@@ -352,7 +460,6 @@ impl Page {
             .children(self.notice(cx))
             .child(self.figures(cx))
             .child(self.sources(cx))
-            .children(above)
             .child(self.tabs(cx))
             .child(main);
         stack()
@@ -371,11 +478,7 @@ impl Page {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.page_scroll)
-                    .child(screen)
-                    .children(
-                        below
-                            .map(|aside| aside.flex_shrink_0().px(spacing::PAGE).pb(spacing::PAGE)),
-                    ),
+                    .child(screen),
             )
     }
 }

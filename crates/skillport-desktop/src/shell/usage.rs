@@ -18,9 +18,10 @@ use crate::{
     views::usage::{self as view, Filter, Order, Sort},
 };
 use gpui::{
-    div, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle,
-    ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, Entity, EventEmitter,
+    FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
+    Point, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window,
 };
 use skillport_core::services::usage::{
     aggregate::RecentSkillCall, UsagePageSnapshot, UsageSkillMatchStatus as Match,
@@ -34,7 +35,7 @@ mod ranking;
 mod sources;
 mod table;
 mod unused;
-use layout::{cover, list_note, message, rows_area, Tab};
+use layout::{cover, list_note, message, rows_area, Pane, Sight, Tab};
 gpui::actions!(usage, [NextTab, PrevTab]);
 const RANKING: &str = "UsageRanking";
 pub(super) fn bind_keys(cx: &mut App) {
@@ -50,18 +51,29 @@ pub(super) struct Page {
     visible: bool,
     /// Like the filters, kept until the application closes.
     tab: Tab,
+    /// The third tab was chosen after that. Where the activity has a column
+    /// instead, the list of `tab` is open.
+    activity: bool,
     page_scroll: ScrollHandle,
-    /// Where the page was scrolled to when a detail came up above the tabs.
-    detail_from: Option<Point<Pixels>>,
-    /// The projects of the open detail.
+    /// Where the page was scrolled to when a detail took the list's place.
+    list_at: Option<Point<Pixels>>,
+    /// What the page scrolls to once it is laid out.
+    sight: Option<Sight>,
+    /// The figures of the open detail, and the projects at their end.
+    detail_scroll: ScrollHandle,
     projects: VirtualListScrollHandle,
     recent_focus: std::collections::HashMap<u64, FocusHandle>,
     /// Kept while a detail stands in for the calls.
     recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
     width: Pixels,
-    /// Of the open tab's list, as last laid out.
-    list_width: Pixels,
+    /// The width and what was in the list's place in the last frame, and
+    /// whether that was new to a page that was open already.
+    shape: (Pixels, Pane),
+    moved: bool,
+    /// The list was given the focus of a control that is gone. Nobody went
+    /// there, so nothing scrolls.
+    handed_over: bool,
     snapshot: Option<Arc<UsagePageSnapshot>>,
     rank: Vec<usize>,
     order: Order<Sort>,
@@ -131,6 +143,31 @@ fn heading(text: SharedString) -> impl IntoElement {
         .role(Role::Heading)
         .text_role(TextRole::Title)
         .child(text)
+}
+/// An area that scrolls inside the page. As around a virtual list, the wheel
+/// moves the page only once the area is at its end.
+fn scroll_area(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
+    let area = scroll.clone();
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .absolute()
+        .size_full()
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .on_scroll(move |event, window, cx| {
+            // The area has moved by now, past its end if that was near.
+            let by = event.delta.pixel_delta(window.line_height()).y;
+            let before = area.offset().y - by;
+            let end = if by < Pixels::ZERO {
+                -area.max_offset().y
+            } else {
+                Pixels::ZERO
+            };
+            if before != end {
+                cx.stop_propagation()
+            }
+        })
 }
 /// Height of a line of `role`, at any text size.
 fn line(role: TextRole) -> Pixels {
@@ -242,7 +279,7 @@ impl Page {
         let unused = unused::Panel::new(cx);
         cx.on_focus_in(&unused.focus, window, Self::unused_focused)
             .detach();
-        cx.on_focus_lost(window, Self::unused_focus_lost).detach();
+        cx.on_focus_lost(window, Self::focus_lost).detach();
         Self {
             unused,
             chart: chart::Chart::new(cx),
@@ -251,14 +288,19 @@ impl Page {
             target,
             visible: false,
             tab: Tab::Ranking,
+            activity: false,
             page_scroll: ScrollHandle::new(),
-            detail_from: None,
+            list_at: None,
+            sight: None,
+            detail_scroll: ScrollHandle::new(),
             projects: VirtualListScrollHandle::new(),
             recent_focus: Default::default(),
             recent_scroll: ScrollHandle::new(),
             recent_origin: None,
             width: Pixels::ZERO,
-            list_width: Pixels::ZERO,
+            shape: (Pixels::ZERO, Pane::List),
+            moved: false,
+            handed_over: false,
             snapshot: None,
             rank: vec![],
             order: Order::by(Sort::Count),
@@ -277,11 +319,16 @@ impl Page {
         self.visible = visible;
         if width != self.width || enter {
             self.width = width;
+            if self.split() {
+                self.uncover_list()
+            }
             if visible {
                 cx.notify()
             }
         }
         if enter {
+            // The control that lost its focus was on the page before this one.
+            self.shape = (width, self.pane(cx));
             let state = self.target.read(cx).state();
             if state.is_resolved() && state.switching().is_none() {
                 let id = state.active().id.clone();

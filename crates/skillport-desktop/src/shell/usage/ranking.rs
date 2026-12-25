@@ -141,8 +141,9 @@ impl Page {
 
     /// The keyboard came to the list, whose row in use may be out of sight.
     pub(super) fn ranking_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let handed_over = std::mem::take(&mut self.handed_over);
         // A press of the mouse is about to choose the row under it.
-        if !w.last_input_was_keyboard() || self.rank.is_empty() {
+        if handed_over || !w.last_input_was_keyboard() || self.rank.is_empty() {
             return;
         }
         self.show(self.at());
@@ -152,7 +153,7 @@ impl Page {
     fn show(&mut self, row: usize) {
         self.active = Some(row);
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        self.reveal(&self.scroll);
+        self.reveal(self.scroll.bounds());
     }
 
     fn move_to(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -269,7 +270,7 @@ impl Page {
     }
 
     pub(super) fn ranking(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let table = TABLE.fit(self.list_width);
+        let table = TABLE.fit(self.list_width());
         let page = cx.entity();
         let header = table.header(
             self.order,

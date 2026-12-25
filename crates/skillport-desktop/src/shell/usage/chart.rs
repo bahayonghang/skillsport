@@ -38,7 +38,7 @@ pub(super) struct Chart {
     days: Vec<DayCount>,
     levels: Arc<[usize]>,
     cursor: usize,
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
 }
 impl Chart {
     pub(super) fn new(cx: &App) -> Self {

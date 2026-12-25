@@ -1,5 +1,6 @@
-//! The column next to the list: the last 16 weeks and the latest calls, in the
-//! height the main area has. An open detail takes their place.
+//! The last 16 weeks and the latest calls, in the height the main area has: in
+//! the column next to the list, or in the list's place while their tab is open.
+//! An open detail takes their place.
 
 use super::*;
 
@@ -12,25 +13,28 @@ fn call_height() -> Pixels {
 }
 
 impl Page {
-    pub(super) fn aside(&self, detail: Option<Div>, cx: &Context<Self>) -> Div {
+    pub(super) fn aside(&self, cx: &Context<Self>) -> Div {
         let width = self.aside_w() - card_edges();
-        // The page is no shorter while a detail is open: the list, which is as
-        // tall as this column, must not move when one opens or closes.
-        let rows = if self.split() {
-            geo::RECENT_MIN_ROWS
+        let title = card_edges() + line(TextRole::Title) + spacing::MD;
+        let heatmap = title + chart::height(width);
+        let calls = title + call_height() * geo::RECENT_MIN_ROWS;
+        let (cards, height) = if self.paired() {
+            (row().items_stretch(), heatmap.max(calls))
         } else {
-            geo::LIST_MIN_ROWS
+            (stack(), heatmap + spacing::XL + calls)
         };
-        let titles = (card_edges() + line(TextRole::Title) + spacing::MD) * 2.;
-        let column = stack()
+        // The page is no shorter while a detail is open: a list beside it, which
+        // is as tall as this column, must not move when one opens or closes.
+        let column = cards
             .debug_selector(|| "usage-aside".into())
             .gap(spacing::XL)
-            .min_h(titles + chart::height(width) + spacing::XL + call_height() * rows);
-        if let Some(detail) = detail {
-            return column.child(detail);
+            .min_h(height);
+        if let Some((skill, data)) = &self.model.read(cx).detail {
+            return column.child(self.details(skill, data.as_ref(), cx));
         }
         let heatmap = card(cx)
             .debug_selector(|| "usage-heatmap".into())
+            .when(self.paired(), |card| card.w(self.aside_w()))
             .flex_shrink_0()
             .child(heading(t(k::panels::heatmap)));
         let (heatmap, title, calls) = match &self.snapshot {
@@ -85,12 +89,7 @@ impl Page {
         }
         let keys = view::recent_keys(&page.recent);
         let calls = page.recent.iter().zip(keys).enumerate();
-        div()
-            .id("usage-recent-list")
-            .absolute()
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.recent_scroll)
+        scroll_area("usage-recent-list", &self.recent_scroll)
             .children(calls.map(|(i, (call, key))| self.recent_call(i, call, key, cx)))
             .into_any_element()
     }

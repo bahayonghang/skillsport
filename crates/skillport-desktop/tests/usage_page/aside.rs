@@ -36,7 +36,7 @@ fn inside(card: Bounds<Pixels>) -> Bounds<Pixels> {
 
 #[gpui::test]
 fn the_column_widens_with_the_window_and_ends_with_the_list(cx: &mut TestAppContext) {
-    let (_, cx) = open(cx, &Usage::new(Data::skills(1000)));
+    let (_, cx) = open_wide(cx, &Usage::new(Data::skills(1000)));
     wait(cx, "usage-rank-0");
     for (window, width, _) in WIDTHS {
         // The second window is too short for it all and scrolls the page.
@@ -66,7 +66,7 @@ fn the_column_widens_with_the_window_and_ends_with_the_list(cx: &mut TestAppCont
 
 #[gpui::test]
 fn the_heatmap_fills_the_column_with_square_days_that_can_be_read(cx: &mut TestAppContext) {
-    let (_, cx) = open(cx, &Usage::new(Data::skills(3)));
+    let (_, cx) = open_wide(cx, &Usage::new(Data::skills(3)));
     wait(cx, "usage-rank-0");
     for (window, _, side) in WIDTHS {
         resize(cx, window, 1200.);
@@ -114,7 +114,7 @@ fn days_that_are_still_to_come_have_no_cell(cx: &mut TestAppContext) {
     let mut data = Data::skills(3);
     // From a Monday to a Sunday, with calls on every day of the last week.
     data.heatmap = days_from("2025-12-01");
-    let (_, cx) = open(cx, &Usage::new(data).today_is("2026-03-18"));
+    let (_, cx) = open_wide(cx, &Usage::new(data).today_is("2026-03-18"));
     wait(cx, "usage-rank-0");
     // Today is a Wednesday: three days in the last week.
     let days = |cx: &mut VisualTestContext, chart: &str| {
@@ -147,7 +147,7 @@ fn days_that_are_still_to_come_have_no_cell(cx: &mut TestAppContext) {
 
 /// Calls an hour apart. The first is in a project with a short name; the next
 /// one, of a skill that can be opened, in a project whose name fits no column.
-fn calls(count: usize) -> Vec<RecentSkillCall> {
+pub fn calls(count: usize) -> Vec<RecentSkillCall> {
     (0..count)
         .map(|i| RecentSkillCall {
             project: format!("/root/{}", short_and_long()[i % 2]),
@@ -164,7 +164,7 @@ fn calls(count: usize) -> Vec<RecentSkillCall> {
 fn recent_calls_take_the_rest_of_the_column_and_keep_their_times(cx: &mut TestAppContext) {
     let mut data = Data::skills(3);
     data.recent = calls(12);
-    let (_, cx) = open(cx, &Usage::new(data));
+    let (_, cx) = open_wide(cx, &Usage::new(data));
     wait(cx, "usage-recent-0");
     says(cx, "Latest 12");
     for (window, ..) in WIDTHS {
@@ -192,7 +192,7 @@ fn recent_calls_take_the_rest_of_the_column_and_keep_their_times(cx: &mut TestAp
         assert_eq!(times[0], times[1], "in a {window} window");
     }
     // The wheel moves the calls and leaves the page where it is.
-    resize(cx, 1200., 800.);
+    resize(cx, 1280., 800.);
     let list = bounds(cx, "usage-recent-calls");
     assert!(bounds(cx, "usage-recent-11").top() > list.bottom());
     wheel(cx, "usage-recent-calls", px(-2000.));
@@ -205,9 +205,9 @@ fn recent_calls_take_the_rest_of_the_column_and_keep_their_times(cx: &mut TestAp
 fn a_short_window_keeps_the_heatmap_and_two_calls(cx: &mut TestAppContext) {
     let mut data = Data::skills(1000);
     data.recent = calls(12);
-    let (_, cx) = open(cx, &Usage::new(data));
+    let (_, cx) = open_wide(cx, &Usage::new(data));
     wait(cx, "usage-recent-0");
-    resize(cx, 1200., 480.);
+    resize(cx, 1280., 480.);
     let (calls, second) = (
         bounds(cx, "usage-recent-calls"),
         bounds(cx, "usage-recent-1"),
@@ -223,7 +223,7 @@ fn a_short_window_keeps_the_heatmap_and_two_calls(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn without_calls_the_column_counts_none(cx: &mut TestAppContext) {
-    let (_, cx) = open(cx, &Usage::new(Data::empty()));
+    let (_, cx) = open_wide(cx, &Usage::new(Data::empty()));
     wait(cx, "usage-size-0");
     says(cx, "No activity in this period");
     assert!(!nodes(cx)
@@ -256,9 +256,9 @@ fn a_detail_takes_the_column_and_leaves_the_list_where_it_is(cx: &mut TestAppCon
     let mut data = Data::skills(1000);
     data.recent = calls(12);
     let usage = Usage::new(data);
-    let (_, cx) = open(cx, &usage);
+    let (_, cx) = open_wide(cx, &usage);
     wait(cx, "usage-rank-0");
-    for (width, height) in [(1200., 800.), (1200., 480.), (2048., 1300.)] {
+    for (width, height) in [(1280., 800.), (1280., 480.), (2048., 1300.)] {
         resize(cx, width, height);
         // Neither the page, if it can scroll, nor the list is at its top.
         wheel_page(cx, px(-180.));
@@ -294,7 +294,7 @@ fn details(request: &Request) -> bool {
 fn only_the_skill_clicked_last_is_shown(cx: &mut TestAppContext) {
     // item-0000 has three calls, item-0001 two, item-0002 one.
     let usage = Usage::new(Data::skills(3));
-    let (_, cx) = open(cx, &usage);
+    let (_, cx) = open_wide(cx, &usage);
     wait(cx, "usage-rank-0");
     let calls = |cx: &mut VisualTestContext| {
         nodes(cx)
@@ -339,7 +339,7 @@ fn only_the_skill_clicked_last_is_shown(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_detail_is_read_and_fails_in_the_same_place(cx: &mut TestAppContext) {
     let usage = Usage::new(Data::skills(3));
-    let (_, cx) = open(cx, &usage);
+    let (_, cx) = open_wide(cx, &usage);
     wait(cx, "usage-rank-0");
     let aside = bounds(cx, "usage-aside");
     usage.hold(Some(details));
@@ -368,7 +368,7 @@ fn closing_a_detail_gives_the_focus_back(cx: &mut TestAppContext) {
     let mut data = Data::skills(30);
     data.recent = calls(12);
     let usage = Usage::new(data);
-    let (_, cx) = open(cx, &usage);
+    let (_, cx) = open_wide(cx, &usage);
     wait(cx, "usage-recent-0");
     let again = |cx: &mut VisualTestContext, skill: &str| {
         press(cx, "enter");
@@ -406,7 +406,7 @@ fn a_detail_outlives_the_tab_but_not_the_platform_or_the_target(cx: &mut TestApp
     let usage = Usage::new(Data::skills(5))
         .platform("Claude", Data::skills(4))
         .target("wsl-ubuntu", Data::skills(3));
-    let (h, cx) = open(cx, &usage);
+    let (h, cx) = open_wide(cx, &usage);
     tap(cx, "usage-rank-0");
     wait(cx, "usage-detail-ready");
     let detail = bounds(cx, "usage-detail");
@@ -431,7 +431,7 @@ fn a_detail_outlives_the_tab_but_not_the_platform_or_the_target(cx: &mut TestApp
 }
 
 /// Twelve projects, the second with a name that fits no column.
-fn projects() -> Vec<SkillProjectCount> {
+pub fn projects() -> Vec<SkillProjectCount> {
     (0..12)
         .map(|i| SkillProjectCount {
             project: format!("/root/{}", short_and_long()[i % 2]),
@@ -453,16 +453,10 @@ fn the_figures_of_a_detail_are_below_each_other_and_not_cut_off(cx: &mut TestApp
     let last = data.skills[1].last_used_ms;
     let [_, long] = short_and_long();
     data.skills[2].skill = long.clone();
-    let (_, cx) = open(cx, &Usage::new(data));
+    let (_, cx) = open_wide(cx, &Usage::new(data));
     wait(cx, "usage-rank-0");
     tap(cx, "usage-rank-0");
     wait(cx, "usage-detail-ready");
-    let local = |ms: i64| {
-        chrono::DateTime::from_timestamp_millis(ms)
-            .unwrap()
-            .with_timezone(&chrono::Local)
-            .format("%Y-%m-%d %H:%M")
-    };
     for text in [
         "item-0001".to_owned(),
         "1,200 calls · 1,100 sessions".into(),
@@ -537,11 +531,11 @@ fn the_figures_of_a_detail_are_below_each_other_and_not_cut_off(cx: &mut TestApp
 fn the_wheel_reaches_every_project_of_a_detail(cx: &mut TestAppContext) {
     let mut data = Data::skills(3);
     data.projects = projects();
-    let (_, cx) = open(cx, &Usage::new(data));
+    let (_, cx) = open_wide(cx, &Usage::new(data));
     wait(cx, "usage-rank-0");
     // With room for the detail, and with less than it needs.
     for height in [1000., 480.] {
-        resize(cx, 1200., height);
+        resize(cx, 1280., height);
         tap(cx, "usage-rank-1");
         wait(cx, "usage-detail-ready");
         wheel_page(cx, px(-2000.));
