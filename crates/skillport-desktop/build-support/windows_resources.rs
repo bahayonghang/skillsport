@@ -9,7 +9,7 @@
 //!   installer smoke (`scripts/release/windows-installer-smoke.ps1`) checks
 //!   the installed exe version against the release version.
 //! - The app icon as icon resource 1. GPUI loads resource 1 as the window
-//!   icon (`gpui-pre-windows` `load_icon`), and Explorer uses the first icon
+//!   icon (`gpui_platform_windows` `load_icon`), and Explorer uses the first icon
 //!   for the exe, the Start menu / desktop shortcuts, `DisplayIcon` and the
 //!   `skillport://` `DefaultIcon` (`"skillport.exe",0`).
 //! - A statically linked VC runtime with the UCRT left dynamic, which is the
