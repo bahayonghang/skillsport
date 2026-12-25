@@ -21,6 +21,17 @@ fn fact(id: &'static str, label: SharedString, value: SharedString, cx: &App) ->
         .child(div().text_role(TextRole::Meta).max_w_full().child(value))
 }
 
+/// How often a skill was called, and in how many sessions.
+fn use_count(calls: i64, sessions: i64) -> String {
+    format!(
+        "{} {} · {} {}",
+        view::grouped(calls),
+        t(k::callsShort),
+        view::grouped(sessions),
+        t(k::sessionsShort)
+    )
+}
+
 impl Page {
     /// `recent` is the call it was opened from, `None` for a ranked row.
     pub(super) fn open_detail(
@@ -114,13 +125,7 @@ impl Page {
         body: Div,
         cx: &Context<Self>,
     ) -> Div {
-        let calls = format!(
-            "{} {} · {} {}",
-            view::grouped(d.count),
-            t(k::callsShort),
-            view::grouped(d.sessions),
-            t(k::sessionsShort)
-        );
+        let calls = use_count(d.count, d.sessions);
         let estimate = d.static_token_estimate.map_or_else(
             || t(k::unavailable),
             |n| t_with(k::tokenEstimate, &[("count", &view::grouped(n))]),
@@ -211,16 +216,7 @@ impl Page {
                                     .flex_1()
                                     .child(view::project_name(&item.project).to_owned()),
                             )
-                            .child(muted(
-                                format!(
-                                    "{} {} · {} {}",
-                                    view::grouped(item.count),
-                                    t(k::callsShort),
-                                    view::grouped(item.sessions),
-                                    t(k::sessionsShort)
-                                ),
-                                cx,
-                            ))
+                            .child(muted(use_count(item.count, item.sessions), cx))
                     })
                     .collect()
             },

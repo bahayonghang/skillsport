@@ -423,6 +423,12 @@ impl Page {
         }
     }
 
+    /// Whether the list or the activity just got the focus from the keyboard,
+    /// not from a click or [`Page::focus_lost`].
+    pub(super) fn by_keyboard(&mut self, w: &Window) -> bool {
+        !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard()
+    }
+
     pub(super) fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let pane = self.pane(cx);
         let this_frame = self.this_frame(cx);

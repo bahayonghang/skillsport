@@ -144,9 +144,8 @@ impl Page {
 
     /// The keyboard came to the list, whose row in use may be out of sight.
     pub(super) fn ranking_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let handed_over = std::mem::take(&mut self.handed_over);
         // A press of the mouse is about to choose the row under it.
-        if handed_over || !w.last_input_was_keyboard() || self.rank.is_empty() {
+        if !self.by_keyboard(w) || self.rank.is_empty() {
             return;
         }
         self.show(self.at());

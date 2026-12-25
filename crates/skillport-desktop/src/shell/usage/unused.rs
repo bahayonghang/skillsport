@@ -126,7 +126,7 @@ impl Page {
     /// The keyboard came to a button of the list, which may be out of sight.
     pub(super) fn unused_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // A press of the mouse is for a row in sight, which has to stay there.
-        if !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard() {
+        if self.by_keyboard(w) {
             self.reveal(self.unused.scroll.bounds());
             cx.notify()
         }

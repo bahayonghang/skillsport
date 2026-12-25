@@ -10,7 +10,7 @@ const RECENT_MAX: usize = 20;
 impl Page {
     /// The keyboard came to the days, which may be out of sight.
     pub(super) fn chart_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard() {
+        if self.by_keyboard(w) {
             self.sight = Some(Sight::Main);
             cx.notify()
         }
