@@ -29,7 +29,7 @@ fn six() -> Data {
     data
 }
 
-fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
+pub fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
     cx.simulate_accessibility_activation();
     redraw(cx);
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
@@ -38,7 +38,7 @@ fn tree(cx: &mut VisualTestContext) -> serde_json::Value {
 
 /// What a screen reader says at each key press.
 #[track_caller]
-fn focused(cx: &mut VisualTestContext) -> String {
+pub fn focused(cx: &mut VisualTestContext) -> String {
     let tree = tree(cx);
     let node = ["active_descendant_focus", "gpui_focus"]
         .into_iter()
@@ -49,7 +49,7 @@ fn focused(cx: &mut VisualTestContext) -> String {
 }
 
 /// The rows from the top as they are read out: `place name count calls`.
-fn ranked(cx: &mut VisualTestContext) -> Vec<String> {
+pub fn ranked(cx: &mut VisualTestContext) -> Vec<String> {
     let tree = tree(cx);
     let mut rows = tree["nodes"]
         .as_object()
@@ -69,14 +69,14 @@ fn ranked(cx: &mut VisualTestContext) -> Vec<String> {
         .collect()
 }
 
-/// The header buttons from the left, as they are read out.
-fn headers(cx: &mut VisualTestContext) -> Vec<String> {
+/// The header buttons of the columns `titles`, as they are read out.
+pub fn headers(cx: &mut VisualTestContext, titles: [&str; 3]) -> Vec<String> {
     let names = nodes(cx)
         .into_iter()
         .filter(|[role, ..]| role == "Button")
         .map(|[_, name, _]| name)
         .collect::<Vec<_>>();
-    ["Skill", "Last used", "Calls"]
+    titles
         .into_iter()
         .flat_map(|title| {
             let state = format!("{title}, ");
@@ -104,8 +104,9 @@ fn a_header_sorts_by_its_column_and_turns_round_the_second_time(cx: &mut TestApp
     wait(cx, "usage-rank-5");
     assert!(!has(cx, "usage-sort-0"), "the sort buttons are gone");
     assert_eq!(ranked(cx), BY_CALLS);
+    let titles = ["Skill", "Last used", "Calls"];
     assert_eq!(
-        headers(cx),
+        headers(cx, titles),
         ["Skill", "Last used", "Calls, sorted descending"]
     );
     // Different values turn round; the equal ones keep their order.
@@ -148,34 +149,45 @@ fn a_header_sorts_by_its_column_and_turns_round_the_second_time(cx: &mut TestApp
             let start = format!("{} {name} ", place + 1);
             assert!(row.starts_with(&start), "{header}: {rows:?}, not {names:?}");
         }
-        assert_eq!(headers(cx), state);
+        assert_eq!(headers(cx, titles), state);
     }
     assert_eq!(ranked(cx), BY_CALLS);
 }
 
-const COLUMNS: [&str; 8] = [
-    "place",
-    "skill",
-    "status",
-    "projects",
-    "sessions",
-    "last-used",
-    "share",
-    "calls",
-];
+/// How a table tags its parts.
+pub struct Tags {
+    pub id: &'static str,
+    pub list: &'static str,
+    pub columns: &'static [&'static str],
+}
+
+const RANKING: Tags = Tags {
+    id: "usage-rank",
+    list: "usage-ranking",
+    columns: &[
+        "place",
+        "skill",
+        "status",
+        "projects",
+        "sessions",
+        "last-used",
+        "share",
+        "calls",
+    ],
+};
 
 /// The columns of the header, each checked against the cells of `rows`: the
 /// same edges, one after the other, none past the end of the list.
 #[track_caller]
-fn aligned(cx: &mut VisualTestContext, rows: &[usize]) -> Vec<&'static str> {
-    let list = bounds(cx, "usage-ranking");
+pub fn aligned(cx: &mut VisualTestContext, table: &Tags, rows: &[usize]) -> Vec<&'static str> {
+    let list = bounds(cx, table.list);
     let mut end = list.left();
     let mut shown = vec![];
-    for column in COLUMNS {
-        let header = tag(format!("usage-rank-head-{column}"));
+    for &column in table.columns {
+        let header = tag(format!("{}-head-{column}", table.id));
         let there = has(cx, header);
         for row in rows {
-            let cell = tag(format!("usage-rank-cell-{row}-{column}"));
+            let cell = tag(format!("{}-cell-{row}-{column}", table.id));
             assert_eq!(has(cx, cell), there, "{cell} without its header");
             if there {
                 let (header, cell) = (bounds(cx, header), bounds(cx, cell));
@@ -207,7 +219,7 @@ fn the_header_stays_above_the_columns_of_every_row(cx: &mut TestAppContext) {
     resize(cx, 2048., 1100.);
     // The first row has a short name and no central skill, the second a name
     // too long for any row.
-    assert_eq!(aligned(cx, &[0, 1, 2]), COLUMNS);
+    assert_eq!(aligned(cx, &RANKING, &[0, 1, 2]), RANKING.columns);
     assert!(!has(cx, "usage-open-0") && has(cx, "usage-open-1"));
 
     let header = bounds(cx, "usage-rank-head-skill");
@@ -217,14 +229,14 @@ fn the_header_stays_above_the_columns_of_every_row(cx: &mut TestAppContext) {
     wheel(cx, "usage-ranking", px(-900.));
     assert!(!has(cx, "usage-rank-0"));
     assert_eq!(bounds(cx, "usage-rank-head-skill"), header);
-    assert_eq!(aligned(cx, &[30]), COLUMNS);
+    assert_eq!(aligned(cx, &RANKING, &[30]), RANKING.columns);
     assert!(!has(cx, "usage-rank-100"), "only the rows in sight exist");
     until(cx, "the last row", |cx| {
         wheel(cx, "usage-ranking", px(-9000.));
         cx.debug_bounds("usage-rank-line-999")
             .is_some_and(|row| row.bottom() <= list.bottom() + px(1.))
     });
-    assert_eq!(aligned(cx, &[999]), COLUMNS);
+    assert_eq!(aligned(cx, &RANKING, &[999]), RANKING.columns);
 }
 
 #[gpui::test]
@@ -275,7 +287,7 @@ fn a_filter_counts_its_rows_and_leaves_the_bars_and_the_list_alone(cx: &mut Test
 
 /// Rests the mouse on the row and reads the tooltip.
 #[track_caller]
-fn tooltip(cx: &mut VisualTestContext, row: &'static str, text: &str) {
+pub fn tooltip(cx: &mut VisualTestContext, row: &'static str, text: &str) {
     // Off the last row first, whose tooltip would stay.
     for area in ["usage-calls", row] {
         let at = bounds(cx, area).center();
@@ -320,7 +332,7 @@ fn a_row_tells_what_the_columns_leave_out(cx: &mut TestAppContext) {
             "usage-rank-1",
             &format!("{long}\n{figures}\nSKILL.md estimate unavailable"),
         );
-        aligned(cx, &[0, 1]);
+        aligned(cx, &RANKING, &[0, 1]);
     }
 }
 

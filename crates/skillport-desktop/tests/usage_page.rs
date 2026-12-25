@@ -12,6 +12,8 @@ mod states;
 mod support;
 #[path = "usage_page/table.rs"]
 mod table;
+#[path = "usage_page/unused.rs"]
+mod unused;
 use fixture::*;
 use gpui::TestAppContext;
 use skillport_desktop::{models::usage::*, shell::route::Route};

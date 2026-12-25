@@ -23,6 +23,7 @@ pub(super) struct Column<C, K> {
     /// Room for its text at 100 % text size.
     width: Pixels,
     fills: bool,
+    shortens: bool,
     end: bool,
     sort: Option<K>,
 }
@@ -43,6 +44,7 @@ impl<C: Copy, K: Copy> Column<C, K> {
             title: None,
             width,
             fills: false,
+            shortens: false,
             end: false,
             sort: None,
         }
@@ -53,6 +55,15 @@ impl<C: Copy, K: Copy> Column<C, K> {
     pub(super) const fn fills(self) -> Self {
         Self {
             fills: true,
+            ..self
+        }
+    }
+
+    /// Holds names of any length and cuts off what goes past its width, for the
+    /// tooltip to make up for.
+    pub(super) const fn shortens(self) -> Self {
+        Self {
+            shortens: true,
             ..self
         }
     }
@@ -69,11 +80,7 @@ impl<C: Copy, K: Copy> Column<C, K> {
         }
     }
 
-    pub(super) fn id(&self) -> C {
-        self.id
-    }
-
-    pub(super) fn title(&self) -> Option<SharedString> {
+    fn title(&self) -> Option<SharedString> {
         self.title.map(t)
     }
 
@@ -127,10 +134,30 @@ pub(super) struct Fitted<C: 'static, K: 'static> {
 }
 
 impl<C: Copy + PartialEq, K: SortKey + 'static> Fitted<C, K> {
-    /// The columns this width has no room for, for a tooltip to make up for.
-    pub(super) fn left_out(&self) -> impl Iterator<Item = &'static Column<C, K>> + '_ {
+    /// The columns this width has no room for.
+    fn left_out(&self) -> impl Iterator<Item = &'static Column<C, K>> + '_ {
         let shown = |id| self.shown.iter().any(|column| column.id == id);
         self.table.columns.iter().filter(move |c| !shown(c.id))
+    }
+
+    /// The lines of a row's tooltip: its whole `name`, and what the columns do
+    /// not show of it. `figure` has the text of a cell, if it is one.
+    pub(super) fn tip(
+        &self,
+        name: &str,
+        figure: impl Fn(C) -> Option<SharedString>,
+    ) -> Vec<String> {
+        let left_out = |id| self.left_out().any(|column| column.id == id);
+        let missing = self
+            .table
+            .columns
+            .iter()
+            .filter(|column| column.shortens || left_out(column.id))
+            .filter_map(|column| Some((column.title()?, figure(column.id)?)))
+            .map(|(title, figure)| format!("{title} {figure}"))
+            .collect::<Vec<_>>();
+        let missing = (!missing.is_empty()).then(|| missing.join(" · "));
+        [name.to_owned()].into_iter().chain(missing).collect()
     }
 
     fn cell(&self, column: &Column<C, K>) -> Div {
@@ -243,9 +270,9 @@ impl<C: Copy + PartialEq, K: SortKey + 'static> Fitted<C, K> {
                 let (table, tag) = (self.table.id, column.tag);
                 let content = draw(column.id)
                     .debug_selector(move || format!("{table}-content-{index}-{tag}"));
-                // A cell cuts off what it has no room for; only the column that
-                // takes the rest of the width has text that shortens itself.
-                let content = if column.fills {
+                // A cell cuts off what it has no room for. Only names have text
+                // that shortens itself.
+                let content = if column.fills || column.shortens {
                     content
                 } else {
                     content.flex_shrink_0()
@@ -286,15 +313,10 @@ pub(super) fn row_height() -> Pixels {
     (text + spacing::LG).max(size::LIST_ROW)
 }
 
-/// Room for the rows, below a header that does not scroll.
-pub(super) fn body() -> Div {
-    rows_area().min_h(row_height() * geo::LIST_MIN_ROWS)
-}
-
 /// Placeholder rows down to the end of any table in this window.
 pub(super) fn loading(id: &'static str, window: &Window) -> Div {
     let count = (window.viewport_size().height / row_height()).ceil() as usize;
-    body()
+    rows_area()
         .overflow_hidden()
         .child(cover(ui::skeleton_rows(id, count, row_height())))
 }

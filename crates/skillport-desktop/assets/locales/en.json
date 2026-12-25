@@ -941,16 +941,12 @@
       "tooltipNone": "No calls in the last {{days}} days"
     },
     "unused": {
-      "loading": "Scanning installed skills…",
       "summaryFiltered": "{{count}} / {{total}} unused",
       "empty": "No unused skills at this threshold.",
       "filteredHint": "Switch back to “All” to see every unused skill.",
       "never": "Never",
       "noAgents": "No linked platforms",
-      "groups": {
-        "central": "Central library",
-        "agentSection": "Platform · {{agent}}"
-      },
+      "central": "Central library",
       "statusFilter": {
         "label": "Filter by unused state",
         "all": "All",
@@ -960,12 +956,6 @@
       "threshold": {
         "label": "Staleness threshold",
         "days": "{{count}}d"
-      },
-      "sort": {
-        "label": "Sort unused skills",
-        "idle": "longest unused",
-        "size": "largest",
-        "name": "name"
       },
       "status": {
         "never_used": "Never used",
@@ -991,13 +981,8 @@
         }
       },
       "columns": {
-        "skill": "Skill",
-        "match": "Central match",
-        "calls": "Calls",
-        "estimate": "Skill.md estimate",
-        "lastUsed": "Last used",
-        "status": "State",
-        "actions": "Actions"
+        "source": "Source",
+        "calls": "Total calls"
       }
     }
   },

@@ -33,6 +33,7 @@ use skillport_desktop::models::settings::{
 };
 use skillport_desktop::models::startup::{StartupFuture, StartupModel, StartupSource};
 use skillport_desktop::models::target::{local_target, TargetModel, TargetSource};
+use skillport_desktop::models::usage::UsageModel;
 use skillport_desktop::platform::fonts::build_font_entries;
 use skillport_desktop::platform::{SystemOverrides, SystemSettings};
 use skillport_desktop::shell::route::Route;
@@ -407,6 +408,7 @@ pub struct Harness {
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
     pub central: Entity<CentralModel>,
+    pub usage: Entity<UsageModel>,
     pub intents: Entity<ImportIntentModel>,
     pub startup: Entity<StartupModel>,
     pub data_watch: Entity<DataWatchModel>,
@@ -654,16 +656,16 @@ pub fn mount_shell_with(
                 .unwrap_or_else(|| Arc::new(CoreState::pending())),
         )
     });
+    let usage = cx.new(|_| {
+        UsageModel::new(options.usage.unwrap_or_else(|| {
+            Arc::new(skillport_desktop::models::usage::CoreSource(
+                skillport_desktop::core_state::CoreState::pending(),
+                Arc::new(skillport_core::events::NoopEventSink),
+            ))
+        }))
+    });
     let deps = ShellDeps {
-        usage: cx.new(|_| {
-            use skillport_desktop::models::usage::{CoreSource, UsageModel};
-            UsageModel::new(options.usage.unwrap_or_else(|| {
-                Arc::new(CoreSource(
-                    skillport_desktop::core_state::CoreState::pending(),
-                    Arc::new(skillport_core::events::NoopEventSink),
-                ))
-            }))
-        }),
+        usage: usage.clone(),
         obsidian: cx.new(|_| {
             use skillport_desktop::models::obsidian::{CoreSource, ObsidianModel};
             ObsidianModel::new(
@@ -753,6 +755,7 @@ pub fn mount_shell_with(
         platforms: platform_model,
         projects,
         central,
+        usage,
         intents,
         startup,
         data_watch,

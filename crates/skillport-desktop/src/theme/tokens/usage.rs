@@ -12,6 +12,10 @@ pub const PLACE_W: Pixels = px(28.);
 pub const NAME_MIN_W: Pixels = px(200.);
 /// Dot and state.
 pub const STATUS_W: Pixels = px(84.);
+/// Whether an unused skill was ever used.
+pub const UNUSED_STATE_W: Pixels = px(68.);
+/// The central library, or a platform by its name.
+pub const SOURCE_W: Pixels = px(81.);
 /// Projects, sessions.
 pub const COUNT_W: Pixels = px(48.);
 /// Date and minute.
