@@ -839,36 +839,38 @@
   },
   "skillUsage": {
     "title": "技能使用",
-    "subtitle": "聚合各 AI 编码工具的本地会话日志",
     "refresh": "刷新",
+    "loadFailed": "无法读取技能使用记录",
     "lastRefreshed": "上次扫描：{{time}}",
     "neverRefreshed": "尚未扫描",
-    "notDetected": "未检测到",
+    "available": "可用",
     "unavailable": "不可用",
     "showingCachedAfterError": "刷新失败，正在显示上次成功扫描的数据",
     "scanning": "正在扫描各平台会话日志…",
     "scanningBackground": "正在后台重新扫描…",
     "range": {
       "allRecorded": "全部已记录历史",
-      "latestCalls": "最新 {{count}} 条",
-      "lastWeeks": "最近 {{count}} 周"
+      "latestCalls": "最新 {{count}} 条"
     },
     "scope": {
       "local": "本机",
       "remote": "远程 · {{label}}"
+    },
+    "tabs": {
+      "label": "技能列表",
+      "ranking": "调用排名",
+      "unused": "未使用"
     },
     "platformFilter": {
       "all": "全部平台"
     },
     "kpi": {
       "calls": "调用次数",
-      "skills": "技能数",
       "projects": "项目数",
       "sources": "数据源",
       "sessions": "会话数"
     },
     "panels": {
-      "topSkills": "技能频次",
       "heatmap": "16 周活动",
       "recent": "最近调用",
       "detail": "统计详情",
@@ -877,7 +879,7 @@
     "empty": {
       "placeholder": "暂无数据，刷新后此处会显示统计内容。",
       "title": "尚未发现技能调用",
-      "noData": "请刷新或展开数据源状态，确认受支持平台存在可读取的会话日志。",
+      "noData": "请刷新或打开数据源状态，确认受支持平台存在可读取的会话日志。",
       "noActivity": "此时间范围内没有活动",
       "filteredTitle": "没有符合筛选条件的技能",
       "filteredHint": "切回「全部」可查看所有已记录技能。"
@@ -885,7 +887,6 @@
     "sort": {
       "label": "技能排序",
       "count": "按次数",
-      "alpha": "按名称",
       "recent": "按最近",
       "name": "按名称"
     },
@@ -895,7 +896,6 @@
       "installed": "已安装",
       "unlinked": "未关联"
     },
-    "rankingCount": "{{count}} 个技能",
     "rankingFiltered": "{{count}} / {{total}} 个技能",
     "columns": {
       "skill": "技能",
@@ -913,7 +913,6 @@
     "projectsShort": "项目",
     "callsShort": "次",
     "sessionsShort": "会话",
-    "openSkill": "打开技能",
     "openSkillNamed": "打开技能 {{skill}}",
     "closeDetail": "关闭统计详情",
     "staticEstimateUnavailable": "Skill.md 不可用；未伪造为 0",
@@ -942,11 +941,10 @@
       "tooltipNone": "最近 {{days}} 天无调用记录"
     },
     "unused": {
-      "title": "未使用技能",
       "loading": "正在扫描已安装技能…",
-      "summary": "{{count}} 个未使用",
       "summaryFiltered": "{{count}} / {{total}} 个未使用",
       "empty": "当前阈值下没有未使用技能。",
+      "filteredHint": "切回「全部」可查看所有未使用技能。",
       "never": "从未",
       "noAgents": "无关联平台",
       "groups": {
@@ -974,7 +972,6 @@
         "stale": "长期未用"
       },
       "unlink": {
-        "error": "无法移除此技能：{{error}}",
         "disabledSharedRoot": "此平台与 Central 共用技能目录，不能单独移除。",
         "disabledPendingRecovery": "请先处理待恢复的 Central 操作，再修改此安装。",
         "disabledReadOnly": "此技能来自只读插件源，不能在这里移除。",
@@ -989,7 +986,6 @@
           "cancel": "取消",
           "success": "已移除 {{count}} 个 Agent 安装。",
           "batchIncomplete": "已解除 {{succeeded}} 个链接，{{failed}} 个失败。",
-          "partialFailure": "已移除 {{succeeded}} 个，{{failed}} 个失败；失败项见下方列表。",
           "triggerLabel": "从 Agent 中移除 {{skill}}",
           "allDisabledTitle": "此技能的所有安装都不可移除。"
         }

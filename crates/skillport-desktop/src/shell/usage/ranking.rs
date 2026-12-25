@@ -1,5 +1,6 @@
+//! The ranked skills: order, keyboard and rows.
+
 use super::*;
-use skillport_core::{ipc_error::IpcResult, services::usage::aggregate::SkillUsageDetail};
 
 impl Page {
     pub(super) fn reorder(&mut self) {
@@ -15,16 +16,31 @@ impl Page {
     fn move_to(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.active = i;
         self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+        self.reveal(&self.scroll);
         self.rank_focus.focus(w, cx);
         cx.notify()
     }
+
+    /// Back to the row of `skill`, or to the list if a filter took it away.
+    pub(super) fn focus_ranked(&mut self, skill: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let row = self.snapshot.as_ref().and_then(|page| {
+            self.rank
+                .iter()
+                .position(|&i| page.overview.top_skills[i].skill == skill)
+        });
+        if let Some(i) = row {
+            self.active = i;
+            self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+        }
+        self.rank_focus.focus(w, cx);
+        cx.notify()
+    }
+
     fn select_rank(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = &self.snapshot else { return };
         let skill = page.overview.top_skills[self.rank[i]].skill.clone();
         self.active = i;
-        self.recent_origin = None;
-        self.model.update(cx, |m, cx| m.detail(skill, cx));
-        self.close.focus(w, cx);
+        self.open_detail(skill, None, w, cx);
     }
 
     fn tab(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -87,35 +103,29 @@ impl Page {
         self.move_to(next, w, cx)
     }
 
-    pub(super) fn table(&mut self, page: &UsagePageSnapshot, cx: &Context<Self>) -> Div {
-        let total = page.overview.top_skills.len();
-        let count = self.rank.len();
-        let tally = if self.filter == Filter::All {
-            t_count(k::rankingCount, count, &[])
-        } else {
-            t_count(k::rankingFiltered, count, &[("total", &total.to_string())])
-        };
-        let caption = row()
-            .flex_wrap()
-            .child(heading(t(k::panels::topSkills)))
-            .child(muted(tally, cx));
+    pub(super) fn rank_filters(&self, cx: &Context<Self>) -> Div {
         let view = cx.entity();
-        let filters = Segmented::new("usage-matches", t(k::matchFilter::label))
-            .items([
-                t(k::matchFilter::all),
-                t(k::matchFilter::installed),
-                t(k::matchFilter::unlinked),
-            ])
-            .selected(self.filter as usize)
-            .on_change(move |i, _, cx| {
-                view.update(cx, |p, cx| {
-                    p.filter = [Filter::All, Filter::Installed, Filter::Unlinked][i];
-                    p.reorder();
-                    cx.notify()
-                })
-            });
+        row().child(
+            Segmented::new("usage-matches", t(k::matchFilter::label))
+                .items([
+                    t(k::matchFilter::all),
+                    t(k::matchFilter::installed),
+                    t(k::matchFilter::unlinked),
+                ])
+                .selected(self.filter as usize)
+                .on_change(move |i, _, cx| {
+                    view.update(cx, |p, cx| {
+                        p.filter = [Filter::All, Filter::Installed, Filter::Unlinked][i];
+                        p.reorder();
+                        cx.notify()
+                    })
+                }),
+        )
+    }
+
+    fn rank_sort(&self, cx: &Context<Self>) -> Segmented {
         let view = cx.entity();
-        let sort = Segmented::new("usage-sort", t(k::sort::label))
+        Segmented::new("usage-sort", t(k::sort::label))
             .items([t(k::sort::count), t(k::sort::recent), t(k::sort::name)])
             .selected(self.sort as usize)
             .on_change(move |i, _, cx| {
@@ -124,44 +134,53 @@ impl Page {
                     p.reorder();
                     cx.notify()
                 })
-            });
-        let mut panel = card(cx)
-            .debug_selector(move || format!("usage-size-{count}"))
-            .child(caption)
-            .child(row().flex_wrap().child(filters).child(sort));
-        let mut group = div()
+            })
+    }
+
+    pub(super) fn ranking(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+        let sort = self.rank_sort(cx);
+        let Some(page) = &self.snapshot else {
+            let rows = loading_rows("usage-loading", window);
+            return self.list_card(None, sort, rows, cx);
+        };
+        let total = page.overview.top_skills.len();
+        let count = self.rank.len();
+        let left = (self.filter != Filter::All)
+            .then(|| t_count(k::rankingFiltered, count, &[("total", &total.to_string())]));
+        let group = rows_area()
             .id("usage-ranking")
             .debug_selector(|| "usage-ranking".into())
             .role(Role::List)
-            .aria_label(t(k::panels::topSkills))
+            .aria_label(t(k::tabs::ranking))
             .track_focus(&self.rank_focus)
             .key_context(RANKING)
             .on_action(cx.listener(|p, _: &NextTab, w, cx| p.tab(false, w, cx)))
             .on_action(cx.listener(|p, _: &PrevTab, w, cx| p.tab(true, w, cx)))
             .on_key_down(cx.listener(Self::rank_key));
-        if count == 0 {
+        let rows = if count == 0 {
             let (title, hint) = if total == 0 {
                 (k::empty::title, k::empty::noData)
             } else {
                 (k::empty::filteredTitle, k::empty::filteredHint)
             };
-            return panel
-                .child(group.child(stack().child(heading(t(title))).child(muted(t(hint), cx))));
-        }
-        let h = (TextRole::Body.scaled_size() * 3. + spacing::LG).max(size::LIST_ROW);
-        if self.fixed.height() != h {
-            self.fixed = ui::FixedRows::new(h)
-        }
-        let list = ui::virtual_list(
-            cx.entity(),
-            "usage-ranking-list",
-            self.fixed.sizes(count),
-            move |p, range, w, cx| range.map(|i| p.rank_row(i, h, w, cx)).collect(),
-        )
-        .track_scroll(&self.scroll);
-        group = group.h(h * count.min(7) as f32).child(list);
-        panel = panel.child(group);
-        panel
+            message(ui::EmptyState::new("usage-empty", t(title)).description(t(hint)))
+        } else {
+            let h = row_height();
+            if self.fixed.height() != h {
+                self.fixed = ui::FixedRows::new(h)
+            }
+            cover(
+                ui::virtual_list(
+                    cx.entity(),
+                    "usage-ranking-list",
+                    self.fixed.sizes(count),
+                    move |p, range, w, cx| range.map(|i| p.rank_row(i, h, w, cx)).collect(),
+                )
+                .track_scroll(&self.scroll),
+            )
+        };
+        let rows = group.child(rows.debug_selector(move || format!("usage-size-{count}")));
+        self.list_card(left, sort, rows, cx)
     }
 
     fn rank_row(&self, i: usize, h: Pixels, w: &Window, cx: &Context<Self>) -> Div {
@@ -254,74 +273,5 @@ impl Page {
             line = line.child(div().w(size::CONTROL_H))
         }
         line
-    }
-    pub(super) fn details(
-        &self,
-        skill: &str,
-        data: Option<&IpcResult<Arc<SkillUsageDetail>>>,
-        cx: &Context<Self>,
-    ) -> Div {
-        let name = skill.to_owned();
-        let close = IconButton::new("usage-detail-close", IconName::Close, t(k::closeDetail))
-            .track_focus(&self.close)
-            .on_click(cx.listener(move |p, _, w, cx| {
-                p.model.update(cx, |m, cx| m.close_detail(cx));
-                if let Some(handle) = p
-                    .recent_origin
-                    .take()
-                    .and_then(|key| p.recent_focus.get(&key))
-                {
-                    handle.focus(w, cx);
-                    return;
-                }
-                let i = p.snapshot.as_ref().and_then(|page| {
-                    p.rank
-                        .iter()
-                        .position(|&i| page.overview.top_skills[i].skill == name)
-                });
-                if let Some(i) = i {
-                    p.move_to(i, w, cx)
-                } else {
-                    p.rank_focus.focus(w, cx)
-                }
-            }));
-        let title = row()
-            .child(heading(t(k::panels::detail)))
-            .child(div().flex_1().truncate().child(skill.to_owned()))
-            .child(div().debug_selector(|| "usage-close".into()).child(close));
-        let body = card(cx).child(title);
-        match data {
-            None => body.child(Skeleton::new(size::ACTIVITY_PLOT_H)),
-            Some(Err(e)) => body.child(
-                div()
-                    .text_color(theme::tokens(cx).danger)
-                    .child(format_backend_error(e)),
-            ),
-            Some(Ok(d)) => body
-                .child(self.breakdown(d, cx))
-                .debug_selector(|| "usage-detail-ready".into())
-                .child(
-                    row()
-                        .flex_wrap()
-                        .child(status(d.match_status, cx))
-                        .child(format!(
-                            "{} {} · {} {}",
-                            d.count,
-                            t(k::callsShort),
-                            d.sessions,
-                            t(k::sessionsShort)
-                        ))
-                        .child(muted(
-                            format!(
-                                "{} {} · {} {}",
-                                t(k::detail::firstUsed),
-                                time(d.first_used_ms),
-                                t(k::detail::lastUsed),
-                                time(d.last_used_ms)
-                            ),
-                            cx,
-                        )),
-                ),
-        }
     }
 }

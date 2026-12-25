@@ -2,69 +2,26 @@
 //! buttons at the end of the row, one below the other.
 
 use super::*;
-use gpui::{px, size, Pixels};
+use gpui::{px, Pixels, VisualTestContext};
+use skillport_core::services::usage::aggregate::SkillProjectCount;
 use support::ui::bounds;
 
 /// Every list has a row with a short name and one with a very long name.
-struct Uneven;
-
-fn names() -> [String; 2] {
-    ["a".into(), "a-name-that-does-not-fit-in-one-row-".repeat(8)]
-}
-
-impl Source for Uneven {
-    fn call(&self, target: String, request: Request) -> CoreFuture<Reply> {
-        let reply = match request {
-            Request::Refresh(..) => {
-                let mut page = snapshot(3);
-                for (row, name) in page.overview.top_skills.iter_mut().skip(1).zip(names()) {
-                    row.skill = name;
-                }
-                refreshed(target, page)
-            }
-            Request::Detail(skill, _) => Reply::Detail(SkillUsageDetail {
-                skill,
-                count: 2,
-                sessions: 2,
-                first_used_ms: 1,
-                last_used_ms: 2,
-                by_project: names()
-                    .map(|name| SkillProjectCount {
-                        project: format!("/root/{name}"),
-                        count: 1,
-                        sessions: 1,
-                        last_used_ms: 1,
-                    })
-                    .into(),
-                weekly: days(),
-                match_status: UsageSkillMatchStatus::Unmatched,
-                resolved_skill_id: None,
-                static_token_estimate: None,
-                static_byte_count: None,
-            }),
-            Request::Unused(_) => Reply::Unused(UnusedSkillsReport {
-                central: names()
-                    .map(|name| UnusedSkillEntry {
-                        skill_id: Some(name.clone()),
-                        name,
-                        match_status: UsageSkillMatchStatus::Matched,
-                        origin: UnusedSkillOrigin::Central,
-                        agents: vec![],
-                        installs: vec![],
-                        installed_path: None,
-                        call_count: 0,
-                        last_used_ms: None,
-                        static_token_estimate: None,
-                        static_byte_count: None,
-                        status: UnusedSkillStatus::NeverUsed,
-                    })
-                    .into(),
-                platforms: vec![],
-            }),
-            request => unreachable!("{request:?}"),
-        };
-        Box::pin(async move { Ok(reply) })
+fn uneven() -> Data {
+    let mut data = Data::skills(3);
+    for (row, name) in data.skills.iter_mut().skip(1).zip(short_and_long()) {
+        row.skill = name;
     }
+    data.central = short_and_long().map(|name| central_unused(&name)).into();
+    data.projects = short_and_long()
+        .map(|name| SkillProjectCount {
+            project: format!("/root/{name}"),
+            count: 1,
+            sessions: 1,
+            last_used_ms: 1,
+        })
+        .into();
+    data
 }
 
 /// Each of `rows` starts and ends with `list`. The two buttons of a pair, one
@@ -107,22 +64,13 @@ fn lined_up(
 
 #[gpui::test]
 fn rows_span_their_list_and_line_up_their_buttons_at_every_width(cx: &mut TestAppContext) {
-    let (_, cx) = mount_shell_with(
-        cx,
-        ShellOptions {
-            start: Route::Usage,
-            usage: Some(Arc::new(Uneven)),
-            ..Default::default()
-        },
-    );
+    let (_, cx) = open(cx, &Usage::new(uneven()));
     tap(cx, "usage-rank-1");
     wait(cx, "usage-detail-ready");
     for width in [760., 1100., 1440., 2048.] {
-        // Tall enough to show every list without scrolling the page.
-        cx.simulate_resize(size(px(width), px(2400.)));
-        for _ in 0..3 {
-            redraw(cx);
-        }
+        // Tall enough to show the detail and the list without scrolling the page.
+        resize(cx, width, 2400.);
+        tap(cx, "usage-tabs-0");
         lined_up(
             cx,
             "usage-ranking",
@@ -135,18 +83,20 @@ fn rows_span_their_list_and_line_up_their_buttons_at_every_width(cx: &mut TestAp
         );
         lined_up(
             cx,
+            "usage-projects",
+            &["usage-project-0", "usage-project-1"],
+            &[],
+        );
+        tap(cx, "usage-tabs-1");
+        wait(cx, "usage-unused-1");
+        lined_up(
+            cx,
             "usage-unused-list",
             &["usage-unused-0", "usage-unused-1"],
             &[
                 ["usage-unused-open-0", "usage-unused-open-1"],
                 ["usage-unlink-0", "usage-unlink-1"],
             ],
-        );
-        lined_up(
-            cx,
-            "usage-projects",
-            &["usage-project-0", "usage-project-1"],
-            &[],
         );
     }
 }

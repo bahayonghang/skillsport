@@ -15,18 +15,19 @@ pub(super) struct Panel {
     filters: view::Unused,
     projection: view::Projection,
     scroll: VirtualListScrollHandle,
+    /// The list, for a focus whose own place is on the other tab.
+    pub(super) focus: FocusHandle,
 }
-impl Default for Panel {
-    fn default() -> Self {
+impl Panel {
+    pub(super) fn new(cx: &App) -> Self {
         Self {
+            focus: cx.focus_handle(),
             report: None,
             filters: Default::default(),
             projection: Default::default(),
             scroll: VirtualListScrollHandle::new(),
         }
     }
-}
-impl Panel {
     pub(super) fn update(&mut self, report: Option<Arc<UnusedSkillsReport>>) {
         if matches!((&self.report,&report),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
             return;
@@ -45,8 +46,17 @@ impl Panel {
             })
             .unwrap_or_default();
     }
-    fn controls(&self, cx: &Context<Page>) -> Div {
-        let filters = &self.filters;
+}
+impl Page {
+    /// Every skill that is unused for the chosen days, unless it is still
+    /// being read.
+    pub(super) fn unused_total(&self, cx: &App) -> Option<usize> {
+        let read = self.unused.report.is_some() && !self.model.read(cx).unused_loading;
+        read.then_some(self.unused.projection.total)
+    }
+
+    pub(super) fn unused_filters(&self, cx: &Context<Self>) -> Div {
+        let filters = &self.unused.filters;
         let page = cx.entity();
         let days = [30, 60, 90];
         let threshold = Segmented::new("unused-threshold", t(u::threshold::label))
@@ -75,10 +85,14 @@ impl Panel {
                     cx.notify()
                 })
             });
+        row().flex_wrap().child(threshold).child(status)
+    }
+
+    fn unused_sort(&self, cx: &Context<Self>) -> Segmented {
         let page = cx.entity();
-        let sort = Segmented::new("unused-sort", t(u::sort::label))
+        Segmented::new("unused-sort", t(u::sort::label))
             .items([t(u::sort::idle), t(u::sort::size), t(u::sort::name)])
-            .selected(filters.sort as usize)
+            .selected(self.unused.filters.sort as usize)
             .on_change(move |i, _, cx| {
                 page.update(cx, |p, cx| {
                     p.unused.filters.sort =
@@ -86,64 +100,95 @@ impl Panel {
                     p.unused.rebuild();
                     cx.notify()
                 })
-            });
-        row().flex_wrap().child(threshold).child(status).child(sort)
+            })
     }
-}
-impl Page {
-    pub(super) fn unused_panel(&self, cx: &Context<Self>) -> Div {
+
+    pub(super) fn unused_list(&self, window: &Window, cx: &Context<Self>) -> Div {
         let data = &self.unused.projection;
         let m = self.model.read(cx);
-        let counter = if data.count == data.total {
-            t_count(u::summary, data.count, &[])
-        } else {
-            t_count(
-                u::summaryFiltered,
-                data.count,
-                &[("total", &data.total.to_string())],
-            )
+        let retry = |cx: &Context<Self>| {
+            let button = Button::new("retry-unused", t(crate::i18n::keys::common::retry)).on_click(
+                cx.listener(|p, _, _, cx| p.model.update(cx, |m, cx| m.read_unused(false, cx))),
+            );
+            div()
+                .debug_selector(|| "usage-unused-retry".into())
+                .child(button)
         };
-        let mut body = card(cx)
-            .child(row().child(heading(t(u::title))).child(muted(counter, cx)))
-            .child(self.unused.controls(cx));
-        if let Some(err) = &m.unused_error {
-            body = body.child(
+        let filtered = self.unused.filters.status.is_some();
+        let (note, rows) = if let (Some(error), None) = (&m.unused_error, &self.unused.report) {
+            let state = ui::EmptyState::new("usage-unused-failed", t(k::loadFailed))
+                .description(format_backend_error(error))
+                .error(true)
+                .action(retry(cx));
+            (None, rows_area().child(message(state)))
+        } else if self.unused_total(cx).is_none() {
+            let rows = loading_rows("usage-unused-loading", window);
+            (Some(t(u::loading)), rows)
+        } else {
+            let left = filtered.then(|| {
+                t_count(
+                    u::summaryFiltered,
+                    data.count,
+                    &[("total", &data.total.to_string())],
+                )
+            });
+            let rows = if data.rows.is_empty() {
+                let state = if data.total == 0 {
+                    ui::EmptyState::new("usage-unused-empty", t(u::empty))
+                } else {
+                    ui::EmptyState::new("usage-unused-empty", t(k::empty::filteredTitle))
+                        .description(t(u::filteredHint))
+                };
+                message(state)
+            } else {
+                let h = row_height();
+                cover(
+                    ui::virtual_list(
+                        cx.entity(),
+                        "usage-unused-list",
+                        ui::FixedRows::new(h).sizes(data.rows.len()),
+                        move |p, range, _, cx| range.map(|i| p.unused_row(i, h, cx)).collect(),
+                    )
+                    .track_scroll(&self.unused.scroll),
+                )
+            };
+            let rows = rows_area()
+                .debug_selector(|| "usage-unused-list".into())
+                .child(rows);
+            (left, rows)
+        };
+        let rows = rows
+            .id("usage-unused")
+            .role(Role::List)
+            .aria_label(t(k::tabs::unused))
+            .track_focus(&self.unused.focus);
+        // A list that could not be read again after an unlink stays, as it was.
+        let stale = m
+            .unused_error
+            .as_ref()
+            .filter(|_| self.unused.report.is_some())
+            .map(|error| {
                 row()
+                    .flex_wrap()
                     .child(
                         div()
                             .text_color(theme::tokens(cx).danger)
-                            .child(format_backend_error(err)),
+                            .child(format_backend_error(error)),
                     )
-                    .child(
-                        Button::new("retry-unused", t(k::refresh)).on_click(cx.listener(
-                            |p, _, _, cx| p.model.update(cx, |m, cx| m.read_unused(false, cx)),
-                        )),
-                    ),
-            );
-        }
-        if m.unused_loading {
-            return body.child(muted(t(u::loading), cx));
-        }
-        if data.rows.is_empty() {
-            return body.child(muted(t(u::empty), cx));
-        }
-        let h = (TextRole::Body.scaled_size() * 3. + spacing::LG).max(size::LIST_ROW);
-        let n = data.rows.len();
-        let list = ui::virtual_list(
-            cx.entity(),
-            "usage-unused-list",
-            ui::FixedRows::new(h).sizes(n),
-            move |p, range, _, cx| range.map(|i| p.unused_row(i, h, cx)).collect(),
-        )
-        .track_scroll(&self.unused.scroll)
-        .size_full();
-        body.child(
-            div()
-                .debug_selector(|| "usage-unused-list".into())
-                .h(h * n.min(6) as f32)
-                .child(list),
+                    .child(retry(cx))
+            });
+        self.list_card(
+            note,
+            self.unused_sort(cx),
+            stack()
+                .flex_1()
+                .gap(spacing::MD)
+                .children(stale)
+                .child(rows),
+            cx,
         )
     }
+
     fn unused_row(&self, index: usize, h: Pixels, cx: &Context<Self>) -> Div {
         let row_info = &self.unused.projection.rows[index];
         let item = row_info.entry(self.unused.report.as_ref().unwrap());
