@@ -46,9 +46,9 @@ impl Page {
         self.model.update(cx, |m, cx| m.close_detail(cx));
         self.uncover_list();
         let recent = self.recent_origin.take();
-        if let Some((call, _)) = recent.and_then(|key| self.recent_focus.get(&key)) {
+        if let Some(focus) = recent.and_then(|key| self.recent_focus.get(&key)) {
             // If the calls are not there any more, `focus_lost` passes it on.
-            call.focus(w, cx);
+            focus.call.focus(w, cx);
         } else if (self.pane(cx), self.tab) == (Pane::List, Tab::Ranking) {
             self.focus_ranked(skill, w, cx);
         } else {
@@ -71,7 +71,7 @@ impl Page {
             .on_click(cx.listener(move |p, _, w, cx| p.close_detail(&name, w, cx)));
         let open = data
             .and_then(|data| data.as_ref().ok()?.resolved_skill_id.as_deref())
-            .map(|id| self.open_button(id, skill, "detail-open".into(), cx));
+            .map(|id| self.open_button(id, skill, "detail-open".into(), None, cx));
         let title = row()
             .child(div().flex_1().child(heading(t(k::panels::detail))))
             .children(open)

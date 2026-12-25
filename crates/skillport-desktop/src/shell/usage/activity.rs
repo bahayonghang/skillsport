@@ -21,7 +21,7 @@ impl Page {
         }
     }
 
-    /// The keyboard came to a call, which may be out of sight.
+    /// The keyboard came to a control of a call, which may be out of sight.
     pub(super) fn call_focused(&mut self, key: u64, w: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self
             .snapshot
@@ -121,6 +121,7 @@ impl Page {
 
     fn recent_call(&self, i: usize, call: &RecentSkillCall, key: u64, cx: &Context<Self>) -> Div {
         let tokens = theme::tokens(cx);
+        let focus = &self.recent_focus[&key];
         let skill = call.skill.clone();
         let project = view::project_name(&call.project);
         let at = time(call.timestamp_ms);
@@ -166,7 +167,7 @@ impl Page {
             .debug_selector(move || format!("usage-recent-{i}"))
             .role(Role::Button)
             .aria_label(label.clone())
-            .track_focus(&self.recent_focus[&key].0)
+            .track_focus(&focus.call)
             .rounded(radius::CONTROL)
             .cursor_pointer()
             .hover(move |s| s.bg(tokens.hover))
@@ -181,7 +182,10 @@ impl Page {
                 cx.listener(move |p, _, w, cx| p.open_detail(skill.clone(), Some(key), w, cx)),
             );
         let open = match &call.resolved_skill_id {
-            Some(id) => self.open_button(id, &call.skill, format!("recent-open-{i}"), cx),
+            Some(id) => {
+                let tag = format!("recent-open-{i}");
+                self.open_button(id, &call.skill, tag, Some(&focus.open), cx)
+            }
             // The times stay in one column.
             None => div().w(size::CONTROL_H),
         };

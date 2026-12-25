@@ -62,7 +62,7 @@ pub(super) struct Page {
     /// The figures of the open detail, and the projects at their end.
     detail_scroll: ScrollHandle,
     projects: VirtualListScrollHandle,
-    recent_focus: HashMap<u64, (FocusHandle, Subscription)>,
+    recent_focus: HashMap<u64, CallFocus>,
     /// Kept while a detail stands in for the calls.
     recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
@@ -92,6 +92,14 @@ pub(super) struct Page {
     compact: chart::Chart,
 }
 impl EventEmitter<SkillKey> for Page {}
+
+/// The controls of a recent call. The keyboard brings the call into sight,
+/// whichever of them it comes to.
+struct CallFocus {
+    call: FocusHandle,
+    open: FocusHandle,
+    _on_focus: [Subscription; 2],
+}
 
 fn stack() -> Div {
     div().flex().flex_col().min_w_0().gap(spacing::SM)
@@ -221,10 +229,15 @@ impl Page {
                 p.recent_focus.retain(|key, _| keys.contains(key));
                 for key in keys {
                     p.recent_focus.entry(key).or_insert_with(|| {
-                        let focus = cx.focus_handle().tab_stop(true);
-                        let on_focus =
-                            cx.on_focus(&focus, w, move |p, w, cx| p.call_focused(key, w, cx));
-                        (focus, on_focus)
+                        let [call, open] = [(); 2].map(|_| cx.focus_handle().tab_stop(true));
+                        let _on_focus = [&call, &open].map(|control| {
+                            cx.on_focus(control, w, move |p, w, cx| p.call_focused(key, w, cx))
+                        });
+                        CallFocus {
+                            call,
+                            open,
+                            _on_focus,
+                        }
                     });
                 }
                 let days = p.snapshot.as_ref().map_or(&[][..], |p| &p.overview.heatmap);
@@ -346,13 +359,21 @@ impl Page {
         }
     }
 
-    fn open_button(&self, id: &str, name: &str, tag: String, cx: &Context<Self>) -> Div {
+    fn open_button(
+        &self,
+        id: &str,
+        name: &str,
+        tag: String,
+        focus: Option<&FocusHandle>,
+        cx: &Context<Self>,
+    ) -> Div {
         let page = cx.entity();
         let skill = SkillKey::central(id);
         let label = t_with(k::openSkillNamed, &[("skill", name)]);
         let key = SharedString::from(tag.clone());
         div().debug_selector(move || tag.clone()).child(
             IconButton::new(key, IconName::ArrowRight, label)
+                .when_some(focus, |button, focus| button.track_focus(focus))
                 .on_click(move |_, _, cx| page.update(cx, |_, cx| cx.emit(skill.clone()))),
         )
     }

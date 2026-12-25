@@ -5,7 +5,7 @@ use super::aside::{calls, projects};
 use super::table::{focused, ranked, tree};
 use super::*;
 use gpui::{px, Bounds, Pixels, VisualTestContext};
-use support::ui::bounds;
+use support::ui::{bounds, click};
 
 fn near(a: Pixels, b: Pixels) -> bool {
     (a - b).abs() <= px(1.)
@@ -699,7 +699,7 @@ fn the_keyboard_brings_the_activity_into_sight(cx: &mut TestAppContext) {
             wheel_page(cx, -below.max(px(0.)));
             tap(cx, "usage-tabs-2");
         }
-        let mut seen = Vec::new();
+        let (mut seen, mut opens) = (Vec::new(), Vec::new());
         if focused(cx).starts_with("Skill calls over") {
             seen.push(0);
         }
@@ -710,10 +710,12 @@ fn the_keyboard_brings_the_activity_into_sight(cx: &mut TestAppContext) {
                 press(cx, key);
                 let on = focused(cx);
                 let at = format!("{on} in a {width} x {height} window");
+                // Either control of a call brings all of its row into sight.
+                let open = on.strip_prefix("Open skill ");
                 if on.starts_with("Skill calls over") {
                     in_sight(cx, &["usage-chart"], &at);
                     seen.push(0);
-                } else if let Some(call) = on.strip_prefix("called-") {
+                } else if let Some(call) = open.unwrap_or(&on).strip_prefix("called-") {
                     let i: usize = call.split(' ').next().unwrap().parse().unwrap();
                     let row = tag(format!("usage-recent-{i}"));
                     in_sight(cx, &[row], &at);
@@ -723,6 +725,9 @@ fn the_keyboard_brings_the_activity_into_sight(cx: &mut TestAppContext) {
                         "{at}: {row:?} in {calls:?}"
                     );
                     seen.push(i + 1);
+                    if open.is_some() {
+                        opens.push(i);
+                    }
                 }
                 let turned = match key {
                     "tab" => seen.last() == Some(&12),
@@ -739,6 +744,45 @@ fn the_keyboard_brings_the_activity_into_sight(cx: &mut TestAppContext) {
         all.dedup();
         seen.dedup();
         assert_eq!(seen, all);
+        // Every other call has one. The last one is where the keyboard turned.
+        assert_eq!(opens, [1, 3, 5, 7, 9, 9, 7, 5, 3, 1]);
+    }
+}
+
+#[gpui::test]
+fn a_click_on_a_call_that_is_cut_off_moves_nothing(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, &Usage::new(numbered()));
+    wait(cx, "usage-rank-0");
+    for width in [1200., 1280.] {
+        resize(cx, width, 800.);
+        if width < WIDE {
+            tap(cx, "usage-tabs-2");
+        }
+        // The upper half of the second call is above the ones in sight.
+        wheel(cx, "usage-recent-calls", px(1000.));
+        let first = bounds(cx, "usage-recent-0");
+        let second = bounds(cx, "usage-recent-1");
+        wheel(cx, "usage-recent-calls", first.top() - second.center().y);
+        let calls = bounds(cx, "usage-recent-calls");
+        let ids = ["usage-recent-1", "recent-open-1"];
+        let before = ids.map(|id| bounds(cx, id));
+        assert!(before[0].top() < calls.top() && before[0].bottom() > calls.top());
+        // With the keyboard before, so that only the last press counts.
+        press(cx, "shift");
+        for id in ids {
+            let part = bounds(cx, id);
+            click(cx, part.center().x, part.bottom() - px(4.));
+            if id == "recent-open-1" {
+                let route = cx.read(|cx| h.view.read(cx).route().clone());
+                assert!(matches!(route, Route::Skill(_)), "{route:?}");
+                h.view
+                    .update(cx, |view, cx| view.navigate(Route::Usage, cx));
+            } else {
+                wait(cx, "usage-detail-ready");
+                tap(cx, "usage-close");
+            }
+            assert_eq!(ids.map(|id| bounds(cx, id)), before, "{id} at {width}");
+        }
     }
 }
 
