@@ -35,7 +35,8 @@ fn data() -> Data {
         row.last_used_ms = 1_766_000_000_000;
         row.match_status = status;
     }
-    // The first in the list was never used, the next two long ago.
+    // The first in the list was never used. The other two were, long ago, and
+    // are at its end.
     data.central[0].name = short_and_long()[1].clone();
     let unused = &mut data.central[1];
     unused.name = short_and_long()[1].clone();
@@ -64,16 +65,7 @@ const RANKING: Tags = Tags {
     id: "usage-rank",
     line: "usage-rank-line",
     list: "usage-ranking",
-    columns: &[
-        "place",
-        "skill",
-        "status",
-        "projects",
-        "sessions",
-        "last-used",
-        "share",
-        "calls",
-    ],
+    columns: &RANKING_COLUMNS,
     buttons: &["usage-open"],
     first: "usage-rank-0",
     top: &[0, 1, 2],
@@ -85,7 +77,7 @@ const UNUSED: Tags = Tags {
     id: "usage-unused",
     line: "usage-unused",
     list: "usage-unused-list",
-    columns: &["skill", "source", "status", "calls", "last-used"],
+    columns: &UNUSED_COLUMNS,
     buttons: &["usage-unused-open", "usage-unlink"],
     first: "usage-unused-0",
     top: &[0, 1],

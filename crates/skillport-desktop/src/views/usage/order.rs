@@ -1,5 +1,6 @@
 //! What a table is sorted by, and what a click on a header makes of it.
 
+use crate::views::platform_targets::compare_names;
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,8 +56,7 @@ impl<K: SortKey> Order<K> {
 
 /// A to Z whatever the case; names that differ in nothing else stay apart.
 pub fn by_name(a: &str, b: &str) -> Ordering {
-    let lower = |s| str::chars(s).flat_map(char::to_lowercase);
-    lower(a).cmp(lower(b)).then_with(|| a.cmp(b))
+    compare_names(a, b).then_with(|| a.cmp(b))
 }
 
 /// `1234567` as `1,234,567`.

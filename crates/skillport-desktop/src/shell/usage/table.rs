@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::i18n::Key;
-use crate::theme::typography::{fonts, FontScale};
+use crate::theme::typography::FontScale;
 use gpui::AnyElement;
 use view::{Direction, Order, SortKey};
 
@@ -83,10 +83,6 @@ impl<C: Copy, K: Copy> Column<C, K> {
     fn title(&self) -> Option<SharedString> {
         self.title.map(t)
     }
-
-    fn cell_width(&self, scale: FontScale) -> Pixels {
-        self.width * scale.factor() + spacing::SM * 2.
-    }
 }
 
 pub(super) struct Table<C: 'static, K: 'static> {
@@ -107,20 +103,16 @@ impl<C: Copy + PartialEq, K: Copy> Table<C, K> {
     }
 
     fn fit_at(&'static self, width: Pixels, scale: FontScale) -> Fitted<C, K> {
-        let buttons = (size::CONTROL_H + spacing::XS) * self.actions as f32;
-        let mut shown = self.columns.iter().collect::<Vec<_>>();
-        for spare in self.spare {
-            let taken = shown
-                .iter()
-                .fold(buttons, |sum, column| sum + column.cell_width(scale));
-            if taken <= width {
-                break;
-            }
-            shown.retain(|column| column.id != *spare);
-        }
+        let columns = self.columns.iter().map(|column| (column.id, column.width));
+        let columns = columns.collect::<Vec<_>>();
+        let shown = view::layout::columns(width, &columns, self.spare, self.actions, scale);
         Fitted {
             table: self,
-            shown,
+            shown: self
+                .columns
+                .iter()
+                .filter(|column| shown.contains(&column.id))
+                .collect(),
             scale,
         }
     }
@@ -161,7 +153,7 @@ impl<C: Copy + PartialEq, K: SortKey + 'static> Fitted<C, K> {
     }
 
     fn cell(&self, column: &Column<C, K>) -> Div {
-        let width = column.cell_width(self.scale);
+        let width = view::layout::cell_w(column.width, self.scale);
         let cell = div()
             .flex()
             .flex_row()
@@ -307,10 +299,8 @@ impl<C: Copy + PartialEq, K: SortKey + 'static> Fitted<C, K> {
     }
 }
 
-/// One line of text or a button, at any text size.
 pub(super) fn row_height() -> Pixels {
-    let text = TextRole::Body.scaled_size() * TextRole::Body.line_height();
-    (text + spacing::LG).max(size::LIST_ROW)
+    view::layout::row_h(fonts().scale)
 }
 
 /// Placeholder rows down to the end of any table in this window.

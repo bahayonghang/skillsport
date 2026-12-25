@@ -144,9 +144,8 @@ impl Page {
 
     /// The keyboard came to the list, whose row in use may be out of sight.
     pub(super) fn ranking_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let handed_over = std::mem::take(&mut self.handed_over);
         // A press of the mouse is about to choose the row under it.
-        if handed_over || !w.last_input_was_keyboard() || self.rank.is_empty() {
+        if !self.by_keyboard(w) || self.rank.is_empty() {
             return;
         }
         self.show(self.at());
@@ -187,7 +186,9 @@ impl Page {
         self.open_detail(skill, None, w, cx);
     }
 
-    fn tab(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
+    /// Tab and Shift+Tab: from a row to its button, to the next row, and out of
+    /// the list at its ends.
+    fn step_focus(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
         let on_open = self.rank_open.is_focused(w);
         let at = self.at();
         let Some(page) = &self.snapshot else { return };
@@ -273,7 +274,7 @@ impl Page {
     }
 
     pub(super) fn ranking(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let table = TABLE.fit(self.list_width());
+        let table = TABLE.fit(self.list_w());
         let page = cx.entity();
         let header = table.header(
             self.order,
@@ -299,8 +300,8 @@ impl Page {
             .aria_label(t(k::tabs::ranking))
             .track_focus(&self.rank_focus)
             .key_context(RANKING)
-            .on_action(cx.listener(|p, _: &NextTab, w, cx| p.tab(false, w, cx)))
-            .on_action(cx.listener(|p, _: &PrevTab, w, cx| p.tab(true, w, cx)))
+            .on_action(cx.listener(|p, _: &NextTab, w, cx| p.step_focus(false, w, cx)))
+            .on_action(cx.listener(|p, _: &PrevTab, w, cx| p.step_focus(true, w, cx)))
             .on_key_down(cx.listener(Self::rank_key));
         let rows = if count == 0 {
             let (title, hint) = if total == 0 {
@@ -362,19 +363,9 @@ impl Page {
             }
         }
         let open = skill.resolved_skill_id.as_deref().map(|id| {
-            let key = SkillKey::central(id);
-            let button = IconButton::new(
-                ("usage-open-rank", i),
-                IconName::ArrowRight,
-                t_with(k::openSkillNamed, &[("skill", &skill.skill)]),
-            )
-            .tab_stop(false)
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(key.clone())));
-            let button = if active {
-                button.track_focus(&self.rank_open)
-            } else {
-                button
-            };
+            let button = Self::open_button(("usage-open-rank", i), id, &skill.skill, cx)
+                .tab_stop(false)
+                .when(active, |button| button.track_focus(&self.rank_open));
             div()
                 .debug_selector(move || format!("usage-open-{i}"))
                 .child(button)

@@ -8,13 +8,27 @@ use super::*;
 use crate::i18n::Key;
 use gpui::Bounds;
 
-/// The tabs with a list. The third one, for the activity, exists only while
-/// there is no room for it beside them ([`Page::activity`]).
+/// The tabs with a list.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
     Ranking,
     Unused,
 }
+
+/// What can be chosen from the tabs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    List(Tab),
+    /// Only while there is no room for it beside the lists.
+    Activity,
+}
+
+/// In the order of the page.
+const CHOICES: [Choice; 3] = [
+    Choice::List(Tab::Ranking),
+    Choice::List(Tab::Unused),
+    Choice::Activity,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
@@ -66,17 +80,6 @@ impl Page {
             .debug_selector(|| "usage-list".into())
             .flex_1()
             .child(list.flex_1())
-    }
-
-    /// The width the card has for the list.
-    pub(super) fn list_width(&self) -> Pixels {
-        let column = if self.split() {
-            self.aside_w() + spacing::XL
-        } else {
-            Pixels::ZERO
-        };
-        // The workspace starts with a line.
-        self.content_width() - size::HAIRLINE - column - card_edges()
     }
 
     /// The `count` rows of a table, of which only those in sight exist. `draw`
@@ -222,6 +225,7 @@ impl Page {
         let tokens = theme::tokens(cx);
         let figure = |id: &'static str, role: TextRole, label, n: Option<i64>| {
             let label = t(label);
+            let line = view::layout::line_h(role, fonts().scale);
             let figure = row()
                 .id(id)
                 .debug_selector(move || id.into())
@@ -240,11 +244,9 @@ impl Page {
                     figure,
                     div()
                         .relative()
-                        .w(size::STAT_TILE_SKELETON_W)
+                        .w(geo::FIGURE_SKELETON_W)
                         .child("\u{a0}")
-                        .child(
-                            cover(Skeleton::new(role.scaled_size() * role.line_height())).top_0(),
-                        )
+                        .child(cover(Skeleton::new(line)).top_0())
                         .into_any_element(),
                 ),
             };
@@ -283,17 +285,15 @@ impl Page {
             )
     }
 
-    fn choose_tab(&mut self, i: usize, cx: &mut Context<Self>) {
+    fn choose_tab(&mut self, choice: Choice, cx: &mut Context<Self>) {
         // In the list's place it is part of the tab it was opened on.
         if self.pane(cx) == Pane::Detail {
             self.model.update(cx, |m, cx| m.close_detail(cx));
         }
-        match i {
-            0 => self.tab = Tab::Ranking,
-            1 => self.tab = Tab::Unused,
-            _ => {}
+        self.activity = choice == Choice::Activity;
+        if let Choice::List(tab) = choice {
+            self.tab = tab
         }
-        self.activity = i == 2;
         // The keyboard may have come to them from below.
         self.sight = Some(Sight::Tabs);
         cx.notify()
@@ -307,20 +307,26 @@ impl Page {
         };
         let ranked = self.snapshot.as_ref().map(|p| p.overview.top_skills.len());
         let page = cx.entity();
-        let lists = [
-            label(k::tabs::ranking, ranked),
-            label(k::tabs::unused, self.unused_total(cx)),
-        ];
-        let activity = (!self.split()).then(|| t(k::tabs::activity));
+        let split = self.split();
+        let there = CHOICES
+            .iter()
+            .filter(|choice| !split || **choice != Choice::Activity);
+        let names = there.map(|choice| match choice {
+            Choice::List(Tab::Ranking) => label(k::tabs::ranking, ranked),
+            Choice::List(Tab::Unused) => label(k::tabs::unused, self.unused_total(cx)),
+            Choice::Activity => t(k::tabs::activity),
+        });
+        let open = if self.activity && !split {
+            Choice::Activity
+        } else {
+            Choice::List(self.tab)
+        };
+        let open = CHOICES.iter().position(|choice| *choice == open);
         let tabs = Segmented::tabs("usage-tabs", t(k::tabs::label))
-            .items(lists.into_iter().chain(activity))
-            .selected(if self.activity && !self.split() {
-                2
-            } else {
-                self.tab as usize
-            })
+            .items(names)
+            .selected(open.unwrap_or_default())
             .wraps()
-            .on_change(move |i, _, cx| page.update(cx, |p, cx| p.choose_tab(i, cx)));
+            .on_change(move |i, _, cx| page.update(cx, |p, cx| p.choose_tab(CHOICES[i], cx)));
         // They are about a list that is there.
         let filters = (self.pane(cx) == Pane::List).then(|| match self.tab {
             Tab::Ranking => self.rank_filters(cx),
@@ -354,33 +360,24 @@ impl Page {
             .child(rows_area().child(message(state)))
     }
 
-    fn content_width(&self) -> Pixels {
-        self.width - spacing::PAGE * 2.
+    pub(super) fn content_w(&self) -> Pixels {
+        view::layout::content_w(self.width)
     }
 
-    /// Whether there is room for a column beside the list.
     pub(super) fn split(&self) -> bool {
-        self.content_width() >= geo::SPLIT_MIN_W
+        view::layout::is_split(self.content_w())
     }
 
-    /// Whether what takes the list's place is wide enough for two parts next to
-    /// each other, both at least as wide as the column.
     pub(super) fn paired(&self) -> bool {
-        !self.split() && self.content_width() >= geo::ASIDE_MIN_W * 2. + spacing::XL
+        view::layout::is_paired(self.content_w())
     }
 
-    /// The width of a card with a heatmap: that of the column, or half of the
-    /// list's place. Below each other the cards span the page, but the heatmap
-    /// is no larger than in the widest column.
     pub(super) fn aside_w(&self) -> Pixels {
-        let content = self.content_width();
-        if self.split() {
-            geo::aside_w(content)
-        } else if self.paired() {
-            ((content - spacing::XL) / 2.).floor()
-        } else {
-            content.min(geo::ASIDE_MAX_W)
-        }
+        view::layout::aside_w(self.content_w())
+    }
+
+    pub(super) fn list_w(&self) -> Pixels {
+        view::layout::list_w(self.content_w())
     }
 
     /// What is in the list's place.
@@ -396,6 +393,12 @@ impl Page {
         }
     }
 
+    /// What decides which controls there are.
+    pub(super) fn this_frame(&self, cx: &App) -> (Pixels, Pane, bool) {
+        let detail = self.model.read(cx).detail.is_some();
+        (self.width, self.pane(cx), detail)
+    }
+
     /// The keyboard goes on in what is in the list's place.
     pub(super) fn focus_main(&self, w: &mut Window, cx: &mut Context<Self>) {
         let place = match (self.pane(cx), self.tab) {
@@ -408,8 +411,8 @@ impl Page {
     }
 
     /// The control that had the focus is gone: with its column or its tab as the
-    /// window or the sidebar got another width, or with its row as a scan in the
-    /// background no longer found the skill.
+    /// window or the sidebar got another width, or with its detail or its row as
+    /// a scan in the background no longer found the platform or the skill.
     pub(super) fn focus_lost(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let row = w.focus_lost_restore_target(cx).as_ref() == Some(&self.unused.focus);
         if self.visible && (self.moved || row) {
@@ -420,10 +423,16 @@ impl Page {
         }
     }
 
+    /// Whether the list or the activity just got the focus from the keyboard,
+    /// not from a click or [`Page::focus_lost`].
+    pub(super) fn by_keyboard(&mut self, w: &Window) -> bool {
+        !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard()
+    }
+
     pub(super) fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let pane = self.pane(cx);
-        let shape = (self.width, pane);
-        self.moved = std::mem::replace(&mut self.shape, shape) != shape;
+        let this_frame = self.this_frame(cx);
+        self.moved = std::mem::replace(&mut self.last_frame, this_frame) != this_frame;
         if pane != Pane::Detail {
             self.list_at = None;
         } else if self.list_at.is_none() {

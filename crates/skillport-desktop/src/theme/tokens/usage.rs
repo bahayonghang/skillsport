@@ -47,11 +47,7 @@ pub const HEAT_AXIS_W: Pixels = px(40.);
 pub const LIST_MIN_ROWS: f32 = 5.;
 /// The same for the recent calls.
 pub const RECENT_MIN_ROWS: f32 = 2.;
-
-/// How wide the column beside the list is, by the content width. Whole pixels,
-/// so that the heatmap in it is drawn sharp.
-pub fn aside_w(content: Pixels) -> Pixels {
-    (content * ASIDE_SHARE)
-        .clamp(ASIDE_MIN_W, ASIDE_MAX_W)
-        .round()
-}
+/// Placeholder of a figure above the tables.
+pub const FIGURE_SKELETON_W: Pixels = px(56.);
+/// The installations to choose from in the unlink dialog; more of them scroll.
+pub const UNLINK_LIST_MAX_H: Pixels = px(240.);

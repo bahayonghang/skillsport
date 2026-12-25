@@ -82,7 +82,8 @@ pub(super) struct Panel {
     filters: view::Unused,
     projection: view::Projection,
     scroll: VirtualListScrollHandle,
-    /// The list, for a focus whose own place is on the other tab.
+    /// The list. It takes the focus when the control that had it is gone, or is
+    /// on the other tab.
     pub(super) focus: FocusHandle,
 }
 impl Panel {
@@ -125,7 +126,7 @@ impl Page {
     /// The keyboard came to a button of the list, which may be out of sight.
     pub(super) fn unused_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // A press of the mouse is for a row in sight, which has to stay there.
-        if !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard() {
+        if self.by_keyboard(w) {
             self.reveal(self.unused.scroll.bounds());
             cx.notify()
         }
@@ -174,7 +175,7 @@ impl Page {
     }
 
     pub(super) fn unused_list(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let table = TABLE.fit(self.list_width());
+        let table = TABLE.fit(self.list_w());
         let page = cx.entity();
         let header = table.header(
             self.unused.filters.order,
@@ -228,11 +229,22 @@ impl Page {
         } else {
             table::loading("usage-unused-loading", window)
         };
+        // The rows are no tab stops and show no focus, so the list does: above
+        // them, or their lines would cut through the ring.
+        let ring = ui::focus_visible(&self.unused.focus, window).then(|| {
+            div()
+                .debug_selector(|| "usage-unused-ring".into())
+                .absolute()
+                .inset_0()
+                .rounded(radius::CONTROL)
+                .shadow(ui::ring(theme::tokens(cx).accent))
+        });
         let rows = rows
             .id("usage-unused")
             .role(Role::List)
             .aria_label(t(k::tabs::unused))
-            .track_focus(&self.unused.focus);
+            .track_focus(&self.unused.focus)
+            .children(ring);
         // A list that could not be read again after an unlink stays, as it was.
         let stale = error.filter(|_| self.unused.report.is_some()).map(|error| {
             row()
@@ -288,14 +300,10 @@ impl Page {
             ui::with_tooltip(("usage-unused-tip", i), tip.join("\n").into(), cells).size_full();
 
         let open = skill.skill_id.as_deref().map(|id| {
-            let target = SkillKey::central(id);
-            let label = t_with(k::openSkillNamed, &[("skill", &skill.name)]);
+            let button = Self::open_button(("usage-unused-open", key), id, &skill.name, cx);
             div()
                 .debug_selector(move || format!("usage-unused-open-{i}"))
-                .child(
-                    IconButton::new(("usage-unused-open", key), IconName::ArrowRight, label)
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(target.clone()))),
-                )
+                .child(button)
                 .into_any_element()
         });
         let disabled = skill.agents.is_empty() && skill.installs.is_empty();
@@ -397,7 +405,7 @@ impl Render for UnlinkBody {
             );
         let options = stack()
             .id("unlink-options")
-            .max_h(size::GALLERY_LIST_H)
+            .max_h(geo::UNLINK_LIST_MAX_H)
             .overflow_y_scroll()
             .children(dialog.options.iter().enumerate().map(|(i, target)| {
                 let model = self.0.clone();

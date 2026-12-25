@@ -77,10 +77,12 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   header, columns and rows both are built from, `activity.rs` and `chart.rs` the heatmap
   and the recent calls and `detail.rs` one skill's statistics, which take their place while
   they are open. Those have a column beside the list, or in a narrow window the list's own
-  place; `Page::{split,pane}` decide.
+  place; `Page::pane` decides which one is shown there.
   `models/usage.rs` owns target and source snapshots, `models/usage/unlink.rs`
   serializes unlink operations and `views/usage.rs` projects the full ranking,
-  activity and unused installations, with the sort rules in `views/usage/order.rs`.
+  activity and unused installations, with the sort rules in `views/usage/order.rs`. Widths,
+  heights, breakpoints, the columns that fit and the heatmap grid follow from the page width
+  and the text size, in `views/usage/layout.rs`.
   See `tests/usage_{page,page_scaled,table_scaled,core}.rs` and `tests/usage_page/`
   for mounted interactions and isolated linker checks, and the
   [Usage contract](.trellis/spec/desktop/usage.md).

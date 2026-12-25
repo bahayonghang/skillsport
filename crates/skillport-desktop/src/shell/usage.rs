@@ -9,19 +9,19 @@ use crate::{
     theme::{
         self,
         tokens::{radius, size, spacing, usage as geo},
-        typography::{TextRole, TypographyExt as _},
+        typography::{fonts, TextRole, TypographyExt as _},
     },
     ui::{
         self, Button, Icon, IconButton, IconName, PageHeader, Segmented, Skeleton, Toast,
         VirtualListScrollHandle,
     },
-    views::usage::{self as view, Filter, Order, Sort},
+    views::usage::{self as view, layout::card_edges, Filter, Order, Sort},
 };
 use gpui::{
-    div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, Entity, EventEmitter,
-    FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
-    Point, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, ElementId, Entity,
+    EventEmitter, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Pixels, Point, Render, Role, ScrollHandle, ScrollStrategy, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 use skillport_core::services::usage::{
     aggregate::RecentSkillCall, UsagePageSnapshot, UsageSkillMatchStatus as Match,
@@ -67,9 +67,11 @@ pub(super) struct Page {
     recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
     width: Pixels,
-    /// The width and what was in the list's place in the last frame, and
-    /// whether that was new to a page that was open already.
-    shape: (Pixels, Pane),
+    /// The width of the page in the last frame, what was in the list's place and
+    /// whether a detail was open.
+    last_frame: (Pixels, Pane, bool),
+    /// That was new to a page that was open already, so a control that had the
+    /// focus may have gone.
     moved: bool,
     /// The focus of a control that is gone went to the list or the activity.
     /// Nobody went there, so nothing scrolls.
@@ -122,10 +124,6 @@ fn card(cx: &App) -> Div {
         .p(spacing::LG)
         .gap(spacing::MD)
 }
-/// The padding of a card and the line around it, on both sides together.
-fn card_edges() -> Pixels {
-    (spacing::LG + size::HAIRLINE) * 2.
-}
 fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_role(TextRole::Meta)
@@ -176,10 +174,6 @@ fn scroll_area(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
                 cx.stop_propagation()
             }
         })
-}
-/// Height of a line of `role`, at any text size.
-fn line(role: TextRole) -> Pixels {
-    role.scaled_size() * role.line_height()
 }
 fn time(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
@@ -318,7 +312,7 @@ impl Page {
             recent_scroll: ScrollHandle::new(),
             recent_origin: None,
             width: Pixels::ZERO,
-            shape: (Pixels::ZERO, Pane::List),
+            last_frame: (Pixels::ZERO, Pane::List, false),
             moved: false,
             handed_over: false,
             snapshot: None,
@@ -348,7 +342,7 @@ impl Page {
         }
         if enter {
             // The control that lost its focus was on the page before this one.
-            self.shape = (width, self.pane(cx));
+            self.last_frame = self.this_frame(cx);
             let state = self.target.read(cx).state();
             if state.is_resolved() && state.switching().is_none() {
                 let id = state.active().id.clone();
@@ -359,23 +353,17 @@ impl Page {
         }
     }
 
+    /// Goes to the central skill `skill_id`, which the page knows as `name`.
     fn open_button(
-        &self,
-        id: &str,
+        element: impl Into<ElementId>,
+        skill_id: &str,
         name: &str,
-        tag: String,
-        focus: Option<&FocusHandle>,
         cx: &Context<Self>,
-    ) -> Div {
-        let page = cx.entity();
-        let skill = SkillKey::central(id);
+    ) -> IconButton {
+        let skill = SkillKey::central(skill_id);
         let label = t_with(k::openSkillNamed, &[("skill", name)]);
-        let key = SharedString::from(tag.clone());
-        div().debug_selector(move || tag.clone()).child(
-            IconButton::new(key, IconName::ArrowRight, label)
-                .when_some(focus, |button, focus| button.track_focus(focus))
-                .on_click(move |_, _, cx| page.update(cx, |_, cx| cx.emit(skill.clone()))),
-        )
+        IconButton::new(element, IconName::ArrowRight, label)
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(skill.clone())))
     }
 }
 impl Render for Page {

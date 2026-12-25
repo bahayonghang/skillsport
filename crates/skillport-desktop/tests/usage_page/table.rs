@@ -2,13 +2,9 @@
 //! what a row says.
 
 use super::*;
-use gpui::{px, Modifiers, Pixels, VisualTestContext};
+use gpui::{px, Modifiers, VisualTestContext};
 use skillport_core::services::usage::UsageSkillMatchStatus;
 use support::ui::{accessible_tree, bounds};
-
-fn near(a: Pixels, b: Pixels) -> bool {
-    (a - b).abs() <= px(1.)
-}
 
 /// Six skills with ties: Beta, delta and gamma were called equally often, delta
 /// and gamma also at the same time. Zeta has no central skill.
@@ -164,16 +160,7 @@ pub struct Tags {
 pub const RANKING: Tags = Tags {
     id: "usage-rank",
     list: "usage-ranking",
-    columns: &[
-        "place",
-        "skill",
-        "status",
-        "projects",
-        "sessions",
-        "last-used",
-        "share",
-        "calls",
-    ],
+    columns: &RANKING_COLUMNS,
 };
 
 /// The columns of the header, each checked against the cells of `rows`: the

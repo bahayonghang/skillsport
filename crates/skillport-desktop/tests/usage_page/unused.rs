@@ -7,7 +7,7 @@ use gpui::{px, Modifiers, MouseButton, VisualTestContext};
 use skillport_core::services::usage::aggregate::{UnusedAgentInstall, UnusedSkillEntry};
 use support::{
     shell::Harness,
-    ui::{bounds, modal_ids},
+    ui::{bounds, click, modal_ids},
 };
 
 /// Called `calls` times, last `days` days ago.
@@ -135,7 +135,7 @@ fn a_header_sorts_the_whole_list_across_its_sources(cx: &mut TestAppContext) {
 pub const TABLE: Tags = Tags {
     id: "usage-unused",
     list: "usage-unused-list",
-    columns: &["skill", "source", "status", "calls", "last-used"],
+    columns: &UNUSED_COLUMNS,
 };
 
 /// A skill of the central library, linked to one platform.
@@ -582,6 +582,45 @@ fn the_focus_stays_in_the_list_when_its_row_goes_away(cx: &mut TestAppContext) {
     until(cx, "the new report", |cx| !has(cx, "usage-unused-1"));
     press(cx, "tab");
     assert_eq!(focused(cx), "Unlink gamma from agents");
+}
+
+#[gpui::test]
+fn a_list_that_got_the_focus_has_a_ring_for_the_keyboard(cx: &mut TestAppContext) {
+    let usage = Usage::new(on_codex(&["alpha", "beta", "gamma"]));
+    let (h, cx) = open_wide(cx, &usage);
+    let ring = "usage-unused-ring";
+    for keyboard in [false, true] {
+        // Its row is on the other tab, so the detail closes to the list.
+        tap(cx, "usage-tabs-0");
+        tap(cx, "usage-rank-0");
+        wait(cx, "usage-detail-ready");
+        tap(cx, "usage-tabs-1");
+        wait(cx, "usage-unused-2");
+        if keyboard {
+            tab_to(cx, "Close usage detail");
+            press(cx, "enter");
+        } else {
+            tap(cx, "usage-close");
+        }
+        assert!(!has(cx, "usage-detail"));
+        assert_eq!(focused(cx), "Unused");
+        assert_eq!(has(cx, ring), keyboard, "keyboard: {keyboard}");
+    }
+    assert_eq!(bounds(cx, ring), bounds(cx, "usage-unused-list"));
+    // From there on the button in use has its own.
+    press(cx, "tab");
+    assert_eq!(focused(cx), "Unlink alpha from agents");
+    assert!(!has(cx, ring));
+    // Its row goes away under the keyboard.
+    usage.set("local", None, on_codex(&["beta", "gamma"]));
+    h.usage
+        .update(cx, |model, cx| model.scan_completed("local", cx));
+    until(cx, "the new report", |cx| !has(cx, "usage-unused-2"));
+    assert_eq!(focused(cx), "Unused");
+    assert!(has(cx, ring));
+    let row = bounds(cx, "usage-unused-0").center();
+    click(cx, row.x, row.y);
+    assert!(!has(cx, ring), "the mouse is in use");
 }
 
 #[track_caller]

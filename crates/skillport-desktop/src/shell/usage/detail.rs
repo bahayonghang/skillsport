@@ -21,6 +21,17 @@ fn fact(id: &'static str, label: SharedString, value: SharedString, cx: &App) ->
         .child(div().text_role(TextRole::Meta).max_w_full().child(value))
 }
 
+/// How often a skill was called, and in how many sessions.
+fn use_count(calls: i64, sessions: i64) -> String {
+    format!(
+        "{} {} · {} {}",
+        view::grouped(calls),
+        t(k::callsShort),
+        view::grouped(sessions),
+        t(k::sessionsShort)
+    )
+}
+
 impl Page {
     /// `recent` is the call it was opened from, `None` for a ranked row.
     pub(super) fn open_detail(
@@ -71,7 +82,11 @@ impl Page {
             .on_click(cx.listener(move |p, _, w, cx| p.close_detail(&name, w, cx)));
         let open = data
             .and_then(|data| data.as_ref().ok()?.resolved_skill_id.as_deref())
-            .map(|id| self.open_button(id, skill, "detail-open".into(), None, cx));
+            .map(|id| {
+                div()
+                    .debug_selector(|| "detail-open".into())
+                    .child(Self::open_button("detail-open", id, skill, cx))
+            });
         let title = row()
             .child(div().flex_1().child(heading(t(k::panels::detail))))
             .children(open)
@@ -83,7 +98,7 @@ impl Page {
         let width = self.aside_w() - card_edges();
         let body = stack().gap(spacing::MD);
         let body = match data {
-            None => body.child(Skeleton::new(chart::compact_height(width))),
+            None => body.child(Skeleton::new(view::layout::compact_heat_h(width))),
             Some(Err(e)) => body.child(
                 spoken("usage-detail-failed", Role::Alert, format_backend_error(e))
                     .text_color(theme::tokens(cx).danger),
@@ -110,13 +125,7 @@ impl Page {
         body: Div,
         cx: &Context<Self>,
     ) -> Div {
-        let calls = format!(
-            "{} {} · {} {}",
-            view::grouped(d.count),
-            t(k::callsShort),
-            view::grouped(d.sessions),
-            t(k::sessionsShort)
-        );
+        let calls = use_count(d.count, d.sessions);
         let estimate = d.static_token_estimate.map_or_else(
             || t(k::unavailable),
             |n| t_with(k::tokenEstimate, &[("count", &view::grouped(n))]),
@@ -207,16 +216,7 @@ impl Page {
                                     .flex_1()
                                     .child(view::project_name(&item.project).to_owned()),
                             )
-                            .child(muted(
-                                format!(
-                                    "{} {} · {} {}",
-                                    view::grouped(item.count),
-                                    t(k::callsShort),
-                                    view::grouped(item.sessions),
-                                    t(k::sessionsShort)
-                                ),
-                                cx,
-                            ))
+                            .child(muted(use_count(item.count, item.sessions), cx))
                     })
                     .collect()
             },
