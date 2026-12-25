@@ -6,7 +6,7 @@ use skillport_desktop::{
     core_state::CoreState, models::detail::DetailServices, shell::route::Route,
 };
 use support::shell::{mount_shell_with, ShellOptions};
-use support::ui::{click, modal_ids, press, redraw};
+use support::ui::{bounds, click, modal_ids, press, redraw};
 
 fn wait(cx: &mut VisualTestContext, id: &'static str) {
     for _ in 0..300 {
@@ -174,9 +174,15 @@ fn collection_workflow(cx: &mut TestAppContext) {
     wait(cx, "already-member");
     tap(cx, "picker-create");
     tap(cx, "collection-name");
-    cx.simulate_input("Another set");
+    cx.simulate_input(&"Another set with a name longer than its row ".repeat(3));
     tap(cx, "collection-submit");
     wait(cx, "choice-2");
+    let surface = bounds(cx, "modal-surface");
+    let long = bounds(cx, "choice-2");
+    assert!(
+        surface.left() < long.left() && long.right() < surface.right(),
+        "a long name is cut to its row: {long:?} in {surface:?}"
+    );
     tap(cx, "choice-2");
     tap(cx, "picker-submit");
     wait(cx, "detail-add-collection");

@@ -6,9 +6,9 @@
 //! message below in the error state.
 
 use gpui::{
-    App, AppContext as _, ElementId, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window,
+    App, AppContext as _, ClipboardItem, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window,
 };
 use gpui_component::input::Input;
 
@@ -136,7 +136,11 @@ impl RenderOnce for TextInput {
             .appearance(false)
             .cleanable(self.cleanable)
             .disabled(self.disabled)
-            .aria_label(label);
+            .aria_label(label)
+            .on_paste({
+                let state = self.state.clone();
+                move |clipboard, window, cx| paste_as_one_line(&state, clipboard, window, cx)
+            });
         if let Some(icon) = self.leading {
             input = input.prefix(
                 gpui::div()
@@ -177,6 +181,23 @@ impl RenderOnce for TextInput {
             .child(frame)
             .children(self.error.map(|message| error_line(message, tokens.danger)))
     }
+}
+
+/// Paste without the line breaks. The kit would turn each one into a space,
+/// so a password or a path copied together with its line end would silently
+/// gain a trailing space. Text on one line is left to the kit.
+fn paste_as_one_line(
+    state: &Entity<InputState>,
+    clipboard: &ClipboardItem,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let Some(text) = clipboard.text().filter(|text| text.contains(['\n', '\r'])) else {
+        return false;
+    };
+    let line = text.replace(['\n', '\r'], "");
+    state.update(cx, |state, cx| state.replace(line, window, cx));
+    true
 }
 
 fn error_line(message: SharedString, color: Tint) -> impl IntoElement {

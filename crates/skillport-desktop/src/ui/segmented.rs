@@ -42,6 +42,7 @@ pub struct Segmented {
     items: Vec<SharedString>,
     selected: usize,
     disabled: bool,
+    wraps: bool,
     label: SharedString,
     preview: Option<(usize, Preview)>,
     on_change: Option<ChangeHandler>,
@@ -56,6 +57,7 @@ impl Segmented {
             items: Vec::new(),
             selected: 0,
             disabled: false,
+            wraps: false,
             label: label.into(),
             preview: None,
             on_change: None,
@@ -95,6 +97,13 @@ impl Segmented {
 
     pub fn on_change(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Goes on in another line where there is no room for all items, for example
+    /// with large text. Only for tabs: the others are drawn as one shape.
+    pub fn wraps(mut self) -> Self {
+        self.wraps = true;
         self
     }
 
@@ -158,6 +167,9 @@ impl RenderOnce for Segmented {
                 .border_color(tokens.divider),
             Look::FilterTabs => group.h(size::CONTROL_H).gap(spacing::XS),
         };
+        if self.wraps {
+            group = group.h_auto().min_h(size::CONTROL_H).flex_wrap();
+        }
         if !disabled {
             group = group.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if event.keystroke.modifiers.modified() {
@@ -175,6 +187,11 @@ impl RenderOnce for Segmented {
             });
         }
 
+        let item_height = if self.wraps {
+            gpui::Length::from(size::CONTROL_H - size::HAIRLINE)
+        } else {
+            gpui::relative(1.).into()
+        };
         let look = self.look;
         let preview = self.preview;
         group.children(self.items.into_iter().enumerate().map(|(index, label)| {
@@ -206,7 +223,7 @@ impl RenderOnce for Segmented {
                 .flex()
                 .items_center()
                 .justify_center()
-                .h_full()
+                .h(item_height)
                 .rounded(if look == Look::FilterTabs {
                     radius::PILL
                 } else {

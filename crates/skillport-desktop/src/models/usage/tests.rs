@@ -433,3 +433,48 @@ fn offline_without_a_snapshot_shows_retry_instead_of_zero_statistics(cx: &mut Te
     });
     assert_eq!(rx.try_recv().unwrap().1, Request::Refresh(true, None));
 }
+
+#[gpui::test]
+fn a_background_read_reports_its_failure_when_there_are_no_rows_to_keep(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (tx, rx) = async_channel::unbounded();
+    let model = cx.new(|_| UsageModel::new(Arc::new(Script(tx))));
+    let answer = |expected: Request, reply: IpcResult<Reply>| {
+        let (_, request, tx) = rx.try_recv().unwrap();
+        assert_eq!(request, expected);
+        tx.try_send(reply).unwrap();
+    };
+    let report = || {
+        Ok(Reply::Unused(UnusedSkillsReport {
+            central: vec![],
+            platforms: vec![],
+        }))
+    };
+    let codex = Some("Codex".to_string());
+    model.update(cx, |m, cx| m.enter("local", 0, cx));
+    answer(
+        Request::Refresh(false, None),
+        Ok(Reply::Refresh(Box::new(refresh(3)))),
+    );
+    wait(cx, &model, |m| m.page.is_some());
+    answer(Request::Unused(None), report());
+    model.update(cx, |m, cx| m.select(codex.clone(), cx));
+    answer(Request::Page(codex.clone()), Ok(Reply::Page(page(2))));
+    wait(cx, &model, |m| m.source == codex);
+    answer(Request::Unused(codex.clone()), report());
+    wait(cx, &model, |m| m.unused.is_some());
+
+    // The scan finds no calls of Codex any more, so all platforms take over,
+    // and their report cannot be read.
+    model.update(cx, |m, cx| m.scan_completed("local", cx));
+    let mut absent = page(1);
+    absent.providers[1].call_count = 0;
+    answer(Request::Page(codex), Ok(Reply::Page(absent)));
+    wait(cx, &model, |_| !rx.is_empty());
+    answer(Request::Page(None), Ok(Reply::Page(page(1))));
+    wait(cx, &model, |m| m.source.is_none());
+    model.read_with(cx, |m, _| assert!(m.unused_loading));
+    answer(Request::Unused(None), Err(task_error()));
+    wait(cx, &model, |m| m.unused_error.is_some());
+    model.read_with(cx, |m, _| assert!(!m.unused_loading));
+}

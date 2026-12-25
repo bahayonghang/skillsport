@@ -275,7 +275,7 @@ impl Page {
             VaultAction::Central | VaultAction::Platform => {}
         }
     }
-    fn vault(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+    fn vault(&self, index: usize, cx: &Context<Self>) -> Div {
         let model = self.deps.model.read(cx);
         let vault = &model.vaults[index];
         let shell = self.deps.shell.clone();
@@ -300,7 +300,6 @@ impl Page {
                 vault.path.clone().into(),
                 entry,
             ))
-            .into_any_element()
     }
     fn refresh(&self, cx: &Context<Self>) -> Button {
         Button::new("vault-refresh", t(keys::common::refresh))

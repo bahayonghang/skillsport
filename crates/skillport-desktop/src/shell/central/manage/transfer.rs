@@ -309,11 +309,17 @@ impl Panel {
                                 let f = &preview.skills[0].files[i];
                                 line()
                                     .h(size::NAV_ROW)
-                                    .child(ui::with_tooltip(
-                                        ("zip-file", i),
-                                        f.path.clone().into(),
-                                        note(f.path.clone(), cx).truncate().text_ellipsis_middle(),
-                                    ))
+                                    .child(
+                                        ui::with_tooltip(
+                                            ("zip-file", i),
+                                            f.path.clone().into(),
+                                            note(f.path.clone(), cx)
+                                                .truncate()
+                                                .text_ellipsis_middle(),
+                                        )
+                                        .flex_1()
+                                        .min_w_0(),
+                                    )
                                     .child(note(format!("{} B", f.byte_len), cx))
                             })
                             .collect()

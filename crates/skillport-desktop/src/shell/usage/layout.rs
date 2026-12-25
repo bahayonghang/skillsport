@@ -1,0 +1,493 @@
+//! The page from top to bottom: header, notice, figures, platforms, tabs and
+//! the main area. The main area takes the height that is left: the list, and
+//! beside it the activity or the open detail, scroll in there. A narrow page
+//! shows one of the three at a time ([`Pane`]). Only a window too short for
+//! what they keep in sight scrolls the page.
+
+use super::*;
+use crate::i18n::Key;
+use gpui::Bounds;
+
+/// The tabs with a list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tab {
+    Ranking,
+    Unused,
+}
+
+/// What can be chosen from the tabs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    List(Tab),
+    /// Only while there is no room for it beside the lists.
+    Activity,
+}
+
+/// In the order of the page.
+const CHOICES: [Choice; 3] = [
+    Choice::List(Tab::Ranking),
+    Choice::List(Tab::Unused),
+    Choice::Activity,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pane {
+    /// Of the open [`Tab`].
+    List,
+    Activity,
+    /// Of the skill that was opened, for as long as it is.
+    Detail,
+}
+
+/// What a choice brings into the part of the page that the window shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sight {
+    Tabs,
+    Main,
+}
+
+/// Room for the rows of a list: what its card has left. The rows go into a
+/// `cover`, because in the flow ten thousand of them would push the page down.
+pub(super) fn rows_area() -> Div {
+    div()
+        .relative()
+        .flex_1()
+        .min_h(table::row_height() * geo::LIST_MIN_ROWS)
+}
+
+pub(super) fn cover(rows: impl IntoElement) -> Div {
+    div().absolute().size_full().child(rows)
+}
+
+/// A sentence in the middle of an area without rows.
+pub(super) fn message(state: ui::EmptyState) -> Div {
+    cover(state).flex().flex_col().justify_center()
+}
+
+/// What the filters left of the open tab's count, for in front of them.
+pub(super) fn list_note(key: Key, left: usize, total: usize, cx: &App) -> Stateful<Div> {
+    let [left, total] = [left, total].map(|n| view::grouped(n as i64));
+    let note = t_with(key, &[("count", &left), ("total", &total)]);
+    spoken("usage-list-note", Role::Status, note)
+        .text_role(TextRole::Meta)
+        .text_color(theme::tokens(cx).muted)
+}
+
+impl Page {
+    /// The card around the open tab's list.
+    pub(super) fn list_card(&self, list: Div, cx: &Context<Self>) -> Div {
+        card(cx)
+            .debug_selector(|| "usage-list".into())
+            .flex_1()
+            .child(list.flex_1())
+    }
+
+    /// The `count` rows of a table, of which only those in sight exist. `draw`
+    /// gets the number of a row and the height they all have.
+    pub(super) fn rows(
+        &mut self,
+        id: &'static str,
+        count: usize,
+        scroll: &VirtualListScrollHandle,
+        draw: impl Fn(&Self, usize, Pixels, &Window, &Context<Self>) -> Div + 'static,
+        cx: &Context<Self>,
+    ) -> Div {
+        let h = table::row_height();
+        if self.fixed.height() != h {
+            self.fixed = ui::FixedRows::new(h)
+        }
+        cover(
+            ui::virtual_list(
+                cx.entity(),
+                id,
+                self.fixed.sizes(count),
+                move |p, range, w, cx| range.map(|i| draw(p, i, h, w, cx)).collect(),
+            )
+            .track_scroll(scroll),
+        )
+    }
+
+    /// Scrolls the page until `area` is in sight, or from its top on what the
+    /// window has room for.
+    pub(super) fn reveal(&self, area: Bounds<Pixels>) {
+        let page = self.page_scroll.bounds();
+        let above = page.top() - area.top();
+        let below = area.bottom() - page.bottom();
+        let by = if above > Pixels::ZERO {
+            above
+        } else {
+            -below.max(Pixels::ZERO).min(-above)
+        };
+        if by != Pixels::ZERO && area.size.height > Pixels::ZERO {
+            let at = self.page_scroll.offset();
+            self.page_scroll.set_offset(Point::new(at.x, at.y + by));
+        }
+    }
+
+    /// Goes into the element that is `what`: if the page is to scroll there, it
+    /// does so when the element has its place.
+    fn sighted(&self, what: Sight, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let page = cx.weak_entity();
+        let measure = move |place, _: &mut Window, cx: &mut App| {
+            cx.defer(move |cx| {
+                page.update(cx, |p, cx| {
+                    p.sight = None;
+                    p.reveal(place);
+                    cx.notify()
+                })
+                .ok();
+            })
+        };
+        (self.sight == Some(what)).then(|| {
+            gpui::canvas(measure, |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+        })
+    }
+
+    /// The list is back, where it was before the detail took its place.
+    pub(super) fn uncover_list(&mut self) {
+        if let Some(at) = self.list_at.take() {
+            self.page_scroll.set_offset(at);
+        }
+    }
+
+    fn header(&self, cx: &Context<Self>) -> PageHeader {
+        let model = self.model.read(cx);
+        let scan = self.snapshot.as_ref().and_then(|p| p.overview.last_scan_ms);
+        let freshness = if model.refreshing {
+            t(k::scanning)
+        } else if model.scanning {
+            t(k::scanningBackground)
+        } else if let Some(ms) = scan {
+            t_with(k::lastRefreshed, &[("time", &time(ms))])
+        } else {
+            t(k::neverRefreshed)
+        };
+        let target = self.target.read(cx).state().active();
+        let scope = if target.kind == skillport_core::targets::TargetKind::Local {
+            t(k::scope::local)
+        } else {
+            t_with(k::scope::remote, &[("label", &target.label)])
+        };
+        PageHeader::new("usage-header", t(k::title))
+            .subtitle(format!("{scope} · {freshness}"))
+            .action(
+                div().debug_selector(|| "usage-refresh".into()).child(
+                    Button::new("usage-refresh", t(k::refresh))
+                        .icon(IconName::RefreshCw)
+                        .disabled(model.refreshing)
+                        .on_click(cx.listener(|p, _, _, cx| {
+                            p.model.update(cx, |m, cx| m.refresh(true, cx))
+                        })),
+                ),
+            )
+    }
+
+    fn notice(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let model = self.model.read(cx);
+        let tokens = theme::tokens(cx);
+        let unreachable = model
+            .scope
+            .as_ref()
+            .filter(|s| s.is_remote && !s.remote_reachable);
+        let (role, color, text) = if let Some(scope) = unreachable {
+            let key = if model.cached {
+                k::remoteUnreachableCached
+            } else {
+                k::remoteUnreachableEmpty
+            };
+            let text = t_with(key, &[("host", &scope.label)]);
+            (Role::Status, tokens.warning_text, text)
+        } else if let Some(error) = &model.error {
+            (Role::Alert, tokens.danger, format_backend_error(error))
+        } else if model.cached {
+            let text = t(k::showingCachedAfterError);
+            (Role::Status, tokens.warning_text, text)
+        } else {
+            return None;
+        };
+        Some(spoken("usage-notice", role, text).text_color(color))
+    }
+
+    /// The calls, and next to them what they are spread over.
+    fn figures(&self, cx: &Context<Self>) -> Div {
+        let model = self.model.read(cx);
+        let kpis = self.snapshot.as_ref().map(|p| &p.overview.kpis);
+        let failed = self.failed(cx);
+        let (spread, spread_over) = if model.source.is_none() {
+            (k::kpi::sources, kpis.map(|m| m.unique_sources))
+        } else {
+            (k::kpi::sessions, kpis.map(|m| m.unique_sessions))
+        };
+        let tokens = theme::tokens(cx);
+        let figure = |id: &'static str, role: TextRole, label, n: Option<i64>| {
+            let label = t(label);
+            let line = view::layout::line_h(role, fonts().scale);
+            let figure = row()
+                .id(id)
+                .debug_selector(move || id.into())
+                .items_baseline()
+                .gap(spacing::XS);
+            let (figure, value) = match n {
+                Some(n) => (
+                    figure
+                        .role(Role::Label)
+                        .aria_value(format!("{} {label}", view::grouped(n))),
+                    view::grouped(n).into_any_element(),
+                ),
+                None if failed => (figure, "—".into_any_element()),
+                // On a blank line of the same text, to sit where it will.
+                None => (
+                    figure,
+                    div()
+                        .relative()
+                        .w(geo::FIGURE_SKELETON_W)
+                        .child("\u{a0}")
+                        .child(cover(Skeleton::new(line)).top_0())
+                        .into_any_element(),
+                ),
+            };
+            figure
+                .child(div().text_role(role).child(value))
+                .child(muted(label, cx))
+        };
+        row()
+            .debug_selector(|| "usage-figures".into())
+            .flex_wrap()
+            .items_baseline()
+            .gap(spacing::LG)
+            .child(figure(
+                "usage-calls",
+                TextRole::Display,
+                k::kpi::calls,
+                kpis.map(|m| m.total_calls),
+            ))
+            .children(
+                [
+                    (
+                        "usage-projects-total",
+                        k::kpi::projects,
+                        kpis.map(|m| m.unique_projects),
+                    ),
+                    ("usage-spread", spread, spread_over),
+                ]
+                .map(|(id, label, n)| {
+                    figure(id, TextRole::Meta, label, n).text_color(tokens.muted)
+                }),
+            )
+            .child(
+                spoken("usage-range", Role::Label, t(k::range::allRecorded))
+                    .text_role(TextRole::Meta)
+                    .text_color(tokens.muted),
+            )
+    }
+
+    fn choose_tab(&mut self, choice: Choice, cx: &mut Context<Self>) {
+        // In the list's place it is part of the tab it was opened on.
+        if self.pane(cx) == Pane::Detail {
+            self.model.update(cx, |m, cx| m.close_detail(cx));
+        }
+        self.activity = choice == Choice::Activity;
+        if let Choice::List(tab) = choice {
+            self.tab = tab
+        }
+        // The keyboard may have come to them from below.
+        self.sight = Some(Sight::Tabs);
+        cx.notify()
+    }
+
+    fn tabs(&self, cx: &Context<Self>) -> Div {
+        // The count of what the tab holds, whatever its filters show of it.
+        let label = |key, count: Option<usize>| match count {
+            Some(count) => format!("{} {}", t(key), view::grouped(count as i64)).into(),
+            None => t(key),
+        };
+        let ranked = self.snapshot.as_ref().map(|p| p.overview.top_skills.len());
+        let page = cx.entity();
+        let split = self.split();
+        let there = CHOICES
+            .iter()
+            .filter(|choice| !split || **choice != Choice::Activity);
+        let names = there.map(|choice| match choice {
+            Choice::List(Tab::Ranking) => label(k::tabs::ranking, ranked),
+            Choice::List(Tab::Unused) => label(k::tabs::unused, self.unused_total(cx)),
+            Choice::Activity => t(k::tabs::activity),
+        });
+        let open = if self.activity && !split {
+            Choice::Activity
+        } else {
+            Choice::List(self.tab)
+        };
+        let open = CHOICES.iter().position(|choice| *choice == open);
+        let tabs = Segmented::tabs("usage-tabs", t(k::tabs::label))
+            .items(names)
+            .selected(open.unwrap_or_default())
+            .wraps()
+            .on_change(move |i, _, cx| page.update(cx, |p, cx| p.choose_tab(CHOICES[i], cx)));
+        // They are about a list that is there.
+        let filters = (self.pane(cx) == Pane::List).then(|| match self.tab {
+            Tab::Ranking => self.rank_filters(cx),
+            Tab::Unused => self.unused_filters(cx),
+        });
+        row()
+            .debug_selector(|| "usage-tabs".into())
+            .relative()
+            .children(self.sighted(Sight::Tabs, cx))
+            .flex_wrap()
+            .justify_between()
+            .child(tabs)
+            .children(filters)
+    }
+
+    /// No snapshot, and none on its way.
+    fn failed(&self, cx: &App) -> bool {
+        self.snapshot.is_none() && self.model.read(cx).error.is_some()
+    }
+
+    fn failure(&self, cx: &Context<Self>) -> Div {
+        let retry = Button::new("usage-retry", t(crate::i18n::keys::common::retry))
+            .on_click(cx.listener(|p, _, _, cx| p.model.update(cx, |m, cx| m.refresh(true, cx))));
+        let state = ui::EmptyState::new("usage-failed", t(k::loadFailed))
+            .description(t(k::empty::placeholder))
+            .error(true)
+            .action(div().debug_selector(|| "usage-retry".into()).child(retry));
+        card(cx)
+            .debug_selector(|| "usage-list".into())
+            .flex_1()
+            .child(rows_area().child(message(state)))
+    }
+
+    pub(super) fn content_w(&self) -> Pixels {
+        view::layout::content_w(self.width)
+    }
+
+    pub(super) fn split(&self) -> bool {
+        view::layout::is_split(self.content_w())
+    }
+
+    pub(super) fn paired(&self) -> bool {
+        view::layout::is_paired(self.content_w())
+    }
+
+    pub(super) fn aside_w(&self) -> Pixels {
+        view::layout::aside_w(self.content_w())
+    }
+
+    pub(super) fn list_w(&self) -> Pixels {
+        view::layout::list_w(self.content_w())
+    }
+
+    /// What is in the list's place.
+    pub(super) fn pane(&self, cx: &App) -> Pane {
+        if self.split() {
+            Pane::List
+        } else if self.model.read(cx).detail.is_some() {
+            Pane::Detail
+        } else if self.activity {
+            Pane::Activity
+        } else {
+            Pane::List
+        }
+    }
+
+    /// What decides which controls there are.
+    pub(super) fn this_frame(&self, cx: &App) -> (Pixels, Pane, bool) {
+        let detail = self.model.read(cx).detail.is_some();
+        (self.width, self.pane(cx), detail)
+    }
+
+    /// The keyboard goes on in what is in the list's place.
+    pub(super) fn focus_main(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let place = match (self.pane(cx), self.tab) {
+            (Pane::Detail, _) => &self.close,
+            (Pane::Activity, _) => &self.chart.focus,
+            (Pane::List, Tab::Ranking) => &self.rank_focus,
+            (Pane::List, Tab::Unused) => &self.unused.focus,
+        };
+        place.focus(w, cx)
+    }
+
+    /// The control that had the focus is gone: with its column or its tab as the
+    /// window or the sidebar got another width, or with its detail or its row as
+    /// a scan in the background no longer found the platform or the skill.
+    pub(super) fn focus_lost(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let row = w.focus_lost_restore_target(cx).as_ref() == Some(&self.unused.focus);
+        if self.visible && (self.moved || row) {
+            self.handed_over = self.pane(cx) != Pane::Detail;
+            self.focus_main(w, cx);
+            // GPUI does not redraw for focus moved by a focus-lost listener.
+            w.defer(cx, |w, _| w.refresh())
+        }
+    }
+
+    /// Whether the list or the activity just got the focus from the keyboard,
+    /// not from a click or [`Page::focus_lost`].
+    pub(super) fn by_keyboard(&mut self, w: &Window) -> bool {
+        !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard()
+    }
+
+    pub(super) fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let pane = self.pane(cx);
+        let this_frame = self.this_frame(cx);
+        self.moved = std::mem::replace(&mut self.last_frame, this_frame) != this_frame;
+        if pane != Pane::Detail {
+            self.list_at = None;
+        } else if self.list_at.is_none() {
+            // The list may have been in sight only in part, at its end.
+            self.list_at = Some(self.page_scroll.offset());
+            self.sight = Some(Sight::Main);
+        }
+        let main = row()
+            .relative()
+            .children(self.sighted(Sight::Main, cx))
+            .items_stretch()
+            .flex_1()
+            .gap(spacing::XL);
+        let main = if self.failed(cx) {
+            main.child(self.failure(cx))
+        } else if pane != Pane::List {
+            main.child(self.aside(cx).flex_1())
+        } else {
+            let list = match self.tab {
+                Tab::Ranking => self.ranking(window, cx),
+                Tab::Unused => self.unused_list(window, cx),
+            };
+            let column = self
+                .split()
+                .then(|| self.aside(cx).flex_shrink_0().w(self.aside_w()));
+            main.child(list).children(column)
+        };
+        // As tall as the window, so that the list ends with it.
+        let screen = stack()
+            .min_h_full()
+            .flex_shrink_0()
+            .p(spacing::PAGE)
+            .gap(spacing::XL)
+            .children(self.notice(cx))
+            .child(self.figures(cx))
+            .child(self.sources(cx))
+            .child(self.tabs(cx))
+            .child(main);
+        stack()
+            .size_full()
+            .gap_0()
+            .text_color(theme::tokens(cx).ink)
+            .text_role(TextRole::Body)
+            .child(self.header(cx))
+            .child(
+                div()
+                    .id("usage-scroll")
+                    .debug_selector(|| "usage-scroll".into())
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.page_scroll)
+                    .child(screen),
+            )
+    }
+}

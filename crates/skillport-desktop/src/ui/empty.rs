@@ -58,14 +58,18 @@ impl RenderOnce for EmptyState {
         } else {
             (IconName::Inbox, tokens.muted)
         };
-        gpui::div()
+        let mut root = gpui::div()
             .id(self.id)
             .role(if self.error {
                 Role::Alert
             } else {
                 Role::Status
             })
-            .flex()
+            .aria_label(self.title.clone());
+        if let Some(text) = &self.description {
+            root = root.aria_description(text.clone());
+        }
+        root.flex()
             .flex_col()
             .items_center()
             .gap(spacing::SM)

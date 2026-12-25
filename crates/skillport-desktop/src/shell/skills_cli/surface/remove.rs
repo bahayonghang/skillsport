@@ -118,19 +118,36 @@ impl Panel {
 
     fn review_row(&self, index: usize, cx: &Context<Self>) -> Div {
         let plan = &self.plans[index];
-        let mut line = row().child(plan.skill_name.clone());
-        for copy in &plan.retained_direct_copies {
-            line = line.child(meta(
-                format!("{} · {}", copy.display_name, t(k::placement::copy)),
-                cx,
-            ));
+        let copies = plan
+            .retained_direct_copies
+            .iter()
+            .map(|copy| format!("{} · {}", copy.display_name, t(k::placement::copy)));
+        let conflicts = plan
+            .conflicts
+            .iter()
+            .map(|c| format!("{} · {}", c.display_name, t(k::placement::conflict)));
+        let kept: Vec<_> = copies.chain(conflicts).collect();
+        let line = row()
+            .flex_nowrap()
+            .child(div().truncate().child(plan.skill_name.clone()));
+        if kept.is_empty() {
+            return line;
         }
-        for conflict in &plan.conflicts {
-            line = line.child(meta(
-                format!("{} · {}", conflict.display_name, t(k::placement::conflict)),
-                cx,
-            ));
-        }
-        line
+        // All of it stays readable however many platforms share the row.
+        line.child(
+            ui::with_tooltip(
+                ("kept", index),
+                kept.join("\n").into(),
+                row()
+                    .flex_nowrap()
+                    .children(kept.into_iter().enumerate().map(|(n, text)| {
+                        meta(text, cx)
+                            .debug_selector(move || format!("cli-kept-{index}-{n}"))
+                            .truncate()
+                    })),
+            )
+            .flex_1()
+            .min_w_0(),
+        )
     }
 }

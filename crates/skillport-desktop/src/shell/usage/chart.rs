@@ -1,12 +1,16 @@
+//! 16 weeks of days, a week in each column: every day is a square that can be
+//! pointed at, clicked and reached with the arrow keys.
+
 use super::*;
 use gpui::{canvas, fill, point, size, Bounds};
 use skillport_core::services::usage::aggregate::DayCount;
+use view::layout::{heat_corner, heat_step, HEAT_WEEKS};
 
 pub(super) struct Chart {
     days: Vec<DayCount>,
     levels: Arc<[usize]>,
     cursor: usize,
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
 }
 impl Chart {
     pub(super) fn new(cx: &App) -> Self {
@@ -17,7 +21,9 @@ impl Chart {
             focus: cx.focus_handle().tab_stop(true),
         }
     }
-    pub(super) fn set(&mut self, days: &[DayCount]) {
+    /// `today` is the last day that is shown, and where the cursor starts.
+    pub(super) fn set(&mut self, days: &[DayCount], today: chrono::NaiveDate) {
+        let days = view::until(days, today);
         if self
             .days
             .iter()
@@ -28,19 +34,13 @@ impl Chart {
         }
         self.days = days.to_vec();
         self.levels = view::heat_levels(&days.iter().map(|d| d.count).collect::<Vec<_>>()).into();
-        let today = chrono::Local::now().date_naive().to_string();
-        self.cursor = days
-            .iter()
-            .position(|d| d.date == today)
-            .unwrap_or_default();
+        self.cursor = days.len().saturating_sub(1);
     }
-    pub(super) fn draw(&self, compact: bool, cx: &Context<Page>) -> Div {
+    pub(super) fn draw(&self, compact: bool, width: Pixels, cx: &Context<Page>) -> Div {
         if self.days.is_empty() {
             return muted(t(k::empty::noActivity), cx);
         }
-        let step = if compact { spacing::ROW_X } else { spacing::LG };
-        let width = step * 16.;
-        let height = step * 7.;
+        let step = heat_step(compact, width);
         let tokens = theme::tokens(cx);
         let colors = tokens.usage_levels();
         let levels = self.levels.clone();
@@ -50,8 +50,7 @@ impl Chart {
             |_, _, _| (),
             move |bounds, _, w, _| {
                 for (i, &level) in levels.iter().enumerate() {
-                    let origin =
-                        bounds.origin + point(step * (i / 7) as f32, step * (i % 7) as f32);
+                    let origin = bounds.origin + heat_corner(step, i);
                     let inset = size::FOCUS_RING;
                     if i == active && focus.is_focused(w) {
                         w.paint_quad(fill(
@@ -59,7 +58,7 @@ impl Chart {
                             gpui::Hsla::from(tokens.ink),
                         ))
                     }
-                    let side = step - inset * 2.;
+                    let side = step.floor() - inset * 2.;
                     w.paint_quad(fill(
                         Bounds::new(origin + point(inset, inset), size(side, side)),
                         gpui::Hsla::from(colors[level]),
@@ -73,7 +72,7 @@ impl Chart {
         let label = |d: &DayCount| {
             t_with(
                 k::heatmap::cellLabel,
-                &[("date", &d.date), ("count", &d.count.to_string())],
+                &[("date", &d.date), ("count", &view::grouped(d.count))],
             )
         };
         let day = &self.days[active];
@@ -81,11 +80,12 @@ impl Chart {
         let debug = format!("{name}-readout-{}-{}", day.date, day.count);
         let cells = div()
             .id(SharedString::from(format!("{name}-chart")))
+            .debug_selector(move || format!("{name}-chart"))
             .role(Role::Grid)
             .aria_label(format!("{} · {}", t(k::heatmap::ariaLabel), readout))
             .track_focus(&self.focus)
-            .w(width)
-            .h(height)
+            .w(step * HEAT_WEEKS)
+            .h(step * 7.)
             .relative()
             .bg(tokens.chart_canvas())
             .child(paint)
@@ -127,10 +127,11 @@ impl Chart {
                         chart.focus.focus(w, cx);
                         cx.notify()
                     }));
+                let corner = heat_corner(step, i);
                 div()
                     .absolute()
-                    .left(step * (i / 7) as f32)
-                    .top(step * (i % 7) as f32)
+                    .left(corner.x)
+                    .top(corner.y)
                     .child(ui::with_tooltip(("heat-value", i), text, cell))
             }));
         let mut plot = stack().gap(spacing::XS);
@@ -147,7 +148,7 @@ impl Chart {
             plot = plot.child(
                 row()
                     .gap_0()
-                    .ml(size::LIST_ROW)
+                    .ml(geo::HEAT_AXIS_W)
                     .children(months.into_iter().map(|(key, weeks)| {
                         let text = if weeks < 2 {
                             String::new()
@@ -170,7 +171,7 @@ impl Chart {
             );
         }
         let axis = (!compact).then(|| {
-            stack().gap_0().w(size::LIST_ROW).children(
+            stack().gap_0().w(geo::HEAT_AXIS_W).children(
                 t(k::heatmap::weekdays)
                     .split_whitespace()
                     .enumerate()

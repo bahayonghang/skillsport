@@ -182,19 +182,19 @@ impl Center {
                             ))
                         })
                         .unwrap_or_else(|| t(keys::shell::operationFailed));
+                    let text = t_with(
+                        u::failureToast,
+                        &[("identifier", label), ("error", &message)],
+                    );
                     div()
                         .debug_selector(move || format!("update-error-{i}"))
                         .flex()
                         .items_center()
                         .h(size::UPDATE_AUX_ROW_H)
-                        .truncate()
                         .border_b_1()
                         .border_color(theme::tokens(cx).divider)
                         .text_color(theme::tokens(cx).danger)
-                        .child(t_with(
-                            u::failureToast,
-                            &[("identifier", label), ("error", &message)],
-                        ))
+                        .child(ui::with_tooltip(("update-error", i), text.clone(), text).truncate())
                 })
                 .collect()
         })

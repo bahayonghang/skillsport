@@ -39,7 +39,7 @@ fn theme_mode(mode: Mode) -> ThemeMode {
 
 /// Write `tokens` into the gpui-kit theme. `Theme::update` reconciles the
 /// colour / token copies, rebuilds the Base projection (`Theme::sync_base`,
-/// which 0.13's `Theme::update` calls itself) and refreshes every window.
+/// which `Theme::update` calls itself) and refreshes every window.
 pub fn apply(tokens: &Tokens, cx: &mut App) {
     let fonts = typography::fonts();
     Theme::update(cx, |theme| {
@@ -89,7 +89,7 @@ pub fn apply(tokens: &Tokens, cx: &mut App) {
 
 /// Before `gpui_kit::init`: install the library theme with the code family
 /// already named, so gpui-component's start-up monospace probe skips. That
-/// probe resolves a family nothing installs, and gpui-pre's DirectWrite text
+/// probe resolves a family nothing installs, and GPUI's DirectWrite text
 /// system answers a missing family by rescanning the system font collection
 /// (~0.4 s on the W1-09 host, the largest app-side share of cold start). The
 /// name only has to differ from the library default until [`apply`] writes

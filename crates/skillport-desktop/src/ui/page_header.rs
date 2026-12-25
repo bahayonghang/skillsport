@@ -372,6 +372,9 @@ impl RenderOnce for PageHeader {
                         }
                         (Some(text), None) | (None, Some(text)) => Some(
                             gpui::div()
+                                .id("page-header-summary")
+                                .role(Role::Label)
+                                .aria_value(text.clone())
                                 .debug_selector(|| "page-header-summary".into())
                                 .min_w_0()
                                 .overflow_hidden()

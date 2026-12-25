@@ -6,7 +6,7 @@ use super::*;
 use crate::models::central::progress::{RepositoryProgress, RepositoryStatus};
 use mode::progress as p;
 
-fn row(i: usize, repository: &RepositoryProgress, cx: &App) -> gpui::AnyElement {
+fn row(i: usize, repository: &RepositoryProgress, cx: &App) -> gpui::Stateful<gpui::Div> {
     let tokens = theme::tokens(cx);
     let (label, tone, icon) = match repository.status {
         RepositoryStatus::Checking => (p::status::checking, tokens.muted, None),
@@ -54,7 +54,6 @@ fn row(i: usize, repository: &RepositoryProgress, cx: &App) -> gpui::AnyElement 
                 .text_role(TextRole::Meta)
                 .child(label),
         )
-        .into_any_element()
 }
 
 impl Center {

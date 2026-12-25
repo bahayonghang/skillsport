@@ -42,6 +42,11 @@ pub enum Reply {
 
 pub trait Source: Send + Sync + 'static {
     fn call(&self, target: String, request: Request) -> CoreFuture<Reply>;
+
+    /// The local date, which is also the one the core ends its 16 weeks on.
+    fn today(&self) -> chrono::NaiveDate {
+        chrono::Local::now().date_naive()
+    }
 }
 
 #[derive(Default)]
@@ -102,6 +107,10 @@ impl UsageModel {
 
     pub fn target_id(&self) -> &str {
         &self.target
+    }
+
+    pub fn today(&self) -> chrono::NaiveDate {
+        self.backend.today()
     }
 
     pub fn enter(&mut self, id: &str, now: i64, cx: &mut Context<Self>) {
@@ -305,6 +314,9 @@ impl UsageModel {
     }
 
     pub fn read_unused(&mut self, silent: bool, cx: &mut Context<Self>) {
+        // Without rows on the page there is nothing to keep quiet about: a
+        // failure would leave it waiting for them.
+        let silent = silent && self.unused.is_some();
         if !silent {
             self.unused_loading = true;
             self.unused_error = None;

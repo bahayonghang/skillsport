@@ -12,8 +12,8 @@ const node = (name, deps) => ({
     deps: deps.map((dep) => ({ pkg: `${dep}-id` })),
 });
 const pinnedGpuiDeps = [
-    { name: "gpui-pre", req: "=0.3.16" },
-    { name: "gpui-kit", req: "=0.13.0" },
+    { name: "gpui", req: "=0.3.0" },
+    { name: "gpui-kit", req: "=1.1.0" },
     { name: "tokio", req: "^1" },
 ];
 function workspace(coreDeps = ["serde"], desktopBins = ["skillport"], desktopDeps = pinnedGpuiDeps) {
@@ -75,8 +75,8 @@ describe("rust entrypoint and crate boundary gate", () => {
         expect(checkDesktopPackage(workspace(["serde"], ["skillport-desktop"], pinnedGpuiDeps))).toEqual([
             "Cargo package 'skillport-desktop' must provide exactly the skillport bin, got: skillport-desktop.",
         ]);
-        expect(checkDesktopPackage(workspace(["serde"], ["skillport"], [{ name: "gpui-component", req: "^0.13.0" }]))).toEqual([
-            "gpui* dependencies of skillport-desktop must be exact (=x.y.z) pins: gpui-component ^0.13.0.",
+        expect(checkDesktopPackage(workspace(["serde"], ["skillport"], [{ name: "gpui-component", req: "^1.1.0" }]))).toEqual([
+            "gpui* dependencies of skillport-desktop must be exact (=x.y.z) pins: gpui-component ^1.1.0.",
         ]);
     });
 });

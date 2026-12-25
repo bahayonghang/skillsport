@@ -76,7 +76,7 @@ impl Targets {
         !self.model.read(cx).writable(&self.project) || self.checked.is_empty()
     }
 
-    fn row<V: Installs>(view: &V, index: usize, cx: &Context<V>) -> AnyElement {
+    fn row<V: Installs>(view: &V, index: usize, cx: &Context<V>) -> Div {
         let this = view.targets();
         let slot = &this.board.slots()[index];
         let agent = slot.writer.clone();
@@ -86,30 +86,33 @@ impl Targets {
         row()
             .h(size::LIST_ROW)
             .child(
-                div().debug_selector(move || tag.clone()).child(
-                    Checkbox::new(("target", index), this.checked.contains(&agent))
-                        .label(slot.name.clone())
-                        .disabled(this.locked.get())
-                        .on_change(move |yes, _, cx| {
-                            handle.update(cx, |view, cx| {
-                                let checked = &mut view.targets_mut().checked;
-                                if yes {
-                                    checked.insert(agent.clone());
-                                } else {
-                                    checked.remove(&agent);
-                                }
-                                cx.notify();
-                            })
-                        }),
-                ),
+                div()
+                    .debug_selector(move || tag.clone())
+                    .flex_shrink_0()
+                    .child(
+                        Checkbox::new(("target", index), this.checked.contains(&agent))
+                            .label(slot.name.clone())
+                            .disabled(this.locked.get())
+                            .on_change(move |yes, _, cx| {
+                                handle.update(cx, |view, cx| {
+                                    let checked = &mut view.targets_mut().checked;
+                                    if yes {
+                                        checked.insert(agent.clone());
+                                    } else {
+                                        checked.remove(&agent);
+                                    }
+                                    cx.notify();
+                                })
+                            }),
+                    ),
             )
             .child(
                 meta(hint.clone(), cx)
+                    .truncate()
                     .id(("target-hint", index))
                     .role(Role::Label)
                     .aria_value(hint),
             )
-            .into_any_element()
     }
 
     fn method<V: Installs>(&self, link: bool, cx: &Context<V>) -> Div {
@@ -185,7 +188,7 @@ impl Rows {
         id: &'static str,
         count: usize,
         visible: usize,
-        draw: impl Fn(&V, usize, &Context<V>) -> AnyElement + 'static,
+        draw: impl Fn(&V, usize, &Context<V>) -> Div + 'static,
         cx: &Context<V>,
     ) -> Div {
         div().h(size::LIST_ROW * count.min(visible) as f32).child(

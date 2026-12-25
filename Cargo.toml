@@ -58,15 +58,15 @@ windows-sys = { version = "0.61", features = [
   "Win32_Globalization",
 ] }
 # GPUI engine and component kit for crates/skillport-desktop (spec D27).
-# Every gpui* crate is pinned exactly; upgrades happen only in a dedicated
-# phase-boundary ticket. gpui-kit 0.13.0 itself pins gpui-pre =0.3.16 but
-# leaves gpui-base / gpui-component / gpui-kit-assets as caret requirements,
-# so they are pinned here too.
-gpui = { package = "gpui-pre", version = "=0.3.16" }
-gpui-kit = { version = "=0.13.0" }
-gpui-base = { version = "=0.13.0", default-features = false }
-gpui-component = { version = "=0.13.0", default-features = false }
-gpui-kit-assets = { version = "=0.13.0", default-features = false }
+# Every gpui* crate is pinned exactly. Upstream is checked once when a new
+# version starts, and an upgrade gets its own ticket. gpui-kit 1.1.0 itself
+# pins the official gpui =0.3.0 but leaves gpui-base / gpui-component /
+# gpui-kit-assets as caret requirements, so they are pinned here too.
+gpui = "=0.3.0"
+gpui-kit = { version = "=1.1.0" }
+gpui-base = { version = "=1.1.0", default-features = false }
+gpui-component = { version = "=1.1.0", default-features = false }
+gpui-kit-assets = { version = "=1.1.0", default-features = false }
 
 [profile.dev]
 debug = 0

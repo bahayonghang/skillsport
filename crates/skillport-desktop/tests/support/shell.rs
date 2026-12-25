@@ -33,6 +33,7 @@ use skillport_desktop::models::settings::{
 };
 use skillport_desktop::models::startup::{StartupFuture, StartupModel, StartupSource};
 use skillport_desktop::models::target::{local_target, TargetModel, TargetSource};
+use skillport_desktop::models::usage::UsageModel;
 use skillport_desktop::platform::fonts::build_font_entries;
 use skillport_desktop::platform::{SystemOverrides, SystemSettings};
 use skillport_desktop::shell::route::Route;
@@ -407,6 +408,7 @@ pub struct Harness {
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
     pub central: Entity<CentralModel>,
+    pub usage: Entity<UsageModel>,
     pub intents: Entity<ImportIntentModel>,
     pub startup: Entity<StartupModel>,
     pub data_watch: Entity<DataWatchModel>,
@@ -654,16 +656,16 @@ pub fn mount_shell_with(
                 .unwrap_or_else(|| Arc::new(CoreState::pending())),
         )
     });
+    let usage = cx.new(|_| {
+        UsageModel::new(options.usage.unwrap_or_else(|| {
+            Arc::new(skillport_desktop::models::usage::CoreSource(
+                skillport_desktop::core_state::CoreState::pending(),
+                Arc::new(skillport_core::events::NoopEventSink),
+            ))
+        }))
+    });
     let deps = ShellDeps {
-        usage: cx.new(|_| {
-            use skillport_desktop::models::usage::{CoreSource, UsageModel};
-            UsageModel::new(options.usage.unwrap_or_else(|| {
-                Arc::new(CoreSource(
-                    skillport_desktop::core_state::CoreState::pending(),
-                    Arc::new(skillport_core::events::NoopEventSink),
-                ))
-            }))
-        }),
+        usage: usage.clone(),
         obsidian: cx.new(|_| {
             use skillport_desktop::models::obsidian::{CoreSource, ObsidianModel};
             ObsidianModel::new(
@@ -753,6 +755,7 @@ pub fn mount_shell_with(
         platforms: platform_model,
         projects,
         central,
+        usage,
         intents,
         startup,
         data_watch,
@@ -764,7 +767,7 @@ pub fn mount_shell_with(
         central_empty,
         central_error,
     };
-    settle_for(vcx, patience, |cx| {
+    let settled = |cx: &gpui::App| {
         let settings =
             harness.settings.read(cx).is_loaded() && harness.appearance.read(cx).is_loaded();
         let startup = harness.startup.read(cx).state();
@@ -781,6 +784,32 @@ pub fn mount_shell_with(
                 && !harness.platforms.read(cx).is_refreshing());
         let baseline = harness.data_watch.read(cx).baseline().last().is_some();
         settings && startup.is_ready() && target && projects && platforms && baseline
+    };
+    let start = std::time::Instant::now();
+    let mut frames = 0;
+    while frames < 400 || start.elapsed() < patience {
+        frames += 1;
+        redraw(vcx);
+        if vcx.update(|_, cx| settled(cx)) {
+            redraw(vcx);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    vcx.update(|_, cx| {
+        assert!(
+            settled(cx),
+            "mount_shell_with did not settle after {frames} frames ({:?}): settings={} appearance={} startup={:?} target={} projects={} platforms=({:?}, refreshing={}) baseline={:?}",
+            start.elapsed(),
+            harness.settings.read(cx).is_loaded(),
+            harness.appearance.read(cx).is_loaded(),
+            harness.startup.read(cx).state(),
+            harness.target.read(cx).state().is_resolved(),
+            harness.projects.read(cx).projects().len(),
+            harness.platforms.read(cx).central_count(),
+            harness.platforms.read(cx).is_refreshing(),
+            harness.data_watch.read(cx).baseline().last(),
+        );
     });
     harness.store.take();
     harness.appearance_store.take();
@@ -794,11 +823,13 @@ pub fn mount_shell_with(
 pub const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Run the executor (and the core runtime) until `done` holds.
+#[track_caller]
 pub fn settle(cx: &mut VisualTestContext, done: impl Fn(&gpui::App) -> bool) {
     settle_for(cx, PATIENCE, done);
 }
 
 /// [`settle`] that does not give up before `patience` is over.
+#[track_caller]
 pub fn settle_for(
     cx: &mut VisualTestContext,
     patience: Duration,
@@ -815,5 +846,8 @@ pub fn settle_for(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("the shell did not settle");
+    panic!(
+        "the shell did not settle after {frames} frames ({:?})",
+        start.elapsed()
+    );
 }

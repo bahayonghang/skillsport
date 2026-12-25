@@ -246,10 +246,13 @@ impl Page {
                                         .child(publisher),
                                 )
                                 .child(div().flex_1().truncate().child(label))
-                                .child(note(
-                                    t_with(k::repoSkillCount, &[("count", &count.to_string())]),
-                                    cx,
-                                ))
+                                .child(
+                                    note(
+                                        t_with(k::repoSkillCount, &[("count", &count.to_string())]),
+                                        cx,
+                                    )
+                                    .flex_shrink_0(),
+                                )
                                 .child(
                                     div()
                                         .debug_selector(move || format!("market-repo-{i}"))

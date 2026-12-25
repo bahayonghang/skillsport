@@ -196,6 +196,31 @@ fn keyboard_save_conflict_retains_dirty_decision_and_body(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn edits_can_still_be_undone_after_a_save_attempt(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let fixture = Arc::new(Fixture::default());
+    let (_shell, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Rules,
+            rules: Some(fixture.clone()),
+            ..Default::default()
+        },
+    );
+    tap(cx, "rules-editor");
+    press(cx, "secondary-a");
+    cx.simulate_input("x");
+    wait(cx, "rules-dirty");
+    press(cx, "ctrl-s");
+    wait(cx, "rules-error");
+    // An editor that turns read-only loses its history, so saving must not
+    // make it read-only for a moment.
+    press(cx, "secondary-z");
+    redraw(cx);
+    assert!(cx.debug_bounds("rules-dirty").is_none());
+}
+
+#[gpui::test]
 fn import_does_not_enable_tools_and_blocked_takeover_and_recovery_remain_open(
     cx: &mut TestAppContext,
 ) {

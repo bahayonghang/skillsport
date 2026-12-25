@@ -3,7 +3,9 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window};
+use gpui::{
+    App, ClickEvent, Div, ElementId, IntoElement, RenderOnce, SharedString, Stateful, Window,
+};
 
 use super::columns::{self, RowColumns};
 use super::layout::Presentation;
@@ -150,6 +152,11 @@ impl<S: Scenario> SkillCard<S> {
         self
     }
 
+    /// The List row itself, for a list that sets its width.
+    pub(super) fn into_row(self, cx: &mut App) -> Stateful<Div> {
+        render::list_row(self.parts, cx)
+    }
+
     /// The checkbox, without the scenario check (the list checks it once).
     pub(super) fn checkbox(
         mut self,
@@ -176,10 +183,9 @@ impl<S: SelectableScenario> SkillCard<S> {
 
 impl<S: Scenario> RenderOnce for SkillCard<S> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let element: AnyElement = match self.presentation {
-            Presentation::List => render::list_row(self.parts, cx),
+        match self.presentation {
+            Presentation::List => self.into_row(cx).into_any_element(),
             Presentation::Grid => render_grid::grid_card(self.parts, window, cx),
-        };
-        element
+        }
     }
 }

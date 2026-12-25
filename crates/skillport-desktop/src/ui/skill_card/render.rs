@@ -106,7 +106,7 @@ impl<A: Copy + 'static> Parts<A> {
 
 /// A list row: bar, checkbox, name + source + read-only mark + summary, the
 /// scenario's columns, actions (`DESIGN.md` "List 行").
-pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyElement {
+pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> Stateful<Div> {
     let tokens = theme::tokens(cx);
     let model = parts.model.clone();
     let bg = if parts.selected() {
@@ -177,7 +177,6 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> AnyE
                 .map(|(kind, width)| column(*kind, *width, &model, &tokens)),
         )
         .child(controls::actions(&parts, Presentation::List))
-        .into_any_element()
 }
 
 /// The 3 px selection bar; contiguous rows join (`desktop-shell-settings.md`).

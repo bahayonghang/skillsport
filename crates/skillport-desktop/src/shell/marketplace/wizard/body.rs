@@ -48,6 +48,7 @@ impl Wizard {
                             .filter_map(|j| {
                                 let item = *files.get(j)?;
                                 let path = item.path.clone();
+                                let tip = SharedString::from(path.clone());
                                 let name = path.rsplit('/').next().unwrap_or_default().to_owned();
                                 let line = row()
                                     .h(size::LIST_ROW)
@@ -69,6 +70,7 @@ impl Wizard {
                                         } else {
                                             ui::IconName::ChevronRight
                                         })
+                                        .full_width()
                                         .ghost()
                                         .expanded(expanded)
                                         .on_click(cx.listener(move |p, _, _, cx| {
@@ -89,12 +91,19 @@ impl Wizard {
                                         }));
                                     Some(
                                         line.debug_selector(move || format!("github-dir-{j}"))
-                                            .child(button),
+                                            .child(
+                                                ui::with_tooltip(("folder-path", j), tip, button)
+                                                    .flex_1()
+                                                    .min_w_0(),
+                                            ),
                                     )
                                 } else {
                                     Some(
                                         line.debug_selector(move || format!("github-file-{j}"))
-                                            .child(label),
+                                            .child(
+                                                ui::with_tooltip(("file-path", j), tip, label)
+                                                    .truncate(),
+                                            ),
                                     )
                                 }
                             })
@@ -337,14 +346,20 @@ impl Wizard {
                             range
                                 .map(|i| {
                                     if let Some(item) = r.imported_skills.get(i) {
-                                        row()
-                                            .h(size::LIST_ROW)
-                                            .child(item.imported_skill_id.clone())
+                                        row().h(size::LIST_ROW).child(
+                                            div().truncate().child(item.imported_skill_id.clone()),
+                                        )
                                     } else {
                                         row()
                                             .h(size::LIST_ROW)
-                                            .child(t(k::duplicateResolution::skip))
-                                            .child(r.skipped()[i - r.imported_skills.len()].clone())
+                                            .child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .child(t(k::duplicateResolution::skip)),
+                                            )
+                                            .child(div().truncate().child(
+                                                r.skipped()[i - r.imported_skills.len()].clone(),
+                                            ))
                                     }
                                 })
                                 .collect()

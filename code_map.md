@@ -49,7 +49,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Search and shortcuts | `shell/{palette,search,shortcuts,shortcuts_sheet}.rs`, `PaletteAction`, `--perf-search` |
 | Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/size,typography,kit,motion}.rs` |
-| Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `gallery/` (debug `--gallery`) |
+| Shared controls | `ui/{nav,page_header,dialog,choice,segmented,semantic_icons}.rs`, `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `ui/virtual_list.rs` (fixed-row list; `ListRow` makes rows as wide as the list), `gallery/` (debug `--gallery`) |
 | Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` + `list/rows.rs` (virtual `CardList`, body clicks, selection and keyboard; row drawing), `columns.rs` (List columns a scenario declares), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs`, `tests/ui_skill_card/` |
 | Central | `shell/central/` toolbar, facets, bulk dock actions (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
@@ -71,11 +71,21 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   and their submodules. Central, the directory and deep links share the GitHub
   import wizard. See [Marketplace behavior](.trellis/spec/desktop/marketplace.md)
   and `crates/skillport-desktop/tests/marketplace_page.rs`.
-- GPUI usage starts in `crates/skillport-desktop/src/shell/usage.rs`.
+- GPUI usage starts in `crates/skillport-desktop/src/shell/usage.rs`. In `shell/usage/`,
+  `layout.rs` is the page skeleton (header, notices, figures, tabs, main area), `sources.rs`
+  the platform row and its menu, `ranking.rs` and `unused.rs` the two lists, `table.rs` the
+  header, columns and rows both are built from, `activity.rs` and `chart.rs` the heatmap
+  and the recent calls and `detail.rs` one skill's statistics, which take their place while
+  they are open. Those have a column beside the list, or in a narrow window the list's own
+  place; `Page::pane` decides which one is shown there.
   `models/usage.rs` owns target and source snapshots, `models/usage/unlink.rs`
   serializes unlink operations and `views/usage.rs` projects the full ranking,
-  activity and unused installations. See `tests/usage_{page,core}.rs` for
-  mounted interactions and isolated linker checks.
+  activity and unused installations, with the sort rules in `views/usage/order.rs`. Widths,
+  heights, breakpoints, the columns that fit and the heatmap grid follow from the page width
+  and the text size, in `views/usage/layout.rs`.
+  See `tests/usage_{page,page_scaled,table_scaled,core}.rs` and `tests/usage_page/`
+  for mounted interactions and isolated linker checks, and the
+  [Usage contract](.trellis/spec/desktop/usage.md).
 - GPUI Skills CLI lives in `crates/skillport-desktop/src/{shell,models,views}/skills_cli.rs`
   and the matching subdirectories. See [Local-only behavior](.trellis/spec/desktop/skills-cli.md)
   and `crates/skillport-desktop/tests/skills_cli_page.rs`.

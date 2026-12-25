@@ -83,7 +83,9 @@ all/default: common + rust-platform in parallel
 
 ### Cargo feature-ordering note
 
-`gpui-pre` (pulled by `crates/skillport-desktop`) enables `serde_json/preserve_order`.
+`gpui` (pulled by `crates/skillport-desktop`) enables `serde_json/preserve_order`; `gpui 0.3.0`
+still does, as `cargo tree -p skillport-desktop -e features -i serde_json` shows. Check again when
+the engine version changes.
 Desktop-side code (and core code reached from the desktop) must not rely on `serde_json` map
 key order for hashes, signatures or byte contracts; sort explicitly. Release builds still compile
 `skillport-desktop` and `skillport-cli` separately.

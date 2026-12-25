@@ -1968,6 +1968,11 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             (err4.size.height - token_size::UPDATE_AUX_ROW_H).abs() <= px(1.),
             "failure details rows must keep 56 px auxiliary height: {err4:?}"
         );
+        assert_eq!(
+            err4.left() - err_list.left(),
+            err_list.right() - err4.right(),
+            "a failure row must span its list: {err4:?} in {err_list:?}"
+        );
 
         // Entering an approval sub-pane while failure details are expanded must collapse
         // the error list so the approval preview body is never overwritten, and canceling

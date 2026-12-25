@@ -34,7 +34,7 @@ impl Page {
         }));
     }
 
-    fn project_row(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+    fn project_row(&self, index: usize, cx: &Context<Self>) -> Div {
         let p = &self.rows[index];
         let m = self.deps.model.read(cx);
         let scanning = m.is_scanning(&p.id);
@@ -97,7 +97,6 @@ impl Page {
                         })),
                     ),
             )
-            .into_any_element()
     }
     pub(super) fn overview(&mut self, cx: &Context<Self>) -> Div {
         let mut header = PageHeader::new("projects-title", t(k::title)).subtitle(t_with(

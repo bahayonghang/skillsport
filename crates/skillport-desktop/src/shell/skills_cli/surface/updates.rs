@@ -224,7 +224,7 @@ impl Panel {
 
         let mut line = column()
             .gap(spacing::XS)
-            .child(checkbox)
+            .child(div().truncate().child(checkbox))
             .child(meta(format!("{installed} → {observed}"), cx).truncate());
         let hint = if r.is_stale {
             Some(t(tr::stalePending))

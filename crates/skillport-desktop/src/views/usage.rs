@@ -1,5 +1,16 @@
 //! Usage view projections. No GPUI state, clock or I/O.
 
+pub mod layout;
+mod order;
+pub use order::{by_name, grouped, Direction, Order, SortKey};
+
+/// The days of `days`, which are in order, that have come by `today`. The core
+/// fills the last week up to its Sunday.
+pub fn until(days: &[DayCount], today: chrono::NaiveDate) -> &[DayCount] {
+    let today = today.to_string();
+    &days[..days.partition_point(|day| day.date <= today)]
+}
+
 /// One sort per snapshot. Interaction only reads an already classified cell.
 pub fn heat_levels(counts: &[i64]) -> Vec<usize> {
     let mut positive: Vec<_> = counts.iter().copied().filter(|n| *n > 0).collect();
@@ -30,9 +41,10 @@ pub fn heat_levels(counts: &[i64]) -> Vec<usize> {
 }
 
 use skillport_core::services::usage::{
-    aggregate::{RecentSkillCall, SkillUsageSummary},
+    aggregate::{DayCount, RecentSkillCall, SkillUsageSummary},
     UsageSkillMatchStatus,
 };
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -43,15 +55,24 @@ pub enum Filter {
     Installed,
     Unlinked,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
-    #[default]
     Count,
     Recent,
     Name,
 }
+impl SortKey for Sort {
+    fn first(self) -> Direction {
+        match self {
+            Sort::Count | Sort::Recent => Direction::Descending,
+            Sort::Name => Direction::Ascending,
+        }
+    }
+}
 
-pub fn ranking(rows: &[SkillUsageSummary], filter: Filter, sort: Sort) -> Vec<usize> {
+/// The rows `filter` lets through, in `order`. Skills it cannot tell apart go
+/// by their last call, newest first, and then by name, in either direction.
+pub fn ranking(rows: &[SkillUsageSummary], filter: Filter, order: Order<Sort>) -> Vec<usize> {
     let mut ranks: Vec<_> = (0..rows.len())
         .filter(|&i| {
             let installed = rows[i].match_status == UsageSkillMatchStatus::Matched;
@@ -64,13 +85,15 @@ pub fn ranking(rows: &[SkillUsageSummary], filter: Filter, sort: Sort) -> Vec<us
         .collect();
     ranks.sort_unstable_by(|&a, &b| {
         let (a, b) = (&rows[a], &rows[b]);
-        let name = || a.skill.cmp(&b.skill);
-        let recent = || b.last_used_ms.cmp(&a.last_used_ms).then_with(name);
-        match sort {
-            Sort::Count => b.count.cmp(&a.count).then_with(recent),
-            Sort::Recent => recent(),
-            Sort::Name => name(),
-        }
+        let name = || by_name(&a.skill, &b.skill);
+        order
+            .apply(match order.key {
+                Sort::Count => a.count.cmp(&b.count),
+                Sort::Recent => a.last_used_ms.cmp(&b.last_used_ms),
+                Sort::Name => name(),
+            })
+            .then_with(|| b.last_used_ms.cmp(&a.last_used_ms))
+            .then_with(name)
     });
     ranks
 }
@@ -176,23 +199,30 @@ pub fn targets(item: &UnusedSkillEntry) -> Vec<Target> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnusedSort {
+    /// By the last call, or none at all.
     Idle,
-    Size,
     Name,
+    Source,
+}
+impl SortKey for UnusedSort {
+    /// What to clean up first, or A to Z.
+    fn first(self) -> Direction {
+        Direction::Ascending
+    }
 }
 pub struct Unused {
     pub days: u32,
     pub status: Option<UnusedSkillStatus>,
-    pub sort: UnusedSort,
+    pub order: Order<UnusedSort>,
 }
 impl Default for Unused {
     fn default() -> Self {
         Self {
             days: 90,
             status: None,
-            sort: UnusedSort::Idle,
+            order: Order::by(UnusedSort::Idle),
         }
     }
 }
@@ -203,8 +233,10 @@ pub struct Projection {
     pub total: usize,
     pub rows: Vec<UnusedRow>,
 }
+/// A skill in the central library, or on one platform.
 pub struct UnusedRow {
     pub index: usize,
+    /// The platform.
     pub agent: Option<String>,
     pub status: UnusedSkillStatus,
 }
@@ -215,6 +247,23 @@ impl UnusedRow {
             &report.platforms[self.index]
         } else {
             &report.central[self.index]
+        }
+    }
+
+    /// Tells the row from the others in any order, and finds it in the next
+    /// report: a button must not act on a skill that took its place.
+    pub fn key(&self, report: &UnusedSkillsReport) -> u64 {
+        let entry = self.entry(report);
+        let mut hash = DefaultHasher::new();
+        (&self.agent, &entry.skill_id, &entry.name).hash(&mut hash);
+        hash.finish()
+    }
+
+    /// The central library before the platforms, those A to Z.
+    fn by_source(&self, other: &Self) -> Ordering {
+        match (&self.agent, &other.agent) {
+            (Some(a), Some(b)) => by_name(a, b),
+            (a, b) => a.is_some().cmp(&b.is_some()),
         }
     }
 }
@@ -265,17 +314,22 @@ impl Unused {
             }
             out.count += 1;
         }
+        // One order for all sources. Rows the chosen column cannot tell apart go
+        // by their last call, oldest first, then by name and by source.
         out.rows.sort_by(|a, b| {
-            a.agent.cmp(&b.agent).then_with(|| {
-                let (a, b) = (a.entry(report), b.entry(report));
-                let idle = |e: &UnusedSkillEntry| e.last_used_ms.filter(|_| e.call_count != 0);
-                match self.sort {
-                    UnusedSort::Idle => idle(a).cmp(&idle(b)),
-                    UnusedSort::Size => b.static_byte_count.cmp(&a.static_byte_count),
-                    UnusedSort::Name => std::cmp::Ordering::Equal,
-                }
-                .then_with(|| a.name.cmp(&b.name))
-            })
+            let (one, other) = (a.entry(report), b.entry(report));
+            let last = |e: &UnusedSkillEntry| e.last_used_ms.filter(|_| e.call_count != 0);
+            let idle = || last(one).cmp(&last(other));
+            let name = || by_name(&one.name, &other.name);
+            self.order
+                .apply(match self.order.key {
+                    UnusedSort::Idle => idle(),
+                    UnusedSort::Name => name(),
+                    UnusedSort::Source => a.by_source(b),
+                })
+                .then_with(idle)
+                .then_with(name)
+                .then_with(|| a.by_source(b))
         });
         out
     }
@@ -364,6 +418,105 @@ mod tests {
     }
 
     #[test]
+    fn unused_rows_have_one_order_across_their_sources_and_keep_their_keys() {
+        use skillport_core::services::usage::aggregate::*;
+        const DAY: i64 = 86_400_000;
+        // Used last on day `last`; `agents` for one that is not in the library.
+        let skill = |name: &str, last: Option<i64>, agents: &[&str]| UnusedSkillEntry {
+            skill_id: agents.is_empty().then(|| name.into()),
+            name: name.into(),
+            origin: if agents.is_empty() {
+                UnusedSkillOrigin::Central
+            } else {
+                UnusedSkillOrigin::Platform
+            },
+            agents: vec![],
+            installs: agents
+                .iter()
+                .map(|agent| UnusedPlatformInstall {
+                    agent_id: (*agent).into(),
+                    skill_id: name.into(),
+                    row_id: None,
+                    source_kind: None,
+                    link_type: "copy".into(),
+                    is_read_only: false,
+                    installed_path: String::new(),
+                    has_pending_recovery: false,
+                })
+                .collect(),
+            status: UnusedSkillStatus::Stale,
+            call_count: i64::from(last.is_some()),
+            last_used_ms: last.map(|day| day * DAY),
+            static_token_estimate: None,
+            static_byte_count: None,
+            match_status: UsageSkillMatchStatus::Unmatched,
+            installed_path: None,
+        };
+        let mut report = UnusedSkillsReport {
+            central: vec![
+                skill("a", Some(3), &[]),
+                skill("B", None, &[]),
+                skill("c", Some(1), &[]),
+            ],
+            platforms: vec![
+                skill("a", Some(2), &["Y", "x"]),
+                skill("b", None, &["x"]),
+                skill("D", Some(1), &["Y"]),
+            ],
+        };
+        let rows = |order, report: &UnusedSkillsReport| {
+            let filters = Unused {
+                order,
+                ..Default::default()
+            };
+            let rows = filters.project(report, 200 * DAY);
+            assert_eq!((rows.total, rows.count, rows.rows.len()), (6, 6, 7));
+            let names = rows.rows.iter().map(|row| {
+                let source = row.agent.as_deref().unwrap_or("-");
+                format!("{}{source}", row.entry(report).name)
+            });
+            let keys = rows.rows.iter().map(|row| row.key(report));
+            names.zip(keys).collect::<Vec<_>>()
+        };
+        let names = |order| {
+            let rows = rows(order, &report).into_iter().map(|(name, _)| name);
+            rows.collect::<Vec<_>>().join(" ")
+        };
+        for (key, first, second) in [
+            (
+                UnusedSort::Idle,
+                "B- bx c- DY ax aY a-",
+                "a- ax aY c- DY B- bx",
+            ),
+            (
+                UnusedSort::Name,
+                "ax aY a- B- bx c- DY",
+                "DY c- bx B- ax aY a-",
+            ),
+            (
+                UnusedSort::Source,
+                "B- c- a- bx ax DY aY",
+                "DY aY bx ax B- c- a-",
+            ),
+        ] {
+            let order = Order::by(key);
+            assert_eq!(names(order), first, "{key:?}");
+            assert_eq!(names(order.click(key)), second, "{key:?}");
+        }
+
+        // The next report has the skills in other places.
+        let keyed = |report: &UnusedSkillsReport| {
+            let order = Order::by(UnusedSort::Name);
+            rows(order, report).into_iter().collect::<HashMap<_, _>>()
+        };
+        let keys = keyed(&report);
+        assert_eq!(keys.values().collect::<BTreeSet<_>>().len(), 7);
+        report.central.reverse();
+        report.platforms.reverse();
+        assert_eq!(keyed(&report), keys);
+    }
+
+    #[test]
     fn ranking_filters_the_whole_snapshot_before_sort_and_recent_preserves_duplicates() {
         use skillport_core::services::usage::{aggregate::*, UsageSkillMatchStatus::*};
         let mut rows = (0..10000)
@@ -384,12 +537,16 @@ mod tests {
         rows[9999].match_status = Unmatched;
         rows[9999].count = 3;
         assert_eq!(
-            &ranking(&rows, Filter::All, Sort::Count)[..3],
+            &ranking(&rows, Filter::All, Order::by(Sort::Count))[..3],
             &[9999, 51, 0]
         );
-        assert_eq!(ranking(&rows, Filter::Installed, Sort::Recent).len(), 9998);
-        assert_eq!(ranking(&rows, Filter::Installed, Sort::Recent)[0], 51);
-        assert_eq!(ranking(&rows, Filter::Unlinked, Sort::Name), [9998, 9999]);
+        let recent = ranking(&rows, Filter::Installed, Order::by(Sort::Recent));
+        assert_eq!(recent.len(), 9998);
+        assert_eq!(recent[0], 51);
+        assert_eq!(
+            ranking(&rows, Filter::Unlinked, Order::by(Sort::Name)),
+            [9998, 9999]
+        );
         let call = RecentSkillCall {
             skill: "review".into(),
             timestamp_ms: 1,
@@ -408,6 +565,63 @@ mod tests {
         let more = recent_keys(&[other, call.clone(), call]);
         assert_ne!(keys[0], more[0]);
         assert_eq!(keys, more[1..]);
+    }
+
+    #[test]
+    fn turning_an_order_round_moves_only_the_skills_that_differ() {
+        use skillport_core::services::usage::{aggregate::*, UsageSkillMatchStatus::*};
+        let rows = [("b", 2, 10), ("a", 2, 10), ("c", 2, 30), ("d", 5, 1)].map(
+            |(name, count, last_used_ms)| SkillUsageSummary {
+                skill: name.into(),
+                count,
+                projects: 1,
+                sessions: 1,
+                last_used_ms,
+                match_status: Matched,
+                resolved_skill_id: None,
+                static_token_estimate: None,
+                static_byte_count: None,
+            },
+        );
+        for (key, first, second) in [
+            (Sort::Count, "dcab", "cabd"),
+            (Sort::Recent, "cabd", "dabc"),
+            (Sort::Name, "abcd", "dcba"),
+        ] {
+            let names = |order| {
+                ranking(&rows, Filter::All, order)
+                    .into_iter()
+                    .map(|i| rows[i].skill.as_str())
+                    .collect::<String>()
+            };
+            let order = Order::by(key);
+            assert_eq!(names(order), first, "{key:?}");
+            assert_eq!(names(order.click(key)), second, "{key:?}");
+            assert_eq!(names(order.click(key).click(key)), first, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn days_to_come_are_neither_shown_nor_part_of_the_levels() {
+        let days = [
+            ("2025-12-30", 1),
+            ("2025-12-31", 2),
+            ("2026-01-01", 4),
+            // Counted by a machine whose clock is ahead.
+            ("2026-01-02", 400),
+        ]
+        .map(|(date, count)| DayCount {
+            date: date.into(),
+            count,
+        });
+        let levels = |today: &str| {
+            let shown = until(&days, today.parse().unwrap());
+            heat_levels(&shown.iter().map(|d| d.count).collect::<Vec<_>>())
+        };
+        assert_eq!(levels("2026-01-01"), [2, 3, 5]);
+        assert_eq!(levels("2026-01-02"), [1, 1, 1, 5]);
+        assert_eq!(levels("2026-02-01"), [1, 1, 1, 5]);
+        assert!(levels("2025-12-29").is_empty());
     }
 
     #[test]

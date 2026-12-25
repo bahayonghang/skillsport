@@ -124,16 +124,14 @@ impl Batch {
         })
         .detach();
     }
-    fn row(&self, i: usize, cx: &Context<Self>) -> AnyElement {
+    fn row(&self, i: usize, cx: &Context<Self>) -> Div {
         let mut line = div()
             .flex()
             .items_center()
             .h(size::LIST_ROW)
             .gap(spacing::SM);
         if let Some(report) = &self.report {
-            return line
-                .child(div().truncate().child(report.failed[i].clone()))
-                .into_any_element();
+            return line.child(div().truncate().child(report.failed[i].clone()));
         }
         let target = &self.targets[i];
         let tag = format!("batch-target-{}", target.id);
@@ -144,7 +142,7 @@ impl Batch {
         };
         let owner = cx.entity().downgrade();
         line = line.child(
-            div().debug_selector(move || tag).child(
+            div().debug_selector(move || tag).flex_shrink_0().child(
                 ui::Checkbox::new(("batch", i), self.picks.checked(target))
                     .label(label)
                     .disabled(target.locked || self.locked.get())
@@ -159,6 +157,7 @@ impl Batch {
         if target.locked || !target.detected {
             line = line.child(
                 div()
+                    .truncate()
                     .text_role(TextRole::Meta)
                     .text_color(theme::tokens(cx).muted)
                     .child(t(if target.locked {
@@ -168,7 +167,7 @@ impl Batch {
                     })),
             );
         }
-        line.into_any_element()
+        line
     }
 }
 

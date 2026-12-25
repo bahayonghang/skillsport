@@ -50,7 +50,7 @@ impl Fixture {
     }
 
     pub(super) fn path(&self, relative: &str) -> PathBuf {
-        self.tmp.path().join("workspace").join(relative)
+        PathBuf::from(&self.project.path).join(relative)
     }
 
     pub(super) async fn central(&self, id: &str) -> PathBuf {
@@ -262,7 +262,10 @@ async fn rescan_keeps_a_disabled_platform_while_its_directory_exists() {
     assert_eq!(fx.rescan().await, 1);
     assert_eq!(fx.records().await, [("kept".into(), "kiro".into())]);
 
-    std::fs::remove_dir(fx.path(".kiro/skills/kept")).unwrap();
+    let link = fx.path(".kiro/skills/kept");
+    std::fs::remove_dir(&link)
+        .or_else(|_| std::fs::remove_file(&link))
+        .unwrap();
     assert_eq!(fx.rescan().await, 0);
     assert_eq!(fx.records().await, []);
 }

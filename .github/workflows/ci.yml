@@ -126,7 +126,7 @@ jobs:
         run: |
           sudo apt-get update
           # GPUI desktop shell (crates/skillport-desktop): xkbcommon, fontconfig,
-          # freetype and wayland/x11 headers for gpui-pre-linux.
+          # freetype and wayland/x11 headers for gpui_platform_linux.
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             libssl-dev \
