@@ -1052,16 +1052,19 @@ fn ai_suggest_failure_after_closing_categorize_drawer_still_pushes_error_toast(
     assert!(modal_ids(cx).is_empty());
     assert!(cx.debug_bounds("toast").is_none());
 
-    // Close the SQLite pool and release the held connection so `bulk_suggest_in_job` rejects with `Err`.
+    // Close the SQLite pool while the connection is still held so `bulk_suggest_in_job`
+    // wakes from `acquire()` with `PoolClosed` instead of acquiring after release.
+    let close = runtime::spawn({
+        let pool = pool.clone();
+        async move {
+            pool.close().await;
+        }
+    });
+    while !pool.is_closed() {
+        std::thread::yield_now();
+    }
     let _ = free_tx.send(());
-    cx.foreground_executor()
-        .block_test(runtime::spawn({
-            let pool = pool.clone();
-            async move {
-                pool.close().await;
-            }
-        }))
-        .unwrap();
+    cx.foreground_executor().block_test(close).unwrap();
     settle(cx, |cx| !h.central.read(cx).mutating());
     wait_for(cx, "toast");
 }
