@@ -76,15 +76,7 @@ fn figure(cell: Cell, skill: &SkillUsageSummary) -> Option<SharedString> {
 
 /// The whole name, what the columns have no room for, and the size estimate.
 fn tip(table: &Fitted<Cell, Sort>, skill: &SkillUsageSummary) -> SharedString {
-    let left_out = table
-        .left_out()
-        .filter_map(|column| Some((column.title()?, figure(column.id(), skill)?)))
-        .map(|(title, figure)| format!("{title} {figure}"))
-        .collect::<Vec<_>>();
-    let mut lines = vec![skill.skill.clone()];
-    if !left_out.is_empty() {
-        lines.push(left_out.join(" · "));
-    }
+    let mut lines = table.tip(&skill.skill, |cell| figure(cell, skill));
     match skill.static_token_estimate {
         Some(tokens) => {
             let count = view::grouped(tokens);
@@ -255,29 +247,25 @@ impl Page {
     /// The filter, and in front of it what it leaves of the tab's count.
     pub(super) fn rank_filters(&self, cx: &Context<Self>) -> Div {
         let total = self.snapshot.as_ref().map(|p| p.overview.top_skills.len());
-        let left = total.filter(|_| self.filter != Filter::All).map(|total| {
-            let total = total.to_string();
-            t_count(k::rankingFiltered, self.rank.len(), &[("total", &total)])
-        });
+        let note = total
+            .filter(|_| self.filter != Filter::All)
+            .map(|total| list_note(k::rankingFiltered, self.rank.len(), total, cx));
         let view = cx.entity();
-        row()
-            .flex_wrap()
-            .children(left.map(|left| list_note(left, cx)))
-            .child(
-                Segmented::new("usage-matches", t(k::matchFilter::label))
-                    .items([
-                        t(k::matchFilter::all),
-                        t(k::matchFilter::installed),
-                        t(k::matchFilter::unlinked),
-                    ])
-                    .selected(self.filter as usize)
-                    .on_change(move |i, _, cx| {
-                        view.update(cx, |p, cx| {
-                            p.filter = [Filter::All, Filter::Installed, Filter::Unlinked][i];
-                            p.rearrange(cx)
-                        })
-                    }),
-            )
+        row().flex_wrap().children(note).child(
+            Segmented::new("usage-matches", t(k::matchFilter::label))
+                .items([
+                    t(k::matchFilter::all),
+                    t(k::matchFilter::installed),
+                    t(k::matchFilter::unlinked),
+                ])
+                .selected(self.filter as usize)
+                .on_change(move |i, _, cx| {
+                    view.update(cx, |p, cx| {
+                        p.filter = [Filter::All, Filter::Installed, Filter::Unlinked][i];
+                        p.rearrange(cx)
+                    })
+                }),
+        )
     }
 
     pub(super) fn ranking(&mut self, window: &Window, cx: &Context<Self>) -> Div {
@@ -296,11 +284,11 @@ impl Page {
         let content = stack().gap_0().child(header);
         let Some(page) = &self.snapshot else {
             let rows = table::loading("usage-loading", window);
-            return self.list_card(None, content.child(rows), cx);
+            return self.list_card(content.child(rows), cx);
         };
         let total = page.overview.top_skills.len();
         let count = self.rank.len();
-        let group = table::body()
+        let group = rows_area()
             .id("usage-ranking")
             .debug_selector(|| "usage-ranking".into())
             .role(Role::List)
@@ -318,22 +306,16 @@ impl Page {
             };
             message(ui::EmptyState::new("usage-empty", t(title)).description(t(hint)))
         } else {
-            let h = table::row_height();
-            if self.fixed.height() != h {
-                self.fixed = ui::FixedRows::new(h)
-            }
-            cover(
-                ui::virtual_list(
-                    cx.entity(),
-                    "usage-ranking-list",
-                    self.fixed.sizes(count),
-                    move |p, range, w, cx| range.map(|i| p.rank_row(&table, i, h, w, cx)).collect(),
-                )
-                .track_scroll(&self.scroll),
+            self.rows(
+                "usage-ranking-list",
+                count,
+                &self.scroll.clone(),
+                move |p, i, h, w, cx| p.rank_row(&table, i, h, w, cx),
+                cx,
             )
         };
         let rows = group.child(rows.debug_selector(move || format!("usage-size-{count}")));
-        self.list_card(None, content.child(rows), cx)
+        self.list_card(content.child(rows), cx)
     }
 
     fn rank_row(

@@ -1,14 +1,81 @@
-use super::*;
+//! The skills nobody uses: columns, order, rows, and the dialog that unlinks one
+//! of them.
+
+use super::{
+    table::{self, Column, Fitted, Table},
+    *,
+};
 use gpui::AppContext as _;
 use k::unused::{
     self as u,
     unlink::{self as reason, dialog as d},
 };
-use skillport_core::services::usage::aggregate::{UnusedSkillStatus as Status, UnusedSkillsReport};
-use std::{cell::Cell, rc::Rc};
-use view::{Lock, UnusedSort};
+use skillport_core::services::usage::aggregate::{
+    UnusedSkillEntry, UnusedSkillStatus as Status, UnusedSkillsReport,
+};
+use std::{cell, rc::Rc};
+use view::{Lock, UnusedRow, UnusedSort};
 
 const ID: &str = "usage-unlink";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Cell {
+    Skill,
+    Source,
+    Status,
+    Calls,
+    LastUsed,
+}
+
+static TABLE: Table<Cell, UnusedSort> = Table {
+    id: "usage-unused",
+    columns: &[
+        Column::new(Cell::Skill, "skill", k::columns::skill, geo::NAME_MIN_W)
+            .fills()
+            .sorts(UnusedSort::Name),
+        // Platforms the user added have names of any length.
+        Column::new(Cell::Source, "source", u::columns::source, geo::SOURCE_W)
+            .shortens()
+            .sorts(UnusedSort::Source),
+        Column::new(
+            Cell::Status,
+            "status",
+            k::columns::status,
+            geo::UNUSED_STATE_W,
+        ),
+        Column::new(Cell::Calls, "calls", u::columns::calls, geo::CALLS_W).end(),
+        Column::new(
+            Cell::LastUsed,
+            "last-used",
+            k::columns::lastUsed,
+            geo::TIME_W,
+        )
+        .sorts(UnusedSort::Idle),
+    ],
+    spare: &[Cell::Calls, Cell::Status, Cell::Source, Cell::LastUsed],
+    // Open, unlink.
+    actions: 2,
+};
+
+/// The cells of a row as text.
+fn figure(cell: Cell, row: &UnusedRow, skill: &UnusedSkillEntry) -> SharedString {
+    match cell {
+        Cell::Skill => skill.name.clone().into(),
+        Cell::Source => match &row.agent {
+            Some(platform) => platform.clone().into(),
+            None => t(u::central),
+        },
+        Cell::Status => t(match row.status {
+            Status::NeverUsed => u::status::never_used,
+            Status::Stale => u::status::stale,
+        }),
+        Cell::Calls => view::grouped(skill.call_count).into(),
+        Cell::LastUsed => match skill.last_used_ms {
+            Some(ms) => time(ms).into(),
+            None => t(u::never),
+        },
+    }
+}
 
 pub(super) struct Panel {
     report: Option<Arc<UnusedSkillsReport>>,
@@ -55,8 +122,30 @@ impl Page {
         read.then_some(self.unused.projection.total)
     }
 
+    /// The keyboard came to a button of the list, which may be out of sight.
+    pub(super) fn unused_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // A press of the mouse is for a row in sight, which has to stay there.
+        if w.last_input_was_keyboard() {
+            self.reveal(&self.unused.scroll);
+            cx.notify()
+        }
+    }
+
+    /// The button that had the focus is gone, for example because a scan in the
+    /// background no longer found its skill. The next Tab goes on in the list.
+    pub(super) fn unused_focus_lost(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if w.focus_lost_restore_target(cx).as_ref() == Some(&self.unused.focus) {
+            self.unused.focus.focus(w, cx)
+        }
+    }
+
+    /// The filters, and in front of them what they leave of the tab's count.
     pub(super) fn unused_filters(&self, cx: &Context<Self>) -> Div {
         let filters = &self.unused.filters;
+        let note = self
+            .unused_total(cx)
+            .filter(|_| filters.status.is_some())
+            .map(|total| list_note(u::summaryFiltered, self.unused.projection.count, total, cx));
         let page = cx.entity();
         let days = [30, 60, 90];
         let threshold = Segmented::new("unused-threshold", t(u::threshold::label))
@@ -85,27 +174,28 @@ impl Page {
                     cx.notify()
                 })
             });
-        row().flex_wrap().child(threshold).child(status)
+        row()
+            .flex_wrap()
+            .children(note)
+            .child(threshold)
+            .child(status)
     }
 
-    fn unused_sort(&self, cx: &Context<Self>) -> Segmented {
+    pub(super) fn unused_list(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+        let table = TABLE.fit(self.list_width);
         let page = cx.entity();
-        Segmented::new("unused-sort", t(u::sort::label))
-            .items([t(u::sort::idle), t(u::sort::size), t(u::sort::name)])
-            .selected(self.unused.filters.sort as usize)
-            .on_change(move |i, _, cx| {
+        let header = table.header(
+            self.unused.filters.order,
+            move |key, _, cx| {
                 page.update(cx, |p, cx| {
-                    p.unused.filters.sort =
-                        [UnusedSort::Idle, UnusedSort::Size, UnusedSort::Name][i];
+                    p.unused.filters.order = p.unused.filters.order.click(key);
                     p.unused.rebuild();
                     cx.notify()
                 })
-            })
-    }
-
-    pub(super) fn unused_list(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let data = &self.unused.projection;
-        let m = self.model.read(cx);
+            },
+            cx,
+        );
+        let error = self.model.read(cx).unused_error.clone();
         let retry = |cx: &Context<Self>| {
             let button = Button::new("retry-unused", t(crate::i18n::keys::common::retry)).on_click(
                 cx.listener(|p, _, _, cx| p.model.update(cx, |m, cx| m.read_unused(false, cx))),
@@ -114,26 +204,17 @@ impl Page {
                 .debug_selector(|| "usage-unused-retry".into())
                 .child(button)
         };
-        let filtered = self.unused.filters.status.is_some();
-        let (note, rows) = if let (Some(error), None) = (&m.unused_error, &self.unused.report) {
+        let failed = error.as_ref().filter(|_| self.unused.report.is_none());
+        let (total, count) = (self.unused_total(cx), self.unused.projection.rows.len());
+        let rows = if let Some(error) = failed {
             let state = ui::EmptyState::new("usage-unused-failed", t(k::loadFailed))
                 .description(format_backend_error(error))
                 .error(true)
                 .action(retry(cx));
-            (None, rows_area().child(message(state)))
-        } else if self.unused_total(cx).is_none() {
-            let rows = loading_rows("usage-unused-loading", window);
-            (Some(t(u::loading)), rows)
-        } else {
-            let left = filtered.then(|| {
-                t_count(
-                    u::summaryFiltered,
-                    data.count,
-                    &[("total", &data.total.to_string())],
-                )
-            });
-            let rows = if data.rows.is_empty() {
-                let state = if data.total == 0 {
+            rows_area().child(message(state))
+        } else if let Some(total) = total {
+            let rows = if count == 0 {
+                let state = if total == 0 {
                     ui::EmptyState::new("usage-unused-empty", t(u::empty))
                 } else {
                     ui::EmptyState::new("usage-unused-empty", t(k::empty::filteredTitle))
@@ -141,21 +222,19 @@ impl Page {
                 };
                 message(state)
             } else {
-                let h = row_height();
-                cover(
-                    ui::virtual_list(
-                        cx.entity(),
-                        "usage-unused-list",
-                        ui::FixedRows::new(h).sizes(data.rows.len()),
-                        move |p, range, _, cx| range.map(|i| p.unused_row(i, h, cx)).collect(),
-                    )
-                    .track_scroll(&self.unused.scroll),
+                self.rows(
+                    "usage-unused-list",
+                    count,
+                    &self.unused.scroll.clone(),
+                    move |p, i, h, _, cx| p.unused_row(&table, i, h, cx),
+                    cx,
                 )
             };
-            let rows = rows_area()
+            rows_area()
                 .debug_selector(|| "usage-unused-list".into())
-                .child(rows);
-            (left, rows)
+                .child(rows)
+        } else {
+            table::loading("usage-unused-loading", window)
         };
         let rows = rows
             .id("usage-unused")
@@ -163,112 +242,102 @@ impl Page {
             .aria_label(t(k::tabs::unused))
             .track_focus(&self.unused.focus);
         // A list that could not be read again after an unlink stays, as it was.
-        let stale = m
-            .unused_error
-            .as_ref()
-            .filter(|_| self.unused.report.is_some())
-            .map(|error| {
-                row()
-                    .flex_wrap()
-                    .child(
-                        div()
-                            .text_color(theme::tokens(cx).danger)
-                            .child(format_backend_error(error)),
-                    )
-                    .child(retry(cx))
-            });
-        let heading = row()
-            .flex_wrap()
-            .child(
-                div()
-                    .flex_1()
-                    .children(note.map(|note| list_note(note, cx))),
-            )
-            .child(self.unused_sort(cx));
+        let stale = error.filter(|_| self.unused.report.is_some()).map(|error| {
+            row()
+                .flex_wrap()
+                .pb(spacing::MD)
+                .child(
+                    div()
+                        .text_color(theme::tokens(cx).danger)
+                        .child(format_backend_error(&error)),
+                )
+                .child(retry(cx))
+        });
         self.list_card(
-            Some(heading),
-            stack().gap(spacing::MD).children(stale).child(rows),
+            stack().gap_0().children(stale).child(header).child(rows),
             cx,
         )
     }
 
-    fn unused_row(&self, index: usize, h: Pixels, cx: &Context<Self>) -> Div {
-        let row_info = &self.unused.projection.rows[index];
-        let item = row_info.entry(self.unused.report.as_ref().unwrap());
-        let origin = row_info
-            .agent
-            .as_ref()
-            .map(|id| t_with(u::groups::agentSection, &[("agent", id)]))
-            .unwrap_or_else(|| t(u::groups::central));
-        let state = match row_info.status {
-            Status::NeverUsed => t(u::status::never_used),
-            Status::Stale => t(u::status::stale),
+    fn unused_row(
+        &self,
+        table: &Fitted<Cell, UnusedSort>,
+        i: usize,
+        h: Pixels,
+        cx: &Context<Self>,
+    ) -> Div {
+        let Some(report) = &self.unused.report else {
+            return div();
         };
-        let last = item
-            .last_used_ms
-            .map(time)
-            .unwrap_or_else(|| t(u::never).to_string());
-        let bytes = item
-            .static_byte_count
-            .map(|n| n.to_string())
-            .unwrap_or_else(|| "—".into());
-        let size = t_with(
-            crate::i18n::keys::skillsCli::detail::docBytes,
-            &[("bytes", &bytes)],
-        );
-        let meta = format!(
-            "{} · {} {} · {} · {}",
-            origin,
-            item.call_count,
-            t(k::callsShort),
-            last,
-            size
-        );
-        let mut line = row()
-            .h(h)
-            .border_b_1()
-            .border_color(theme::tokens(cx).divider)
-            .debug_selector(move || format!("usage-unused-{index}"))
-            .child(
-                stack()
-                    .gap_0()
-                    .flex_1()
-                    .child(
-                        row()
-                            .child(div().truncate().flex_1().child(item.name.clone()))
-                            .child(status(item.match_status, cx)),
-                    )
-                    .child(muted(meta, cx).truncate()),
-            )
-            .child(muted(state, cx));
-        if let Some(id) = &item.skill_id {
-            line = line.child(self.open_button(
-                id,
-                &item.name,
-                format!("usage-unused-open-{index}"),
-                cx,
+        let rows = &self.unused.projection.rows;
+        let (row, key) = (&rows[i], rows[i].key(report));
+        let skill = row.entry(report);
+        let text = |cell| figure(cell, row, skill);
+        let cells = table
+            .cells(i, |cell| match cell {
+                Cell::Skill => div().truncate().child(text(cell)),
+                Cell::Source => muted(text(cell), cx).truncate(),
+                Cell::Status | Cell::Calls | Cell::LastUsed => muted(text(cell), cx),
+            })
+            .id(("usage-unused-row", i))
+            .role(Role::ListItem)
+            .aria_label(format!(
+                "{} · {} · {} · {} {}",
+                skill.name,
+                text(Cell::Source),
+                text(Cell::Status),
+                text(Cell::Calls),
+                t(k::callsShort)
             ))
-        }
-        let disabled = item.agents.is_empty() && item.installs.is_empty();
+            .aria_position_in_set(i + 1)
+            .aria_size_of_set(rows.len());
+        let tip = table.tip(&skill.name, |cell| Some(text(cell)));
+        let cells =
+            ui::with_tooltip(("usage-unused-tip", i), tip.join("\n").into(), cells).size_full();
+
+        let open = skill.skill_id.as_deref().map(|id| {
+            let target = SkillKey::central(id);
+            let label = t_with(k::openSkillNamed, &[("skill", &skill.name)]);
+            div()
+                .debug_selector(move || format!("usage-unused-open-{i}"))
+                .child(
+                    IconButton::new(("usage-unused-open", key), IconName::ArrowRight, label)
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(target.clone()))),
+                )
+                .into_any_element()
+        });
+        let disabled = skill.agents.is_empty() && skill.installs.is_empty();
         let label = if disabled {
             t(u::noAgents)
         } else {
-            t_with(d::triggerLabel, &[("skill", &item.name)])
+            t_with(d::triggerLabel, &[("skill", &skill.name)])
         };
-        let unlink = IconButton::new(("unlink", index), IconName::Minus, label)
+        let unlink = IconButton::new(("unlink", key), IconName::Minus, label)
             .disabled(disabled)
-            .on_click(cx.listener(move |p, _, w, cx| p.show_unlink(index, w, cx)));
-        line.child(
-            div()
-                .debug_selector(move || format!("usage-unlink-{index}"))
-                .child(unlink),
-        )
+            .on_click(cx.listener(move |p, _, w, cx| p.show_unlink(key, w, cx)));
+        let unlink = div()
+            .debug_selector(move || format!("usage-unlink-{i}"))
+            .child(unlink)
+            .into_any_element();
+        table
+            .line(h, cells, [open, Some(unlink)], cx)
+            .debug_selector(move || format!("usage-unused-{i}"))
     }
-    fn show_unlink(&self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
-        let item = self.unused.projection.rows[index].entry(self.unused.report.as_ref().unwrap());
+
+    /// The dialog for the row that was drawn with `key`. By the time of the
+    /// click the page may have another report or order, so a place would not do.
+    fn show_unlink(&self, key: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(report) = self.unused.report.clone() else {
+            return;
+        };
+        let mut rows = self.unused.projection.rows.iter();
+        let Some(row) = rows.find(|row| row.key(&report) == key) else {
+            return;
+        };
+        let item = row.entry(&report);
         self.model.update(cx, |m, cx| m.open_unlink(item, cx));
-        let model = self.model.clone();
-        let locked = Rc::new(Cell::new(false));
+        let (model, list) = (self.model.clone(), self.unused.focus.clone());
+        let locked = Rc::new(cell::Cell::new(false));
         let guard = locked.clone();
         let body = cx.new(|cx: &mut Context<UnlinkBody>| {
             cx.observe_in(&model, w, move |_, m, w, cx| {
@@ -287,7 +356,14 @@ impl Page {
             .alert(true)
             .lock_while(locked)
             .body(body)
-            .on_close(move |_, cx| model.update(cx, |m, cx| m.dismiss(cx)))
+            .on_close(move |w, cx| {
+                // Without a cancel the list is being read again, and the button
+                // that opened the dialog went with its rows.
+                if model.read(cx).dialog.is_none() {
+                    list.focus(w, cx)
+                }
+                model.update(cx, |m, cx| m.dismiss(cx))
+            })
             .open(w, cx)
     }
 }

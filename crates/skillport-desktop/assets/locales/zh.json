@@ -941,16 +941,12 @@
       "tooltipNone": "最近 {{days}} 天无调用记录"
     },
     "unused": {
-      "loading": "正在扫描已安装技能…",
       "summaryFiltered": "{{count}} / {{total}} 个未使用",
       "empty": "当前阈值下没有未使用技能。",
       "filteredHint": "切回「全部」可查看所有未使用技能。",
       "never": "从未",
       "noAgents": "无关联平台",
-      "groups": {
-        "central": "中央技能库",
-        "agentSection": "平台 · {{agent}}"
-      },
+      "central": "中央技能库",
       "statusFilter": {
         "label": "按未使用状态筛选",
         "all": "全部",
@@ -960,12 +956,6 @@
       "threshold": {
         "label": "长期未用阈值",
         "days": "{{count}} 天"
-      },
-      "sort": {
-        "label": "未使用技能排序",
-        "idle": "按未用时长",
-        "size": "按体积",
-        "name": "按名称"
       },
       "status": {
         "never_used": "从未使用",
@@ -991,13 +981,8 @@
         }
       },
       "columns": {
-        "skill": "技能",
-        "match": "中央库匹配",
-        "calls": "调用",
-        "estimate": "Skill.md 估算",
-        "lastUsed": "最近使用",
-        "status": "状态",
-        "actions": "操作"
+        "source": "来源",
+        "calls": "累计调用"
       }
     }
   },

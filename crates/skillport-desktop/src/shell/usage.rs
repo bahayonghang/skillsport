@@ -34,7 +34,7 @@ mod ranking;
 mod sources;
 mod table;
 mod unused;
-use layout::{cover, list_note, loading_rows, message, rows_area, Tab};
+use layout::{cover, list_note, message, rows_area, Tab};
 gpui::actions!(usage, [NextTab, PrevTab]);
 const RANKING: &str = "UsageRanking";
 pub(super) fn bind_keys(cx: &mut App) {
@@ -135,10 +135,6 @@ fn heading(text: SharedString) -> impl IntoElement {
 /// Height of a line of `role`, at any text size.
 fn line(role: TextRole) -> Pixels {
     role.scaled_size() * role.line_height()
-}
-/// Two lines and their padding, at any text size.
-fn row_height() -> Pixels {
-    (TextRole::Body.scaled_size() * 3. + spacing::LG).max(size::LIST_ROW)
 }
 fn time(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
@@ -243,8 +239,12 @@ impl Page {
         let rank_focus = cx.focus_handle().tab_stop(true);
         cx.on_focus(&rank_focus, window, Self::ranking_focused)
             .detach();
+        let unused = unused::Panel::new(cx);
+        cx.on_focus_in(&unused.focus, window, Self::unused_focused)
+            .detach();
+        cx.on_focus_lost(window, Self::unused_focus_lost).detach();
         Self {
-            unused: unused::Panel::new(cx),
+            unused,
             chart: chart::Chart::new(cx),
             compact: chart::Chart::new(cx),
             model,

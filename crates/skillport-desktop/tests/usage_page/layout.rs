@@ -350,8 +350,8 @@ fn tabs_and_routes_come_back_to_the_same_rows(cx: &mut TestAppContext) {
     tap(cx, "usage-tabs-1");
     tap(cx, "unused-threshold-0");
     tap(cx, "unused-state-1");
-    tap(cx, "unused-sort-2");
-    wheel(cx, "usage-unused-list", px(-700.));
+    tap(cx, "usage-unused-head-skill");
+    wheel(cx, "usage-unused-list", px(-500.));
     let unused = bounds(cx, "usage-unused-14");
     assert!(!has(cx, "usage-unused-0"));
     let days = bounds(cx, "unused-threshold-0");
@@ -365,6 +365,7 @@ fn tabs_and_routes_come_back_to_the_same_rows(cx: &mut TestAppContext) {
         assert_eq!(bounds(cx, "usage-unused-14"), unused);
         assert_eq!(bounds(cx, "unused-threshold-0"), days);
         says(cx, "100 / 100 unused");
+        says(cx, "Skill, sorted ascending");
         // The open tab is still open after a visit to another page.
         for route in [Route::Dashboard, Route::Usage] {
             h.view.update(cx, |view, cx| view.navigate(route, cx));

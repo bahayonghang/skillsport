@@ -5,6 +5,7 @@
 //! goes below the list, scrolls the page.
 
 use super::*;
+use crate::i18n::Key;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -18,19 +19,11 @@ pub(super) fn rows_area() -> Div {
     div()
         .relative()
         .flex_1()
-        .min_h(row_height() * geo::LIST_MIN_ROWS)
+        .min_h(table::row_height() * geo::LIST_MIN_ROWS)
 }
 
 pub(super) fn cover(rows: impl IntoElement) -> Div {
     div().absolute().size_full().child(rows)
-}
-
-/// Placeholder rows down to the end of any list in this window.
-pub(super) fn loading_rows(id: &'static str, window: &Window) -> Div {
-    let count = (window.viewport_size().height / row_height()).ceil() as usize;
-    rows_area()
-        .overflow_hidden()
-        .child(cover(ui::skeleton_rows(id, count, row_height())))
 }
 
 /// A sentence in the middle of an area without rows.
@@ -38,8 +31,10 @@ pub(super) fn message(state: ui::EmptyState) -> Div {
     cover(state).flex().flex_col().justify_center()
 }
 
-/// What the filters left of the open tab's count.
-pub(super) fn list_note(note: SharedString, cx: &App) -> Stateful<Div> {
+/// What the filters left of the open tab's count, for in front of them.
+pub(super) fn list_note(key: Key, left: usize, total: usize, cx: &App) -> Stateful<Div> {
+    let [left, total] = [left, total].map(|n| view::grouped(n as i64));
+    let note = t_with(key, &[("count", &left), ("total", &total)]);
     spoken("usage-list-note", Role::Status, note)
         .text_role(TextRole::Meta)
         .text_color(theme::tokens(cx).muted)
@@ -49,7 +44,7 @@ impl Page {
     /// The card around the open tab's list. It measures the room for the list
     /// ([`Page::list_width`]), which is known only after layout: a change draws
     /// the page once more.
-    pub(super) fn list_card(&self, heading: Option<Div>, list: Div, cx: &Context<Self>) -> Div {
+    pub(super) fn list_card(&self, list: Div, cx: &Context<Self>) -> Div {
         let (page, known) = (cx.weak_entity(), self.list_width);
         let measure = gpui::canvas(
             move |bounds, _, cx| {
@@ -69,12 +64,36 @@ impl Page {
         card(cx)
             .debug_selector(|| "usage-list".into())
             .flex_1()
-            .children(heading)
             .child(
                 list.relative()
                     .flex_1()
                     .child(measure.absolute().top_0().left_0().size_full()),
             )
+    }
+
+    /// The `count` rows of a table, of which only those in sight exist. `draw`
+    /// gets the number of a row and the height they all have.
+    pub(super) fn rows(
+        &mut self,
+        id: &'static str,
+        count: usize,
+        scroll: &VirtualListScrollHandle,
+        draw: impl Fn(&Self, usize, Pixels, &Window, &Context<Self>) -> Div + 'static,
+        cx: &Context<Self>,
+    ) -> Div {
+        let h = table::row_height();
+        if self.fixed.height() != h {
+            self.fixed = ui::FixedRows::new(h)
+        }
+        cover(
+            ui::virtual_list(
+                cx.entity(),
+                id,
+                self.fixed.sizes(count),
+                move |p, range, w, cx| range.map(|i| draw(p, i, h, w, cx)).collect(),
+            )
+            .track_scroll(scroll),
+        )
     }
 
     /// Scrolls the page until the list is in sight, for a keyboard that moves
