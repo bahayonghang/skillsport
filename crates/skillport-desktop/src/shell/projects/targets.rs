@@ -86,25 +86,29 @@ impl Targets {
         row()
             .h(size::LIST_ROW)
             .child(
-                div().debug_selector(move || tag.clone()).child(
-                    Checkbox::new(("target", index), this.checked.contains(&agent))
-                        .label(slot.name.clone())
-                        .disabled(this.locked.get())
-                        .on_change(move |yes, _, cx| {
-                            handle.update(cx, |view, cx| {
-                                let checked = &mut view.targets_mut().checked;
-                                if yes {
-                                    checked.insert(agent.clone());
-                                } else {
-                                    checked.remove(&agent);
-                                }
-                                cx.notify();
-                            })
-                        }),
-                ),
+                div()
+                    .debug_selector(move || tag.clone())
+                    .flex_shrink_0()
+                    .child(
+                        Checkbox::new(("target", index), this.checked.contains(&agent))
+                            .label(slot.name.clone())
+                            .disabled(this.locked.get())
+                            .on_change(move |yes, _, cx| {
+                                handle.update(cx, |view, cx| {
+                                    let checked = &mut view.targets_mut().checked;
+                                    if yes {
+                                        checked.insert(agent.clone());
+                                    } else {
+                                        checked.remove(&agent);
+                                    }
+                                    cx.notify();
+                                })
+                            }),
+                    ),
             )
             .child(
                 meta(hint.clone(), cx)
+                    .truncate()
                     .id(("target-hint", index))
                     .role(Role::Label)
                     .aria_value(hint),

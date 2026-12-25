@@ -108,7 +108,14 @@ impl Toggle {
                 tokens.ink
             })
             .child(indicator)
-            .children(self.label);
+            // Text never gets narrower than its line. In a box it can, so a
+            // label in a truncated row ends in an ellipsis.
+            .children(self.label.map(|label| {
+                gpui::div()
+                    .min_w_0()
+                    .debug_selector(|| "toggle-label".into())
+                    .child(label)
+            }));
         if ring {
             row = row.shadow(state::ring(tokens.accent));
         }

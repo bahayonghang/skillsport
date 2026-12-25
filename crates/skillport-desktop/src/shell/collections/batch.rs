@@ -142,7 +142,7 @@ impl Batch {
         };
         let owner = cx.entity().downgrade();
         line = line.child(
-            div().debug_selector(move || tag).child(
+            div().debug_selector(move || tag).flex_shrink_0().child(
                 ui::Checkbox::new(("batch", i), self.picks.checked(target))
                     .label(label)
                     .disabled(target.locked || self.locked.get())
@@ -157,6 +157,7 @@ impl Batch {
         if target.locked || !target.detected {
             line = line.child(
                 div()
+                    .truncate()
                     .text_role(TextRole::Meta)
                     .text_color(theme::tokens(cx).muted)
                     .child(t(if target.locked {

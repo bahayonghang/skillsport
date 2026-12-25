@@ -191,21 +191,24 @@ impl Install {
         let label = format!("vault-platform-{id}");
         let handle = cx.entity();
         row().h(size::LIST_ROW).child(
-            div().debug_selector(move || label.clone()).child(
-                ui::Checkbox::new(("target", index), self.checked.contains(&id))
-                    .label(name)
-                    .disabled(self.locked.get())
-                    .on_change(move |checked, _, cx| {
-                        handle.update(cx, |p, cx| {
-                            if checked {
-                                p.checked.insert(id.clone());
-                            } else {
-                                p.checked.remove(&id);
-                            }
-                            cx.notify();
-                        })
-                    }),
-            ),
+            div()
+                .debug_selector(move || label.clone())
+                .truncate()
+                .child(
+                    ui::Checkbox::new(("target", index), self.checked.contains(&id))
+                        .label(name)
+                        .disabled(self.locked.get())
+                        .on_change(move |checked, _, cx| {
+                            handle.update(cx, |p, cx| {
+                                if checked {
+                                    p.checked.insert(id.clone());
+                                } else {
+                                    p.checked.remove(&id);
+                                }
+                                cx.notify();
+                            })
+                        }),
+                ),
         )
     }
     fn method(&self, symlink: bool, cx: &Context<Self>) -> Div {

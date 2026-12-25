@@ -211,14 +211,15 @@ impl Pick {
             .h(size::LIST_ROW)
             .gap(spacing::SM)
             .child(
-                div()
+                ui::with_tooltip(("choice-name", index), row.name.clone().into(), check)
                     .debug_selector(move || format!("choice-{i}"))
-                    .child(check),
+                    .truncate(),
             );
         if row.locked {
             line = line.child(
                 div()
                     .debug_selector(|| "already-member".into())
+                    .flex_shrink_0()
                     .text_role(TextRole::Meta)
                     .text_color(theme::tokens(cx).muted)
                     .child(t(cp::alreadyMember)),

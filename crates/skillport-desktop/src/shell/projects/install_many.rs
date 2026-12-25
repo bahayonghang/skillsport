@@ -99,7 +99,7 @@ impl InstallMany {
 
     fn name(&self, index: usize, cx: &Context<Self>) -> Div {
         let name = self.skills.get(index);
-        let name = name.map(|skill| meta(skill.name.clone(), cx));
+        let name = name.map(|skill| meta(skill.name.clone(), cx).truncate());
         row().h(size::LIST_ROW).children(name)
     }
 }

@@ -344,7 +344,7 @@ impl Panel {
                 heights,
                 move |this, range, _, cx| {
                     range
-                        .map(|i| render(this, i, cx).h(size::LIST_ROW).overflow_hidden())
+                        .map(|i| render(this, i, cx).h(size::LIST_ROW).truncate())
                         .collect()
                 },
             )

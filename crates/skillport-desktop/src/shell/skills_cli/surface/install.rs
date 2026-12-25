@@ -220,25 +220,27 @@ impl Panel {
         };
         let weak = cx.weak_entity();
         row().child(
-            ui::Checkbox::new(("choice", i), checked)
-                .label(label)
-                .disabled(self.busy(cx))
-                .on_change(move |on, _, cx| {
-                    weak.update(cx, |p, cx| {
-                        let set = if skill {
-                            &mut p.install.names
-                        } else {
-                            &mut p.install.agents
-                        };
-                        if on {
-                            set.insert(id.clone());
-                        } else {
-                            set.remove(&id);
-                        }
-                        cx.notify();
-                    })
-                    .ok();
-                }),
+            div().min_w_0().child(
+                ui::Checkbox::new(("choice", i), checked)
+                    .label(label)
+                    .disabled(self.busy(cx))
+                    .on_change(move |on, _, cx| {
+                        weak.update(cx, |p, cx| {
+                            let set = if skill {
+                                &mut p.install.names
+                            } else {
+                                &mut p.install.agents
+                            };
+                            if on {
+                                set.insert(id.clone());
+                            } else {
+                                set.remove(&id);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+            ),
         )
     }
 }
