@@ -100,7 +100,7 @@ impl Chart {
         let label = |d: &DayCount| {
             t_with(
                 k::heatmap::cellLabel,
-                &[("date", &d.date), ("count", &d.count.to_string())],
+                &[("date", &d.date), ("count", &view::grouped(d.count))],
             )
         };
         let day = &self.days[active];

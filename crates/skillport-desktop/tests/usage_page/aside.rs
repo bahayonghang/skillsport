@@ -110,6 +110,24 @@ fn the_heatmap_fills_the_column_with_square_days_that_can_be_read(cx: &mut TestA
 }
 
 #[gpui::test]
+fn a_day_with_a_thousand_calls_has_a_separator_in_both_charts(cx: &mut TestAppContext) {
+    let mut data = Data::skills(3);
+    data.heatmap[111].count = 1234;
+    let (_, cx) = open_wide(cx, &Usage::new(data));
+    wait(cx, "usage-rank-0");
+    says(
+        cx,
+        "Skill calls over the last 16 weeks · 2026-03-19: 1,234 calls",
+    );
+    let today = bounds(cx, "usage-heat-111").center();
+    hover(cx, today, "2026-03-19: 1,234 calls");
+    tap(cx, "usage-rank-0");
+    wait(cx, "usage-detail-ready");
+    let today = bounds(cx, "usage-detail-heat-111").center();
+    hover(cx, today, "2026-03-19: 1,234 calls");
+}
+
+#[gpui::test]
 fn days_that_are_still_to_come_have_no_cell(cx: &mut TestAppContext) {
     let mut data = Data::skills(3);
     // From a Monday to a Sunday, with calls on every day of the last week.
