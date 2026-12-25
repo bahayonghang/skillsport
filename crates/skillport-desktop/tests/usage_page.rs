@@ -1,6 +1,8 @@
 //! Mounted shell, with all usage reads and mutations backed by synthetic data.
 #[path = "usage_page/aside.rs"]
 mod aside;
+#[path = "usage_page/columns.rs"]
+mod columns;
 #[path = "usage_page/fixture.rs"]
 mod fixture;
 #[path = "usage_page/layout.rs"]
