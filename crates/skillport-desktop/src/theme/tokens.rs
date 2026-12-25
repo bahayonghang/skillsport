@@ -448,8 +448,10 @@ impl Tokens {
     }
 
     /// Calendar: a neutral zero and five accent intensities on the chart surface.
+    /// Zero is not `hover`: that is mixed for the window in opaque chains, and
+    /// on the dark chart a day without calls looked like no day at all.
     pub fn usage_levels(&self) -> [Tint; 6] {
-        let mut levels = [self.hover.over(self.chart_canvas()); 6];
+        let mut levels = [Tint::rgba(self.ink.rgb_hex(), 0.08).over(self.chart_canvas()); 6];
         for (level, tint) in levels.iter_mut().enumerate().skip(1) {
             *tint = Tint::rgba(self.accent.rgb_hex(), level as f32 / 5.).over(self.chart_canvas());
         }
