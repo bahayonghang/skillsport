@@ -228,11 +228,22 @@ impl Page {
         } else {
             table::loading("usage-unused-loading", window)
         };
+        // The rows are no tab stops and show no focus, so the list does: above
+        // them, or their lines would cut through the ring.
+        let ring = ui::focus_visible(&self.unused.focus, window).then(|| {
+            div()
+                .debug_selector(|| "usage-unused-ring".into())
+                .absolute()
+                .inset_0()
+                .rounded(radius::CONTROL)
+                .shadow(ui::ring(theme::tokens(cx).accent))
+        });
         let rows = rows
             .id("usage-unused")
             .role(Role::List)
             .aria_label(t(k::tabs::unused))
-            .track_focus(&self.unused.focus);
+            .track_focus(&self.unused.focus)
+            .children(ring);
         // A list that could not be read again after an unlink stays, as it was.
         let stale = error.filter(|_| self.unused.report.is_some()).map(|error| {
             row()
