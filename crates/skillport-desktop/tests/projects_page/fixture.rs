@@ -298,6 +298,7 @@ pub struct Fixture {
     db: DbPool,
     core: CoreState,
     pub id: String,
+    root: PathBuf,
     pub gate: Arc<Gate>,
 }
 
@@ -350,9 +351,11 @@ impl Fixture {
             });
         }
         let db = state.db.clone();
-        let id = block(cx, async move {
-            let project = add_project_impl(&db, &root.to_string_lossy()).await;
-            project.unwrap().id
+        let (id, root) = block(cx, async move {
+            let project = add_project_impl(&db, &root.to_string_lossy())
+                .await
+                .unwrap();
+            (project.id, PathBuf::from(project.path))
         });
         let db = state.db.clone();
         let core = CoreState::pending();
@@ -379,13 +382,14 @@ impl Fixture {
             db,
             core,
             id,
+            root,
             gate,
         }
     }
 
     /// A path inside the project.
     pub fn path(&self, relative: &str) -> PathBuf {
-        self.dir.path().join("workspace").join(relative)
+        self.root.join(relative)
     }
 
     pub fn central(&self, skill: &str) -> PathBuf {
