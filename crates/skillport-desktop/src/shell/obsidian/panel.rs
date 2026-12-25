@@ -186,30 +186,27 @@ impl Install {
             .retain(|id| self.targets.iter().any(|(agent, _)| id == agent));
         cx.notify();
     }
-    fn platform(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+    fn platform(&self, index: usize, cx: &Context<Self>) -> Div {
         let (id, name) = self.targets[index].clone();
         let label = format!("vault-platform-{id}");
         let handle = cx.entity();
-        row()
-            .h(size::LIST_ROW)
-            .child(
-                div().debug_selector(move || label.clone()).child(
-                    ui::Checkbox::new(("target", index), self.checked.contains(&id))
-                        .label(name)
-                        .disabled(self.locked.get())
-                        .on_change(move |checked, _, cx| {
-                            handle.update(cx, |p, cx| {
-                                if checked {
-                                    p.checked.insert(id.clone());
-                                } else {
-                                    p.checked.remove(&id);
-                                }
-                                cx.notify();
-                            })
-                        }),
-                ),
-            )
-            .into_any_element()
+        row().h(size::LIST_ROW).child(
+            div().debug_selector(move || label.clone()).child(
+                ui::Checkbox::new(("target", index), self.checked.contains(&id))
+                    .label(name)
+                    .disabled(self.locked.get())
+                    .on_change(move |checked, _, cx| {
+                        handle.update(cx, |p, cx| {
+                            if checked {
+                                p.checked.insert(id.clone());
+                            } else {
+                                p.checked.remove(&id);
+                            }
+                            cx.notify();
+                        })
+                    }),
+            ),
+        )
     }
     fn method(&self, symlink: bool, cx: &Context<Self>) -> Div {
         let id = if symlink { "vault-link" } else { "vault-copy" };

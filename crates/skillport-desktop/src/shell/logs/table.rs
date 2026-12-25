@@ -272,7 +272,7 @@ impl Page {
             .h(size::NAV_ROW)
             .flex_shrink_0()
     }
-    pub(super) fn line(&self, index: usize, w: &Window, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn line(&self, index: usize, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let cells = match &self.layer().read(cx).rows {
             Rows::Operations { rows, .. } => self.cells(rows.get(index), None),
             Rows::Runtime { lines, .. } => self.cells(None, lines.get(index)),
@@ -300,7 +300,7 @@ impl Page {
                 .bg(tokens.accent_wash)
                 .shadow(ui::ring(tokens.accent));
         }
-        wrapper.child(cells).into_any_element()
+        wrapper.child(cells)
     }
     pub(super) fn footer(&self, data: &Layer, cx: &Context<Self>) -> Div {
         let count = data.rows.count();

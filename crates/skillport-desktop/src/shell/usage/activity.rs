@@ -150,10 +150,12 @@ impl Page {
                     let Some((_, Some(Ok(data)))) = &p.model.read(cx).detail else {
                         return vec![];
                     };
-                    data.by_project[range]
+                    data.by_project[range.clone()]
                         .iter()
-                        .map(|item| {
+                        .zip(range)
+                        .map(|(item, i)| {
                             row()
+                                .debug_selector(move || format!("usage-project-{i}"))
                                 .h(h)
                                 .child(
                                     div()
@@ -176,7 +178,12 @@ impl Page {
                 },
             )
             .size_full();
-            projects = projects.child(div().h(h * n.min(3) as f32).child(list))
+            projects = projects.child(
+                div()
+                    .debug_selector(|| "usage-projects".into())
+                    .h(h * n.min(3) as f32)
+                    .child(list),
+            )
         }
         let activity = stack()
             .child(heading(t(k::detail::activity)))

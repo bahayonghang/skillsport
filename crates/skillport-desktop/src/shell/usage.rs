@@ -18,7 +18,7 @@ use crate::{
     views::usage::{self as view, Filter, Sort},
 };
 use gpui::{
-    div, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
+    div, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role, ScrollStrategy,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window,
 };

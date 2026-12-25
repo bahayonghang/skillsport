@@ -124,16 +124,14 @@ impl Batch {
         })
         .detach();
     }
-    fn row(&self, i: usize, cx: &Context<Self>) -> AnyElement {
+    fn row(&self, i: usize, cx: &Context<Self>) -> Div {
         let mut line = div()
             .flex()
             .items_center()
             .h(size::LIST_ROW)
             .gap(spacing::SM);
         if let Some(report) = &self.report {
-            return line
-                .child(div().truncate().child(report.failed[i].clone()))
-                .into_any_element();
+            return line.child(div().truncate().child(report.failed[i].clone()));
         }
         let target = &self.targets[i];
         let tag = format!("batch-target-{}", target.id);
@@ -168,7 +166,7 @@ impl Batch {
                     })),
             );
         }
-        line.into_any_element()
+        line
     }
 }
 

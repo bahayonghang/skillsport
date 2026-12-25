@@ -1,4 +1,6 @@
 //! Mounted shell, with all usage reads and mutations backed by synthetic data.
+#[path = "usage_page/rows.rs"]
+mod rows;
 mod support;
 use gpui::{TestAppContext, VisualTestContext};
 use skillport_core::services::usage::{aggregate::*, *};
@@ -76,34 +78,34 @@ fn snapshot(n: usize) -> UsagePageSnapshot {
             .collect(),
     }
 }
+fn refreshed(target_id: String, page: UsagePageSnapshot) -> Reply {
+    Reply::Refresh(Box::new(UsageRefreshResult {
+        summary: RefreshSummary {
+            cached: false,
+            calls_written: 0,
+            providers_available: 1,
+            scanned_at_ms: 1,
+        },
+        overview: page.overview,
+        recent: page.recent,
+        providers: page.providers,
+        scope: UsageScopeInfo {
+            target_id,
+            is_remote: false,
+            label: "Local".into(),
+            remote_reachable: true,
+        },
+        used_cached_data: false,
+        scanning: false,
+        refresh_error: None,
+    }))
+}
 impl Source for Fixture {
     fn call(&self, target: String, request: Request) -> CoreFuture<Reply> {
         assert_eq!(target, "local");
         self.0.lock().unwrap().push(request.clone());
         let reply = match request {
-            Request::Refresh(..) => {
-                let p = snapshot(10_000);
-                Reply::Refresh(Box::new(UsageRefreshResult {
-                    summary: RefreshSummary {
-                        cached: false,
-                        calls_written: 0,
-                        providers_available: 1,
-                        scanned_at_ms: 1,
-                    },
-                    overview: p.overview,
-                    recent: p.recent,
-                    providers: p.providers,
-                    scope: UsageScopeInfo {
-                        target_id: target,
-                        is_remote: false,
-                        label: "Local".into(),
-                        remote_reachable: true,
-                    },
-                    used_cached_data: false,
-                    scanning: false,
-                    refresh_error: None,
-                }))
-            }
+            Request::Refresh(..) => refreshed(target, snapshot(10_000)),
             Request::Page(_) => Reply::Page(snapshot(3)),
             Request::Detail(skill, _) => Reply::Detail(SkillUsageDetail {
                 skill,

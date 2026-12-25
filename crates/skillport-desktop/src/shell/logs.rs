@@ -24,7 +24,8 @@ use crate::{
 use gpui::{
     div, AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Task,
+    Window,
 };
 use skillport_core::{db::OperationLogEntry, logging::RuntimeLogLine};
 mod detail;

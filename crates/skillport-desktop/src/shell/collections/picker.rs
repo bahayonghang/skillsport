@@ -188,9 +188,9 @@ impl Pick {
         cx.notify();
     }
 
-    fn row(&self, i: usize, cx: &Context<Self>) -> AnyElement {
+    fn row(&self, i: usize, cx: &Context<Self>) -> Div {
         let Some(&index) = self.shown.get(i) else {
-            return div().into_any_element();
+            return div();
         };
         let row = &self.choices[index];
         let owner = cx.entity().downgrade();
@@ -233,7 +233,6 @@ impl Pick {
                 .text_color(theme::tokens(cx).muted)
                 .child(row.description.clone()),
         )
-        .into_any_element()
     }
 }
 

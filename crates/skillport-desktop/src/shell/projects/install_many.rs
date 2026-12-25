@@ -97,10 +97,10 @@ impl InstallMany {
         cx.notify();
     }
 
-    fn name(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+    fn name(&self, index: usize, cx: &Context<Self>) -> Div {
         let name = self.skills.get(index);
         let name = name.map(|skill| meta(skill.name.clone(), cx));
-        row().h(size::LIST_ROW).children(name).into_any_element()
+        row().h(size::LIST_ROW).children(name)
     }
 }
 

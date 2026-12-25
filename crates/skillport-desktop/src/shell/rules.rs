@@ -18,7 +18,7 @@ use crate::{
 };
 use gpui::{
     div, AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role, SharedString,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 use skillport_core::services::rules::*;
@@ -198,14 +198,14 @@ impl Page {
         )
     }
 
-    fn file(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn file(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let s = &self.model.read(cx).state;
         let Some((data, r)) = s
             .snapshot
             .as_ref()
             .and_then(|d| d.rules.get(i).map(|r| (d, r)))
         else {
-            return div().into_any_element();
+            return div().id(("rule-tip", i));
         };
         let path = std::path::Path::new(&data.root_path)
             .join(&r.name)
@@ -264,7 +264,6 @@ impl Page {
             path.into(),
             item.on_click(cx.listener(move |p, _, w, cx| p.select(&name, w, cx))),
         )
-        .into_any_element()
     }
 
     fn detail(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {

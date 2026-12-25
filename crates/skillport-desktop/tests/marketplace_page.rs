@@ -392,6 +392,31 @@ fn official_browse_reuses_listing_refreshes_explicitly_and_releases_every_read_o
 }
 
 #[gpui::test]
+fn repository_rows_line_up_their_browse_buttons(cx: &mut TestAppContext) {
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Marketplace,
+            marketplace: Some(Arc::new(Fixture::default())),
+            ..Default::default()
+        },
+    );
+    tap(cx, "market-official");
+    wait(cx, "market-repo-0");
+    for width in [760., 1440.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+        redraw(cx);
+        redraw(cx);
+        // The page ends its content one page margin before the window.
+        let end = gpui::px(width) - skillport_desktop::theme::tokens::spacing::PAGE;
+        for button in ["market-repo-0", "market-repo-1", "market-repo-2"] {
+            let button = cx.debug_bounds(button).unwrap();
+            assert!((button.right() - end).abs() <= gpui::px(2.), "{button:?}");
+        }
+    }
+}
+
+#[gpui::test]
 fn skill_detail_reads_only_the_live_snapshot_and_imports_exact_selected_source(
     cx: &mut TestAppContext,
 ) {

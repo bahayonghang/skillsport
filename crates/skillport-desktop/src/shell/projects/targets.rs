@@ -76,7 +76,7 @@ impl Targets {
         !self.model.read(cx).writable(&self.project) || self.checked.is_empty()
     }
 
-    fn row<V: Installs>(view: &V, index: usize, cx: &Context<V>) -> AnyElement {
+    fn row<V: Installs>(view: &V, index: usize, cx: &Context<V>) -> Div {
         let this = view.targets();
         let slot = &this.board.slots()[index];
         let agent = slot.writer.clone();
@@ -109,7 +109,6 @@ impl Targets {
                     .role(Role::Label)
                     .aria_value(hint),
             )
-            .into_any_element()
     }
 
     fn method<V: Installs>(&self, link: bool, cx: &Context<V>) -> Div {
@@ -185,7 +184,7 @@ impl Rows {
         id: &'static str,
         count: usize,
         visible: usize,
-        draw: impl Fn(&V, usize, &Context<V>) -> AnyElement + 'static,
+        draw: impl Fn(&V, usize, &Context<V>) -> Div + 'static,
         cx: &Context<V>,
     ) -> Div {
         div().h(size::LIST_ROW * count.min(visible) as f32).child(
