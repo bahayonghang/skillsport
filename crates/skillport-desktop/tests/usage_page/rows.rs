@@ -2,7 +2,7 @@
 //! buttons at the end of the row, one below the other.
 
 use super::*;
-use gpui::{px, Pixels, VisualTestContext};
+use gpui::{px, VisualTestContext};
 use skillport_core::services::usage::aggregate::SkillProjectCount;
 use support::ui::bounds;
 
@@ -36,7 +36,6 @@ fn lined_up(
 ) {
     let area = bounds(cx, list);
     let window = cx.update(|window, _| window.viewport_size().width);
-    let near = |a: Pixels, b: Pixels| (a - b).abs() <= px(1.);
     assert!(area.right() < window, "{list} leaves the {window} window");
     for row in rows {
         let line = bounds(cx, row);

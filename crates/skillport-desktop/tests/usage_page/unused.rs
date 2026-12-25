@@ -135,7 +135,7 @@ fn a_header_sorts_the_whole_list_across_its_sources(cx: &mut TestAppContext) {
 pub const TABLE: Tags = Tags {
     id: "usage-unused",
     list: "usage-unused-list",
-    columns: &["skill", "source", "status", "calls", "last-used"],
+    columns: &UNUSED_COLUMNS,
 };
 
 /// A skill of the central library, linked to one platform.

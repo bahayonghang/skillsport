@@ -5,12 +5,8 @@
 use super::table::{aligned, Tags, RANKING};
 use super::unused::TABLE as UNUSED;
 use super::*;
-use gpui::{px, Pixels, VisualTestContext};
+use gpui::{px, VisualTestContext};
 use support::ui::bounds;
-
-fn near(a: Pixels, b: Pixels) -> bool {
-    (a - b).abs() <= px(1.)
-}
 
 /// A table, its tab and its [`STEPS`].
 type Steps = (&'static Tags, &'static str, &'static [(f32, &'static str)]);

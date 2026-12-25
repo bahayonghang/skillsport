@@ -2,13 +2,9 @@
 //! list that fills the rest of the window.
 
 use super::*;
-use gpui::{px, Pixels, VisualTestContext};
+use gpui::{px, VisualTestContext};
 use skillport_core::services::usage::aggregate::UnusedSkillEntry;
 use support::ui::bounds;
-
-fn near(a: Pixels, b: Pixels) -> bool {
-    (a - b).abs() <= px(1.)
-}
 
 /// Called once, 45 or 75 days ago.
 fn stale(name: &str, days: i64) -> UnusedSkillEntry {

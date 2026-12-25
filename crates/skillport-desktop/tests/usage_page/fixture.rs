@@ -25,6 +25,19 @@ use std::{
     time::Duration,
 };
 
+/// The columns of either table, in the order of the page.
+pub const RANKING_COLUMNS: [&str; 8] = [
+    "place",
+    "skill",
+    "status",
+    "projects",
+    "sessions",
+    "last-used",
+    "share",
+    "calls",
+];
+pub const UNUSED_COLUMNS: [&str; 5] = ["skill", "source", "status", "calls", "last-used"];
+
 /// 16 weeks that cross a year, each day with its own count. The last one,
 /// 2026-03-19, is today unless a test says otherwise.
 pub fn days() -> Vec<DayCount> {
@@ -463,6 +476,11 @@ pub fn tap(cx: &mut VisualTestContext, id: &'static str) {
     wait(cx, id);
     let p = cx.debug_bounds(id).unwrap().center();
     click(cx, p.x, p.y);
+}
+
+/// Two edges in the same place, give or take what is lost to whole pixels.
+pub fn near(a: Pixels, b: Pixels) -> bool {
+    (a - b).abs() <= px(1.)
 }
 
 /// Turns the wheel by `dy` over the middle of `id`.

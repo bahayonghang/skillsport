@@ -15,10 +15,6 @@ const WIDTHS: [(f32, f32, f32); 3] = [
     (2560., 520., 27.9),
 ];
 
-fn near(a: Pixels, b: Pixels) -> bool {
-    (a - b).abs() <= px(1.)
-}
-
 #[track_caller]
 fn same(what: &str, a: Bounds<Pixels>, b: Bounds<Pixels>) {
     assert!(

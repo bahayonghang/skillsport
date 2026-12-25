@@ -7,10 +7,6 @@ use super::*;
 use gpui::{px, Bounds, Pixels, VisualTestContext};
 use support::ui::{bounds, click};
 
-fn near(a: Pixels, b: Pixels) -> bool {
-    (a - b).abs() <= px(1.)
-}
-
 /// Resizes the window until the page has `width` between its paddings.
 fn content(cx: &mut VisualTestContext, width: f32, height: f32) {
     let sidebar = f32::from(bounds(cx, "sidebar").size.width);
