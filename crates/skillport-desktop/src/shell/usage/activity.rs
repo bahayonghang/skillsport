@@ -13,6 +13,31 @@ fn call_height() -> Pixels {
 }
 
 impl Page {
+    /// The keyboard came to the days, which may be out of sight.
+    pub(super) fn chart_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard() {
+            self.sight = Some(Sight::Main);
+            cx.notify()
+        }
+    }
+
+    /// The keyboard came to a call, which may be out of sight.
+    pub(super) fn call_focused(&mut self, key: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self
+            .snapshot
+            .as_ref()
+            .filter(|_| w.last_input_was_keyboard())
+        else {
+            return;
+        };
+        let mut keys = view::recent_keys(&page.recent).into_iter();
+        if let Some(at) = keys.position(|other| other == key) {
+            self.recent_scroll.scroll_to_item(at);
+            self.reveal(self.recent_scroll.bounds());
+            cx.notify()
+        }
+    }
+
     pub(super) fn aside(&self, cx: &Context<Self>) -> Div {
         let width = self.aside_w() - card_edges();
         let title = card_edges() + line(TextRole::Title) + spacing::MD;
@@ -141,7 +166,7 @@ impl Page {
             .debug_selector(move || format!("usage-recent-{i}"))
             .role(Role::Button)
             .aria_label(label.clone())
-            .track_focus(&self.recent_focus[&key])
+            .track_focus(&self.recent_focus[&key].0)
             .rounded(radius::CONTROL)
             .cursor_pointer()
             .hover(move |s| s.bg(tokens.hover))

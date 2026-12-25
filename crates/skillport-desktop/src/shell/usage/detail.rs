@@ -46,7 +46,7 @@ impl Page {
         self.model.update(cx, |m, cx| m.close_detail(cx));
         self.uncover_list();
         let recent = self.recent_origin.take();
-        if let Some(call) = recent.and_then(|key| self.recent_focus.get(&key)) {
+        if let Some((call, _)) = recent.and_then(|key| self.recent_focus.get(&key)) {
             // If the calls are not there any more, `focus_lost` passes it on.
             call.focus(w, cx);
         } else if (self.pane(cx), self.tab) == (Pane::List, Tab::Ranking) {

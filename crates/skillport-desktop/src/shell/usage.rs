@@ -21,12 +21,12 @@ use gpui::{
     div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, Entity, EventEmitter,
     FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
     Point, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 use skillport_core::services::usage::{
     aggregate::RecentSkillCall, UsagePageSnapshot, UsageSkillMatchStatus as Match,
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 mod activity;
 mod chart;
 mod detail;
@@ -62,7 +62,7 @@ pub(super) struct Page {
     /// The figures of the open detail, and the projects at their end.
     detail_scroll: ScrollHandle,
     projects: VirtualListScrollHandle,
-    recent_focus: std::collections::HashMap<u64, FocusHandle>,
+    recent_focus: HashMap<u64, (FocusHandle, Subscription)>,
     /// Kept while a detail stands in for the calls.
     recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
@@ -71,8 +71,8 @@ pub(super) struct Page {
     /// whether that was new to a page that was open already.
     shape: (Pixels, Pane),
     moved: bool,
-    /// The list was given the focus of a control that is gone. Nobody went
-    /// there, so nothing scrolls.
+    /// The focus of a control that is gone went to the list or the activity.
+    /// Nobody went there, so nothing scrolls.
     handed_over: bool,
     snapshot: Option<Arc<UsagePageSnapshot>>,
     rank: Vec<usize>,
@@ -209,21 +209,25 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&model, |p, m, cx| {
-            let next = &m.read(cx).page;
-            if !matches!((&p.snapshot,next),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
-                p.snapshot = next.clone();
-                let keys = next
+        cx.observe_in(&model, window, |p, m, w, cx| {
+            let next = m.read(cx).page.clone();
+            if !matches!((&p.snapshot,&next),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
+                p.snapshot = next;
+                let keys = p
+                    .snapshot
                     .as_ref()
                     .map(|data| view::recent_keys(&data.recent))
                     .unwrap_or_default();
                 p.recent_focus.retain(|key, _| keys.contains(key));
                 for key in keys {
-                    p.recent_focus
-                        .entry(key)
-                        .or_insert_with(|| cx.focus_handle().tab_stop(true));
+                    p.recent_focus.entry(key).or_insert_with(|| {
+                        let focus = cx.focus_handle().tab_stop(true);
+                        let on_focus =
+                            cx.on_focus(&focus, w, move |p, w, cx| p.call_focused(key, w, cx));
+                        (focus, on_focus)
+                    });
                 }
-                let days = next.as_ref().map_or(&[][..], |p| &p.overview.heatmap);
+                let days = p.snapshot.as_ref().map_or(&[][..], |p| &p.overview.heatmap);
                 p.chart.set(days, m.read(cx).today());
                 p.reorder();
             }
@@ -276,13 +280,16 @@ impl Page {
         let rank_focus = cx.focus_handle().tab_stop(true);
         cx.on_focus(&rank_focus, window, Self::ranking_focused)
             .detach();
+        let chart = chart::Chart::new(cx);
+        cx.on_focus(&chart.focus, window, Self::chart_focused)
+            .detach();
         let unused = unused::Panel::new(cx);
         cx.on_focus_in(&unused.focus, window, Self::unused_focused)
             .detach();
         cx.on_focus_lost(window, Self::focus_lost).detach();
         Self {
             unused,
-            chart: chart::Chart::new(cx),
+            chart,
             compact: chart::Chart::new(cx),
             model,
             target,

@@ -687,6 +687,62 @@ fn the_order_stays_when_its_column_goes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_keyboard_brings_the_activity_into_sight(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, &Usage::new(crowded()));
+    wait(cx, "usage-rank-0");
+    // On the tab in a short window and in one that is not, and in the column.
+    for (width, height) in [(760., 480.), (1200., 800.), (1280., 800.)] {
+        resize(cx, width, height);
+        if width < WIDE {
+            wheel_page(cx, px(2000.));
+            let below = bounds(cx, "usage-tabs-2").bottom() - px(height);
+            wheel_page(cx, -below.max(px(0.)));
+            tap(cx, "usage-tabs-2");
+        }
+        let mut seen = Vec::new();
+        if focused(cx).starts_with("Skill calls over") {
+            seen.push(0);
+        }
+        for (key, start) in [("tab", 2000.), ("shift-tab", -2000.)] {
+            // From wherever the page was left, to its other end.
+            wheel_page(cx, px(start));
+            for _ in 0..80 {
+                press(cx, key);
+                let on = focused(cx);
+                let at = format!("{on} in a {width} x {height} window");
+                if on.starts_with("Skill calls over") {
+                    in_sight(cx, &["usage-chart"], &at);
+                    seen.push(0);
+                } else if let Some(call) = on.strip_prefix("called-") {
+                    let i: usize = call.split(' ').next().unwrap().parse().unwrap();
+                    let row = tag(format!("usage-recent-{i}"));
+                    in_sight(cx, &[row], &at);
+                    let (row, calls) = (bounds(cx, row), bounds(cx, "usage-recent-calls"));
+                    assert!(
+                        row.top() >= calls.top() && row.bottom() <= calls.bottom(),
+                        "{at}: {row:?} in {calls:?}"
+                    );
+                    seen.push(i + 1);
+                }
+                let turned = match key {
+                    "tab" => seen.last() == Some(&12),
+                    _ => seen.last() == Some(&0),
+                };
+                if turned {
+                    break;
+                }
+            }
+        }
+        let there = 0..=12;
+        let back = (0..=12).rev();
+        let mut all: Vec<_> = there.chain(back).collect();
+        all.dedup();
+        seen.dedup();
+        assert_eq!(seen, all);
+    }
+}
+
+#[gpui::test]
 fn another_platform_or_target_closes_the_detail_and_keeps_the_tab(cx: &mut TestAppContext) {
     let usage = Usage::new(numbered())
         .platform("Claude", numbered())

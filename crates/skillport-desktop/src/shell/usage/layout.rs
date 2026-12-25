@@ -413,7 +413,7 @@ impl Page {
     pub(super) fn focus_lost(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let row = w.focus_lost_restore_target(cx).as_ref() == Some(&self.unused.focus);
         if self.visible && (self.moved || row) {
-            self.handed_over = self.pane(cx) == Pane::List;
+            self.handed_over = self.pane(cx) != Pane::Detail;
             self.focus_main(w, cx);
             // GPUI does not redraw for focus moved by a focus-lost listener.
             w.defer(cx, |w, _| w.refresh())
