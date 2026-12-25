@@ -666,6 +666,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - 不透明模式下，wash 必须预合成到其所在父表面后再参与渲染（`alpha == 1.0`），不得在半透明卡片上再叠半透明 wash 造成双重变暗。
 - 实现时这些 token 与 17 个规范 role 同住唯一的 Rust token 模块，并进入「浅色/深色 × Mica 参考/不透明」四链对比度测试。
 - 图表系列顺序：`accent` → `secondary` → `info-text` → `warning-text` → `danger`；系列除颜色外须有图例文字或形状区分。
+- 活动图中没有调用的格子用 0.08 的 `ink` 合成到 `chart_canvas`，不用 `hover`：不透明链的 `hover` 按 `window-bg` 预合成，深色下与图表底色几乎相同。四链中它与底色、与有调用的第一档的对比度都不低于 1.15。
 
 ## Do's and Don'ts
 
