@@ -25,6 +25,7 @@ export default defineConfig({
     'codex-handoffs/**',
     // Internal 2.0 migration specs and archived design contracts link to repo
     // files outside docs/, so they stay out of the public site.
+    'adr/**',
     'specs/**',
     'design/**',
   ],
