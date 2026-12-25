@@ -252,11 +252,11 @@ fn the_calls_are_the_one_large_figure(cx: &mut TestAppContext) {
     data.kpis.unique_skills = 4711;
     data.kpis.unique_projects = 12;
     data.kpis.unique_sources = 2;
-    data.kpis.unique_sessions = 34;
+    data.kpis.unique_sessions = 1034;
     let (_, cx) = open(cx, &Usage::new(data));
     wait(cx, "usage-rank-0");
     for text in [
-        "6141 Calls",
+        "6,141 Calls",
         "12 Projects",
         "2 Sources",
         "All recorded history",
@@ -271,7 +271,9 @@ fn the_calls_are_the_one_large_figure(cx: &mut TestAppContext) {
     }
     tap(cx, "usage-source-1");
     until(cx, "Claude's figures", |cx| {
-        nodes(cx).iter().any(|[_, name, _]| name == "34 Sessions")
+        nodes(cx)
+            .iter()
+            .any(|[_, name, _]| name == "1,034 Sessions")
     });
 }
 

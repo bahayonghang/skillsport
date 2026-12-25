@@ -127,13 +127,13 @@ impl Page {
     ) -> Div {
         let calls = format!(
             "{} {} · {} {}",
-            d.count,
+            view::grouped(d.count),
             t(k::callsShort),
-            d.sessions,
+            view::grouped(d.sessions),
             t(k::sessionsShort)
         );
         let estimate = d.static_token_estimate.map_or_else(
-            || t(k::staticEstimateUnavailable),
+            || t(k::unavailable),
             |n| t_with(k::tokenEstimate, &[("count", &view::grouped(n))]),
         );
         let note = d.static_token_estimate.map(|_| {
@@ -216,9 +216,9 @@ impl Page {
                             .child(muted(
                                 format!(
                                     "{} {} · {} {}",
-                                    item.count,
+                                    view::grouped(item.count),
                                     t(k::callsShort),
-                                    item.sessions,
+                                    view::grouped(item.sessions),
                                     t(k::sessionsShort)
                                 ),
                                 cx,

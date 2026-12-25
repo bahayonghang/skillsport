@@ -172,8 +172,10 @@ impl Page {
                 .gap(spacing::XS);
             let (figure, value) = match n {
                 Some(n) => (
-                    figure.role(Role::Label).aria_value(format!("{n} {label}")),
-                    n.to_string().into_any_element(),
+                    figure
+                        .role(Role::Label)
+                        .aria_value(format!("{} {label}", view::grouped(n))),
+                    view::grouped(n).into_any_element(),
                 ),
                 None if failed => (figure, "—".into_any_element()),
                 // On a blank line of the same text, to sit where it will.
@@ -227,7 +229,7 @@ impl Page {
     fn tabs(&self, cx: &Context<Self>) -> Div {
         // The count of what the tab holds, whatever its filters show of it.
         let label = |key, count: Option<usize>| match count {
-            Some(count) => SharedString::from(format!("{} {count}", t(key))),
+            Some(count) => format!("{} {}", t(key), view::grouped(count as i64)).into(),
             None => t(key),
         };
         let ranked = self.snapshot.as_ref().map(|p| p.overview.top_skills.len());

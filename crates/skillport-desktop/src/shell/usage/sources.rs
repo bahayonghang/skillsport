@@ -66,7 +66,11 @@ impl Page {
                 let source = source.clone();
                 move |_, cx| model.update(cx, |m, cx| m.select(source.clone(), cx))
             })
-            .detail(format!("{state} · {} {}", p.call_count, t(k::callsShort)))
+            .detail(format!(
+                "{state} · {} {}",
+                view::grouped(p.call_count),
+                t(k::callsShort)
+            ))
             .checked(source == *current)
             // Without calls there is nothing to switch to.
             .disabled(p.call_count == 0)
