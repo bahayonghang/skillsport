@@ -6,11 +6,6 @@ use gpui::{px, Modifiers, Pixels, VisualTestContext};
 use skillport_core::services::usage::UsageSkillMatchStatus;
 use support::ui::{accessible_tree, bounds};
 
-/// `debug_bounds` takes only tags that live as long as the program.
-fn tag(text: String) -> &'static str {
-    Box::leak(text.into_boxed_str())
-}
-
 fn near(a: Pixels, b: Pixels) -> bool {
     (a - b).abs() <= px(1.)
 }

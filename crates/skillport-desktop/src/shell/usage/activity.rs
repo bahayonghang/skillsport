@@ -1,92 +1,177 @@
-//! The column next to the list: the last 16 weeks and the latest calls.
+//! The column next to the list: the last 16 weeks and the latest calls, in the
+//! height the main area has. An open detail takes their place.
 
 use super::*;
 
+/// The most calls the core reports.
+const RECENT_MAX: usize = 20;
+
+/// One call: two lines and their padding, at any text size.
+fn call_height() -> Pixels {
+    (line(TextRole::Body) + line(TextRole::Meta) + spacing::SM + size::HAIRLINE).ceil()
+}
+
 impl Page {
-    pub(super) fn aside(&self, cx: &Context<Self>) -> Div {
-        let heatmap = card(cx).child(heading(t(k::panels::heatmap)));
+    pub(super) fn aside(&self, detail: Option<Div>, cx: &Context<Self>) -> Div {
+        let width = self.aside_w() - card_edges();
+        // The page is no shorter while a detail is open: the list, which is as
+        // tall as this column, must not move when one opens or closes.
+        let rows = if self.split() {
+            geo::RECENT_MIN_ROWS
+        } else {
+            geo::LIST_MIN_ROWS
+        };
+        let titles = (card_edges() + line(TextRole::Title) + spacing::MD) * 2.;
         let column = stack()
             .debug_selector(|| "usage-aside".into())
-            .gap(spacing::XL);
-        let Some(page) = &self.snapshot else {
-            // Seven days, and a line each for the months, the key and the day.
-            let line = TextRole::Meta.scaled_size() * TextRole::Meta.line_height();
-            return column
-                .child(heatmap.child(Skeleton::new(spacing::LG * 7. + (line + spacing::XS) * 3.)))
-                .child(
-                    card(cx)
-                        .child(heading(t(k::panels::recent)))
-                        .child(Skeleton::new(size::ACTIVITY_PLOT_H + spacing::LG)),
-                );
+            .gap(spacing::XL)
+            .min_h(titles + chart::height(width) + spacing::XL + call_height() * rows);
+        if let Some(detail) = detail {
+            return column.child(detail);
+        }
+        let heatmap = card(cx)
+            .debug_selector(|| "usage-heatmap".into())
+            .flex_shrink_0()
+            .child(heading(t(k::panels::heatmap)));
+        let (heatmap, title, calls) = match &self.snapshot {
+            Some(page) => (
+                heatmap.child(self.chart.draw(false, width, cx)),
+                (!page.recent.is_empty())
+                    .then(|| t_count(k::range::latestCalls, page.recent.len(), &[])),
+                self.recent(page, cx),
+            ),
+            None => (
+                heatmap.child(Skeleton::new(chart::height(width))),
+                None,
+                cover(ui::skeleton_rows(
+                    "usage-recent-loading",
+                    RECENT_MAX,
+                    call_height(),
+                ))
+                .overflow_hidden()
+                .into_any_element(),
+            ),
         };
-        column
-            .child(heatmap.child(self.chart.draw(false, cx)))
-            .child(self.recent(page, cx))
+        let recent = card(cx)
+            .debug_selector(|| "usage-recent".into())
+            .flex_1()
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(heading(t(k::panels::recent)))
+                    .children(title.map(|title| {
+                        spoken("usage-recent-count", Role::Label, title)
+                            .text_role(TextRole::Meta)
+                            .text_color(theme::tokens(cx).muted)
+                    })),
+            )
+            // In the flow the calls would push the page down.
+            .child(
+                div()
+                    .debug_selector(|| "usage-recent-calls".into())
+                    .relative()
+                    .flex_1()
+                    .child(calls),
+            );
+        column.child(heatmap).child(recent)
     }
 
-    fn recent(&self, page: &UsagePageSnapshot, cx: &Context<Self>) -> Div {
-        let tokens = theme::tokens(cx);
-        let title = row()
-            .flex_wrap()
-            .child(heading(t(k::panels::recent)))
-            .child(muted(t_count(k::range::latestCalls, 20, &[]), cx));
-        let panel = card(cx).child(title);
+    fn recent(&self, page: &UsagePageSnapshot, cx: &Context<Self>) -> AnyElement {
         if page.recent.is_empty() {
-            return panel.child(muted(t(k::empty::noActivity), cx));
+            return spoken("usage-recent-empty", Role::Label, t(k::empty::noActivity))
+                .text_role(TextRole::Meta)
+                .text_color(theme::tokens(cx).muted)
+                .into_any_element();
         }
         let keys = view::recent_keys(&page.recent);
-        let calls = page.recent.iter().enumerate().map(|(i, call)| {
-            let key = keys[i];
-            let focus = &self.recent_focus[&key];
-            let skill = call.skill.clone();
-            let label = format!(
-                "{} · {} · {}",
-                view::project_name(&call.project),
-                call.source,
-                time(call.timestamp_ms)
+        let calls = page.recent.iter().zip(keys).enumerate();
+        div()
+            .id("usage-recent-list")
+            .absolute()
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.recent_scroll)
+            .children(calls.map(|(i, (call, key))| self.recent_call(i, call, key, cx)))
+            .into_any_element()
+    }
+
+    fn recent_call(&self, i: usize, call: &RecentSkillCall, key: u64, cx: &Context<Self>) -> Div {
+        let tokens = theme::tokens(cx);
+        let skill = call.skill.clone();
+        let project = view::project_name(&call.project);
+        let at = time(call.timestamp_ms);
+        let label = SharedString::from(format!("{skill} · {project} · {} · {at}", call.source));
+        // The time is always whole. The project gives way first, then the
+        // platform.
+        let place = row()
+            .flex_1()
+            .gap(spacing::XS)
+            .overflow_hidden()
+            .child(
+                div()
+                    .debug_selector(move || format!("recent-project-{i}"))
+                    .min_w_0()
+                    .truncate()
+                    .child(project.to_owned()),
+            )
+            .child(
+                div()
+                    .debug_selector(move || format!("recent-source-{i}"))
+                    .flex_shrink_0()
+                    .max_w_full()
+                    .truncate()
+                    .child(format!("· {}", call.source)),
             );
-            let name = format!("{} · {}", skill, label);
-            let mut line = row()
-                .flex_shrink_0()
-                .border_b_1()
-                .border_color(tokens.divider);
-            let trigger = stack()
-                .gap_0()
-                .px(spacing::XS)
-                .py(spacing::XS)
-                .min_h(size::LIST_ROW)
-                .flex_1()
-                .id(("usage-recent", key as usize))
-                .debug_selector(move || format!("usage-recent-{i}"))
-                .role(Role::Button)
-                .aria_label(name)
-                .track_focus(focus)
-                .rounded(radius::CONTROL)
-                .cursor_pointer()
-                .hover(move |s| s.bg(tokens.hover))
-                .focus(move |s| s.shadow(ui::ring(tokens.accent)))
-                .child(
-                    row()
-                        .child(div().flex_1().truncate().child(skill.clone()))
-                        .child(status(call.match_status, cx)),
-                )
-                .child(muted(label, cx).truncate())
-                .on_click(
-                    cx.listener(move |p, _, w, cx| p.open_detail(skill.clone(), Some(key), w, cx)),
-                );
-            line = line.child(trigger);
-            if let Some(id) = &call.resolved_skill_id {
-                line = line.child(self.open_button(id, &call.skill, format!("recent-open-{i}"), cx))
-            }
-            line
-        });
-        panel.child(
-            stack()
-                .gap_0()
-                .id("usage-recent-calls")
-                .max_h(size::ACTIVITY_PLOT_H + spacing::LG)
-                .overflow_y_scroll()
-                .children(calls),
-        )
+        let facts = row()
+            .text_role(TextRole::Meta)
+            .text_color(tokens.muted)
+            .child(place)
+            .child(
+                div()
+                    .debug_selector(move || format!("recent-time-{i}"))
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .child(at),
+            );
+        let trigger = stack()
+            .gap_0()
+            .justify_center()
+            .size_full()
+            .px(spacing::XS)
+            .id(("usage-recent", key as usize))
+            .debug_selector(move || format!("usage-recent-{i}"))
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .track_focus(&self.recent_focus[&key])
+            .rounded(radius::CONTROL)
+            .cursor_pointer()
+            .hover(move |s| s.bg(tokens.hover))
+            .focus(move |s| s.shadow(ui::ring(tokens.accent)))
+            .child(
+                row()
+                    .child(div().flex_1().truncate().child(skill.clone()))
+                    .child(status(call.match_status, cx)),
+            )
+            .child(facts)
+            .on_click(
+                cx.listener(move |p, _, w, cx| p.open_detail(skill.clone(), Some(key), w, cx)),
+            );
+        let open = match &call.resolved_skill_id {
+            Some(id) => self.open_button(id, &call.skill, format!("recent-open-{i}"), cx),
+            // The times stay in one column.
+            None => div().w(size::CONTROL_H),
+        };
+        row()
+            .h(call_height())
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(tokens.divider)
+            .child(
+                ui::with_tooltip(("recent-tip", i), label, trigger)
+                    .min_w_0()
+                    .flex_1()
+                    .h_full(),
+            )
+            .child(open.flex_shrink_0())
     }
 }

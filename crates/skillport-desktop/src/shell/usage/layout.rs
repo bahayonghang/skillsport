@@ -1,8 +1,8 @@
-//! The page from top to bottom: header, notice, figures, platforms, the open
-//! detail, tabs and the main area. The main area takes the height that is left
-//! and its list scrolls in there. Only a window too short for
-//! [`geo::LIST_MIN_ROWS`] rows, or one so narrow that the activity goes below
-//! the list, scrolls the page.
+//! The page from top to bottom: header, notice, figures, platforms, tabs and
+//! the main area. The main area takes the height that is left: the list, and
+//! beside it the activity or the open detail, scroll in there. Only a window
+//! too short for what they keep in sight, or one so narrow that the activity
+//! goes below the list, scrolls the page.
 
 use super::*;
 
@@ -274,6 +274,22 @@ impl Page {
             .child(rows_area().child(message(state)))
     }
 
+    /// Whether there is room for a column beside the list.
+    pub(super) fn split(&self) -> bool {
+        self.width >= geo::SPLIT_MIN_W
+    }
+
+    /// The width of that column. Below the list its cards span the page, and
+    /// their content stays as wide as in the widest column.
+    pub(super) fn aside_w(&self) -> Pixels {
+        let page = self.width - spacing::PAGE * 2.;
+        if self.split() {
+            geo::aside_w(page)
+        } else {
+            page.min(geo::ASIDE_MAX_W)
+        }
+    }
+
     pub(super) fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let list = if self.failed(cx) {
             self.failure(cx)
@@ -283,8 +299,19 @@ impl Page {
                 Tab::Unused => self.unused_list(window, cx),
             }
         };
-        let aside = (!self.failed(cx)).then(|| self.aside(cx));
-        let (beside, below) = if self.width >= geo::SPLIT_MIN_W {
+        let model = self.model.read(cx);
+        let detail = model
+            .detail
+            .as_ref()
+            .map(|(skill, data)| self.details(skill, data.as_ref(), cx));
+        // Without a column beside the list the detail goes above the tabs.
+        let (inside, above) = if self.split() {
+            (detail, None)
+        } else {
+            (None, detail)
+        };
+        let aside = (!self.failed(cx)).then(|| self.aside(inside, cx));
+        let (beside, below) = if self.split() {
             (aside, None)
         } else {
             (None, aside)
@@ -294,12 +321,7 @@ impl Page {
             .flex_1()
             .gap(spacing::XL)
             .child(list)
-            .children(beside.map(|aside| aside.flex_shrink_0().w(geo::ASIDE_W)));
-        let model = self.model.read(cx);
-        let detail = model
-            .detail
-            .as_ref()
-            .map(|(skill, data)| self.details(skill, data.as_ref(), cx));
+            .children(beside.map(|aside| aside.flex_shrink_0().w(self.aside_w())));
         // As tall as the window, so that the list ends with it.
         let screen = stack()
             .min_h_full()
@@ -309,7 +331,7 @@ impl Page {
             .children(self.notice(cx))
             .child(self.figures(cx))
             .child(self.sources(cx))
-            .children(detail)
+            .children(above)
             .child(self.tabs(cx))
             .child(main);
         stack()

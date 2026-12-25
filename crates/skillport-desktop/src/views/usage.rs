@@ -3,6 +3,13 @@
 mod order;
 pub use order::{by_name, grouped, Direction, Order, SortKey};
 
+/// The days of `days`, which are in order, that have come by `today`. The core
+/// fills the last week up to its Sunday.
+pub fn until(days: &[DayCount], today: chrono::NaiveDate) -> &[DayCount] {
+    let today = today.to_string();
+    &days[..days.partition_point(|day| day.date <= today)]
+}
+
 /// One sort per snapshot. Interaction only reads an already classified cell.
 pub fn heat_levels(counts: &[i64]) -> Vec<usize> {
     let mut positive: Vec<_> = counts.iter().copied().filter(|n| *n > 0).collect();
@@ -33,7 +40,7 @@ pub fn heat_levels(counts: &[i64]) -> Vec<usize> {
 }
 
 use skillport_core::services::usage::{
-    aggregate::{RecentSkillCall, SkillUsageSummary},
+    aggregate::{DayCount, RecentSkillCall, SkillUsageSummary},
     UsageSkillMatchStatus,
 };
 use std::collections::HashMap;
@@ -460,6 +467,29 @@ mod tests {
             assert_eq!(names(order.click(key)), second, "{key:?}");
             assert_eq!(names(order.click(key).click(key)), first, "{key:?}");
         }
+    }
+
+    #[test]
+    fn days_to_come_are_neither_shown_nor_part_of_the_levels() {
+        let days = [
+            ("2025-12-30", 1),
+            ("2025-12-31", 2),
+            ("2026-01-01", 4),
+            // Counted by a machine whose clock is ahead.
+            ("2026-01-02", 400),
+        ]
+        .map(|(date, count)| DayCount {
+            date: date.into(),
+            count,
+        });
+        let levels = |today: &str| {
+            let shown = until(&days, today.parse().unwrap());
+            heat_levels(&shown.iter().map(|d| d.count).collect::<Vec<_>>())
+        };
+        assert_eq!(levels("2026-01-01"), [2, 3, 5]);
+        assert_eq!(levels("2026-01-02"), [1, 1, 1, 5]);
+        assert_eq!(levels("2026-02-01"), [1, 1, 1, 5]);
+        assert!(levels("2025-12-29").is_empty());
     }
 
     #[test]

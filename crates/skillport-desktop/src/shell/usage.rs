@@ -18,11 +18,13 @@ use crate::{
     views::usage::{self as view, Filter, Order, Sort},
 };
 use gpui::{
-    div, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
+    div, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle,
     ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
 };
-use skillport_core::services::usage::{UsagePageSnapshot, UsageSkillMatchStatus as Match};
+use skillport_core::services::usage::{
+    aggregate::RecentSkillCall, UsagePageSnapshot, UsageSkillMatchStatus as Match,
+};
 use std::sync::Arc;
 mod activity;
 mod chart;
@@ -49,9 +51,13 @@ pub(super) struct Page {
     /// Like the filters, kept until the application closes.
     tab: Tab,
     page_scroll: ScrollHandle,
-    /// Where the page was scrolled to when the open detail came up.
-    detail_from: Point<Pixels>,
+    /// Where the page was scrolled to when a detail came up above the tabs.
+    detail_from: Option<Point<Pixels>>,
+    /// The projects of the open detail.
+    projects: VirtualListScrollHandle,
     recent_focus: std::collections::HashMap<u64, FocusHandle>,
+    /// Kept while a detail stands in for the calls.
+    recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
     width: Pixels,
     /// Of the open tab's list, as last laid out.
@@ -96,6 +102,10 @@ fn card(cx: &App) -> Div {
         .p(spacing::LG)
         .gap(spacing::MD)
 }
+/// The padding of a card and the line around it, on both sides together.
+fn card_edges() -> Pixels {
+    (spacing::LG + size::HAIRLINE) * 2.
+}
 fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_role(TextRole::Meta)
@@ -121,6 +131,10 @@ fn heading(text: SharedString) -> impl IntoElement {
         .role(Role::Heading)
         .text_role(TextRole::Title)
         .child(text)
+}
+/// Height of a line of `role`, at any text size.
+fn line(role: TextRole) -> Pixels {
+    role.scaled_size() * role.line_height()
 }
 /// Two lines and their padding, at any text size.
 fn row_height() -> Pixels {
@@ -176,8 +190,8 @@ impl Page {
                         .entry(key)
                         .or_insert_with(|| cx.focus_handle().tab_stop(true));
                 }
-                p.chart
-                    .set(next.as_ref().map_or(&[], |p| p.overview.heatmap.as_slice()));
+                let days = next.as_ref().map_or(&[][..], |p| &p.overview.heatmap);
+                p.chart.set(days, m.read(cx).today());
                 p.reorder();
             }
             let detail = m
@@ -186,7 +200,8 @@ impl Page {
                 .as_ref()
                 .and_then(|(_, d)| d.as_ref()?.as_ref().ok());
             p.unused.update(m.read(cx).unused.clone());
-            p.compact.set(detail.map_or(&[], |d| d.weekly.as_slice()));
+            p.compact
+                .set(detail.map_or(&[], |d| &d.weekly), m.read(cx).today());
             cx.notify()
         })
         .detach();
@@ -237,8 +252,10 @@ impl Page {
             visible: false,
             tab: Tab::Ranking,
             page_scroll: ScrollHandle::new(),
-            detail_from: Default::default(),
+            detail_from: None,
+            projects: VirtualListScrollHandle::new(),
             recent_focus: Default::default(),
+            recent_scroll: ScrollHandle::new(),
             recent_origin: None,
             width: Pixels::ZERO,
             list_width: Pixels::ZERO,
