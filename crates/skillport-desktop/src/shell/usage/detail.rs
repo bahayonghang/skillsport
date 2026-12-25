@@ -71,7 +71,11 @@ impl Page {
             .on_click(cx.listener(move |p, _, w, cx| p.close_detail(&name, w, cx)));
         let open = data
             .and_then(|data| data.as_ref().ok()?.resolved_skill_id.as_deref())
-            .map(|id| self.open_button(id, skill, "detail-open".into(), None, cx));
+            .map(|id| {
+                div()
+                    .debug_selector(|| "detail-open".into())
+                    .child(Self::open_button("detail-open", id, skill, cx))
+            });
         let title = row()
             .child(div().flex_1().child(heading(t(k::panels::detail))))
             .children(open)

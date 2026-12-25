@@ -18,10 +18,10 @@ use crate::{
     views::usage::{self as view, layout::card_edges, Filter, Order, Sort},
 };
 use gpui::{
-    div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, Entity, EventEmitter,
-    FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
-    Point, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, ElementId, Entity,
+    EventEmitter, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Pixels, Point, Render, Role, ScrollHandle, ScrollStrategy, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 use skillport_core::services::usage::{
     aggregate::RecentSkillCall, UsagePageSnapshot, UsageSkillMatchStatus as Match,
@@ -351,23 +351,17 @@ impl Page {
         }
     }
 
+    /// Goes to the central skill `skill_id`, which the page knows as `name`.
     fn open_button(
-        &self,
-        id: &str,
+        element: impl Into<ElementId>,
+        skill_id: &str,
         name: &str,
-        tag: String,
-        focus: Option<&FocusHandle>,
         cx: &Context<Self>,
-    ) -> Div {
-        let page = cx.entity();
-        let skill = SkillKey::central(id);
+    ) -> IconButton {
+        let skill = SkillKey::central(skill_id);
         let label = t_with(k::openSkillNamed, &[("skill", name)]);
-        let key = SharedString::from(tag.clone());
-        div().debug_selector(move || tag.clone()).child(
-            IconButton::new(key, IconName::ArrowRight, label)
-                .when_some(focus, |button, focus| button.track_focus(focus))
-                .on_click(move |_, _, cx| page.update(cx, |_, cx| cx.emit(skill.clone()))),
-        )
+        IconButton::new(element, IconName::ArrowRight, label)
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(skill.clone())))
     }
 }
 impl Render for Page {

@@ -362,19 +362,9 @@ impl Page {
             }
         }
         let open = skill.resolved_skill_id.as_deref().map(|id| {
-            let key = SkillKey::central(id);
-            let button = IconButton::new(
-                ("usage-open-rank", i),
-                IconName::ArrowRight,
-                t_with(k::openSkillNamed, &[("skill", &skill.skill)]),
-            )
-            .tab_stop(false)
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(key.clone())));
-            let button = if active {
-                button.track_focus(&self.rank_open)
-            } else {
-                button
-            };
+            let button = Self::open_button(("usage-open-rank", i), id, &skill.skill, cx)
+                .tab_stop(false)
+                .when(active, |button| button.track_focus(&self.rank_open));
             div()
                 .debug_selector(move || format!("usage-open-{i}"))
                 .child(button)

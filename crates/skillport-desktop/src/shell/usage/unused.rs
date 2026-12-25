@@ -300,14 +300,10 @@ impl Page {
             ui::with_tooltip(("usage-unused-tip", i), tip.join("\n").into(), cells).size_full();
 
         let open = skill.skill_id.as_deref().map(|id| {
-            let target = SkillKey::central(id);
-            let label = t_with(k::openSkillNamed, &[("skill", &skill.name)]);
+            let button = Self::open_button(("usage-unused-open", key), id, &skill.name, cx);
             div()
                 .debug_selector(move || format!("usage-unused-open-{i}"))
-                .child(
-                    IconButton::new(("usage-unused-open", key), IconName::ArrowRight, label)
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(target.clone()))),
-                )
+                .child(button)
                 .into_any_element()
         });
         let disabled = skill.agents.is_empty() && skill.installs.is_empty();

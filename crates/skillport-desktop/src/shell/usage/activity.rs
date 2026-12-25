@@ -176,8 +176,11 @@ impl Page {
             );
         let open = match &call.resolved_skill_id {
             Some(id) => {
-                let tag = format!("recent-open-{i}");
-                self.open_button(id, &call.skill, tag, Some(&focus.open), cx)
+                let tag = SharedString::from(format!("recent-open-{i}"));
+                let button = Self::open_button(tag.clone(), id, &call.skill, cx);
+                div()
+                    .debug_selector(move || tag.into())
+                    .child(button.track_focus(&focus.open))
             }
             // The times stay in one column.
             None => div().w(size::CONTROL_H),
