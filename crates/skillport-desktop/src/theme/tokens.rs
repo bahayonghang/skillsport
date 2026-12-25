@@ -722,6 +722,8 @@ pub mod palette;
 pub mod settings;
 /// Smooth-scroll container and overlay scrollbar geometry.
 pub mod smooth_scroll;
+/// Skill usage page geometry.
+pub mod usage;
 
 /// Fixed geometry named in `DESIGN.md` ("App Shell", "Sidebar", "Skill List &
 /// Cards") and spec D10.

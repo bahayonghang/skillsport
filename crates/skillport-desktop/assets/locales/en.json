@@ -839,36 +839,38 @@
   },
   "skillUsage": {
     "title": "Skill Usage",
-    "subtitle": "Aggregated skill calls across local AI coding tool session logs",
     "refresh": "Refresh",
+    "loadFailed": "Could not load skill usage",
     "lastRefreshed": "Last scan: {{time}}",
     "neverRefreshed": "Not scanned yet",
-    "notDetected": "not detected",
+    "available": "Available",
     "unavailable": "Unavailable",
     "showingCachedAfterError": "Refresh failed; showing the last successful scan",
     "scanning": "Scanning session logs across platforms…",
     "scanningBackground": "Refreshing in the background…",
     "range": {
       "allRecorded": "All recorded history",
-      "latestCalls": "Latest {{count}}",
-      "lastWeeks": "Last {{count}} weeks"
+      "latestCalls": "Latest {{count}}"
     },
     "scope": {
       "local": "Local",
       "remote": "Remote · {{label}}"
+    },
+    "tabs": {
+      "label": "Skill lists",
+      "ranking": "Call ranking",
+      "unused": "Unused"
     },
     "platformFilter": {
       "all": "All platforms"
     },
     "kpi": {
       "calls": "Calls",
-      "skills": "Skills",
       "projects": "Projects",
       "sources": "Sources",
       "sessions": "Sessions"
     },
     "panels": {
-      "topSkills": "Top skills",
       "heatmap": "16-week activity",
       "recent": "Recent calls",
       "detail": "Usage detail",
@@ -885,7 +887,6 @@
     "sort": {
       "label": "Sort skills",
       "count": "by count",
-      "alpha": "a–z",
       "recent": "recent",
       "name": "name"
     },
@@ -895,7 +896,6 @@
       "installed": "Installed",
       "unlinked": "Unlinked"
     },
-    "rankingCount": "{{count}} skills",
     "rankingFiltered": "{{count}} / {{total}} skills",
     "columns": {
       "skill": "Skill",
@@ -913,7 +913,6 @@
     "projectsShort": "projects",
     "callsShort": "calls",
     "sessionsShort": "sessions",
-    "openSkill": "Open skill",
     "openSkillNamed": "Open skill {{skill}}",
     "closeDetail": "Close usage detail",
     "staticEstimateUnavailable": "Skill.md unavailable; not reported as zero",
@@ -942,11 +941,10 @@
       "tooltipNone": "No calls in the last {{days}} days"
     },
     "unused": {
-      "title": "Unused skills",
       "loading": "Scanning installed skills…",
-      "summary": "{{count}} unused",
       "summaryFiltered": "{{count}} / {{total}} unused",
       "empty": "No unused skills at this threshold.",
+      "filteredHint": "Switch back to “All” to see every unused skill.",
       "never": "Never",
       "noAgents": "No linked platforms",
       "groups": {
@@ -974,7 +972,6 @@
         "stale": "Stale"
       },
       "unlink": {
-        "error": "Could not remove this skill: {{error}}",
         "disabledSharedRoot": "This platform shares the Central directory and cannot be unlinked separately.",
         "disabledPendingRecovery": "Resolve the pending Central recovery before changing this installation.",
         "disabledReadOnly": "This skill comes from a read-only plugin source.",
@@ -989,7 +986,6 @@
           "cancel": "Cancel",
           "success": "Unlinked {{count}} agent installations.",
           "batchIncomplete": "Unlinked {{succeeded}} installations. {{failed}} failed.",
-          "partialFailure": "Removed {{succeeded}} of {{failed}} agent installations; see the list for failures.",
           "triggerLabel": "Unlink {{skill}} from agents",
           "allDisabledTitle": "Every installation of this skill is locked and cannot be unlinked."
         }

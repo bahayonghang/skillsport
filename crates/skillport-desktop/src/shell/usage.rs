@@ -8,7 +8,7 @@ use crate::{
     },
     theme::{
         self,
-        tokens::{radius, size, spacing},
+        tokens::{radius, size, spacing, usage as geo},
         typography::{TextRole, TypographyExt as _},
     },
     ui::{
@@ -19,12 +19,19 @@ use crate::{
 };
 use gpui::{
     div, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role, ScrollStrategy,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle,
+    ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
 };
 use skillport_core::services::usage::{UsagePageSnapshot, UsageSkillMatchStatus as Match};
 use std::sync::Arc;
+mod activity;
+mod chart;
+mod detail;
+mod layout;
 mod ranking;
+mod sources;
+mod unused;
+use layout::{cover, loading_rows, message, rows_area, Tab};
 gpui::actions!(usage, [NextTab, PrevTab]);
 const RANKING: &str = "UsageRanking";
 pub(super) fn bind_keys(cx: &mut App) {
@@ -33,15 +40,16 @@ pub(super) fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("shift-tab", PrevTab, Some(RANKING)),
     ]);
 }
-mod activity;
-mod chart;
-mod unused;
 
 pub(super) struct Page {
     model: Entity<UsageModel>,
     target: Entity<TargetModel>,
     visible: bool,
-    health: bool,
+    /// Like the filters, kept until the application closes.
+    tab: Tab,
+    page_scroll: ScrollHandle,
+    /// Where the page was scrolled to when the open detail came up.
+    detail_from: Point<Pixels>,
     recent_focus: std::collections::HashMap<u64, FocusHandle>,
     recent_origin: Option<u64>,
     width: Pixels,
@@ -79,7 +87,7 @@ fn card(cx: &App) -> Div {
         .border_1()
         .border_color(tokens.border)
         .rounded(radius::CARD)
-        .p(spacing::MD)
+        .p(spacing::LG)
         .gap(spacing::MD)
 }
 fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
@@ -88,12 +96,29 @@ fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
         .text_color(theme::tokens(cx).muted)
         .child(text.into())
 }
+/// Text with a place in the accessibility tree; [`Role::Status`] and
+/// [`Role::Alert`] are read out when it changes.
+fn spoken(id: &'static str, role: Role, text: SharedString) -> Stateful<Div> {
+    let area = div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .role(role)
+        .child(text.clone());
+    match role {
+        Role::Label => area.aria_value(text),
+        _ => area.aria_label(text),
+    }
+}
 fn heading(text: SharedString) -> impl IntoElement {
     div()
         .id(text.clone())
         .role(Role::Heading)
         .text_role(TextRole::Title)
         .child(text)
+}
+/// Two lines and their padding, at any text size.
+fn row_height() -> Pixels {
+    (TextRole::Body.scaled_size() * 3. + spacing::LG).max(size::LIST_ROW)
 }
 fn time(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
@@ -188,13 +213,15 @@ impl Page {
         })
         .detach();
         Self {
-            unused: unused::Panel::default(),
+            unused: unused::Panel::new(cx),
             chart: chart::Chart::new(cx),
             compact: chart::Chart::new(cx),
             model,
             target,
             visible: false,
-            health: false,
+            tab: Tab::Ranking,
+            page_scroll: ScrollHandle::new(),
+            detail_from: Default::default(),
             recent_focus: Default::default(),
             recent_origin: None,
             width: Pixels::ZERO,
@@ -240,167 +267,9 @@ impl Page {
                 .on_click(move |_, _, cx| page.update(cx, |_, cx| cx.emit(skill.clone()))),
         )
     }
-    fn summary(&self, page: &UsagePageSnapshot, cx: &Context<Self>) -> Div {
-        let model = self.model.read(cx);
-        let m = &page.overview.kpis;
-        let fourth = if model.source.is_none() {
-            (k::kpi::sources, m.unique_sources)
-        } else {
-            (k::kpi::sessions, m.unique_sessions)
-        };
-        let metrics = row()
-            .gap(spacing::LG)
-            .flex_wrap()
-            .children(
-                [
-                    (k::kpi::calls, m.total_calls),
-                    (k::kpi::skills, m.unique_skills),
-                    (k::kpi::projects, m.unique_projects),
-                    fourth,
-                ]
-                .map(|(label, n)| {
-                    row()
-                        .child(div().text_role(TextRole::Section).child(n.to_string()))
-                        .child(muted(t(label), cx))
-                }),
-            )
-            .child(muted(t(k::range::allRecorded), cx));
-        let sources = row().flex_wrap().children(
-            std::iter::once(None)
-                .chain(page.providers.iter().map(Some))
-                .enumerate()
-                .map(|(index, p)| {
-                    let source = p.map(|p| p.display_name.clone());
-                    let label = source
-                        .clone()
-                        .map(SharedString::from)
-                        .unwrap_or_else(|| t(k::platformFilter::all));
-                    let button = Button::new(("usage-platform", index), label)
-                        .disabled(p.is_some_and(|p| p.call_count == 0))
-                        .on_click(cx.listener(move |p, _, _, cx| {
-                            p.model.update(cx, |m, cx| m.select(source.clone(), cx))
-                        }));
-                    let selected = p.map(|p| &p.display_name) == model.source.as_ref();
-                    div()
-                        .debug_selector(move || format!("usage-source-{index}"))
-                        .child(if selected {
-                            button.primary()
-                        } else {
-                            button.ghost()
-                        })
-                }),
-        );
-        stack().child(metrics).child(sources)
-    }
 }
 impl Render for Page {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let model = self.model.read(cx);
-        let scan = self.snapshot.as_ref().and_then(|p| p.overview.last_scan_ms);
-        let freshness = if model.refreshing {
-            t(k::scanning)
-        } else if model.scanning {
-            t(k::scanningBackground)
-        } else if let Some(ms) = scan {
-            t_with(k::lastRefreshed, &[("time", &time(ms))])
-        } else {
-            t(k::neverRefreshed)
-        };
-        let target = self.target.read(cx).state().active();
-        let scope = if target.kind == skillport_core::targets::TargetKind::Local {
-            t(k::scope::local)
-        } else {
-            t_with(k::scope::remote, &[("label", &target.label)])
-        };
-        let header = PageHeader::new("usage-header", t(k::title))
-            .subtitle(scope)
-            .action(
-                Button::new("usage-refresh", t(k::refresh))
-                    .icon(IconName::RefreshCw)
-                    .disabled(model.refreshing)
-                    .on_click(
-                        cx.listener(|p, _, _, cx| p.model.update(cx, |m, cx| m.refresh(true, cx))),
-                    ),
-            );
-        let tokens = theme::tokens(cx);
-        let mut body = stack()
-            .p(spacing::PAGE)
-            .pt(spacing::SM)
-            .gap(spacing::LG)
-            .child(muted(freshness, cx));
-        if let Some(scope) = model
-            .scope
-            .as_ref()
-            .filter(|s| s.is_remote && !s.remote_reachable)
-        {
-            let key = if model.cached {
-                k::remoteUnreachableCached
-            } else {
-                k::remoteUnreachableEmpty
-            };
-            body = body.child(
-                div()
-                    .text_color(tokens.warning_text)
-                    .child(t_with(key, &[("host", &scope.label)])),
-            );
-        } else if let Some(e) = &model.error {
-            body = body.child(
-                div()
-                    .text_color(tokens.danger)
-                    .child(format_backend_error(e)),
-            )
-        } else if model.cached {
-            body = body.child(
-                div()
-                    .text_color(tokens.warning_text)
-                    .child(t(k::showingCachedAfterError)),
-            )
-        }
-        if let Some(page) = self.snapshot.clone() {
-            body = body.child(self.summary(&page, cx));
-            if let Some((skill, data)) = &model.detail {
-                body = body.child(self.details(skill, data.as_ref(), cx));
-            }
-            let table = self.table(&page, cx);
-            let activity = card(cx)
-                .child(heading(t(k::panels::heatmap)))
-                .child(self.chart.draw(false, cx));
-            let activity = stack()
-                .gap(spacing::LG)
-                .child(activity)
-                .child(self.recent(&page, cx));
-            let pair = if self.width >= size::DASHBOARD_SPLIT {
-                row()
-                    .items_start()
-                    .gap(spacing::LG)
-                    .child(table.flex_1())
-                    .child(activity.w(size::TOAST_W))
-            } else {
-                stack().gap(spacing::LG).child(table).child(activity)
-            };
-            body = body
-                .child(pair)
-                .child(self.providers(&page, cx))
-                .child(self.unused_panel(cx));
-        } else if model.error.is_none() {
-            body = body
-                .child(Skeleton::new(size::LIST_ROW))
-                .child(Skeleton::new(size::CONTROL_H))
-                .child(card(cx).children((0..7).map(|_| Skeleton::new(size::LIST_ROW))))
-        }
-        stack()
-            .size_full()
-            .gap_0()
-            .text_color(tokens.ink)
-            .text_role(TextRole::Body)
-            .child(header)
-            .child(
-                div()
-                    .id("usage-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
-            )
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.frame(window, cx)
     }
 }

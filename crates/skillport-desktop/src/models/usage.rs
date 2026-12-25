@@ -305,6 +305,9 @@ impl UsageModel {
     }
 
     pub fn read_unused(&mut self, silent: bool, cx: &mut Context<Self>) {
+        // Without rows on the page there is nothing to keep quiet about: a
+        // failure would leave it waiting for them.
+        let silent = silent && self.unused.is_some();
         if !silent {
             self.unused_loading = true;
             self.unused_error = None;
