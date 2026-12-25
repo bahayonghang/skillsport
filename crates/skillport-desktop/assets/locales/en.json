@@ -915,6 +915,7 @@
     "sessionsShort": "sessions",
     "openSkillNamed": "Open skill {{skill}}",
     "closeDetail": "Close usage detail",
+    "tokenEstimate": "About {{count}} tokens",
     "staticEstimateUnavailable": "Skill.md unavailable; not reported as zero",
     "staticEstimateTooltip": "Static Skill.md content-size estimate, {{bytes}} bytes. This is not task token consumption.",
     "detail": {

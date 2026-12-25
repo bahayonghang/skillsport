@@ -25,15 +25,24 @@ use std::{
     time::Duration,
 };
 
-/// 16 weeks that cross a year, each day with its own count.
+/// 16 weeks that cross a year, each day with its own count. The last one,
+/// 2026-03-19, is today unless a test says otherwise.
 pub fn days() -> Vec<DayCount> {
-    let start = chrono::NaiveDate::from_ymd_opt(2025, 11, 28).unwrap();
+    days_from("2025-11-28")
+}
+
+pub fn days_from(start: &str) -> Vec<DayCount> {
+    let start = date(start);
     (0..112)
         .map(|i| DayCount {
             count: i,
             date: (start + chrono::Duration::days(i)).to_string(),
         })
         .collect()
+}
+
+pub fn date(day: &str) -> chrono::NaiveDate {
+    day.parse().unwrap()
 }
 
 /// The page reads the clock for its thresholds, so ages are relative to now.
@@ -131,6 +140,8 @@ pub struct Data {
     pub providers: Vec<ProviderHealth>,
     pub central: Vec<UnusedSkillEntry>,
     pub platforms: Vec<UnusedSkillEntry>,
+    /// The 16 weeks of the page and of every skill's detail.
+    pub heatmap: Vec<DayCount>,
     /// The projects of every skill's detail.
     pub projects: Vec<SkillProjectCount>,
     /// More than five minutes ago makes the page rescan when it is opened.
@@ -170,6 +181,7 @@ impl Data {
             providers: vec![provider("Claude", 3, true), provider("Codex", 0, true)],
             central: vec![unused],
             platforms: vec![],
+            heatmap: days(),
             projects: vec![],
             scanned_at: Some(chrono::Utc::now().timestamp_millis()),
         }
@@ -198,7 +210,7 @@ impl Data {
             overview: UsageOverview {
                 kpis: self.kpis,
                 top_skills: self.skills,
-                heatmap: days(),
+                heatmap: self.heatmap,
                 last_scan_ms: self.scanned_at,
             },
             recent: self.recent,
@@ -225,6 +237,7 @@ struct State {
     data: HashMap<(String, Option<String>), Data>,
     remotes: HashMap<String, Remote>,
     requests: Vec<Request>,
+    today: Option<chrono::NaiveDate>,
     held: Which,
     failing: Which,
 }
@@ -246,6 +259,11 @@ impl Usage {
     /// What the local target shows once `platform` is selected.
     pub fn platform(self, platform: &str, data: Data) -> Self {
         self.set("local", Some(platform), data);
+        self
+    }
+
+    pub fn today_is(self, day: &str) -> Self {
+        self.0.lock().unwrap().today = Some(date(day));
         self
     }
 
@@ -312,19 +330,29 @@ impl Usage {
                 }))
             }
             Request::Page(platform) => Reply::Page(data(&platform).page()),
-            Request::Detail(skill, platform) => Reply::Detail(SkillUsageDetail {
-                skill,
-                count: 1,
-                sessions: 1,
-                first_used_ms: 1,
-                last_used_ms: 2,
-                by_project: data(&platform).projects,
-                weekly: days(),
-                match_status: UsageSkillMatchStatus::Unmatched,
-                resolved_skill_id: None,
-                static_token_estimate: None,
-                static_byte_count: None,
-            }),
+            Request::Detail(name, platform) => {
+                let data = data(&platform);
+                let ranked = data.skills.into_iter().find(|s| s.skill == name);
+                // A recent call can be of a skill the ranking does not have.
+                let ranked = ranked.unwrap_or_else(|| SkillUsageSummary {
+                    match_status: UsageSkillMatchStatus::Unmatched,
+                    resolved_skill_id: None,
+                    ..skill(&name, 1, 2)
+                });
+                Reply::Detail(SkillUsageDetail {
+                    skill: name,
+                    count: ranked.count,
+                    sessions: ranked.sessions,
+                    first_used_ms: 1,
+                    last_used_ms: ranked.last_used_ms,
+                    by_project: data.projects,
+                    weekly: data.heatmap,
+                    match_status: ranked.match_status,
+                    resolved_skill_id: ranked.resolved_skill_id,
+                    static_token_estimate: ranked.static_token_estimate,
+                    static_byte_count: ranked.static_byte_count,
+                })
+            }
             Request::Unused(platform) => {
                 let data = data(&platform);
                 Reply::Unused(UnusedSkillsReport {
@@ -352,6 +380,11 @@ impl Source for Usage {
             Ok(usage.reply(&target, request))
         })
     }
+
+    fn today(&self) -> chrono::NaiveDate {
+        let today = self.0.lock().unwrap().today;
+        today.unwrap_or_else(|| date("2026-03-19"))
+    }
 }
 
 /// The shell on the usage page, 1200 x 800.
@@ -376,6 +409,12 @@ pub fn resize(cx: &mut VisualTestContext, width: f32, height: f32) {
 pub fn has(cx: &mut VisualTestContext, id: &'static str) -> bool {
     redraw(cx);
     cx.debug_bounds(id).is_some()
+}
+
+/// A tag that a test puts together: [`has`], [`tap`] and `bounds` take
+/// literals.
+pub fn tag(id: String) -> &'static str {
+    Box::leak(id.into_boxed_str())
 }
 
 #[track_caller]
@@ -425,6 +464,19 @@ fn wheel_at(cx: &mut VisualTestContext, position: Point<Pixels>, dy: Pixels) {
         modifiers: Modifiers::default(),
         ..Default::default()
     });
+    redraw(cx);
+}
+
+/// Points at `position` until its tip comes up, which must say `text`.
+#[track_caller]
+pub fn hover(cx: &mut VisualTestContext, position: Point<Pixels>, text: &str) {
+    cx.simulate_mouse_move(position, None, Modifiers::default());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    redraw(cx);
+    let tip = tag(format!("flat-tooltip:{text}"));
+    assert!(has(cx, tip), "no tip {text:?} at {position:?}");
+    cx.simulate_mouse_move(point(px(2.), px(2.)), None, Modifiers::default());
     redraw(cx);
 }
 

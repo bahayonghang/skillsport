@@ -915,6 +915,7 @@
     "sessionsShort": "会话",
     "openSkillNamed": "打开技能 {{skill}}",
     "closeDetail": "关闭统计详情",
+    "tokenEstimate": "约 {{count}} Token",
     "staticEstimateUnavailable": "Skill.md 不可用；未伪造为 0",
     "staticEstimateTooltip": "Skill.md 静态内容体量估算，文件大小 {{bytes}} 字节；不代表任务 Token 消耗。",
     "detail": {

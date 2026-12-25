@@ -146,8 +146,9 @@ fn a_platform_that_lost_its_calls_gives_way_to_all_of_them(cx: &mut TestAppConte
 fn a_detail_opens_in_sight_and_closes_to_where_it_came_from(cx: &mut TestAppContext) {
     let (h, cx) = open(cx, &Usage::new(Data::skills(1000)));
     wait(cx, "usage-rank-0");
-    resize(cx, 1200., 480.);
-    wheel_page(cx, px(-2000.));
+    // Without a column beside the list it comes up above the tabs.
+    resize(cx, 1000., 480.);
+    wheel_page(cx, px(-200.));
     let row = bounds(cx, "usage-rank-3");
     tap(cx, "usage-rank-3");
     wait(cx, "usage-detail-ready");
