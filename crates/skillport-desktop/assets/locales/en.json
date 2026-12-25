@@ -884,12 +884,6 @@
       "filteredTitle": "No skills match this filter",
       "filteredHint": "Switch back to “All” to see every recorded skill."
     },
-    "sort": {
-      "label": "Sort skills",
-      "count": "by count",
-      "recent": "recent",
-      "name": "name"
-    },
     "matchFilter": {
       "label": "Filter by install state",
       "all": "All",
@@ -898,25 +892,31 @@
     },
     "rankingFiltered": "{{count}} / {{total}} skills",
     "columns": {
+      "place": "#",
       "skill": "Skill",
-      "match": "Central match",
-      "calls": "Calls",
+      "status": "Status",
+      "projects": "Projects",
       "sessions": "Sessions",
-      "estimate": "Skill.md estimate",
-      "lastUsed": "Last used"
+      "lastUsed": "Last used",
+      "calls": "Calls",
+      "estimate": "SKILL.md estimate"
+    },
+    "sorted": {
+      "ascending": "{{column}}, sorted ascending",
+      "descending": "{{column}}, sorted descending"
     },
     "match": {
       "matched": "Matched",
-      "ambiguous": "Not uniquely mapped",
+      "ambiguous": "Ambiguous",
       "unmatched": "Unmapped"
     },
-    "projectsShort": "projects",
     "callsShort": "calls",
     "sessionsShort": "sessions",
     "openSkillNamed": "Open skill {{skill}}",
     "closeDetail": "Close usage detail",
-    "staticEstimateUnavailable": "Skill.md unavailable; not reported as zero",
-    "staticEstimateTooltip": "Static Skill.md content-size estimate, {{bytes}} bytes. This is not task token consumption.",
+    "staticEstimateUnavailable": "SKILL.md estimate unavailable",
+    "staticEstimateTooltip": "Static estimate, not actual consumption",
+    "tokenEstimate": "About {{count}} tokens",
     "detail": {
       "firstUsed": "First used",
       "lastUsed": "Last used",

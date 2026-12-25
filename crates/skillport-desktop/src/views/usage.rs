@@ -1,5 +1,8 @@
 //! Usage view projections. No GPUI state, clock or I/O.
 
+mod order;
+pub use order::{by_name, grouped, Direction, Order, SortKey};
+
 /// One sort per snapshot. Interaction only reads an already classified cell.
 pub fn heat_levels(counts: &[i64]) -> Vec<usize> {
     let mut positive: Vec<_> = counts.iter().copied().filter(|n| *n > 0).collect();
@@ -43,15 +46,24 @@ pub enum Filter {
     Installed,
     Unlinked,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
-    #[default]
     Count,
     Recent,
     Name,
 }
+impl SortKey for Sort {
+    fn first(self) -> Direction {
+        match self {
+            Sort::Count | Sort::Recent => Direction::Descending,
+            Sort::Name => Direction::Ascending,
+        }
+    }
+}
 
-pub fn ranking(rows: &[SkillUsageSummary], filter: Filter, sort: Sort) -> Vec<usize> {
+/// The rows `filter` lets through, in `order`. Skills it cannot tell apart go
+/// by their last call, newest first, and then by name, in either direction.
+pub fn ranking(rows: &[SkillUsageSummary], filter: Filter, order: Order<Sort>) -> Vec<usize> {
     let mut ranks: Vec<_> = (0..rows.len())
         .filter(|&i| {
             let installed = rows[i].match_status == UsageSkillMatchStatus::Matched;
@@ -64,13 +76,15 @@ pub fn ranking(rows: &[SkillUsageSummary], filter: Filter, sort: Sort) -> Vec<us
         .collect();
     ranks.sort_unstable_by(|&a, &b| {
         let (a, b) = (&rows[a], &rows[b]);
-        let name = || a.skill.cmp(&b.skill);
-        let recent = || b.last_used_ms.cmp(&a.last_used_ms).then_with(name);
-        match sort {
-            Sort::Count => b.count.cmp(&a.count).then_with(recent),
-            Sort::Recent => recent(),
-            Sort::Name => name(),
-        }
+        let name = || by_name(&a.skill, &b.skill);
+        order
+            .apply(match order.key {
+                Sort::Count => a.count.cmp(&b.count),
+                Sort::Recent => a.last_used_ms.cmp(&b.last_used_ms),
+                Sort::Name => name(),
+            })
+            .then_with(|| b.last_used_ms.cmp(&a.last_used_ms))
+            .then_with(name)
     });
     ranks
 }
@@ -384,12 +398,16 @@ mod tests {
         rows[9999].match_status = Unmatched;
         rows[9999].count = 3;
         assert_eq!(
-            &ranking(&rows, Filter::All, Sort::Count)[..3],
+            &ranking(&rows, Filter::All, Order::by(Sort::Count))[..3],
             &[9999, 51, 0]
         );
-        assert_eq!(ranking(&rows, Filter::Installed, Sort::Recent).len(), 9998);
-        assert_eq!(ranking(&rows, Filter::Installed, Sort::Recent)[0], 51);
-        assert_eq!(ranking(&rows, Filter::Unlinked, Sort::Name), [9998, 9999]);
+        let recent = ranking(&rows, Filter::Installed, Order::by(Sort::Recent));
+        assert_eq!(recent.len(), 9998);
+        assert_eq!(recent[0], 51);
+        assert_eq!(
+            ranking(&rows, Filter::Unlinked, Order::by(Sort::Name)),
+            [9998, 9999]
+        );
         let call = RecentSkillCall {
             skill: "review".into(),
             timestamp_ms: 1,
@@ -408,6 +426,40 @@ mod tests {
         let more = recent_keys(&[other, call.clone(), call]);
         assert_ne!(keys[0], more[0]);
         assert_eq!(keys, more[1..]);
+    }
+
+    #[test]
+    fn turning_an_order_round_moves_only_the_skills_that_differ() {
+        use skillport_core::services::usage::{aggregate::*, UsageSkillMatchStatus::*};
+        let rows = [("b", 2, 10), ("a", 2, 10), ("c", 2, 30), ("d", 5, 1)].map(
+            |(name, count, last_used_ms)| SkillUsageSummary {
+                skill: name.into(),
+                count,
+                projects: 1,
+                sessions: 1,
+                last_used_ms,
+                match_status: Matched,
+                resolved_skill_id: None,
+                static_token_estimate: None,
+                static_byte_count: None,
+            },
+        );
+        for (key, first, second) in [
+            (Sort::Count, "dcab", "cabd"),
+            (Sort::Recent, "cabd", "dabc"),
+            (Sort::Name, "abcd", "dcba"),
+        ] {
+            let names = |order| {
+                ranking(&rows, Filter::All, order)
+                    .into_iter()
+                    .map(|i| rows[i].skill.as_str())
+                    .collect::<String>()
+            };
+            let order = Order::by(key);
+            assert_eq!(names(order), first, "{key:?}");
+            assert_eq!(names(order.click(key)), second, "{key:?}");
+            assert_eq!(names(order.click(key).click(key)), first, "{key:?}");
+        }
     }
 
     #[test]

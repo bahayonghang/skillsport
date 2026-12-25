@@ -8,6 +8,8 @@ mod rows;
 #[path = "usage_page/states.rs"]
 mod states;
 mod support;
+#[path = "usage_page/table.rs"]
+mod table;
 use fixture::*;
 use gpui::TestAppContext;
 use skillport_desktop::{models::usage::*, shell::route::Route};
