@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use gpui::{point, px, Hsla, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
 use skillport_core::{db, paths, runtime, test_support};
 use skillport_desktop::core_state::CoreState;
+use skillport_desktop::models::central::CentralListState;
 use skillport_desktop::models::detail::{DetailServices, SkillKey};
 use skillport_desktop::platform::material::Backdrop;
 use skillport_desktop::theme::tokens::{size, Mode, Tint};
@@ -126,7 +127,16 @@ fn mount<'a>(
             ..Default::default()
         },
     );
-    settle(cx, |cx| h.central.read(cx).library().is_some());
+    settle(cx, |cx| {
+        !matches!(h.central.read(cx).state(), CentralListState::Loading)
+    });
+    cx.update(|_, cx| {
+        assert!(
+            h.central.read(cx).library().is_some(),
+            "central library failed to load for {prefix}: {:?}",
+            h.central.read(cx).state()
+        );
+    });
     cx.update(|_, cx| {
         DetailServices::install(
             core,
