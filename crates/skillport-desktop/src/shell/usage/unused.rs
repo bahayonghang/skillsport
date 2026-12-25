@@ -177,14 +177,17 @@ impl Page {
                     )
                     .child(retry(cx))
             });
+        let heading = row()
+            .flex_wrap()
+            .child(
+                div()
+                    .flex_1()
+                    .children(note.map(|note| list_note(note, cx))),
+            )
+            .child(self.unused_sort(cx));
         self.list_card(
-            note,
-            self.unused_sort(cx),
-            stack()
-                .flex_1()
-                .gap(spacing::MD)
-                .children(stale)
-                .child(rows),
+            Some(heading),
+            stack().gap(spacing::MD).children(stale).child(rows),
             cx,
         )
     }

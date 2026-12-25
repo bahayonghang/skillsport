@@ -884,12 +884,6 @@
       "filteredTitle": "没有符合筛选条件的技能",
       "filteredHint": "切回「全部」可查看所有已记录技能。"
     },
-    "sort": {
-      "label": "技能排序",
-      "count": "按次数",
-      "recent": "按最近",
-      "name": "按名称"
-    },
     "matchFilter": {
       "label": "按安装状态筛选",
       "all": "全部",
@@ -898,31 +892,36 @@
     },
     "rankingFiltered": "{{count}} / {{total}} 个技能",
     "columns": {
+      "place": "序号",
       "skill": "技能",
-      "match": "中央库匹配",
-      "calls": "调用",
+      "status": "状态",
+      "projects": "项目",
       "sessions": "会话",
-      "estimate": "Skill.md 估算",
-      "lastUsed": "最近使用"
+      "lastUsed": "最近使用",
+      "calls": "调用次数",
+      "estimate": "SKILL.md 估算"
+    },
+    "sorted": {
+      "ascending": "{{column}}，升序排列",
+      "descending": "{{column}}，降序排列"
     },
     "match": {
       "matched": "已匹配",
       "ambiguous": "无法唯一映射",
       "unmatched": "未映射"
     },
-    "projectsShort": "项目",
     "callsShort": "次",
     "sessionsShort": "会话",
     "openSkillNamed": "打开技能 {{skill}}",
     "closeDetail": "关闭统计详情",
+    "staticEstimateUnavailable": "SKILL.md 估算不可用",
+    "staticEstimateTooltip": "静态估算，不代表实际消耗",
     "tokenEstimate": "约 {{count}} Token",
-    "staticEstimateUnavailable": "Skill.md 不可用；未伪造为 0",
-    "staticEstimateTooltip": "Skill.md 静态内容体量估算，文件大小 {{bytes}} 字节；不代表任务 Token 消耗。",
     "detail": {
       "firstUsed": "首次使用",
       "lastUsed": "最近使用",
       "projects": "项目分布",
-      "staticEstimate": "Skill.md 估算",
+      "staticEstimate": "SKILL.md 估算",
       "activity": "技能活动"
     },
     "heatmap": {

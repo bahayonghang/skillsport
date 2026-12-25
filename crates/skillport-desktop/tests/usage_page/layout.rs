@@ -162,8 +162,8 @@ fn the_keyboard_reaches_the_last_row_of_a_short_window(cx: &mut TestAppContext) 
     wait(cx, "usage-rank-0");
     resize(cx, 1200., 480.);
     tap(cx, "usage-tabs-0");
-    // Tabs, two groups of filters, then the list.
-    press(cx, "tab tab tab end");
+    // Tabs, the filter, three sortable columns, then the list.
+    press(cx, "tab tab tab tab tab end");
     let last = bounds(cx, "usage-rank-line-999");
     assert!(last.bottom() <= px(480.), "{last:?}");
 }
@@ -252,11 +252,11 @@ fn the_calls_are_the_one_large_figure(cx: &mut TestAppContext) {
     data.kpis.unique_skills = 4711;
     data.kpis.unique_projects = 12;
     data.kpis.unique_sources = 2;
-    data.kpis.unique_sessions = 34;
+    data.kpis.unique_sessions = 1034;
     let (_, cx) = open(cx, &Usage::new(data));
     wait(cx, "usage-rank-0");
     for text in [
-        "6141 Calls",
+        "6,141 Calls",
         "12 Projects",
         "2 Sources",
         "All recorded history",
@@ -271,7 +271,9 @@ fn the_calls_are_the_one_large_figure(cx: &mut TestAppContext) {
     }
     tap(cx, "usage-source-1");
     until(cx, "Claude's figures", |cx| {
-        nodes(cx).iter().any(|[_, name, _]| name == "34 Sessions")
+        nodes(cx)
+            .iter()
+            .any(|[_, name, _]| name == "1,034 Sessions")
     });
 }
 
@@ -339,9 +341,9 @@ fn tabs_and_routes_come_back_to_the_same_rows(cx: &mut TestAppContext) {
     let (h, cx) = open(cx, &Usage::new(Data::skills(100).with_unused(100)));
     wait(cx, "usage-rank-0");
     tap(cx, "usage-matches-1");
-    tap(cx, "usage-sort-2");
+    tap(cx, "usage-rank-head-skill");
     wait(cx, "usage-size-99");
-    wheel(cx, "usage-ranking", px(-500.));
+    wheel(cx, "usage-ranking", px(-300.));
     let ranked = bounds(cx, "usage-rank-line-10");
     assert!(!has(cx, "usage-rank-line-0"));
 

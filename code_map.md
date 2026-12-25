@@ -73,12 +73,14 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   and `crates/skillport-desktop/tests/marketplace_page.rs`.
 - GPUI usage starts in `crates/skillport-desktop/src/shell/usage.rs`. In `shell/usage/`,
   `layout.rs` is the page skeleton (header, notices, figures, tabs, main area), `sources.rs`
-  the platform row and its menu, `ranking.rs` and `unused.rs` the two lists, `activity.rs`
+  the platform row and its menu, `ranking.rs` and `unused.rs` the two lists, `table.rs` the
+  header, columns and rows they are built from (so far only the ranking), `activity.rs`
   and `chart.rs` the column beside them and `detail.rs` one skill's statistics, which take
   that column while they are open.
   `models/usage.rs` owns target and source snapshots, `models/usage/unlink.rs`
   serializes unlink operations and `views/usage.rs` projects the full ranking,
-  activity and unused installations. See `tests/usage_{page,page_scaled,core}.rs` and `tests/usage_page/`
+  activity and unused installations, with the sort rules in `views/usage/order.rs`.
+  See `tests/usage_{page,page_scaled,table_scaled,core}.rs` and `tests/usage_page/`
   for mounted interactions and isolated linker checks, and the
   [Usage contract](.trellis/spec/desktop/usage.md).
 - GPUI Skills CLI lives in `crates/skillport-desktop/src/{shell,models,views}/skills_cli.rs`

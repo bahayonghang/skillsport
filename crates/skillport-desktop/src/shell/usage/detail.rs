@@ -127,20 +127,23 @@ impl Page {
     ) -> Div {
         let calls = format!(
             "{} {} · {} {}",
-            d.count,
+            view::grouped(d.count),
             t(k::callsShort),
-            d.sessions,
+            view::grouped(d.sessions),
             t(k::sessionsShort)
         );
         let estimate = d.static_token_estimate.map_or_else(
-            || t(k::staticEstimateUnavailable),
-            |n| t_with(k::tokenEstimate, &[("count", &n.to_string())]),
+            || t(k::unavailable),
+            |n| t_with(k::tokenEstimate, &[("count", &view::grouped(n))]),
         );
-        let note = d.static_token_estimate.and(d.static_byte_count).map(|n| {
-            let text = t_with(k::staticEstimateTooltip, &[("bytes", &n.to_string())]);
-            spoken("usage-detail-note", Role::Label, text)
-                .text_role(TextRole::Meta)
-                .text_color(theme::tokens(cx).muted)
+        let note = d.static_token_estimate.map(|_| {
+            spoken(
+                "usage-detail-note",
+                Role::Label,
+                t(k::staticEstimateTooltip),
+            )
+            .text_role(TextRole::Meta)
+            .text_color(theme::tokens(cx).muted)
         });
         let facts = stack()
             .gap(spacing::XS)
@@ -213,9 +216,9 @@ impl Page {
                             .child(muted(
                                 format!(
                                     "{} {} · {} {}",
-                                    item.count,
+                                    view::grouped(item.count),
                                     t(k::callsShort),
-                                    item.sessions,
+                                    view::grouped(item.sessions),
                                     t(k::sessionsShort)
                                 ),
                                 cx,

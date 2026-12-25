@@ -12,10 +12,10 @@ use crate::{
         typography::{TextRole, TypographyExt as _},
     },
     ui::{
-        self, Button, IconButton, IconName, PageHeader, Segmented, Skeleton, Toast,
+        self, Button, Icon, IconButton, IconName, PageHeader, Segmented, Skeleton, Toast,
         VirtualListScrollHandle,
     },
-    views::usage::{self as view, Filter, Sort},
+    views::usage::{self as view, Filter, Order, Sort},
 };
 use gpui::{
     div, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
@@ -32,8 +32,9 @@ mod detail;
 mod layout;
 mod ranking;
 mod sources;
+mod table;
 mod unused;
-use layout::{cover, loading_rows, message, rows_area, Tab};
+use layout::{cover, list_note, loading_rows, message, rows_area, Tab};
 gpui::actions!(usage, [NextTab, PrevTab]);
 const RANKING: &str = "UsageRanking";
 pub(super) fn bind_keys(cx: &mut App) {
@@ -59,11 +60,16 @@ pub(super) struct Page {
     recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
     width: Pixels,
+    /// Of the open tab's list, as last laid out.
+    list_width: Pixels,
     snapshot: Option<Arc<UsagePageSnapshot>>,
     rank: Vec<usize>,
-    sort: Sort,
+    order: Order<Sort>,
     filter: Filter,
-    active: usize,
+    /// Calls of the most called skill, whatever the filter shows.
+    most: i64,
+    /// The row that was clicked or that the keyboard was on.
+    active: Option<usize>,
     rank_focus: FocusHandle,
     rank_open: FocusHandle,
     close: FocusHandle,
@@ -143,17 +149,24 @@ fn time(ms: i64) -> String {
         })
         .unwrap_or_else(|| "—".into())
 }
+fn status_key(s: Match) -> crate::i18n::Key {
+    match s {
+        Match::Matched => k::r#match::matched,
+        Match::Ambiguous => k::r#match::ambiguous,
+        Match::Unmatched => k::r#match::unmatched,
+    }
+}
 fn status(s: Match, cx: &App) -> Div {
     let tokens = theme::tokens(cx);
-    let (key, color) = match s {
-        Match::Matched => (k::r#match::matched, tokens.accent),
-        Match::Ambiguous => (k::r#match::ambiguous, tokens.warning_text),
-        Match::Unmatched => (k::r#match::unmatched, tokens.muted),
+    let color = match s {
+        Match::Matched => tokens.accent,
+        Match::Ambiguous => tokens.warning_text,
+        Match::Unmatched => tokens.muted,
     };
     row()
         .gap(spacing::XS)
         .child(div().size(size::STATUS_DOT).rounded(radius::PILL).bg(color))
-        .child(muted(t(key), cx))
+        .child(muted(t(status_key(s)), cx))
 }
 
 impl Page {
@@ -227,6 +240,9 @@ impl Page {
             });
         })
         .detach();
+        let rank_focus = cx.focus_handle().tab_stop(true);
+        cx.on_focus(&rank_focus, window, Self::ranking_focused)
+            .detach();
         Self {
             unused: unused::Panel::new(cx),
             chart: chart::Chart::new(cx),
@@ -242,12 +258,14 @@ impl Page {
             recent_scroll: ScrollHandle::new(),
             recent_origin: None,
             width: Pixels::ZERO,
+            list_width: Pixels::ZERO,
             snapshot: None,
             rank: vec![],
-            sort: Sort::Count,
+            order: Order::by(Sort::Count),
             filter: Filter::All,
-            active: 0,
-            rank_focus: cx.focus_handle().tab_stop(true),
+            most: 0,
+            active: None,
+            rank_focus,
             rank_open: cx.focus_handle(),
             close: cx.focus_handle().tab_stop(true),
             scroll: VirtualListScrollHandle::new(),

@@ -446,6 +446,8 @@ fn projects() -> Vec<SkillProjectCount> {
 fn the_figures_of_a_detail_are_below_each_other_and_not_cut_off(cx: &mut TestAppContext) {
     let mut data = Data::skills(3);
     data.projects = projects();
+    data.skills[1].count = 1200;
+    data.skills[1].sessions = 1100;
     data.skills[1].static_token_estimate = Some(1234);
     data.skills[1].static_byte_count = Some(4936);
     let last = data.skills[1].last_used_ms;
@@ -453,7 +455,7 @@ fn the_figures_of_a_detail_are_below_each_other_and_not_cut_off(cx: &mut TestApp
     data.skills[2].skill = long.clone();
     let (_, cx) = open(cx, &Usage::new(data));
     wait(cx, "usage-rank-0");
-    tap(cx, "usage-rank-1");
+    tap(cx, "usage-rank-0");
     wait(cx, "usage-detail-ready");
     let local = |ms: i64| {
         chrono::DateTime::from_timestamp_millis(ms)
@@ -463,12 +465,11 @@ fn the_figures_of_a_detail_are_below_each_other_and_not_cut_off(cx: &mut TestApp
     };
     for text in [
         "item-0001".to_owned(),
-        "2 calls · 1 sessions".into(),
+        "1,200 calls · 1,100 sessions".into(),
         format!("First used {}", local(1)),
         format!("Last used {}", local(last)),
-        "Skill.md estimate About 1234 tokens".into(),
-        "Static Skill.md content-size estimate, 4936 bytes. This is not task token consumption."
-            .into(),
+        "SKILL.md estimate About 1,234 tokens".into(),
+        "Static estimate, not actual consumption".into(),
     ] {
         says(cx, &text);
     }
@@ -526,12 +527,9 @@ fn the_figures_of_a_detail_are_below_each_other_and_not_cut_off(cx: &mut TestApp
     hover(cx, name.center(), &long);
 
     // No estimate is not an estimate of zero.
-    tap(cx, "usage-rank-0");
+    tap(cx, "usage-rank-1");
     wait(cx, "usage-detail-ready");
-    says(
-        cx,
-        "Skill.md estimate Skill.md unavailable; not reported as zero",
-    );
+    says(cx, "SKILL.md estimate Unavailable");
     assert!(!has(cx, "usage-detail-note") && !has(cx, "detail-open"));
 }
 
