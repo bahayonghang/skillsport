@@ -74,9 +74,10 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 - GPUI usage starts in `crates/skillport-desktop/src/shell/usage.rs`. In `shell/usage/`,
   `layout.rs` is the page skeleton (header, notices, figures, tabs, main area), `sources.rs`
   the platform row and its menu, `ranking.rs` and `unused.rs` the two lists, `table.rs` the
-  header, columns and rows both are built from, `activity.rs` and `chart.rs` the column
-  beside them and `detail.rs` one skill's statistics, which take that column while they are
-  open.
+  header, columns and rows both are built from, `activity.rs` and `chart.rs` the heatmap
+  and the recent calls and `detail.rs` one skill's statistics, which take their place while
+  they are open. Those have a column beside the list, or in a narrow window the list's own
+  place; `Page::{split,pane}` decide.
   `models/usage.rs` owns target and source snapshots, `models/usage/unlink.rs`
   serializes unlink operations and `views/usage.rs` projects the full ranking,
   activity and unused installations, with the sort rules in `views/usage/order.rs`.
