@@ -308,7 +308,7 @@ fn a_row_tells_what_the_columns_leave_out(cx: &mut TestAppContext) {
     data.skills[1].skill = long.clone();
     (data.skills[1].projects, data.skills[1].sessions) = (12, 3456);
     let last = local(data.skills[1].last_used_ms);
-    let (_, cx) = open(cx, &Usage::new(data));
+    let (h, cx) = open(cx, &Usage::new(data));
     wait(cx, "usage-rank-1");
     resize(cx, 2048., 900.);
     tooltip(
@@ -323,17 +323,23 @@ fn a_row_tells_what_the_columns_leave_out(cx: &mut TestAppContext) {
     );
     // Narrower and narrower: first the counts go, then the bar and the status.
     // At 1200 the list has the width of the column as well.
+    let figures = format!("Status Matched · Projects 12 · Sessions 3,456 · Last used {last}");
     let left_out = [
-        (1440., "\nSessions 3,456"),
-        (1220., "\nStatus Matched · Projects 12 · Sessions 3,456"),
-        (1200., ""),
-        (1100., "\nSessions 3,456"),
+        (1440., 232, "\nSessions 3,456"),
         (
-            760.,
-            &format!("\nStatus Matched · Projects 12 · Sessions 3,456 · Last used {last}"),
+            1220.,
+            232,
+            "\nStatus Matched · Projects 12 · Sessions 3,456",
         ),
+        (1200., 232, ""),
+        (1100., 232, "\nSessions 3,456"),
+        (760., 232, &format!("\n{figures}")),
+        // The widest sidebar in the smallest window.
+        (760., 320, &format!("\n# 2 · {figures}")),
     ];
-    for (width, figures) in left_out {
+    for (width, sidebar, figures) in left_out {
+        h.settings
+            .update(cx, |settings, cx| settings.set_sidebar_width(sidebar, cx));
         resize(cx, width, 900.);
         tooltip(
             cx,

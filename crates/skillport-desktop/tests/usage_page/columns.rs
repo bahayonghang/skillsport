@@ -27,7 +27,8 @@ const STEPS: [Steps; 2] = [
             (676., "share"),
             (596., "status"),
             (496., "last-used"),
-            (380., ""),
+            (380., "place"),
+            (336., ""),
         ],
     ),
     (
@@ -110,6 +111,13 @@ fn the_columns_go_one_after_the_other_and_leave_the_names_200_px(cx: &mut TestAp
                     }
                 }
             }
+            // The smallest window the application has.
+            resize(cx, 760., 900.);
+            let at = format!("{} in the smallest window beside {sidebar}", table.id);
+            assert_eq!(aligned(cx, table, &[1]), left, "{at}");
+            whole(cx, table, &at);
+            let name = bounds(cx, tag(format!("{}-cell-1-skill", table.id)));
+            assert!(name.size.width >= px(216.), "{at}: {name:?}");
         }
     }
 }
