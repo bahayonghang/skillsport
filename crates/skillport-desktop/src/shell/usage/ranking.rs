@@ -187,7 +187,9 @@ impl Page {
         self.open_detail(skill, None, w, cx);
     }
 
-    fn tab(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
+    /// Tab and Shift+Tab: from a row to its button, to the next row, and out of
+    /// the list at its ends.
+    fn step_focus(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
         let on_open = self.rank_open.is_focused(w);
         let at = self.at();
         let Some(page) = &self.snapshot else { return };
@@ -299,8 +301,8 @@ impl Page {
             .aria_label(t(k::tabs::ranking))
             .track_focus(&self.rank_focus)
             .key_context(RANKING)
-            .on_action(cx.listener(|p, _: &NextTab, w, cx| p.tab(false, w, cx)))
-            .on_action(cx.listener(|p, _: &PrevTab, w, cx| p.tab(true, w, cx)))
+            .on_action(cx.listener(|p, _: &NextTab, w, cx| p.step_focus(false, w, cx)))
+            .on_action(cx.listener(|p, _: &PrevTab, w, cx| p.step_focus(true, w, cx)))
             .on_key_down(cx.listener(Self::rank_key));
         let rows = if count == 0 {
             let (title, hint) = if total == 0 {

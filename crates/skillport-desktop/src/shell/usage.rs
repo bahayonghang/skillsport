@@ -67,9 +67,11 @@ pub(super) struct Page {
     recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
     width: Pixels,
-    /// The width, what was in the list's place and whether a detail was open in
-    /// the last frame, and whether that was new to a page that was open already.
-    shape: (Pixels, Pane, bool),
+    /// The width of the page in the last frame, what was in the list's place and
+    /// whether a detail was open.
+    last_frame: (Pixels, Pane, bool),
+    /// That was new to a page that was open already, so a control that had the
+    /// focus may have gone.
     moved: bool,
     /// The focus of a control that is gone went to the list or the activity.
     /// Nobody went there, so nothing scrolls.
@@ -310,7 +312,7 @@ impl Page {
             recent_scroll: ScrollHandle::new(),
             recent_origin: None,
             width: Pixels::ZERO,
-            shape: (Pixels::ZERO, Pane::List, false),
+            last_frame: (Pixels::ZERO, Pane::List, false),
             moved: false,
             handed_over: false,
             snapshot: None,
@@ -340,7 +342,7 @@ impl Page {
         }
         if enter {
             // The control that lost its focus was on the page before this one.
-            self.shape = self.shape(cx);
+            self.last_frame = self.this_frame(cx);
             let state = self.target.read(cx).state();
             if state.is_resolved() && state.switching().is_none() {
                 let id = state.active().id.clone();

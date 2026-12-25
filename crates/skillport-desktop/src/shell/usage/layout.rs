@@ -394,7 +394,7 @@ impl Page {
     }
 
     /// What decides which controls there are.
-    pub(super) fn shape(&self, cx: &App) -> (Pixels, Pane, bool) {
+    pub(super) fn this_frame(&self, cx: &App) -> (Pixels, Pane, bool) {
         let detail = self.model.read(cx).detail.is_some();
         (self.width, self.pane(cx), detail)
     }
@@ -425,8 +425,8 @@ impl Page {
 
     pub(super) fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let pane = self.pane(cx);
-        let shape = self.shape(cx);
-        self.moved = std::mem::replace(&mut self.shape, shape) != shape;
+        let this_frame = self.this_frame(cx);
+        self.moved = std::mem::replace(&mut self.last_frame, this_frame) != this_frame;
         if pane != Pane::Detail {
             self.list_at = None;
         } else if self.list_at.is_none() {
