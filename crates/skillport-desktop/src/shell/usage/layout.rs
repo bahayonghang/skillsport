@@ -230,7 +230,7 @@ impl Page {
                     figure,
                     div()
                         .relative()
-                        .w(size::STAT_TILE_SKELETON_W)
+                        .w(geo::FIGURE_SKELETON_W)
                         .child("\u{a0}")
                         .child(cover(Skeleton::new(line)).top_0())
                         .into_any_element(),

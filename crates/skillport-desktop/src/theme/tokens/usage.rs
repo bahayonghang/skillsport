@@ -47,3 +47,7 @@ pub const HEAT_AXIS_W: Pixels = px(40.);
 pub const LIST_MIN_ROWS: f32 = 5.;
 /// The same for the recent calls.
 pub const RECENT_MIN_ROWS: f32 = 2.;
+/// Placeholder of a figure above the tables.
+pub const FIGURE_SKELETON_W: Pixels = px(56.);
+/// The installations to choose from in the unlink dialog; more of them scroll.
+pub const UNLINK_LIST_MAX_H: Pixels = px(240.);

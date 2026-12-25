@@ -82,7 +82,8 @@ pub(super) struct Panel {
     filters: view::Unused,
     projection: view::Projection,
     scroll: VirtualListScrollHandle,
-    /// The list, for a focus whose own place is on the other tab.
+    /// The list. It takes the focus when the control that had it is gone, or is
+    /// on the other tab.
     pub(super) focus: FocusHandle,
 }
 impl Panel {
@@ -408,7 +409,7 @@ impl Render for UnlinkBody {
             );
         let options = stack()
             .id("unlink-options")
-            .max_h(size::GALLERY_LIST_H)
+            .max_h(geo::UNLINK_LIST_MAX_H)
             .overflow_y_scroll()
             .children(dialog.options.iter().enumerate().map(|(i, target)| {
                 let model = self.0.clone();

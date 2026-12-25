@@ -668,7 +668,6 @@ fn the_order_stays_when_its_column_goes(cx: &mut TestAppContext) {
             "{}",
             first(cx)
         );
-        // Its button had the focus: the list has it now.
         assert_eq!(focused(cx), "Last used, sorted descending");
         sidebar(cx, 320);
         resize(cx, 760., 800.);
@@ -678,6 +677,7 @@ fn the_order_stays_when_its_column_goes(cx: &mut TestAppContext) {
             "{}",
             first(cx)
         );
+        // The button that had the focus is gone: the list has it now.
         press(cx, "tab");
         assert!(focused(cx).contains("-0099"), "{}", focused(cx));
         resize(cx, 1200., 800.);

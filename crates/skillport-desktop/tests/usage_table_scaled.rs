@@ -35,7 +35,8 @@ fn data() -> Data {
         row.last_used_ms = 1_766_000_000_000;
         row.match_status = status;
     }
-    // The first in the list was never used, the next two long ago.
+    // The first in the list was never used. The other two were, long ago, and
+    // are at its end.
     data.central[0].name = short_and_long()[1].clone();
     let unused = &mut data.central[1];
     unused.name = short_and_long()[1].clone();
