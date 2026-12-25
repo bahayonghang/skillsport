@@ -1,13 +1,17 @@
 //! Fixed-row virtual list (`DESIGN.md` "Do": long lists are virtualized with
-//! a fixed row height and same-height skeletons).
+//! a fixed row height, rows as wide as the list and same-height skeletons).
 //!
 //! Wraps gpui-component's `v_virtual_list`; [`FixedRows`] caches the size
-//! vector so a re-render with the same row count does not rebuild it.
+//! vector so a re-render with the same row count does not rebuild it, and
+//! [`ListRow`] makes every row as wide as the list.
 
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui::{size, Context, ElementId, Entity, IntoElement, Pixels, Render, Size, Window};
+use gpui::{
+    relative, size, AnyElement, Context, ElementId, Entity, IntoElement, Length, Pixels, Render,
+    Size, Styled, Window,
+};
 use gpui_component::{v_virtual_list, VirtualList};
 
 pub use gpui_component::VirtualListScrollHandle;
@@ -39,8 +43,49 @@ impl FixedRows {
     }
 }
 
+/// A row of a [`virtual_list`], at least as wide as the list.
+///
+/// The library lays out each row on its own, so a flex row that names no width
+/// is as wide as its content: a short one leaves the rest of the list empty, a
+/// long one pushes its last buttons out of sight. The width goes on the row
+/// itself; a wrapper would add a box to lay out for every row.
+///
+/// Any element with styles converts into a row. A list with several kinds of
+/// rows returns `ListRow`s where it would return `AnyElement`s.
+pub struct ListRow(AnyElement);
+
+impl<E: IntoElement + Styled> From<E> for ListRow {
+    fn from(mut row: E) -> Self {
+        let list_width = Length::from(relative(1.));
+        let style = row.style();
+        if style.size.width.is_none() {
+            // Not a minimum: long content would still widen the row. A `min_w`
+            // of the row's own applies on top, for a table that scrolls
+            // sideways.
+            style.size.width = Some(list_width);
+        } else if style
+            .min_size
+            .width
+            .is_none_or(|min| min == Pixels::ZERO.into())
+        {
+            style.min_size.width = Some(list_width);
+        }
+        Self(row.into_any_element())
+    }
+}
+
+impl IntoElement for ListRow {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        self.0
+    }
+}
+
 /// A vertical virtual list over `rows`. `render_rows` gets the visible range
-/// and returns one element per index, each exactly the row height.
+/// and returns one element per index, each exactly the row height. Rows are as
+/// wide as the list; one that needs more says so with `w` or `min_w`, and the
+/// list then scrolls sideways.
 pub fn virtual_list<V, R, E>(
     view: Entity<V>,
     id: impl Into<ElementId>,
@@ -50,9 +95,14 @@ pub fn virtual_list<V, R, E>(
 where
     V: Render,
     R: Fn(&mut V, Range<usize>, &mut Window, &mut Context<V>) -> Vec<E> + 'static,
-    E: IntoElement,
+    E: Into<ListRow>,
 {
-    v_virtual_list(view, id, rows, render_rows)
+    v_virtual_list(view, id, rows, move |view, range, window, cx| {
+        render_rows(view, range, window, cx)
+            .into_iter()
+            .map(Into::<ListRow>::into)
+            .collect()
+    })
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use skillport_desktop::{
 };
 use std::sync::{Arc, Mutex};
 use support::shell::{mount_shell_with, ShellOptions};
-use support::ui::{click, modal_ids, press, redraw};
+use support::ui::{bounds, click, modal_ids, press, redraw};
 
 fn wait(cx: &mut VisualTestContext, tag: &'static str) {
     for _ in 0..250 {
@@ -127,11 +127,18 @@ impl Source for Fixture {
                     names
                         .into_iter()
                         .map(|skill_name| SkillsCliRemovePlan {
+                            // More copies than fit side by side in the panel.
+                            retained_direct_copies: (0..8)
+                                .filter(|_| skill_name == "stale")
+                                .map(|n| SkillsCliRemovePlacementSummary {
+                                    agent_id: format!("agent-{n}"),
+                                    display_name: format!("Platform {n}"),
+                                })
+                                .collect(),
                             skill_name,
                             confirmable: true,
                             owned_canonical: true,
                             managed_placements: vec![],
-                            retained_direct_copies: vec![],
                             conflicts: vec![],
                         })
                         .collect(),
@@ -197,6 +204,12 @@ fn cleanup_previews_only_stale_rows_by_default(cx: &mut TestAppContext) {
     tap(cx, "cli-cleanup");
     tap(cx, "cli-cleanup-review");
     wait(cx, "cli-remove-confirm");
+    let surface = bounds(cx, "modal-surface");
+    let (first, last) = (bounds(cx, "cli-kept-0-0"), bounds(cx, "cli-kept-0-7"));
+    assert!(
+        last.top() == first.top() && last.right() < surface.right(),
+        "kept copies share one line inside {surface:?}: {first:?} to {last:?}"
+    );
     press(cx, "escape");
     assert_eq!(fixture.0.lock().unwrap().as_slice(), ["list", "plan:stale"]);
 }

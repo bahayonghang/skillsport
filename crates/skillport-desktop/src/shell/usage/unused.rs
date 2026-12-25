@@ -137,7 +137,12 @@ impl Page {
         )
         .track_scroll(&self.unused.scroll)
         .size_full();
-        body.child(div().h(h * n.min(6) as f32).child(list))
+        body.child(
+            div()
+                .debug_selector(|| "usage-unused-list".into())
+                .h(h * n.min(6) as f32)
+                .child(list),
+        )
     }
     fn unused_row(&self, index: usize, h: Pixels, cx: &Context<Self>) -> Div {
         let row_info = &self.unused.projection.rows[index];

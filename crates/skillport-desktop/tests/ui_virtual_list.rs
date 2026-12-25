@@ -1,6 +1,6 @@
-//! A `virtual_list` inside a page that scrolls too, as in the update center
-//! and the usage page: which of the two the wheel moves, and what the
-//! keyboard brings into view.
+//! `virtual_list`: how wide its rows are, and the list inside a page that
+//! scrolls too, as in the update center and the usage page: which of the two
+//! the wheel moves, and what the keyboard brings into view.
 
 mod support;
 
@@ -164,4 +164,121 @@ fn scrolling_to_a_row_shows_it_whole_and_moves_no_further(cx: &mut TestAppContex
     // Above the visible part: it lines up with the top edge.
     show(cx, 4);
     assert!((bounds(cx, "row-4").top() - list.top()).abs() <= px(1.));
+}
+
+/// A list that fills its window, with rows drawn by `draw`.
+struct Rows {
+    rows: FixedRows,
+    scroll: VirtualListScrollHandle,
+    draw: fn(usize) -> gpui::Div,
+}
+
+impl Render for Rows {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let draw = self.draw;
+        gpui::div()
+            .size_full()
+            .debug_selector(|| "list".into())
+            .child(
+                virtual_list(
+                    cx.entity(),
+                    "rows",
+                    self.rows.sizes(ROWS),
+                    move |_, range, _, _| {
+                        range
+                            .map(|index| draw(index).debug_selector(move || format!("row-{index}")))
+                            .collect()
+                    },
+                )
+                .track_scroll(&self.scroll),
+            )
+    }
+}
+
+fn rows(cx: &mut TestAppContext, draw: fn(usize) -> gpui::Div) -> &mut VisualTestContext {
+    let (_, cx) = mount(cx, |_, _| Rows {
+        rows: FixedRows::new(ROW),
+        scroll: VirtualListScrollHandle::new(),
+        draw,
+    });
+    resize(cx, 400.);
+    cx
+}
+
+fn resize(cx: &mut VisualTestContext, width: f32) {
+    cx.simulate_resize(gpui::size(px(width), px(300.)));
+    // The library measures at the width of the frame before.
+    redraw(cx);
+    redraw(cx);
+}
+
+/// A line of content and a button after it: 100 px of content in even rows,
+/// 900 px in odd ones. Says nothing about its own width.
+fn uneven(index: usize) -> gpui::Div {
+    let content = if index.is_multiple_of(2) { 100. } else { 900. };
+    gpui::div()
+        .h(ROW)
+        .flex()
+        .items_center()
+        .child(
+            gpui::div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(gpui::div().w(px(content)).h(px(8.))),
+        )
+        .child(
+            gpui::div()
+                .debug_selector(move || format!("end-{index}"))
+                .child(IconButton::new(
+                    ("open", index),
+                    IconName::ArrowRight,
+                    format!("Open {index}"),
+                )),
+        )
+}
+
+#[gpui::test]
+fn a_row_that_names_no_width_is_as_wide_as_the_list(cx: &mut TestAppContext) {
+    let cx = rows(cx, uneven);
+    for width in [400., 1000., 300.] {
+        resize(cx, width);
+        let list = bounds(cx, "list");
+        assert_eq!(list.size.width, px(width));
+        for (row, end) in [("row-0", "end-0"), ("row-1", "end-1")] {
+            let (row, end) = (bounds(cx, row), bounds(cx, end));
+            assert_eq!((row.left(), row.right()), (list.left(), list.right()));
+            assert_eq!(end.right(), list.right(), "the button ends the row");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_row_may_be_wider_than_the_list_but_not_narrower(cx: &mut TestAppContext) {
+    let cx = rows(cx, |index| {
+        let row = gpui::div().h(ROW).flex();
+        match index {
+            0 => row.w(px(1000.)),
+            1 => row.min_w(px(1000.)),
+            2 => row.w_full().min_w(px(1000.)),
+            3 => row.w(px(100.)),
+            _ => row.w(px(100.)).min_w_0(),
+        }
+    });
+    for wide in ["row-0", "row-1", "row-2"] {
+        assert_eq!(bounds(cx, wide).size.width, px(1000.), "{wide}");
+    }
+    for narrow in ["row-3", "row-4"] {
+        assert_eq!(bounds(cx, narrow).size.width, px(400.), "{narrow}");
+    }
+
+    // The rest of a wide row is a sideways scroll away.
+    let list = bounds(cx, "list");
+    cx.simulate_event(ScrollEvent {
+        position: list.center(),
+        delta: ScrollDelta::Pixels(point(px(-5000.), px(0.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    assert_eq!(bounds(cx, "row-0").right(), list.right());
 }

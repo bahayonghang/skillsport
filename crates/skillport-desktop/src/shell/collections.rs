@@ -20,8 +20,8 @@ use crate::{
     },
 };
 use gpui::{
-    div, AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Window,
+    div, AnyElement, AppContext as _, Context, Div, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
 mod batch;
@@ -165,24 +165,25 @@ impl Page {
         cx.notify();
     }
 
-    fn row(&self, i: usize, cx: &Context<Self>) -> AnyElement {
+    fn row(&self, i: usize, cx: &Context<Self>) -> Div {
         let m = self.model.read(cx);
         let Some(row) = m.rows.as_ref().and_then(|rows| rows.get(i)) else {
-            return div().into_any_element();
+            return div();
         };
         let id = row.id.clone();
-        NavRow::new(
-            ("collection", i),
-            row.name.clone(),
-            NavIcon::Glyph(Glyph::Layers),
+        div().child(
+            NavRow::new(
+                ("collection", i),
+                row.name.clone(),
+                NavIcon::Glyph(Glyph::Layers),
+            )
+            .automation_id(format!("collection-row-{i}"))
+            .selected(m.pane.id() == Some(&id))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.model
+                    .update(cx, |m, cx| m.select(Some(id.clone()), cx))
+            })),
         )
-        .automation_id(format!("collection-row-{i}"))
-        .selected(m.pane.id() == Some(&id))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.model
-                .update(cx, |m, cx| m.select(Some(id.clone()), cx))
-        }))
-        .into_any_element()
     }
 
     fn add(&self, w: &mut Window, cx: &mut Context<Self>) {

@@ -9,7 +9,7 @@ use gpui::{
     Window,
 };
 use skillport_desktop::ui::{Button, Checkbox, IconButton, IconName, Segmented, Switch};
-use support::ui::{focus, is_focused, mount, press, Log};
+use support::ui::{bounds, focus, is_focused, mount, press, Log};
 
 struct Controls {
     go: FocusHandle,
@@ -212,4 +212,22 @@ fn filter_tabs_support_roving_arrow_keys_and_pointer_clicks(cx: &mut TestAppCont
     support::ui::click(cx, local.x, local.y);
     assert_eq!(cx.update(|_, cx| view.read(cx).source), 1);
     assert_eq!(log.entries().last().map(String::as_str), Some("source:1"));
+}
+
+/// A checkbox in a box narrower than its label.
+struct Narrow;
+
+impl Render for Narrow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::div().w(gpui::px(160.)).truncate().child(
+            Checkbox::new("narrow", false).label("a label much longer than the box around it"),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_long_label_is_cut_to_the_width_of_its_checkbox(cx: &mut TestAppContext) {
+    let (_, cx) = mount(cx, |_, _| Narrow);
+    let label = bounds(cx, "toggle-label");
+    assert!(label.right() <= gpui::px(160.), "{label:?}");
 }

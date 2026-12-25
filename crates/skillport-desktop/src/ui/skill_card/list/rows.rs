@@ -21,7 +21,8 @@ use crate::perf;
 use crate::theme::tokens::{radius, skill_card as geo, spacing};
 use crate::theme::typography;
 use crate::ui::{
-    skeleton_rows, virtual_list, Button, IconName, MenuItem, PageHeader, Segmented, Skeleton,
+    skeleton_rows, virtual_list, Button, IconName, ListRow, MenuItem, PageHeader, Segmented,
+    Skeleton,
 };
 
 impl<S: Scenario> CardList<S> {
@@ -91,7 +92,7 @@ impl<S: Scenario> CardList<S> {
         rows: Range<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> Vec<ListRow> {
         rows.map(|row| match self.layout.lines[row].clone() {
             Line::Heading(index) => {
                 let group = &self.layout.sections[index];
@@ -138,7 +139,7 @@ impl<S: Scenario> CardList<S> {
                         ),
                     )
                     .children(controls)
-                    .into_any_element()
+                    .into()
             }
             Line::Note(index) => {
                 let note = self.layout.sections[index].note.clone();
@@ -147,10 +148,10 @@ impl<S: Scenario> CardList<S> {
                     .h(geo::ROW_H)
                     .px(geo::GRID_PAD)
                     .children(note.map(|draw| draw(window, cx)))
-                    .into_any_element()
+                    .into()
             }
             Line::Cards(items) if self.presentation == Presentation::List => {
-                self.card(items.start, window, cx).into_any_element()
+                self.card(items.start, window, cx).into_row(cx).into()
             }
             Line::Cards(items) => {
                 let columns = self.columns;
@@ -172,9 +173,9 @@ impl<S: Scenario> CardList<S> {
                             .p(geo::GRID_PAD)
                             .border_1()
                     }))
-                    .into_any_element()
+                    .into()
             }
-            Line::Spacer => div().w_full().h(self.bottom_clearance).into_any_element(),
+            Line::Spacer => div().w_full().h(self.bottom_clearance).into(),
         })
         .collect()
     }

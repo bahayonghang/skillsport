@@ -167,7 +167,7 @@ impl Install {
         }));
     }
 
-    fn candidate(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+    fn candidate(&self, index: usize, cx: &Context<Self>) -> Div {
         let skill = &self.candidates[index];
         let id = skill.id.clone();
         let selected = self.skill.as_ref() == Some(&id);
@@ -188,7 +188,6 @@ impl Install {
                         })
                     }),
             )
-            .into_any_element()
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {

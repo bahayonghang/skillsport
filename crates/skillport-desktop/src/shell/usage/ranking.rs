@@ -131,6 +131,7 @@ impl Page {
             .child(row().flex_wrap().child(filters).child(sort));
         let mut group = div()
             .id("usage-ranking")
+            .debug_selector(|| "usage-ranking".into())
             .role(Role::List)
             .aria_label(t(k::panels::topSkills))
             .track_focus(&self.rank_focus)
@@ -163,7 +164,7 @@ impl Page {
         panel
     }
 
-    fn rank_row(&self, i: usize, h: Pixels, w: &Window, cx: &Context<Self>) -> AnyElement {
+    fn rank_row(&self, i: usize, h: Pixels, w: &Window, cx: &Context<Self>) -> Div {
         let page = self.snapshot.as_ref().unwrap();
         let r = &page.overview.top_skills[self.rank[i]];
         let tokens = theme::tokens(cx);
@@ -219,12 +220,17 @@ impl Page {
         if self.active == i && self.rank_focus.is_focused(w) {
             root = root.shadow(ui::ring(tokens.accent))
         }
-        let mut line = row().h(h).border_b_1().border_color(tokens.divider).child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .child(ui::with_tooltip(("usage-tip", i), tip, root)),
-        );
+        let mut line = row()
+            .debug_selector(move || format!("usage-rank-line-{i}"))
+            .h(h)
+            .border_b_1()
+            .border_color(tokens.divider)
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .child(ui::with_tooltip(("usage-tip", i), tip, root)),
+            );
         if let Some(id) = r.resolved_skill_id.as_deref() {
             let key = SkillKey::central(id);
             let button = IconButton::new(
@@ -247,7 +253,7 @@ impl Page {
         } else {
             line = line.child(div().w(size::CONTROL_H))
         }
-        line.into_any_element()
+        line
     }
     pub(super) fn details(
         &self,

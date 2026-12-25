@@ -254,15 +254,15 @@ impl Wizard {
         let mut entry = row().h(size::LIST_ROW).overflow_hidden();
         if state.confirming {
             if !choice.selected {
-                return entry.child(note(s.skill_name.clone(), cx));
+                return entry.child(note(s.skill_name.clone(), cx).truncate());
             }
             return entry
-                .child(s.skill_name.clone())
-                .child(if s.conflict.is_none() {
+                .child(div().truncate().child(s.skill_name.clone()))
+                .child(div().truncate().child(if s.conflict.is_none() {
                     t(k::githubImportStatusReady)
                 } else {
                     decision(choice)
-                });
+                }));
         }
         let model = self.shared.model.clone();
         entry = entry.child(
@@ -281,19 +281,28 @@ impl Wizard {
             .plugin_name()
             .map(|plugin| format!("{plugin} / {}", s.skill_name))
             .unwrap_or_else(|| s.skill_name.clone());
-        let b = Button::new(("inspect-skill", index), name).on_click(cx.listener(
-            move |p, _, w, cx| {
+        let tip = SharedString::from(name.clone());
+        let b = Button::new(("inspect-skill", index), name)
+            .full_width()
+            .on_click(cx.listener(move |p, _, w, cx| {
                 p.shared.model.update(cx, |m, cx| m.select(index, cx));
                 p.sync_name(w, cx);
-            },
-        ));
+            }));
         entry
             .debug_selector(move || format!("github-skill-{index}"))
-            .child(if state.selected == index {
-                b.primary()
-            } else {
-                b.ghost()
-            })
+            .child(
+                ui::with_tooltip(
+                    ("skill-name", index),
+                    tip,
+                    if state.selected == index {
+                        b.primary()
+                    } else {
+                        b.ghost()
+                    },
+                )
+                .flex_1()
+                .min_w_0(),
+            )
     }
     fn sync_name(&self, w: &mut Window, cx: &mut Context<Self>) {
         let state = &self.shared.model.read(cx).wizard;

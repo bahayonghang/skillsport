@@ -91,7 +91,7 @@ pub use status::{Badge, StatusChip, Tone};
 pub use toast::{Toast, ToastKind};
 pub use toggle::{Checkbox, Radio, Switch, ToggleHandler};
 pub use tooltip::{flat_tooltip, with_tooltip};
-pub use virtual_list::{virtual_list, FixedRows, VirtualListScrollHandle};
+pub use virtual_list::{virtual_list, FixedRows, ListRow, VirtualListScrollHandle};
 
 /// Key bindings and the overlay layer. Call once per application.
 pub fn init(cx: &mut gpui::App) {

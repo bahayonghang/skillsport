@@ -186,14 +186,15 @@ impl Install {
             .retain(|id| self.targets.iter().any(|(agent, _)| id == agent));
         cx.notify();
     }
-    fn platform(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+    fn platform(&self, index: usize, cx: &Context<Self>) -> Div {
         let (id, name) = self.targets[index].clone();
         let label = format!("vault-platform-{id}");
         let handle = cx.entity();
-        row()
-            .h(size::LIST_ROW)
-            .child(
-                div().debug_selector(move || label.clone()).child(
+        row().h(size::LIST_ROW).child(
+            div()
+                .debug_selector(move || label.clone())
+                .truncate()
+                .child(
                     ui::Checkbox::new(("target", index), self.checked.contains(&id))
                         .label(name)
                         .disabled(self.locked.get())
@@ -208,8 +209,7 @@ impl Install {
                             })
                         }),
                 ),
-            )
-            .into_any_element()
+        )
     }
     fn method(&self, symlink: bool, cx: &Context<Self>) -> Div {
         let id = if symlink { "vault-link" } else { "vault-copy" };

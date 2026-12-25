@@ -529,7 +529,7 @@ impl Tags {
                                 Status::Failed => k::failed,
                             };
                             line().h(size::NAV_ROW).child(note(t(label), cx)).child(
-                                div().truncate().child(
+                                div().flex_1().truncate().child(
                                     central
                                         .library()
                                         .and_then(|l| l.rows.iter().find(|r| r.skill.id == *id))

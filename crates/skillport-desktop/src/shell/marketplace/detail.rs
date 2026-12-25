@@ -146,6 +146,7 @@ impl Render for Detail {
                                     let path = file.path.clone();
                                     let b = Button::new(("remote-file", i), path.clone())
                                         .disabled(file.is_dir)
+                                        .full_width()
                                         .ghost()
                                         .on_click(cx.listener(move |p, _, _, cx| {
                                             p.shared.model.update(cx, |m, cx| {
@@ -157,7 +158,15 @@ impl Render for Detail {
                                             .h(size::LIST_ROW)
                                             .overflow_hidden()
                                             .debug_selector(move || format!("market-file-{i}"))
-                                            .child(b),
+                                            .child(
+                                                ui::with_tooltip(
+                                                    ("remote-file-path", i),
+                                                    file.path.clone().into(),
+                                                    b,
+                                                )
+                                                .flex_1()
+                                                .min_w_0(),
+                                            ),
                                     )
                                 })
                                 .collect()
