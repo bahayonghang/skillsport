@@ -1,10 +1,14 @@
 //! Mounted shell, with all usage reads and mutations backed by synthetic data.
 #[path = "usage_page/aside.rs"]
 mod aside;
+#[path = "usage_page/columns.rs"]
+mod columns;
 #[path = "usage_page/fixture.rs"]
 mod fixture;
 #[path = "usage_page/layout.rs"]
 mod layout;
+#[path = "usage_page/narrow.rs"]
+mod narrow;
 #[path = "usage_page/rows.rs"]
 mod rows;
 #[path = "usage_page/states.rs"]
@@ -52,7 +56,7 @@ fn browse_the_entire_ranking_and_return_from_inline_detail(cx: &mut TestAppConte
 fn heatmap_exposes_daily_values_across_years_and_keeps_compact_detail_independent(
     cx: &mut TestAppContext,
 ) {
-    let (_, cx) = open(cx, &Usage::new(Data::skills(3)));
+    let (_, cx) = open_wide(cx, &Usage::new(Data::skills(3)));
     wait(cx, "usage-heat-111");
     assert!(cx.debug_bounds("usage-heat-112").is_none());
     tap(cx, "usage-heat-28");

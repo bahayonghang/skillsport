@@ -32,11 +32,12 @@ pub const HEAD_H: Pixels = px(32.);
 /// Arrow of the column a table is sorted by.
 pub const ARROW: Pixels = px(12.);
 
-/// Content width (`window_width - sidebar_width`) at or above which the
-/// activity and the recent calls sit beside the list instead of below it.
-pub const SPLIT_MIN_W: Pixels = px(824.);
-/// The part of the width inside the page padding that goes to that column,
-/// and the limits of what it gets.
+/// Content width at or above which the activity and the recent calls are a
+/// column beside the list. Below it they are a tab. The content is what the
+/// sidebar and the page padding leave of the window.
+pub const SPLIT_MIN_W: Pixels = px(940.);
+/// The part of the content width that goes to that column, and the limits of
+/// what it gets.
 pub const ASIDE_SHARE: f32 = 0.28;
 pub const ASIDE_MIN_W: Pixels = px(360.);
 pub const ASIDE_MAX_W: Pixels = px(520.);
@@ -44,11 +45,13 @@ pub const ASIDE_MAX_W: Pixels = px(520.);
 pub const HEAT_AXIS_W: Pixels = px(40.);
 /// Rows a list keeps in a window too short for them; the page scrolls instead.
 pub const LIST_MIN_ROWS: f32 = 5.;
-/// The same for the recent calls below the heatmap.
+/// The same for the recent calls.
 pub const RECENT_MIN_ROWS: f32 = 2.;
 
-/// How wide the column beside the list is in a page of width `page` inside its
-/// padding. Whole pixels, so that the heatmap in it is drawn sharp.
-pub fn aside_w(page: Pixels) -> Pixels {
-    (page * ASIDE_SHARE).clamp(ASIDE_MIN_W, ASIDE_MAX_W).round()
+/// How wide the column beside the list is, by the content width. Whole pixels,
+/// so that the heatmap in it is drawn sharp.
+pub fn aside_w(content: Pixels) -> Pixels {
+    (content * ASIDE_SHARE)
+        .clamp(ASIDE_MIN_W, ASIDE_MAX_W)
+        .round()
 }

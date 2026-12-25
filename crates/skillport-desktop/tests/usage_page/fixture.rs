@@ -50,6 +50,15 @@ pub fn days_ago(days: i64) -> i64 {
     chrono::Utc::now().timestamp_millis() - days * 86_400_000
 }
 
+/// A moment as the page writes it.
+pub fn local(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .unwrap()
+        .with_timezone(&chrono::Local)
+        .format("%Y-%m-%d %H:%M")
+        .to_string()
+}
+
 /// A name that fits any row and one that fits none.
 pub fn short_and_long() -> [String; 2] {
     ["a".into(), "a-name-that-does-not-fit-in-one-row-".repeat(8)]
@@ -387,7 +396,8 @@ impl Source for Usage {
     }
 }
 
-/// The shell on the usage page, 1200 x 800.
+/// The shell on the usage page, 1200 x 800 as the application starts. That is
+/// too narrow for a column beside the list.
 pub fn open<'a>(cx: &'a mut TestAppContext, usage: &Usage) -> (Harness, &'a mut VisualTestContext) {
     mount_shell_with(
         cx,
@@ -397,6 +407,16 @@ pub fn open<'a>(cx: &'a mut TestAppContext, usage: &Usage) -> (Harness, &'a mut 
             ..Default::default()
         },
     )
+}
+
+/// The same in a window with the column, 1280 x 800.
+pub fn open_wide<'a>(
+    cx: &'a mut TestAppContext,
+    usage: &Usage,
+) -> (Harness, &'a mut VisualTestContext) {
+    let (harness, cx) = open(cx, usage);
+    resize(cx, 1280., 800.);
+    (harness, cx)
 }
 
 pub fn resize(cx: &mut VisualTestContext, width: f32, height: f32) {

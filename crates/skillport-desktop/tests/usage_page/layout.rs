@@ -100,15 +100,17 @@ fn fills(cx: &mut VisualTestContext, list: &'static str, row: &'static str) {
 fn either_list_fills_the_window_below_the_tabs(cx: &mut TestAppContext) {
     let (_, cx) = open(cx, &Usage::new(Data::skills(1000).with_unused(1000)));
     wait(cx, "usage-rank-0");
-    for height in [800., 1300., 2000.] {
-        resize(cx, 1200., height);
-        tap(cx, "usage-tabs-0");
-        fills(cx, "usage-ranking", "usage-rank-line-0");
-        tap(cx, "usage-tabs-1");
-        wait(cx, "usage-unused-0");
-        fills(cx, "usage-unused-list", "usage-unused-0");
-        // Only the rows in sight exist.
-        assert!(!has(cx, "usage-unused-100"));
+    for width in [1200., 1280.] {
+        for height in [800., 1300., 2000.] {
+            resize(cx, width, height);
+            tap(cx, "usage-tabs-0");
+            fills(cx, "usage-ranking", "usage-rank-line-0");
+            tap(cx, "usage-tabs-1");
+            wait(cx, "usage-unused-0");
+            fills(cx, "usage-unused-list", "usage-unused-0");
+            // Only the rows in sight exist.
+            assert!(!has(cx, "usage-unused-100"));
+        }
     }
 }
 
@@ -116,8 +118,8 @@ fn either_list_fills_the_window_below_the_tabs(cx: &mut TestAppContext) {
 fn a_short_window_keeps_five_rows_and_scrolls_the_page_to_the_last_one(cx: &mut TestAppContext) {
     let (_, cx) = open(cx, &Usage::new(Data::skills(30).with_unused(30)));
     wait(cx, "usage-rank-0");
-    // With the activity beside the list, and below it.
-    for width in [1200., 800.] {
+    // With the activity beside the list, and in a tab of its own.
+    for width in [1280., 800.] {
         resize(cx, width, 480.);
         for (tab, list, first, last) in [
             (
@@ -169,14 +171,17 @@ fn the_keyboard_reaches_the_last_row_of_a_short_window(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_narrow_window_puts_the_activity_below_a_list_that_fills_the_first_screen(
+fn a_narrow_window_has_the_activity_in_a_tab_and_a_list_that_fills_the_page(
     cx: &mut TestAppContext,
 ) {
     let (_, cx) = open(cx, &Usage::new(Data::skills(1000)));
     wait(cx, "usage-rank-0");
     resize(cx, 1000., 800.);
     fills(cx, "usage-ranking", "usage-rank-line-0");
-    assert!(bounds(cx, "usage-aside").top() >= bounds(cx, "usage-list").bottom());
+    // Nothing is below it.
+    wheel_page(cx, px(-2000.));
+    fills(cx, "usage-ranking", "usage-rank-line-0");
+    tap(cx, "usage-tabs-2");
     wheel_page(cx, px(-2000.));
     let last = bounds(cx, "usage-recent-1");
     assert!(last.bottom() <= px(800.), "{last:?}");
@@ -184,7 +189,7 @@ fn a_narrow_window_puts_the_activity_below_a_list_that_fills_the_first_screen(
 
 #[gpui::test]
 fn the_blocks_keep_the_page_padding_and_the_gaps(cx: &mut TestAppContext) {
-    let (_, cx) = open(cx, &Usage::new(Data::skills(1000)));
+    let (_, cx) = open_wide(cx, &Usage::new(Data::skills(1000)));
     wait(cx, "usage-rank-0");
     let [page, figures, sources, tabs, list, aside, rows] = [
         "usage-scroll",
@@ -222,10 +227,7 @@ fn the_blocks_keep_the_page_padding_and_the_gaps(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_header_names_the_target_and_the_scan(cx: &mut TestAppContext) {
     let data = Data::skills(3);
-    let scanned = chrono::DateTime::from_timestamp_millis(data.scanned_at.unwrap())
-        .unwrap()
-        .with_timezone(&chrono::Local)
-        .format("%Y-%m-%d %H:%M");
+    let scanned = local(data.scanned_at.unwrap());
     let usage = Usage::new(data);
     let (_, cx) = open(cx, &usage);
     wait(cx, "usage-rank-0");
@@ -381,7 +383,7 @@ fn tabs_and_routes_come_back_to_the_same_rows(cx: &mut TestAppContext) {
 fn placeholders_stand_where_the_content_comes(cx: &mut TestAppContext) {
     let usage = Usage::new(Data::skills(30).with_unused(30));
     usage.hold(Some(|_| true));
-    let (_, cx) = open(cx, &usage);
+    let (_, cx) = open_wide(cx, &usage);
     let blocks = |cx: &mut VisualTestContext| {
         [
             "usage-figures",

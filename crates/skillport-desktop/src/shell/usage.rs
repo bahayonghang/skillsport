@@ -18,14 +18,15 @@ use crate::{
     views::usage::{self as view, Filter, Order, Sort},
 };
 use gpui::{
-    div, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle,
-    ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    div, prelude::FluentBuilder as _, AnyElement, App, Context, Div, Entity, EventEmitter,
+    FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
+    Point, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 use skillport_core::services::usage::{
     aggregate::RecentSkillCall, UsagePageSnapshot, UsageSkillMatchStatus as Match,
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 mod activity;
 mod chart;
 mod detail;
@@ -34,7 +35,7 @@ mod ranking;
 mod sources;
 mod table;
 mod unused;
-use layout::{cover, list_note, message, rows_area, Tab};
+use layout::{cover, list_note, message, rows_area, Pane, Sight, Tab};
 gpui::actions!(usage, [NextTab, PrevTab]);
 const RANKING: &str = "UsageRanking";
 pub(super) fn bind_keys(cx: &mut App) {
@@ -50,18 +51,29 @@ pub(super) struct Page {
     visible: bool,
     /// Like the filters, kept until the application closes.
     tab: Tab,
+    /// The third tab was chosen after that. Where the activity has a column
+    /// instead, the list of `tab` is open.
+    activity: bool,
     page_scroll: ScrollHandle,
-    /// Where the page was scrolled to when a detail came up above the tabs.
-    detail_from: Option<Point<Pixels>>,
-    /// The projects of the open detail.
+    /// Where the page was scrolled to when a detail took the list's place.
+    list_at: Option<Point<Pixels>>,
+    /// What the page scrolls to once it is laid out.
+    sight: Option<Sight>,
+    /// The figures of the open detail, and the projects at their end.
+    detail_scroll: ScrollHandle,
     projects: VirtualListScrollHandle,
-    recent_focus: std::collections::HashMap<u64, FocusHandle>,
+    recent_focus: HashMap<u64, CallFocus>,
     /// Kept while a detail stands in for the calls.
     recent_scroll: ScrollHandle,
     recent_origin: Option<u64>,
     width: Pixels,
-    /// Of the open tab's list, as last laid out.
-    list_width: Pixels,
+    /// The width and what was in the list's place in the last frame, and
+    /// whether that was new to a page that was open already.
+    shape: (Pixels, Pane),
+    moved: bool,
+    /// The focus of a control that is gone went to the list or the activity.
+    /// Nobody went there, so nothing scrolls.
+    handed_over: bool,
     snapshot: Option<Arc<UsagePageSnapshot>>,
     rank: Vec<usize>,
     order: Order<Sort>,
@@ -80,6 +92,14 @@ pub(super) struct Page {
     compact: chart::Chart,
 }
 impl EventEmitter<SkillKey> for Page {}
+
+/// The controls of a recent call. The keyboard brings the call into sight,
+/// whichever of them it comes to.
+struct CallFocus {
+    call: FocusHandle,
+    open: FocusHandle,
+    _on_focus: [Subscription; 2],
+}
 
 fn stack() -> Div {
     div().flex().flex_col().min_w_0().gap(spacing::SM)
@@ -132,6 +152,31 @@ fn heading(text: SharedString) -> impl IntoElement {
         .text_role(TextRole::Title)
         .child(text)
 }
+/// An area that scrolls inside the page. As around a virtual list, the wheel
+/// moves the page only once the area is at its end.
+fn scroll_area(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
+    let area = scroll.clone();
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .absolute()
+        .size_full()
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .on_scroll(move |event, window, cx| {
+            // The area has moved by now, past its end if that was near.
+            let by = event.delta.pixel_delta(window.line_height()).y;
+            let before = area.offset().y - by;
+            let end = if by < Pixels::ZERO {
+                -area.max_offset().y
+            } else {
+                Pixels::ZERO
+            };
+            if before != end {
+                cx.stop_propagation()
+            }
+        })
+}
 /// Height of a line of `role`, at any text size.
 fn line(role: TextRole) -> Pixels {
     role.scaled_size() * role.line_height()
@@ -172,21 +217,30 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&model, |p, m, cx| {
-            let next = &m.read(cx).page;
-            if !matches!((&p.snapshot,next),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
-                p.snapshot = next.clone();
-                let keys = next
+        cx.observe_in(&model, window, |p, m, w, cx| {
+            let next = m.read(cx).page.clone();
+            if !matches!((&p.snapshot,&next),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
+                p.snapshot = next;
+                let keys = p
+                    .snapshot
                     .as_ref()
                     .map(|data| view::recent_keys(&data.recent))
                     .unwrap_or_default();
                 p.recent_focus.retain(|key, _| keys.contains(key));
                 for key in keys {
-                    p.recent_focus
-                        .entry(key)
-                        .or_insert_with(|| cx.focus_handle().tab_stop(true));
+                    p.recent_focus.entry(key).or_insert_with(|| {
+                        let [call, open] = [(); 2].map(|_| cx.focus_handle().tab_stop(true));
+                        let _on_focus = [&call, &open].map(|control| {
+                            cx.on_focus(control, w, move |p, w, cx| p.call_focused(key, w, cx))
+                        });
+                        CallFocus {
+                            call,
+                            open,
+                            _on_focus,
+                        }
+                    });
                 }
-                let days = next.as_ref().map_or(&[][..], |p| &p.overview.heatmap);
+                let days = p.snapshot.as_ref().map_or(&[][..], |p| &p.overview.heatmap);
                 p.chart.set(days, m.read(cx).today());
                 p.reorder();
             }
@@ -239,26 +293,34 @@ impl Page {
         let rank_focus = cx.focus_handle().tab_stop(true);
         cx.on_focus(&rank_focus, window, Self::ranking_focused)
             .detach();
+        let chart = chart::Chart::new(cx);
+        cx.on_focus(&chart.focus, window, Self::chart_focused)
+            .detach();
         let unused = unused::Panel::new(cx);
         cx.on_focus_in(&unused.focus, window, Self::unused_focused)
             .detach();
-        cx.on_focus_lost(window, Self::unused_focus_lost).detach();
+        cx.on_focus_lost(window, Self::focus_lost).detach();
         Self {
             unused,
-            chart: chart::Chart::new(cx),
+            chart,
             compact: chart::Chart::new(cx),
             model,
             target,
             visible: false,
             tab: Tab::Ranking,
+            activity: false,
             page_scroll: ScrollHandle::new(),
-            detail_from: None,
+            list_at: None,
+            sight: None,
+            detail_scroll: ScrollHandle::new(),
             projects: VirtualListScrollHandle::new(),
             recent_focus: Default::default(),
             recent_scroll: ScrollHandle::new(),
             recent_origin: None,
             width: Pixels::ZERO,
-            list_width: Pixels::ZERO,
+            shape: (Pixels::ZERO, Pane::List),
+            moved: false,
+            handed_over: false,
             snapshot: None,
             rank: vec![],
             order: Order::by(Sort::Count),
@@ -277,11 +339,16 @@ impl Page {
         self.visible = visible;
         if width != self.width || enter {
             self.width = width;
+            if self.split() {
+                self.uncover_list()
+            }
             if visible {
                 cx.notify()
             }
         }
         if enter {
+            // The control that lost its focus was on the page before this one.
+            self.shape = (width, self.pane(cx));
             let state = self.target.read(cx).state();
             if state.is_resolved() && state.switching().is_none() {
                 let id = state.active().id.clone();
@@ -292,13 +359,21 @@ impl Page {
         }
     }
 
-    fn open_button(&self, id: &str, name: &str, tag: String, cx: &Context<Self>) -> Div {
+    fn open_button(
+        &self,
+        id: &str,
+        name: &str,
+        tag: String,
+        focus: Option<&FocusHandle>,
+        cx: &Context<Self>,
+    ) -> Div {
         let page = cx.entity();
         let skill = SkillKey::central(id);
         let label = t_with(k::openSkillNamed, &[("skill", name)]);
         let key = SharedString::from(tag.clone());
         div().debug_selector(move || tag.clone()).child(
             IconButton::new(key, IconName::ArrowRight, label)
+                .when_some(focus, |button, focus| button.track_focus(focus))
                 .on_click(move |_, _, cx| page.update(cx, |_, cx| cx.emit(skill.clone()))),
         )
     }

@@ -1,5 +1,6 @@
-//! The column next to the list: the last 16 weeks and the latest calls, in the
-//! height the main area has. An open detail takes their place.
+//! The last 16 weeks and the latest calls, in the height the main area has: in
+//! the column next to the list, or in the list's place while their tab is open.
+//! An open detail takes their place.
 
 use super::*;
 
@@ -12,25 +13,53 @@ fn call_height() -> Pixels {
 }
 
 impl Page {
-    pub(super) fn aside(&self, detail: Option<Div>, cx: &Context<Self>) -> Div {
-        let width = self.aside_w() - card_edges();
-        // The page is no shorter while a detail is open: the list, which is as
-        // tall as this column, must not move when one opens or closes.
-        let rows = if self.split() {
-            geo::RECENT_MIN_ROWS
-        } else {
-            geo::LIST_MIN_ROWS
+    /// The keyboard came to the days, which may be out of sight.
+    pub(super) fn chart_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.handed_over) && w.last_input_was_keyboard() {
+            self.sight = Some(Sight::Main);
+            cx.notify()
+        }
+    }
+
+    /// The keyboard came to a control of a call, which may be out of sight.
+    pub(super) fn call_focused(&mut self, key: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self
+            .snapshot
+            .as_ref()
+            .filter(|_| w.last_input_was_keyboard())
+        else {
+            return;
         };
-        let titles = (card_edges() + line(TextRole::Title) + spacing::MD) * 2.;
-        let column = stack()
+        let mut keys = view::recent_keys(&page.recent).into_iter();
+        if let Some(at) = keys.position(|other| other == key) {
+            self.recent_scroll.scroll_to_item(at);
+            self.reveal(self.recent_scroll.bounds());
+            cx.notify()
+        }
+    }
+
+    pub(super) fn aside(&self, cx: &Context<Self>) -> Div {
+        let width = self.aside_w() - card_edges();
+        let title = card_edges() + line(TextRole::Title) + spacing::MD;
+        let heatmap = title + chart::height(width);
+        let calls = title + call_height() * geo::RECENT_MIN_ROWS;
+        let (cards, height) = if self.paired() {
+            (row().items_stretch(), heatmap.max(calls))
+        } else {
+            (stack(), heatmap + spacing::XL + calls)
+        };
+        // The page is no shorter while a detail is open: a list beside it, which
+        // is as tall as this column, must not move when one opens or closes.
+        let column = cards
             .debug_selector(|| "usage-aside".into())
             .gap(spacing::XL)
-            .min_h(titles + chart::height(width) + spacing::XL + call_height() * rows);
-        if let Some(detail) = detail {
-            return column.child(detail);
+            .min_h(height);
+        if let Some((skill, data)) = &self.model.read(cx).detail {
+            return column.child(self.details(skill, data.as_ref(), cx));
         }
         let heatmap = card(cx)
             .debug_selector(|| "usage-heatmap".into())
+            .when(self.paired(), |card| card.w(self.aside_w()))
             .flex_shrink_0()
             .child(heading(t(k::panels::heatmap)));
         let (heatmap, title, calls) = match &self.snapshot {
@@ -85,18 +114,14 @@ impl Page {
         }
         let keys = view::recent_keys(&page.recent);
         let calls = page.recent.iter().zip(keys).enumerate();
-        div()
-            .id("usage-recent-list")
-            .absolute()
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.recent_scroll)
+        scroll_area("usage-recent-list", &self.recent_scroll)
             .children(calls.map(|(i, (call, key))| self.recent_call(i, call, key, cx)))
             .into_any_element()
     }
 
     fn recent_call(&self, i: usize, call: &RecentSkillCall, key: u64, cx: &Context<Self>) -> Div {
         let tokens = theme::tokens(cx);
+        let focus = &self.recent_focus[&key];
         let skill = call.skill.clone();
         let project = view::project_name(&call.project);
         let at = time(call.timestamp_ms);
@@ -142,7 +167,7 @@ impl Page {
             .debug_selector(move || format!("usage-recent-{i}"))
             .role(Role::Button)
             .aria_label(label.clone())
-            .track_focus(&self.recent_focus[&key])
+            .track_focus(&focus.call)
             .rounded(radius::CONTROL)
             .cursor_pointer()
             .hover(move |s| s.bg(tokens.hover))
@@ -157,7 +182,10 @@ impl Page {
                 cx.listener(move |p, _, w, cx| p.open_detail(skill.clone(), Some(key), w, cx)),
             );
         let open = match &call.resolved_skill_id {
-            Some(id) => self.open_button(id, &call.skill, format!("recent-open-{i}"), cx),
+            Some(id) => {
+                let tag = format!("recent-open-{i}");
+                self.open_button(id, &call.skill, tag, Some(&focus.open), cx)
+            }
             // The times stay in one column.
             None => div().w(size::CONTROL_H),
         };

@@ -132,7 +132,7 @@ fn a_header_sorts_the_whole_list_across_its_sources(cx: &mut TestAppContext) {
     }
 }
 
-const TABLE: Tags = Tags {
+pub const TABLE: Tags = Tags {
     id: "usage-unused",
     list: "usage-unused-list",
     columns: &["skill", "source", "status", "calls", "last-used"],
@@ -227,22 +227,32 @@ fn a_row_tells_what_its_columns_cut_off_or_leave_out(cx: &mut TestAppContext) {
     let mut old = called(1200, 400, platform_unused(&long, &[platform]));
     old.last_used_ms = Some(at("2025-03-04 05:06"));
     data.platforms = vec![old];
-    let (_, cx) = open(cx, &Usage::new(data));
+    let (h, cx) = open(cx, &Usage::new(data));
     tap(cx, "usage-tabs-1");
     wait(cx, "usage-unused-1");
     let source = format!("Source {platform}");
     let status = "Status Stale";
     let calls = "Total calls 1,200";
     let last = "Last used 2025-03-04 05:06";
-    for (width, columns, tip) in [
-        (2048., 5, source.clone()),
-        (1440., 5, source.clone()),
-        (1300., 4, format!("{source} · {calls}")),
-        (1200., 3, format!("{source} · {status} · {calls}")),
-        (760., 2, format!("{source} · {status} · {calls}")),
-        // Narrower than at 760, where the activity is below the list.
-        (1100., 1, format!("{source} · {status} · {calls} · {last}")),
+    for (width, sidebar, columns, tip) in [
+        (2048., 232, 5, source.clone()),
+        (1440., 232, 5, source.clone()),
+        (1300., 232, 4, format!("{source} · {calls}")),
+        (1220., 232, 3, format!("{source} · {status} · {calls}")),
+        // The list has the width of the column as well.
+        (1200., 232, 5, source.clone()),
+        (1100., 232, 5, source.clone()),
+        (760., 232, 2, format!("{source} · {status} · {calls}")),
+        // The widest sidebar in the smallest window.
+        (
+            760.,
+            320,
+            1,
+            format!("{source} · {status} · {calls} · {last}"),
+        ),
     ] {
+        h.settings
+            .update(cx, |settings, cx| settings.set_sidebar_width(sidebar, cx));
         resize(cx, width, 1300.);
         tooltip(cx, "usage-unused-1", &format!("{long}\n{tip}"));
         assert_eq!(aligned(cx, &TABLE, &[0, 1]).len(), columns, "{width}");

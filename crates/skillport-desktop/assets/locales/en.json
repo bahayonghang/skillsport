@@ -859,7 +859,8 @@
     "tabs": {
       "label": "Skill lists",
       "ranking": "Call ranking",
-      "unused": "Unused"
+      "unused": "Unused",
+      "activity": "Activity"
     },
     "platformFilter": {
       "all": "All platforms"

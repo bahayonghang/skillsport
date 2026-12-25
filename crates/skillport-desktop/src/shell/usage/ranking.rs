@@ -58,25 +58,28 @@ static TABLE: Table<Cell, Sort> = Table {
         Cell::Share,
         Cell::Status,
         Cell::LastUsed,
+        Cell::Place,
     ],
     actions: 1,
 };
 
-/// The figures of a skill as text; its name and its bar have none.
-fn figure(cell: Cell, skill: &SkillUsageSummary) -> Option<SharedString> {
+/// The figures of the skill in row `index` as text; its name and its bar have
+/// none.
+fn figure(cell: Cell, index: usize, skill: &SkillUsageSummary) -> Option<SharedString> {
     Some(match cell {
+        Cell::Place => (index + 1).to_string().into(),
         Cell::Status => t(status_key(skill.match_status)),
         Cell::Projects => view::grouped(skill.projects).into(),
         Cell::Sessions => view::grouped(skill.sessions).into(),
         Cell::LastUsed => time(skill.last_used_ms).into(),
         Cell::Calls => view::grouped(skill.count).into(),
-        Cell::Place | Cell::Skill | Cell::Share => return None,
+        Cell::Skill | Cell::Share => return None,
     })
 }
 
 /// The whole name, what the columns have no room for, and the size estimate.
-fn tip(table: &Fitted<Cell, Sort>, skill: &SkillUsageSummary) -> SharedString {
-    let mut lines = table.tip(&skill.skill, |cell| figure(cell, skill));
+fn tip(table: &Fitted<Cell, Sort>, index: usize, skill: &SkillUsageSummary) -> SharedString {
+    let mut lines = table.tip(&skill.skill, |cell| figure(cell, index, skill));
     match skill.static_token_estimate {
         Some(tokens) => {
             let count = view::grouped(tokens);
@@ -141,8 +144,9 @@ impl Page {
 
     /// The keyboard came to the list, whose row in use may be out of sight.
     pub(super) fn ranking_focused(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let handed_over = std::mem::take(&mut self.handed_over);
         // A press of the mouse is about to choose the row under it.
-        if !w.last_input_was_keyboard() || self.rank.is_empty() {
+        if handed_over || !w.last_input_was_keyboard() || self.rank.is_empty() {
             return;
         }
         self.show(self.at());
@@ -152,7 +156,7 @@ impl Page {
     fn show(&mut self, row: usize) {
         self.active = Some(row);
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        self.reveal(&self.scroll);
+        self.reveal(self.scroll.bounds());
     }
 
     fn move_to(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -269,7 +273,7 @@ impl Page {
     }
 
     pub(super) fn ranking(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let table = TABLE.fit(self.list_width);
+        let table = TABLE.fit(self.list_width());
         let page = cx.entity();
         let header = table.header(
             self.order,
@@ -332,13 +336,12 @@ impl Page {
         let calls = view::grouped(skill.count);
         let mut cells = table
             .cells(i, |cell| match cell {
-                Cell::Place => muted((i + 1).to_string(), cx),
                 Cell::Skill => div().truncate().child(skill.skill.clone()),
                 Cell::Status => status(skill.match_status, cx),
                 Cell::Share => share(i, skill.count, self.most, cx),
                 Cell::Calls => div().semibold().child(calls.clone()),
-                Cell::Projects | Cell::Sessions | Cell::LastUsed => {
-                    muted(figure(cell, skill).unwrap_or_default(), cx)
+                Cell::Place | Cell::Projects | Cell::Sessions | Cell::LastUsed => {
+                    muted(figure(cell, i, skill).unwrap_or_default(), cx)
                 }
             })
             .id(("usage-rank", i))
@@ -377,7 +380,7 @@ impl Page {
                 .child(button)
                 .into_any_element()
         });
-        let cells = ui::with_tooltip(("usage-tip", i), tip(table, skill), cells).size_full();
+        let cells = ui::with_tooltip(("usage-tip", i), tip(table, i, skill), cells).size_full();
         table
             .line(h, cells, [open], cx)
             .debug_selector(move || format!("usage-rank-line-{i}"))

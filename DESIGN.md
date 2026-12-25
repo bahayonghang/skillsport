@@ -702,6 +702,13 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - Collapse the `232 px` Settings navigation rail into a compact icon-only strip with tooltips below the narrow-pane threshold.
 - Wrap setting-card trailing controls onto their own row whenever remaining label width falls below `120 px`.
 - Switch toolbar/title strips into compact density metrics (`32 px` / `40 px` / `38 px`) on compact windows.
+- 技能使用页的断点按内容宽度算，即窗口宽减侧栏再减左右各 24 px 页边距：
+  - 940 px 及以上：列表右侧有一栏，放活动图和最近调用，打开的统计详情占用这一栏。栏宽为内容宽度的 28%，限制在 360–520 px。
+  - 940 px 以下：没有右栏，“活动”成为第三个标签，不显示数量。列表、活动和详情轮流占用同一块位置。内容宽度 744 px 及以上时，活动图与最近调用、详情的数据与项目分布左右并排，更窄时上下排列。
+  - 标签与筛选放不下一行时换行，不缩小、不裁切。
+- 数据表变窄时逐列收起，技能名在 100% 字号下至少留 200 px，放不下时先收起下一列。收起的内容在行的悬停提示里，当前排序列收起后排序不变。
+  - “调用排名”：会话、项目、比例条、状态、最近使用、序号。技能、调用次数和“打开”始终保留。
+  - “未使用”：累计调用、状态、来源、最近使用。技能、“打开”和“解除链接”始终保留。
 
 ## Known Gaps
 

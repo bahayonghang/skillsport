@@ -1,151 +1,25 @@
-//! The tables of the usage page in both languages at every text size. Text size
-//! and language belong to the whole process, so this is a test program of its
-//! own with one test in it.
-//!
-//! GPUI lays text out at 0.6 em per character in tests, which is too narrow for
-//! Chinese and too wide for a date. [`Faces`] has the widths of a real font.
+//! The usage page in both languages at every text size: its tables, its tabs and
+//! their filters. Text size and language belong to the whole process, so this
+//! is a test program of its own with one test in it.
+#[path = "usage_page/faces.rs"]
+mod faces;
 #[path = "usage_page/fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
 mod support;
+use faces::{Faces, REGULAR};
 use fixture::*;
-use gpui::{
-    px, Bounds, DevicePixels, Font, FontId, FontMetrics, FontRun, GlyphId, LineLayout,
-    NoopTextSystem, Pixels, PlatformTextSystem, RenderGlyphParams, Size, TestAppContext,
-    TestDispatcher, TextRenderingMode, VisualTestContext,
-};
+use gpui::{px, Bounds, Pixels, TestAppContext, TestDispatcher, VisualTestContext};
 use skillport_core::services::usage::UsageSkillMatchStatus as Match;
 use skillport_desktop::{
     i18n::{set_language, Language},
     theme::{
         self,
-        typography::{FontPreference, FontScale, TextRole},
+        typography::{fonts, FontPreference, FontScale, TextRole},
     },
 };
-use std::{borrow::Cow, sync::Arc};
-
-/// Microsoft YaHei UI, the widest of the faces the interface is set in.
-struct Faces;
-
-/// Its two weights, with advances in thousandths of an em.
-struct Face {
-    lower: [u16; 26],
-    upper: [u16; 26],
-    digit: u16,
-    space: u16,
-    hyphen: u16,
-    other: u16,
-}
-
-#[rustfmt::skip]
-const REGULAR: Face = Face {
-    lower: [
-        553, 639, 501, 640, 567, 347, 640, 616, 266, 267, 544, 266, 937,
-        616, 636, 639, 640, 382, 463, 373, 616, 525, 790, 507, 529, 492,
-    ],
-    upper: [
-        704, 627, 669, 762, 550, 531, 744, 773, 294, 396, 635, 513, 977,
-        813, 815, 612, 815, 653, 577, 573, 747, 676, 1018, 645, 604, 620,
-    ],
-    digit: 586,
-    space: 296,
-    hyphen: 433,
-    other: 241,
-};
-#[rustfmt::skip]
-const BOLD: Face = Face {
-    lower: [
-        578, 666, 517, 665, 582, 405, 665, 646, 296, 302, 596, 296, 982,
-        648, 657, 666, 665, 424, 494, 414, 648, 577, 852, 585, 574, 514,
-    ],
-    upper: [
-        752, 684, 673, 792, 572, 558, 765, 821, 335, 470, 693, 547, 1028,
-        848, 818, 657, 818, 698, 602, 625, 776, 715, 1076, 700, 648, 650,
-    ],
-    digit: 617,
-    space: 298,
-    hyphen: 437,
-    other: 286,
-};
-const BOLD_ID: FontId = FontId(2);
-
-impl Face {
-    fn em(&self, c: char) -> f32 {
-        let thousandths = match c {
-            'a'..='z' => self.lower[c as usize - 'a' as usize],
-            'A'..='Z' => self.upper[c as usize - 'A' as usize],
-            '0'..='9' => self.digit,
-            ' ' => self.space,
-            '-' => self.hyphen,
-            '\u{2e80}'.. => 1000,
-            _ => self.other,
-        };
-        f32::from(thousandths) / 1000.
-    }
-}
-
-impl PlatformTextSystem for Faces {
-    fn font_id(&self, font: &Font) -> gpui::Result<FontId> {
-        Ok(if font.weight.0 >= 600. {
-            BOLD_ID
-        } else {
-            FontId(1)
-        })
-    }
-    fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
-        let mut chars = text.chars();
-        let mut width = 0.;
-        for run in runs {
-            let face = if run.font_id == BOLD_ID {
-                BOLD
-            } else {
-                REGULAR
-            };
-            let mut left = run.len;
-            while left > 0 {
-                let c = chars.next().unwrap();
-                left -= c.len_utf8();
-                width += face.em(c);
-            }
-        }
-        LineLayout {
-            width: font_size * width,
-            runs: vec![],
-            ..NoopTextSystem.layout_line(text, font_size, runs)
-        }
-    }
-    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> gpui::Result<()> {
-        NoopTextSystem.add_fonts(fonts)
-    }
-    fn all_font_names(&self) -> Vec<String> {
-        NoopTextSystem.all_font_names()
-    }
-    fn font_metrics(&self, font: FontId) -> FontMetrics {
-        NoopTextSystem.font_metrics(font)
-    }
-    fn typographic_bounds(&self, font: FontId, glyph: GlyphId) -> gpui::Result<Bounds<f32>> {
-        NoopTextSystem.typographic_bounds(font, glyph)
-    }
-    fn advance(&self, font: FontId, glyph: GlyphId) -> gpui::Result<Size<f32>> {
-        NoopTextSystem.advance(font, glyph)
-    }
-    fn glyph_for_char(&self, font: FontId, c: char) -> Option<GlyphId> {
-        NoopTextSystem.glyph_for_char(font, c)
-    }
-    fn glyph_raster_bounds(&self, glyph: &RenderGlyphParams) -> gpui::Result<Bounds<DevicePixels>> {
-        NoopTextSystem.glyph_raster_bounds(glyph)
-    }
-    fn rasterize_glyph(
-        &self,
-        glyph: &RenderGlyphParams,
-        area: Bounds<DevicePixels>,
-    ) -> gpui::Result<(Size<DevicePixels>, Vec<u8>)> {
-        NoopTextSystem.rasterize_glyph(glyph, area)
-    }
-    fn recommended_rendering_mode(&self, font: FontId, size: Pixels) -> TextRenderingMode {
-        NoopTextSystem.recommended_rendering_mode(font, size)
-    }
-}
+use std::sync::Arc;
+use support::ui::press;
 
 /// A thousand skills in either list, the first ones with the widest figures.
 fn data() -> Data {
@@ -219,6 +93,12 @@ const UNUSED: Tags = Tags {
     end: &[999, 1000],
 };
 
+/// The tabs with a table, and the filters of each.
+const TABS: [(&str, &[&str]); 2] = [
+    ("usage-tabs-0", &["usage-matches"]),
+    ("usage-tabs-1", &["unused-threshold", "unused-state"]),
+];
+
 fn area(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
     // `debug_bounds` takes only ids that live as long as the program.
     cx.debug_bounds(Box::leak(id.to_owned().into_boxed_str()))
@@ -270,10 +150,51 @@ fn whole(cx: &mut VisualTestContext, table: &Tags, rows: &[usize], at: &str) -> 
         assert!(line.top() >= above, "{at}: {line:?} is covered");
         above = line.bottom();
     }
-    // 200 px at 80 % text.
-    let name = header.size.width;
-    assert!(name >= px(160.), "{at}: {name} is left for the names");
+    // It shrinks with small text and does not have to grow with large text.
+    let text = header.size.width - px(16.);
+    let least = px(200.) * f32::min(fonts().scale.factor(), 1.);
+    assert!(text >= least, "{at}: {text} is left for the names");
     shown
+}
+
+/// The choices of the controls above a table, in the order of the page.
+fn choices(cx: &mut VisualTestContext, ids: &[&str]) -> Vec<String> {
+    let all = ids
+        .iter()
+        .flat_map(|id| (0..4).map(move |i| format!("{id}-{i}")));
+    all.filter(|id| area(cx, id).is_some()).collect()
+}
+
+/// The page is no wider than the window has room for, and the tabs and filters
+/// are inside it and do not cover each other or the list.
+#[track_caller]
+fn page_fits(cx: &mut VisualTestContext, list: &str, controls: &[&str], at: &str) {
+    let page = area(cx, "usage-scroll").unwrap();
+    let mut above = page.top();
+    for block in ["usage-figures", "usage-sources", "usage-tabs", list] {
+        let block_at = area(cx, block).unwrap();
+        assert!(
+            block_at.left() >= page.left() + px(23.5)
+                && block_at.right() <= page.right() - px(23.5),
+            "{at}: {block} is at {block_at:?} in {page:?}"
+        );
+        assert!(block_at.top() >= above, "{at}: {block} is covered");
+        above = block_at.bottom();
+    }
+    let ids = choices(cx, controls);
+    let bounds = ids
+        .iter()
+        .map(|id| area(cx, id).unwrap())
+        .collect::<Vec<_>>();
+    for (i, (id, choice)) in ids.iter().zip(&bounds).enumerate() {
+        inside(cx, id, "usage-tabs", at);
+        for (other, covered) in ids.iter().zip(&bounds).skip(i + 1) {
+            assert!(
+                !choice.intersects(covered),
+                "{at}: {id} {choice:?} covers {other} {covered:?}"
+            );
+        }
+    }
 }
 
 /// A platform the user named may be cut short, the ones that come with the
@@ -298,7 +219,7 @@ fn sources_fit(cx: &mut VisualTestContext, at: &str) {
 fn the_tables_have_room_for_their_text() {
     let cx =
         &mut TestAppContext::build_with_text_system(TestDispatcher::new(0), None, Arc::new(Faces));
-    let (_, window) = open(cx, &Usage::new(data()));
+    let (h, window) = open(cx, &Usage::new(data()));
     wait(window, "usage-rank-0");
     for percent in [80, 100, 150] {
         let text = FontPreference {
@@ -309,21 +230,42 @@ fn the_tables_have_room_for_their_text() {
         for language in [Language::En, Language::Zh] {
             set_language(language);
             let at = format!("{language:?} at {percent} %");
-            for (tab, table) in [("usage-tabs-0", RANKING), ("usage-tabs-1", UNUSED)] {
-                tap(window, tab);
-                wait(window, table.first);
-                for width in [760., 1100., 1440., 2048.] {
+            for sidebar in ["open", "collapsed"] {
+                for width in [760., 1100., 1200., 1440., 2048.] {
                     resize(window, width, 1000.);
-                    let at = format!("{at} in a window {width} wide");
-                    let shown = whole(window, &table, table.top, &at);
-                    let all = table.columns;
-                    assert!(width < 2048. || shown == all, "{at}: only {shown:?}");
+                    let at = format!("{at} in a window {width} wide, sidebar {sidebar}");
+                    for ((tab, filters), table) in TABS.iter().zip([&RANKING, &UNUSED]) {
+                        tap(window, tab);
+                        wait(window, table.first);
+                        let shown = whole(window, table, table.top, &at);
+                        let all = table.columns;
+                        assert!(width < 2048. || shown == all, "{at}: only {shown:?}");
+                        let controls = [&["usage-tabs"], *filters].concat();
+                        page_fits(window, "usage-list", &controls, &at);
+                    }
                 }
-                if table.columns.contains(&"source") {
-                    sources_fit(window, &at);
-                }
+                press(window, "ctrl-b");
+            }
+            sources_fit(window, &at);
+            // The widest sidebar leaves the least room there is.
+            let sidebar = |window: &mut VisualTestContext, width| {
+                h.settings
+                    .update(window, |settings, cx| settings.set_sidebar_width(width, cx));
+            };
+            sidebar(window, 320);
+            resize(window, 760., 1000.);
+            for (tab, filters) in TABS {
+                tap(window, tab);
+                let controls = [&["usage-tabs"][..], filters].concat();
+                let at = format!("{at} beside the widest sidebar");
+                page_fits(window, "usage-list", &controls, &at);
+            }
+            sidebar(window, 232);
+            resize(window, 2048., 1000.);
+            for ((tab, _), table) in TABS.iter().zip([&RANKING, &UNUSED]) {
+                tap(window, tab);
                 wheel(window, table.list, px(-100_000.));
-                whole(window, &table, table.end, &at);
+                whole(window, table, table.end, &at);
                 wheel(window, table.list, px(100_000.));
             }
         }

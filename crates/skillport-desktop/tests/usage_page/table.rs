@@ -161,7 +161,7 @@ pub struct Tags {
     pub columns: &'static [&'static str],
 }
 
-const RANKING: Tags = Tags {
+pub const RANKING: Tags = Tags {
     id: "usage-rank",
     list: "usage-ranking",
     columns: &[
@@ -307,7 +307,8 @@ fn a_row_tells_what_the_columns_leave_out(cx: &mut TestAppContext) {
     data.skills[0].static_token_estimate = Some(12_345);
     data.skills[1].skill = long.clone();
     (data.skills[1].projects, data.skills[1].sessions) = (12, 3456);
-    let (_, cx) = open(cx, &Usage::new(data));
+    let last = local(data.skills[1].last_used_ms);
+    let (h, cx) = open(cx, &Usage::new(data));
     wait(cx, "usage-rank-1");
     resize(cx, 2048., 900.);
     tooltip(
@@ -321,16 +322,29 @@ fn a_row_tells_what_the_columns_leave_out(cx: &mut TestAppContext) {
         &format!("{long}\nSKILL.md estimate unavailable"),
     );
     // Narrower and narrower: first the counts go, then the bar and the status.
+    // At 1200 the list has the width of the column as well.
+    let figures = format!("Status Matched · Projects 12 · Sessions 3,456 · Last used {last}");
     let left_out = [
-        (1440., "Sessions 3,456"),
-        (1200., "Status Matched · Projects 12 · Sessions 3,456"),
+        (1440., 232, "\nSessions 3,456"),
+        (
+            1220.,
+            232,
+            "\nStatus Matched · Projects 12 · Sessions 3,456",
+        ),
+        (1200., 232, ""),
+        (1100., 232, "\nSessions 3,456"),
+        (760., 232, &format!("\n{figures}")),
+        // The widest sidebar in the smallest window.
+        (760., 320, &format!("\n# 2 · {figures}")),
     ];
-    for (width, figures) in left_out {
+    for (width, sidebar, figures) in left_out {
+        h.settings
+            .update(cx, |settings, cx| settings.set_sidebar_width(sidebar, cx));
         resize(cx, width, 900.);
         tooltip(
             cx,
             "usage-rank-1",
-            &format!("{long}\n{figures}\nSKILL.md estimate unavailable"),
+            &format!("{long}{figures}\nSKILL.md estimate unavailable"),
         );
         aligned(cx, &RANKING, &[0, 1]);
     }

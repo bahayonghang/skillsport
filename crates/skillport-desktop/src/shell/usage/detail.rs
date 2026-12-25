@@ -1,6 +1,6 @@
-//! One skill's figures. They take the column beside the list for as long as
-//! they are open, and give the focus back to the ranked row or the recent call
-//! they were opened from.
+//! One skill's figures. They take the column beside the list, or on a narrow
+//! page the list's place, for as long as they are open, and give the focus back
+//! to the ranked row or the recent call they were opened from.
 
 use super::*;
 use skillport_core::{ipc_error::IpcResult, services::usage::aggregate::SkillUsageDetail};
@@ -30,17 +30,13 @@ impl Page {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.model.read(cx).detail.is_none() {
-            self.detail_from = None;
-        }
-        if !self.split() {
-            // Above the tabs, where a page that is scrolled down would leave
-            // it out of sight.
-            let at = self.page_scroll.offset();
-            self.detail_from.get_or_insert(at);
-            self.page_scroll.set_offset(Default::default());
+        if recent.is_none() {
+            // Opened from the list, so that is what it closes to.
+            self.activity = false
         }
         self.recent_origin = recent;
+        // Another skill's figures start at their beginning.
+        self.detail_scroll = ScrollHandle::new();
         self.projects = VirtualListScrollHandle::new();
         self.model.update(cx, |m, cx| m.detail(skill, cx));
         self.close.focus(w, cx);
@@ -48,22 +44,20 @@ impl Page {
 
     fn close_detail(&mut self, skill: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| m.close_detail(cx));
-        let split = self.split();
-        if let Some(at) = self.detail_from.take().filter(|_| !split) {
-            self.page_scroll.set_offset(at);
-        }
+        self.uncover_list();
         let recent = self.recent_origin.take();
-        if let Some(call) = recent.and_then(|key| self.recent_focus.get(&key)) {
-            call.focus(w, cx);
-        } else if self.tab == Tab::Unused {
-            self.unused.focus.focus(w, cx);
-        } else {
+        if let Some(focus) = recent.and_then(|key| self.recent_focus.get(&key)) {
+            // If the calls are not there any more, `focus_lost` passes it on.
+            focus.call.focus(w, cx);
+        } else if (self.pane(cx), self.tab) == (Pane::List, Tab::Ranking) {
             self.focus_ranked(skill, w, cx);
+        } else {
+            self.focus_main(w, cx);
         }
     }
 
     /// The card of the open detail; `None` for `data` while it is being read.
-    /// In the column it is as tall as that and scrolls inside, so that the list
+    /// It is as tall as what it stands for and scrolls inside, so that a list
     /// next to it keeps its height.
     pub(super) fn details(
         &self,
@@ -77,7 +71,7 @@ impl Page {
             .on_click(cx.listener(move |p, _, w, cx| p.close_detail(&name, w, cx)));
         let open = data
             .and_then(|data| data.as_ref().ok()?.resolved_skill_id.as_deref())
-            .map(|id| self.open_button(id, skill, "detail-open".into(), cx));
+            .map(|id| self.open_button(id, skill, "detail-open".into(), None, cx));
         let title = row()
             .child(div().flex_1().child(heading(t(k::panels::detail))))
             .children(open)
@@ -100,18 +94,9 @@ impl Page {
             .debug_selector(|| "usage-detail".into())
             .child(title)
             .child(name);
-        if !self.split() {
-            return panel.child(body);
-        }
-        let scroll = div()
-            // Another skill's figures start at their beginning.
-            .id(SharedString::from(format!("usage-detail-{skill}")))
-            .debug_selector(|| "usage-detail-body".into())
-            .absolute()
-            .size_full()
+        let scroll = scroll_area("usage-detail-body", &self.detail_scroll)
             .flex()
             .flex_col()
-            .overflow_y_scroll()
             .child(body.min_h_full().flex_shrink_0());
         panel
             .flex_1()
@@ -179,9 +164,18 @@ impl Page {
         let activity = stack()
             .child(heading(t(k::detail::activity)))
             .child(self.compact.draw(true, width, cx));
+        // A figure is no further from its name than the chart is wide.
+        let figures = stack()
+            .gap(spacing::MD)
+            .w(width)
+            .flex_shrink_0()
+            .child(facts)
+            .child(activity);
         body.debug_selector(|| "usage-detail-ready".into())
-            .child(facts.flex_shrink_0())
-            .child(activity.flex_shrink_0())
+            .when(self.paired(), |body| {
+                body.flex_row().items_stretch().gap(spacing::XL)
+            })
+            .child(figures)
             .child(self.projects_of(d, cx))
     }
 
