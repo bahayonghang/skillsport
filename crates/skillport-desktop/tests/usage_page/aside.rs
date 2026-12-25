@@ -1,6 +1,7 @@
 //! The column beside the list: the last 16 weeks, the latest calls, and in
 //! their place the statistics of one skill.
 
+use super::table::focused;
 use super::*;
 use gpui::{point, px, Bounds, Pixels, VisualTestContext};
 use skillport_core::services::usage::aggregate::{RecentSkillCall, SkillProjectCount};
@@ -446,6 +447,40 @@ fn a_detail_outlives_the_tab_but_not_the_platform_or_the_target(cx: &mut TestApp
         .update(cx, |model, cx| model.switch("wsl-ubuntu", cx));
     wait(cx, "usage-size-3");
     shows(cx, false);
+}
+
+#[gpui::test]
+fn the_list_gets_the_focus_of_a_detail_that_went_with_its_platform(cx: &mut TestAppContext) {
+    let usage = Usage::default();
+    let there = |usage: &Usage| {
+        usage.set("local", None, Data::skills(9));
+        usage.set("local", Some("Claude"), Data::skills(4));
+    };
+    there(&usage);
+    let (h, cx) = open_wide(cx, &usage);
+    // Beside the list, and in its place.
+    for width in [1280., 1200.] {
+        resize(cx, width, 800.);
+        there(&usage);
+        tap(cx, "usage-refresh");
+        tap(cx, "usage-source-1");
+        wait(cx, "usage-size-4");
+        tap(cx, "usage-rank-0");
+        wait(cx, "usage-detail-ready");
+        assert_eq!(focused(cx), "Close usage detail");
+        // A scan in the background finds no calls of the platform any more.
+        let mut gone = Data::skills(7);
+        gone.providers = vec![provider("Claude", 0, true), provider("Codex", 7, true)];
+        usage.set("local", None, gone.clone());
+        usage.set("local", Some("Claude"), gone);
+        h.usage
+            .update(cx, |model, cx| model.scan_completed("local", cx));
+        wait(cx, "usage-size-7");
+        assert!(!has(cx, "usage-detail"));
+        assert_eq!(focused(cx), "item-0000 7 calls", "in a {width} window");
+        press(cx, "down");
+        assert_eq!(focused(cx), "item-0001 6 calls", "in a {width} window");
+    }
 }
 
 /// Twelve projects, the second with a name that fits no column.

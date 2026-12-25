@@ -396,6 +396,12 @@ impl Page {
         }
     }
 
+    /// What decides which controls there are.
+    pub(super) fn shape(&self, cx: &App) -> (Pixels, Pane, bool) {
+        let detail = self.model.read(cx).detail.is_some();
+        (self.width, self.pane(cx), detail)
+    }
+
     /// The keyboard goes on in what is in the list's place.
     pub(super) fn focus_main(&self, w: &mut Window, cx: &mut Context<Self>) {
         let place = match (self.pane(cx), self.tab) {
@@ -408,8 +414,8 @@ impl Page {
     }
 
     /// The control that had the focus is gone: with its column or its tab as the
-    /// window or the sidebar got another width, or with its row as a scan in the
-    /// background no longer found the skill.
+    /// window or the sidebar got another width, or with its detail or its row as
+    /// a scan in the background no longer found the platform or the skill.
     pub(super) fn focus_lost(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let row = w.focus_lost_restore_target(cx).as_ref() == Some(&self.unused.focus);
         if self.visible && (self.moved || row) {
@@ -422,7 +428,7 @@ impl Page {
 
     pub(super) fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let pane = self.pane(cx);
-        let shape = (self.width, pane);
+        let shape = self.shape(cx);
         self.moved = std::mem::replace(&mut self.shape, shape) != shape;
         if pane != Pane::Detail {
             self.list_at = None;
