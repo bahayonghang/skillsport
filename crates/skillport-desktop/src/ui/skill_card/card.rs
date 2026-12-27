@@ -32,18 +32,30 @@ impl<S: Scenario> SkillCard<S> {
     /// A card for `card`, localized in the current UI language.
     pub fn new(card: S) -> Self {
         let key = card.core().key.clone();
-        Self::from_model(key, Rc::new(card.model(i18n::language())))
+        Self::from_model(
+            key,
+            Rc::new(card.model(i18n::language())),
+            3,
+            columns::all::<S>(typography::fonts().scale),
+            0,
+        )
     }
 
     /// A card for an already built model (the list caches models).
-    pub(super) fn from_model(id: impl Into<ElementId>, model: Rc<CardModel<S::Action>>) -> Self {
+    pub(super) fn from_model(
+        id: impl Into<ElementId>,
+        model: Rc<CardModel<S::Action>>,
+        columns: usize,
+        list_columns: RowColumns,
+        action_slots: usize,
+    ) -> Self {
         Self {
             parts: Parts {
                 id: id.into(),
                 model,
-                columns: 3,
-                list_columns: columns::all::<S>(typography::fonts().scale),
-                action_slots: 0,
+                columns,
+                list_columns,
+                action_slots,
                 checked: None,
                 on_toggle: None,
                 on_action: None,
@@ -67,20 +79,6 @@ impl<S: Scenario> SkillCard<S> {
 
     pub fn presentation(mut self, presentation: Presentation) -> Self {
         self.presentation = presentation;
-        self
-    }
-
-    /// What the list measured: how many grid cards fit side by side, the
-    /// List columns of this row, and the action slots all rows reserve.
-    pub(super) fn measured(
-        mut self,
-        columns: usize,
-        list_columns: RowColumns,
-        action_slots: usize,
-    ) -> Self {
-        self.parts.columns = columns;
-        self.parts.list_columns = list_columns;
-        self.parts.action_slots = action_slots;
         self
     }
 

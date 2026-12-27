@@ -153,33 +153,89 @@ pub struct Opener {
     pub selected_repo: Option<CheckRepo>,
 }
 
+/// The header needs counts and guard state, not an owned refresh request.
+pub(crate) struct CheckPreview {
+    pub label: CheckScopeLabel,
+    pub check_disabled: bool,
+    pub center_disabled: bool,
+    mode: SkillRefreshMode,
+}
+
 impl Opener {
     pub fn from_input(input: &CheckScopeInput<'_>) -> Self {
-        let selected = !input.selected_skills.is_empty();
-        let repo_filter = input.selected_repo.filter(|r| *r != "all");
-        let filtered = input.has_non_repo_filter || repo_filter.is_some();
-        let mut opener = Self {
-            selected,
-            filtered,
-            ..Default::default()
-        };
-        for repo in input.repositories {
-            if repo.syncable {
-                opener.syncable.push(repo.id.clone());
-            }
-            if !selected && !input.has_non_repo_filter && repo_filter == Some(repo.id.as_str()) {
-                opener.selected_repo = Some(repo.clone());
-                if repo.syncable {
-                    opener.repositories.push(repo.id.clone());
-                }
-            }
-        }
-        opener.skills = if selected {
+        let mut opener = Self::for_view(
+            !input.selected_skills.is_empty(),
+            input.has_non_repo_filter,
+            input.selected_repo,
+            input
+                .repositories
+                .iter()
+                .map(|r| (r.id.as_str(), r.name.as_str(), r.syncable)),
+        );
+        opener.skills = if opener.selected {
             input.selected_skills.to_vec()
         } else {
             input.matched_skills.to_vec()
         };
         opener
+    }
+
+    /// Resolve repository priority without walking the projected skills. Fill
+    /// `skills` in list order only when the user actually opens the dialog.
+    pub(crate) fn for_view<'a>(
+        selected: bool,
+        has_non_repo_filter: bool,
+        selected_repo: Option<&str>,
+        repositories: impl Iterator<Item = (&'a str, &'a str, bool)>,
+    ) -> Self {
+        let repo_filter = selected_repo.filter(|r| *r != "all");
+        let mut opener = Self {
+            selected,
+            filtered: has_non_repo_filter || repo_filter.is_some(),
+            ..Default::default()
+        };
+        for (id, name, syncable) in repositories {
+            if syncable {
+                opener.syncable.push(id.to_owned());
+            }
+            if !selected && !has_non_repo_filter && repo_filter == Some(id) {
+                opener.selected_repo = Some(CheckRepo {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                    syncable,
+                });
+                if syncable {
+                    opener.repositories.push(id.to_owned());
+                }
+            }
+        }
+        opener
+    }
+
+    pub(crate) fn preview(
+        &self,
+        default_mode: SkillRefreshMode,
+        count: usize,
+        busy: bool,
+    ) -> CheckPreview {
+        let empty_filter = self.filtered && count == 0 && self.repositories.is_empty();
+        let mode = if empty_filter { Regular } else { default_mode };
+        let label = if self.syncs_repositories(mode) {
+            self.describe(&self.check(mode), |id| {
+                self.selected_repo
+                    .as_ref()
+                    .map_or(id, CheckRepo::display_name)
+                    .to_owned()
+            })
+        } else {
+            self.skill_label(count)
+        };
+        CheckPreview {
+            check_disabled: busy || label.count() == 0,
+            center_disabled: busy,
+            label,
+            mode,
+        }
     }
 
     pub fn describe(
@@ -204,17 +260,21 @@ impl Opener {
                 .len();
             return CheckScopeLabel::AllRepositories(count);
         }
+        self.skill_label(self.skills.len())
+    }
+
+    fn skill_label(&self, count: usize) -> CheckScopeLabel {
         if self.selected {
-            CheckScopeLabel::SelectedSkills(self.skills.len())
+            CheckScopeLabel::SelectedSkills(count)
         } else if let Some(repo) = &self.selected_repo {
             CheckScopeLabel::RepositorySkills {
                 repo: repo.display_name().to_owned(),
-                count: self.skills.len(),
+                count,
             }
         } else if self.filtered {
-            CheckScopeLabel::CurrentResults(self.skills.len())
+            CheckScopeLabel::CurrentResults(count)
         } else {
-            CheckScopeLabel::AllSkills(self.skills.len())
+            CheckScopeLabel::AllSkills(count)
         }
     }
 
@@ -250,8 +310,12 @@ impl Opener {
         }
     }
 
+    fn syncs_repositories(&self, mode: SkillRefreshMode) -> bool {
+        mode == Sync && !self.syncable.is_empty()
+    }
+
     pub fn check(&self, mode: SkillRefreshMode) -> SkillRefreshScope {
-        if mode == Sync && !self.syncable.is_empty() {
+        if self.syncs_repositories(mode) {
             self.request(
                 if self.repositories.len() == 1 {
                     Repositories
@@ -270,30 +334,86 @@ impl Opener {
 /// from a single shared pure pipeline.
 pub fn resolve_check_scope(input: &CheckScopeInput<'_>) -> ResolvedCheckScope {
     let opener = Opener::from_input(input);
-    let empty_filtered_scope =
-        opener.filtered && opener.skills.is_empty() && opener.repositories.is_empty();
-    let effective_mode = if empty_filtered_scope {
-        Regular
-    } else {
-        input.default_mode
-    };
-    let scope = opener.check(effective_mode);
-    let label = opener.describe(&scope, |id| {
-        input
-            .repositories
-            .iter()
-            .find(|r| r.id == id)
-            .map(|r| r.display_name().to_owned())
-            .unwrap_or_else(|| id.to_owned())
-    });
-    let busy = input.mutating || input.projecting || input.target_switching;
-    let center_disabled = busy;
-    let check_disabled = busy || (opener.agents.is_empty() && label.count() == 0);
+    let preview = opener.preview(
+        input.default_mode,
+        opener.skills.len(),
+        input.mutating || input.projecting || input.target_switching,
+    );
     ResolvedCheckScope {
+        scope: opener.check(preview.mode),
         opener,
-        scope,
-        label,
-        check_disabled,
-        center_disabled,
+        label: preview.label,
+        check_disabled: preview.check_disabled,
+        center_disabled: preview.center_disabled,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_counts_without_ids_match_the_eventual_dialog_scope() {
+        let repos = [("origin", "Owner/Skills", true), ("local", "Local", false)];
+        for (selection, filter, repo, count, mode, expected) in [
+            (
+                false,
+                false,
+                None,
+                5000,
+                Regular,
+                CheckScopeLabel::AllSkills(5000),
+            ),
+            (
+                true,
+                true,
+                Some("origin"),
+                2,
+                Regular,
+                CheckScopeLabel::SelectedSkills(2),
+            ),
+            (
+                false,
+                true,
+                Some("origin"),
+                0,
+                Sync,
+                CheckScopeLabel::CurrentResults(0),
+            ),
+            (
+                false,
+                false,
+                Some("origin"),
+                0,
+                Sync,
+                CheckScopeLabel::RepositorySync {
+                    repo: "Owner/Skills".into(),
+                    count: 1,
+                },
+            ),
+            (
+                false,
+                false,
+                Some("local"),
+                3,
+                Sync,
+                CheckScopeLabel::AllRepositories(1),
+            ),
+        ] {
+            let mut opener = Opener::for_view(selection, filter, repo, repos.into_iter());
+            let preview = opener.preview(mode, count, false);
+            assert_eq!(preview.label, expected);
+            assert_eq!(preview.check_disabled, expected.count() == 0);
+            assert!(!preview.center_disabled);
+            let pending = opener.preview(mode, count, true);
+            assert!(pending.check_disabled && pending.center_disabled);
+
+            opener.skills = (0..count).map(|i| format!("skill-{i}")).collect();
+            let scope = opener.check(preview.mode);
+            assert_eq!(opener.describe(&scope, |_| "Owner/Skills".into()), expected);
+            if scope.kind == Skills {
+                assert_eq!(scope.skill_ids.as_ref(), Some(&opener.skills));
+            }
+        }
     }
 }

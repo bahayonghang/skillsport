@@ -17,7 +17,7 @@ use super::super::tooltip::flat_tooltip;
 use super::columns::{column, RowColumns};
 use super::controls;
 use super::layout::Presentation;
-use super::model::{install_dots, visible, CardModel, Chip, Dots, Summary};
+use super::model::{visible, CardModel, Chip, Dots, Summary};
 use super::selection::BarJoin;
 use crate::i18n::{keys, t, t_with};
 use crate::theme;
@@ -181,25 +181,30 @@ pub(super) fn list_row<A: Copy + 'static>(parts: Parts<A>, cx: &mut App) -> Stat
 
 /// The 3 px selection bar; contiguous rows join (`desktop-shell-settings.md`).
 fn bar(join: BarJoin, key: &SharedString, tokens: &Tokens) -> Option<Div> {
-    let key = key.clone();
-    let base = div()
-        .debug_selector(move || format!("skill-card-bar-{key}"))
-        .absolute()
-        .left_0()
-        .w(geo::BAR_W)
-        .bg(tokens.accent);
+    let base = || {
+        let key = key.clone();
+        div()
+            .debug_selector(move || format!("skill-card-bar-{key}"))
+            .absolute()
+            .left_0()
+            .w(geo::BAR_W)
+            .bg(tokens.accent)
+    };
     Some(match join {
         BarJoin::None => return None,
-        BarJoin::Single => base
+        BarJoin::Single => base()
             .top(geo::BAR_INSET)
             .bottom(geo::BAR_INSET)
             .rounded(radius::PILL),
-        BarJoin::First => base
+        BarJoin::First => base()
             .top(geo::BAR_INSET)
             .bottom(-geo::DIVIDER)
             .rounded_t(radius::PILL),
-        BarJoin::Middle => base.top_0().bottom(-geo::DIVIDER),
-        BarJoin::Last => base.top_0().bottom(geo::BAR_INSET).rounded_b(radius::PILL),
+        BarJoin::Middle => base().top_0().bottom(-geo::DIVIDER),
+        BarJoin::Last => base()
+            .top_0()
+            .bottom(geo::BAR_INSET)
+            .rounded_b(radius::PILL),
     })
 }
 
@@ -384,27 +389,29 @@ pub(super) fn platform_names<A>(model: &CardModel<A>) -> String {
 /// Install dots (6 px each, at most six) or the count, with the platform
 /// names in the tooltip.
 pub(super) fn dots<A>(model: &CardModel<A>, tokens: &Tokens) -> Option<AnyElement> {
-    let names = platform_names(model);
-    let tip = t_with(keys::skillCard::installedOn, &[("platforms", &names)]);
-    let key = model.key.clone();
-    let group = div()
-        .id("dots")
-        .debug_selector(move || format!("skill-card-dots-{key}"))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(geo::DOT_GAP)
-        .flex_grow_1()
-        .h(size::BADGE_H)
-        .aria_label(tip.clone())
-        .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx));
-    let group = match install_dots(model.platforms.len()) {
+    let group = || {
+        let names = platform_names(model);
+        let tip = t_with(keys::skillCard::installedOn, &[("platforms", &names)]);
+        let key = model.key.clone();
+        div()
+            .id("dots")
+            .debug_selector(move || format!("skill-card-dots-{key}"))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(geo::DOT_GAP)
+            .flex_grow_1()
+            .h(size::BADGE_H)
+            .aria_label(tip.clone())
+            .tooltip(move |window, cx| flat_tooltip(tip.clone(), window, cx))
+    };
+    let group = match model.dots() {
         Dots::None => return None,
-        Dots::Dots(n) => group
+        Dots::Dots(n) => group()
             .children((0..n).map(|_| div().size(geo::DOT).rounded(radius::PILL).bg(tokens.accent))),
         Dots::Count(n) => {
             let count = n.to_string();
-            group
+            group()
                 .text_role(TextRole::Meta)
                 .text_color(tokens.muted)
                 .child(t_with(keys::skillCard::platformCount, &[("count", &count)]))

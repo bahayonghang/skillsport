@@ -53,35 +53,41 @@ impl<S: Scenario> CardList<S> {
         } else {
             (self.list_columns.clone(), self.action_slots)
         };
-        let mut card = SkillCard::<S>::from_model(("card", index), model.clone())
-            .measured(self.columns, list_columns, action_slots)
-            .presentation(self.presentation)
-            .hovered(self.hovered == Some(index))
-            .focus_within(focused, ring)
-            .busy(self.busy.contains(&key))
-            .on_action(move |action, _, cx| {
-                on_action
-                    .update(cx, |this, cx| this.emit_action(index, action, cx))
-                    .ok();
-            })
-            .on_platform_toggle(move |platform_id, _, cx| {
-                on_platform
-                    .update(cx, |this, cx| {
-                        this.emit_platform_toggle(index, platform_id, cx)
-                    })
-                    .ok();
-            })
-            .on_click(move |event, window, cx| {
-                on_click
-                    .update(cx, |this, cx| this.on_row_click(index, event, window, cx))
-                    .ok();
-            })
-            .on_hover(move |hovered, _, cx| {
-                on_hover
-                    .update(cx, |this, cx| this.on_hover(index, hovered, cx))
-                    .ok();
-            });
-        if self.selectable && model.selectable {
+        let selectable = self.selectable && model.selectable;
+        let mut card = SkillCard::<S>::from_model(
+            ("card", index),
+            model,
+            self.columns,
+            list_columns,
+            action_slots,
+        )
+        .presentation(self.presentation)
+        .hovered(self.hovered == Some(index))
+        .focus_within(focused, ring)
+        .busy(self.busy.contains(&key))
+        .on_action(move |action, _, cx| {
+            on_action
+                .update(cx, |this, cx| this.emit_action(index, action, cx))
+                .ok();
+        })
+        .on_platform_toggle(move |platform_id, _, cx| {
+            on_platform
+                .update(cx, |this, cx| {
+                    this.emit_platform_toggle(index, platform_id, cx)
+                })
+                .ok();
+        })
+        .on_click(move |event, window, cx| {
+            on_click
+                .update(cx, |this, cx| this.on_row_click(index, event, window, cx))
+                .ok();
+        })
+        .on_hover(move |hovered, _, cx| {
+            on_hover
+                .update(cx, |this, cx| this.on_hover(index, hovered, cx))
+                .ok();
+        });
+        if selectable {
             let checked = self.selection.is_selected(&key);
             card = card.checkbox(checked, move |event, window, cx| {
                 on_box

@@ -4,9 +4,7 @@ use super::*;
 use crate::i18n::keys::central::{updateCenter as u, updateCheckMode as mode};
 use crate::models::central::updates::{Command, Report, Updated};
 use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
-use crate::views::central::updates::{
-    resolve_check_scope, CheckRepo, CheckScopeInput, Draft, Opener, ResolvedCheckScope, Review, Tab,
-};
+use crate::views::central::updates::{CheckPreview, Draft, Opener, Review, Tab};
 use background::Origin;
 use gpui::{Div, FocusHandle, Pixels, WeakEntity};
 use presentation::{Pending, Phase, Runtime};
@@ -90,61 +88,66 @@ impl CentralPage {
         };
         self.open_center(library, opener, Open::Confirm(ids), w, cx);
     }
-    pub(super) fn resolve_check_scope(&self, lib: &Library, cx: &App) -> ResolvedCheckScope {
+    pub(super) fn check_preview(&self, lib: &Library, cx: &App) -> (Opener, CheckPreview) {
         let default_mode = match self.preferences.read(cx).sources.read(cx).mode() {
             UpdateCheckMode::Sync => SkillRefreshMode::Sync,
             UpdateCheckMode::Regular => SkillRefreshMode::Regular,
         };
-        let selected_skills: Vec<String> = self
-            .list
-            .read(cx)
-            .selected_keys()
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        let matched_skills: Vec<String> = self
-            .results
-            .matches
-            .iter()
-            .filter_map(|&i| lib.rows.get(i).map(|row| row.skill.id.clone()))
-            .collect();
+        let selected = self.list.read(cx).selection().len();
         let has_non_repo_filter = !self.view.q.is_empty()
             || !self.view.tags.is_empty()
             || self.view.installed != Installed::All;
-        let repositories: Vec<CheckRepo> = lib
-            .repositories
-            .iter()
-            .map(|item| {
-                let r = &item.repository;
-                CheckRepo {
-                    id: r.id.clone(),
-                    name: r.name.clone(),
-                    syncable: r.source_type == "github" && !r.is_unknown,
-                }
-            })
-            .collect();
-        resolve_check_scope(&CheckScopeInput {
-            default_mode,
-            selected_skills: &selected_skills,
-            matched_skills: &matched_skills,
+        let opener = Opener::for_view(
+            selected > 0,
             has_non_repo_filter,
-            selected_repo: self.view.repo.as_deref(),
-            repositories: &repositories,
-            mutating: self.central.read(cx).mutating(),
-            projecting: self.projecting.is_some(),
-            target_switching: self.target.read(cx).state().switching().is_some(),
-        })
+            self.view.repo.as_deref(),
+            lib.repositories.iter().map(|item| {
+                let r = &item.repository;
+                (
+                    r.id.as_str(),
+                    r.name.as_str(),
+                    r.source_type == "github" && !r.is_unknown,
+                )
+            }),
+        );
+        let busy = self.central.read(cx).mutating()
+            || self.projecting.is_some()
+            || self.target.read(cx).state().switching().is_some();
+        let count = if selected > 0 {
+            selected
+        } else {
+            self.results.matches.len()
+        };
+        let preview = opener.preview(default_mode, count, busy);
+        (opener, preview)
     }
+
     pub(super) fn updates(&mut self, check: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(lib) = self.library.clone() else {
             return;
         };
-        let resolved = self.resolve_check_scope(&lib, cx);
-        if resolved.center_disabled || (check && resolved.check_disabled) {
+        let (mut opener, preview) = self.check_preview(&lib, cx);
+        if preview.center_disabled || (check && preview.check_disabled) {
             return;
         }
+        // With no projection pending these indices and the library belong to
+        // the same generation. Selection order also deduplicates grouped rows.
+        opener.skills = if opener.selected {
+            self.list
+                .read(cx)
+                .selected_keys()
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        } else {
+            self.results
+                .matches
+                .iter()
+                .map(|&i| lib.rows[i].skill.id.clone())
+                .collect()
+        };
         let command = if check { Open::Check } else { Open::Load };
-        self.open_center(lib, resolved.opener, command, w, cx)
+        self.open_center(lib, opener, command, w, cx)
     }
     fn open_center(
         &mut self,

@@ -96,6 +96,11 @@ pub(super) fn actions<A: Copy + 'static>(parts: &Parts<A>, layout: Presentation)
         Presentation::List => slots.max(parts.action_slots),
         Presentation::Grid => slots,
     };
+    let visible = if parts.revealed() {
+        slots
+    } else {
+        slots.min(1)
+    };
     div()
         .id("actions")
         .debug_selector(move || format!("skill-card-actions-{key}"))
@@ -106,14 +111,8 @@ pub(super) fn actions<A: Copy + 'static>(parts: &Parts<A>, layout: Presentation)
         .justify_end()
         .gap(geo::ACTION_GAP)
         .w(actions_width(reserved))
-        .children(actions.iter().take(slots).enumerate().map(|(i, spec)| {
+        .children(actions.iter().take(visible).enumerate().map(|(i, spec)| {
             let key = parts.model.key.clone();
-            if i > 0 && !parts.revealed() {
-                return div()
-                    .debug_selector(move || format!("skill-card-hidden-{key}-{i}"))
-                    .size(geo::ACTION_SLOT)
-                    .flex_shrink_0();
-            }
             let slot = hit_area()
                 .debug_selector(move || format!("skill-card-action-{key}-{i}"))
                 .flex_shrink_0();
@@ -133,6 +132,16 @@ pub(super) fn actions<A: Copy + 'static>(parts: &Parts<A>, layout: Presentation)
             } else {
                 slot.cursor_default().child(button)
             }
+        }))
+        // Hidden secondary actions are one continuous part of the row, not
+        // separate hit targets. Preserve the gaps and the primary's position.
+        .children((visible < slots).then(|| {
+            let key = parts.model.key.clone();
+            div()
+                .debug_selector(move || format!("skill-card-hidden-{key}-{visible}"))
+                .w(actions_width(slots - visible))
+                .h(geo::ACTION_SLOT)
+                .flex_shrink_0()
         }))
 }
 

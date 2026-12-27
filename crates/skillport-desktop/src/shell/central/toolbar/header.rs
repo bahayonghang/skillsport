@@ -76,7 +76,7 @@ impl CentralPage {
             header.subtitle(format!("{count} / {} · {}", library.rows.len(), t(c::path)))
         };
 
-        let resolved = self.resolve_check_scope(library, cx);
+        let (_, resolved) = self.check_preview(library, cx);
         let check_full = resolved.label.full_text();
         let check_short = resolved.label.short_text();
         let check_disabled = resolved.check_disabled;
@@ -104,6 +104,7 @@ impl CentralPage {
             let menu_icon_chrome = btn_chrome + size::ICON + spacing::SM;
             let menu_text_chrome = spacing::MD * 2.0 + size::ICON + spacing::SM + spacing::XS;
             let presentation_w = presentation_toggle_width(window, cx);
+            let check_short_w = mw(&check_short);
             let widths = HeaderWidths {
                 full: icon_w
                     + presentation_w
@@ -117,7 +118,7 @@ impl CentralPage {
                     + presentation_w
                     + (menu_icon_chrome + mw(&add_short))
                     + (btn_chrome + mw(&center_short))
-                    + (btn_chrome + mw(&check_short))
+                    + (btn_chrome + check_short_w)
                     + icon_w
                     + icon_w
                     + gap * 6.0,
@@ -125,11 +126,11 @@ impl CentralPage {
                     + presentation_w
                     + icon_w
                     + icon_w
-                    + (btn_chrome + mw(&check_short))
+                    + (btn_chrome + check_short_w)
                     + icon_w
                     + icon_w
                     + gap * 6.0,
-                overflow: icon_w + (btn_chrome + mw(&check_short)) + icon_w + gap * 2.0,
+                overflow: icon_w + (btn_chrome + check_short_w) + icon_w + gap * 2.0,
             };
             let tier =
                 available.map_or(HeaderTier::Full, |avail| select_header_tier(avail, widths));

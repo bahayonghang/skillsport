@@ -11,6 +11,7 @@ pub use meta::{
     chips_for_row, chips_for_row_in, format_hash_pair, resolve_repository_label_in, source_url,
     MetaChip, MetaChipKind,
 };
+pub(crate) use scope::CheckPreview;
 pub use scope::{
     resolve_check_scope, CheckRepo, CheckScopeInput, CheckScopeLabel, CheckScopeUnit, Opener,
     ResolvedCheckScope,

@@ -289,10 +289,7 @@ fn a_group_without_cards_says_why_and_can_stay_folded(cx: &mut TestAppContext) {
 fn hover_reveals_the_actions_without_moving_the_row(cx: &mut TestAppContext) {
     let (_view, cx) = harness(cx, Presentation::List);
     assert!(!revealed(cx, "k1"), "only the primary action at rest");
-    assert!(
-        find(cx, "skill-card-action-k1-0".into()).is_some(),
-        "primary always shown"
-    );
+    let primary = get(cx, "skill-card-action-k1-0".into());
     let area = get(cx, "skill-card-actions-k1".into());
     let name = get(cx, "skill-card-k1".into());
 
@@ -303,6 +300,11 @@ fn hover_reveals_the_actions_without_moving_the_row(cx: &mut TestAppContext) {
         Modifiers::default(),
     );
     assert!(revealed(cx, "k1"), "hover reveals the secondary actions");
+    assert_eq!(
+        get(cx, "skill-card-action-k1-0".into()),
+        primary,
+        "revealing secondary actions must not move the primary under the pointer"
+    );
     assert!(!revealed(cx, "k2"), "only on the hovered row");
     assert_eq!(
         get(cx, "skill-card-actions-k1".into()),
