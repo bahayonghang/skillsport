@@ -1,5 +1,4 @@
-//! Toast: an opaque flyout notice in the bottom-right corner (spec §4.5
-//! replaces sonner; `DESIGN.md` "Do": flyout fill, 1 px border, no shadow).
+//! Toast: a high-coverage notice in the bottom-right corner (spec §4.5).
 //!
 //! Every toast carries a status icon and text, never colour alone. Success
 //! and info expire after 4 s, warning and error after 8 s; a persistent toast
@@ -128,9 +127,9 @@ pub(crate) fn render_toasts(
             .gap(spacing::SM)
             .w(size::TOAST_W)
             .p(spacing::MD)
-            .bg(tokens.flyout())
+            .bg(tokens.notice_surface())
             .border_1()
-            .border_color(tokens.border)
+            .border_color(tokens.popup_edge())
             .rounded(radius::CARD)
             .shadow_none()
             .child(

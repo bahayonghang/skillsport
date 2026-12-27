@@ -1,8 +1,8 @@
-//! Reusable virtualized, opaque, shadow-free searchable font picker (UI-02).
+//! Reusable virtualized, shadow-free searchable font picker (UI-02).
 //!
 //! Wraps `gpui_base::Combobox` + `gpui_base::Popover` + `ui::virtual_list`
 //! (`FixedRows::new(size::NAV_ROW)` and `VirtualListScrollHandle`). The flyout
-//! surface is opaque (`tokens.flyout()`) with a 1 px `tokens.border`,
+//! uses the menu glass surface with a 1 px edge,
 //! `radius::MENU`, and `.shadow_none()`. Current and highlighted items use
 //! `tokens.hover` plus the check icon (never `tokens.selection`).
 
@@ -489,9 +489,9 @@ impl Render for FontPickerState {
             .w(geo::FONT_PICKER_FLYOUT_W)
             .p(spacing::XS)
             .gap(spacing::XS)
-            .bg(tokens.flyout())
+            .bg(tokens.popup_surface())
             .border_1()
-            .border_color(tokens.border)
+            .border_color(tokens.popup_edge())
             .rounded(radius::MENU)
             .shadow_none()
             .child(

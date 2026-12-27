@@ -111,6 +111,7 @@ pub struct Dialog {
     width: Option<Pixels>,
     max_height: Option<Pixels>,
     live_height: Option<Rc<std::cell::Cell<Pixels>>>,
+    workspace: Option<(Rc<std::cell::Cell<bool>>, Size<Pixels>)>,
     pub(crate) on_close: Option<WindowHandler>,
     pub(crate) locked: Option<Rc<std::cell::Cell<bool>>>,
 }
@@ -179,6 +180,7 @@ impl Dialog {
             width: None,
             max_height: None,
             live_height: None,
+            workspace: None,
             on_close: None,
             locked: None,
         }
@@ -204,6 +206,17 @@ impl Dialog {
     pub fn height_from(mut self, height: Rc<std::cell::Cell<Pixels>>) -> Self {
         self.live_height = Some(height);
         self
+    }
+
+    /// Expand a content-sized form into a bounded workspace for virtual lists
+    /// without replacing the modal or its focus trap. Notify on mode changes.
+    pub fn workspace_when(
+        mut self,
+        expanded: Rc<std::cell::Cell<bool>>,
+        size: Size<Pixels>,
+    ) -> Self {
+        self.workspace = Some((expanded, size));
+        self.closable()
     }
 
     /// A right-edge sheet / drawer.
@@ -354,7 +367,9 @@ pub(crate) fn render_modal(
 ) -> AnyElement {
     let tokens = theme::tokens(cx);
     let dialog = &modal.dialog;
-    let (scrim_fill, surface_fill, shadow) = if dialog.step_back {
+    let (scrim_fill, surface_fill, shadow) = if dialog.kind == ModalKind::Sheet {
+        (tokens.scrim(), tokens.popup_surface(), None)
+    } else if dialog.step_back {
         (
             tokens.step_back_scrim(),
             tokens.step_back_surface(),
@@ -370,13 +385,21 @@ pub(crate) fn render_modal(
     let key = dialog.key.clone();
     let is_locked = dialog.locked.as_ref().is_some_and(|v| v.get());
     let viewport = window.viewport_size();
+    let workspace = dialog
+        .workspace
+        .as_ref()
+        .filter(|(expanded, _)| expanded.get())
+        .map(|(_, size)| *size);
+    let fixed_height = dialog.fixed_height || workspace.is_some();
     let clamped = clamp_dialog_size(
         viewport,
-        dialog.width.unwrap_or(size::DIALOG_W),
-        dialog
-            .live_height
-            .as_ref()
-            .map(|height| height.get())
+        workspace
+            .map(|s| s.width)
+            .or(dialog.width)
+            .unwrap_or(size::DIALOG_W),
+        workspace
+            .map(|s| s.height)
+            .or_else(|| dialog.live_height.as_ref().map(|height| height.get()))
             .or(dialog.max_height),
     );
     let dialog_w = clamped.width;
@@ -424,8 +447,8 @@ pub(crate) fn render_modal(
                 .debug_selector(|| "dialog-top-highlight".into())
                 .absolute()
                 .top_0()
-                .left_0()
-                .right_0()
+                .left(radius::DIALOG)
+                .right(radius::DIALOG)
                 .h(size::HAIRLINE)
                 .bg(tokens.dialog_top_highlight());
             let mut base = surface
@@ -438,7 +461,7 @@ pub(crate) fn render_modal(
                 .rounded(radius::DIALOG)
                 .shadow(shadow.map(dialog_shadow).unwrap_or_default())
                 .child(specular_top);
-            if dialog.fixed_height {
+            if fixed_height {
                 base = base.h(dialog_max_h);
             }
             let fixed_body = |text: Option<gpui::Div>, body: Option<AnyView>| {
@@ -478,7 +501,7 @@ pub(crate) fn render_modal(
             } else if dialog.closable {
                 let close_key = key.clone();
                 let layer = cx.entity();
-                let body = if dialog.fixed_height {
+                let body = if fixed_height {
                     fixed_body(text, dialog.body.clone())
                 } else {
                     gpui::div()
@@ -535,7 +558,8 @@ pub(crate) fn render_modal(
             let close_key = key.clone();
             let layer = cx.entity();
             surface
-                .bg(tokens.flyout())
+                .bg(surface_fill)
+                .border_color(tokens.popup_edge())
                 .h_full()
                 .w(dialog.width.unwrap_or(size::SHEET_W).min(viewport.width))
                 .border_l_1()

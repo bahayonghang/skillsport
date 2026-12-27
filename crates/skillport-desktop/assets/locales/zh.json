@@ -3495,6 +3495,7 @@
       "result": "结果"
     },
     "githubRepoUrl": "GitHub 仓库 URL",
+    "githubRepoUrlPlaceholder": "https://github.com/owner/repository",
     "githubBranchLabel": "分支",
     "githubBranchOption": {
       "default": "仓库默认",

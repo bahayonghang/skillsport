@@ -213,7 +213,9 @@ impl CentralPage {
         vec![
             MenuItem::new("add-github", t(add::github), move |_, cx| {
                 intents.update(cx, |i, cx| i.open_launcher(cx))
-            }),
+            })
+            .icon(IconName::Globe)
+            .description(t(add::githubDesc)),
             MenuItem::new("add-zip", t(add::localZip), move |w, cx| {
                 page.update(cx, |p, cx| {
                     p.transfer(
@@ -225,8 +227,9 @@ impl CentralPage {
                 })
                 .ok();
             })
+            .icon(IconName::FolderOpen)
             .disabled(!local || self.central.read(cx).mutating())
-            .detail(t(if local {
+            .description(t(if local {
                 add::localZipDesc
             } else {
                 add::localZipRemoteDisabled

@@ -3495,6 +3495,7 @@
       "result": "Result"
     },
     "githubRepoUrl": "GitHub repository URL",
+    "githubRepoUrlPlaceholder": "https://github.com/owner/repository",
     "githubBranchLabel": "Branch",
     "githubBranchOption": {
       "default": "Repo default",

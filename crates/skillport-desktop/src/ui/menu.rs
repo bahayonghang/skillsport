@@ -1,4 +1,4 @@
-//! The self-drawn menu (`DESIGN.md` "Do": menus are opaque `flyout` + 1 px
+//! The self-drawn menu (`DESIGN.md` "Do": menus use `popup_surface` + 1 px
 //! border + `.shadow_none()`; gpui-component `.dropdown_menu(..)` hard-codes a
 //! shadow and is banned by the style guard).
 //!
@@ -57,8 +57,9 @@ pub struct MenuItem {
     pub disabled: bool,
     /// Destructive item: `danger` text.
     pub danger: bool,
-    /// Right-aligned `meta` `muted` text (a state such as "Can't connect").
+    /// Short trailing status or a second line for descriptive actions.
     pub detail: Option<SharedString>,
+    stacked: bool,
     pub on_select: MenuAction,
 }
 
@@ -76,6 +77,7 @@ impl MenuItem {
             disabled: false,
             danger: false,
             detail: None,
+            stacked: false,
             on_select: Rc::new(on_select),
         }
     }
@@ -83,6 +85,11 @@ impl MenuItem {
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
         self
+    }
+
+    pub fn description(mut self, text: impl Into<SharedString>) -> Self {
+        self.stacked = true;
+        self.detail(text)
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -262,9 +269,9 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
                     .flex_col()
                     .min_w(min_w)
                     .p(spacing::XS)
-                    .bg(tokens.flyout())
+                    .bg(tokens.popup_surface())
                     .border_1()
-                    .border_color(tokens.border)
+                    .border_color(tokens.popup_edge())
                     .rounded(radius::MENU)
                     .shadow_none()
                     .children(items.iter().enumerate().map(|(index, item)| {
@@ -292,7 +299,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
                             .debug_selector(move || selector)
                             .role(Role::MenuItem)
                             .aria_label(item.label.clone())
-                            .h(size::NAV_ROW)
+                            .min_h(size::NAV_ROW)
                             .px(spacing::ROW_X)
                             .flex()
                             .flex_row()
@@ -313,15 +320,28 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
                                         fg
                                     })
                                     .children(leading.map(|icon| Icon::new(icon).size(size::ICON))),
-                            )
-                            .child(gpui::div().flex_1().min_w_0().child(item.label.clone()))
-                            .children(item.detail.clone().map(|detail| {
+                            );
+                        let detail = item.detail.clone().map(|text| {
+                            gpui::div()
+                                .flex_shrink_0()
+                                .text_role(TextRole::Meta)
+                                .text_color(tokens.muted)
+                                .child(text)
+                        });
+                        let label = gpui::div().min_w_0().child(item.label.clone());
+                        row = if item.stacked {
+                            row.py(spacing::SM).child(
                                 gpui::div()
-                                    .flex_shrink_0()
-                                    .text_role(TextRole::Meta)
-                                    .text_color(tokens.muted)
-                                    .child(detail)
-                            }));
+                                    .flex()
+                                    .flex_col()
+                                    .gap(spacing::XS)
+                                    .max_w(size::MENU_DESCRIPTION_W)
+                                    .child(label.semibold())
+                                    .children(detail),
+                            )
+                        } else {
+                            row.child(label.flex_1()).children(detail)
+                        };
                         if let Some(detail) = item.detail.clone() {
                             row = row.aria_description(detail);
                         }

@@ -138,6 +138,12 @@ fn opaque_leaves_every_surface_fully_opaque() {
             "{name} Mica chart canvas"
         );
 
+        assert!(tokens.popup_surface().alpha() < tokens.notice_surface().alpha());
+        assert!(tokens.notice_surface().alpha() < 1.0);
+        assert_eq!(opaque.popup_surface(), opaque.flyout());
+        assert_eq!(opaque.notice_surface(), opaque.flyout());
+        assert!(opaque.popup_edge().is_opaque());
+
         // Modal scrim, centered glass dialog surface, top highlight, and tree guide:
         // translucent in Mica chains, strictly alpha == 1.0 in opaque chains.
         assert!(
@@ -312,6 +318,8 @@ fn size_tokens_match_the_frontmatter() {
     let text = design_md();
     let front = frontmatter(&text);
     let sizes = [
+        ("import-dialog-w", size::IMPORT_DIALOG_W),
+        ("import-workspace-h", size::IMPORT_WORKSPACE_H),
         ("update-dialog-w", size::UPDATE_DIALOG_W),
         ("update-dialog-compact-h", size::UPDATE_DIALOG_COMPACT_H),
         ("update-dialog-max-h", size::UPDATE_DIALOG_MAX_H),

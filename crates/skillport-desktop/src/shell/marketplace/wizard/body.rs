@@ -423,8 +423,7 @@ impl Render for Wizard {
         let mut body = column()
             .track_focus(&self.focus)
             .debug_selector(|| "import-notice".into())
-            .size_full()
-            .child(div().text_role(TextRole::Title).child(t(step)));
+            .child(div().semibold().child(t(step)));
         let pending = self.shared.intents.read(cx).session().pending().len();
         if pending > 0 {
             body = body.child(note(
@@ -465,12 +464,21 @@ impl Render for Wizard {
                     ),
             );
         }
-        if let Some(result) = &state.result {
-            body.child(self.result(result, cx))
+        let workspace = if let Some(result) = &state.result {
+            self.result(result, cx)
         } else if let Some(p) = &state.preview {
-            body.child(self.workspace(p, state, cx))
+            self.workspace(p, state, cx)
         } else {
-            body.child(self.input(cx))
-        }
+            return body
+                .flex_shrink_0()
+                .child(self.input(cx))
+                .into_any_element();
+        };
+        body.id("github-workspace")
+            .size_full()
+            .p(spacing::LG)
+            .overflow_y_scroll()
+            .child(workspace.min_h(size::IMPORT_WORKSPACE_MIN_H))
+            .into_any_element()
     }
 }

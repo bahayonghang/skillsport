@@ -5,7 +5,7 @@
 //! Every component reads `theme::tokens(cx)` and `TextRole`s, takes an
 //! explicit id when it is interactive, exposes a role and an accessible name,
 //! and draws the 2 px inset `accent` ring only for keyboard focus. Flyouts
-//! (menu, select, tooltip, toast) are opaque with a 1 px border and no
+//! (menu, select, tooltip, toast) use high-coverage glass with a 1 px border and no
 //! shadow; only the modal dialog keeps a shadow, over a translucent dim scrim
 //! under Mica (opaque fallback in solid / high-contrast / reduced-transparency
 //! chains). A dialog that opts in to `Dialog::step_back` has none under Mica.

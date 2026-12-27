@@ -1,4 +1,4 @@
-//! The one flat tooltip (`DESIGN.md` "Do": opaque flyout, 1 px border,
+//! The one flat tooltip (`DESIGN.md` "Do": high-coverage glass, 1 px border,
 //! `.shadow_none()`). `Button::tooltip("…")` keeps the library `shadow_md`, so
 //! this is the only place allowed to call `Tooltip::new`.
 
@@ -26,14 +26,14 @@ impl Render for FlatTooltipView {
     }
 }
 
-/// Opaque `flyout`, 1 px `border`, 4 px radius, no shadow.
+/// Shared notice fill, 1 px edge, 4 px radius, no shadow.
 pub fn flat_tooltip(text: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
     let tokens = theme::tokens(cx);
     let inner = Tooltip::new(text.clone())
-        .bg(tokens.flyout())
+        .bg(tokens.notice_surface())
         .text_color(tokens.ink)
         .border_1()
-        .border_color(tokens.border)
+        .border_color(tokens.popup_edge())
         .rounded(radius::TOOLTIP)
         .max_w(size::TOOLTIP_MAX_W)
         .shadow_none()

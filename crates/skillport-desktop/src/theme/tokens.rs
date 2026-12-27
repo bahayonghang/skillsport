@@ -398,11 +398,39 @@ impl Tokens {
         }
     }
 
-    /// Opaque flyout surface for menus, dropdowns, tooltips and toasts:
-    /// `card-bg` pre-composited onto `window-bg` (`alpha == 1.0`) in every
-    /// chain, so nothing behind a flyout shows through.
+    /// Solid backing for plots, inset controls and opaque fallback surfaces.
     pub fn flyout(&self) -> Tint {
         self.card_bg.over(self.window_bg)
+    }
+
+    /// Menus sit directly over text, without a modal scrim. Start darker
+    /// than a card in dark mode so highlighted rows retain contrast.
+    pub fn popup_surface(&self) -> Tint {
+        if self.is_opaque_chain() {
+            self.flyout()
+        } else if self.is_dark() {
+            Tint::rgba(self.window_bg.rgb_hex(), 0.96)
+        } else {
+            Tint::rgba(self.flyout().rgb_hex(), 0.97)
+        }
+    }
+
+    /// Extra coverage for notices and toolbars over scrolling content.
+    pub fn notice_surface(&self) -> Tint {
+        let base = self.flyout();
+        if self.is_opaque_chain() {
+            base
+        } else {
+            Tint::rgba(base.rgb_hex(), 0.98)
+        }
+    }
+
+    pub fn popup_edge(&self) -> Tint {
+        if self.is_opaque_chain() {
+            self.surface_hairline(self.flyout())
+        } else {
+            Tint::rgba(self.ink.rgb_hex(), 0.16)
+        }
     }
 
     /// Chart plot areas: opaque `card-bg` under Mica and opaque alike.
@@ -476,10 +504,8 @@ impl Tokens {
         }
     }
 
-    /// Centered modal dialog glass surface: high-opacity translucent finish
-    /// in Mica chains (`0 < alpha < 1`) and solid `flyout()` (`alpha == 1.0`)
-    /// in opaque chains. Shared menus, tooltips, toasts and charts stay on
-    /// [`Self::flyout`] / [`Self::chart_canvas`] (`alpha == 1.0` everywhere).
+    /// Centered dialogs use a translucent finish on Mica
+    /// and the solid backing in opaque chains.
     pub fn dialog_surface(&self) -> Tint {
         let base = self.flyout();
         if self.is_opaque_chain() {

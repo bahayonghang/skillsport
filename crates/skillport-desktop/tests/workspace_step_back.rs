@@ -258,10 +258,10 @@ fn menus_and_tooltips_of_the_dialog_still_paint(cx: &mut TestAppContext) {
     wait(cx, "update-scope");
     settle(cx, |cx| !h.central.read(cx).mutating());
 
-    let menu = MICA[1].tokens().flyout();
+    let menu = MICA[1].tokens().popup_surface();
     assert!(!has_fill(cx, menu));
     tap(cx, "update-scope");
-    assert!(has_fill(cx, menu), "the open menu paints its flyout");
+    assert!(has_fill(cx, menu), "the open menu paints its popup surface");
     assert_workspace(cx, false, "open menu");
     press(cx, "escape");
     assert_eq!(modal_ids(cx), ["central-updates"], "Esc closes the menu");

@@ -1,6 +1,7 @@
 use super::*;
 mod body;
 use crate::models::marketplace::Preview;
+use gpui::Focusable as _;
 use skillport_core::{
     services::github_import::DuplicateResolution as Decision,
     targets::{SshAuthMethod, TargetCredentialStatus as Status, TargetKind},
@@ -25,9 +26,14 @@ pub(super) struct Wizard {
 pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizard> {
     let locked = Rc::new(Cell::new(false));
     let intents = shared.intents.clone();
+    let expanded = Rc::new(Cell::new(false));
     let view = cx.new(|cx: &mut Context<Wizard>| {
         let source = intents.read(cx).session().source().to_owned();
-        let url = cx.new(|cx| InputState::new(w, cx).default_value(source));
+        let url = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder(t(k::githubRepoUrlPlaceholder))
+                .default_value(source)
+        });
         let custom = ui::input_state(t(k::githubCustomBranchPlaceholder), w, cx);
         let rename = ui::input_state(t(k::renameSkillIdPlaceholder), w, cx);
         let password = cx.new(|cx| InputState::new(w, cx).masked(true));
@@ -51,7 +57,8 @@ pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizar
             }
         })
         .detach();
-        cx.observe_in(&shared.model, w, |p, m, w, cx| {
+        let workspace = expanded.clone();
+        cx.observe_in(&shared.model, w, move |p, m, w, cx| {
             let state = &m.read(cx).wizard;
             let step = if state.result.is_some() {
                 3
@@ -60,10 +67,19 @@ pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizar
             } else {
                 u8::from(state.preview.is_some())
             };
-            p.locked.set(state.progress.is_some());
+            let locked = state.progress.is_some();
+            let lock_changed = p.locked.replace(locked) != locked;
+            if p.step != step || lock_changed {
+                workspace.set(step != 0);
+                ui::notify_modal(w, cx);
+            }
             if p.step != step {
                 p.step = step;
-                w.focus(&p.focus, cx);
+                if step == 0 {
+                    w.focus(&p.url.read(cx).focus_handle(cx), cx);
+                } else {
+                    w.focus(&p.focus, cx);
+                }
             }
             cx.notify();
         })
@@ -93,8 +109,14 @@ pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizar
             locked: locked.clone(),
         }
     });
-    ui::Dialog::sheet(KEY, t(k::githubImportTitle))
-        .width(size::DETAIL_W)
+    ui::Dialog::new(KEY, t(k::githubImportTitle))
+        .width(size::IMPORT_DIALOG_W)
+        .workspace_when(
+            expanded,
+            gpui::size(size::DETAIL_W, size::IMPORT_WORKSPACE_H),
+        )
+        .step_back()
+        .dismiss_on_backdrop()
         .body(view.clone())
         .lock_while(locked)
         .on_close(move |_, cx| {
@@ -103,6 +125,7 @@ pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizar
             }
         })
         .open(w, cx);
+    w.focus(&view.read(cx).url.read(cx).focus_handle(cx), cx);
     view
 }
 
@@ -138,32 +161,26 @@ impl Wizard {
     }
     fn input(&self, cx: &Context<Self>) -> Div {
         let state = &self.shared.model.read(cx).wizard;
-        let mut branches = row().child(t(k::githubBranchLabel));
-        for (i, (id, label)) in [
-            ("github-default", k::githubBranchOption::default),
-            ("github-main", k::githubBranchOption::main),
-            ("github-dev", k::githubBranchOption::dev),
-            ("github-custom", k::githubBranchOption::custom),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let b = Button::new(id, t(label))
-                .disabled(state.pending)
-                .on_click(cx.listener(move |p, _, _, cx| {
-                    p.variant = i;
-                    p.edit(cx)
-                }));
-            branches = branches.child(tagged(
-                id,
-                if self.variant == i {
-                    b.primary()
-                } else {
-                    b.ghost()
-                },
-            ));
-        }
+        let wizard = cx.weak_entity();
+        let branches = ui::Segmented::new("github-branch", t(k::githubBranchLabel))
+            .items([
+                t(k::githubBranchOption::default),
+                t(k::githubBranchOption::main),
+                t(k::githubBranchOption::dev),
+                t(k::githubBranchOption::custom),
+            ])
+            .selected(self.variant)
+            .disabled(state.pending)
+            .on_change(move |index, _, cx| {
+                wizard
+                    .update(cx, |p, cx| {
+                        p.variant = index;
+                        p.edit(cx);
+                    })
+                    .ok();
+            });
         let mut body = column()
+            .flex_shrink_0()
             .debug_selector(|| "github-input".into())
             .child(note(t(k::githubImportDesc), cx))
             .child(
@@ -171,7 +188,12 @@ impl Wizard {
                     .label(t(k::githubRepoUrl))
                     .disabled(state.pending),
             )
-            .child(branches);
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(t(k::githubBranchLabel))
+                    .child(branches),
+            );
         if self.variant == 3 {
             body = body.child(
                 TextInput::new("branch", &self.custom)
@@ -190,7 +212,7 @@ impl Wizard {
             cx,
         ))
         .child(
-            row().child(tagged(
+            row().justify_end().child(tagged(
                 "github-preview",
                 Button::new("preview", t(k::previewImport))
                     .primary()

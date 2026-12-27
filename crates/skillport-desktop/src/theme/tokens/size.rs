@@ -15,6 +15,7 @@ pub const LIST_ROW: Pixels = px(40.);
 pub const NAV_ROW: Pixels = px(32.);
 /// Smallest menu flyout width.
 pub const MENU_MIN_W: Pixels = px(160.);
+pub const MENU_DESCRIPTION_W: Pixels = px(256.);
 pub const WINDOW_W: Pixels = px(1200.);
 pub const WINDOW_H: Pixels = px(800.);
 /// Below this width the sidebar collapses (spec D10).
@@ -50,6 +51,10 @@ pub const SPINNER: Pixels = px(16.);
 pub const PROGRESS_H: Pixels = px(4.);
 /// Dialog body width (WinUI ContentDialog sits between 320 and 548).
 pub const DIALOG_W: Pixels = px(440.);
+pub const IMPORT_DIALOG_W: Pixels = px(600.);
+pub const IMPORT_WORKSPACE_H: Pixels = px(720.);
+/// Leave room for the snapshot, virtual lists and actions on short windows.
+pub const IMPORT_WORKSPACE_MIN_H: Pixels = px(408.);
 /// Smallest clamped centered dialog width on narrow viewports.
 pub const DIALOG_MIN_W: Pixels = px(320.);
 /// Smallest clamped centered dialog height on very short viewports.

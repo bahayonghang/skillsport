@@ -440,15 +440,30 @@ fn four_chains_pass_every_gate() {
             TEXT_MIN,
         );
 
-        // Central bottom floating bulk action dock (Layer 4 opaque flyout):
-        // opaque flyout ground, selected-count pill (raw accent_wash over flyout),
+        // Popups have no scrim: allow both white text and dark pixels underneath.
+        for under in [Tint::solid(0x000000), Tint::solid(0xFFFFFF)] {
+            let popup = tokens.popup_surface().over(under);
+            for (name, bg) in [
+                ("popup", popup),
+                ("popup/hover", tokens.hover.over(popup)),
+                (
+                    "sheet",
+                    tokens.popup_surface().over(tokens.scrim().over(under)),
+                ),
+                ("notice", tokens.notice_surface().over(under)),
+            ] {
+                for role in [Role::Ink, Role::Muted, Role::AccentText, Role::Danger] {
+                    gate.check(role.name(), tokens.get(role), name, bg, TEXT_MIN);
+                }
+                gate.check("focus", tokens.accent, name, bg, NON_TEXT_MIN);
+            }
+        }
+
+        // Central bottom floating bulk action dock:
+        // notice ground, selected-count pill (raw accent_wash over solid backing),
         // Primary / Secondary / Destructive / Ghost / disabled button states,
         // and control edges / focus rings (>= 3.0:1).
-        let dock_bg = tokens.flyout();
-        assert!(
-            dock_bg.is_opaque(),
-            "{chain}: bulk dock flyout must be opaque"
-        );
+        let dock_bg = tokens.notice_surface().over(window);
         let pill_bg = tokens.flyout_accent_pill();
         assert!(
             pill_bg.is_opaque(),

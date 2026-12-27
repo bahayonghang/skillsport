@@ -138,8 +138,7 @@ fn floating_dock_mounts_at_bottom_removes_top_row_and_hides_on_clear(cx: &mut Te
         );
     }
 
-    // Verify Layer 4 opaque flyout, raw accent-wash count pill, and top specular highlight
-    // across all four theme chains.
+    // Verify the notice surface, count pill and top highlight across all four theme chains.
     for appearance in [
         Appearance {
             backdrop: Backdrop::Mica,
@@ -169,8 +168,8 @@ fn floating_dock_mounts_at_bottom_removes_top_row_and_hides_on_clear(cx: &mut Te
                 .collect()
         });
         assert!(
-            fills.contains(&gpui::Hsla::from(tokens.flyout())),
-            "{appearance:?}: missing opaque flyout fill"
+            fills.contains(&gpui::Hsla::from(tokens.notice_surface())),
+            "{appearance:?}: missing bulk dock notice surface"
         );
         assert!(
             fills.contains(&gpui::Hsla::from(tokens.flyout_accent_pill())),

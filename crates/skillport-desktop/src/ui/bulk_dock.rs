@@ -1,6 +1,6 @@
 //! The floating bulk action dock shared by the pages with a selectable
-//! [`CardList`] (`DESIGN.md` Layer 4: opaque `flyout()` fill across all four
-//! chains, 1 px `border`, 1 px top specular highlight, concentric
+//! [`CardList`] (`DESIGN.md` Layer 4: high-coverage notice surface,
+//! 1 px edge, 1 px top specular highlight, concentric
 //! `radius::DIALOG` corners, no outer shadow).
 //!
 //! [`BulkDock`] owns when the dock shows, the trailing scroll clearance of the
@@ -209,8 +209,8 @@ impl RenderOnce for BulkDockFrame {
         let specular_top = div()
             .absolute()
             .top_0()
-            .left_0()
-            .right_0()
+            .left(radius::DIALOG)
+            .right(radius::DIALOG)
             .h(size::HAIRLINE)
             .bg(tokens.dialog_top_highlight());
         let dock = div()
@@ -225,9 +225,9 @@ impl RenderOnce for BulkDockFrame {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())
-            .bg(tokens.flyout())
+            .bg(tokens.notice_surface())
             .border_1()
-            .border_color(tokens.border)
+            .border_color(tokens.popup_edge())
             .rounded(radius::DIALOG)
             .shadow_none()
             .px(spacing::MD)

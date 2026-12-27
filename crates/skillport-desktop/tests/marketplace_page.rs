@@ -257,7 +257,7 @@ impl Source for Fixture {
 fn central_add_opens_the_shared_github_wizard_without_fetching(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let source = Arc::new(Fixture::default());
-    let (_h, cx) = mount_shell_with(
+    let (h, cx) = mount_shell_with(
         cx,
         ShellOptions {
             start: Route::Central,
@@ -266,10 +266,33 @@ fn central_add_opens_the_shared_github_wizard_without_fetching(cx: &mut TestAppC
         },
     );
     tap(cx, "central-add");
+    wait(cx, "menu-item-add-github");
+    let github = cx.debug_bounds("menu-item-add-github").unwrap();
+    let zip = cx.debug_bounds("menu-item-add-zip").unwrap();
+    assert!(github.bottom() <= zip.top());
+    assert!(github.size.width < gpui::px(360.));
     press(cx, "enter");
     wait(cx, "github-input");
+    for (width, height) in [(1200., 800.), (760., 800.), (1200., 480.), (760., 480.)] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
+        redraw(cx);
+        let surface = cx.debug_bounds("modal-surface").unwrap();
+        assert!((surface.center().x - gpui::px(width / 2.)).abs() <= gpui::px(1.));
+        assert!(surface.top() > gpui::px(40.) && surface.bottom() < gpui::px(height));
+        assert!(surface.contains(&cx.debug_bounds("github-preview").unwrap().center()));
+    }
+    let url = "https://github.com/sample/tools";
+    cx.simulate_input(url);
+    redraw(cx);
+    h.intents
+        .update(cx, |m, _| assert_eq!(m.session().source(), url));
+    tap(cx, "github-branch-3");
+    redraw(cx);
+    let surface = cx.debug_bounds("modal-surface").unwrap();
+    assert!(surface.contains(&cx.debug_bounds("github-preview").unwrap().center()));
     assert!(source.actions.lock().unwrap().is_empty());
     press(cx, "escape");
+    assert!(cx.debug_bounds("github-input").is_none());
 }
 
 #[gpui::test]
@@ -294,8 +317,13 @@ fn github_intent_only_prefills_then_reviews_retries_and_consumes_once(cx: &mut T
     h.intents.update(cx, |m, cx| m.deliver(&intent, cx));
     wait(cx, "github-input");
     assert!(source.actions.lock().unwrap().is_empty());
-    tap(cx, "github-dev");
+    let form = cx.debug_bounds("modal-surface").unwrap();
+    tap(cx, "github-branch-2");
     tap(cx, "github-preview");
+    wait(cx, "github-review");
+    let workspace = cx.debug_bounds("modal-surface").unwrap();
+    assert!(workspace.size.width > form.size.width);
+    assert!((workspace.center().x - form.center().x).abs() <= gpui::px(1.));
     tap(cx, "github-review");
     tap(cx, "github-confirm");
     wait(cx, "github-error");
@@ -682,7 +710,7 @@ fn editing_a_preview_releases_the_snapshot_before_submitting_a_new_branch(cx: &m
     tap(cx, "github-edit");
     wait(cx, "github-input");
     assert_eq!(source.actions.lock().unwrap().last().unwrap(), "discard");
-    tap(cx, "github-main");
+    tap(cx, "github-branch-1");
     tap(cx, "github-preview");
     wait(cx, "github-review");
     assert_eq!(
