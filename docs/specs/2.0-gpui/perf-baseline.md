@@ -85,6 +85,7 @@ skillport-desktop --data-dir <fixture>/home/.skillsmanage --perf-report <dir>/ru
 - W2-02 起，普通启动打开 Dashboard。测首页首帧时，在上面的命令末尾加 `--perf-manual`，不指定 `--perf-cards`。等首页显示后直接关窗，读取 `startup_first_frame_ms`。未打开 Central 时列表指标为空。
 - Central 列表场景使用同一应用外壳。默认脚本进入 Central，等待列表首屏出现后自动滚动 10 s，预热 5 s，再统计 60 s 空闲帧，写报表并退出。该场景的首帧单独标为 Central，不能代替 Dashboard 的启动数据。
 - 在 `startup_marks` 中用 `central-read-start` → `central-skills-ready` → `central-metadata-ready` → `central-rows-ready` 区分技能和关联、元数据、行构造。`central-prefetch-used` 只表示本地预读通过变更标记与目标复核；`central-index-ready` → `central-published` 记录搜索摘要准备完到模型发布，不等于行已可操作。启动读取和 GPUI 初始化并行，不能相加。列表加载仍用 `central_list_interactive_ms`，进程创建到行就绪用同一样本的该值加 `startup_first_frame_ms`。
+- `central-default-ready` 表示本地默认排序、计数与列表键已备好，`central-default-installed` 表示当前目标和视图接受了该结果。两者都不能替代首屏行绘制。手动从 Dashboard 打开 Central 时，`central_list_interactive_ms` 包含首页停留时间，须扣除点击前的间隔，并另核验列表及详情操作可用。
 - 可选：`--perf-scroll-secs N`、`--perf-idle-secs N`（缩短调试运行）、`--perf-manual`（不自动滚动，手动滚轮，关窗时写报表，不统计空闲帧）。
 - 可选参数 `--perf-page central|platform|project`：选择被测页面，不指定时测 Central。`platform` / `project` 自动打开技能最多的平台或项目，找不到时说明原因并退出；行数与列表可交互时间写入报表 `page_list`，Central 两项留空。选定页面后不弹出首次引导，不能与 `--perf-dashboard` 同用。
 - 可选参数 `--perf-cards list|grid` 指定被测页面真实列表的显示方式，未选页面时进入 Central，也适用于手动模式。报表 `scenario.cards` 记录所选布局。W2-03 起，技能、标签、平台链接与更新状态均来自当前目标。测量 5k 默认列表时运行脚本化场景，省略该参数，使用全新的 fixture。

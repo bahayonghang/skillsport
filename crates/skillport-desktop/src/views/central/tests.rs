@@ -2,6 +2,28 @@ use super::*;
 use skillport_core::db::{SkillRepository, SkillTag, SkillUpdateStatus};
 use skillport_core::services::central_skills::SkillWithLinks;
 
+#[test]
+fn startup_rows_keep_natural_order_but_never_override_an_early_filter() {
+    let rows = ["item10", "item2", "item1"].map(|id| Row::new(skill(id), None, false));
+    let first = InitialList::prepare(&rows, &[]);
+    let mut view = View::parse("");
+    view.presentation = crate::ui::skill_card::Presentation::List;
+    assert!(first.accepts(&view));
+    assert_eq!(first.projection.matches, [2, 1, 0]);
+    for (index, core) in &first.rows {
+        assert_eq!(core.key.as_ref(), rows[*index].skill.id);
+        assert_eq!(core.name.as_ref(), rows[*index].skill.name);
+    }
+    view.q = "item2".into();
+    assert!(!first.accepts(&view));
+    view.q.clear();
+    view.installed = Installed::Any;
+    assert!(!first.accepts(&view));
+    view.installed = Installed::All;
+    view.descending = !view.descending;
+    assert!(!first.accepts(&view));
+}
+
 fn tag(id: &str, name: &str) -> SkillTag {
     serde_json::from_value(serde_json::json!({
         "id": id, "name": name, "is_builtin": false, "created_at": "", "updated_at": ""

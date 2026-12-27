@@ -13,6 +13,7 @@ pub(crate) mod transfer;
 pub mod updates;
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
 
 use gpui::{Context, Task};
@@ -22,6 +23,7 @@ use skillport_core::ipc_error::IpcError;
 use super::core_future::{state_error, task_error, CoreFuture};
 use crate::bridge::spawn_core;
 use crate::core_state::CoreState;
+use crate::views::central::InitialList;
 
 /// What the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +171,8 @@ pub struct CentralModel {
     pub(crate) tagging: tags::Batch,
     core: Option<CoreState>,
     library: Option<Arc<Library>>,
+    initial: Option<InitialList>,
+    installed_count: usize,
     editing: bool,
     mutating: bool,
     projecting: bool,
@@ -198,11 +202,11 @@ impl CentralModel {
         move |cx| {
             let mut model = Self::unloaded(core_source(core.clone()));
             model.core = Some(core.clone());
-            let first = Box::pin(async move {
+            let first = async move {
                 let snapshot = pending.await.map_err(|_| task_error())??;
                 let state = core.get().await.map_err(state_error)?;
                 Library::attach(&state, snapshot).await
-            });
+            };
             model.load(first, cx);
             model
         }
@@ -216,6 +220,18 @@ impl CentralModel {
 
     pub fn library(&self) -> Option<&Arc<Library>> {
         self.library.as_ref()
+    }
+
+    pub(crate) fn take_initial(&mut self, library: &Arc<Library>) -> Option<InitialList> {
+        if Arc::ptr_eq(self.library.as_ref()?, library) {
+            self.initial.take()
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn installed_count(&self) -> usize {
+        self.installed_count
     }
 
     pub fn editing(&self) -> bool {
@@ -284,6 +300,8 @@ impl CentralModel {
             tagging: Default::default(),
             core: None,
             library: None,
+            initial: None,
+            installed_count: 0,
             editing: false,
             mutating: false,
             projecting: false,
@@ -378,31 +396,42 @@ impl CentralModel {
         self.list.state = CentralListState::Loading;
         self.list.skills = None;
         self.library = None;
+        self.installed_count = 0;
         self.progress = Default::default();
         self.reload(cx);
     }
 
     /// Start a load. Replacing the previous task aborts its core work.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        self.load((self.source)(), cx);
+        let read = (self.source)();
+        self.load(async move { Ok((read.await?, None)) }, cx);
     }
 
-    fn load(&mut self, read: CoreFuture<Library>, cx: &mut Context<Self>) {
+    fn load(
+        &mut self,
+        read: impl Future<Output = Result<(Library, Option<InitialList>), IpcError>> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.initial = None;
         let generation = self.list.begin_load();
         let load = spawn_core(cx, async move {
-            let library = read.await?;
+            let (library, initial) = read.await?;
+            let mut installed = 0;
             let skills = library
                 .rows
                 .iter()
-                .map(|row| CentralSkillSummary {
-                    id: row.skill.id.clone(),
-                    name: row.skill.name.clone(),
-                    description: row.skill.description.clone(),
+                .map(|row| {
+                    installed += usize::from(!row.installed.is_empty());
+                    CentralSkillSummary {
+                        id: row.skill.id.clone(),
+                        name: row.skill.name.clone(),
+                        description: row.skill.description.clone(),
+                    }
                 })
                 .collect();
             let index = SummaryIndex::new(skills);
             crate::perf::mark("central-index-ready");
-            Ok((Arc::new(library), index))
+            Ok((Arc::new(library), index, installed, initial))
         });
         self.load_task = Some(cx.spawn(async move |this, cx| {
             let result = load.await.unwrap_or_else(|_| Err(task_error()));
@@ -410,7 +439,9 @@ impl CentralModel {
                 if generation != model.list.generation {
                     return;
                 }
-                let summaries = result.map(|(library, index)| {
+                let summaries = result.map(|(library, index, installed, initial)| {
+                    model.initial = initial;
+                    model.installed_count = installed;
                     model.library = Some(library.clone());
                     cx.emit(LibraryLoaded(library));
                     index

@@ -90,6 +90,11 @@ pub fn run() {
             // Validate the snapshot during kit/theme initialization rather
             // than racing the synchronous creation of the first window.
             let central = cx.new(|cx| central(cx).with_events(router.event_sink()));
+            // Resolve the live-target gate in the same window as validation.
+            let target = TargetModel::create(
+                Arc::new(CoreTargetSource::new(core.clone(), router.event_sink())),
+                cx,
+            );
             // Names the code family first so gpui-component skips its
             // ~0.4 s monospace probe (theme/kit.rs).
             crate::theme::preinstall(cx);
@@ -120,7 +125,7 @@ pub fn run() {
             .detach();
 
             let import_intents = cx.new(|_| ImportIntentModel::default());
-            let models = ShellModels::create(&core, &router, startup, central, cx);
+            let models = ShellModels::create(&core, &router, startup, central, target, cx);
             let consumers = ShellConsumers {
                 usage: Some(models.usage.clone()),
                 skills_cli: Some(models.skills_cli.clone()),
@@ -168,6 +173,7 @@ impl ShellModels {
         router: &LaunchRouter,
         startup: Entity<StartupModel>,
         central: Entity<CentralModel>,
+        target: Entity<TargetModel>,
         cx: &mut App,
     ) -> Self {
         let events = router.event_sink();
@@ -187,10 +193,7 @@ impl ShellModels {
             startup,
             central,
             data_watch: DataWatchModel::create(Arc::new(CoreMarkerSource::new(core.clone())), cx),
-            target: TargetModel::create(
-                Arc::new(CoreTargetSource::new(core.clone(), events.clone())),
-                cx,
-            ),
+            target,
             platforms: PlatformModel::create(Arc::new(CorePlatformSource::new(core.clone())), cx),
             projects: ProjectsModel::create(
                 Arc::new(CoreProjectsSource::new(core.clone(), events)),

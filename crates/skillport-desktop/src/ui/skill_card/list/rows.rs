@@ -25,7 +25,21 @@ use crate::ui::{
     Skeleton,
 };
 
+fn fitted_columns(width: Pixels) -> usize {
+    grid_columns((width - geo::GRID_PAD * 2.).max(Pixels::ZERO))
+}
+
 impl<S: Scenario> CardList<S> {
+    pub(crate) fn prime_width(&mut self, width: Pixels) {
+        let fit = fitted_columns(width);
+        if self.columns != fit {
+            self.columns = fit;
+            if self.presentation == Presentation::Grid {
+                self.repack();
+            }
+        }
+    }
+
     fn card(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> SkillCard<S> {
         let model = self.model(index);
         let key = self.keys[index].clone();
@@ -272,8 +286,13 @@ impl<S: Scenario> Render for CardList<S> {
         let list_columns = self.list_columns.clone();
         let action_slots = self.action_slots;
         root.child(list).on_prepaint(move |bounds, _, cx| {
-            let fit = grid_columns((bounds.size.width - geo::GRID_PAD * 2.).max(Pixels::ZERO));
-            let row = columns::fit(S::LIST_COLUMNS, bounds.size.width, action_slots, font_scale);
+            let fit = fitted_columns(bounds.size.width);
+            let row = if S::FIXED_COLUMNS {
+                // These rows use columns::central(fit, status) in card().
+                Vec::new()
+            } else {
+                columns::fit(S::LIST_COLUMNS, bounds.size.width, action_slots, font_scale)
+            };
             if fit != columns || row != list_columns {
                 cx.defer(move |cx| {
                     view.update(cx, |this, cx| {

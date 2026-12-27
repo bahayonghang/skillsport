@@ -199,7 +199,11 @@ impl Pages {
                 .1
                 .clone()
                 .into_any_element(),
-            Route::Central => self.central.clone().into_any_element(),
+            Route::Central => {
+                self.central
+                    .update(cx, |page, cx| page.prime_width(content_width, window, cx));
+                self.central.clone().into_any_element()
+            }
             Route::Settings => self.settings.clone().into_any_element(),
         }
     }

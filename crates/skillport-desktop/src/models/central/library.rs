@@ -11,7 +11,13 @@ use skillport_core::services::saved_views::{CreateSavedViewInput, UpdateSavedVie
 use skillport_core::services::tag_groups::{CreateTagGroupInput, UpdateTagGroupInput};
 use skillport_core::AppState;
 
-use crate::views::central::Row;
+use crate::views::central::{InitialList, Row};
+
+pub(super) struct Prefetch {
+    marker: i64,
+    library: Library,
+    initial: InitialList,
+}
 
 #[derive(Debug, Default)]
 pub struct Library {
@@ -33,7 +39,7 @@ pub(crate) async fn check_target(state: &AppState, expected: &str) -> IpcResult<
 impl Library {
     /// The change marker covers the local database only. Leave remote cache
     /// opening and migrations on the normal, post-attachment path.
-    pub(super) async fn prefetch(state: &AppState) -> IpcResult<Option<(i64, Self)>> {
+    pub(super) async fn prefetch(state: &AppState) -> IpcResult<Option<Prefetch>> {
         let target = targets::get_active_target(state).await?.id;
         if target != skillport_core::targets::LOCAL_TARGET_ID {
             return Ok(None);
@@ -41,23 +47,38 @@ impl Library {
         let Ok(marker) = logs::get_data_change_marker(state).await else {
             return Ok(None);
         };
-        Ok(Some((marker.0, Self::load_target(state, target).await?)))
+        let library = Self::load_target(state, target).await?;
+        let initial = InitialList::prepare(&library.rows, &library.tags);
+        crate::perf::mark("central-default-ready");
+        Ok(Some(Prefetch {
+            marker: marker.0,
+            library,
+            initial,
+        }))
     }
 
     /// A CLI write or target switch may have happened before the shell's
     /// change watcher could establish its baseline. Never publish that snapshot.
-    pub(super) async fn attach(state: &AppState, snapshot: Option<(i64, Self)>) -> IpcResult<Self> {
-        if let Some((marker, library)) = snapshot {
+    pub(super) async fn attach(
+        state: &AppState,
+        snapshot: Option<Prefetch>,
+    ) -> IpcResult<(Self, Option<InitialList>)> {
+        if let Some(Prefetch {
+            marker,
+            library,
+            initial,
+        }) = snapshot
+        {
             if logs::get_data_change_marker(state)
                 .await
                 .is_ok_and(|current| current.0 == marker)
                 && check_target(state, &library.target).await.is_ok()
             {
                 crate::perf::mark("central-prefetch-used");
-                return Ok(library);
+                return Ok((library, Some(initial)));
             }
         }
-        Self::load(state).await
+        Ok((Self::load(state).await?, None))
     }
 
     /// The 500-row page API cannot supply global facet counts. Fetch all
@@ -210,12 +231,13 @@ mod tests {
             .await
             .unwrap();
         let snapshot = Library::prefetch(&state).await.unwrap().unwrap();
-        assert!(snapshot.1.views.is_empty());
+        assert!(snapshot.library.views.is_empty());
         Edit::Save("new view".into(), "q=changed".into())
             .apply(&state, "local")
             .await
             .unwrap();
-        let current = Library::attach(&state, Some(snapshot)).await.unwrap();
+        let (current, initial) = Library::attach(&state, Some(snapshot)).await.unwrap();
+        assert!(initial.is_none(), "the old row indices must be discarded");
         assert!(current.views.iter().any(|view| view.name == "new view"));
     }
 

@@ -64,15 +64,10 @@ impl CentralPage {
         menu("central-group", t(label), items)
     }
 
-    fn installed_menu(&self, library: &Library, cx: &Context<Self>) -> impl IntoElement {
+    fn installed_menu(&self, cx: &Context<Self>) -> impl IntoElement {
         let model = self.platforms.read(cx);
         let platforms = sidebar_targets(model.agents(), model.visibility(), model.counts(), false);
-        let installed = library
-            .rows
-            .iter()
-            .filter(|row| !row.installed.is_empty())
-            .count();
-        let count = installed.to_string();
+        let count = self.central.read(cx).installed_count().to_string();
         let choices = [
             (Installed::All, t(c::toolbarViewInstalledAll)),
             (
@@ -240,7 +235,7 @@ impl CentralPage {
                 div()
                     .flex_shrink_0()
                     .debug_selector(|| "central-installed-menu".into())
-                    .child(self.installed_menu(lib, cx)),
+                    .child(self.installed_menu(cx)),
             )
             .child(self.sort_menu(cx))
             .child(self.group_menu(cx));

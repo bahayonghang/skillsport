@@ -114,6 +114,18 @@ pub(super) enum Cards {
 }
 
 impl Cards {
+    pub(super) fn initial(rows: Vec<(usize, CardCore)>, build: CentralBuilder) -> Self {
+        Self::Plain(
+            rows.into_iter()
+                .map(|(index, core)| CentralItem {
+                    core,
+                    index,
+                    build: build.clone(),
+                })
+                .collect(),
+        )
+    }
+
     pub fn install(
         self,
         list: &mut CardList<CentralItem>,
@@ -132,12 +144,29 @@ impl Cards {
     }
 }
 
-pub(super) fn prepare(
+/// Bind row indices to this generation and the current platform state, even
+/// when the initial sort completed before the window existed.
+pub(super) fn builder(
     library: Arc<Library>,
-    view: &View,
     platforms: HashMap<String, PlatformRef>,
     destinations: Vec<PlatformToggleTarget>,
     toggling: HashSet<(String, String)>,
+) -> CentralBuilder {
+    Arc::new(move |index, core| {
+        card(
+            &library.rows[index],
+            core,
+            &platforms,
+            &destinations,
+            &toggling,
+        )
+    })
+}
+
+pub(super) fn prepare(
+    library: &Library,
+    view: &View,
+    build: CentralBuilder,
 ) -> (Projection, Cards) {
     let projection = central::project(
         &library.rows,
@@ -145,28 +174,13 @@ pub(super) fn prepare(
         view,
         chrono::Utc::now().timestamp_millis(),
     );
-    // Bind indices to this generation, never to the page's next library.
-    // CardList caches the resulting model on first draw, including Grid switches.
-    let snapshot = library.clone();
-    let build: CentralBuilder = Arc::new(move |index, core| {
-        card(
-            &snapshot.rows[index],
-            core,
-            &platforms,
-            &destinations,
-            &toggling,
-        )
-    });
     let cards = |indices: &[usize]| {
         indices
             .iter()
-            .map(|&index| {
-                let skill = &library.rows[index].skill;
-                CentralItem {
-                    core: CardCore::new(skill.id.clone(), skill.name.clone()),
-                    index,
-                    build: build.clone(),
-                }
+            .map(|&index| CentralItem {
+                core: library.rows[index].card_core(),
+                index,
+                build: build.clone(),
             })
             .collect()
     };
@@ -181,6 +195,28 @@ pub(super) fn prepare(
         )
     };
     (projection, layout)
+}
+
+impl CentralPage {
+    /// The shell knows the content width before GPUI's first layout pass.
+    /// Thereafter prepaint tracks splitter, facet and window changes.
+    pub(in crate::shell) fn prime_width(
+        &mut self,
+        width: gpui::Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.width_primed {
+            return;
+        }
+        let width = if self.facet_panel.read(cx).is_open(window, cx) {
+            width - size::FACET_PANEL_W
+        } else {
+            width
+        };
+        self.list.update(cx, |list, _| list.prime_width(width));
+        self.width_primed = true;
+    }
 }
 
 #[cfg(test)]
@@ -204,9 +240,8 @@ mod tests {
             ..Library::default()
         });
         let snapshot = Arc::downgrade(&library);
-        let (_, cards) = prepare(
-            library,
-            &View::parse(""),
+        let build = builder(
+            library.clone(),
             HashMap::new(),
             vec![PlatformToggleTarget {
                 platform: PlatformRef::new("claude-code", "Claude Code"),
@@ -214,9 +249,17 @@ mod tests {
             }],
             HashSet::from([("a".into(), "claude-code".into())]),
         );
+        let first = central::InitialList::prepare(&library.rows, &library.tags);
+        let initial = Cards::initial(first.rows, build.clone());
+        let (_, cards) = prepare(&library, &View::parse(""), build);
+        drop(library);
+        let Cards::Plain(first) = initial else {
+            panic!("unexpected startup groups")
+        };
         let Cards::Plain(items) = cards else {
             panic!("unexpected groups")
         };
+        assert_eq!(first.len(), items.len());
         for (item, key, state) in [
             (&items[0], "a", PlatformIconState::Busy),
             (&items[1], "z", PlatformIconState::Locked),
@@ -226,6 +269,16 @@ mod tests {
             assert_eq!(model.platform_toggles[0].state, state);
             assert_eq!(model.actions.len(), item.action_slots());
         }
+        for (item, startup) in items.iter().zip(&first) {
+            let current = item.model(i18n::Language::En);
+            let early = startup.model(i18n::Language::En);
+            assert_eq!(early.key, current.key);
+            assert_eq!(
+                early.platform_toggles[0].state,
+                current.platform_toggles[0].state
+            );
+        }
+        drop(first);
         drop(items);
         assert!(snapshot.upgrade().is_none());
     }

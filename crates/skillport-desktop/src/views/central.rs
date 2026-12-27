@@ -169,6 +169,38 @@ fn increment(counts: &mut HashMap<String, usize>, key: &str) {
     }
 }
 
+/// One-shot, unfiltered results prepared alongside the local startup snapshot.
+/// Platform labels, toggles and the presentation are bound by the live page.
+pub(crate) struct InitialList {
+    pub projection: Projection,
+    pub rows: Vec<(usize, crate::ui::skill_card::CardCore)>,
+}
+
+impl InitialList {
+    pub fn prepare(rows: &[Row], tags: &[SkillTag]) -> Self {
+        let view = View::parse("");
+        let projection = project(rows, tags, &view, chrono::Utc::now().timestamp_millis());
+        let rows = projection
+            .matches
+            .iter()
+            .map(|&index| (index, rows[index].card_core()))
+            .collect();
+        Self { projection, rows }
+    }
+
+    pub fn accepts(&self, view: &View) -> bool {
+        let mut initial = View::parse("");
+        initial.presentation = view.presentation;
+        *view == initial
+    }
+}
+
+impl Row {
+    pub(crate) fn card_core(&self) -> crate::ui::skill_card::CardCore {
+        crate::ui::skill_card::CardCore::new(self.skill.id.clone(), self.skill.name.clone())
+    }
+}
+
 /// Counts exclude search and their own dimension. Smart views always refer
 /// to the whole library. Return indices into the same immutable snapshot.
 pub fn project(rows: &[Row], tags: &[SkillTag], view: &View, now: i64) -> Projection {

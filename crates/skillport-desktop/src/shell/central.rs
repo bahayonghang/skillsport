@@ -89,6 +89,7 @@ pub struct CentralPage {
     view: View,
     results: Projection,
     projecting: Option<Task<()>>,
+    width_primed: bool,
     generation: u64,
     current_target: String,
     retrying: bool,
@@ -336,6 +337,7 @@ impl CentralPage {
             view,
             results: Projection::default(),
             projecting: None,
+            width_primed: false,
             generation: 0,
             current_target,
             retrying: false,
@@ -516,6 +518,20 @@ impl CentralPage {
         })
         .collect();
         let toggling = self.central.read(cx).active_toggles();
+        let build = cards::builder(library.clone(), platforms, destinations, toggling);
+        let initial = self
+            .central
+            .update(cx, |model, _| model.take_initial(&library));
+        if let Some(first) = initial.filter(|first| !debounce && first.accepts(&view)) {
+            self.projecting = None;
+            self.results = first.projection;
+            let cards = cards::Cards::initial(first.rows, build);
+            self.list.update(cx, |list, cx| cards.install(list, cx));
+            self.central.update(cx, |m, cx| m.set_projecting(false, cx));
+            perf::mark("central-default-installed");
+            cx.notify();
+            return;
+        }
         let sample = debounce
             .then(|| perf::page_search_input(PerfPage::Central))
             .flatten();
@@ -524,7 +540,7 @@ impl CentralPage {
             if let Some(timer) = timer {
                 timer.await;
             }
-            cards::prepare(library, &view, platforms, destinations, toggling)
+            cards::prepare(&library, &view, build)
         });
         self.central.update(cx, |m, cx| m.set_projecting(true, cx));
         self.projecting = Some(cx.spawn(async move |this, cx| {
