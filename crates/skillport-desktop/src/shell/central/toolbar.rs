@@ -211,11 +211,15 @@ impl CentralPage {
                 })),
             );
         }
-        if filtered {
+        if filtered && !self.no_matches(lib) {
             filters = filters.child(
-                Button::new("central-clear-filters", t(v::selectionClear))
-                    .ghost()
-                    .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+                div()
+                    .debug_selector(|| "central-clear-filters".into())
+                    .child(
+                        Button::new("central-clear-filters", t(v::selectionClear))
+                            .ghost()
+                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+                    ),
             );
         }
         let search = div()

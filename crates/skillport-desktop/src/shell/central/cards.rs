@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::skill_card::{
-    repo_color_index, CardCore, CardGroup, LinkedProject, PlatformRef, PlatformToggle, UpdateState,
-    UpdateStatus, UNKNOWN_REPO_COLOR,
+    repo_color_index, CardCore, CardGroup, CentralBuilder, CentralCard, LinkedProject, PlatformRef,
+    PlatformToggle, UpdateState, UpdateStatus, UNKNOWN_REPO_COLOR,
 };
 use crate::ui::PlatformIconState;
 use crate::views::central::{Row, Title};
@@ -30,12 +30,12 @@ pub(super) fn title(name: &Title) -> SharedString {
 
 fn card(
     row: &Row,
+    mut core: CardCore,
     platforms: &HashMap<String, PlatformRef>,
     destinations: &[PlatformToggleTarget],
     toggling: &HashSet<(String, String)>,
 ) -> CentralCard {
     let skill = &row.skill;
-    let mut core = CardCore::new(skill.id.clone(), skill.name.clone());
     core.description = skill.description.clone().map(Into::into);
     let mut card = CentralCard::new(core);
     card.tags = skill
@@ -109,15 +109,15 @@ fn card(
 }
 
 pub(super) enum Cards {
-    Plain(Vec<CentralCard>),
-    Groups(Vec<(String, Title, Vec<CentralCard>)>),
+    Plain(Vec<CentralItem>),
+    Groups(Vec<(String, Title, Vec<CentralItem>)>),
 }
 
 impl Cards {
     pub fn install(
         self,
-        list: &mut CardList<CentralCard>,
-        cx: &mut Context<CardList<CentralCard>>,
+        list: &mut CardList<CentralItem>,
+        cx: &mut Context<CardList<CentralItem>>,
     ) {
         match self {
             Self::Plain(cards) => list.set_cards(cards, cx),
@@ -133,11 +133,11 @@ impl Cards {
 }
 
 pub(super) fn prepare(
-    library: &Library,
+    library: Arc<Library>,
     view: &View,
-    platforms: &HashMap<String, PlatformRef>,
-    destinations: &[PlatformToggleTarget],
-    toggling: &HashSet<(String, String)>,
+    platforms: HashMap<String, PlatformRef>,
+    destinations: Vec<PlatformToggleTarget>,
+    toggling: HashSet<(String, String)>,
 ) -> (Projection, Cards) {
     let projection = central::project(
         &library.rows,
@@ -145,10 +145,29 @@ pub(super) fn prepare(
         view,
         chrono::Utc::now().timestamp_millis(),
     );
+    // Bind indices to this generation, never to the page's next library.
+    // CardList caches the resulting model on first draw, including Grid switches.
+    let snapshot = library.clone();
+    let build: CentralBuilder = Arc::new(move |index, core| {
+        card(
+            &snapshot.rows[index],
+            core,
+            &platforms,
+            &destinations,
+            &toggling,
+        )
+    });
     let cards = |indices: &[usize]| {
         indices
             .iter()
-            .map(|&i| card(&library.rows[i], platforms, destinations, toggling))
+            .map(|&index| {
+                let skill = &library.rows[index].skill;
+                CentralItem {
+                    core: CardCore::new(skill.id.clone(), skill.name.clone()),
+                    index,
+                    build: build.clone(),
+                }
+            })
             .collect()
     };
     let layout = if view.group == GroupByMode::None {
@@ -162,4 +181,52 @@ pub(super) fn prepare(
         )
     };
     (projection, layout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::skill_card::Scenario;
+
+    #[test]
+    fn sorted_rows_use_their_own_platform_state_and_release_the_snapshot() {
+        let row = |id: &str, shared: &[&str]| {
+            let skill = serde_json::from_value(serde_json::json!({
+                "id":id, "uid":id, "name":id, "file_path":"/fixture", "is_central":true,
+                "scanned_at":"", "created_at":"", "updated_at":"", "is_source_unknown":false,
+                "linked_agents":[], "shared_root_agents":shared, "tags":[]
+            }))
+            .unwrap();
+            Row::new(skill, None, false)
+        };
+        let library = Arc::new(Library {
+            rows: vec![row("z", &["claude-code"]), row("a", &[])],
+            ..Library::default()
+        });
+        let snapshot = Arc::downgrade(&library);
+        let (_, cards) = prepare(
+            library,
+            &View::parse(""),
+            HashMap::new(),
+            vec![PlatformToggleTarget {
+                platform: PlatformRef::new("claude-code", "Claude Code"),
+                icon_id: None,
+            }],
+            HashSet::from([("a".into(), "claude-code".into())]),
+        );
+        let Cards::Plain(items) = cards else {
+            panic!("unexpected groups")
+        };
+        for (item, key, state) in [
+            (&items[0], "a", PlatformIconState::Busy),
+            (&items[1], "z", PlatformIconState::Locked),
+        ] {
+            let model = item.model(i18n::Language::En);
+            assert_eq!(model.key.as_ref(), key);
+            assert_eq!(model.platform_toggles[0].state, state);
+            assert_eq!(model.actions.len(), item.action_slots());
+        }
+        drop(items);
+        assert!(snapshot.upgrade().is_none());
+    }
 }

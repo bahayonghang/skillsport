@@ -216,7 +216,9 @@ impl RenderOnce for StatTile {
         }
 
         if let Some(text) = self.tooltip {
-            root = root.tooltip(move |window, cx| flat_tooltip(text.clone(), window, cx));
+            root = root
+                .aria_description(text.clone())
+                .tooltip(move |window, cx| flat_tooltip(text.clone(), window, cx));
         }
 
         if let Some(on_click) = self.on_click {
@@ -234,27 +236,14 @@ impl RenderOnce for StatTile {
             }
         }
 
-        let header = gpui::div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(spacing::XS)
+        let label = gpui::div()
             .min_w_0()
-            .children(
-                self.icon
-                    .map(|glyph| Icon::new(glyph).size(size::ICON).text_color(label_fg)),
-            )
-            .child(
-                gpui::div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .text_role(TextRole::Meta)
-                    .text_color(label_fg)
-                    .child(self.label),
-            );
+            .text_role(TextRole::Meta)
+            .text_color(label_fg)
+            .child(self.label);
+        let icon = self
+            .icon
+            .map(|glyph| Icon::new(glyph).size(size::ICON).text_color(label_fg));
 
         let value_node = match self.value {
             StatTileValue::Ready(text) => gpui::div()
@@ -272,6 +261,32 @@ impl RenderOnce for StatTile {
                 .into_any_element(),
         };
 
+        // A compact grid cell gives the full width to its wrapping label.
+        // Anchor the counts to the same baseline even with mixed line counts.
+        if self.min_w.is_none() && self.fixed_w.is_none() && self.hint.is_none() {
+            return root.justify_between().child(label).child(
+                gpui::div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(value_node)
+                    .children(icon),
+            );
+        }
+
+        let header = gpui::div()
+            .flex()
+            .items_center()
+            .gap(spacing::XS)
+            .min_w_0()
+            .children(icon)
+            .child(
+                label
+                    .flex_1()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap(),
+            );
         root.child(header)
             .child(value_node)
             .children(self.hint.map(|hint| {

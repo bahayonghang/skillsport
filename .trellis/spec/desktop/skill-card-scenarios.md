@@ -2,6 +2,8 @@
 
 `src/ui/skill_card/scenario.rs` 定义 Central、Platform、Project、Marketplace、Skills CLI、Collection 和 Vault 场景。每种场景只暴露适用的字段和动作枚举，`Scenario::model` 负责投影，`SkillCard` 统一渲染。避免拼装可选字段或跨页分支。例如集合只移除成员，市场卡片不接受安装点列表。
 
+中央库列表的 `CentralItem` 只为选择、分组和排版准备键、名称及原始行号。行号与本次投影的不可变库及平台状态一起使用，不读取下一代页面状态；首次绘制沿用 `CentralCard::model`。替换列表时旧快照随条目释放。回归见 `shell/central/cards.rs` 的排序与共享平台测试。
+
 - List 的可选列由 `Scenario::LIST_COLUMNS` 声明（`src/ui/skill_card/columns.rs::ListColumn`），未声明的列不占位。`CardList` 按实测宽度和字号调用 `columns::fit` 决定整个列表显示哪些列，按 `Scenario::action_slots` 的最大值预留操作区，因此同一列表内有值和无值的行保持对齐。`action_slots` 必须等于 `model` 给出的操作数，由 `reserved_action_slots_match_the_drawn_actions` 守卫。新增列需补充枚举值、宽度、收起顺序和 `column` 中的绘制，不在 `render.rs` 按场景分支。
 - 只有 Central 设 `FIXED_COLUMNS`：列宽不随字号变化，单列宽度下有状态的行显示状态，其余显示安装点，不要求对齐。`tests/ui_skill_card.rs::central_list_columns_keep_their_recorded_widths` 记录改动前实测的列位置，不能按新结果改写。
 - 平台卡片的调用信息在 `model.recent` 与 `model.rank`，List 列和 Grid 页脚读取同一份数据。`usage_30d`、`lifetime` 为 `None` 表示未加载，不绘制；已加载但没有记录时显示弱化文字，不写 0，也不给排名。`model.read_only` 在两种呈现中都显示；插件来源本身已表明只读，不重复显示。

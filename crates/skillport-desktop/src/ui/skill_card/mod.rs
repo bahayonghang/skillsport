@@ -46,4 +46,5 @@ pub use scenario::{
     ProjectCard, ProjectOrigin, Scenario, SelectableScenario, SkillsCliAction, SkillsCliCard,
     SourceKind, UpdateState, UpdateStatus, VaultAction, VaultCard,
 };
+pub(crate) use scenario::{CentralBuilder, CentralItem};
 pub use selection::{bar_join, nav_target, BarJoin, Nav, Selection};

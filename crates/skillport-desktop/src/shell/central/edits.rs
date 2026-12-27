@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{Focusable as _, WeakEntity};
+use gpui::WeakEntity;
 
 #[derive(Clone)]
 pub(super) enum Prompt {

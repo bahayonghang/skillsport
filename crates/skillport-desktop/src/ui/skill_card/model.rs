@@ -302,7 +302,7 @@ impl Scenario for CentralCard {
     const FIXED_COLUMNS: bool = true;
 
     fn action_slots(&self) -> usize {
-        5
+        Self::ACTION_SLOTS
     }
 
     fn core(&self) -> &CardCore {

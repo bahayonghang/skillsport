@@ -329,6 +329,30 @@ fn saved_views_match_exact_legacy_urlsearchparams_and_trim_selections() {
 }
 
 #[test]
+fn projection_keeps_inclusive_age_boundaries_negation_and_unicode_names() {
+    let mut rows = sample();
+    rows[0].skill.tags[0].name = "Éditeur".into();
+    rows[0].updated = Some(0);
+    rows[1].updated = Some(-1);
+    rows[2].updated = None;
+    for (q, expected) in [
+        ("tag:ÉDIT updated:<=1D", vec![0]),
+        ("updated:>=24h", vec![1]),
+        ("-updated:1440m", vec![2, 1]),
+        ("updated:invalid", vec![]),
+        ("-updated:invalid", vec![2, 1, 0]),
+        ("updated:18446744073709551615d", vec![1, 0]),
+    ] {
+        let mut view = View::parse("");
+        view.q = q.into();
+        let result = project(&rows, &[], &view, 86_400_000);
+        assert_eq!(result.matches, expected, "{q}");
+        assert_eq!(result.counts.repositories["all"], 3);
+        assert_eq!(result.counts.tags["a"], 2);
+    }
+}
+
+#[test]
 fn matches_structured_search_with_tags_sources_status_time_and_negation() {
     let now = chrono::DateTime::parse_from_rfc3339("2026-04-18T00:00:00Z")
         .unwrap()

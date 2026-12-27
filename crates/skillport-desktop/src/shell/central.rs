@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{
-    div, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window,
+    div, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
 };
 use skillport_core::targets::TargetKind;
 
@@ -30,7 +30,7 @@ use crate::theme::{
     typography::{TextRole, TypographyExt as _},
 };
 use crate::ui::skill_card::{
-    CardList, CardListEvent, CentralAction, CentralCard, PlatformRef, Presentation,
+    CardList, CardListEvent, CentralAction, CentralItem, PlatformRef, Presentation,
 };
 use crate::ui::{
     self, BulkDock, Button, Dialog, DialogAction, EmptyState, IconButton, IconName, InputEvent,
@@ -81,7 +81,7 @@ pub struct CentralPage {
         Subscription,
     )>,
     language: i18n::Language,
-    list: Entity<CardList<CentralCard>>,
+    list: Entity<CardList<CentralItem>>,
     input: Entity<InputState>,
     repo_input: Entity<InputState>,
     library: Option<Arc<Library>>,
@@ -95,7 +95,7 @@ pub struct CentralPage {
     facet_panel: Entity<FacetPanelState>,
     feedback: ui::ActionFeedback,
     background: updates::background::Background,
-    dock: Entity<BulkDock<CentralCard>>,
+    dock: Entity<BulkDock<CentralItem>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -465,6 +465,10 @@ impl CentralPage {
         self.apply(view, window, cx);
     }
 
+    fn no_matches(&self, library: &Library) -> bool {
+        !library.rows.is_empty() && self.results.matches.is_empty() && self.projecting.is_none()
+    }
+
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut view = self.view.clone();
         view.q.clear();
@@ -472,6 +476,8 @@ impl CentralPage {
         view.repo = None;
         view.installed = Installed::All;
         self.apply(view, window, cx);
+        // Both clear buttons disappear. Keep the next keystroke in the query.
+        window.focus(&self.input.read(cx).focus_handle(cx), cx);
     }
 
     fn project(&mut self, debounce: bool, cx: &mut Context<Self>) {
@@ -518,7 +524,7 @@ impl CentralPage {
             if let Some(timer) = timer {
                 timer.await;
             }
-            cards::prepare(&library, &view, &platforms, &destinations, &toggling)
+            cards::prepare(library, &view, platforms, destinations, toggling)
         });
         self.central.update(cx, |m, cx| m.set_projecting(true, cx));
         self.projecting = Some(cx.spawn(async move |this, cx| {
@@ -685,16 +691,18 @@ impl CentralPage {
             if library.rows.is_empty() {
                 return self.empty(cx);
             }
-            if self.results.matches.is_empty() && self.projecting.is_none() {
+            if self.no_matches(library) {
                 return div()
                     .size_full()
                     .debug_selector(|| "central-no-match".into())
                     .child(
                         EmptyState::new("central-filtered", t(v::groupByEmpty)).action(
-                            Button::new("central-clear", t(v::selectionClear)).on_click(
-                                move |_, window, cx| {
-                                    page.update(cx, |this, cx| this.clear(window, cx)).ok();
-                                },
+                            div().debug_selector(|| "central-clear".into()).child(
+                                Button::new("central-clear", t(v::selectionClear))
+                                    .primary()
+                                    .on_click(move |_, window, cx| {
+                                        page.update(cx, |this, cx| this.clear(window, cx)).ok();
+                                    }),
                             ),
                         ),
                     )

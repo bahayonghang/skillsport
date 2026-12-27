@@ -87,6 +87,35 @@ fn unavailable_display_uses_ascii_double_dash_and_localized_aria_label() {
     set_language(Language::En);
 }
 
+struct QueueLabels;
+
+impl Render for QueueLabels {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let tile = |id: &'static str, label: &'static str| {
+            gpui::div().flex().w(gpui::px(120.)).child(
+                StatTile::new(id, label, StatTileValue::Ready("42".into()))
+                    .icon(Glyph::Layers)
+                    .grid_cell()
+                    .debug_selector(id),
+            )
+        };
+        gpui::div()
+            .flex()
+            .flex_col()
+            .child(tile("short", "Sources"))
+            .child(tile("long", "AI tag suggestions awaiting review"))
+    }
+}
+
+#[gpui::test]
+fn grid_labels_wrap_instead_of_hiding_the_end_of_the_queue_name(cx: &mut TestAppContext) {
+    let (_view, cx) = mount(cx, |_, _| QueueLabels);
+    let short = bounds(cx, "short");
+    let long = bounds(cx, "long");
+    assert_eq!(short.size.width, long.size.width);
+    assert!(long.size.height > short.size.height, "{short:?} {long:?}");
+}
+
 struct StatBoard {
     first: FocusHandle,
     second: FocusHandle,

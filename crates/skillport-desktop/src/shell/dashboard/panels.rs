@@ -243,12 +243,10 @@ impl DashboardPage {
             .into_iter()
             .map(|(id, label_key, desc_key, tone, icon, value, action)| {
                 let page = cx.entity();
-                let desc = t(desc_key);
                 StatTile::new(id, t(label_key), value)
                     .tone(tone)
                     .icon(icon)
-                    .hint(desc.clone())
-                    .hover_tooltip(desc)
+                    .hover_tooltip(t(desc_key))
                     .grid_cell()
                     .debug_selector(id)
                     .on_click(move |_, _, cx| {

@@ -186,7 +186,7 @@ struct Open {
     form: Form,
     library: Arc<Library>,
     rows: Vec<usize>,
-    selection: Option<Entity<CardList<CentralCard>>>,
+    selection: Option<Entity<CardList<CentralItem>>>,
     source: Option<PlatformSource>,
 }
 
@@ -352,7 +352,7 @@ struct Manage {
     removal_scroll: ui::VirtualListScrollHandle,
     library: Arc<Library>,
     rows: Vec<usize>,
-    selection: Option<Entity<CardList<CentralCard>>>,
+    selection: Option<Entity<CardList<CentralItem>>>,
     form: Form,
     central: Entity<CentralModel>,
     platforms: Entity<PlatformModel>,

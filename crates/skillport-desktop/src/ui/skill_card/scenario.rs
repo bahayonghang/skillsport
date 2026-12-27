@@ -275,11 +275,44 @@ pub struct CentralCard {
 }
 
 impl CentralCard {
+    pub(super) const ACTION_SLOTS: usize = 5;
+
     pub fn new(core: CardCore) -> Self {
         Self {
             core,
             ..Self::default()
         }
+    }
+}
+
+/// All rows in a projection share a single immutable source. Selection,
+/// group folding and column measurement need no platform or project data.
+pub(crate) type CentralBuilder = Arc<dyn Fn(usize, CardCore) -> CentralCard + Send + Sync>;
+
+pub(crate) struct CentralItem {
+    pub core: CardCore,
+    pub index: usize,
+    pub build: CentralBuilder,
+}
+
+impl sealed::Sealed for CentralItem {}
+impl SelectableScenario for CentralItem {}
+
+impl Scenario for CentralItem {
+    type Action = CentralAction;
+    const LIST_COLUMNS: &'static [ListColumn] = CentralCard::LIST_COLUMNS;
+    const FIXED_COLUMNS: bool = CentralCard::FIXED_COLUMNS;
+
+    fn core(&self) -> &CardCore {
+        &self.core
+    }
+
+    fn action_slots(&self) -> usize {
+        CentralCard::ACTION_SLOTS
+    }
+
+    fn model(&self, language: Language) -> CardModel<CentralAction> {
+        (self.build)(self.index, self.core.clone()).model(language)
     }
 }
 

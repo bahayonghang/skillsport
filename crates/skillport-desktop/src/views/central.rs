@@ -33,7 +33,11 @@ impl Row {
             })
         };
         let created = timestamp(&skill.created_at);
-        let updated = timestamp(&skill.updated_at);
+        let updated = if skill.created_at == skill.updated_at {
+            created
+        } else {
+            timestamp(&skill.updated_at)
+        };
         let name = skill.name.to_lowercase();
         let search = [
             Some(&skill.name),
@@ -157,11 +161,23 @@ fn matches_installed(row: &Row, installed: &Installed) -> bool {
     }
 }
 
+fn increment(counts: &mut HashMap<String, usize>, key: &str) {
+    if let Some(count) = counts.get_mut(key) {
+        *count += 1;
+    } else {
+        counts.insert(key.to_owned(), 1);
+    }
+}
+
 /// Counts exclude search and their own dimension. Smart views always refer
 /// to the whole library. Return indices into the same immutable snapshot.
 pub fn project(rows: &[Row], tags: &[SkillTag], view: &View, now: i64) -> Projection {
-    let query = query::Query::parse(&view.q);
-    let mut result = Projection::default();
+    let mut query = query::Query::parse(&view.q);
+    let mut result = Projection {
+        invalid: std::mem::take(&mut query.invalid),
+        ..Projection::default()
+    };
+    let matches_query = query.matcher(now);
     let counts = &mut result.counts;
     counts.tags.extend(tags.iter().map(|t| (t.id.clone(), 0)));
     let selected: Vec<_> = view
@@ -190,23 +206,22 @@ pub fn project(rows: &[Row], tags: &[SkillTag], view: &View, now: i64) -> Projec
             });
         if matches_repo {
             for tag in &row.skill.tags {
-                *counts.tags.entry(tag.id.clone()).or_default() += 1;
+                increment(&mut counts.tags, &tag.id);
             }
         }
         if matches_tags {
-            *counts.repositories.entry("all".into()).or_default() += 1;
+            increment(&mut counts.repositories, "all");
             if row.unassigned() {
-                *counts.repositories.entry("unassigned".into()).or_default() += 1;
+                increment(&mut counts.repositories, "unassigned");
             }
             if let Some(id) = repo {
-                *counts.repositories.entry(id.into()).or_default() += 1;
+                increment(&mut counts.repositories, id);
             }
         }
         if matches_tags
             && matches_repo
             && matches_installed(row, &view.installed)
-            && row.search.contains(&query.free_text)
-            && query.matches_filters(row, now)
+            && matches_query(row)
         {
             result.matches.push(index);
         }
@@ -214,7 +229,6 @@ pub fn project(rows: &[Row], tags: &[SkillTag], view: &View, now: i64) -> Projec
     result
         .matches
         .sort_by(|&a, &b| compare(&rows[a], &rows[b], view));
-    result.invalid = query.invalid;
     result
 }
 

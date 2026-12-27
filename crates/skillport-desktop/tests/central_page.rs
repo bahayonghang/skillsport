@@ -71,6 +71,26 @@ fn narrow_central_rows_keep_the_name_checkbox_and_actions_reachable(cx: &mut Tes
 }
 
 #[gpui::test]
+fn clearing_filters_keeps_one_recovery_action_and_returns_typing_to_search(
+    cx: &mut TestAppContext,
+) {
+    let (_h, cx) = mount_shell(cx, Platforms::default());
+    wait_for(cx, "skill-card-alpha-skill");
+    tap(cx, "central-search");
+    cx.simulate_input("no-matching-skill");
+    wait_for(cx, "central-clear");
+    assert!(cx.debug_bounds("central-clear-filters").is_none());
+    tap(cx, "central-clear");
+    wait_for(cx, "skill-card-alpha-skill");
+    cx.simulate_input("alpha");
+    wait_for(cx, "central-clear-filters");
+    assert!(cx.debug_bounds("central-clear").is_none());
+    tap(cx, "central-clear-filters");
+    cx.simulate_input("no-matching-skill");
+    wait_for(cx, "central-no-match");
+}
+
+#[gpui::test]
 fn search_and_palette_control_the_retained_central_page(cx: &mut TestAppContext) {
     let (h, cx) = mount_shell(cx, Platforms::default());
     wait_for(cx, "skill-card-alpha-skill");

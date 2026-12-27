@@ -130,8 +130,10 @@ impl Query {
 
 /// Literal fragments, anchored at both ends. User input is never a regex.
 pub fn matches_glob(value: &str, pattern: &str) -> bool {
-    let value = value.to_lowercase();
-    let pattern = pattern.to_lowercase();
+    folded_glob(&value.to_lowercase(), &pattern.to_lowercase())
+}
+
+fn folded_glob(value: &str, pattern: &str) -> bool {
     let Some((prefix, rest)) = pattern.split_once('*') else {
         return pattern.is_empty() || value == pattern;
     };
@@ -171,54 +173,70 @@ pub(crate) fn timestamp(value: &str) -> Option<i64> {
     )
 }
 
-fn matches_date(time: Option<i64>, op: &Op, value: &str, now: i64) -> bool {
-    let Some(time) = time else { return false };
+/// Relative operators compare age, not the timestamp itself. Resolve the
+/// inclusive recent boundary once, using the same clock for every row.
+fn date_condition(op: &Op, value: &str, now: i64) -> Option<(Op, i64)> {
     let unit = match value.as_bytes().last() {
         Some(b'h' | b'H') => 3_600_000,
         Some(b'd' | b'D') => 86_400_000,
         Some(b'm' | b'M') => 60_000,
         _ => 0,
     };
-    if unit > 0 {
-        let Ok(amount) = value[..value.len() - 1].trim().parse::<u64>() else {
-            return false;
-        };
-        let recent = time
-            >= now.saturating_sub(i64::try_from(amount.saturating_mul(unit)).unwrap_or(i64::MAX));
-        return recent != matches!(op, Op::Gt | Op::Ge);
+    if unit == 0 {
+        return Some((op.clone(), timestamp(value)?));
     }
-    let Some(target) = timestamp(value) else {
+    let amount = value[..value.len() - 1].trim().parse::<u64>().ok()?;
+    let age = i64::try_from(amount.saturating_mul(unit)).unwrap_or(i64::MAX);
+    let compare = if matches!(op, Op::Gt | Op::Ge) {
+        Op::Lt
+    } else {
+        Op::Ge
+    };
+    Some((compare, now.saturating_sub(age)))
+}
+
+fn matches_date(time: Option<i64>, condition: &Option<(Op, i64)>) -> bool {
+    let (Some(time), Some((op, target))) = (time, condition) else {
         return false;
     };
     match op {
-        Op::Lt => time < target,
-        Op::Le => time <= target,
-        Op::Gt => time > target,
-        Op::Ge => time >= target,
-        Op::Eq => time.abs_diff(target) < 86_400_000,
+        Op::Lt => time < *target,
+        Op::Le => time <= *target,
+        Op::Gt => time > *target,
+        Op::Ge => time >= *target,
+        Op::Eq => time.abs_diff(*target) < 86_400_000,
     }
 }
 
-impl Query {
-    /// The caller checks free text separately. Inject the clock once per query.
-    pub fn matches_filters(&self, row: &super::Row, now: i64) -> bool {
+impl Predicate {
+    fn prepare(&self, now: i64) -> impl Fn(&super::Row) -> bool + '_ {
         use Predicate::*;
-        let skill = &row.skill;
-        let repo = skill.repository.as_ref();
-        self.filters.iter().all(|(negated, filter)| {
-            let matches = match filter {
+        let needle = match self {
+            Tag(value) | Repo(value) => value.to_lowercase(),
+            _ => String::new(),
+        };
+        let date = match self {
+            Created(op, value) | Updated(op, value) => date_condition(op, value, now),
+            _ => None,
+        };
+        move |row| {
+            let skill = &row.skill;
+            let repo = skill.repository.as_ref();
+            match self {
                 Tag(value) => skill.tags.iter().any(|tag| {
-                    tag.id.eq_ignore_ascii_case(value)
-                        || tag.name.to_lowercase().contains(&value.to_lowercase())
+                    tag.id.eq_ignore_ascii_case(value) || tag.name.to_lowercase().contains(&needle)
                 }),
                 Repo(value) => repo.is_some_and(|repo| {
-                    let full_name = match (&repo.owner, &repo.repo) {
-                        (Some(owner), Some(name)) => format!("{owner}/{name}"),
-                        _ => repo.name.clone(),
-                    };
-                    matches_glob(&full_name, value)
-                        || repo.id.eq_ignore_ascii_case(value)
-                        || repo.name.to_lowercase().contains(&value.to_lowercase())
+                    if repo.id.eq_ignore_ascii_case(value) {
+                        return true;
+                    }
+                    if let (Some(owner), Some(name)) = (&repo.owner, &repo.repo) {
+                        folded_glob(&format!("{owner}/{name}").to_lowercase(), &needle)
+                            || repo.name.to_lowercase().contains(&needle)
+                    } else {
+                        let name = repo.name.to_lowercase();
+                        name.contains(&needle) || folded_glob(&name, &needle)
+                    }
                 }),
                 Owner(value) => repo
                     .and_then(|r| r.owner.as_ref())
@@ -232,11 +250,31 @@ impl Query {
                 Review => row.review,
                 NoTag => row.untagged(),
                 HasSource => repo.is_some() && !row.unassigned(),
-                Created(op, value) => matches_date(row.created, op, value, now),
-                Updated(op, value) => matches_date(row.updated, op, value, now),
-            };
-            matches != *negated
-        })
+                Created(..) => matches_date(row.created, &date),
+                Updated(..) => matches_date(row.updated, &date),
+            }
+        }
+    }
+}
+
+impl Query {
+    /// The caller checks free text separately. Inject the clock once per query.
+    pub fn matches_filters(&self, row: &super::Row, now: i64) -> bool {
+        self.filters
+            .iter()
+            .all(|(negated, filter)| filter.prepare(now)(row) != *negated)
+    }
+
+    pub(super) fn matcher(&self, now: i64) -> impl Fn(&super::Row) -> bool + '_ {
+        let filters: Vec<_> = self
+            .filters
+            .iter()
+            .map(|(negated, filter)| (*negated, filter.prepare(now)))
+            .collect();
+        move |row| {
+            (self.free_text.is_empty() || row.search.contains(&self.free_text))
+                && filters.iter().all(|(negated, test)| test(row) != *negated)
+        }
     }
 }
 
