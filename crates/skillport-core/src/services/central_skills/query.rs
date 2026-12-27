@@ -222,13 +222,20 @@ async fn skills_with_links_from_rows(
         .iter()
         .map(|skill| skill.id.clone())
         .collect::<Vec<_>>();
-    let mut installations_by_skill =
-        db::get_skill_installations_for_skills(pool, &skill_ids).await?;
-    let mut repository_assignments =
-        db::get_skill_repository_assignments_for_skills(pool, &skill_ids).await?;
-    let mut tags_by_skill = db::get_skill_tags_for_skills(pool, &skill_ids).await?;
-    let mut linked_projects_by_skill =
-        crate::db::repos::projects_repo::list_linked_projects_for_skills(pool, &skill_ids).await?;
+    // One future per independent relation, not per ID or batch. Each reader
+    // releases its connection between batches, including on single-slot pools.
+    // Dropping this request cancels the whole group; no detached tasks.
+    let (
+        mut installations_by_skill,
+        mut repository_assignments,
+        mut tags_by_skill,
+        mut linked_projects_by_skill,
+    ) = tokio::try_join!(
+        db::get_skill_installations_for_skills(pool, &skill_ids),
+        db::get_skill_repository_assignments_for_skills(pool, &skill_ids),
+        db::get_skill_tags_for_skills(pool, &skill_ids),
+        crate::db::repos::projects_repo::list_linked_projects_for_skills(pool, &skill_ids),
+    )?;
     let unknown_repository = db::get_local_unknown_repository(pool).await?;
     let mut result = Vec::with_capacity(skills.len());
     for skill in skills {
@@ -561,4 +568,27 @@ pub(super) async fn get_central_skills_page_reference_impl(
     let limit = usize::try_from(filter.limit).unwrap_or(0);
     let items = items.into_iter().skip(offset).take(limit).collect();
     Ok(CentralSkillsPage { items, total })
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn concurrent_enrichment_preserves_relations_with_one_pool_slot() {
+    let pool = crate::test_support::mem_pool_single_conn().await;
+    super::pagination_tests::seed_deterministic_pagination_fixture(&pool).await;
+    let rows = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        get_central_skills_impl(&pool),
+    )
+    .await
+    .expect("relation readers must not wait on each other's connection")
+    .unwrap();
+    let linked = rows.iter().find(|row| row.id == "case-lower").unwrap();
+    assert_eq!(linked.uid, "case-lower-uid");
+    assert!(linked.linked_agents.iter().any(|id| id == "claude-code"));
+    assert_eq!(linked.repository.as_ref().unwrap().id, "repo-a");
+    assert_eq!(linked.tags[0].id, "backend-development");
+    let other = rows.iter().find(|row| row.id == "repo-b-no-tag").unwrap();
+    assert_eq!(other.repository.as_ref().unwrap().id, "repo-b");
+    assert!(other.tags.is_empty());
+    assert!(rows.iter().all(|row| row.id != "not-central"));
 }

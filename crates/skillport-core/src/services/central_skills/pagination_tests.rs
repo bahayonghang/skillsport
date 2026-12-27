@@ -45,7 +45,7 @@ fn page_skill(
     }
 }
 
-async fn seed_deterministic_pagination_fixture(pool: &DbPool) {
+pub(super) async fn seed_deterministic_pagination_fixture(pool: &DbPool) {
     let now = "2026-08-03T00:00:00Z";
     for (id, name) in [("repo-a", "Repository A"), ("repo-b", "Repository B")] {
         sqlx::query(
