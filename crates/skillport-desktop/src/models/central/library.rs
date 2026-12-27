@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use skillport_core::db::{SavedView, SkillRepositoryWithStats, SkillTag, TagGroup};
 use skillport_core::ipc_error::{IpcError, IpcResult};
 use skillport_core::operations::{
-    central_metadata, central_updates, saved_views, skills, tag_groups, targets,
+    central_metadata, central_updates, logs, saved_views, skills, tag_groups, targets,
 };
 use skillport_core::services::saved_views::{CreateSavedViewInput, UpdateSavedViewInput};
 use skillport_core::services::tag_groups::{CreateTagGroupInput, UpdateTagGroupInput};
@@ -31,14 +31,49 @@ pub(crate) async fn check_target(state: &AppState, expected: &str) -> IpcResult<
 }
 
 impl Library {
+    /// The change marker covers the local database only. Leave remote cache
+    /// opening and migrations on the normal, post-attachment path.
+    pub(super) async fn prefetch(state: &AppState) -> IpcResult<Option<(i64, Self)>> {
+        let target = targets::get_active_target(state).await?.id;
+        if target != skillport_core::targets::LOCAL_TARGET_ID {
+            return Ok(None);
+        }
+        let Ok(marker) = logs::get_data_change_marker(state).await else {
+            return Ok(None);
+        };
+        Ok(Some((marker.0, Self::load_target(state, target).await?)))
+    }
+
+    /// A CLI write or target switch may have happened before the shell's
+    /// change watcher could establish its baseline. Never publish that snapshot.
+    pub(super) async fn attach(state: &AppState, snapshot: Option<(i64, Self)>) -> IpcResult<Self> {
+        if let Some((marker, library)) = snapshot {
+            if logs::get_data_change_marker(state)
+                .await
+                .is_ok_and(|current| current.0 == marker)
+                && check_target(state, &library.target).await.is_ok()
+            {
+                crate::perf::mark("central-prefetch-used");
+                return Ok(library);
+            }
+        }
+        Self::load(state).await
+    }
+
     /// The 500-row page API cannot supply global facet counts. Fetch all
     /// records and metadata through the same operations used by 1.x.
     pub async fn load(state: &AppState) -> IpcResult<Self> {
         let target = targets::get_active_target(state).await?.id;
+        Self::load_target(state, target).await
+    }
+
+    async fn load_target(state: &AppState, target: String) -> IpcResult<Self> {
+        crate::perf::mark("central-read-start");
         // The first active_db() on a fresh WSL or SSH cache runs migrations
         // before the pool is published. Let a single operation finish opening
         // it before the metadata readers can race to initialize that file.
         let skills = skills::get_central_skills(state).await?;
+        crate::perf::mark("central-skills-ready");
         let (repositories, tags, updates, reviews, views, groups) = tokio::try_join!(
             central_metadata::get_skill_repositories(state),
             central_metadata::get_skill_tags(state),
@@ -48,6 +83,7 @@ impl Library {
             tag_groups::list_tag_groups(state)
         )?;
         check_target(state, &target).await?;
+        crate::perf::mark("central-metadata-ready");
         let updates: HashMap<_, _> = updates
             .into_iter()
             .map(|s| (s.skill_id, s.status))
@@ -61,6 +97,7 @@ impl Library {
                 Row::new(skill, status, review)
             })
             .collect();
+        crate::perf::mark("central-rows-ready");
         Ok(Self {
             target,
             rows,
@@ -164,6 +201,23 @@ impl Edit {
 mod tests {
     use super::*;
     use crate::core_state::CoreState;
+
+    #[tokio::test]
+    async fn attaching_after_a_write_does_not_publish_the_pre_window_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = CoreState::new(dir.path().join("db.sqlite"))
+            .get()
+            .await
+            .unwrap();
+        let snapshot = Library::prefetch(&state).await.unwrap().unwrap();
+        assert!(snapshot.1.views.is_empty());
+        Edit::Save("new view".into(), "q=changed".into())
+            .apply(&state, "local")
+            .await
+            .unwrap();
+        let current = Library::attach(&state, Some(snapshot)).await.unwrap();
+        assert!(current.views.iter().any(|view| view.name == "new view"));
+    }
 
     #[tokio::test]
     async fn edits_survive_reopening_and_never_apply_to_a_mismatched_target() {

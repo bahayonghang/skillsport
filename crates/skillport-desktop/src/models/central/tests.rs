@@ -156,6 +156,28 @@ fn model_loads_names_through_the_bridge(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn target_reload_replaces_a_preload_waiting_for_recovery(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let init = CentralModel::preload(crate::core_state::CoreState::pending());
+    let model = cx.new(init);
+    cx.run_until_parked();
+    assert_eq!(
+        model.read_with(cx, |m, _| m.state().clone()),
+        CentralListState::Loading
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    model.update(cx, |model, cx| {
+        model.source = counting_source(calls.clone());
+        model.reload_for_target(cx);
+    });
+    assert_eq!(
+        wait_for_loaded(&model, cx),
+        CentralListState::Loaded(names(&["skill-1"]).into())
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
 fn model_reports_a_failing_source(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let source: CentralSource = Arc::new(|| Box::pin(async { Err(failure()) }));

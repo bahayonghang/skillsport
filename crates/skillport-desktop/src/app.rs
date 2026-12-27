@@ -77,6 +77,9 @@ pub fn run() {
         skillport_core::paths::app_database_path(),
         router.event_sink(),
     );
+    // The palette needs Central on every route. Overlap that first read with
+    // device creation, but keep its owner until the entity takes over.
+    let central = CentralModel::preload(core.clone());
     crate::perf::mark("pre-gpui");
 
     gpui_kit::application()
@@ -84,6 +87,9 @@ pub fn run() {
         .forward_open_urls(router.sender())
         .run(move |cx| {
             crate::perf::mark("gpui-run");
+            // Validate the snapshot during kit/theme initialization rather
+            // than racing the synchronous creation of the first window.
+            let central = cx.new(|cx| central(cx).with_events(router.event_sink()));
             // Names the code family first so gpui-component skips its
             // ~0.4 s monospace probe (theme/kit.rs).
             crate::theme::preinstall(cx);
@@ -114,8 +120,7 @@ pub fn run() {
             .detach();
 
             let import_intents = cx.new(|_| ImportIntentModel::default());
-            // Target, Central and sidebar models load during the appearance wait.
-            let models = ShellModels::create(&core, &router, startup, cx);
+            let models = ShellModels::create(&core, &router, startup, central, cx);
             let consumers = ShellConsumers {
                 usage: Some(models.usage.clone()),
                 skills_cli: Some(models.skills_cli.clone()),
@@ -162,6 +167,7 @@ impl ShellModels {
         core: &CoreState,
         router: &LaunchRouter,
         startup: Entity<StartupModel>,
+        central: Entity<CentralModel>,
         cx: &mut App,
     ) -> Self {
         let events = router.event_sink();
@@ -179,8 +185,7 @@ impl ShellModels {
                 SkillsCliModel::new(Arc::new(CoreSource(core.clone(), events.clone())))
             }),
             startup,
-            central: cx
-                .new(|cx| CentralModel::production(core.clone(), cx).with_events(events.clone())),
+            central,
             data_watch: DataWatchModel::create(Arc::new(CoreMarkerSource::new(core.clone())), cx),
             target: TargetModel::create(
                 Arc::new(CoreTargetSource::new(core.clone(), events.clone())),

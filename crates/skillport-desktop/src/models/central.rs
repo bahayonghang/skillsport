@@ -53,6 +53,19 @@ impl CentralSkillSummary {
     }
 }
 
+/// Build both read models together, outside the UI thread on production loads.
+struct SummaryIndex {
+    skills: Arc<[CentralSkillSummary]>,
+    names: Arc<[String]>,
+}
+
+impl SummaryIndex {
+    fn new(skills: Arc<[CentralSkillSummary]>) -> Self {
+        let names = skills.iter().map(|skill| skill.name.clone()).collect();
+        Self { skills, names }
+    }
+}
+
 /// Load bookkeeping: every load gets a generation, and only the result of the
 /// newest load is applied, so a slow stale load can never overwrite a newer one.
 #[derive(Debug)]
@@ -102,15 +115,18 @@ impl CentralList {
         if generation != self.generation {
             return false;
         }
+        self.apply(result.map(|skills| SummaryIndex::new(skills.into())));
+        true
+    }
+
+    fn apply(&mut self, result: Result<SummaryIndex, IpcError>) {
         self.state = match result {
-            Ok(skills) => {
-                let names: Arc<[String]> = skills.iter().map(|skill| skill.name.clone()).collect();
-                self.skills = Some(skills.into());
-                CentralListState::Loaded(names)
+            Ok(index) => {
+                self.skills = Some(index.skills);
+                CentralListState::Loaded(index.names)
             }
             Err(message) => CentralListState::Failed(message),
         };
-        true
     }
 }
 
@@ -169,6 +185,29 @@ pub struct CentralModel {
 }
 
 impl CentralModel {
+    /// Start only the first read before GPUI exists. The initializer owns the
+    /// abort-on-drop handle; after attachment the usual generation owns it.
+    pub(crate) fn preload(core: CoreState) -> impl FnOnce(&mut Context<Self>) -> Self {
+        let pending = skillport_core::runtime::spawn({
+            let core = core.clone();
+            async move {
+                let state = core.get().await.map_err(state_error)?;
+                Library::prefetch(&state).await
+            }
+        });
+        move |cx| {
+            let mut model = Self::unloaded(core_source(core.clone()));
+            model.core = Some(core.clone());
+            let first = Box::pin(async move {
+                let snapshot = pending.await.map_err(|_| task_error())??;
+                let state = core.get().await.map_err(state_error)?;
+                Library::attach(&state, snapshot).await
+            });
+            model.load(first, cx);
+            model
+        }
+    }
+
     pub fn production(core: CoreState, cx: &mut Context<Self>) -> Self {
         let mut model = Self::new(core_source(core.clone()), cx);
         model.core = Some(core);
@@ -235,7 +274,13 @@ impl CentralModel {
     }
 
     pub fn new(source: CentralSource, cx: &mut Context<Self>) -> Self {
-        let mut model = Self {
+        let mut model = Self::unloaded(source);
+        model.reload(cx);
+        model
+    }
+
+    fn unloaded(source: CentralSource) -> Self {
+        Self {
             tagging: Default::default(),
             core: None,
             library: None,
@@ -252,9 +297,7 @@ impl CentralModel {
             list: CentralList::default(),
             source,
             load_task: None,
-        };
-        model.reload(cx);
-        model
+        }
     }
 
     pub fn state(&self) -> &CentralListState {
@@ -341,36 +384,44 @@ impl CentralModel {
 
     /// Start a load. Replacing the previous task aborts its core work.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.load((self.source)(), cx);
+    }
+
+    fn load(&mut self, read: CoreFuture<Library>, cx: &mut Context<Self>) {
         let generation = self.list.begin_load();
-        let load = spawn_core(cx, (self.source)());
+        let load = spawn_core(cx, async move {
+            let library = read.await?;
+            let skills = library
+                .rows
+                .iter()
+                .map(|row| CentralSkillSummary {
+                    id: row.skill.id.clone(),
+                    name: row.skill.name.clone(),
+                    description: row.skill.description.clone(),
+                })
+                .collect();
+            let index = SummaryIndex::new(skills);
+            crate::perf::mark("central-index-ready");
+            Ok((Arc::new(library), index))
+        });
         self.load_task = Some(cx.spawn(async move |this, cx| {
             let result = load.await.unwrap_or_else(|_| Err(task_error()));
             let _ = this.update(cx, |model, cx| {
                 if generation != model.list.generation {
                     return;
                 }
-                let summaries = result.map(|library| {
-                    let summaries = library
-                        .rows
-                        .iter()
-                        .map(|row| CentralSkillSummary {
-                            id: row.skill.id.clone(),
-                            name: row.skill.name.clone(),
-                            description: row.skill.description.clone(),
-                        })
-                        .collect();
-                    let library = Arc::new(library);
+                let summaries = result.map(|(library, index)| {
                     model.library = Some(library.clone());
                     cx.emit(LibraryLoaded(library));
-                    summaries
+                    index
                 });
                 if !model.reconciling.is_empty() {
                     model.reconciling.clear();
                     model.toggling_version += 1;
                 }
-                if model.list.finish_load(generation, summaries) {
-                    cx.notify();
-                }
+                model.list.apply(summaries);
+                crate::perf::mark("central-published");
+                cx.notify();
             });
         }));
         cx.notify();
