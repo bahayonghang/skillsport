@@ -355,7 +355,7 @@ fn result_message(report: &Report, earlier: usize) -> SharedString {
         text.push_str(" · ");
         text.push_str(&count(u::earlierFailures, earlier));
     }
-    if report.cancelled {
+    if report.cancelled || report.unstarted > 0 {
         text.push_str(" · ");
         text.push_str(&count(u::unstarted, report.unstarted));
     }

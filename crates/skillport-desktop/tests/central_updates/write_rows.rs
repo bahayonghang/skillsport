@@ -407,4 +407,26 @@ fn batch_result(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
     assert!(summary.contains("Update cancelled") && summary.contains("Skipped 1"));
     assert!(summary.contains("Not started: 2"));
     close(cx);
+
+    let report = Report {
+        kind: Some(Kind::Apply),
+        failures: vec![SkillUpdateApplyFailure::new("import_addition", "first")],
+        unstarted: 2,
+        ..Default::default()
+    };
+    show(cx, h, pool, updates(1), report);
+    for (language, expected) in [
+        (
+            Language::Zh,
+            "本次更新失败 · 成功 0 · 失败 1 · 跳过 0 · 未执行 2 项",
+        ),
+        (
+            Language::En,
+            "Update failed · Succeeded 0 · Failed 1 · Skipped 0 · Not started: 2",
+        ),
+    ] {
+        switch_text_language(cx, language);
+        assert_eq!(accessible_nodes(cx, "update-write-summary")[0].0, expected);
+    }
+    close(cx);
 }
