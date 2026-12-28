@@ -2189,6 +2189,7 @@
       "unknownFailure": "失败详情不足。请先重新检查，再决定是否修改。",
       "retryWrite": "重试更新",
       "retryChanged": "目标、版本或恢复记录与原更新不符。请重新检查更新，若有待恢复操作，请先单独处理。",
+      "scanBehindDialog": "扫描完成时有弹窗正在使用。关闭弹窗后，请重新扫描平台以查看结果。",
       "retryRecovery": "恢复后重试",
       "retryCopies": "补齐副本",
       "retryCleanup": "完成清理",

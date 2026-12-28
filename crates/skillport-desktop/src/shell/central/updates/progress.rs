@@ -117,7 +117,7 @@ impl Center {
         self.clear_holders(cx);
         self.expanded = true;
         self.errors_scroll = ui::VirtualListScrollHandle::new();
-        self.result_view.details = None;
+        self.result_view.invalidate_details();
         self.result_view.hidden = std::sync::Weak::new();
         self.result_view.current = index;
         self.result_view.toggle.focus(w, cx);
@@ -194,6 +194,7 @@ impl Center {
                         .expanded(self.expanded)
                         .on_click(cx.listener(|m, _, w, cx| {
                             if m.expanded {
+                                m.clear_holders(cx);
                                 m.expanded = false;
                                 cx.notify();
                             } else {
@@ -299,6 +300,9 @@ pub(super) struct ResultView {
 }
 
 impl ResultView {
+    pub(super) fn invalidate_details(&mut self) {
+        self.details = None;
+    }
     pub(super) fn new(cx: &App) -> Self {
         Self {
             toggle: cx.focus_handle(),

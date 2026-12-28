@@ -10,6 +10,10 @@ impl CentralPage {
         if event.target != self.current_target || event.agent.is_empty() {
             return;
         }
+        if ui::OverlayLayer::blocking(w, cx) {
+            ui::Toast::info(t(u::scanBehindDialog)).push(w, cx);
+            return;
+        }
         let Some(lib) = self.library.as_ref().filter(|l| l.target == event.target) else {
             ui::Toast::error(t(keys::shell::operationFailed)).push(w, cx);
             return;
@@ -142,6 +146,7 @@ impl CentralPage {
         let view = cx.new(|cx: &mut Context<Center>| {
             cx.observe(&holders, |this, _, cx| {
                 this.inline_rows = None;
+                this.result_view.invalidate_details();
                 cx.notify();
             })
             .detach();

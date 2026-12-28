@@ -49,6 +49,14 @@ pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) 
     std::fs::create_dir_all(&dir).unwrap();
     let child = open_folder(&dir);
     let reference = open_failed_swap(cx, h, pool);
+    tap(cx, "view-write-result-0");
+    wait(cx, "update-error-0");
+    assert!(cx.debug_bounds("view-holders-0").is_some());
+    tap(cx, "view-holders-0");
+    wait(cx, "holder-entry-0");
+    tap(cx, "view-update-errors");
+    wait(cx, "write-failure-0");
+    assert!(cx.debug_bounds("holder-entry-0").is_none());
     let action = cx
         .debug_bounds("view-holders-0")
         .expect("available only after a real swap failure");

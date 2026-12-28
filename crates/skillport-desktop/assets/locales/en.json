@@ -2189,6 +2189,7 @@
       "unknownFailure": "Details are unavailable. Check again before making changes.",
       "retryWrite": "Retry update",
       "retryChanged": "The target, version or recovery record no longer matches this update. Check for updates again and resolve any pending recovery separately.",
+      "scanBehindDialog": "The platform scan finished while a dialog was open. Close the dialog and scan again to review the results.",
       "retryRecovery": "Recover and retry",
       "retryCopies": "Finish copies",
       "retryCleanup": "Finish cleanup",

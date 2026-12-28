@@ -170,6 +170,16 @@ pub(crate) fn check(cx: &mut VisualTestContext, h: &Harness, core: CoreState) {
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates", "retry-overwrite"]);
     assert_centered_dialog(cx, 1568., 936., "retry overwrite");
+    let target = cx.update(|_, cx| h.central.read(cx).library().unwrap().target.clone());
+    h.central.update(cx, |_, cx| {
+        cx.emit(skillport_desktop::models::central::updates::Scanned {
+            target,
+            agent: "fixture".into(),
+            review: std::sync::Arc::new(skillport_desktop::views::central::updates::Review::empty()),
+        });
+    });
+    redraw(cx);
+    assert_eq!(modal_ids(cx), ["central-updates", "retry-overwrite"]);
     assert!(cx.debug_bounds("holder-entry-0").is_none());
     cx.simulate_resize(size(px(1024.), px(640.)));
     redraw(cx);

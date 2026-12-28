@@ -152,9 +152,13 @@ impl Center {
             .get(index)?
             .reference
             .as_ref()?;
-        let action = self.retry_action(index, r, cx)?;
+        let action = self.retry_action(index, r, cx);
+        let inspect = self.can_inspect_holders(r);
+        if action.is_none() && !inspect {
+            return None;
+        }
         let mut controls = line().flex_wrap();
-        if r.kind() == Kind::Apply {
+        if action.is_some() && r.kind() == Kind::Apply {
             let id = key(r);
             let view = cx.weak_entity();
             let check =
@@ -181,7 +185,16 @@ impl Center {
                     .child(check),
             );
         }
-        Some(controls.child(action))
+        controls = controls.children(action);
+        if !inspect {
+            return Some(controls);
+        }
+        Some(
+            stack()
+                .gap(spacing::XS)
+                .child(controls.child(self.holder_button(index, r, cx)))
+                .children(self.holder_details(index, r, cx)),
+        )
     }
 
     fn retry_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
