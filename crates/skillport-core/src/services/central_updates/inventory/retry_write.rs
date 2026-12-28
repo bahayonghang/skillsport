@@ -43,19 +43,16 @@ impl RetryWrites {
         };
         let first = items.first().ok_or(Changed)?;
         if items.iter().any(|r| {
-            !r.authorized(fs) || r.kind() != kind || r.refresh_copies() != first.refresh_copies()
+            !r.authorized(fs)
+                || r.kind() != kind
+                || r.refresh_copies() != first.refresh_copies()
+                || r.origin().0 != first.origin().0
         }) {
             return Err(Changed);
         }
-        // 不同请求按报告分组，组内始终遵循原计划顺序，而非用户点击顺序。
-        let mut groups = HashMap::new();
-        for item in &items {
-            let next = groups.len();
-            groups.entry(item.request()).or_insert(next);
-        }
-        items.sort_by_key(|r| (groups[&r.request()], r.index()));
-        let mut seen = HashSet::new();
-        items.retain(|r| seen.insert(r.skill().to_owned()));
+        // 重试产生新请求，但和先前未处理的项合选仍按同一原始计划。
+        items.sort_unstable_by_key(|r| r.origin().1);
+        items.dedup_by_key(|r| r.origin().1);
         Ok(items)
     }
 }
@@ -412,7 +409,6 @@ pub(crate) async fn retry_writes(
     let mut request = reference::WriteRequest::new(fs, kind, copies);
     let mut result = ForceSkillUpdateResult::default();
     let mut pending = Vec::new();
-    let mut refs = Vec::new();
     tracker.start_step(UpdateCenterJobPhase::UpdatingSkills, None);
     for (index, r) in items.iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
@@ -439,10 +435,7 @@ pub(crate) async fn retry_writes(
             }
         }
         match prepare_retry(pool, fs, r, &snapshots, index, cancel).await {
-            Ok(Some(plan)) => {
-                pending.push(plan);
-                refs.push(r.clone());
-            }
+            Ok(Some(plan)) => pending.push(plan),
             Ok(None) => {
                 tracker.record_outcome(1, 0, 0, Some(r.skill()));
                 result.overwritten.push(ForceSkillUpdateSuccess {
@@ -480,7 +473,7 @@ pub(crate) async fn retry_writes(
             }
         }
     }
-    request.retry = Some((&guard, &refs));
+    request.retry = Some((&guard, &items));
     writes::overwrite(
         pool,
         fs,

@@ -403,10 +403,19 @@ async fn explicit_selection_only_obeys_plan_order_and_ignores_other_pending_rows
     let item = |i: usize| first.failures[i].reference.clone().unwrap();
     let (row, m) = evidence(&pool, &item(2)).await;
     let before = disk(&m);
+    // 第二项先单独重试且仍失败，再将新引用与未处理的第一项合选。
+    let again = INJECT
+        .scope(
+            Fault::Backup,
+            retry(&pool, &cache, RetryWrites::Apply(vec![item(1)])),
+        )
+        .await;
+    let newer = again.failed[0].diagnostic.reference.clone().unwrap();
+    assert_ne!(newer.request(), item(0).request());
     let result = retry(
         &pool,
         &cache,
-        RetryWrites::Apply(vec![item(1), item(0), item(1)]),
+        RetryWrites::Apply(vec![newer.clone(), item(0), newer]),
     )
     .await;
     assert_eq!(

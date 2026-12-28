@@ -36,6 +36,7 @@ struct Attempt {
     epoch: Option<u64>,
     request: uuid::Uuid,
     index: usize,
+    origin: (uuid::Uuid, usize),
     kind: UpdateCenterJobKind,
     skill: String,
     uid: String,
@@ -95,6 +96,7 @@ impl WriteReference {
             epoch: Some(epoch),
             request: uuid::Uuid::new_v4(),
             index: 0,
+            origin: (uuid::Uuid::nil(), 0),
             kind,
             skill: skill.id.clone(),
             uid: skill.uid.clone(),
@@ -138,6 +140,9 @@ impl WriteReference {
     }
     pub fn index(&self) -> usize {
         self.0.index
+    }
+    pub(super) fn origin(&self) -> (uuid::Uuid, usize) {
+        self.0.origin
     }
     pub fn kind(&self) -> UpdateCenterJobKind {
         self.0.kind
@@ -183,6 +188,9 @@ impl WriteReference {
             self.action(),
             RecoveryAction::Recheck | RecoveryAction::Preview
         ) && self.0.epoch.is_some()
+            && !self.uid().is_empty()
+            && !self.repository().is_empty()
+            && self.source_path().is_some()
             && self.0.directory.is_some()
             && self.0.repo.is_some()
             && self.0.old.is_some()
@@ -250,6 +258,7 @@ impl<'a> WriteRequest<'a> {
             request: self.request,
             index,
             action,
+            origin: r.origin,
             kind: r.kind,
             target: r.target.clone(),
             target_kind: r.target_kind,
@@ -344,6 +353,9 @@ impl<'a> WriteRequest<'a> {
             request: self.request,
             index,
             kind: self.kind,
+            origin: self
+                .retry
+                .map_or((self.request, index), |(_, items)| items[index].origin()),
             skill: prepared.skill.id.clone(),
             uid: prepared.skill.uid.clone(),
             repository: prepared.assignment.repository.id.clone(),

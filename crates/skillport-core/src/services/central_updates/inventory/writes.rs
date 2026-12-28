@@ -300,7 +300,11 @@ pub(super) async fn overwrite(
         .unzip();
     let observer = |event| apply_batch_event_to_tracker(tracker, event);
     let outcomes = match request.retry {
-        Some((guard, refs)) => {
+        Some((guard, items)) => {
+            let refs = inputs
+                .iter()
+                .map(|(index, _, _)| items[*index].clone())
+                .collect::<Vec<_>>();
             super::super::core::write_under_guard(
                 pool,
                 fs,
@@ -309,7 +313,7 @@ pub(super) async fn overwrite(
                 None,
                 Some(&observer),
                 guard,
-                Some(refs),
+                Some(&refs),
             )
             .await
         }
