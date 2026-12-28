@@ -13,6 +13,8 @@ Update Center is the single entry for refreshing remote state, applying upgrades
 
 Open **Update Center** in the Central Skills toolbar.
 
+The first tab you see sets the dialog height. Up to three items fit the compact layout. Four or more items, running checks and writes use the taller layout when space allows. Switching tabs keeps the height fixed. Scroll the list to reach more items; the action bar stays in view.
+
 PlatformView's **Scan duplicates** button now also routes here, opening directly on the *Duplicates* tab. You no longer need to keep a separate dialog for that case.
 
 ## Refresh and apply are separate steps

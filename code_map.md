@@ -135,8 +135,12 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `Center::transition` in `updates.rs` publishes the same `Phase`
   (`updates/presentation.rs`) for the body, footer and height on Platform scan,
   command start or completion, queued review and reset cancellation. Loads and
-  previews retain the previous height cap; tab, selection and sub-pane changes
-  update controls without resizing the dialog.
+  previews retain the previous height cap. Running checks, rechecks and writes
+  use the workbench. Each new list measures the tab opened first (including a
+  retained tab or Platform scan); four items select the workbench. A failed
+  check restores the retained list's cap. Tab, selection and sub-pane changes
+  never resize it. See `tests/central_updates/first_screen.rs` for scrolling,
+  text scaling, diagnostics and viewport constraints.
   `updates/background.rs` owns check notifications, the one-shot opening for
   the original target (`Background::open`), and write invalidation. `Origin`
   distinguishes direct checks, matching first loads, and ordinary readbacks for
