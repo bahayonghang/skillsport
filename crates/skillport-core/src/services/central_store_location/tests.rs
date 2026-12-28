@@ -251,6 +251,10 @@ async fn central_store_location_apply_overwrites_preserves_old_and_imports_targe
     let temp = TempDir::new().unwrap();
     let source = temp.path().join("old");
     let target = temp.path().join("new");
+    let stage = ".skillport-update-staging-d7695d71-de6e-4b81-bb45-9ebbba588b98-3bef33e5b6da1070";
+    let backup = ".skillport-delete-backup-d7695d71-de6e-4b81-bb45-9ebbba588b98-3bef33e5b6da1070";
+    write_skill(&source, stage, "pending update");
+    write_skill(&target, backup, "pending delete");
     write_skill(&source, "same", "from-source");
     write_skill(&source, "source-only", "from-source");
     write_skill(&target, "same", "from-target");
@@ -267,6 +271,10 @@ async fn central_store_location_apply_overwrites_preserves_old_and_imports_targe
     assert_eq!(result.copied, 1);
     assert_eq!(result.overwritten, 1);
     assert_eq!(result.target_only_imported, 1);
+    assert!(source.join(stage).join("SKILL.md").is_file());
+    assert!(!target.join(stage).exists());
+    assert!(target.join(backup).join("SKILL.md").is_file());
+    assert!(db::get_skill_by_id(&pool, backup).await.unwrap().is_none());
     assert!(source.join("same").join("SKILL.md").exists());
     let overwritten = std::fs::read_to_string(target.join("same").join("SKILL.md")).unwrap();
     assert!(overwritten.contains("from-source"));

@@ -168,6 +168,11 @@ async fn blocked_write(force: bool) {
             .await
             .unwrap();
     assert_eq!(phase, "fs_staged");
+    let scan = crate::services::scanner::scan_all_skills_impl(&pool)
+        .await
+        .unwrap();
+    assert_eq!(scan.total_skills, 2);
+    assert_eq!(db::get_central_skills(&pool).await.unwrap().len(), 2);
     let select = |r| {
         if force {
             RetryWrites::ConfirmOverwrite(r)

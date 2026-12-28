@@ -177,7 +177,9 @@ pub(crate) async fn apply_preview(
                         CentralStoreLocationError::io("Failed to read central skill entry", e)
                     })?;
                     let source_skill_dir = entry.path();
-                    if !source_skill_dir.join("SKILL.md").is_file() {
+                    if crate::paths::is_skill_operation_dir(&source_skill_dir)
+                        || !source_skill_dir.join("SKILL.md").is_file()
+                    {
                         continue;
                     }
                     let id = entry.file_name().to_string_lossy().into_owned();
@@ -306,7 +308,7 @@ fn skill_dir_ids(root: &Path) -> Result<HashSet<String>, CentralStoreLocationErr
         let entry = entry
             .map_err(|e| CentralStoreLocationError::io("Failed to read central skill entry", e))?;
         let path = entry.path();
-        if path.join("SKILL.md").is_file() {
+        if !crate::paths::is_skill_operation_dir(&path) && path.join("SKILL.md").is_file() {
             ids.insert(
                 entry
                     .file_name()

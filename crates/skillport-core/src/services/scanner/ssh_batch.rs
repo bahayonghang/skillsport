@@ -88,15 +88,25 @@ pub(super) fn parse_probe_output(output: &str) -> Vec<RemoteScanItem> {
                 "ROOT_UNREADABLE" => Some(RemoteScanItem::RootUnreadable {
                     root: parts.next()?.to_string(),
                 }),
-                "SKILL" => Some(RemoteScanItem::Skill {
-                    root: parts.next()?.to_string(),
-                    skill_md_path: parts.next()?.to_string(),
-                    file_type: parts.next().unwrap_or("dir").to_string(),
-                    symlink_target: parts
-                        .next()
-                        .map(str::to_string)
-                        .filter(|value| !value.is_empty()),
-                }),
+                "SKILL" => {
+                    let root = parts.next()?;
+                    let skill_md_path = parts.next()?;
+                    if std::path::Path::new(skill_md_path)
+                        .parent()
+                        .is_some_and(crate::paths::is_skill_operation_dir)
+                    {
+                        return None;
+                    }
+                    Some(RemoteScanItem::Skill {
+                        root: root.to_string(),
+                        skill_md_path: skill_md_path.to_string(),
+                        file_type: parts.next().unwrap_or("dir").to_string(),
+                        symlink_target: parts
+                            .next()
+                            .map(str::to_string)
+                            .filter(|value| !value.is_empty()),
+                    })
+                }
                 _ => None,
             }
         })
@@ -226,6 +236,20 @@ mod tests {
         assert!(script.contains("ROOT_MISS"));
         assert!(script.contains("ROOT_UNREADABLE"));
         assert!(script.contains("[ -r \"$root\" ] && [ -x \"$root\" ]"));
+    }
+
+    #[test]
+    fn remote_scan_omits_operation_directories_before_reading_skill_files() {
+        let items = parse_probe_output(concat!(
+            "ROOT_OK\t/root/skills\n",
+            "SKILL\t/root/skills\t/root/skills/.skillport-update-staging-d7695d71-de6e-4b81-bb45-9ebbba588b98-3bef33e5b6da1070/SKILL.md\tdir\n",
+            "SKILL\t/root/skills\t/root/skills/.skillport-update-backup-d7695d71-de6e-4b81-bb45-9ebbba588b98-3bef33e5b6da1070/SKILL.md\tdir\n",
+            "SKILL\t/root/skills\t/root/skills/.hidden/SKILL.md\tdir\n",
+        ));
+        assert_eq!(
+            unique_skill_paths(&items),
+            ["/root/skills/.hidden/SKILL.md"]
+        );
     }
 
     #[test]

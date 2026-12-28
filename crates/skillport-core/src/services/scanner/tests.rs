@@ -1719,6 +1719,34 @@ async fn test_central_root_read_failure_aborts_before_stale_reconciliation() {
 }
 
 #[tokio::test]
+async fn rescan_prunes_only_misregistered_operation_directories() {
+    use crate::test_support::{
+        mem_pool_with_home, seed_central_skill, set_agent_dir, write_skill_md,
+    };
+
+    let home = TempDir::new().unwrap();
+    let pool = mem_pool_with_home(&home.path().to_string_lossy()).await;
+    let root = home.path().join(".skillsmanage/skills");
+    set_agent_dir(&pool, "codex", &root).await;
+    let staged = ".skillport-update-staging-d7695d71-de6e-4b81-bb45-9ebbba588b98-3bef33e5b6da1070";
+    seed_central_skill(&pool, &root.join(staged), staged, "staged").await;
+    let pending = root.join(staged).join("SKILL.md");
+    let before = fs::read(&pending).unwrap();
+    let real = ".skillport-update-staging-notes";
+    seed_central_skill(&pool, &root.join(real), real, "user skill").await;
+    write_skill_md(&root.join(".hidden"), "hidden", None);
+
+    let scan = scan_all_skills_impl(&pool).await.unwrap();
+    assert_eq!(scan.total_skills, 2);
+    assert_eq!(scan.skills_by_agent["central"], 2);
+    assert_eq!(scan.skills_by_agent["codex"], 2);
+    assert!(db::get_skill_by_id(&pool, staged).await.unwrap().is_none());
+    let skill = db::get_skill_by_id(&pool, real).await.unwrap().unwrap();
+    assert_eq!(skill.uid, format!("{real}-uid"));
+    assert_eq!(fs::read(pending).unwrap(), before);
+}
+
+#[tokio::test]
 async fn test_existing_empty_central_root_reconciles_stale_skills() {
     let tmp = TempDir::new().unwrap();
     let central_root = tmp.path().join("central");

@@ -165,6 +165,28 @@ pub fn central_skills_dir_from_home(home_dir: &Path) -> PathBuf {
     home_dir.join(".skillsmanage").join("skills")
 }
 
+/// 只排除操作生成的同级目录，不能按点号或前缀隐藏用户技能。
+/// 重扫会清理缺席的技能记录；此判断不授予删除或恢复目录的权限。
+pub(crate) fn is_skill_operation_dir(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let Some((id, token)) = [
+        ".skillport-update-staging-",
+        ".skillport-update-backup-",
+        ".skillport-delete-backup-",
+    ]
+    .into_iter()
+    .find_map(|prefix| name.strip_prefix(prefix))
+    .and_then(|suffix| suffix.rsplit_once('-')) else {
+        return false;
+    };
+    id.len() == 36
+        && uuid::Uuid::try_parse(id).is_ok()
+        && token.len() == 16
+        && token.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub fn universal_skills_dir() -> PathBuf {
     universal_skills_dir_from_home(&resolve_home_dir())
 }

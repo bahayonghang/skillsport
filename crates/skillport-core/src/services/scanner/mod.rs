@@ -186,6 +186,9 @@ fn scan_directory_entries_result(dir: &Path) -> std::io::Result<Vec<DirectorySki
 
     for entry in entries.flatten() {
         let entry_path = entry.path();
+        if crate::paths::is_skill_operation_dir(&entry_path) {
+            continue;
+        }
 
         let meta = match std::fs::metadata(&entry_path) {
             Ok(meta) => meta,
