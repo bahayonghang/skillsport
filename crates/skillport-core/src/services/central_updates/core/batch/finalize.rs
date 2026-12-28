@@ -20,11 +20,10 @@ pub(super) async fn refresh_and_finalize_copies(
     results: &mut [Option<Result<SkillUpdateState, CentralUpdateItemError>>],
     observer: Option<BatchUpdateProgressObserver<'_>>,
 ) {
-    let requests = updates
+    let total_copies = updates
         .iter()
-        .flat_map(|update| update.copy_requests.iter().cloned())
-        .collect::<Vec<_>>();
-    let total_copies = requests.len();
+        .map(|update| update.copy_requests.len())
+        .sum();
     if total_copies > 0 {
         if let Some(observer) = observer {
             observer(BatchUpdateProgressEvent::RefreshingCopies {
@@ -33,6 +32,27 @@ pub(super) async fn refresh_and_finalize_copies(
                 total_copies,
             });
         }
+    }
+    let mut requests = Vec::new();
+    for update in &mut updates {
+        if let Some(reference) = &update.retry {
+            results[update.index] = Some(
+                super::recover_retry_update(
+                    pool,
+                    fs,
+                    reference,
+                    &mut update.manifest,
+                    super::OperationPhase::CopiesPending,
+                )
+                .await
+                .map(|()| state_from_remote(&update.plan.skill, &update.plan.remote, true)),
+            );
+        } else {
+            requests.append(&mut update.copy_requests);
+        }
+    }
+    if requests.is_empty() {
+        return;
     }
     let copy_chunk_observer = |batch_index: usize, batch_total: usize| {
         if let Some(observer) = observer {
@@ -54,7 +74,7 @@ pub(super) async fn refresh_and_finalize_copies(
         .map(|outcome| (outcome.target, outcome.result))
         .collect::<HashMap<_, _>>();
 
-    for mut update in updates.drain(..) {
+    for mut update in updates.into_iter().filter(|update| update.retry.is_none()) {
         let mut first_error = None;
         for copy in &mut update.manifest.copies {
             match copy_results.remove(&copy.target) {

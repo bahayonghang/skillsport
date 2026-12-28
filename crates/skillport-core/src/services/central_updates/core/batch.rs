@@ -24,6 +24,7 @@ use crate::services::central_updates::types::{
 mod finalize;
 mod persist;
 mod recovery;
+mod retry;
 
 use finalize::{
     copy_refresh_requests, insert_update_operation, persist_update_manifest, record_update_error,
@@ -35,6 +36,7 @@ use persist::persist_updated_skill_in_transaction;
 
 use recovery::recover_selected_pending_update_operations;
 pub(crate) use recovery::{recover_pending_update_operation, recover_pending_update_operations};
+pub(in crate::services::central_updates) use retry::recover_retry_update;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SkillUpdatePlan {
@@ -358,6 +360,16 @@ pub(crate) async fn write_under_guard(
                     update.plan.skill.id
                 )))
             });
+        if let Err(error) = update
+            .verify_retry(pool, fs, OperationPhase::Prepared)
+            .await
+        {
+            results[update.index] = Some(Err(CentralUpdateItemError::new(
+                CentralUpdateFailurePhase::Stage,
+                error,
+            )));
+            continue;
+        }
         if let Err(error) = stage_result {
             let index = update.index;
             let error =
@@ -431,6 +443,7 @@ struct PreparedUpdate {
     operation_id: String,
     manifest: crate::services::central_operation::UpdateManifest,
     copy_requests: Vec<CopyRefreshRequest>,
+    retry: Option<crate::services::central_updates::inventory::WriteReference>,
 }
 
 enum CommittedUpdateResult {
@@ -498,6 +511,7 @@ async fn prepare_update(
         operation_id,
         manifest,
         copy_requests,
+        retry: retry.cloned(),
     })
 }
 
@@ -506,6 +520,10 @@ async fn commit_staged_update(
     fs: &CentralFs,
     update: PreparedUpdate,
 ) -> Result<CommittedUpdateResult, (usize, CentralUpdateItemError)> {
+    update
+        .verify_retry(pool, fs, OperationPhase::FsStaged)
+        .await
+        .map_err(|error| phased_item_error(update.index, CentralUpdateFailurePhase::Swap, error))?;
     let mut transaction = pool.begin().await.map_err(|error| {
         phased_item_error(
             update.index,
@@ -556,14 +574,7 @@ async fn commit_staged_update(
                 rollback_error.into(),
             ));
         }
-        let error = rollback_staged_after_db_failure(
-            pool,
-            fs,
-            &update.operation_id,
-            &update.manifest,
-            error.into(),
-        )
-        .await;
+        let error = rollback_staged_after_db_failure(pool, fs, &update, error.into()).await;
         return Err(phased_item_error(
             update.index,
             CentralUpdateFailurePhase::DatabaseCommit,
@@ -608,14 +619,7 @@ async fn commit_staged_update(
             ));
         }
         if phase == "fs_staged" {
-            let error = rollback_staged_after_db_failure(
-                pool,
-                fs,
-                &update.operation_id,
-                &update.manifest,
-                error.into(),
-            )
-            .await;
+            let error = rollback_staged_after_db_failure(pool, fs, &update, error.into()).await;
             return Err(phased_item_error(
                 update.index,
                 CentralUpdateFailurePhase::DatabaseCommit,
@@ -624,6 +628,17 @@ async fn commit_staged_update(
         }
     }
 
+    update
+        .verify_retry(pool, fs, OperationPhase::DbCommitted)
+        .await
+        .map_err(|error| {
+            let phase = if update.copy_requests.is_empty() {
+                CentralUpdateFailurePhase::ResultFinalization
+            } else {
+                CentralUpdateFailurePhase::CopyRefresh
+            };
+            phased_item_error(update.index, phase, error)
+        })?;
     if update.copy_requests.is_empty() {
         if let Err(error) = fs.finalize_operation_update(&update.manifest).await {
             record_update_error(pool, &update.operation_id, &error)
@@ -693,12 +708,19 @@ fn phased_item_error(
 async fn rollback_staged_after_db_failure(
     pool: &DbPool,
     fs: &CentralFs,
-    operation_id: &str,
-    manifest: &crate::services::central_operation::UpdateManifest,
+    update: &PreparedUpdate,
     error: CentralUpdatesError,
 ) -> CentralUpdatesError {
+    let operation_id = &update.operation_id;
+    let manifest = &update.manifest;
     if let Err(record_error) = record_update_error(pool, operation_id, &error).await {
         return record_error;
+    }
+    if let Err(conflict) = update
+        .verify_retry(pool, fs, OperationPhase::FsStaged)
+        .await
+    {
+        return conflict;
     }
     if let Err(rollback_error) = fs
         .rollback_operation_update(manifest, OperationPhase::FsStaged)

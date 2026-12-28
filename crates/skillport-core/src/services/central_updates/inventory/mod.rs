@@ -67,6 +67,7 @@ mod relocation;
 mod repositories;
 mod retry;
 mod retry_write;
+pub(super) use retry_write::verify_retry_operation;
 pub use retry_write::RetryWrites;
 pub(crate) use retry_write::{retry_writes, verify_retry_write};
 mod scan;

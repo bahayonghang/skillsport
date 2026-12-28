@@ -86,6 +86,21 @@ async fn journal(
         (JournalBinding::Bound(id), Some(row)) if id == &row.id => row,
         _ => return Err(Changed),
     };
+    let journal = parse_journal(r, row)?;
+    if matches!(
+        r.action(),
+        RecoveryAction::ResumeCopies | RecoveryAction::FinishCleanup
+    ) && !journal.committed()
+    {
+        return Err(Changed);
+    }
+    Ok(Some(journal))
+}
+
+fn parse_journal(
+    r: &WriteReference,
+    row: db::FsDbOperationRow,
+) -> Result<Journal, CentralUpdatesError> {
     if row.target_kind != r.target_kind()
         || row.operation_kind != "central_update"
         || row.manifest_version != MANIFEST_VERSION
@@ -101,19 +116,11 @@ async fn journal(
     let OperationManifest::Update(manifest) = manifest else {
         return Err(Changed);
     };
-    let journal = Journal {
+    Ok(Journal {
         row,
         phase,
         manifest,
-    };
-    if matches!(
-        r.action(),
-        RecoveryAction::ResumeCopies | RecoveryAction::FinishCleanup
-    ) && !journal.committed()
-    {
-        return Err(Changed);
-    }
-    Ok(Some(journal))
+    })
 }
 
 async fn owner(
@@ -257,6 +264,41 @@ pub(crate) async fn verify_retry_write(
     Ok(())
 }
 
+async fn verify_committed_source(
+    pool: &DbPool,
+    r: &WriteReference,
+) -> Result<(), CentralUpdatesError> {
+    let (sha, digest) = repositories_repo::get_skill_repository_provenance(pool, r.skill())
+        .await?
+        .ok_or(Changed)?;
+    if sha.as_deref() != r.version() || digest.as_deref() != r.content_digest() {
+        return Err(Changed);
+    }
+    Ok(())
+}
+
+/// 新写入已有自己的操作 ID，不能再按原失败记录查找。每次变更前重读当前记录及现场。
+pub(in crate::services::central_updates) async fn verify_retry_operation(
+    pool: &DbPool,
+    fs: &CentralFs,
+    r: &WriteReference,
+    manifest: &UpdateManifest,
+    phase: OperationPhase,
+) -> Result<(), CentralUpdatesError> {
+    owner(pool, fs, r).await?;
+    let row = fs_db_operations_repo::latest_skill_operation(pool, r.target(), r.skill())
+        .await?
+        .ok_or(Changed)?;
+    let current = parse_journal(r, row)?;
+    if current.phase != phase || current.manifest != *manifest {
+        return Err(Changed);
+    }
+    if current.committed() {
+        verify_committed_source(pool, r).await?;
+    }
+    inspect(pool, fs, r, Some(&current)).await
+}
+
 async fn prepare_retry(
     pool: &DbPool,
     fs: &CentralFs,
@@ -266,15 +308,10 @@ async fn prepare_retry(
     cancel: &AtomicBool,
 ) -> Result<Option<writes::Overwrite>, CentralUpdatesError> {
     let prepared = owner(pool, fs, r).await?;
-    let j = journal(pool, r).await?;
+    let mut j = journal(pool, r).await?;
     let committed = j.as_ref().is_some_and(Journal::committed);
     let remote = if committed {
-        let (sha, digest) = repositories_repo::get_skill_repository_provenance(pool, r.skill())
-            .await?
-            .ok_or(Changed)?;
-        if sha.as_deref() != r.version() || digest.as_deref() != r.content_digest() {
-            return Err(Changed);
-        }
+        verify_committed_source(pool, r).await?;
         None
     } else {
         let remote = load_remote_skill_content(&prepared, snapshots)
@@ -292,9 +329,15 @@ async fn prepare_retry(
     if cancel.load(Ordering::SeqCst) {
         return Err(CentralUpdatesError::BatchCancelled);
     }
-    if let Some(j) = &j {
+    if let Some(j) = &mut j {
         if !j.phase.is_terminal() {
-            super::super::recover_pending_update_operation(pool, fs, &j.row).await?;
+            if committed {
+                super::super::core::recover_retry_update(pool, fs, r, &mut j.manifest, j.phase)
+                    .await
+                    .map_err(|error| error.into_error())?;
+            } else {
+                super::super::recover_pending_update_operation(pool, fs, &j.row).await?;
+            }
             let settled = journal(pool, r).await?.ok_or(Changed)?;
             if !settled.phase.is_terminal() || settled.committed() != committed {
                 return Err(Changed);

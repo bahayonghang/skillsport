@@ -40,8 +40,7 @@ pub(super) async fn commit_or_inject_outcome(
         let error = super::rollback_staged_after_db_failure(
             pool,
             fs,
-            &update.operation_id,
-            &update.manifest,
+            update,
             CentralUpdatesError::Batch(
                 "injected commit-unknown without a visible db_committed row".to_string(),
             ),

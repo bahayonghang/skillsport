@@ -33,6 +33,8 @@ pub(crate) use skill_tree::{content_digest_of, sha256_hex, SkillTreeFile};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::fake_remote_update_filesystems;
 
 use remote_scripts::{REMOTE_HASH_SCRIPT, REMOTE_HASH_UNSUPPORTED_EXIT_CODE};
 
