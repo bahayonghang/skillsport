@@ -29,7 +29,9 @@ pub fn open(window: &mut Window, cx: &mut App) -> Entity<ShortcutsSheet> {
     let sheet = cx.new(|cx| ShortcutsSheet {
         focus: cx.focus_handle(),
     });
-    Dialog::sheet(SHEET_KEY, t(keys::shortcuts::title))
+    Dialog::new(SHEET_KEY, t(keys::shortcuts::title))
+        .closable()
+        .dismiss_on_backdrop()
         .text(t(keys::shortcuts::description))
         .body(sheet.clone())
         .open(window, cx);

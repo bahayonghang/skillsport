@@ -105,9 +105,9 @@ pub const HAIRLINE: Pixels = px(1.);
 pub const FACET_PANEL_W: Pixels = px(216.);
 /// Repository tree child indent inside the Facet sidebar (4px grid).
 pub const TREE_INDENT: Pixels = px(16.);
-/// Side sheet / drawer width.
-pub const SHEET_W: Pixels = px(400.);
-/// Standalone `Route::Skill` reading width cap and non-central preview sheet width.
+/// Maximum width of the standalone startup error panel.
+pub const STARTUP_MAX_W: Pixels = px(640.);
+/// Standalone `Route::Skill` reading width cap and non-central preview dialog width.
 pub const DETAIL_W: Pixels = px(980.);
 /// Centered Skill Detail modal logical width cap (4px grid, clamped to viewport).
 pub const DETAIL_DIALOG_W: Pixels = px(1120.);

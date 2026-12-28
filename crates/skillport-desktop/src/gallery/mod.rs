@@ -10,7 +10,7 @@
 //! | `--gallery-theme` | `light`, `dark` | the system mode |
 //! | `--gallery-material` | `mica`, `opaque` | the resolved backdrop |
 //! | `--gallery-page` | `0` buttons, `1` inputs, `2` feedback and lists, `3` overlays, `4` skill cards (list), `5` skill cards (grid) | `0` |
-//! | `--gallery-open` | `menu`, `select`, `dialog`, `sheet`, `toast` | none |
+//! | `--gallery-open` | `menu`, `select`, `dialog`, `details`, `toast` | none |
 //! | `--gallery-lang` | `en`, `zh` | the system language |
 //!
 //! The theme / material toggles in the header flip the token chain
@@ -49,7 +49,7 @@ pub enum OpenOnStart {
     Menu,
     Select,
     Dialog,
-    Sheet,
+    Details,
     Toast,
 }
 
@@ -85,7 +85,7 @@ impl GalleryOptions {
                 ("--gallery-open", "menu") => options.open = Some(OpenOnStart::Menu),
                 ("--gallery-open", "select") => options.open = Some(OpenOnStart::Select),
                 ("--gallery-open", "dialog") => options.open = Some(OpenOnStart::Dialog),
-                ("--gallery-open", "sheet") => options.open = Some(OpenOnStart::Sheet),
+                ("--gallery-open", "details") => options.open = Some(OpenOnStart::Details),
                 ("--gallery-open", "toast") => options.open = Some(OpenOnStart::Toast),
                 ("--gallery-lang", code) => options.language = Language::from_code(code),
                 _ => {}
@@ -226,7 +226,7 @@ impl Gallery {
         };
         cx.defer_in(window, move |_, window, cx| match open {
             OpenOnStart::Dialog => sample_dialog().open(window, cx),
-            OpenOnStart::Sheet => sample_sheet().open(window, cx),
+            OpenOnStart::Details => sample_details().open(window, cx),
             OpenOnStart::Toast => {
                 Toast::success(t(keys::gallery::toastSuccess))
                     .persistent()
@@ -390,9 +390,11 @@ pub(crate) fn sample_dialog() -> Dialog {
         .action(DialogAction::new("delete", t(keys::common::delete), |_, _| {}).destructive())
 }
 
-pub(crate) fn sample_sheet() -> Dialog {
-    Dialog::sheet("gallery-sheet", t(keys::gallery::sheetTitle))
-        .text(t(keys::gallery::sheetBody))
+pub(crate) fn sample_details() -> Dialog {
+    Dialog::new("gallery-details", t(keys::gallery::detailsTitle))
+        .closable()
+        .dismiss_on_backdrop()
+        .text(t(keys::gallery::detailsBody))
         .action(DialogAction::cancel())
         .action(DialogAction::new("save", t(keys::common::save), |_, _| {}).primary())
 }

@@ -31,7 +31,9 @@ impl Page {
                             RecoveryPanel(model.clone(), cx.focus_handle())
                         });
                         let fallback = page_focus.clone();
-                        Dialog::sheet("logs-recovery", t(labels::title))
+                        Dialog::new("logs-recovery", t(labels::title))
+                            .closable()
+                            .dismiss_on_backdrop()
                             .body(panel)
                             .on_close(move |w, cx| w.focus(&fallback, cx))
                             .action(DialogAction::new("close", t(common::close), |_, _| {}))

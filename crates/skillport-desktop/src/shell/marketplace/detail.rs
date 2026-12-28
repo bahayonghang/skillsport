@@ -27,8 +27,11 @@ pub(super) fn open(shared: Shared, entry: Entry, w: &mut Window, cx: &mut App) {
             rows: ui::FixedRows::new(size::LIST_ROW),
         }
     });
-    ui::Dialog::sheet(KEY, title)
+    ui::Dialog::new(KEY, title)
+        .fixed_height()
+        .dismiss_on_backdrop()
         .width(size::DETAIL_W)
+        .max_height(size::DETAIL_DIALOG_H)
         .body(view)
         .on_close(move |_, cx| model.update(cx, |m, cx| m.close_detail(cx)))
         .open(w, cx);
@@ -133,7 +136,7 @@ impl Render for Detail {
                 ));
             }
             aside = aside.child(t(d::fileTreeTitle)).child(
-                div().flex_1().min_h_0().child(
+                div().flex_1().min_h(size::LIST_ROW * 2.).child(
                     ui::virtual_list(
                         cx.entity(),
                         "market-files",
@@ -197,6 +200,18 @@ impl Render for Detail {
         if let Some(id) = installed {
             aside = aside.child(self.shared.setup(vec![id.clone()], cx));
         }
-        row().size_full().gap(spacing::XL).child(body).child(aside)
+        row()
+            .size_full()
+            .p(spacing::LG)
+            .gap(spacing::XL)
+            .child(body)
+            .child(
+                div()
+                    .id("market-detail-metadata")
+                    .h_full()
+                    .flex_shrink_0()
+                    .overflow_y_scroll()
+                    .child(aside),
+            )
     }
 }

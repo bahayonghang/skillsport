@@ -98,7 +98,7 @@ pub fn recovery(startup: &Entity<StartupModel>, cx: &App) -> Option<AnyElement> 
         .flex_col()
         .gap(spacing::LG)
         .w_full()
-        .max_w(size::DIALOG_W + size::SHEET_W / 2.)
+        .max_w(size::STARTUP_MAX_W)
         .p(spacing::XL)
         .rounded(radius::DIALOG)
         .border_1()

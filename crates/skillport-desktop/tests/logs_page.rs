@@ -25,6 +25,28 @@ fn tap(cx: &mut VisualTestContext, id: &'static str) {
     click(cx, p.x, p.y);
 }
 
+fn assert_centered(cx: &mut VisualTestContext) {
+    use gpui::px;
+    use skillport_desktop::theme::tokens::size;
+    wait(cx, "modal-surface");
+    let frame = cx.debug_bounds("modal-surface").unwrap();
+    let view = cx.update(|w, _| w.viewport_size());
+    let left = frame.left();
+    let right = view.width - frame.right();
+    let top = frame.top() - size::TITLE_BAR;
+    let bottom = view.height - frame.bottom();
+    assert!(
+        left >= px(15.) && (left - right).abs() <= px(1.),
+        "{frame:?}"
+    );
+    assert!(
+        top >= px(15.) && (top - bottom).abs() <= px(1.),
+        "{frame:?}"
+    );
+    assert!(cx.debug_bounds("dialog-top-highlight").is_some());
+    assert!(cx.debug_bounds("dialog-close").is_some());
+}
+
 #[gpui::test]
 fn trace_from_a_filtered_virtual_row_and_return_by_exact_id(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -72,6 +94,7 @@ fn trace_from_a_filtered_virtual_row_and_return_by_exact_id(cx: &mut TestAppCont
     wait(cx, "logs-row-0");
     assert!(cx.debug_bounds("logs-row-99").is_none());
     tap(cx, "logs-recovery");
+    assert_centered(cx);
     tap(cx, "logs-preview");
     wait(cx, "logs-blocked");
     assert!(cx.debug_bounds("logs-reconcile").is_none());
@@ -101,6 +124,11 @@ fn trace_from_a_filtered_virtual_row_and_return_by_exact_id(cx: &mut TestAppCont
     tap(cx, "logs-more");
     wait(cx, "logs-all-loaded");
     tap(cx, "logs-filters");
+    assert_centered(cx);
+    let initial = cx.update(|w, _| w.viewport_size());
+    cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
+    assert_centered(cx);
+    cx.simulate_resize(initial);
     tap(cx, "logs-id-draft");
     cx.simulate_input("abc");
     press(cx, "escape");

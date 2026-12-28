@@ -25,7 +25,9 @@ impl CentralPage {
                 focus: focus.clone(),
             }
         });
-        Dialog::sheet(SHEET, t(c::taskCenterTitle))
+        Dialog::new(SHEET, t(c::taskCenterTitle))
+            .closable()
+            .dismiss_on_backdrop()
             .text(t(c::taskCenterDesc))
             .body(entity)
             .open(w, cx);

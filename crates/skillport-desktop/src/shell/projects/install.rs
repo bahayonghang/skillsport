@@ -57,7 +57,9 @@ impl Page {
             panel.filter(false, cx);
             panel
         });
-        Dialog::sheet(KEY, title)
+        Dialog::new(KEY, title)
+            .closable()
+            .dismiss_on_backdrop()
             .body(panel)
             .lock_while(locked)
             .open(w, cx);

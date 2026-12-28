@@ -6,7 +6,7 @@
 //! explicit id when it is interactive, exposes a role and an accessible name,
 //! and draws the 2 px inset `accent` ring only for keyboard focus. Flyouts
 //! (menu, select, tooltip, toast) and modals use a fine border without outer
-//! shadows. Dialogs and sheets share one dimmed workspace.
+//! shadows. Dialogs share one dimmed workspace.
 //!
 //! Call [`init`] once after `theme::init` and before the first window opens:
 //! it binds the menu / modal keys and registers the overlay layer.

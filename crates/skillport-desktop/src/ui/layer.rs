@@ -1,10 +1,10 @@
 //! The overlay layer: one gpui-base `RootPlugin` per window that draws the
-//! modal stack (dialogs, sheets) and the toast stack above the page.
+//! dialog stack and the toast stack above the page.
 //!
 //! Pages never hold overlay views; they call [`Dialog::open`](super::Dialog)
 //! or [`Toast::push`](super::Toast) with the window. Opening a modal saves the
 //! focused handle and moves focus into the modal; closing it (button, `Esc`,
-//! sheet scrim) gives focus back. A modal whose focused control goes away
+//! dismissible scrim) gives focus back. A modal whose focused control goes away
 //! takes the focus itself.
 
 use std::cell::Cell;
@@ -51,7 +51,7 @@ pub(crate) fn init(cx: &mut App) {
     });
 }
 
-/// One open dialog or sheet.
+/// One open dialog.
 pub(crate) struct OpenModal {
     pub dialog: Dialog,
     pub focus: FocusHandle,
@@ -150,7 +150,7 @@ impl OverlayLayer {
         if let Some(restore) = modal.restore {
             restore.focus(window, cx);
         }
-        // A nested sheet can replace its opener while it is mounted. Keep
+        // A nested dialog can replace its opener while it is mounted. Keep
         // keyboard navigation inside the remaining modal in that case.
         if let Some(top) = self.modals.last() {
             if !top.focus.contains_focused(window, cx) {
@@ -163,7 +163,7 @@ impl OverlayLayer {
         cx.notify();
     }
 
-    /// The focused control went away, for example because a sheet reloaded after
+    /// The focused control went away, for example because a dialog reloaded after
     /// the dialog above it saved. Without focus the modal would miss `Esc`.
     fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(top) = self.modals.last() else {

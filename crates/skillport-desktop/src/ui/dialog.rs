@@ -1,8 +1,8 @@
-//! Dialog and Sheet (drawer).
+//! Centered dialogs.
 //!
 //! The top surface traps focus, dims the workspace below the title bar once,
 //! and returns focus when dismissed. Lower surfaces remain part of the source
-//! without scrims. A sheet keeps its right anchor and backdrop-click behavior.
+//! without scrims.
 //!
 //! The body is any view, so a page can show loading / inline errors inside an
 //! open dialog by re-rendering its own view (the 1.x async-error-feedback
@@ -28,7 +28,7 @@ use crate::theme::typography::{TextRole, TypographyExt as _};
 /// A callback that only needs the window and app.
 pub type WindowHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// A footer button of a dialog or sheet.
+/// A footer button of a dialog.
 #[derive(Clone)]
 pub struct DialogAction {
     pub id: SharedString,
@@ -80,17 +80,10 @@ impl DialogAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ModalKind {
-    Dialog,
-    Sheet,
-}
-
-/// A dialog or sheet description; open it with [`Dialog::open`].
+/// A dialog description; open it with [`Dialog::open`].
 #[derive(Clone)]
 pub struct Dialog {
     pub(crate) key: SharedString,
-    pub(crate) kind: ModalKind,
     title: SharedString,
     text: Option<SharedString>,
     body: Option<AnyView>,
@@ -148,7 +141,6 @@ impl Dialog {
     pub fn new(key: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
             key: key.into(),
-            kind: ModalKind::Dialog,
             title: title.into(),
             text: None,
             body: None,
@@ -167,8 +159,7 @@ impl Dialog {
         }
     }
 
-    /// Surface width (a `tokens` size) instead of the default dialog /
-    /// sheet width; the command palette is wider than a dialog.
+    /// Override the default dialog width with a theme size.
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = Some(width);
         self
@@ -198,14 +189,6 @@ impl Dialog {
     ) -> Self {
         self.workspace = Some((expanded, size));
         self.closable()
-    }
-
-    /// A right-edge sheet / drawer.
-    pub fn sheet(key: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
-        Self {
-            kind: ModalKind::Sheet,
-            ..Self::new(key, title)
-        }
     }
 
     /// A plain paragraph under the title.
@@ -395,181 +378,112 @@ pub(crate) fn render_modal(
         );
     }
 
-    let surface = match dialog.kind {
-        ModalKind::Dialog => {
-            let specular_top = gpui::div()
-                .debug_selector(|| "dialog-top-highlight".into())
-                .absolute()
-                .top_0()
-                .left(radius::DIALOG)
-                .right(radius::DIALOG)
-                .h(size::HAIRLINE)
-                .bg(tokens.dialog_top_highlight());
-            let mut base = surface
-                .relative()
-                .overflow_hidden()
-                .bg(tokens.dialog_surface())
-                .w(dialog_w)
-                .max_h(dialog_max_h)
-                .border_1()
-                .rounded(radius::DIALOG)
-                .child(specular_top);
-            if fixed_height {
-                base = base.h(dialog_max_h);
-            }
-            let fixed_body = |text: Option<gpui::Div>, body: Option<AnyView>| {
+    let specular_top = gpui::div()
+        .debug_selector(|| "dialog-top-highlight".into())
+        .absolute()
+        .top_0()
+        .left(radius::DIALOG)
+        .right(radius::DIALOG)
+        .h(size::HAIRLINE)
+        .bg(tokens.dialog_top_highlight());
+    let mut base = surface
+        .relative()
+        .overflow_hidden()
+        .bg(tokens.dialog_surface())
+        .w(dialog_w)
+        .max_h(dialog_max_h)
+        .border_1()
+        .rounded(radius::DIALOG)
+        .child(specular_top);
+    if fixed_height {
+        base = base.h(dialog_max_h);
+    }
+    let fixed_body = |text: Option<gpui::Div>, body: Option<AnyView>| {
+        gpui::div()
+            .id("body")
+            .debug_selector(|| "dialog-body".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .children(text.map(|t| gpui::div().px(spacing::XL).pt(spacing::LG).child(t)))
+            .children(body.map(|body| {
                 gpui::div()
-                    .id("body")
-                    .debug_selector(|| "dialog-body".into())
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .overflow_hidden()
-                    .children(text.map(|t| gpui::div().px(spacing::XL).pt(spacing::LG).child(t)))
-                    .children(body.map(|body| {
-                        gpui::div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .child(body)
-                    }))
-            };
-            let bordered_footer = |footer: Option<AnyElement>| {
-                footer.map(|footer| {
-                    gpui::div()
-                        .flex_shrink_0()
-                        .px(spacing::XL)
-                        .py(spacing::LG)
-                        .border_t_1()
-                        .border_color(tokens.divider)
-                        .child(footer)
-                })
-            };
-            if dialog.merged_header {
-                base.child(fixed_body(text, dialog.body.clone()))
-                    .children(bordered_footer(footer))
-            } else if dialog.closable {
-                let close_key = key.clone();
-                let layer = cx.entity();
-                let body = if fixed_height {
-                    fixed_body(text, dialog.body.clone())
-                } else {
-                    gpui::div()
-                        .id("body")
-                        .debug_selector(|| "dialog-body".into())
-                        .flex()
-                        .flex_col()
-                        .gap(spacing::LG)
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .p(spacing::XL)
-                        .children(text)
-                        .children(dialog.body.clone())
-                };
-                base.child(
-                    gpui::div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(spacing::SM)
-                        .h(size::DIALOG_HEADER_H)
-                        .flex_shrink_0()
-                        .pl(spacing::XL)
-                        .pr(spacing::MD)
-                        .border_b_1()
-                        .border_color(tokens.divider)
-                        .child(gpui::div().flex_1().min_w_0().child(title))
-                        .child(
-                            gpui::div().debug_selector(|| "dialog-close".into()).child(
-                                IconButton::new("close", IconName::Close, t(keys::common::close))
-                                    .disabled(is_locked)
-                                    .on_click(move |_, window, cx| {
-                                        layer.update(cx, |layer, cx| {
-                                            layer.close(&close_key, window, cx)
-                                        })
-                                    }),
-                            ),
-                        ),
-                )
-                .child(body)
-                .children(bordered_footer(footer))
-            } else {
-                base.gap(spacing::LG)
-                    .p(spacing::XL)
-                    .child(title)
-                    .children(text)
-                    .children(dialog.body.clone())
-                    .children(footer)
-            }
-        }
-        ModalKind::Sheet => {
-            let close_key = key.clone();
-            let layer = cx.entity();
-            surface
-                .bg(tokens.dialog_surface())
-                .relative()
+                    .w_full()
+                    .child(body)
+            }))
+    };
+    let bordered_footer = |footer: Option<AnyElement>| {
+        footer.map(|footer| {
+            gpui::div()
+                .flex_shrink_0()
+                .px(spacing::XL)
+                .py(spacing::LG)
+                .border_t_1()
+                .border_color(tokens.divider)
+                .child(footer)
+        })
+    };
+    let surface = if dialog.merged_header {
+        base.child(fixed_body(text, dialog.body.clone()))
+            .children(bordered_footer(footer))
+    } else if dialog.closable {
+        let close_key = key.clone();
+        let layer = cx.entity();
+        let body = if fixed_height {
+            fixed_body(text, dialog.body.clone())
+        } else {
+            gpui::div()
+                .id("body")
+                .debug_selector(|| "dialog-body".into())
+                .flex()
+                .flex_col()
+                .gap(spacing::LG)
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .p(spacing::XL)
+                .children(text)
+                .children(dialog.body.clone())
+        };
+        base.child(
+            gpui::div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(spacing::SM)
+                .h(size::DIALOG_HEADER_H)
+                .flex_shrink_0()
+                .pl(spacing::XL)
+                .pr(spacing::MD)
+                .border_b_1()
+                .border_color(tokens.divider)
+                .child(gpui::div().flex_1().min_w_0().child(title))
                 .child(
-                    gpui::div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(size::HAIRLINE)
-                        .bg(tokens.dialog_top_highlight()),
-                )
-                .h_full()
-                .w(dialog.width.unwrap_or(size::SHEET_W).min(viewport.width))
-                .border_l_1()
-                .shadow_none()
-                .child(
-                    gpui::div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .h(size::PAGE_HEADER)
-                        .flex_shrink_0()
-                        .pl(spacing::XL)
-                        .pr(spacing::MD)
-                        .border_b_1()
-                        .border_color(tokens.divider)
-                        .child(title)
-                        .child(
-                            IconButton::new("close", IconName::Close, t(keys::common::close))
-                                .disabled(is_locked)
-                                .on_click(move |_, window, cx| {
-                                    layer
-                                        .update(cx, |layer, cx| layer.close(&close_key, window, cx))
-                                }),
-                        ),
-                )
-                .child(
-                    gpui::div()
-                        .id("body")
-                        .flex()
-                        .flex_col()
-                        .gap(spacing::LG)
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .p(spacing::XL)
-                        .children(text)
-                        .children(dialog.body.clone()),
-                )
-                .children(footer.map(|footer| {
-                    gpui::div()
-                        .flex_shrink_0()
-                        .p(spacing::LG)
-                        .border_t_1()
-                        .border_color(tokens.divider)
-                        .child(footer)
-                }))
-        }
+                    gpui::div().debug_selector(|| "dialog-close".into()).child(
+                        IconButton::new("close", IconName::Close, t(keys::common::close))
+                            .disabled(is_locked)
+                            .on_click(move |_, window, cx| {
+                                layer.update(cx, |layer, cx| layer.close(&close_key, window, cx))
+                            }),
+                    ),
+                ),
+        )
+        .child(body)
+        .children(bordered_footer(footer))
+    } else {
+        base.gap(spacing::LG)
+            .p(spacing::XL)
+            .child(title)
+            .children(text)
+            .children(dialog.body.clone())
+            .children(footer)
     };
     // Trapped below the top modal too: the element path stays the same, so scroll
     // offsets and focus handles inside survive, and closing the top modal can
@@ -590,26 +504,12 @@ pub(crate) fn render_modal(
     if is_top {
         scrim = scrim.bg(tokens.scrim());
     }
-    scrim = match dialog.kind {
-        ModalKind::Dialog => {
-            let centered = scrim.items_center().justify_center();
-            if dialog.dismiss_on_backdrop {
-                let layer = cx.entity();
-                centered.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    layer.update(cx, |layer, cx| layer.close(&key, window, cx))
-                })
-            } else {
-                centered
-            }
-        }
-        ModalKind::Sheet => {
-            let layer = cx.entity();
-            scrim
-                .justify_end()
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    layer.update(cx, |layer, cx| layer.close(&key, window, cx))
-                })
-        }
-    };
+    scrim = scrim.items_center().justify_center();
+    if dialog.dismiss_on_backdrop {
+        let layer = cx.entity();
+        scrim = scrim.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            layer.update(cx, |layer, cx| layer.close(&key, window, cx))
+        });
+    }
     scrim.child(surface).into_any_element()
 }

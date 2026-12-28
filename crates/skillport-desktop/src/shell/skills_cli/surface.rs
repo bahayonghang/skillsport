@@ -128,7 +128,9 @@ impl Page {
         if let Some(request) = initial {
             panel.update(cx, |p, cx| p.submit(request, cx));
         }
-        ui::Dialog::sheet(KEY, title)
+        ui::Dialog::new(KEY, title)
+            .closable()
+            .dismiss_on_backdrop()
             .body(panel)
             .lock_while(locked)
             .on_close(move |_, cx| {

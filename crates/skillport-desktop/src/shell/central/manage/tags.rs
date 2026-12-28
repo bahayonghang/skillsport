@@ -96,7 +96,7 @@ impl CentralPage {
                 scroll: ui::VirtualListScrollHandle::new(),
             }
         });
-        Dialog::sheet(
+        Dialog::new(
             ID,
             t(if card {
                 c::tagSelectLabel
@@ -104,6 +104,8 @@ impl CentralPage {
                 c::categorizePanelTitle
             }),
         )
+        .closable()
+        .dismiss_on_backdrop()
         .body(drawer.clone())
         .lock_while(locked)
         .open(w, cx);

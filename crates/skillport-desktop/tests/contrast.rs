@@ -435,7 +435,7 @@ fn four_chains_pass_every_gate() {
                 ("popup", popup),
                 ("popup/hover", tokens.hover.over(popup)),
                 (
-                    "sheet",
+                    "popup/over-dimmed-workspace",
                     tokens.popup_surface().over(tokens.scrim().over(under)),
                 ),
                 ("notice", tokens.notice_surface().over(under)),
