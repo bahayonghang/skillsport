@@ -16,6 +16,9 @@ mod mirror_tests;
 #[path = "write_tests.rs"]
 mod write_tests;
 
+#[path = "write_boundary_tests.rs"]
+mod write_boundary_tests;
+
 use super::additions::{
     group_repository_import_additions, load_repository_for_import_addition,
     load_verified_local_addition_snapshot_with, PendingAdditionSnapshotIdentity,

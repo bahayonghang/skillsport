@@ -387,22 +387,21 @@ async fn execute_updates(
     job_id: String,
     request: Overwrite,
 ) -> crate::ipc_error::IpcResult<ForceSkillUpdateResult> {
-    crate::ipc_boundary!(
-        "force_update_central_skills",
-        async move {
-            let request_context = state.resolve_target_context().await?;
+    let started_at = std::time::Instant::now();
+    let regular = matches!(&request, Overwrite::Retry(s) if s.kind() == UpdateCenterJobKind::Apply);
+    let definition = if regular {
+        OperationRunner::definition("apply_skill_update_decisions")
+    } else {
+        OperationRunner::definition("force_update_central_skills")
+    };
+    let (target_kind, result) = match state.resolve_target_context().await {
+        Err(error) => (None, Err(IpcError::from(error))),
+        Ok(request_context) => {
             let active_target = request_context.target().clone();
-            let pool = request_context.db().clone();
-            let (_, target) = audit_target(&active_target);
-            let regular =
-                matches!(&request, Overwrite::Retry(s) if s.kind()==UpdateCenterJobKind::Apply);
-            let definition = if regular {
-                OperationRunner::definition("apply_skill_update_decisions")
-            } else {
-                OperationRunner::definition("force_update_central_skills")
-            };
+            let pool = request_context.db();
+            let (kind, target) = audit_target(&active_target);
             let batch_id = OperationBatchId::parse(&job_id).unwrap_or_default();
-            state
+            let result = state
                 .operations()
                 .run_operation(
                     definition,
@@ -436,7 +435,7 @@ async fn execute_updates(
                         match request {
                             Overwrite::New(request) => {
                                 force_update_central_skills_with_progress(
-                                    &pool,
+                                    pool,
                                     &fs,
                                     lease.job_id(),
                                     lease.cancel_flag(),
@@ -451,7 +450,7 @@ async fn execute_updates(
                             }
                             Overwrite::Retry(selection) => {
                                 retry_writes(
-                                    &pool,
+                                    pool,
                                     &fs,
                                     lease.job_id(),
                                     lease.cancel_flag(),
@@ -468,9 +467,15 @@ async fn execute_updates(
                         .map_err(|error| central_failure(definition, error))
                     },
                 )
-                .await
+                .await;
+            (Some(kind), result)
         }
-        .await
+    };
+    OperationRunner::complete_boundary(
+        definition.action().as_str(),
+        started_at,
+        target_kind,
+        result,
     )
 }
 
