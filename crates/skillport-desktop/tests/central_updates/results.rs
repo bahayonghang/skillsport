@@ -84,6 +84,76 @@ fn old_force_report_has_no_retry_authority_and_mirror_retains_each_action() {
     assert_eq!(report.summary().status(), Status::Partial);
 }
 
+#[test]
+fn apply_result_without_a_job_kind_keeps_its_legacy_action() {
+    let legacy = serde_json::from_value::<SkillUpdateApplyResult>(json!({
+        "updatedSkillIds": ["demo"], "keptMissingSkillIds": [], "deletedSkillIds": [],
+        "importedSkillIds": [], "skippedAdditions": [], "unskippedAdditions": [],
+        "removedPlatformDuplicatePaths": [], "removedDeletedPlatformCopyPaths": [],
+        "failures": []
+    }))
+    .unwrap();
+    let report = Report::from(legacy);
+    assert_eq!(report.kind, Some(Kind::Apply));
+    assert_eq!(report.succeeded, 1);
+}
+
+pub(super) fn cleanup_result(
+    cx: &mut super::VisualTestContext,
+    h: &super::support::shell::Harness,
+    pool: &super::db::DbPool,
+) {
+    use super::{
+        accessible_nodes, db, frames, paths, runtime, switch_text_language, tap, test_support, wait,
+    };
+
+    // 仅注入扫描清单。实际批准会删除隔离平台中已登记的副本。
+    let mut review = frames::review_with(&["update-tab-leftovers"], 1);
+    let item = &mut review.data.deleted_platform_copies[0];
+    item.agent_id = "cursor".into();
+    let path = paths::app_data_dir()
+        .join("platforms/cursor")
+        .join(&item.skill_id);
+    test_support::write_skill_md(&path, &item.skill_id, None);
+    item.writable_paths = vec![path.to_string_lossy().into_owned()];
+    let mut skill = test_support::central_skill_row(&item.skill_id, &path);
+    skill.is_central = false;
+    skill.canonical_path = None;
+    let install = db::SkillInstallation {
+        skill_id: skill.id.clone(),
+        agent_id: item.agent_id.clone(),
+        installed_path: item.writable_paths[0].clone(),
+        link_type: "copy".into(),
+        symlink_target: None,
+        created_at: "2026-01-02".into(),
+    };
+    let db = pool.clone();
+    cx.foreground_executor()
+        .block_test(runtime::spawn(async move {
+            db::upsert_skill(&db, &skill).await.unwrap();
+            db::upsert_skill_installation(&db, &install).await.unwrap();
+        }))
+        .unwrap();
+
+    cx.simulate_accessibility_activation();
+    frames::open(cx, h, pool, review);
+    tap(cx, "cleanup-all");
+    tap(cx, "approve-decisions");
+    wait(cx, "update-result");
+    assert!(!path.exists());
+    for (language, expected) in [
+        (Language::Zh, "本次清理完成 · 成功 1 · 失败 0 · 跳过 0"),
+        (
+            Language::En,
+            "Cleanup complete · Succeeded 1 · Failed 0 · Skipped 0",
+        ),
+    ] {
+        switch_text_language(cx, language);
+        assert_eq!(accessible_nodes(cx, "update-write-summary")[0].0, expected);
+    }
+    frames::close(cx);
+}
+
 // Run with the mounted test: the catalog's language is process-wide.
 pub(super) fn localized_results() {
     let initial = i18n::language();

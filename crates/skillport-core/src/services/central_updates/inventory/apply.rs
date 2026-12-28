@@ -206,7 +206,10 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
         UpdateCenterProgressTracker::new(job_id, kind, step_total, total_items, progress_sink);
     tracker.emit_started();
 
-    let mut result = SkillUpdateApplyResult::default();
+    let mut result = SkillUpdateApplyResult {
+        kind: Some(kind),
+        ..Default::default()
+    };
     let allowed_agent_ids = normalize_optional_id_set(decisions.allowed_agent_ids.as_deref());
 
     // 步骤1：keep_missing

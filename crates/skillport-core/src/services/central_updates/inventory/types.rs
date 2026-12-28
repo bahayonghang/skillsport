@@ -241,6 +241,9 @@ pub struct DeletedPlatformCopyRemoval {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillUpdateApplyResult {
+    /// 归一化后的实际任务类型；旧报告未区分纯清理与普通应用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<super::UpdateCenterJobKind>,
     pub updated_skill_ids: Vec<String>,
     pub kept_missing_skill_ids: Vec<String>,
     pub deleted_skill_ids: Vec<String>,
