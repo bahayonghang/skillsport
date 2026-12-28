@@ -95,6 +95,7 @@ pub(crate) fn check(cx: &mut VisualTestContext, h: &Harness, core: CoreState) {
         "Update failed · Succeeded 0 · Failed 1 · Skipped 0 · Earlier unresolved: 1"
     );
     assert_ne!(std::fs::read(dir.join("SKILL.md")).unwrap(), NEW);
+    assert!(cx.debug_bounds("view-holders-0").is_some());
     drop(handle);
     tap(cx, "view-write-result-0");
     tap(cx, "retry-select-0");
@@ -123,7 +124,9 @@ pub(crate) fn check(cx: &mut VisualTestContext, h: &Harness, core: CoreState) {
         "b".repeat(40),
         [("skills/gamma/SKILL.md".into(), NEXT.to_vec())].into(),
     );
-    let handle = hold("gamma");
+    let scripts = dir.join("scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let holder = holders::open_folder(&scripts);
     tap(cx, "central-check-updates");
     tap(cx, "update-mode-regular");
     tap(cx, "update-check");
@@ -157,10 +160,20 @@ pub(crate) fn check(cx: &mut VisualTestContext, h: &Harness, core: CoreState) {
     set_font_percent(cx, 100);
     cx.simulate_resize(size(px(1568.), px(936.)));
     redraw(cx);
+    tap(cx, "view-holders-0");
+    wait(cx, "holder-entry-0");
+    let observed = accessible_nodes(cx, "holder-entry-0");
+    assert!(observed
+        .iter()
+        .any(|(label, _)| label.contains(&holder.id().to_string())));
     tap(cx, "retry-write-0");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates", "retry-overwrite"]);
     assert_centered_dialog(cx, 1568., 936., "retry overwrite");
+    assert!(cx.debug_bounds("holder-entry-0").is_none());
+    cx.simulate_resize(size(px(1024.), px(640.)));
+    redraw(cx);
+    assert!(accessible_nodes(cx, "holder-entry-0").is_empty());
     assert_eq!(
         accessible_nodes(cx, "confirm-retry-overwrite")[0].0,
         "Confirm retry"
@@ -173,7 +186,12 @@ pub(crate) fn check(cx: &mut VisualTestContext, h: &Harness, core: CoreState) {
         request
     );
     assert_eq!(std::fs::read(dir.join("SKILL.md")).unwrap(), NEW);
-    drop(handle);
+    cx.simulate_resize(size(px(1568.), px(936.)));
+    redraw(cx);
+    wait(cx, "holder-entry-0");
+    holders::release(holder);
+    tap(cx, "recheck-holders");
+    wait(cx, "holders-empty");
     tap(cx, "retry-write-0");
     press(cx, "shift-tab enter");
     settle(cx, |cx| !h.central.read(cx).mutating());
@@ -183,6 +201,7 @@ pub(crate) fn check(cx: &mut VisualTestContext, h: &Harness, core: CoreState) {
         request + 1
     );
     assert_eq!(std::fs::read(dir.join("SKILL.md")).unwrap(), NEXT);
+    assert!(cx.debug_bounds("recheck-holders").is_none());
     close(cx);
     tap(cx, "skill-card-select-gamma");
     let facet = cx.update(|_, cx| {

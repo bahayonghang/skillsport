@@ -17,10 +17,7 @@ fn hold() {
     let _ = std::io::stdin().read_exact(&mut [0]);
 }
 
-pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
-    cx.simulate_resize(size(px(1568.), px(936.)));
-    let dir = paths::central_skills_dir().join("gamma/scripts");
-    std::fs::create_dir_all(&dir).unwrap();
+pub(super) fn open_folder(dir: &std::path::Path) -> std::process::Child {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--ignored",
@@ -28,16 +25,29 @@ pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) 
             "--exact",
             "frames::holders::hold",
         ])
-        .env("SKILLPORT_TEST_OPEN_CHILD", &dir)
+        .env("SKILLPORT_TEST_OPEN_CHILD", dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut output = BufReader::new(child.stdout.as_mut().unwrap());
     let mut line = String::new();
     while !line.contains("READY") {
         assert_ne!(output.read_line(&mut line).unwrap(), 0);
     }
+    child
+}
+
+pub(super) fn release(mut child: std::process::Child) {
+    child.stdin.take().unwrap().write_all(&[1]).unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
+    cx.simulate_resize(size(px(1568.), px(936.)));
+    let dir = paths::central_skills_dir().join("gamma/scripts");
+    std::fs::create_dir_all(&dir).unwrap();
+    let child = open_folder(&dir);
     let reference = open_failed_swap(cx, h, pool);
     let action = cx
         .debug_bounds("view-holders-0")
@@ -122,8 +132,7 @@ pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) 
     let _current = open_failed_swap(cx, h, pool);
     tap(cx, "view-holders-0");
     wait(cx, "holder-entry-0");
-    child.stdin.take().unwrap().write_all(&[1]).unwrap();
-    assert!(child.wait().unwrap().success());
+    release(child);
     tap(cx, "recheck-holders");
     wait(cx, "holders-empty");
     assert!(cx.debug_bounds("holder-entry-0").is_none());
