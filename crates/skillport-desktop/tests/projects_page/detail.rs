@@ -394,10 +394,10 @@ fn an_answer_for_a_closed_look_is_dropped(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_page_steps_back_under_mica_only(cx: &mut TestAppContext) {
+fn project_detail_retains_the_page_with_either_material(cx: &mut TestAppContext) {
     let (fx, own) = both(cx);
     let (_, cx) = fx.open(cx, Grid);
-    for (backdrop, stays) in [(Backdrop::Mica, false), (Backdrop::Opaque, true)] {
+    for backdrop in [Backdrop::Mica, Backdrop::Opaque] {
         for mode in [Mode::Light, Mode::Dark] {
             let appearance = Appearance { backdrop, mode };
             cx.update(|_, cx| theme::set_appearance(appearance, cx));
@@ -405,12 +405,12 @@ fn the_page_steps_back_under_mica_only(cx: &mut TestAppContext) {
                 tap(cx, format!("skill-card-name-{key}"));
                 wait(cx, "skill-markdown");
                 for part in ["project-search", "sidebar-primary"] {
-                    assert_eq!(shown(cx, part), stays, "{appearance:?} {key}: {part}");
+                    assert!(shown(cx, part), "{appearance:?} {key}: {part}");
                 }
                 let (fills, tokens) = (fills(cx), appearance.tokens());
                 let has = |tint| fills.contains(&gpui::Hsla::from(tint));
-                assert!(stays || has(tokens.step_back_scrim()), "{appearance:?}");
-                assert_eq!(has(tokens.scrim()), stays, "{appearance:?}");
+                assert!(has(tokens.scrim()), "{appearance:?}");
+                assert!(has(tokens.dialog_surface()), "{appearance:?}");
                 press(cx, "escape");
                 assert!(shown(cx, "project-search") && shown(cx, "sidebar-primary"));
             }

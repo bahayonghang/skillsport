@@ -115,7 +115,6 @@ pub(super) fn open(shared: Shared, w: &mut Window, cx: &mut App) -> Entity<Wizar
             expanded,
             gpui::size(size::DETAIL_W, size::IMPORT_WORKSPACE_H),
         )
-        .step_back()
         .dismiss_on_backdrop()
         .body(view.clone())
         .lock_while(locked)

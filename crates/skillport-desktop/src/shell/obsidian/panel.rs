@@ -28,7 +28,9 @@ impl Page {
             doc.load(cx);
             doc
         });
-        Dialog::sheet(READ, title)
+        Dialog::new(READ, title)
+            .closable()
+            .dismiss_on_backdrop()
             .width(size::DETAIL_W.min(w.viewport_size().width))
             .body(reader)
             .open(w, cx);
@@ -87,7 +89,9 @@ impl Page {
             panel.refresh(cx);
             panel
         });
-        Dialog::sheet(INSTALL, t(keys::common::installToPlatform))
+        Dialog::new(INSTALL, t(keys::common::installToPlatform))
+            .closable()
+            .dismiss_on_backdrop()
             .body(panel)
             .lock_while(locked)
             .open(w, cx);

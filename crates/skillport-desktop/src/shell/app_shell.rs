@@ -33,7 +33,7 @@ use crate::models::target::{SwitchError, TargetModel, TargetSwitched};
 use crate::perf;
 use crate::theme;
 use crate::theme::tokens::size;
-use crate::ui::{workspace_steps_back, Toast};
+use crate::ui::Toast;
 
 // `ToggleShortcutsOutsideText` is `?`: the shortcuts sheet, unless a text
 // field has focus (then the key types).
@@ -119,6 +119,7 @@ pub struct AppShell {
     updates: Entity<AppUpdateModel>,
     auto_check: bool,
     pub(super) history: NavHistory,
+    workspace_revision: u64,
     pub(super) layout: SidebarLayout,
     pub(super) settings: Entity<SettingsModel>,
     pub(super) target: Entity<TargetModel>,
@@ -357,6 +358,7 @@ impl AppShell {
             updates,
             auto_check,
             history: NavHistory::new(deps.start),
+            workspace_revision: 0,
             layout: SidebarLayout::default(),
             settings,
             target: deps.target,
@@ -462,18 +464,21 @@ impl AppShell {
 
     pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
         if self.history.navigate(route) {
+            self.workspace_revision += 1;
             cx.notify();
         }
     }
 
     pub fn go_back(&mut self, cx: &mut Context<Self>) {
         if self.history.go_back() {
+            self.workspace_revision += 1;
             cx.notify();
         }
     }
 
     pub fn go_forward(&mut self, cx: &mut Context<Self>) {
         if self.history.go_forward() {
+            self.workspace_revision += 1;
             cx.notify();
         }
     }
@@ -506,6 +511,7 @@ impl AppShell {
     }
 
     fn on_target_switched(&mut self, cx: &mut Context<Self>) {
+        self.workspace_revision += 1;
         self.platforms.update(cx, |model, cx| model.reload(cx));
         sync_projects(&self.target, &self.projects, cx);
         self.skill_index_task = None;
@@ -692,11 +698,6 @@ impl Render for AppShell {
                 if mode == SidebarMode::Expanded {
                     body = body.child(self.render_resize_handle(width, cx));
                 }
-                // Hidden, not removed: scroll offsets, selection and running
-                // work outlive the dialog.
-                if workspace_steps_back(window, cx) {
-                    body = body.invisible();
-                }
                 body.into_any_element()
             }
         };
@@ -760,7 +761,12 @@ impl Render for AppShell {
                     })
                 }),
             )
-            .child(body)
+            .child(crate::ui::workspace(
+                body,
+                self.workspace_revision,
+                window,
+                cx,
+            ))
             .children(perf::frame_probe())
     }
 }

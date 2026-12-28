@@ -204,8 +204,7 @@ fn floating_dock_mounts_at_bottom_removes_top_row_and_hides_on_clear(cx: &mut Te
         "toast {toast_above_dock:?} must lift cleanly above central-bulk-dock {dock_now:?}"
     );
 
-    // Opening a Mica step-back modal (Skill Detail) hides the workspace + dock, so the toast
-    // must return to the standard bottom-right corner rather than floating over empty Mica space.
+    // The dock remains in the frozen workspace; live toasts belong to the modal.
     cx.update(|window, cx| {
         skillport_desktop::views::detail::open_drawer(
             skillport_desktop::models::detail::SkillKey::central("alpha-skill"),
@@ -215,6 +214,7 @@ fn floating_dock_mounts_at_bottom_removes_top_row_and_hides_on_clear(cx: &mut Te
     });
     wait_for(cx, "modal-surface");
     redraw(cx);
+    assert_eq!(bounds(cx, "central-bulk-dock"), dock_now);
     let toast_during_modal = bounds(cx, "toast");
     assert!(
         toast_during_modal.bottom() > dock_now.top()

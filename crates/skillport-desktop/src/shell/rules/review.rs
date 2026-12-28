@@ -84,11 +84,10 @@ impl Page {
         if importing {
             view.update(cx, |v, cx| v.submit(cx, State::preview));
         }
-        let dialog = if creating || importing {
-            ui::Dialog::sheet(KEY, t(title)).width(size::DIALOG_W)
-        } else {
-            ui::Dialog::new(KEY, t(title))
-        };
+        let mut dialog = ui::Dialog::new(KEY, t(title));
+        if creating || importing {
+            dialog = dialog.closable().dismiss_on_backdrop();
+        }
         dialog.body(view).lock_while(locked).open(w, cx);
     }
 }

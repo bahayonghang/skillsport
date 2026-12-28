@@ -17,7 +17,7 @@
 //! | `tooltip-string` | `.tooltip("…")` (`Button::tooltip` string form, shadowed) | nowhere |
 //! | `px-literal` | `px(<number>` / `rems(<number>` | `src/theme/` |
 //! | `scale-helper` | numeric Tailwind helpers (`p_2()`, `gap_4()`, `w_8()`, `rounded_md()` …; `_0` resets allowed) | `src/theme/` |
-//! | `outer-shadow` | `.shadow_sm()`..`.shadow_2xl()`, non-ring `.shadow(...)`, non-inset `BoxShadow` | `src/ui/dialog.rs` |
+//! | `outer-shadow` | `.shadow_sm()`..`.shadow_2xl()`, non-ring `.shadow(...)`, non-inset `BoxShadow` | nowhere |
 //!
 //! To allow a new exception add an [`ALLOW`] entry with the file, the rule
 //! and the reason; an entry that no longer matches anything fails the guard.
@@ -97,8 +97,8 @@ const RULES: &[Rule] = &[
     },
     Rule {
         id: "outer-shadow",
-        allowed: &["src/ui/dialog.rs"],
-        help: "only centered `Dialog` keeps an outer drop shadow; use `.shadow_none()` or inset `ui::ring(...)`",
+        allowed: &[],
+        help: "use `.shadow_none()` or inset `ui::ring(...)`",
     },
 ];
 
@@ -894,17 +894,9 @@ fn allowances_are_scoped_to_their_module() {
 }
 
 #[test]
-fn floating_bulk_dock_has_zero_outer_shadow_and_distinguishes_inset_rings_and_dialog_shadow() {
-    let dialog_shadow = scan(
-        "src/ui/dialog.rs",
-        "base.shadow(shadow.map(dialog_shadow).unwrap_or_default())",
-    );
-    assert!(
-        dialog_shadow.iter().all(allowed),
-        "centered Dialog keeps the app's sole legal outer shadow: {dialog_shadow:?}"
-    );
-
+fn dialogs_and_floating_docks_reject_outer_shadows_but_permit_focus_rings() {
     for path in [
+        "src/ui/dialog.rs",
         "src/ui/bulk_dock.rs",
         "src/shell/central/bulk_dock.rs",
         "src/shell/platform/bulk_dock.rs",

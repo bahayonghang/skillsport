@@ -82,7 +82,7 @@ pub fn run() {
     let central = CentralModel::preload(core.clone());
     crate::perf::mark("pre-gpui");
 
-    gpui_kit::application()
+    crate::platform::application()
         .with_assets(ui::AppAssets)
         .forward_open_urls(router.sender())
         .run(move |cx| {

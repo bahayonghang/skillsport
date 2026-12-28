@@ -1,10 +1,10 @@
 //! The overlay layer: one gpui-base `RootPlugin` per window that draws the
-//! modal stack (dialogs, sheets) and the toast stack above the page.
+//! dialog stack and the toast stack above the page.
 //!
 //! Pages never hold overlay views; they call [`Dialog::open`](super::Dialog)
 //! or [`Toast::push`](super::Toast) with the window. Opening a modal saves the
 //! focused handle and moves focus into the modal; closing it (button, `Esc`,
-//! sheet scrim) gives focus back. A modal whose focused control goes away
+//! dismissible scrim) gives focus back. A modal whose focused control goes away
 //! takes the focus itself.
 
 use std::cell::Cell;
@@ -17,8 +17,8 @@ use gpui::{
 use gpui_base::{Root, RootPlugin};
 
 use super::dialog::{render_modal, Dialog};
+use super::glass::{self, Glass, GlassStats};
 use super::toast::{render_toasts, Toast};
-use crate::theme;
 
 actions!(ui_modal, [CloseModal]);
 
@@ -31,11 +31,27 @@ pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", CloseModal, Some(MODAL_CONTEXT))]);
     Root::register_plugin::<OverlayLayer>(cx, |window, cx| {
         cx.on_focus_lost(window, OverlayLayer::keep_focus).detach();
-        OverlayLayer::default()
+        let layer = cx.weak_entity();
+        window
+            .observe_window_visibility(move |_, window, cx| {
+                let _ = layer.update(cx, |layer, cx| {
+                    if layer.glass.active {
+                        layer.glass.visibility_changed(window);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        let layer = OverlayLayer::default();
+        #[cfg(windows)]
+        if let Some(source) = crate::platform::scene::source(window) {
+            source.attach(window, &layer.glass.stats);
+        }
+        layer
     });
 }
 
-/// One open dialog or sheet.
+/// One open dialog.
 pub(crate) struct OpenModal {
     pub dialog: Dialog,
     pub focus: FocusHandle,
@@ -52,6 +68,7 @@ pub(crate) struct OpenToast {
 
 #[derive(Default)]
 pub struct OverlayLayer {
+    pub(super) glass: Glass,
     pub(crate) modals: Vec<OpenModal>,
     pub(crate) toasts: Vec<OpenToast>,
     next_toast: u64,
@@ -68,13 +85,13 @@ impl OverlayLayer {
             .and_then(|root| root.read(cx).plugin::<OverlayLayer>())
     }
 
-    /// Index of the topmost open step-back dialog; everything below it is not
-    /// painted. `None` in opaque chains, whose scrim covers the page anyway.
-    fn step_back_index(&self, cx: &App) -> Option<usize> {
-        if theme::tokens(cx).is_opaque_chain() {
-            return None;
-        }
-        self.modals.iter().rposition(|modal| modal.dialog.step_back)
+    /// Read-only in-memory measurements, scoped to this window.
+    pub fn glass_stats(&self, window: &Window) -> GlassStats {
+        self.glass.stats(window)
+    }
+
+    fn stack_changed(&mut self, window: &mut Window) {
+        self.glass.changed(!self.modals.is_empty(), window);
     }
 
     /// Ids of the open modals, bottom to top.
@@ -112,6 +129,7 @@ impl OverlayLayer {
             focus,
             restore,
         });
+        self.stack_changed(window);
         cx.notify();
     }
 
@@ -128,10 +146,11 @@ impl OverlayLayer {
             return;
         }
         let modal = self.modals.remove(index);
+        self.stack_changed(window);
         if let Some(restore) = modal.restore {
             restore.focus(window, cx);
         }
-        // A nested sheet can replace its opener while it is mounted. Keep
+        // A nested dialog can replace its opener while it is mounted. Keep
         // keyboard navigation inside the remaining modal in that case.
         if let Some(top) = self.modals.last() {
             if !top.focus.contains_focused(window, cx) {
@@ -144,7 +163,7 @@ impl OverlayLayer {
         cx.notify();
     }
 
-    /// The focused control went away, for example because a sheet reloaded after
+    /// The focused control went away, for example because a dialog reloaded after
     /// the dialog above it saved. Without focus the modal would miss `Esc`.
     fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(top) = self.modals.last() else {
@@ -196,16 +215,18 @@ impl OverlayLayer {
 impl Render for OverlayLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let top = self.modals.len().saturating_sub(1);
-        let step_back = self.step_back_index(cx);
-        let modals: Vec<_> = self
-            .modals
-            .iter()
-            .enumerate()
-            .map(|(index, modal)| {
-                let covered = step_back.is_some_and(|dialog| index < dialog);
-                render_modal(modal, index == top, covered, window, cx)
-            })
-            .collect();
+        let mut modals = Vec::with_capacity(self.modals.len() + 1);
+        for (index, modal) in self.modals.iter().enumerate() {
+            if index == top {
+                modals.extend(self.glass.render(self.modals.len(), window, cx));
+            }
+            let element = render_modal(modal, index == top, window, cx);
+            modals.push(if index == top {
+                element
+            } else {
+                glass::parent(element)
+            });
+        }
         let toast_offset = if self.modals.is_empty() {
             self.toast_bottom_offset.get()
         } else {
@@ -224,12 +245,6 @@ impl RootPlugin for OverlayLayer {
     fn has_open_layers(&self, _: &App) -> bool {
         !self.modals.is_empty() || !self.toasts.is_empty()
     }
-}
-
-/// Whether an open [`Dialog::step_back`] dialog keeps the shell from painting
-/// anything below the title bar.
-pub fn workspace_steps_back(window: &Window, cx: &App) -> bool {
-    OverlayLayer::of(window, cx).is_some_and(|layer| layer.read(cx).step_back_index(cx).is_some())
 }
 
 /// Lift bottom-right toasts above an active bottom-anchored floating bar

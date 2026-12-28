@@ -36,7 +36,9 @@ impl Page {
             inputs,
             invalid: false,
         });
-        Dialog::sheet("logs-filters", t(k::advancedFilters::show))
+        Dialog::new("logs-filters", t(k::advancedFilters::show))
+            .closable()
+            .dismiss_on_backdrop()
             .body(form)
             .action(DialogAction::cancel())
             .open(w, cx);

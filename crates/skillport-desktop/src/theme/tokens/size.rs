@@ -105,9 +105,9 @@ pub const HAIRLINE: Pixels = px(1.);
 pub const FACET_PANEL_W: Pixels = px(216.);
 /// Repository tree child indent inside the Facet sidebar (4px grid).
 pub const TREE_INDENT: Pixels = px(16.);
-/// Side sheet / drawer width.
-pub const SHEET_W: Pixels = px(400.);
-/// Standalone `Route::Skill` reading width cap and non-central preview sheet width.
+/// Maximum width of the standalone startup error panel.
+pub const STARTUP_MAX_W: Pixels = px(640.);
+/// Standalone `Route::Skill` reading width cap and non-central preview dialog width.
 pub const DETAIL_W: Pixels = px(980.);
 /// Centered Skill Detail modal logical width cap (4px grid, clamped to viewport).
 pub const DETAIL_DIALOG_W: Pixels = px(1120.);
@@ -125,9 +125,6 @@ pub const TOOLTIP_MAX_W: Pixels = px(320.);
 pub const EMPTY_MAX_W: Pixels = px(420.);
 /// Smallest select trigger width.
 pub const SELECT_MIN_W: Pixels = px(160.);
-/// The modal dialog shadow (the only outer shadow in the app).
-pub const DIALOG_SHADOW_Y: Pixels = px(8.);
-pub const DIALOG_SHADOW_BLUR: Pixels = px(32.);
 /// Debug `--gallery`: one state column / the row label column.
 pub const GALLERY_CELL: Pixels = px(128.);
 /// Debug `--gallery`: height of the virtual-list sample.

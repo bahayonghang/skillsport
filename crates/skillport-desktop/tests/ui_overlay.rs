@@ -1,4 +1,4 @@
-//! Overlay layer: Dialog / Sheet focus handling and close paths, the toast
+//! Overlay layer: Dialog focus handling and close paths, the toast
 //! stack cap and expiry, and the async-failure feedback helper.
 
 mod support;
@@ -29,7 +29,7 @@ use support::ui::{
 #[derive(Clone, Copy)]
 enum Kind {
     Dialog,
-    Sheet,
+    Details,
 }
 
 struct ModalHarness {
@@ -48,7 +48,9 @@ impl Render for ModalHarness {
                 .on_click(move |_, window, cx| {
                     let modal = match kind {
                         Kind::Dialog => Dialog::new("confirm", "Delete?"),
-                        Kind::Sheet => Dialog::sheet("details", "Details"),
+                        Kind::Details => Dialog::new("details", "Details")
+                            .closable()
+                            .dismiss_on_backdrop(),
                     };
                     modal
                         .text("This cannot be undone.")
@@ -116,19 +118,81 @@ fn tab_is_trapped_inside_the_dialog(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_scrim_click_closes_the_sheet(cx: &mut TestAppContext) {
-    let (open, log, cx) = modal_harness(cx, Kind::Sheet);
+fn a_scrim_click_closes_the_details(cx: &mut TestAppContext) {
+    let (open, log, cx) = modal_harness(cx, Kind::Details);
 
     press(cx, "enter");
     assert_eq!(modal_ids(cx), [SharedString::from("details")]);
     // The title bar stays live above the scrim: a click there closes nothing.
     click(cx, px(8.), size::TITLE_BAR - px(8.));
     assert_eq!(modal_ids(cx), [SharedString::from("details")]);
-    // The sheet hugs the right edge; the left of the content area is scrim.
+    let dialog = bounds(cx, "modal-surface");
+    let viewport = cx.update(|w, _| w.viewport_size());
+    assert!((dialog.center().x - viewport.width / 2.).abs() <= px(1.));
+    assert!((dialog.center().y - (viewport.height + size::TITLE_BAR) / 2.).abs() <= px(1.));
+    assert!(dialog.right() < viewport.width);
+    assert!(cx.debug_bounds("dialog-top-highlight").is_some());
     click(cx, px(8.), size::TITLE_BAR + px(8.));
     assert!(modal_ids(cx).is_empty());
     assert_eq!(log.entries(), ["closed"]);
     assert!(is_focused(cx, &open));
+}
+
+/// A protected subtree must contribute no paint at all while its parent is
+/// under a dialog. It is not enough to cover the result with another image.
+struct Protected(Rc<Cell<usize>>);
+
+impl Render for Protected {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let draws = self.0.clone();
+        gpui::div().child(skillport_desktop::ui::sensitive_content(
+            gpui::canvas(|_, _, _| (), move |_, _, _, _| draws.set(draws.get() + 1))
+                .w(px(100.))
+                .h(px(32.)),
+        ))
+    }
+}
+
+#[gpui::test]
+fn protected_content_is_excluded_before_paint_and_restored_on_pop(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::{GlassFailure, OverlayLayer};
+
+    let (_, cx) = mount(cx, |_, _| Empty);
+    let draws = Rc::new(Cell::new(0));
+    cx.update(|window, cx| {
+        Dialog::new("protected", "Parent")
+            .closable()
+            .dismiss_on_backdrop()
+            .body(cx.new(|_| Protected(draws.clone())))
+            .open(window, cx);
+    });
+    redraw(cx);
+    let before = draws.get();
+    assert!(before > 0);
+    cx.update(|window, cx| Dialog::new("child", "Child").open(window, cx));
+    redraw(cx);
+    cx.simulate_resize(gpui::size(px(950.), px(760.)));
+    redraw(cx);
+    assert_eq!(draws.get(), before);
+    cx.update(|window, cx| {
+        let layer = OverlayLayer::of(window, cx).unwrap();
+        let stats = layer.read(cx).glass_stats(window);
+        assert_eq!(stats.failure, Some(GlassFailure::Solid));
+        assert_eq!(
+            (
+                stats.captures,
+                stats.active_sessions,
+                stats.in_flight,
+                stats.textures
+            ),
+            (0, 0, 0, 0)
+        );
+        assert!(stats.foreground.is_some() && stats.ready.is_none());
+        assert_eq!(layer.read(cx).glass_stats(window), stats);
+    });
+    press(cx, "escape");
+    redraw(cx);
+    assert!(draws.get() > before);
 }
 
 struct Empty;
@@ -653,7 +717,7 @@ fn fixed_height_dialog_traps_focus_honors_lock_and_restores_focus(cx: &mut TestA
 }
 
 #[gpui::test]
-fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppContext) {
+fn dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppContext) {
     let locked = Rc::new(Cell::new(false));
     let log = Log::default();
     let (view, cx) = mount(cx, |_, cx| FixedHeightHarness {
@@ -663,7 +727,7 @@ fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppCo
         log: Log::default(),
     });
     let opener = cx.update(|_, cx| view.read(cx).open.clone());
-    let only = [SharedString::from("step-back")];
+    let only = [SharedString::from("workbench")];
 
     for backdrop in [Backdrop::Mica, Backdrop::Opaque] {
         let mode = Mode::Dark;
@@ -672,9 +736,8 @@ fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppCo
             focus(cx, &opener);
             locked.set(true);
             cx.update(|window, cx| {
-                Dialog::new("step-back", "Workbench")
+                Dialog::new("workbench", "Workbench")
                     .fixed_height()
-                    .step_back()
                     .dismiss_on_backdrop()
                     .width(size::UPDATE_DIALOG_W)
                     .max_height(size::UPDATE_DIALOG_COMPACT_H)
@@ -711,63 +774,61 @@ fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppCo
 
 /// A lower modal keeps its place: the focused control and the scroll offset.
 #[gpui::test]
-fn a_sheet_under_another_dialog_keeps_focus_and_scroll(cx: &mut TestAppContext) {
+fn details_under_another_dialog_keeps_focus_and_scroll(cx: &mut TestAppContext) {
     let (_, cx) = mount(cx, |_, _| Empty);
-    for (backdrop, step_back) in [
-        (Backdrop::Opaque, false),
-        (Backdrop::Mica, false),
-        (Backdrop::Mica, true),
-    ] {
+    for backdrop in [Backdrop::Opaque, Backdrop::Mica] {
         let mode = Mode::Light;
         cx.update(|_, cx| set_appearance(Appearance { backdrop, mode }, cx));
-        let label = format!("{backdrop:?}, step back {step_back}");
+        let label = format!("{backdrop:?}");
         let inner = cx.update(|window, cx| {
             let inner = cx.focus_handle();
-            Dialog::sheet("lower", "Lower")
-                .body(cx.new(|_| TallSheet(inner.clone())))
+            Dialog::new("lower", "Lower")
+                .closable()
+                .dismiss_on_backdrop()
+                .body(cx.new(|_| TallDetails(inner.clone())))
                 .open(window, cx);
             inner
         });
-        let sheet = bounds(cx, "modal-surface");
+        let details = bounds(cx, "modal-surface");
         cx.simulate_event(ScrollEvent {
-            position: sheet.center(),
+            position: details.center(),
             delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-120.))),
             ..Default::default()
         });
-        let scrolled = bounds(cx, "sheet-probe");
+        let scrolled = bounds(cx, "details-probe");
         focus(cx, &inner);
 
-        cx.update(|window, cx| {
-            let mut upper = Dialog::new("upper", "Upper").closable();
-            if step_back {
-                upper = upper.step_back();
-            }
-            upper.open(window, cx)
-        });
+        cx.update(|window, cx| Dialog::new("upper", "Upper").closable().open(window, cx));
         redraw(cx);
         assert_eq!(
-            cx.debug_bounds("sheet-probe").is_none(),
-            step_back,
-            "{label}: only a step-back dialog hides the sheet"
+            bounds(cx, "details-probe"),
+            scrolled,
+            "{label}: lower details remains in place"
+        );
+        assert!(
+            !is_focused(cx, &inner),
+            "{label}: lower details is inactive"
         );
         press(cx, "escape");
         assert_eq!(modal_ids(cx), [SharedString::from("lower")], "{label}");
-        assert_eq!(bounds(cx, "sheet-probe"), scrolled, "{label}: scroll");
+        assert_eq!(bounds(cx, "details-probe"), scrolled, "{label}: scroll");
         assert!(is_focused(cx, &inner), "{label}: focus");
         press(cx, "escape");
         assert!(modal_ids(cx).is_empty(), "{label}");
     }
 }
 
-/// The control that gets the focus back can go away, for example when the sheet
+/// The control that gets the focus back can go away, for example when the details
 /// reloads after the upper dialog saved something.
 #[gpui::test]
 fn a_modal_takes_the_focus_when_its_focused_control_goes_away(cx: &mut TestAppContext) {
     let (_, cx) = mount(cx, |_, _| Empty);
     let (body, inner) = cx.update(|window, cx| {
         let inner = cx.focus_handle();
-        let body = cx.new(|_| ReloadingSheet(Some(inner.clone())));
-        Dialog::sheet("lower", "Lower")
+        let body = cx.new(|_| ReloadingDetails(Some(inner.clone())));
+        Dialog::new("lower", "Lower")
+            .closable()
+            .dismiss_on_backdrop()
             .body(body.clone())
             .open(window, cx);
         (body, inner)
@@ -780,18 +841,18 @@ fn a_modal_takes_the_focus_when_its_focused_control_goes_away(cx: &mut TestAppCo
     assert!(is_focused(cx, &inner));
 
     drop(inner);
-    body.update(cx, |sheet, cx| {
-        sheet.0 = None;
+    body.update(cx, |details, cx| {
+        details.0 = None;
         cx.notify();
     });
     redraw(cx);
     press(cx, "escape");
-    assert!(modal_ids(cx).is_empty(), "Esc still reaches the sheet");
+    assert!(modal_ids(cx).is_empty(), "Esc still reaches the details");
 }
 
-struct ReloadingSheet(Option<FocusHandle>);
+struct ReloadingDetails(Option<FocusHandle>);
 
-impl Render for ReloadingSheet {
+impl Render for ReloadingDetails {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let button = self
             .0
@@ -801,13 +862,13 @@ impl Render for ReloadingSheet {
     }
 }
 
-struct TallSheet(FocusHandle);
+struct TallDetails(FocusHandle);
 
-impl Render for TallSheet {
+impl Render for TallDetails {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         gpui::div().flex_shrink_0().h(px(1800.)).pt(px(300.)).child(
             gpui::div()
-                .debug_selector(|| "sheet-probe".into())
+                .debug_selector(|| "details-probe".into())
                 .child(Button::new("inner", "Inner").track_focus(&self.0)),
         )
     }
@@ -897,7 +958,6 @@ fn merged_header_dialog_clamps_highlights_traps_focus_locks_and_restores_focus(
                     base.merged_header().fixed_height()
                 };
                 modal
-                    .step_back()
                     .dismiss_on_backdrop()
                     .width(px(1120.))
                     .max_height(px(760.))

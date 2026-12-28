@@ -43,7 +43,9 @@ impl Page {
                 rows: Rows::new(),
             }
         });
-        Dialog::sheet(KEY, title)
+        Dialog::new(KEY, title)
+            .closable()
+            .dismiss_on_backdrop()
             .body(body)
             .lock_while(locked)
             .open(w, cx);

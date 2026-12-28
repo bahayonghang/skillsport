@@ -1,9 +1,9 @@
-//! Gallery page 3: menu, select, dialog, sheet and toasts. `--gallery-open`
+//! Gallery page 3: menu, select, dialog, details and toasts. `--gallery-open`
 //! opens one of them on start for a capture.
 
 use gpui::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
-use super::{card, row, sample_dialog, sample_sheet, Gallery, OpenOnStart};
+use super::{card, row, sample_details, sample_dialog, Gallery, OpenOnStart};
 use crate::i18n::{keys, t};
 use crate::theme::tokens::spacing;
 use crate::ui::{Button, IconName, Menu, MenuItem, Select, Toast};
@@ -50,8 +50,8 @@ pub(super) fn render(
         Button::new("open-dialog", t(keys::gallery::openDialog))
             .on_click(|_, window, cx| sample_dialog().open(window, cx))
             .into_any_element(),
-        Button::new("open-sheet", t(keys::gallery::openSheet))
-            .on_click(|_, window, cx| sample_sheet().open(window, cx))
+        Button::new("open-details", t(keys::gallery::openDetails))
+            .on_click(|_, window, cx| sample_details().open(window, cx))
             .into_any_element(),
         Button::new("toast-success", t(keys::gallery::showSuccess))
             .on_click(|_, window, cx| {

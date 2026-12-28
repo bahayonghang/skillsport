@@ -499,14 +499,13 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
         );
     }
 
-    // Dark opaque modal cards must paint decorative `surface_hairline(step_back_ground())` (#434343),
-    // not plain `border` (#343434).
+    // Opaque cards need a decorative line computed on the modal ground.
     let dark_opaque = Appearance {
         backdrop: Backdrop::Opaque,
         mode: Mode::Dark,
     }
     .tokens();
-    let want_hairline = Hsla::from(dark_opaque.surface_hairline(dark_opaque.step_back_ground()));
+    let want_hairline = Hsla::from(dark_opaque.surface_hairline(dark_opaque.dialog_ground()));
     let modal_hairline_quads = cx.update(|window, _| {
         window
             .painted_quads()
@@ -516,7 +515,7 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     });
     assert!(
         modal_hairline_quads >= 2,
-        "reader card and inspector sections must paint surface_hairline(step_back_ground()), found {modal_hairline_quads}"
+        "reader card and inspector sections must paint surface_hairline(dialog_ground()), found {modal_hairline_quads}"
     );
 
     // 3. Discriminator viewports for clamped-width 800 px split threshold + live resize.
@@ -656,7 +655,7 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     });
     assert_eq!(
         standalone_hairline_quads, 0,
-        "standalone Route::Skill must keep plain page borders instead of modal step-back hairline"
+        "standalone Route::Skill must keep plain page borders instead of modal hairline"
     );
 }
 
@@ -2141,7 +2140,8 @@ fn skill_detail_same_target_platform_rescan_closes_only_detail_and_preserves_loc
     shown(cx, "detail-modal-install");
     assert_eq!(modal_ids(cx), ["skill-detail"]);
 
-    assert!(cx.debug_bounds("platform-search").is_none());
+    shown(cx, "platform-search");
+    assert!(cx.update(|w, _| w.context_stack().iter().any(|c| c.contains("UiModal"))));
     // Open central-manage from detail header and lock it mid-flight via real mutation guard.
     let install = bounds(cx, "detail-modal-install").center();
     click(cx, install.x, install.y);

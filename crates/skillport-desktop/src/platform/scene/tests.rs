@@ -1,0 +1,182 @@
+use super::*;
+use crate::theme::tokens::Tokens;
+use gpui::{point, px, size, ContentMask, HeadlessAtlas, NoopTextSystem, Quad};
+use std::time::{Duration, Instant};
+
+fn source() -> Source {
+    let atlas = Atlas::new(Arc::new(HeadlessAtlas::default()));
+    Source::new(WindowId::from(1), atlas, Arc::new(NoopTextSystem))
+}
+
+fn area() -> Bounds<Pixels> {
+    Bounds::new(point(px(0.), px(40.)), size(px(300.), px(90.)))
+}
+
+fn rect(bounds: Bounds<Pixels>, color: Hsla) -> Quad {
+    Quad {
+        bounds: bounds.scale(1.),
+        content_mask: ContentMask {
+            bounds: area().scale(1.),
+        },
+        background: color.into(),
+        ..Default::default()
+    }
+}
+
+fn edge(generation: u32, index: usize) -> Quad {
+    let tag = marker(generation, index);
+    Quad {
+        border_color: tag,
+        ..rect(area(), tag.opacity(f32::EPSILON))
+    }
+}
+
+fn stacked(generation: u32) -> Scene {
+    let mut scene = Scene::default();
+    let tokens = Tokens::light();
+    // The foreground, two plugins and the overlay image deliberately cover
+    // the entire source. Bracket boundaries, not color, determine admission.
+    let foreign = rect(area(), tokens.danger.into());
+    scene.insert_primitive(foreign);
+    scene.insert_primitive(edge(generation, 0));
+    scene.insert_primitive(rect(area(), tokens.ink.into()));
+    scene.insert_primitive(edge(generation, 1));
+    scene.insert_primitive(foreign);
+    scene.insert_primitive(edge(generation, 2));
+    let mut parent = area();
+    parent.size.width /= 2.;
+    scene.insert_primitive(rect(parent, tokens.window_bg.into()));
+    scene.insert_primitive(edge(generation, 3));
+    scene.insert_primitive(foreign);
+    scene.finish();
+    scene
+}
+
+#[test]
+fn no_sampling_without_current_clean_presentation() {
+    let source = source();
+    let retained = stacked(1);
+    source.presented(&retained, true, 1.);
+    assert_eq!(source.counts(), (0, 0, 0));
+    // Requesting exclusion is not proof that a clean frame was presented.
+    let mut old = source.request(2, 2, area(), 1.);
+    assert_eq!(source.counts(), (0, 1, 0));
+    source.presented(&retained, true, 1.);
+    assert!(matches!(
+        old.try_recv(),
+        Ok(Some(Err(GlassFailure::UncleanSource)))
+    ));
+    // Even a matching count must not admit an earlier generation or scale.
+    for (generation, visible, scale) in [(2, true, 1.), (1, false, 1.), (1, true, 1.5)] {
+        let mut receive = source.request(generation, 2, area(), 1.);
+        source.bracket.set(4);
+        source.presented(&retained, visible, scale);
+        assert!(matches!(receive.try_recv(), Ok(Some(Err(_)))));
+        assert_eq!(source.counts(), (0, 0, 0));
+    }
+    let mut canceled = source.request(1, 2, area(), 1.);
+    source.bracket.set(4);
+    source.revoke();
+    source.presented(&retained, true, 1.);
+    assert!(canceled.try_recv().is_err());
+    assert_eq!(source.counts(), (0, 0, 0));
+}
+
+#[test]
+fn revoked_upload_cannot_report_ready_or_leak_texture() {
+    use gpui::{AtlasKey, PlatformAtlas, RenderImageParams};
+    let source = source();
+    let stats = Rc::new(Cell::new(GlassStats::default()));
+    source.stats.replace(Rc::downgrade(&stats));
+    let mut receive = source.request(4, 2, area(), 1.);
+    source.bracket.set(4);
+    source.presented(&stacked(4), true, 1.);
+    let image = receive
+        .try_recv()
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .render(
+            Tokens::light().window_bg,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap();
+    let id = image.id;
+    let key = AtlasKey::from(RenderImageParams {
+        image_id: id,
+        frame_index: 0,
+    });
+    source
+        .atlas
+        .get_or_insert_with(key.clone(), &mut || {
+            Ok(Some((image.size(0), image.as_bytes(0).unwrap().into())))
+        })
+        .unwrap()
+        .unwrap();
+    source.submitted(Instant::now(), Some(id));
+    assert_eq!(source.counts(), (1, 0, 1));
+    source.revoke();
+    source.finish_submission();
+    assert_eq!((stats.get().rebuilds, stats.get().ready), (0, None));
+    source.atlas.remove(&key);
+    assert_eq!(source.counts(), (1, 0, 0));
+}
+
+#[test]
+fn timed_out_or_black_frame_never_becomes_a_background() {
+    let source = source();
+    for reason in [GlassFailure::BlackFrame, GlassFailure::TimedOut] {
+        let mut receive = source.request(7, 1, area(), 1.);
+        source.bracket.set(2);
+        let mut scene = Scene::default();
+        scene.insert_primitive(edge(7, 0));
+        scene.insert_primitive(rect(area(), crate::theme::tokens::Tint::solid(0).into()));
+        scene.insert_primitive(edge(7, 1));
+        scene.finish();
+        source.presented(&scene, true, 1.);
+        let frame = receive.try_recv().unwrap().unwrap().unwrap();
+        let deadline = match reason {
+            GlassFailure::TimedOut => Instant::now(),
+            _ => Instant::now() + Duration::from_secs(2),
+        };
+        assert_eq!(
+            frame.render(Tokens::dark().window_bg, deadline).err(),
+            Some(reason)
+        );
+    }
+    assert_eq!(source.counts(), (2, 0, 0));
+}
+
+#[test]
+fn only_workspace_and_parent_contribute_to_one_blurred_edge() {
+    let source = source();
+    let mut receive = source.request(55, 2, area(), 1.);
+    source.bracket.set(4);
+    source.presented(&stacked(55), true, 1.);
+    let frame = receive.try_recv().unwrap().unwrap().unwrap();
+    assert_eq!(source.counts(), (1, 0, 0));
+    let image = frame
+        .render(
+            Tokens::light().window_bg,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap();
+    let bytes = image.as_bytes(0).unwrap();
+    assert!(bytes
+        .chunks_exact(4)
+        .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255));
+    let row = &bytes[..400];
+    assert!(
+        row[0] > 225 && row[396] < 40,
+        "distinct parent and workspace"
+    );
+    let transition = row
+        .chunks_exact(4)
+        .filter(|p| (60..210).contains(&p[0]))
+        .count();
+    assert!(
+        (5..=7).contains(&transition),
+        "one 9 lp blur, not sharp, flat, or twice blurred: {transition}"
+    );
+    assert_eq!(source.counts(), (1, 0, 0));
+}

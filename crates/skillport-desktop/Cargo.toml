@@ -41,6 +41,10 @@ reqwest.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# Types exposed by the pinned GPUI platform traits and RenderImage.
+futures-channel = "0.3"
+image = { version = "0.25", default-features = false }
+smallvec = "1"
 raw-window-handle = "0.6"
 # WinRT `UISettings.AdvancedEffectsEnabled` (system transparency, W1-03) and
 # DirectWrite family localization aliases (UI-02). Same 0.62 line gpui already

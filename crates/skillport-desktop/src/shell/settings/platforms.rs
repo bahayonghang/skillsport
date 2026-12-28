@@ -117,7 +117,9 @@ pub(crate) fn open_platform_drawer(
             expanded: [true; 2],
         }
     });
-    Dialog::sheet(PANEL, t(central::platformManageTitle))
+    Dialog::new(PANEL, t(central::platformManageTitle))
+        .closable()
+        .dismiss_on_backdrop()
         .width(crate::theme::tokens::palette::PALETTE_W)
         .text(t(central::platformManageDesc))
         .body(drawer)

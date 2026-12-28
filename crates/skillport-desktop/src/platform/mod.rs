@@ -8,11 +8,20 @@ pub mod foreground;
 pub mod launch_args;
 pub mod material;
 pub mod protocol;
+#[cfg(windows)]
+pub(crate) mod scene;
 pub mod single_instance;
 #[cfg(windows)]
 mod windows;
 
 use material::{Backdrop, BackdropPreference, HostOs, MaterialInputs};
+
+pub(crate) fn application() -> gpui::Application {
+    #[cfg(windows)]
+    return scene::application();
+    #[cfg(not(windows))]
+    gpui_kit::application()
+}
 
 /// Restore and raise `window` for a second launch or a platform URL: GPUI's
 /// own activation, then (Windows) the 1.x `force_windows_foreground` fallback.

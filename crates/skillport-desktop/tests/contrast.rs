@@ -199,26 +199,17 @@ fn four_chains_pass_every_gate() {
             }
         }
 
-        // Centered glass modal dialog surface (over dimmed scrim and over window_bg) and
-        // the thinner step-back surface of Update Center: readable text, muted copy,
-        // semantic labels, and washes stay >= 4.5:1.
+        // Blurring can only mix channels. Test both extrema of the workspace
+        // behind the same shared finish, including washes and focus indicators.
         let window = tokens.window_bg;
-        for (surface_label, dialog_bg) in [
-            (
-                "dialog-surface/scrim",
-                tokens.dialog_surface().over(tokens.scrim().over(window)),
-            ),
-            (
-                "dialog-surface/window-bg",
-                tokens.dialog_surface().over(window),
-            ),
-            (
-                "step-back-surface/scrim",
-                tokens
-                    .step_back_surface()
-                    .over(tokens.step_back_scrim().over(window)),
-            ),
+        for (surface_label, background) in [
+            ("modal/black", Tint::solid(0x000000)),
+            ("modal/white", Tint::solid(0xFFFFFF)),
+            ("modal/reference", window),
         ] {
+            let dialog_bg = tokens
+                .dialog_surface()
+                .over(tokens.scrim().over(background));
             for text_role in [
                 Role::Ink,
                 Role::Muted,
@@ -297,24 +288,21 @@ fn four_chains_pass_every_gate() {
                     TEXT_MIN,
                 );
             }
-            // Semantic washes inside step-back modals (Update Center & Skill Detail internal cards).
-            if surface_label == "step-back-surface/scrim" {
-                for (text_role, wash_role) in [
-                    (Role::AccentText, Role::AccentWash),
-                    (Role::SecondaryText, Role::SecondaryWash),
-                    (Role::WarningText, Role::WarningWash),
-                    (Role::InfoText, Role::InfoWash),
-                    (Role::Danger, Role::DangerWash),
-                ] {
-                    let wash_bg = tokens.get(wash_role).over(list_bg);
-                    gate.check(
-                        text_role.name(),
-                        tokens.get(text_role),
-                        &format!("{}/{list_label}", wash_role.name()),
-                        wash_bg,
-                        TEXT_MIN,
-                    );
-                }
+            for (text_role, wash_role) in [
+                (Role::AccentText, Role::AccentWash),
+                (Role::SecondaryText, Role::SecondaryWash),
+                (Role::WarningText, Role::WarningWash),
+                (Role::InfoText, Role::InfoWash),
+                (Role::Danger, Role::DangerWash),
+            ] {
+                let wash_bg = tokens.get(wash_role).over(list_bg);
+                gate.check(
+                    text_role.name(),
+                    tokens.get(text_role),
+                    &format!("{}/{list_label}", wash_role.name()),
+                    wash_bg,
+                    TEXT_MIN,
+                );
             }
             for (state, fill) in [
                 ("button", tokens.card_bg),
@@ -447,7 +435,7 @@ fn four_chains_pass_every_gate() {
                 ("popup", popup),
                 ("popup/hover", tokens.hover.over(popup)),
                 (
-                    "sheet",
+                    "popup/over-dimmed-workspace",
                     tokens.popup_surface().over(tokens.scrim().over(under)),
                 ),
                 ("notice", tokens.notice_surface().over(under)),

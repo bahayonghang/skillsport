@@ -264,7 +264,6 @@ impl CentralPage {
             }),
         )
         .fixed_height()
-        .step_back()
         .width(size::UPDATE_DIALOG_W)
         .height_from(height)
         .body(view.clone())

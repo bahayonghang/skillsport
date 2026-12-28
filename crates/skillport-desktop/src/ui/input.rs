@@ -167,7 +167,11 @@ impl RenderOnce for TextInput {
             } else {
                 tokens.ink
             })
-            .child(input);
+            .child(if self.state.read(cx).presentation().is_masked() {
+                super::sensitive_content(input)
+            } else {
+                input.into_any_element()
+            });
         if focused {
             frame = frame.shadow(state::ring(ring_color));
         }
