@@ -105,6 +105,7 @@ macro_rules! __skillport_runtime_commands {
             preview_central_store_location_change => (commands::central_store_location::preview_central_store_location_change, runtime_only(Preview)),
             apply_central_store_location_change => (commands::central_store_location::apply_central_store_location_change, operation(Central, Filesystem, StartedThenTerminal)),
             get_central_skill_update_states => (commands::central_updates::get_central_skill_update_states, runtime_only(ReadOnly)),
+            get_repository_sync_skips => (commands::central_updates::get_repository_sync_skips, runtime_only(ReadOnly)),
             check_central_skill_updates => (commands::central_updates::check_central_skill_updates, operation(Update, Network, StartedThenTerminal)),
             check_central_repository_sync => (commands::central_updates::check_central_repository_sync, operation(Update, Network, StartedThenTerminal)),
             apply_central_repository_sync => (commands::central_updates::apply_central_repository_sync, operation(Update, Filesystem, StartedThenTerminal)),

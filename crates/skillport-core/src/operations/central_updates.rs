@@ -87,16 +87,19 @@ pub async fn get_repository_sync_skips(
     state: &AppState,
     repositories: &[String],
 ) -> crate::ipc_error::IpcResult<Vec<crate::db::SkillRepositorySyncSkip>> {
-    crate::ipc_boundary!(
-        "get_repository_sync_skips",
-        async move {
-            let pool = state.active_db().await?;
-            crate::db::get_skill_repository_sync_skips(&pool, repositories)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await
-    )
+    let started_at = std::time::Instant::now();
+    let mut target_kind = None;
+    let result = async {
+        let context = state.resolve_target_context().await?;
+        crate::db::get_skill_repository_sync_skips(context.db(), repositories)
+            .await
+            .map_err(|error| {
+                target_kind = Some(audit_target(context.target()).kind());
+                error.to_string()
+            })
+    }
+    .await;
+    OperationRunner::complete_boundary("get_repository_sync_skips", started_at, target_kind, result)
 }
 
 pub async fn get_central_skill_update_states(

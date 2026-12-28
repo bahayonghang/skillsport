@@ -56,6 +56,49 @@ fn every_owned_mutation_uses_the_registry_operation_definition() {
 }
 
 #[tokio::test]
+async fn repository_sync_skips_rejects_as_a_target_scoped_read() {
+    use crate::observability::{CommandLogPolicy, RuntimeOnlyReason};
+    use crate::operations::central_updates::get_repository_sync_skips;
+
+    let pool = crate::test_support::mem_pool().await;
+    let state = test_app_state(pool.clone());
+    let ids = ["private-repo-79ab".to_string()];
+    assert!(get_repository_sync_skips(&state, &ids)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(
+        AppState::for_target("ssh-other", get_repository_sync_skips(&state, &ids))
+            .await
+            .is_err()
+    );
+
+    sqlx::query("ALTER TABLE skill_repository_sync_skips RENAME TO unavailable_skips")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (logs, _guard) = capture_logs();
+    let error = get_repository_sync_skips(&state, &ids).await.unwrap_err();
+    let logged = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+    assert_eq!(logged.matches("IPC operation failed").count(), 1);
+    assert!(logged.contains("command=\"get_repository_sync_skips\""));
+    assert!(logged.contains("target_kind=\"local\""));
+    assert!(logged.contains(error.correlation_id.as_deref().unwrap()));
+    assert!(!logged.contains(&ids[0]));
+    assert!(matches!(
+        OperationRunner::policy("get_repository_sync_skips").policy,
+        CommandLogPolicy::RuntimeOnly(RuntimeOnlyReason::ReadOnly)
+    ));
+    assert_eq!(
+        db::list_operation_logs(&pool, OperationLogFilter::default())
+            .await
+            .unwrap()
+            .total,
+        0
+    );
+}
+
+#[tokio::test]
 async fn failed_boundary_preserves_operation_id_and_drops_raw_seed() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
