@@ -166,6 +166,80 @@ fn lock_blocks_programmatic_close_replacement_and_footer_dispatch(cx: &mut TestA
 }
 
 #[gpui::test]
+fn late_parent_focus_and_replacement_cannot_displace_the_editor(cx: &mut TestAppContext) {
+    let (opener, _, cx) = modal_harness(cx, Kind::Dialog);
+    let parent = cx.update(|w, cx| {
+        let focus = cx.focus_handle();
+        Dialog::new("parent", "Parent")
+            .closable()
+            .body(cx.new(|_| TallDetails(focus.clone())))
+            .open(w, cx);
+        focus
+    });
+    focus(cx, &parent);
+    cx.update(|w, cx| Dialog::new("editor", "Editor").closable().open(w, cx));
+    redraw(cx);
+    focus(cx, &parent);
+    assert!(!is_focused(cx, &parent));
+    cx.update(|w, cx| Dialog::new("parent", "Replacement").closable().open(w, cx));
+    assert_eq!(modal_ids(cx), ["parent", "editor"]);
+    press(cx, "shift-tab tab escape");
+    assert_eq!(modal_ids(cx), ["parent"]);
+    press(cx, "escape");
+    assert!(is_focused(cx, &opener));
+}
+
+#[gpui::test]
+fn standalone_root_skips_a_disappeared_opener(cx: &mut TestAppContext) {
+    struct Standalone {
+        trigger: Option<FocusHandle>,
+        remaining: FocusHandle,
+    }
+    impl Render for Standalone {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div()
+                .children(
+                    self.trigger
+                        .as_ref()
+                        .map(|trigger| Button::new("open", "Open").track_focus(trigger)),
+                )
+                .child(Button::new("other", "Other").track_focus(&self.remaining))
+        }
+    }
+    let (page, cx) = mount(cx, |_, cx| Standalone {
+        trigger: Some(cx.focus_handle().tab_stop(true)),
+        remaining: cx.focus_handle().tab_stop(true),
+    });
+    let (trigger, remaining) = cx.update(|_, cx| {
+        let page = page.read(cx);
+        (page.trigger.clone().unwrap(), page.remaining.clone())
+    });
+    focus(cx, &trigger);
+    cx.update(|w, cx| Dialog::new("confirmation", "Confirm").open(w, cx));
+    page.update(cx, |page, cx| {
+        page.trigger = None;
+        cx.notify();
+    });
+    press(cx, "escape");
+    assert!(is_focused(cx, &remaining));
+}
+
+#[gpui::test]
+fn closing_then_opening_from_the_callback_is_not_a_nested_dialog(cx: &mut TestAppContext) {
+    let (opener, _, cx) = modal_harness(cx, Kind::Dialog);
+    cx.update(|w, cx| {
+        Dialog::new("details", "Details")
+            .on_close(|w, cx| Dialog::new("import", "Import").open(w, cx))
+            .open(w, cx);
+    });
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["import"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(is_focused(cx, &opener));
+}
+
+#[gpui::test]
 fn tab_is_trapped_inside_the_dialog(cx: &mut TestAppContext) {
     let (open, log, cx) = modal_harness(cx, Kind::Dialog);
 

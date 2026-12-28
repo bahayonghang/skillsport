@@ -328,9 +328,14 @@ impl AppShell {
                 this.report_switch_error(&target, window, cx);
                 cx.notify();
             }),
-            cx.subscribe(&deps.target, |this, _, _: &TargetSwitched, cx| {
-                this.on_target_switched(cx)
-            }),
+            cx.subscribe_in(
+                &deps.target,
+                window,
+                |this, _, _: &TargetSwitched, window, cx| {
+                    crate::ui::OverlayLayer::target_changed(window, cx);
+                    this.on_target_switched(cx)
+                },
+            ),
             cx.subscribe(
                 &deps.central,
                 |this, _, event: &crate::models::central::management::Finished, cx| {

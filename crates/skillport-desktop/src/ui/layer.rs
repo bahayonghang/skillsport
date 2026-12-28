@@ -54,6 +54,7 @@ pub(crate) fn init(cx: &mut App) {
 /// One open dialog.
 pub(crate) struct OpenModal {
     pub instance: usize,
+    _guard: gpui::Subscription,
     pub dialog: Dialog,
     pub focus: FocusHandle,
     /// Focus to give back on close (`None` when nothing was focused).
@@ -73,6 +74,7 @@ pub struct OverlayLayer {
     pub(crate) modals: Vec<OpenModal>,
     next_modal: usize,
     workspace_focus: Option<FocusHandle>,
+    pending_restore: Option<FocusHandle>,
     pub(crate) toasts: Vec<OpenToast>,
     next_toast: u64,
     toast_bottom_offset: Cell<Pixels>,
@@ -90,6 +92,16 @@ impl OverlayLayer {
 
     pub(crate) fn blocking(window: &Window, cx: &App) -> bool {
         Self::of(window, cx).is_some_and(|layer| !layer.read(cx).modals.is_empty())
+    }
+
+    /// 新目标开始加载前即撤销旧场景，不能等下一次布局才拒收旧结果。
+    pub(crate) fn target_changed(window: &mut Window, cx: &mut App) {
+        with_layer(window, cx, |layer, window, cx| {
+            if layer.glass.active {
+                layer.glass.changed(true, window);
+                cx.notify();
+            }
+        });
     }
 
     pub(crate) fn bind_workspace(focus: FocusHandle, window: &mut Window, cx: &mut App) {
@@ -145,10 +157,23 @@ impl OverlayLayer {
             return;
         }
         self.next_modal += 1;
+        let instance = self.next_modal;
+        let focus = cx.focus_handle();
+        let guard = cx.on_focus_in(&focus, window, move |layer, window, cx| {
+            if layer
+                .modals
+                .last()
+                .is_some_and(|top| top.instance != instance)
+            {
+                layer.keep_focus(window, cx);
+            }
+        });
+        self.pending_restore = None;
         let mut modal = OpenModal {
-            instance: self.next_modal,
+            instance,
+            _guard: guard,
             dialog,
-            focus: cx.focus_handle(),
+            focus,
             restore: None,
         };
         if let Some(index) = index {
@@ -190,15 +215,16 @@ impl OverlayLayer {
             // 中间层先结束时只接续返回链，不碰正在输入的栈顶。
             child.restore = modal.restore;
         } else {
-            if let Some(restore) = modal.restore {
-                restore.focus(window, cx);
-            }
-            let scope = self
-                .modals
-                .last()
-                .map(|top| &top.focus)
-                .or(self.workspace_focus.as_ref());
-            if let Some(scope) = scope {
+            self.pending_restore = modal.restore.filter(|restore| {
+                if restore.is_rendered(window) {
+                    restore.focus(window, cx);
+                    false
+                } else {
+                    // 敏感字段在被覆盖时没有命中树；父窗恢复绘制后才能判断是否仍然存在。
+                    true
+                }
+            });
+            if let Some(scope) = self.focus_scope() {
                 if !scope.contains_focused(window, cx) {
                     scope.focus(window, cx);
                 }
@@ -206,6 +232,13 @@ impl OverlayLayer {
         }
         cx.notify();
         modal.dialog.on_close
+    }
+
+    fn focus_scope(&self) -> Option<&FocusHandle> {
+        self.modals
+            .last()
+            .map(|top| &top.focus)
+            .or(self.workspace_focus.as_ref())
     }
 
     /// The focused control went away, for example because a dialog reloaded after
@@ -253,6 +286,22 @@ impl OverlayLayer {
 
 impl Render for OverlayLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(restore) = self.pending_restore.take() {
+            let scope = self.focus_scope().cloned();
+            let current = window.focused(cx);
+            window.defer(cx, move |window, cx| {
+                if window.focused(cx) != current
+                    || scope.as_ref().is_some_and(|s| !s.is_focused(window))
+                {
+                    return;
+                }
+                if restore.is_rendered(window) {
+                    restore.focus(window, cx);
+                } else if scope.is_none() {
+                    window.focus_next(cx);
+                }
+            });
+        }
         let top = self.modals.len().saturating_sub(1);
         let mut modals = Vec::with_capacity(self.modals.len() + 1);
         for (index, modal) in self.modals.iter().enumerate() {
@@ -282,7 +331,7 @@ impl Render for OverlayLayer {
 
 impl RootPlugin for OverlayLayer {
     fn has_open_layers(&self, _: &App) -> bool {
-        !self.modals.is_empty() || !self.toasts.is_empty()
+        !self.modals.is_empty() || !self.toasts.is_empty() || self.pending_restore.is_some()
     }
 }
 

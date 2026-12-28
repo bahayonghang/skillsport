@@ -332,6 +332,209 @@ fn missing_page_trigger_returns_to_shell_shortcuts(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn installation_preserves_platform_filter_scroll_and_selection_under_editor(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::i18n::{keys, t};
+    let (_h, cx) = mount(cx, "stack", 2);
+    cx.simulate_resize(gpui::size(px(1100.), px(640.)));
+    cx.simulate_accessibility_activation();
+    apply(cx, MICA[1]);
+    let title = cx.debug_bounds("title-search").unwrap();
+    tap(cx, "skill-card-action-stack-01-0");
+    wait(cx, "install-target-codex");
+    let checked = |cx: &mut VisualTestContext| {
+        let area = cx.debug_bounds("install-target-codex").unwrap();
+        cx.update(|w, _| {
+            w.painted_quads().iter().any(|q| {
+                area.scale(w.scale_factor()).contains(&q.bounds.center())
+                    && q.background.as_solid() == Some(MICA[1].tokens().accent.into())
+            })
+        })
+    };
+    let initial = checked(cx);
+    tap(cx, "install-target-codex");
+    assert_ne!(checked(cx), initial);
+    tap(cx, "central-manage-platforms");
+    tap(cx, "settings-platform-search");
+    assert!(cx.update(|w, _| w.context_stack().iter().any(|c| c.contains("Input"))));
+    cx.simulate_input("codex");
+    wait(cx, "visibility-codex");
+    assert!(!painted(cx, "visibility-kiro"));
+    cx.simulate_resize(gpui::size(px(1100.), px(480.)));
+    redraw(cx);
+    let position = |cx: &mut VisualTestContext| cx.debug_bounds("custom-platform-add").unwrap();
+    let before = position(cx);
+    let scroll = |cx: &mut VisualTestContext| {
+        let position = position(cx).center();
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-24.))),
+            ..Default::default()
+        });
+        redraw(cx);
+    };
+    scroll(cx);
+    let scrolled = position(cx);
+    assert!(scrolled.top() < before.top(), "parent actually scrolled");
+    tap(cx, "custom-platform-add");
+    wait(cx, "custom-platform-form");
+    assert_eq!(
+        modal_ids(cx),
+        ["central-manage", "central-platforms", "edit-platform"]
+    );
+    assert_eq!(cx.debug_bounds("title-search"), Some(title));
+    assert_eq!(
+        fills(cx)
+            .iter()
+            .filter(|&&c| c == Hsla::from(MICA[1].tokens().scrim()))
+            .count(),
+        1
+    );
+    scroll(cx);
+    assert_eq!(position(cx), scrolled);
+    let tab_to = |cx: &mut VisualTestContext, key: &str, label: &str| {
+        for _ in 0..6 {
+            press(cx, key);
+            let json = cx.update(|w, _| w.debug_a11y_tree_json().unwrap());
+            let tree = support::ui::accessible_tree(&json);
+            let focus = tree["gpui_focus"].as_str().unwrap_or_default();
+            if tree["nodes"][focus]["aria"]["label"] == label {
+                return;
+            }
+        }
+        panic!("missing focused control {label}");
+    };
+    // 从目录输入框反向越过首项回到保存。名称留空，校验失败，不会写入。
+    tab_to(cx, "tab", &t(keys::platformDialog::dirLabel));
+    cx.simulate_input("isolated-folder");
+    redraw(cx);
+    let path_filled = cx.update(|w, _| w.debug_a11y_tree_json().unwrap());
+    assert!(path_filled.contains("isolated-folder"));
+    tab_to(cx, "shift-tab", &t(keys::common::save));
+    press(cx, "enter");
+    assert_eq!(
+        modal_ids(cx),
+        ["central-manage", "central-platforms", "edit-platform"]
+    );
+    let tree = cx.update(|w, _| w.debug_a11y_tree_json().unwrap());
+    let labels = support::ui::accessible_tree(&tree);
+    let required = t(keys::platformDialog::nameRequired);
+    assert!(labels["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .any(|node| node["aria"]["role"] == "Alert" && node["aria"]["label"] == required.as_ref()));
+    assert!(tree.contains("isolated-folder"));
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["central-manage", "central-platforms"]);
+    assert_eq!(position(cx), scrolled);
+    assert!(painted(cx, "visibility-codex"));
+    assert!(!painted(cx, "visibility-kiro"));
+    press(cx, "enter");
+    assert_eq!(modal_ids(cx).last().unwrap(), "edit-platform");
+    press(cx, "escape escape");
+    assert_eq!(modal_ids(cx), ["central-manage"]);
+    assert_ne!(checked(cx), initial);
+    // 安装页为可能被刷掉的管理按钮指定了取消键作为返回焦点。
+    press(cx, "enter");
+    assert!(modal_ids(cx).is_empty());
+    assert!(painted(cx, "skill-card-stack-01"));
+    cx.simulate_resize(gpui::size(px(1100.), px(640.)));
+    assert_workspace(cx, "returned to Central");
+    assert_eq!(cx.debug_bounds("title-search"), Some(title));
+}
+
+#[gpui::test]
+fn credentials_restore_the_masked_field_after_a_nested_confirmation(cx: &mut TestAppContext) {
+    use skillport_desktop::shell::route::Route;
+    let (h, cx) = mount(cx, "credential", 1);
+    h.view
+        .update(cx, |shell, cx| shell.navigate(Route::Settings, cx));
+    cx.simulate_accessibility_activation();
+    tap(cx, "settings-search");
+    cx.simulate_input("ai_api_key");
+    tap(cx, "settings-result-ai-key");
+    tap(cx, "edit-ai-key");
+    wait(cx, "secret-entry");
+    let area = cx.debug_bounds("secret-entry").unwrap();
+    click(cx, area.center().x, area.bottom() - px(10.));
+    let field_visible = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        cx.update(|w, _| w.debug_a11y_tree_json().unwrap().contains("PasswordInput"))
+    };
+    assert!(field_visible(cx));
+    assert!(cx.update(|w, _| w.context_stack().iter().any(|c| c.contains("Input"))));
+    cx.simulate_input("isolated");
+    press(cx, "secondary-a");
+    cx.update(|w, cx| Dialog::new("confirm", "Confirm").closable().open(w, cx));
+    assert!(!field_visible(cx));
+    cx.simulate_resize(gpui::size(px(1024.), px(640.)));
+    apply(cx, MICA[1]);
+    assert!(!field_visible(cx));
+    press(cx, "escape");
+    assert!(field_visible(cx));
+    assert!(cx.update(|w, _| w.context_stack().iter().any(|c| c.contains("Input"))));
+    // 删除原选区后仅触发空值校验，不提交任何凭据。
+    press(cx, "backspace enter");
+    assert!(painted(cx, "secret-required"));
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn target_round_trip_invalidates_even_an_unchanged_modal(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::OverlayLayer;
+    let (h, cx) = mount_shell_with(cx, ShellOptions::default());
+    cx.update(|w, cx| Dialog::new("task", "Task").closable().open(w, cx));
+    let generation = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        cx.update(|w, cx| {
+            OverlayLayer::of(w, cx)
+                .unwrap()
+                .read(cx)
+                .glass_stats(w)
+                .generation
+        })
+    };
+    let mut previous = generation(cx);
+    let at_switch = std::rc::Rc::new(std::cell::Cell::new(previous));
+    let observed = at_switch.clone();
+    let _watch = cx.update(|w, cx| {
+        h.view.update(cx, |_, cx| {
+            cx.subscribe_in(
+                &h.target,
+                w,
+                move |_, _, _: &skillport_desktop::models::target::TargetSwitched, w, cx| {
+                    observed.set(
+                        OverlayLayer::of(w, cx)
+                            .unwrap()
+                            .read(cx)
+                            .glass_stats(w)
+                            .generation,
+                    );
+                },
+            )
+        })
+    });
+    for target in ["wsl-ubuntu", "local"] {
+        h.target.update(cx, |m, cx| m.switch(target, cx));
+        settle(cx, |cx| h.target.read(cx).state().active().id == target);
+        assert_ne!(
+            at_switch.get(),
+            previous,
+            "revoke before painting the next target"
+        );
+        let current = generation(cx);
+        assert_eq!(current, at_switch.get());
+        assert_eq!(modal_ids(cx), ["task"]);
+        previous = current;
+    }
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
 fn detail_stays_mounted_under_its_update_confirmation(cx: &mut TestAppContext) {
     let (h, cx) = mount(cx, "drawer", 2);
     for appearance in MICA {

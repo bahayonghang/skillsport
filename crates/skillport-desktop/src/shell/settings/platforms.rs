@@ -530,7 +530,12 @@ impl Render for Editor {
                         })
                     }),
             )
-            .children(self.feedback.error().cloned().map(|e| note(e, true, cx)))
+            .children(self.feedback.error().map(|error| {
+                note(error.clone(), true, cx)
+                    .id("platform-error")
+                    .role(gpui::Role::Alert)
+                    .aria_label(error.clone())
+            }))
             .children(
                 self.feedback
                     .is_submitting()
