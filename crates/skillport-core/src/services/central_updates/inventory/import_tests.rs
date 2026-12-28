@@ -1,0 +1,116 @@
+use super::*;
+
+async fn import_fixture(home: &Path) -> (DbPool, CentralUpdateSnapshotCache, String) {
+    let (pool, cache) = fixture(home, &["owner"]).await;
+    let repository_id = db::get_skill_repository_assignment(&pool, "owner")
+        .await
+        .unwrap()
+        .repository
+        .id;
+    cache
+        .insert(
+            repo_cache_key(&test_repo()),
+            pinned_snapshot(skill_snapshot(vec![
+                ("skills/owner/SKILL.md", NEW),
+                ("skills/alpha/SKILL.md", b"---\nname: Alpha\n---"),
+                ("skills/beta/SKILL.md", b"---\nname: Beta\n---"),
+                ("skills/gamma/SKILL.md", b"---\nname: Gamma\n---"),
+                ("skills/omit/SKILL.md", b"---\nname: Omit\n---"),
+            ])),
+        )
+        .unwrap();
+    let inventory = refresh_skill_update_inventory_impl(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &cache,
+        scope_repos(vec![&repository_id]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(inventory.remote_added.len(), 4);
+    // 目标目录已存在但不在数据库中，第二项在实际导入时才会拒绝覆盖。
+    std::fs::create_dir(home.join(".skillsmanage/skills/beta")).unwrap();
+    (pool, cache, repository_id)
+}
+
+#[tokio::test]
+async fn pinned_import_keeps_commits_and_distinguishes_skips_from_unstarted() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache, repository_id) = import_fixture(home.path()).await;
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let events = progress.clone();
+    let selections =
+        ["alpha", "beta", "gamma", "omit"].map(|id| github_import::GitHubSkillImportSelection {
+            source_path: format!("skills/{id}"),
+            resolution: if id == "omit" {
+                github_import::DuplicateResolution::Skip
+            } else {
+                github_import::DuplicateResolution::Rename
+            },
+            renamed_skill_id: Some(id.to_string()),
+        });
+    let result = apply_skill_update_decisions_with_progress(
+        None,
+        "import",
+        &pool,
+        &ActiveTarget::Local,
+        &CentralFs::Local,
+        &AtomicBool::new(false),
+        None,
+        &http_client(),
+        &cache,
+        SkillUpdateDecisions {
+            import_additions: vec![central_updates::CentralRepositoryAddedSkillSelection {
+                repository_id,
+                selections: selections.into(),
+            }],
+            ..Default::default()
+        },
+        Some(Arc::new(move |event| events.lock().unwrap().push(event))),
+    )
+    .await
+    .unwrap();
+    let central = home.path().join(".skillsmanage/skills");
+    assert!(central.join("alpha/SKILL.md").is_file());
+    assert!(db::get_skill_by_id(&pool, "alpha").await.unwrap().is_some());
+    assert!(!central.join("beta/SKILL.md").exists());
+    assert!(!central.join("gamma").exists());
+    assert!(!central.join("omit").exists());
+    assert_eq!(result.imported_skill_ids, ["alpha"]);
+    assert_eq!(result.failures.len(), 1);
+    assert_eq!(result.failures[0].identifier, "beta");
+    assert_eq!(
+        result.failures[0].error_code.as_deref(),
+        Some("github_import.target_exists")
+    );
+    assert_eq!(result.failures[0].phase.as_deref(), Some("decision_apply"));
+    assert_eq!(
+        result.summary(),
+        WriteSummary {
+            succeeded: 1,
+            failed: 1,
+            skipped: 1,
+            unstarted: 1,
+            ..Default::default()
+        }
+    );
+    let pending = db::list_pending_additions(&pool).await.unwrap();
+    let mut paths: Vec<_> = pending.iter().map(|row| row.source_path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["skills/beta", "skills/gamma"]);
+    let terminal = progress.lock().unwrap().pop().unwrap();
+    assert_eq!(terminal.status, UpdateCenterJobStatus::Partial);
+    assert_eq!(
+        (
+            terminal.succeeded,
+            terminal.failed,
+            terminal.skipped,
+            terminal.unstarted,
+            terminal.completed,
+            terminal.total
+        ),
+        (1, 1, 1, 1, 3, 4)
+    );
+}

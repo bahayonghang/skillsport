@@ -634,7 +634,7 @@ async fn force_import_planned_additions(
                 ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
                     let url = repository_import_url(repository)
                         .ok_or(CentralUpdatesError::SnapshotChanged)?;
-                    github_import::import_github_repo_skills_remote_with_auth(
+                    github_import::run_remote_import_with_auth(
                         pool,
                         active_target,
                         &url,
@@ -645,7 +645,20 @@ async fn force_import_planned_additions(
                     .await?
                 }
             };
-            Ok((result.imported_skills, 0, result.skipped_skills.len()))
+            let count = usize::from(result.interruption.is_some());
+            if let Some(failure) = result.interruption {
+                remainder.unstarted += failure.unstarted;
+                failures.push(ForceSkillUpdateFailure::new(
+                    SkillUpdateApplyFailure::from_github_import(failure.skill_id, failure.error),
+                    Some(repository_id.clone()),
+                    Some(failure.source_path),
+                ));
+            }
+            Ok((
+                result.completed.imported_skills,
+                count,
+                result.completed.skipped_skills.len(),
+            ))
         }
         .await;
         match outcome {

@@ -119,7 +119,7 @@ pub(super) async fn apply_pinned_repository_additions(
     repo: &github_import::GitHubRepoRef,
     identity: &PendingAdditionSnapshotIdentity,
     selections: Vec<github_import::GitHubSkillImportSelection>,
-) -> Result<github_import::GitHubRepoImportResult, CentralUpdatesError> {
+) -> Result<github_import::ImportRun, CentralUpdatesError> {
     match active_target {
         ActiveTarget::Local => {
             let snapshot = load_verified_local_addition_snapshot(

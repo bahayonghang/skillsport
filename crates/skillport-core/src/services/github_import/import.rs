@@ -89,6 +89,31 @@ pub(super) async fn import_github_repo_skills_from_snapshot(
     provenance: Option<&ImportProvenance>,
     events: Option<&dyn EventSink>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
+    run_import_from_snapshot(
+        pool,
+        repo,
+        snapshot,
+        candidates,
+        selections,
+        central_root,
+        provenance,
+        events,
+    )
+    .await?
+    .into_result()
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_import_from_snapshot(
+    pool: &DbPool,
+    repo: &GitHubRepoRef,
+    snapshot: &GitHubRepoSnapshot,
+    candidates: &[RemoteSkillCandidate],
+    selections: Vec<GitHubSkillImportSelection>,
+    central_root: &Path,
+    provenance: Option<&ImportProvenance>,
+    events: Option<&dyn EventSink>,
+) -> Result<ImportRun, GithubImportError> {
     let (mut staging_ops, skipped_skills) =
         plan_import_staging(pool, candidates, selections).await?;
 
@@ -96,72 +121,18 @@ pub(super) async fn import_github_repo_skills_from_snapshot(
         op.source_files = collect_snapshot_source_files(snapshot, &op.candidate.source_path)?;
     }
 
-    let total_files = staging_ops
-        .iter()
-        .map(|op| op.source_files.len())
-        .sum::<usize>();
-    let total_bytes = staging_ops
-        .iter()
-        .flat_map(|op| op.source_files.iter())
-        .map(|file| file.byte_len as u64)
-        .sum::<u64>();
-    let mut progress_state = GitHubImportProgressState {
-        completed_files: 0,
-        total_files,
-        completed_bytes: 0,
-        total_bytes,
-    };
-
-    emit_github_import_progress(
-        events,
-        GitHubImportProgressPayload {
-            phase: GitHubImportProgressPhase::Writing,
-            current_skill: None,
-            current_path: None,
-            completed_files: 0,
-            total_files,
-            completed_bytes: 0,
-            total_bytes,
-        },
-    );
-
-    let mut imported_skills = Vec::new();
-
-    for op in &staging_ops {
-        let summary = import_single_staged_skill(
-            pool,
-            &crate::services::central_updates::CentralFs::Local,
-            repo,
-            snapshot,
-            central_root,
-            op,
-            provenance,
-            &mut progress_state,
-            events,
-            true,
-        )
-        .await?;
-        imported_skills.push(summary);
-    }
-
-    emit_github_import_progress(
-        events,
-        GitHubImportProgressPayload {
-            phase: GitHubImportProgressPhase::Finalizing,
-            current_skill: None,
-            current_path: None,
-            completed_files: progress_state.completed_files,
-            total_files: progress_state.total_files,
-            completed_bytes: progress_state.completed_bytes,
-            total_bytes: progress_state.total_bytes,
-        },
-    );
-
-    Ok(GitHubRepoImportResult {
-        repo: repo.clone(),
-        imported_skills,
+    Ok(run_staged_imports(
+        pool,
+        &crate::services::central_updates::CentralFs::Local,
+        repo,
+        snapshot,
+        central_root,
+        staging_ops,
         skipped_skills,
-    })
+        provenance,
+        events,
+    )
+    .await)
 }
 
 /// Import Central Update selections from a repository snapshot already bound
@@ -174,7 +145,7 @@ pub(crate) async fn import_github_repo_skills_from_pinned_snapshot(
     snapshot: &GitHubRepoSnapshot,
     selections: Vec<GitHubSkillImportSelection>,
     events: Option<&dyn EventSink>,
-) -> Result<GitHubRepoImportResult, GithubImportError> {
+) -> Result<ImportRun, GithubImportError> {
     validate_commit_sha(resolved_commit_sha)?;
     let candidates = build_repo_skill_candidates_from_snapshot_at_path(repo, snapshot, None)?;
     if candidates.is_empty() {
@@ -197,7 +168,7 @@ pub(crate) async fn import_github_repo_skills_from_pinned_snapshot(
     std::fs::create_dir_all(&central_root).map_err(|error| {
         GithubImportError::io("Failed to create central skills directory", error)
     })?;
-    import_github_repo_skills_from_snapshot(
+    run_import_from_snapshot(
         pool,
         repo,
         snapshot,

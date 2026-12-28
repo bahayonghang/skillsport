@@ -101,6 +101,9 @@ async fn known_additions_share_one_failure_reason_but_settle_individually() {
     );
 }
 
+#[path = "import_tests.rs"]
+mod import_tests;
+
 use central_updates::write_fault::{Fault, INJECT};
 
 async fn apply(

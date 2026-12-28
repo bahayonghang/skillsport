@@ -226,6 +226,19 @@ pub(crate) async fn import_github_repo_skills_remote_with_auth(
     events: Option<&dyn EventSink>,
     auth: Option<&str>,
 ) -> Result<GitHubRepoImportResult, GithubImportError> {
+    run_remote_import_with_auth(pool, active_target, repo_url, selections, events, auth)
+        .await?
+        .into_result()
+}
+
+pub(crate) async fn run_remote_import_with_auth(
+    pool: &DbPool,
+    active_target: &ActiveTarget,
+    repo_url: &str,
+    selections: Vec<GitHubSkillImportSelection>,
+    events: Option<&dyn EventSink>,
+    auth: Option<&str>,
+) -> Result<ImportRun, GithubImportError> {
     let resolved = resolve_repo_source(repo_url, auth).await?;
     let connection = Arc::new(
         connect_remote_target(active_target)
@@ -267,7 +280,7 @@ pub(crate) async fn import_github_repo_skills_remote_from_pinned_snapshot(
     selections: Vec<GitHubSkillImportSelection>,
     events: Option<&dyn EventSink>,
     auth: Option<&str>,
-) -> Result<GitHubRepoImportResult, GithubImportError> {
+) -> Result<ImportRun, GithubImportError> {
     validate_commit_sha(resolved_commit_sha)?;
     let pinned_repo = pinned_repo_ref(repo, resolved_commit_sha);
     let connection = Arc::new(
@@ -337,7 +350,7 @@ pub(super) async fn import_github_repo_skills_remote_from_workspace(
     selections: Vec<GitHubSkillImportSelection>,
     provenance: Option<&ImportProvenance>,
     events: Option<&dyn EventSink>,
-) -> Result<GitHubRepoImportResult, GithubImportError> {
+) -> Result<ImportRun, GithubImportError> {
     emit_github_import_progress(
         events,
         GitHubImportProgressPayload {
@@ -382,67 +395,18 @@ pub(super) async fn import_github_repo_skills_remote_from_workspace(
         .await
         .map_err(|e| GithubImportError::Remote(e.to_string()))?;
 
-    let total_files = staging_ops.len();
-    let total_bytes = 0;
-    let mut progress_state = GitHubImportProgressState {
-        completed_files: 0,
-        total_files,
-        completed_bytes: 0,
-        total_bytes,
-    };
-
-    emit_github_import_progress(
-        events,
-        GitHubImportProgressPayload {
-            phase: GitHubImportProgressPhase::Writing,
-            current_skill: None,
-            current_path: None,
-            completed_files: 0,
-            total_files,
-            completed_bytes: 0,
-            total_bytes,
-        },
-    );
-
-    let fs = crate::services::central_updates::CentralFs::Remote(connection);
-    let central_root_path = PathBuf::from(&central_root);
-    let mut imported_skills = Vec::new();
-
-    for op in &staging_ops {
-        let summary = import_single_staged_skill(
-            pool,
-            &fs,
-            repo,
-            &snapshot,
-            &central_root_path,
-            op,
-            provenance,
-            &mut progress_state,
-            events,
-            false,
-        )
-        .await?;
-        imported_skills.push(summary);
-    }
-
-    emit_github_import_progress(
-        events,
-        GitHubImportProgressPayload {
-            phase: GitHubImportProgressPhase::Finalizing,
-            current_skill: None,
-            current_path: None,
-            completed_files: progress_state.completed_files,
-            total_files: progress_state.total_files,
-            completed_bytes: progress_state.completed_bytes,
-            total_bytes: progress_state.total_bytes,
-        },
-    );
-
-    Ok(GitHubRepoImportResult {
-        repo: repo.clone(),
-        imported_skills,
+    Ok(run_staged_imports(
+        pool,
+        &crate::services::central_updates::CentralFs::Remote(connection),
+        repo,
+        &snapshot,
+        Path::new(&central_root),
+        staging_ops,
         skipped_skills,
-    })
+        provenance,
+        events,
+    )
+    .await)
 }
 
 async fn github_snapshot_from_remote_workspace(

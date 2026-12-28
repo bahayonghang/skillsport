@@ -3087,7 +3087,8 @@ metadata:
     #[test]
     fn remote_import_apply_uses_journaled_central_content_upsert() {
         let source = include_str!("remote.rs");
-        assert!(source.contains("import_single_staged_skill"));
+        assert!(source.contains("run_staged_imports"));
+        assert!(include_str!("import_run.rs").contains("import_single_staged_skill"));
         assert!(source.contains("CentralFs::Remote"));
         assert!(!source.contains("remote_import_skill_script"));
         assert!(!source.contains("skillport-backup-$$"));

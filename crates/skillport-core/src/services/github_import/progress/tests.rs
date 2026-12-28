@@ -90,6 +90,8 @@ async fn pinned_snapshot_source_progress_probe() {
         None,
     )
     .await
+    .expect("verified pinned snapshot")
+    .into_result()
     .expect("offline pinned import");
     drop(observation_guard);
     assert_eq!(result.imported_skills.len(), 1);
@@ -365,7 +367,9 @@ async fn pinned_import_write_failure_flushes_partial_counts_and_rolls_back() {
         }],
         None,
     )
-    .await;
+    .await
+    .expect("verified pinned snapshot")
+    .into_result();
     drop(observation_guard);
     assert!(result.is_err());
     {

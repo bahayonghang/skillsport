@@ -401,7 +401,19 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
             .await;
 
             match outcome {
-                Ok(import_result) => {
+                Ok(run) => {
+                    let import_result = run.completed;
+                    let failed_count = usize::from(run.interruption.is_some());
+                    let unstarted = run.interruption.map_or(0, |failure| {
+                        result
+                            .failures
+                            .push(SkillUpdateApplyFailure::from_github_import(
+                                failure.skill_id,
+                                failure.error,
+                            ));
+                        failure.unstarted
+                    });
+                    result.remainder.unstarted += unstarted;
                     let imported_count = import_result.imported_skills.len();
                     let skipped_count = import_result.skipped_skills.len();
                     for imported in import_result.imported_skills {
@@ -432,7 +444,8 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                             );
                         }
                     }
-                    if imported_count + skipped_count != selection_count {
+                    if imported_count + skipped_count + failed_count + unstarted != selection_count
+                    {
                         writes::batch_error(
                             &mut result.remainder,
                             "import_addition",
@@ -441,7 +454,12 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                         );
                     }
                     result.remainder.skipped_count += skipped_count;
-                    tracker.record_outcome(imported_count, 0, skipped_count, Some(&repo_label));
+                    tracker.record_outcome(
+                        imported_count,
+                        failed_count,
+                        skipped_count,
+                        Some(&repo_label),
+                    );
                 }
                 Err(error) => {
                     let phase = if matches!(error, CentralUpdatesError::SnapshotChanged) {
