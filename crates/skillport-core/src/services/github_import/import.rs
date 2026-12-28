@@ -331,34 +331,31 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
     let invalid_by_path = inspected
         .invalid_candidates
         .into_iter()
-        .map(|candidate| (candidate.source_path.clone(), candidate))
+        .map(|candidate| (candidate.source_path, candidate.detail))
         .collect::<HashMap<_, _>>();
-    let valid_by_path = inspected
+    let valid_paths = inspected
         .valid_candidates
         .iter()
-        .map(|candidate| (candidate.source_path.clone(), candidate.clone()))
-        .collect::<HashMap<_, _>>();
+        .map(|candidate| candidate.source_path.as_str())
+        .collect::<HashSet<_>>();
 
     let mut accepted_selections = Vec::new();
     let mut failed_skills = Vec::new();
     for selection in selections {
-        if let Some(invalid) = invalid_by_path.get(&selection.source_path) {
+        if let Some(detail) = invalid_by_path.get(&selection.source_path) {
             failed_skills.push(PartialGitHubRepoImportFailure {
-                source_path: selection.source_path.clone(),
-                error: invalid.detail.clone(),
+                source_path: selection.source_path,
+                error: GithubImportError::InvalidCandidate(detail.clone()),
             });
             continue;
         }
-        if valid_by_path.contains_key(&selection.source_path) {
+        if valid_paths.contains(selection.source_path.as_str()) {
             accepted_selections.push(selection);
             continue;
         }
         failed_skills.push(PartialGitHubRepoImportFailure {
             source_path: selection.source_path.clone(),
-            error: format!(
-                "Selected skill '{}' is no longer available in the preview.",
-                selection.source_path
-            ),
+            error: GithubImportError::SelectionUnavailable(selection.source_path),
         });
     }
 
@@ -376,7 +373,6 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
             },
         );
         return Ok(PartialGitHubRepoImportResult {
-            repo: repo.clone(),
             imported_skills: Vec::new(),
             skipped_skills: Vec::new(),
             failed_skills,
@@ -393,8 +389,8 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
                 runnable_ops.push(op);
             }
             Err(error) => failed_skills.push(PartialGitHubRepoImportFailure {
-                source_path: op.candidate.source_path.clone(),
-                error: error.to_string(),
+                source_path: op.candidate.source_path,
+                error,
             }),
         }
     }
@@ -429,14 +425,14 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
     );
 
     let mut imported_skills = Vec::new();
-    for op in &runnable_ops {
+    for op in runnable_ops {
         match import_single_staged_skill(
             pool,
             &crate::services::central_updates::CentralFs::Local,
             repo,
             snapshot,
             central_root,
-            op,
+            &op,
             None,
             &mut progress_state,
             events,
@@ -446,8 +442,8 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
         {
             Ok(summary) => imported_skills.push(summary),
             Err(error) => failed_skills.push(PartialGitHubRepoImportFailure {
-                source_path: op.candidate.source_path.clone(),
-                error: error.to_string(),
+                source_path: op.candidate.source_path,
+                error,
             }),
         }
     }
@@ -466,7 +462,6 @@ pub(crate) async fn import_github_repo_skills_from_snapshot_partially(
     );
 
     Ok(PartialGitHubRepoImportResult {
-        repo: repo.clone(),
         imported_skills,
         skipped_skills,
         failed_skills,

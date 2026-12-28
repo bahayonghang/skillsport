@@ -148,15 +148,14 @@ pub(crate) struct InspectedGitHubRepoSkills {
     pub(crate) invalid_candidates: Vec<InvalidRemoteSkillCandidate>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct PartialGitHubRepoImportFailure {
     pub(crate) source_path: String,
-    pub(crate) error: String,
+    pub(crate) error: GithubImportError,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct PartialGitHubRepoImportResult {
-    pub(crate) repo: GitHubRepoRef,
     pub(crate) imported_skills: Vec<ImportedGitHubSkillSummary>,
     pub(crate) skipped_skills: Vec<String>,
     pub(crate) failed_skills: Vec<PartialGitHubRepoImportFailure>,

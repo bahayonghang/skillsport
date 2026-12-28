@@ -294,7 +294,7 @@ impl CliContext {
                         .into_iter()
                         .map(|failure| InstallFailure {
                             source_path: failure.source_path,
-                            error: failure.error,
+                            error: failure.error.to_string(),
                         })
                         .collect(),
                 )

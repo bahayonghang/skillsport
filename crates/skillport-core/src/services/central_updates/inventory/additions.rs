@@ -84,38 +84,63 @@ pub(super) struct PendingAdditionSnapshotIdentity {
     pub(super) snapshot_digest: String,
 }
 
+// 准备阶段可能尚无清单行。只取请求中的逻辑标识用于展示，不授予写权限。
+pub(super) fn requested_addition_id(
+    selection: &github_import::GitHubSkillImportSelection,
+) -> String {
+    if selection.resolution == github_import::DuplicateResolution::Rename {
+        if let Some(id) = &selection.renamed_skill_id {
+            return id.clone();
+        }
+    }
+    let path = &selection.source_path;
+    if path == "."
+        || path.contains([':', '\\'])
+        || !normalize_repo_path(path).is_ok_and(|normalized| normalized == *path)
+    {
+        return "batch".into();
+    }
+    path.rsplit('/').next().unwrap_or_default().to_owned()
+}
+
 pub(super) async fn load_pending_addition_snapshot_identity(
     pool: &DbPool,
     repository_id: &str,
     selections: &[github_import::GitHubSkillImportSelection],
-) -> Result<PendingAdditionSnapshotIdentity, CentralUpdatesError> {
+) -> Result<(PendingAdditionSnapshotIdentity, Vec<String>), CentralUpdatesError> {
     let repository_ids = [repository_id.to_string()];
     let pending =
         pending_additions_repo::list_pending_additions_for_repos(pool, &repository_ids).await?;
-    let pending_by_source_path = pending
+    let mut pending_by_source_path = pending
         .into_iter()
-        .map(|item| (item.source_path.clone(), item))
+        .map(|item| {
+            (
+                item.source_path,
+                (
+                    item.skill_id,
+                    item.resolved_commit_sha,
+                    item.snapshot_digest,
+                ),
+            )
+        })
         .collect::<HashMap<_, _>>();
     let mut identity: Option<PendingAdditionSnapshotIdentity> = None;
+    let mut skill_ids = Vec::with_capacity(selections.len());
 
     for selection in selections {
         let source_path = normalize_repo_path(&selection.source_path)?;
-        let item = pending_by_source_path
-            .get(&source_path)
+        let (skill_id, commit, digest) = pending_by_source_path
+            .remove(&source_path)
             .ok_or(CentralUpdatesError::InventoryRefreshRequired)?;
-        let resolved_commit_sha = item
-            .resolved_commit_sha
-            .as_deref()
+        let resolved_commit_sha = commit
             .filter(|value| github_import::validate_commit_sha(value).is_ok())
             .ok_or(CentralUpdatesError::InventoryRefreshRequired)?;
-        let snapshot_digest = item
-            .snapshot_digest
-            .as_deref()
+        let snapshot_digest = digest
             .filter(|value| is_snapshot_digest(value))
             .ok_or(CentralUpdatesError::InventoryRefreshRequired)?;
         let item_identity = PendingAdditionSnapshotIdentity {
-            resolved_commit_sha: resolved_commit_sha.to_string(),
-            snapshot_digest: snapshot_digest.to_string(),
+            resolved_commit_sha,
+            snapshot_digest,
         };
         if identity
             .as_ref()
@@ -124,9 +149,19 @@ pub(super) async fn load_pending_addition_snapshot_identity(
             return Err(CentralUpdatesError::InventoryRefreshRequired);
         }
         identity = Some(item_identity);
+        skill_ids.push(
+            if selection.resolution == github_import::DuplicateResolution::Rename {
+                selection.renamed_skill_id.clone().unwrap_or(skill_id)
+            } else {
+                skill_id
+            },
+        );
     }
 
-    identity.ok_or(CentralUpdatesError::InventoryRefreshRequired)
+    Ok((
+        identity.ok_or(CentralUpdatesError::InventoryRefreshRequired)?,
+        skill_ids,
+    ))
 }
 
 pub(super) fn is_snapshot_digest(value: &str) -> bool {
@@ -202,6 +237,11 @@ async fn load_verified_local_addition_snapshot(
         repo,
         identity,
         |pinned_repo| async move {
+            #[cfg(test)]
+            if super::super::write_fault::current() == Some(super::super::write_fault::Fault::Fetch)
+            {
+                return Err(github_import::GithubImportError::ArchiveRequest.into());
+            }
             github_import::download_repo_snapshot(client, &pinned_repo, auth_token)
                 .await
                 .map_err(CentralUpdatesError::from)

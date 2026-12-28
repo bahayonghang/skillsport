@@ -87,6 +87,14 @@ async fn known_additions_share_one_failure_reason_but_settle_individually() {
         .all(|failure| failure.error_code.as_deref()
             == Some("central_updates.inventory_refresh_required")
             && failure.reference.is_none()));
+    assert_eq!(
+        result
+            .failures
+            .iter()
+            .map(|f| f.identifier.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two"]
+    );
     let terminal = progress.lock().unwrap().pop().unwrap();
     assert_eq!(terminal.status, UpdateCenterJobStatus::Partial);
     assert_eq!(
@@ -484,6 +492,10 @@ async fn mirror_partial_import_keeps_skips_and_failed_overwrites_keep_preview_au
                 }
             );
             assert_eq!(f.step, "import_addition");
+            assert_eq!(
+                f.error_code.as_deref(),
+                Some("github_import.selection_unavailable")
+            );
             assert_eq!(terminal.status, UpdateCenterJobStatus::Partial);
             assert_eq!(
                 (terminal.succeeded, terminal.failed, terminal.skipped),
@@ -637,6 +649,10 @@ async fn confirmed_mirror_fetch_failure_counts_the_preview_without_executing_it(
             ("added", "import_addition"),
             ("gone", "delete_missing")
         ]
+    );
+    assert_eq!(
+        result.failed_items[1].source_path.as_deref(),
+        Some("skills/added")
     );
     assert!(result
         .failed_items

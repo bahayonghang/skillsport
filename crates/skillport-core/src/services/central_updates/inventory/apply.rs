@@ -311,7 +311,7 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                             .failures
                             .push(SkillUpdateApplyFailure::from_central_error(
                                 "skip_addition",
-                                repository_id.clone(),
+                                additions::requested_addition_id(&selection),
                                 CentralUpdateFailurePhase::DecisionApply,
                                 error,
                             ));
@@ -332,24 +332,35 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
             }
             let selection_count = import_selections.len();
             let fail = |result: &mut SkillUpdateApplyResult,
+                        ids: Vec<String>,
                         phase: CentralUpdateFailurePhase,
                         error: CentralUpdatesError| {
                 let mut failure = match error {
                     CentralUpdatesError::GithubImport(error) => {
-                        SkillUpdateApplyFailure::from_github_import(repository_id.clone(), error)
+                        SkillUpdateApplyFailure::from_github_import("batch", error)
                     }
                     error => SkillUpdateApplyFailure::from_central_error(
                         "import_addition",
-                        repository_id.clone(),
+                        "batch",
                         phase,
                         error,
                     ),
                 };
                 failure.phase = Some(phase.as_str().to_string());
+                tracker.record_outcome(0, ids.len(), 0, None);
                 result
                     .failures
-                    .extend(std::iter::repeat_n(failure, selection_count));
-                tracker.record_outcome(0, selection_count, 0, None);
+                    .extend(ids.into_iter().map(|id| SkillUpdateApplyFailure {
+                        identifier: super::types::safe_logical_identifier(id),
+                        ..failure.clone()
+                    }));
+            };
+            let fail_prepare = |result: &mut SkillUpdateApplyResult, error| {
+                let ids = import_selections
+                    .iter()
+                    .map(additions::requested_addition_id)
+                    .collect();
+                fail(result, ids, CentralUpdateFailurePhase::Prepare, error);
             };
             let repository =
                 match additions::load_repository_for_import_addition(pool, &repository_id).await {
@@ -360,20 +371,16 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                         continue;
                     }
                     Err(error) => {
-                        fail(&mut result, CentralUpdateFailurePhase::Prepare, error);
+                        fail_prepare(&mut result, error);
                         continue;
                     }
                 };
             let Some(repo) = repository_repo_ref(&repository) else {
-                fail(
-                    &mut result,
-                    CentralUpdateFailurePhase::Prepare,
-                    CentralUpdatesError::InventoryRefreshRequired,
-                );
+                fail_prepare(&mut result, CentralUpdatesError::InventoryRefreshRequired);
                 continue;
             };
             let repo_label = format!("{}/{}", repo.owner, repo.repo);
-            let identity = match additions::load_pending_addition_snapshot_identity(
+            let (identity, skill_ids) = match additions::load_pending_addition_snapshot_identity(
                 pool,
                 &repository_id,
                 &import_selections,
@@ -382,7 +389,7 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
             {
                 Ok(identity) => identity,
                 Err(error) => {
-                    fail(&mut result, CentralUpdateFailurePhase::Prepare, error);
+                    fail_prepare(&mut result, error);
                     continue;
                 }
             };
@@ -458,7 +465,7 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                     } else {
                         CentralUpdateFailurePhase::SourceFetch
                     };
-                    fail(&mut result, phase, error);
+                    fail(&mut result, skill_ids, phase, error);
                 }
             }
         }

@@ -2202,6 +2202,10 @@ metadata:
             result.failed_skills[0].source_path,
             "skills/bad-frontmatter"
         );
+        assert!(matches!(
+            result.failed_skills[0].error,
+            GithubImportError::InvalidCandidate(_)
+        ));
         assert!(db::get_skill_by_id(&pool, "valid-skill")
             .await
             .expect("db")
@@ -2257,9 +2261,10 @@ metadata:
         assert!(result.imported_skills.is_empty());
         assert_eq!(result.failed_skills.len(), 1);
         assert_eq!(result.failed_skills[0].source_path, "agent_reach/skill");
-        assert!(result.failed_skills[0]
-            .error
-            .contains("no longer available"));
+        assert_eq!(
+            result.failed_skills[0].error.to_string(),
+            "Selected skill 'agent_reach/skill' is no longer available in the preview."
+        );
         assert!(db::get_skill_by_id(&pool, "skill")
             .await
             .expect("db")
