@@ -104,6 +104,16 @@ fn count_planned_apply_steps(decisions: &SkillUpdateDecisions) -> usize {
     steps
 }
 
+fn retain_unique_paths(
+    seen: &mut std::collections::HashSet<(String, String, String)>,
+    agent_id: &str,
+    skill_id: &str,
+    paths: &mut Vec<String>,
+) -> bool {
+    paths.retain(|path| seen.insert((agent_id.to_owned(), skill_id.to_owned(), path.clone())));
+    !paths.is_empty()
+}
+
 fn count_planned_apply_items(decisions: &SkillUpdateDecisions) -> usize {
     let import_count: usize = decisions
         .import_additions
@@ -162,17 +172,13 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
     decisions.updates = normalize_ids(decisions.updates);
     decisions.keep_missing = normalize_ids(decisions.keep_missing);
     let mut seen = std::collections::HashSet::new();
-    decisions.remove_platform_duplicates.retain_mut(|r| {
-        r.paths
-            .retain(|p| seen.insert((r.agent_id.clone(), r.skill_id.clone(), p.clone())));
-        !r.paths.is_empty()
-    });
+    decisions
+        .remove_platform_duplicates
+        .retain_mut(|r| retain_unique_paths(&mut seen, &r.agent_id, &r.skill_id, &mut r.paths));
     seen.clear();
-    decisions.remove_deleted_platform_copies.retain_mut(|r| {
-        r.paths
-            .retain(|p| seen.insert((r.agent_id.clone(), r.skill_id.clone(), p.clone())));
-        !r.paths.is_empty()
-    });
+    decisions
+        .remove_deleted_platform_copies
+        .retain_mut(|r| retain_unique_paths(&mut seen, &r.agent_id, &r.skill_id, &mut r.paths));
     let mut skip = std::collections::HashSet::new();
     decisions
         .skip_additions
