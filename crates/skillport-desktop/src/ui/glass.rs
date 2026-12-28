@@ -113,10 +113,6 @@ impl Glass {
             captured_at: None,
             ..s
         });
-        #[cfg(windows)]
-        if let Some(source) = crate::platform::scene::source(window) {
-            source.revoke();
-        }
         if let Some(image) = self.image.take() {
             if window.drop_image(image).is_err() {
                 self.stats.update(|s| GlassStats {
@@ -124,6 +120,10 @@ impl Glass {
                     ..s
                 });
             }
+        }
+        #[cfg(windows)]
+        if let Some(source) = crate::platform::scene::source(window) {
+            source.revoke();
         }
     }
 

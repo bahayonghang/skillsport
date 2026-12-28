@@ -54,6 +54,16 @@ impl Atlas {
         self.assets.borrow_mut().clear();
     }
 
+    /// 窗口销毁或提交被撤销时，可能已经没有下一帧调用 Window::drop_image。
+    pub(super) fn release_backgrounds(&self) {
+        for image_id in self.textures.borrow_mut().drain() {
+            self.native.remove(&AtlasKey::from(gpui::RenderImageParams {
+                image_id,
+                frame_index: 0,
+            }));
+        }
+    }
+
     pub(super) fn ink(&self, tile: &AtlasTile) -> Option<Ink> {
         let key = tile_key(tile);
         if let Some(bytes) = self.assets.borrow().get(&key) {

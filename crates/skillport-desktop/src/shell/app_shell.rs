@@ -328,9 +328,14 @@ impl AppShell {
                 this.report_switch_error(&target, window, cx);
                 cx.notify();
             }),
-            cx.subscribe(&deps.target, |this, _, _: &TargetSwitched, cx| {
-                this.on_target_switched(cx)
-            }),
+            cx.subscribe_in(
+                &deps.target,
+                window,
+                |this, _, _: &TargetSwitched, window, cx| {
+                    crate::ui::OverlayLayer::target_changed(window, cx);
+                    this.on_target_switched(cx)
+                },
+            ),
             cx.subscribe(
                 &deps.central,
                 |this, _, event: &crate::models::central::management::Finished, cx| {
@@ -350,6 +355,7 @@ impl AppShell {
         window.focus(&focus, cx);
         // The window's overlay layer exists only once this view is mounted.
         cx.defer_in(window, |this, window, cx| {
+            crate::ui::OverlayLayer::bind_workspace(this.focus.clone(), window, cx);
             this.schedule_update_check(window, cx);
             migration_toast(&this.startup, window, cx);
             this.offer_onboarding(window, cx);

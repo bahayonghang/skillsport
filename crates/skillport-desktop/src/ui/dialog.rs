@@ -234,10 +234,14 @@ impl Dialog {
 
 /// Close the modal opened with `key`, restoring focus.
 pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
-    let key = key.to_string();
-    with_layer(window, cx, move |layer, window, cx| {
-        layer.close(&key, window, cx)
+    let mut closed = None;
+    with_layer(window, cx, |layer, window, cx| {
+        closed = layer.close(key, window, cx);
     });
+    // 回调可能立刻打开下一层，必须先结束对叠层的可变借用。
+    if let Some(closed) = closed {
+        closed(window, cx);
+    }
 }
 
 /// Whether the open modal with `key` is currently locked by [`Dialog::lock_while`].
@@ -250,11 +254,23 @@ pub fn modal_locked(key: &str, window: &Window, cx: &App) -> bool {
 /// and [`Dialog::lock_while`] disabled state aligned with `OverlayLayer`.
 pub fn dialog_close_button(key: impl Into<SharedString>, window: &Window, cx: &App) -> gpui::Div {
     let key = key.into();
+    let instance = OverlayLayer::of(window, cx).and_then(|layer| {
+        layer
+            .read(cx)
+            .modals
+            .last()
+            .filter(|modal| modal.dialog.key == key)
+            .map(|modal| modal.instance)
+    });
     let is_locked = modal_locked(&key, window, cx);
     gpui::div().debug_selector(|| "dialog-close".into()).child(
         IconButton::new("close", IconName::Close, t(keys::common::close))
             .disabled(is_locked)
-            .on_click(move |_, window, cx| close_dialog(&key, window, cx)),
+            .on_click(move |_, window, cx| {
+                if let Some(instance) = instance {
+                    dismiss(instance, &key, window, cx);
+                }
+            }),
     )
 }
 
@@ -282,7 +298,15 @@ pub fn clamp_dialog_size(
     gpui::size(dialog_w, dialog_h)
 }
 
-fn footer(dialog: &Dialog, cx: &mut Context<OverlayLayer>) -> Option<AnyElement> {
+fn dismiss(instance: usize, key: &str, window: &mut Window, cx: &mut App) {
+    if OverlayLayer::of(window, cx).is_some_and(|layer| layer.read(cx).accepts(instance)) {
+        close_dialog(key, window, cx);
+    }
+}
+
+fn footer(modal: &OpenModal, cx: &mut Context<OverlayLayer>) -> Option<AnyElement> {
+    let dialog = &modal.dialog;
+    let instance = modal.instance;
     if dialog.actions.is_empty() {
         return None;
     }
@@ -292,9 +316,13 @@ fn footer(dialog: &Dialog, cx: &mut Context<OverlayLayer>) -> Option<AnyElement>
         let layer = cx.entity();
         Button::new(ElementId::Name(action.id.clone()), action.label.clone())
             .variant(action.variant)
+            .disabled(dialog.locked.as_ref().is_some_and(|lock| lock.get()))
             .on_click(move |_, window, cx| {
+                if !layer.read(cx).accepts(instance) {
+                    return;
+                }
                 if action.closes {
-                    layer.update(cx, |layer, cx| layer.close(&key, window, cx));
+                    close_dialog(&key, window, cx);
                 }
                 (action.on_click)(window, cx);
             })
@@ -354,7 +382,8 @@ pub(crate) fn render_modal(
             .text_color(tokens.ink)
             .child(text)
     });
-    let footer = footer(dialog, cx);
+    let instance = modal.instance;
+    let footer = footer(modal, cx);
 
     let mut surface = gpui::div()
         .id("surface")
@@ -373,9 +402,10 @@ pub(crate) fn render_modal(
         .text_role(TextRole::Body)
         .text_color(tokens.ink);
     if is_top {
-        surface = surface.key_context(MODAL_CONTEXT).on_action(
-            cx.listener(|layer, _: &CloseModal, window, cx| layer.close_top(window, cx)),
-        );
+        let close_key = key.clone();
+        surface = surface
+            .key_context(MODAL_CONTEXT)
+            .on_action(move |_: &CloseModal, window, cx| dismiss(instance, &close_key, window, cx));
     }
 
     let specular_top = gpui::div()
@@ -434,7 +464,6 @@ pub(crate) fn render_modal(
             .children(bordered_footer(footer))
     } else if dialog.closable {
         let close_key = key.clone();
-        let layer = cx.entity();
         let body = if fixed_height {
             fixed_body(text, dialog.body.clone())
         } else {
@@ -470,7 +499,7 @@ pub(crate) fn render_modal(
                         IconButton::new("close", IconName::Close, t(keys::common::close))
                             .disabled(is_locked)
                             .on_click(move |_, window, cx| {
-                                layer.update(cx, |layer, cx| layer.close(&close_key, window, cx))
+                                dismiss(instance, &close_key, window, cx)
                             }),
                     ),
                 ),
@@ -493,7 +522,7 @@ pub(crate) fn render_modal(
     // The scrim starts below the self-drawn title bar, so the caption buttons
     // and the drag region stay usable while a modal is open.
     let mut scrim = gpui::div()
-        .id(ElementId::Name(key.clone()))
+        .id(("modal", instance))
         .absolute()
         .top(size::TITLE_BAR)
         .left_0()
@@ -505,10 +534,9 @@ pub(crate) fn render_modal(
         scrim = scrim.bg(tokens.scrim());
     }
     scrim = scrim.items_center().justify_center();
-    if dialog.dismiss_on_backdrop {
-        let layer = cx.entity();
+    if is_top && dialog.dismiss_on_backdrop {
         scrim = scrim.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            layer.update(cx, |layer, cx| layer.close(&key, window, cx))
+            dismiss(instance, &key, window, cx)
         });
     }
     scrim.child(surface).into_any_element()

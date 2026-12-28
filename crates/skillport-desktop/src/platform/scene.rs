@@ -155,6 +155,7 @@ impl Source {
         self.submission.take();
         self.request.take();
         self.atlas.clear_frame();
+        self.atlas.release_backgrounds();
     }
 
     pub(crate) fn boundary(&self, window: &mut Window, begin: bool, workspace: bool) {

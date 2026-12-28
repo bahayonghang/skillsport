@@ -4,7 +4,8 @@
 //! in the accessible name and the tooltip-free label text of the menu.
 
 use gpui::{
-    App, Entity, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window,
+    App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    SharedString, Styled as _, Window,
 };
 use skillport_core::targets::{TargetKind, TargetSummary};
 
@@ -56,7 +57,7 @@ pub fn status(reachability: &Reachability, active: &str, tokens: &Tokens) -> (Sh
 }
 
 impl RenderOnce for TargetSwitcher {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
         let state = self.model.read(cx).state();
         let active = state.active().clone();
@@ -68,32 +69,34 @@ impl RenderOnce for TargetSwitcher {
             Reachability::Unreachable(id) if *id == active.id
         );
 
-        let items = state
-            .targets()
-            .iter()
-            .map(|target| {
-                let model = self.model.clone();
-                let id = target.id.clone();
-                let is_active = target.id == active.id;
-                let mut item = MenuItem::new(
-                    SharedString::from(format!("target-{}", target.id)),
-                    target_label(target),
-                    move |_, cx| model.update(cx, |model, cx| model.switch(&id, cx)),
-                )
-                .icon(kind_icon(&target.kind))
-                .checked(is_active);
-                if is_active && unreachable {
-                    item = item.detail(t(keys::targets::reachability::unreachable));
-                } else {
-                    match target.kind {
-                        TargetKind::Ssh => item = item.detail(t(keys::targets::kind::ssh)),
-                        TargetKind::Wsl => item = item.detail(t(keys::targets::kind::wsl)),
-                        TargetKind::Local => {}
+        let items = || {
+            state
+                .targets()
+                .iter()
+                .map(|target| {
+                    let model = self.model.clone();
+                    let id = target.id.clone();
+                    let is_active = target.id == active.id;
+                    let mut item = MenuItem::new(
+                        SharedString::from(format!("target-{}", target.id)),
+                        target_label(target),
+                        move |_, cx| model.update(cx, |model, cx| model.switch(&id, cx)),
+                    )
+                    .icon(kind_icon(&target.kind))
+                    .checked(is_active);
+                    if is_active && unreachable {
+                        item = item.detail(t(keys::targets::reachability::unreachable));
+                    } else {
+                        match target.kind {
+                            TargetKind::Ssh => item = item.detail(t(keys::targets::kind::ssh)),
+                            TargetKind::Wsl => item = item.detail(t(keys::targets::kind::wsl)),
+                            TargetKind::Local => {}
+                        }
                     }
-                }
-                item
-            })
-            .collect();
+                    item
+                })
+                .collect()
+        };
 
         let name = t_with(
             keys::shell::targetStatus,
@@ -111,12 +114,16 @@ impl RenderOnce for TargetSwitcher {
             .trailing_icon(IconName::ChevronDown)
             .loading(switching)
             .accessible_name(name);
-        gpui::div()
+        let frame = gpui::div()
+            .debug_selector(|| "title-target".into())
             .max_w(size::TARGET_SWITCHER_MAX_W)
-            .min_w_0()
-            .child(
-                Menu::new("target-switcher-menu", trigger, items)
-                    .label(t(keys::targets::quickSwitch::trigger)),
-            )
+            .min_w_0();
+        if crate::ui::OverlayLayer::blocking(window, cx) {
+            return frame.child(trigger.disabled(true));
+        }
+        frame.child(
+            Menu::new("target-switcher-menu", trigger, items())
+                .label(t(keys::targets::quickSwitch::trigger)),
+        )
     }
 }
