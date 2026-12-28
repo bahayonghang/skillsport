@@ -5,12 +5,12 @@
 mod support;
 
 use gpui::{
-    Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, TestAppContext, Window,
+    px, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window,
 };
 use skillport_desktop::theme::tokens::{size, spacing};
-use skillport_desktop::ui::{Button, Menu, MenuItem, Select};
-use support::ui::{bounds, click, focus, is_focused, mount, Log};
+use skillport_desktop::ui::{Button, Dialog, Menu, MenuItem, OverlayLayer, Select};
+use support::ui::{bounds, click, focus, is_focused, modal_ids, mount, press, redraw, Log};
 
 struct MenuHarness {
     trigger: FocusHandle,
@@ -100,6 +100,40 @@ fn mouse_choice_returns_focus_and_disabled_items_are_inert(cx: &mut TestAppConte
     assert!(is_focused(cx, &trigger));
 }
 
+fn generation(cx: &mut VisualTestContext) -> u32 {
+    cx.update(|window, cx| {
+        OverlayLayer::of(window, cx)
+            .unwrap()
+            .read(cx)
+            .glass_stats(window)
+            .generation
+    })
+}
+
+#[gpui::test]
+fn opening_a_dialog_retires_the_deferred_page_menu_before_it_can_receive_clicks(
+    cx: &mut TestAppContext,
+) {
+    let (trigger, log, cx) = menu_harness(cx);
+    focus(cx, &trigger);
+    let page = generation(cx);
+    press(cx, "enter");
+    let at = bounds(cx, "menu-item-gamma").center();
+    assert_eq!(generation(cx), page);
+    assert!(modal_ids(cx).is_empty());
+
+    cx.update(|window, cx| Dialog::new("confirm", "Confirm").open(window, cx));
+    redraw(cx);
+    assert_ne!(generation(cx), page);
+    click(cx, at.x, at.y);
+    assert!(log.entries().is_empty(), "covered menu received a click");
+    assert!(cx.debug_bounds("menu-item-gamma").is_none());
+    assert_eq!(modal_ids(cx).len(), 1);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(cx.debug_bounds("menu-item-gamma").is_none());
+}
+
 struct SelectHarness {
     trigger: FocusHandle,
     selected: usize,
@@ -147,4 +181,56 @@ fn select_starts_on_the_current_option_and_reports_changes(cx: &mut TestAppConte
     cx.simulate_keystrokes("enter down enter");
     assert_eq!(log.entries(), ["change:1", "change:2"]);
     assert_eq!(cx.update(|_, cx| view.read(cx).selected), 2);
+}
+
+#[gpui::test]
+fn dialog_select_consumes_keyboard_mouse_and_outside_dismissal_first(cx: &mut TestAppContext) {
+    let (opener, _, cx) = menu_harness(cx);
+    focus(cx, &opener);
+    let log = Log::default();
+    let select = cx.update(|window, cx| {
+        let body = cx.new(|cx| SelectHarness {
+            trigger: cx.focus_handle(),
+            selected: 0,
+            log: log.clone(),
+        });
+        let trigger = body.read(cx).trigger.clone();
+        Dialog::new("filters", "Advanced filters")
+            .dismiss_on_backdrop()
+            .body(body)
+            .open(window, cx);
+        trigger
+    });
+    redraw(cx);
+    let parent = generation(cx);
+    focus(cx, &select);
+    press(cx, "enter down enter");
+    assert_eq!(log.take(), ["change:1"]);
+    assert!(is_focused(cx, &select));
+    assert_eq!(generation(cx), parent);
+    press(cx, "enter escape");
+    assert_eq!(modal_ids(cx).len(), 1);
+    assert!(is_focused(cx, &select));
+    assert!(log.entries().is_empty());
+
+    press(cx, "enter");
+    let at = bounds(cx, "menu-item-option-2").center();
+    click(cx, at.x, at.y);
+    assert_eq!(log.take(), ["change:2"]);
+    assert!(is_focused(cx, &select));
+    press(cx, "enter");
+    assert!(cx.debug_bounds("menu-item-option-2").is_some());
+    click(cx, px(8.), size::TITLE_BAR + px(8.));
+    assert!(cx.debug_bounds("menu-item-option-2").is_none());
+    assert_eq!(
+        modal_ids(cx).len(),
+        1,
+        "first outside click dismisses only the menu"
+    );
+    assert_eq!(generation(cx), parent);
+    assert!(is_focused(cx, &select));
+
+    click(cx, px(8.), size::TITLE_BAR + px(8.));
+    assert!(modal_ids(cx).is_empty());
+    assert!(is_focused(cx, &opener));
 }

@@ -20,6 +20,7 @@ use gpui::{
 use gpui_base::{Combobox, Popover, PopoverState};
 
 use super::input::{input_state, search_input, InputEvent, InputState};
+use super::menu::{consume_dialog_press, PopupOwner};
 use super::virtual_list::{virtual_list, FixedRows, VirtualListScrollHandle};
 use crate::i18n::{keys, t};
 use crate::platform::fonts::{filter_font_entries, FontEntry};
@@ -158,6 +159,7 @@ struct PickerProps {
 
 pub(super) struct FontPickerState {
     open: bool,
+    owner: PopupOwner,
     trigger_focus: FocusHandle,
     parent_view: Option<EntityId>,
     popover: Option<WeakEntity<PopoverState>>,
@@ -193,6 +195,7 @@ impl FontPickerState {
         });
         Self {
             open: false,
+            owner: PopupOwner::default(),
             trigger_focus: cx.focus_handle(),
             parent_view: None,
             popover: None,
@@ -353,7 +356,10 @@ fn open_picker(picker: &Entity<FontPickerState>, window: &mut Window, cx: &mut A
     if picker.read(cx).open {
         return;
     }
-    let search = picker.update(cx, |state, cx| state.prepare_open(cx));
+    let search = picker.update(cx, |state, cx| {
+        state.owner = PopupOwner::current(window, cx);
+        state.prepare_open(cx)
+    });
     if !search.read(cx).value().is_empty() {
         search.update(cx, |input, cx| input.set_value(String::new(), window, cx));
     }
@@ -470,6 +476,7 @@ impl Render for FontPickerState {
             .id("font-picker-flyout")
             .debug_selector(move || flyout_selector)
             .key_context(FLYOUT_CONTEXT)
+            .on_mouse_down_out(consume_dialog_press)
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_highlight(1, cx)))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_highlight(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveFirst, _, cx| this.jump_highlight(0, cx)))
@@ -611,6 +618,9 @@ impl RenderOnce for FontPicker {
             });
         });
 
+        if picker.read(cx).open && picker.read(cx).owner != PopupOwner::current(window, cx) {
+            close_picker(&picker, false, window, cx);
+        }
         let (is_open, trigger_focus, search_focus) = {
             let state = picker.read(cx);
             (
