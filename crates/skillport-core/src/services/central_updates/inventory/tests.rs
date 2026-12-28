@@ -2074,7 +2074,7 @@ async fn get_inventory_returns_persisted_state_without_remote_fetch() {
 }
 
 #[tokio::test]
-async fn get_inventory_prunes_pending_additions_for_deleted_repositories() {
+async fn get_inventory_hides_orphans_without_deleting_them_until_refresh() {
     let pool = setup_test_db().await;
     db::upsert_pending_addition(
         &pool,
@@ -2092,11 +2092,26 @@ async fn get_inventory_prunes_pending_additions_for_deleted_repositories() {
     .await
     .unwrap();
 
-    let inventory = get_skill_update_inventory_impl_scoped(&pool, None, false)
-        .await
-        .unwrap();
+    for scope in [None, Some(scope_all())] {
+        let inventory = get_skill_update_inventory_impl_scoped(&pool, scope, false)
+            .await
+            .unwrap();
+        assert!(inventory.remote_added.is_empty());
+        let pending = db::list_pending_additions(&pool).await.unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].skill_id, "stale");
+    }
 
-    assert!(inventory.remote_added.is_empty());
+    refresh_skill_update_inventory_impl(
+        &pool,
+        &CentralFs::Local,
+        None,
+        &http_client(),
+        &CentralUpdateSnapshotCache::default(),
+        scope_all(),
+    )
+    .await
+    .unwrap();
     assert!(db::list_pending_additions(&pool).await.unwrap().is_empty());
 }
 

@@ -185,6 +185,7 @@ mod tests {
         background.started("local", &opener, &scope);
         background.dialog_closed();
         let event = Updated {
+            request: 1,
             kind: Kind::Refresh,
             result: Ok(crate::models::central::updates::Outcome {
                 mirror: None,

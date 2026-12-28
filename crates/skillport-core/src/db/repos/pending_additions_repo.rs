@@ -17,6 +17,30 @@ pub async fn list_pending_additions(
     .await
 }
 
+/// 回读时只展示仍有来源的候选项。清理孤项留到下一次持久化检查结果。
+pub(crate) async fn list_inventory_additions(
+    pool: &DbPool,
+    repositories: Option<&std::collections::HashSet<String>>,
+) -> Result<Vec<SkillRepositoryPendingAddition>, sqlx::Error> {
+    let mut sql = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT a.* FROM skill_repository_pending_additions a
+         JOIN skill_repositories r ON r.id = a.repository_id",
+    );
+    if let Some(ids) = repositories {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        sql.push(" WHERE a.repository_id IN (");
+        let mut args = sql.separated(", ");
+        for id in ids {
+            args.push_bind(id);
+        }
+        sql.push(")");
+    }
+    sql.push(" ORDER BY a.repository_id, a.discovered_at DESC, a.source_path");
+    sql.build_query_as().fetch_all(pool).await
+}
+
 pub async fn list_pending_additions_for_repos(
     pool: &DbPool,
     repository_ids: &[String],
@@ -98,7 +122,9 @@ pub async fn clear_pending_additions(pool: &DbPool) -> Result<(), sqlx::Error> {
         .map(|_| ())
 }
 
-pub async fn prune_orphaned_pending_additions(pool: &DbPool) -> Result<u64, sqlx::Error> {
+pub async fn prune_orphaned_pending_additions<'a>(
+    executor: impl sqlx::Executor<'a, Database = sqlx::Sqlite>,
+) -> Result<u64, sqlx::Error> {
     sqlx::query(
         "DELETE FROM skill_repository_pending_additions
          WHERE NOT EXISTS (
@@ -106,7 +132,7 @@ pub async fn prune_orphaned_pending_additions(pool: &DbPool) -> Result<u64, sqlx
            WHERE skill_repositories.id = skill_repository_pending_additions.repository_id
          )",
     )
-    .execute(pool)
+    .execute(executor)
     .await
     .map(|result| result.rows_affected())
 }

@@ -77,6 +77,7 @@ pub async fn replace_skill_update_inventory(
         .await?;
     }
 
+    super::pending_additions_repo::prune_orphaned_pending_additions(&mut *tx).await?;
     tx.commit().await
 }
 

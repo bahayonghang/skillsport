@@ -40,6 +40,23 @@ fn audit_target(target: &crate::targets::ActiveTarget) -> OperationTarget {
     }
 }
 
+/// 读取原预览范围内的跳过记录，不重新扫描、触网或更新 last_seen_at。
+pub async fn get_repository_sync_skips(
+    state: &AppState,
+    repositories: &[String],
+) -> crate::ipc_error::IpcResult<Vec<crate::db::SkillRepositorySyncSkip>> {
+    crate::ipc_boundary!(
+        "get_repository_sync_skips",
+        async move {
+            let pool = state.active_db().await?;
+            crate::db::get_skill_repository_sync_skips(&pool, repositories)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await
+    )
+}
+
 pub async fn get_central_skill_update_states(
     state: &AppState,
 ) -> crate::ipc_error::IpcResult<Vec<SkillUpdateState>> {

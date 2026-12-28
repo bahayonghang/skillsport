@@ -31,15 +31,17 @@ fn wait(cx: &mut VisualTestContext, id: &'static str) {
     }
     panic!("missing {id}, modals {:?}", modal_ids(cx))
 }
-/// What the model emits when a load ends with `result`.
+/// 注入当前正在等待的命令结果，不改变目标或请求代次。
 fn updated(
+    model: &skillport_desktop::models::central::CentralModel,
     result: Result<
         skillport_desktop::models::central::updates::Outcome,
         skillport_core::ipc_error::IpcError,
     >,
 ) -> skillport_desktop::models::central::updates::Updated {
     skillport_desktop::models::central::updates::Updated {
-        kind: skillport_desktop::models::central::updates::Kind::Load,
+        request: model.update_request(),
+        kind: model.update_kind().expect("active update").clone(),
         result,
     }
 }
@@ -700,15 +702,18 @@ fn open_with_review(
     held_rx.recv().expect("sqlite connection held");
     tap(cx, "central-update-center");
     wait(cx, "modal-surface");
-    central.update(cx, |_, cx| {
+    central.update(cx, |model, cx| {
         use skillport_desktop::models::central::updates::Outcome;
-        cx.emit(updated(Ok(Outcome {
-            mirror: None,
-            reset: None,
-            before_sync: Vec::new(),
-            report: None,
-            review: Ok(std::sync::Arc::new(review)),
-        })));
+        cx.emit(updated(
+            model,
+            Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(std::sync::Arc::new(review)),
+            }),
+        ));
     });
     let _ = release_tx.send(());
     wait(cx, "update-row-0");
@@ -1573,15 +1578,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
         let review = std::sync::Arc::new(multi_digit_regular_review());
-        h.central.update(cx, |_, cx| {
+        h.central.update(cx, |model, cx| {
             use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: None,
-                before_sync: Vec::new(),
-                report: None,
-                review: Ok(review),
-            })));
+            cx.emit(updated(
+                model,
+                Ok(Outcome {
+                    mirror: None,
+                    reset: None,
+                    before_sync: Vec::new(),
+                    report: None,
+                    review: Ok(review),
+                }),
+            ));
         });
         let _ = release_tx.send(());
         wait(cx, "update-select-upd-000");
@@ -1788,15 +1796,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             }))
             .unwrap(),
         );
-        h.central.update(cx, |_, cx| {
+        h.central.update(cx, |model, cx| {
             use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: None,
-                before_sync: Vec::new(),
-                report: None,
-                review: Ok(std::sync::Arc::new(repo_review)),
-            })));
+            cx.emit(updated(
+                model,
+                Ok(Outcome {
+                    mirror: None,
+                    reset: None,
+                    before_sync: Vec::new(),
+                    report: None,
+                    review: Ok(std::sync::Arc::new(repo_review)),
+                }),
+            ));
         });
         let _ = release_tx.send(());
         wait(cx, "addition-repo-add");
@@ -2111,7 +2122,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     // 4) UC-02: Queued confirmation before repository sync shows `defer-updates` ("Skip")
     //    in the fixed footer; clicking Skip restores the queued repository sync review
     //    and its footer (with `apply-decisions` and without `clear-inventory`).
-    {
+    fn explicit_skip(cx: &mut VisualTestContext, h: &support::shell::Harness, pool: &db::DbPool) {
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(9));
         redraw(cx);
@@ -2138,33 +2149,13 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
             .unwrap(),
         );
 
-        let (held_tx, held_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
-        let hold_pool = pool_for_uc01.clone();
-        let _hold_task = runtime::spawn(async move {
-            let _conn = hold_pool.acquire().await.expect("hold single sqlite conn");
-            let _ = held_tx.send(());
-            let _ = tokio::task::spawn_blocking(move || release_rx.recv()).await;
-        });
-        held_rx.recv().expect("sqlite connection held");
-
-        tap(cx, "central-update-center");
-        wait(cx, "modal-surface");
-        h.central.update(cx, |_, cx| {
-            use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: None,
-                before_sync: vec!["fail-skill-0".into()],
-                report: None,
-                review: Ok(std::sync::Arc::new(queued_sync)),
-            })));
-        });
-        let _ = release_tx.send(());
-        support::shell::settle(cx, |cx| !h.central.read(cx).mutating());
-        // Retry loading the confirmation review now that the earlier Load released mutating.
-        tap(cx, "load");
-        wait(cx, "update-select-fail-skill-0");
+        progress::preview_repository(
+            cx,
+            h,
+            pool,
+            queued_sync,
+            progress::BeforeSync::StoredConfirmation,
+        );
         assert_in_action_bar(
             cx,
             &["toggle-selection", "defer-updates", "confirm-update"],
@@ -2244,15 +2235,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
         let review_with_updates = std::sync::Arc::new(multi_digit_regular_review());
-        h.central.update(cx, |_, cx| {
+        h.central.update(cx, |model, cx| {
             use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: None,
-                before_sync: Vec::new(),
-                report: None,
-                review: Ok(review_with_updates),
-            })));
+            cx.emit(updated(
+                model,
+                Ok(Outcome {
+                    mirror: None,
+                    reset: None,
+                    before_sync: Vec::new(),
+                    report: None,
+                    review: Ok(review_with_updates),
+                }),
+            ));
         });
         let _ = release_tx.send(());
         wait(cx, "update-select-upd-000");
@@ -2376,15 +2370,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
 
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
-        h.central.update(cx, |_, cx| {
+        h.central.update(cx, |model, cx| {
             use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: None,
-                before_sync: Vec::new(),
-                report: None,
-                review: Ok(std::sync::Arc::new(tab_review)),
-            })));
+            cx.emit(updated(
+                model,
+                Ok(Outcome {
+                    mirror: None,
+                    reset: None,
+                    before_sync: Vec::new(),
+                    report: None,
+                    review: Ok(std::sync::Arc::new(tab_review)),
+                }),
+            ));
         });
         let _ = release_tx.send(());
         wait(cx, "update-missing-gamma");
@@ -2628,15 +2625,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         redraw(cx);
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
-        h.central.update(cx, |_, cx| {
+        h.central.update(cx, |model, cx| {
             use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: None,
-                before_sync: Vec::new(),
-                report: None,
-                review: Ok(std::sync::Arc::new(uc03)),
-            })));
+            cx.emit(updated(
+                model,
+                Ok(Outcome {
+                    mirror: None,
+                    reset: None,
+                    before_sync: Vec::new(),
+                    report: None,
+                    review: Ok(std::sync::Arc::new(uc03)),
+                }),
+            ));
         });
         let _ = release_tx.send(());
         wait(cx, "update-select-uc03-root");
@@ -2891,15 +2891,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         wait(cx, "update-tab-unsupported-active");
         wait(cx, "preview-reset");
         tap(cx, "preview-reset");
-        h.central.update(cx, |_, cx| {
+        h.central.update(cx, |model, cx| {
             use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: Some(std::sync::Arc::new(reset_result)),
-                before_sync: Vec::new(),
-                report: None,
-                review: Ok(std::sync::Arc::new(Review::empty())),
-            })));
+            cx.emit(updated(
+                model,
+                Ok(Outcome {
+                    mirror: None,
+                    reset: Some(std::sync::Arc::new(reset_result)),
+                    before_sync: Vec::new(),
+                    report: None,
+                    review: Ok(std::sync::Arc::new(Review::empty())),
+                }),
+            ));
         });
         let _ = release_tx2.send(());
         wait(cx, "reset-reset-item-0");
@@ -3229,15 +3232,18 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
 
         tap(cx, "central-update-center");
         wait(cx, "modal-surface");
-        h.central.update(cx, |_, cx| {
+        h.central.update(cx, |model, cx| {
             use skillport_desktop::models::central::updates::Outcome;
-            cx.emit(updated(Ok(Outcome {
-                mirror: None,
-                reset: None,
-                before_sync: Vec::new(),
-                report: None,
-                review: Ok(std::sync::Arc::new(uc05)),
-            })));
+            cx.emit(updated(
+                model,
+                Ok(Outcome {
+                    mirror: None,
+                    reset: None,
+                    before_sync: Vec::new(),
+                    report: None,
+                    review: Ok(std::sync::Arc::new(uc05)),
+                }),
+            ));
         });
         let _ = release_tx.send(());
         wait(cx, "update-select-uc05-skill-00");
@@ -3306,6 +3312,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     check_footer_selection_and_count_tabs(cx, &h, &pool_for_uc01);
     frames::check_frames_and_empty_states(cx, &h, &pool_for_uc01);
     progress::check_progress_and_background_results(cx, &h, &pool_for_uc01);
+    explicit_skip(cx, &h, &pool_for_uc01);
 
     tap(cx, "central-update-center");
     redraw(cx);
@@ -3344,14 +3351,17 @@ fn open_center_with_review(
     held_rx.recv().expect("sqlite connection held");
     tap(cx, "central-update-center");
     wait(cx, "modal-surface");
-    h.central.update(cx, |_, cx| {
-        cx.emit(updated(Ok(Outcome {
-            mirror: None,
-            reset: None,
-            before_sync: Vec::new(),
-            report: None,
-            review: Ok(std::sync::Arc::new(review)),
-        })));
+    h.central.update(cx, |model, cx| {
+        cx.emit(updated(
+            model,
+            Ok(Outcome {
+                mirror: None,
+                reset: None,
+                before_sync: Vec::new(),
+                report: None,
+                review: Ok(std::sync::Arc::new(review)),
+            }),
+        ));
     });
     let _ = release_tx.send(());
     wait(cx, ready);

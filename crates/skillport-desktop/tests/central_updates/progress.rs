@@ -43,6 +43,7 @@ pub(super) fn check_progress_and_background_results(
     other_entries_do_not_claim_a_check(cx, h, pool);
     repository_review_after_preview_or_confirmation(cx, h, pool);
     repository_reviews_distinguish_direct_queued_and_written(cx, h, pool);
+    super::frames::readback::queued(cx, h, pool);
 }
 
 fn expire_toasts(cx: &mut VisualTestContext) {
@@ -89,8 +90,13 @@ fn send(
 
 /// What the model emits when a check of `kind` ends with `result`.
 fn end(cx: &mut VisualTestContext, h: &Harness, kind: Kind, result: Result<Outcome, IpcError>) {
-    h.central
-        .update(cx, |_, cx| cx.emit(Updated { kind, result }));
+    h.central.update(cx, |model, cx| {
+        cx.emit(Updated {
+            request: model.update_request(),
+            kind,
+            result,
+        });
+    });
     redraw(cx);
     redraw(cx);
 }
@@ -666,7 +672,7 @@ fn a_write_from_a_previous_generation_is_not_delivered(
     let held = Held::new(pool);
     let scope = Opener::default().request(SkillRefreshScopeKind::All, SkillRefreshMode::Regular);
     assert!(h.central.update(cx, |model, cx| {
-        model.run_update("local", scope, Command::Clear, cx)
+        model.run_update("local", scope, Command::Clear, None, cx)
     }));
     switch(cx, h, "wsl-ubuntu");
     switch(cx, h, "local");
@@ -730,15 +736,15 @@ fn other_entries_do_not_claim_a_check(cx: &mut VisualTestContext, h: &Harness, p
     close(cx);
 }
 
-enum BeforeSync {
+pub(super) enum BeforeSync {
     Direct,
     Retry(usize),
-    Automatic,
+    StoredConfirmation,
 }
 
 /// The real preview uses the locally rejected branch set up above. Supply
 /// the repository outcome through the same Preview event as the model.
-fn preview_repository(
+pub(super) fn preview_repository(
     cx: &mut VisualTestContext,
     h: &Harness,
     pool: &db::DbPool,
@@ -761,20 +767,16 @@ fn preview_repository(
             ..outcome(review)
         })
     };
-    if matches!(confirmation, BeforeSync::Automatic) {
-        // Retire the offline command without changing the shell's target or
-        // dismissing its pending dialog. As in a real completion, the model
-        // must be free to accept Confirm when the preview reaches the dialog.
-        h.central
-            .update(cx, |model, cx| model.reload_for_target(cx));
-        held.finish_stale(cx, h);
+    if matches!(confirmation, BeforeSync::StoredConfirmation) {
+        end(cx, h, Kind::Preview, preview(vec!["fail-skill-0".into()]));
+        held.release(cx, h);
         let pool = pool.clone();
         cx.foreground_executor()
             .block_test(runtime::spawn(async move {
                 seed_manual_update(&pool, "fail-skill-0").await;
             }))
             .unwrap();
-        end(cx, h, Kind::Preview, preview(vec!["fail-skill-0".into()]));
+        tap(cx, "load");
         wait(cx, "update-select-fail-skill-0");
     } else if let BeforeSync::Retry(rows) = confirmation {
         // A busy model rejects the nested command. Retry from the error UI.
@@ -782,7 +784,7 @@ fn preview_repository(
         held.release(cx, h);
         let held = Held::new(pool);
         tap(cx, "load");
-        end(cx, h, Kind::Load, Ok(outcome(updates(rows))));
+        end(cx, h, Kind::Preview, Ok(outcome(updates(rows))));
         held.release(cx, h);
     } else {
         end(cx, h, Kind::Preview, preview(Vec::new()));
@@ -792,7 +794,13 @@ fn preview_repository(
     wait(cx, "defer-updates");
 }
 
-fn finish_write(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool, button: &'static str) {
+fn finish_write(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+    button: &'static str,
+    review: Review,
+) {
     let held = Held::new(pool);
     tap(cx, button);
     end(
@@ -804,7 +812,7 @@ fn finish_write(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool, butt
                 succeeded: 1,
                 ..Default::default()
             }),
-            ..outcome(Review::empty())
+            ..outcome(review)
         }),
     );
     held.release(cx, h);
@@ -835,7 +843,10 @@ fn repository_review_after_preview_or_confirmation(
                     tap(cx, "defer-updates");
                 } else {
                     assert_frame(cx, Frame::Compact, "three queued updates");
-                    finish_write(cx, h, pool, "confirm-update");
+                    let mut fresh = review_with(&["update-tab-added"], rows);
+                    fresh.repository = true;
+                    fresh.skipped = review_with(&["update-tab-skipped"], 10).skipped;
+                    finish_write(cx, h, pool, "confirm-update", fresh);
                 }
             }
             wait(cx, "update-tab-added-active");
@@ -885,9 +896,11 @@ fn repository_reviews_distinguish_direct_queued_and_written(
     }
 
     for apply in [false, true] {
-        preview_repository(cx, h, pool, Review::empty(), BeforeSync::Automatic);
+        preview_repository(cx, h, pool, Review::empty(), BeforeSync::StoredConfirmation);
         if apply {
-            finish_write(cx, h, pool, "confirm-update");
+            let mut fresh = Review::empty();
+            fresh.repository = true;
+            finish_write(cx, h, pool, "confirm-update", fresh);
         } else {
             tap(cx, "defer-updates");
         }
@@ -906,7 +919,7 @@ fn repository_reviews_distinguish_direct_queued_and_written(
         BeforeSync::Direct,
     );
     tap(cx, "apply-decisions");
-    finish_write(cx, h, pool, "approve-decisions");
+    finish_write(cx, h, pool, "approve-decisions", Review::empty());
     wait(cx, "update-tab-updates");
     assert_empty(cx, "No recorded results", true, "readback after Sync");
     close(cx);
