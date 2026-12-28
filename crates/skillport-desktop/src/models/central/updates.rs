@@ -87,7 +87,7 @@ impl Report {
 impl From<SkillUpdateApplyResult> for Report {
     fn from(r: SkillUpdateApplyResult) -> Self {
         Self::write(
-            UpdateCenterJobKind::Apply,
+            r.kind.unwrap_or(UpdateCenterJobKind::Apply),
             r.summary(),
             r.failures,
             r.remainder,

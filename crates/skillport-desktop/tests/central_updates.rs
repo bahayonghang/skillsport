@@ -1327,6 +1327,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         modal_ids(cx).is_empty(),
         "unlocked Open::Scan must dismiss on scrim click"
     );
+    results::cleanup_result(cx, &h, &pool);
 
     // Repository-sync 4-bucket review: Added / Skipped / Missing / Failed only,
     // scroll position resets on tab change, and Skipped edit flow works end-to-end.
