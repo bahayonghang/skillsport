@@ -4,7 +4,7 @@ use skillport_core::services::central_updates::inventory::{
     CommitState, SkillUpdateApplyFailure, UpdateCenterJobKind as Kind, WriteReference,
 };
 
-fn sample(cx: &mut VisualTestContext, h: &Harness) -> (Review, Report) {
+pub(super) fn sample(cx: &mut VisualTestContext, h: &Harness) -> (Review, Report) {
     let mut review = updates(1);
     review.data.unsupported = review_with(&["update-tab-unsupported"], 12)
         .data
@@ -53,7 +53,7 @@ fn sample(cx: &mut VisualTestContext, h: &Harness) -> (Review, Report) {
     (review, report)
 }
 
-fn show(
+pub(super) fn show(
     cx: &mut VisualTestContext,
     h: &Harness,
     pool: &db::DbPool,
@@ -89,6 +89,7 @@ pub(super) fn check_write_results(cx: &mut VisualTestContext, h: &Harness, pool:
     let reason = cx
         .debug_bounds("write-failure-0")
         .expect("failure on the original row");
+    assert!(cx.debug_bounds("view-holders-0").is_none());
     assert_inside(row, reason, "inline reason");
     assert_inside(
         cx.debug_bounds("update-list-surface").unwrap(),
@@ -176,11 +177,21 @@ pub(super) fn leave_target(cx: &mut VisualTestContext, h: &Harness, pool: &db::D
     show(cx, h, pool, review, report);
     wait(cx, "write-failure-0");
     assert!(reference.is_current("local", epoch));
+    leave_and_return(cx, h, &reference, epoch);
+}
+
+pub(super) fn leave_and_return(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    reference: &WriteReference,
+    epoch: u64,
+) {
     for target in ["wsl-ubuntu", "local"] {
         h.target.update(cx, |model, cx| model.switch(target, cx));
         settle(cx, |cx| h.target.read(cx).state().active().id == target);
         redraw(cx);
         assert!(cx.debug_bounds("write-failure-0").is_none());
+        assert!(cx.debug_bounds("holder-entry-0").is_none());
         assert!(!reference.is_current("local", epoch));
     }
     settle(cx, |cx| {

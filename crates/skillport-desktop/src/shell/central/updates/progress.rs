@@ -114,6 +114,7 @@ impl Center {
     }
 
     pub(super) fn open_result(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.clear_holders(cx);
         self.expanded = true;
         self.errors_scroll = ui::VirtualListScrollHandle::new();
         self.result_view.details = None;
