@@ -86,7 +86,7 @@ The **Clear inventory** footer button drops the persisted refresh results. Use i
 
 Open the result to see which step failed. Moving the old directory to a backup, placing the new version and restoring the backup are separate steps. An access denial alone does not identify an application using the directory. If Central was updated but a platform copy failed, check the copy status before overwriting anything.
 
-The result counts successful, failed and skipped items separately. Cancellation keeps the work already completed. A failed inventory read after a write does not undo that write.
+The result counts successful, failed and skipped items separately. Cancellation keeps the work already completed. A failed inventory read after a write does not undo that write. Choose **Read again** to load the inventory without repeating the write. If that fails, your result and choices stay in place. A pending repository sync waits for a successful read. If the source or the items have changed, check for updates again before syncing.
 
 ## Force recovery actions
 

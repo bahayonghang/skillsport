@@ -154,6 +154,9 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   references originate in `crates/skillport-core/src/services/central_updates/inventory/`
   (`summary.rs`, `reference.rs`, `writes.rs`). Compare `write_tests.rs` and
   `write_windows_tests.rs` with the desktop's `views/central/updates/failure.rs`.
+  `models/central/updates/queued.rs` verifies a pending sync after the write.
+  `tests/central_updates/readback.rs` drives consecutive failed reads and the
+  read-only continuation from a mounted Update Center.
   The Platform scan passes the
   current agent and its rows directly to the same centered dialog.
   `src/ui/dialog.rs` centers all modals, including Logs → Advanced filters.
