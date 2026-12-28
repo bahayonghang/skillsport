@@ -100,8 +100,7 @@ pub(super) fn directory(root: &Path) -> Result<File, Status> {
 pub(super) enum Access {
     Ancestor,
     Directory,
-    File,
-    Marker,
+    Contents,
 }
 
 pub(super) fn child(parent: &File, name: &str, access: Access) -> Result<File, Status> {
@@ -111,8 +110,7 @@ pub(super) fn child(parent: &File, name: &str, access: Access) -> Result<File, S
     let (kind, extra) = match access {
         Access::Ancestor => (FILE_DIRECTORY_FILE, 0),
         Access::Directory => (FILE_DIRECTORY_FILE, FILE_LIST_DIRECTORY),
-        Access::File => (FILE_NON_DIRECTORY_FILE, 0),
-        Access::Marker => (FILE_NON_DIRECTORY_FILE, FILE_READ_DATA),
+        Access::Contents => (FILE_NON_DIRECTORY_FILE, FILE_READ_DATA),
     };
     let mut wide = [0; 255];
     let mut len = 0;
