@@ -1,0 +1,529 @@
+//! 只接受原报告的失败引用。先判定是否需要上游，再持同一把目标锁恢复与批量写入。
+use super::super::{
+    snapshots::{prepare_snapshots_for_repo_refs_collecting_failures, SharedGitHubSnapshots},
+    types::{GitHubUpdateSource, PreparedSkillUpdate},
+    CentralUpdateFailurePhase as Phase,
+};
+use super::*;
+use crate::db::{
+    self,
+    repos::{
+        agents_repo, fs_db_operations_repo, installations_repo, update_inventory_repo,
+        update_states_repo,
+    },
+};
+use crate::services::{
+    central_mutation,
+    central_operation::{OperationManifest, OperationPhase, UpdateManifest, MANIFEST_VERSION},
+};
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+use CentralUpdatesError::InventoryRefreshRequired as Changed;
+
+pub enum RetryWrites {
+    Apply(Vec<WriteReference>),
+    ConfirmOverwrite(WriteReference),
+}
+
+impl RetryWrites {
+    pub fn kind(&self) -> UpdateCenterJobKind {
+        match self {
+            Self::Apply(_) => UpdateCenterJobKind::Apply,
+            Self::ConfirmOverwrite(_) => UpdateCenterJobKind::ForceUpdate,
+        }
+    }
+
+    fn selected(self, fs: &CentralFs) -> Result<Vec<WriteReference>, CentralUpdatesError> {
+        let kind = self.kind();
+        let mut items = match self {
+            Self::Apply(items) => items,
+            Self::ConfirmOverwrite(item) => vec![item],
+        };
+        let first = items.first().ok_or(Changed)?;
+        if items.iter().any(|r| {
+            !r.authorized(fs)
+                || r.kind() != kind
+                || r.refresh_copies() != first.refresh_copies()
+                || r.origin().0 != first.origin().0
+        }) {
+            return Err(Changed);
+        }
+        // 重试产生新请求，但和先前未处理的项合选仍按同一原始计划。
+        items.sort_unstable_by_key(|r| r.origin().1);
+        items.dedup_by_key(|r| r.origin().1);
+        Ok(items)
+    }
+}
+
+struct Journal {
+    row: db::FsDbOperationRow,
+    phase: OperationPhase,
+    manifest: UpdateManifest,
+}
+impl Journal {
+    fn committed(&self) -> bool {
+        matches!(
+            self.phase,
+            OperationPhase::DbCommitted | OperationPhase::CopiesPending | OperationPhase::Completed
+        )
+    }
+}
+
+async fn journal(
+    pool: &DbPool,
+    r: &WriteReference,
+) -> Result<Option<Journal>, CentralUpdatesError> {
+    let latest = fs_db_operations_repo::latest_skill_operation(pool, r.target(), r.skill()).await?;
+    let row = match (r.journal(), latest) {
+        (JournalBinding::NotCreated, None) => return Ok(None),
+        (JournalBinding::NotCreated, Some(row))
+            if matches!(row.phase.as_str(), "completed" | "rolled_back") =>
+        {
+            return Ok(None)
+        }
+        (JournalBinding::Bound(id), Some(row)) if id == &row.id => row,
+        _ => return Err(Changed),
+    };
+    if row.target_kind != r.target_kind()
+        || row.operation_kind != "central_update"
+        || row.manifest_version != MANIFEST_VERSION
+        || row.old_fingerprint.as_deref() != r.old_fingerprint()
+        || row.new_fingerprint.as_deref() != r.new_fingerprint()
+    {
+        return Err(Changed);
+    }
+    let phase: OperationPhase = row.phase.parse().map_err(|_| Changed)?;
+    let manifest: OperationManifest =
+        serde_json::from_str(&row.manifest_json).map_err(|_| Changed)?;
+    manifest.validate(&row.id).map_err(|_| Changed)?;
+    let OperationManifest::Update(manifest) = manifest else {
+        return Err(Changed);
+    };
+    let journal = Journal {
+        row,
+        phase,
+        manifest,
+    };
+    if matches!(
+        r.action(),
+        RecoveryAction::ResumeCopies | RecoveryAction::FinishCleanup
+    ) && !journal.committed()
+    {
+        return Err(Changed);
+    }
+    Ok(Some(journal))
+}
+
+async fn owner(
+    pool: &DbPool,
+    fs: &CentralFs,
+    r: &WriteReference,
+) -> Result<PreparedSkillUpdate, CentralUpdatesError> {
+    let skill = skills_repo::get_skill_by_id(pool, r.skill())
+        .await?
+        .ok_or(Changed)?;
+    let assignment = repositories_repo::get_skill_repository_assignment(pool, r.skill()).await?;
+    let repo = &assignment.repository;
+    let source = r.repo().ok_or(Changed)?;
+    let path = r.source_path().ok_or(Changed)?;
+    let dir = r.directory().ok_or(Changed)?;
+    let central = agents_repo::get_agent_by_id(pool, "central")
+        .await?
+        .ok_or(Changed)?;
+    let root = Path::new(&central.global_skills_dir);
+    if !r.authorized(fs)
+        || !skill.is_central
+        || skill.uid != r.uid()
+        || r.uid().is_empty()
+        || skill.canonical_path.as_deref().map(Path::new) != Some(dir)
+        || dir.parent() != Some(root)
+        || dir.file_name().and_then(|n| n.to_str()) != Some(r.skill())
+        || dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        || (matches!(fs, CentralFs::Local) && !dir.is_absolute())
+        || repo.id != r.repository()
+        || repo.source_type != "github"
+        || repo.is_unknown
+        || assignment.is_source_unknown
+        || repo.owner.as_ref() != Some(&source.owner)
+        || repo.repo.as_ref() != Some(&source.repo)
+        || repo.branch.as_ref() != Some(&source.branch)
+        || repo
+            .url
+            .as_ref()
+            .is_some_and(|url| url != &source.normalized_url)
+        || super::super::types::normalized_github_source_path(&assignment).as_deref() != Some(path)
+    {
+        return Err(Changed);
+    }
+    Ok(PreparedSkillUpdate {
+        skill,
+        assignment,
+        source: Some(GitHubUpdateSource {
+            repo: source.clone(),
+            source_path: path.to_owned(),
+        }),
+        target_dir: Some(dir.into()),
+        previous_state: None,
+        reuse_previous_local_hash: false,
+        local_hash: r.old_fingerprint().map(str::to_owned),
+        local_content_digest: None,
+    })
+}
+
+async fn copy_paths(pool: &DbPool, r: &WriteReference) -> Result<Vec<String>, CentralUpdatesError> {
+    let mut paths = Vec::new();
+    if !r.refresh_copies() {
+        return Ok(paths);
+    }
+    for copy in installations_repo::get_skill_installations(pool, r.skill()).await? {
+        if copy.link_type != "copy" {
+            continue;
+        }
+        let target = Path::new(&copy.installed_path);
+        let agent = agents_repo::get_agent_by_id(pool, &copy.agent_id)
+            .await?
+            .ok_or(Changed)?;
+        if target.parent() != Some(Path::new(&agent.global_skills_dir))
+            || target.file_name().and_then(|n| n.to_str()) != Some(r.skill())
+            || target
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || (r.target_kind() == "local" && !target.is_absolute())
+            || copy.agent_id == "central"
+            || copy.symlink_target.is_some()
+            || r.directory()
+                .is_some_and(|d| target.starts_with(d) || d.starts_with(target))
+        {
+            return Err(Changed);
+        }
+        if !paths.contains(&copy.installed_path) {
+            paths.push(copy.installed_path);
+        }
+    }
+    Ok(paths)
+}
+
+async fn inspect(
+    pool: &DbPool,
+    fs: &CentralFs,
+    r: &WriteReference,
+    j: Option<&Journal>,
+) -> Result<(), CentralUpdatesError> {
+    let copies = copy_paths(pool, r).await?;
+    fs.preflight_retry(
+        r.directory().ok_or(Changed)?,
+        r.old_fingerprint().ok_or(Changed)?,
+        r.new_fingerprint().ok_or(Changed)?,
+        &copies,
+        j.map(|j| (&j.manifest, j.phase)),
+    )
+    .await?;
+    if !r.authorized(fs) {
+        return Err(Changed);
+    }
+    Ok(())
+}
+
+/// 在插入新记录之前再次核对真实文件和归属，避免把准备阶段变动的内容当成旧快照。
+pub(crate) async fn verify_retry_write(
+    pool: &DbPool,
+    fs: &CentralFs,
+    r: &WriteReference,
+    manifest: &UpdateManifest,
+) -> Result<(), CentralUpdatesError> {
+    owner(pool, fs, r).await?;
+    if journal(pool, r)
+        .await?
+        .is_some_and(|j| j.phase != OperationPhase::RolledBack)
+    {
+        return Err(Changed);
+    }
+    let copies = copy_paths(pool, r).await?;
+    fs.preflight_retry(
+        r.directory().ok_or(Changed)?,
+        r.old_fingerprint().ok_or(Changed)?,
+        r.new_fingerprint().ok_or(Changed)?,
+        &copies,
+        Some((manifest, OperationPhase::Prepared)),
+    )
+    .await?;
+    if !r.authorized(fs) {
+        return Err(Changed);
+    }
+    Ok(())
+}
+
+async fn prepare_retry(
+    pool: &DbPool,
+    fs: &CentralFs,
+    r: &WriteReference,
+    snapshots: &SharedGitHubSnapshots,
+    index: usize,
+    cancel: &AtomicBool,
+) -> Result<Option<writes::Overwrite>, CentralUpdatesError> {
+    let prepared = owner(pool, fs, r).await?;
+    let j = journal(pool, r).await?;
+    let committed = j.as_ref().is_some_and(Journal::committed);
+    let remote = if committed {
+        let (sha, digest) = repositories_repo::get_skill_repository_provenance(pool, r.skill())
+            .await?
+            .ok_or(Changed)?;
+        if sha.as_deref() != r.version() || digest.as_deref() != r.content_digest() {
+            return Err(Changed);
+        }
+        None
+    } else {
+        let remote = load_remote_skill_content(&prepared, snapshots)
+            .map_err(|_| Changed)?
+            .ok_or(Changed)?;
+        if remote.resolved_commit_sha.as_deref() != r.version()
+            || remote.content_digest.as_deref() != r.content_digest()
+            || Some(remote.remote_hash.as_str()) != r.new_fingerprint()
+        {
+            return Err(Changed);
+        }
+        Some(remote)
+    };
+    inspect(pool, fs, r, j.as_ref()).await?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(CentralUpdatesError::BatchCancelled);
+    }
+    if let Some(j) = &j {
+        if !j.phase.is_terminal() {
+            super::super::recover_pending_update_operation(pool, fs, &j.row).await?;
+            let settled = journal(pool, r).await?.ok_or(Changed)?;
+            if !settled.phase.is_terminal() || settled.committed() != committed {
+                return Err(Changed);
+            }
+            inspect(pool, fs, r, Some(&settled)).await?;
+        }
+    }
+    let prepared = owner(pool, fs, r).await?;
+    if let Some(remote) = remote {
+        return Ok(Some(writes::Overwrite {
+            index,
+            prepared,
+            remote,
+        }));
+    }
+    // 已有新一轮检查结果时，不把后来发现的新版本写回“已是最新”。
+    let states = update_states_repo::get_skill_update_states_for_skills(
+        pool,
+        std::slice::from_ref(&prepared.skill.id),
+    )
+    .await?;
+    if states.first().is_some_and(|state| {
+        state
+            .latest_remote_hash
+            .as_deref()
+            .is_some_and(|hash| Some(hash) != r.new_fingerprint())
+            || (state.last_remote_hash.as_deref() == r.new_fingerprint()
+                && state.status == SkillUpdateStatus::UpToDate)
+    }) {
+        return Ok(None);
+    }
+    let source = prepared.source.ok_or(Changed)?;
+    let now = Utc::now().to_rfc3339();
+    update_states_repo::upsert_skill_update_state(
+        pool,
+        &db::SkillUpdateState {
+            skill_id: prepared.skill.id,
+            source_type: "github".into(),
+            source_url: Some(source.repo.normalized_url),
+            ref_name: Some(source.repo.branch),
+            source_path: Some(source.source_path),
+            last_remote_hash: r.new_fingerprint().map(str::to_owned),
+            latest_remote_hash: r.new_fingerprint().map(str::to_owned),
+            last_checked_at: Some(now.clone()),
+            last_updated_at: Some(now),
+            status: SkillUpdateStatus::UpToDate,
+            error: None,
+        },
+    )
+    .await?;
+    Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn retry_writes(
+    pool: &DbPool,
+    fs: &CentralFs,
+    job_id: &str,
+    cancel: &AtomicBool,
+    auth: Option<&str>,
+    client: &reqwest::Client,
+    cache: &CentralUpdateSnapshotCache,
+    policy: SnapshotCachePolicy,
+    selection: RetryWrites,
+    sink: Option<UpdateCenterProgressSink>,
+) -> Result<ForceSkillUpdateResult, CentralUpdatesError> {
+    let kind = selection.kind();
+    let items = selection.selected(fs)?;
+    let step = if kind == UpdateCenterJobKind::Apply {
+        "update"
+    } else {
+        "force_update"
+    };
+    let copies = items[0].refresh_copies();
+    let tracker = UpdateCenterProgressTracker::new(job_id, kind, 3, items.len(), sink);
+    tracker.emit_started();
+    let mut repos = Vec::new();
+    for r in &items {
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
+        match journal(pool, r).await {
+            Ok(Some(j)) if j.committed() => continue,
+            Err(Changed) => continue,
+            Err(error) => return Err(error),
+            _ => repos.push(r.repo().ok_or(Changed)?.clone()),
+        }
+    }
+    let (snapshots, fetch_failures) = if repos.is_empty() {
+        (HashMap::new(), Vec::new())
+    } else {
+        tracker.start_step(UpdateCenterJobPhase::DownloadingSnapshots, None);
+        let round = prepare_snapshots_for_repo_refs_collecting_failures(
+            client,
+            auth,
+            &repos,
+            cache,
+            policy,
+            Some(tracker.snapshot_reporter()),
+        )
+        .await?;
+        (round.snapshots, round.failures)
+    };
+    let guard = central_mutation::acquire_target_mutation_guard_by_id(
+        fs.target_id(),
+        fs.target_kind_value(),
+        "retry Central updates",
+        central_mutation::DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+    )
+    .await
+    .map_err(|e| CentralUpdatesError::CentralMutation(e.to_string()))?;
+    let mut request = reference::WriteRequest::new(fs, kind, copies);
+    let mut result = ForceSkillUpdateResult::default();
+    let mut pending = Vec::new();
+    tracker.start_step(UpdateCenterJobPhase::UpdatingSkills, None);
+    for (index, r) in items.iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            result.cancelled = true;
+            break;
+        }
+        if let Some(failure) = fetch_failures.iter().find(|f| Some(&f.repo) == r.repo()) {
+            if !journal(pool, r)
+                .await
+                .is_ok_and(|j| j.is_some_and(|j| j.committed()))
+            {
+                let mut diagnostic = SkillUpdateApplyFailure::source(step, r.skill().to_owned());
+                diagnostic.error_code = Some(failure.error.stable_error_code());
+                diagnostic.error_category =
+                    Some(failure.error.snapshot_diagnostic_category().to_owned());
+                diagnostic.reference = Some(request.reissue(index, r, r.action()));
+                result.failed.push(ForceSkillUpdateFailure::new(
+                    diagnostic,
+                    Some(r.repository().into()),
+                    r.source_path().map(str::to_owned),
+                ));
+                tracker.record_outcome(0, 1, 0, Some(r.skill()));
+                continue;
+            }
+        }
+        match prepare_retry(pool, fs, r, &snapshots, index, cancel).await {
+            Ok(Some(plan)) => pending.push(plan),
+            Ok(None) => {
+                tracker.record_outcome(1, 0, 0, Some(r.skill()));
+                result.overwritten.push(ForceSkillUpdateSuccess {
+                    skill_id: r.skill().into(),
+                    repository_id: Some(r.repository().into()),
+                    source_path: r.source_path().map(str::to_owned),
+                    local_hash: r.old_fingerprint().map(str::to_owned),
+                    remote_hash: r.new_fingerprint().map(str::to_owned),
+                    bytes_changed: false,
+                    copy_installations_refreshed: copies,
+                });
+            }
+            Err(CentralUpdatesError::BatchCancelled) => {
+                result.cancelled = true;
+                break;
+            }
+            Err(error) => {
+                tracker.record_outcome(0, 1, 0, Some(r.skill()));
+                let action = match error {
+                    CentralUpdatesError::Io { .. } => RecoveryAction::Recover,
+                    _ => RecoveryAction::Recheck,
+                };
+                let mut diagnostic = SkillUpdateApplyFailure::from_central_error(
+                    step,
+                    r.skill(),
+                    Phase::Recovery,
+                    error,
+                );
+                diagnostic.reference = Some(request.reissue(index, r, action));
+                result.failed.push(ForceSkillUpdateFailure::new(
+                    diagnostic,
+                    Some(r.repository().into()),
+                    r.source_path().map(str::to_owned),
+                ));
+            }
+        }
+    }
+    request.retry = Some((&guard, &items));
+    writes::overwrite(
+        pool,
+        fs,
+        cancel,
+        &request,
+        step,
+        pending,
+        copies,
+        &tracker,
+        &mut result,
+    )
+    .await;
+    tracker.start_step(UpdateCenterJobPhase::PruningInventory, None);
+    result
+        .failed
+        .sort_by_key(|f| f.diagnostic.reference.as_ref().expect("retry item").index());
+    for failure in &result.failed {
+        let reference = failure.diagnostic.reference.as_ref().expect("retry item");
+        items[reference.index()].revoke();
+    }
+    let order = items
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.skill(), i))
+        .collect::<HashMap<_, _>>();
+    result
+        .overwritten
+        .sort_by_key(|s| order[s.skill_id.as_str()]);
+    for success in &result.overwritten {
+        let r = &items[order[success.skill_id.as_str()]];
+        if let Err(error) = update_inventory_repo::prune_completed_update(
+            pool,
+            r.skill(),
+            r.repository(),
+            r.source_path().ok_or(Changed)?,
+            &r.repo().ok_or(Changed)?.branch,
+            r.old_fingerprint().ok_or(Changed)?,
+            r.new_fingerprint().ok_or(Changed)?,
+        )
+        .await
+        {
+            writes::batch_error(
+                &mut result.remainder,
+                step,
+                Phase::ResultFinalization,
+                error.into(),
+            );
+        }
+        r.revoke();
+    }
+    tracker.settle(result.summary(), &mut result.remainder);
+    Ok(result)
+}

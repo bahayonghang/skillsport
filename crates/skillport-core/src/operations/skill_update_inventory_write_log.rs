@@ -85,6 +85,14 @@ pub(super) fn apply_result(result: &SkillUpdateApplyResult) -> SafeOperationResu
         &result.remainder.batch_failures,
     )
 }
+pub(super) fn retry_apply_result(result: &ForceSkillUpdateResult) -> SafeOperationResult {
+    write_result(
+        "update_center.apply",
+        result.summary(),
+        result.failed.iter().map(|f| item(&f.diagnostic)),
+        &result.remainder.batch_failures,
+    )
+}
 pub(super) fn force_update_result(result: &ForceSkillUpdateResult) -> SafeOperationResult {
     write_result(
         "update_center.force_update",

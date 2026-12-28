@@ -2,6 +2,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fault {
     Fetch,
+    BeforeJournal,
     Stage,
     Fingerprint,
     Backup,

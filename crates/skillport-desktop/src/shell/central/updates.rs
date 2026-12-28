@@ -35,6 +35,7 @@ mod list;
 mod presentation;
 mod progress;
 mod reset;
+mod retry;
 mod tabs;
 
 const DIALOG: &str = "central-updates";
@@ -186,6 +187,7 @@ impl CentralPage {
             cx.observe_in(&self.target, w, |this, target, w, cx| {
                 if target.read(cx).state().active().id != this.library.target {
                     this.session.close();
+                    ui::close_dialog(retry::OVERWRITE, w, cx);
                     this.locked.set(false);
                     ui::close_dialog(DIALOG, w, cx);
                 }
@@ -197,6 +199,7 @@ impl CentralPage {
                 }
                 if model.read(cx).target_epoch() != this.epoch && !this.session.closed.get() {
                     this.session.close();
+                    ui::close_dialog(retry::OVERWRITE, w, cx);
                     this.locked.set(false);
                     ui::close_dialog(DIALOG, w, cx);
                 }
@@ -285,6 +288,7 @@ impl CentralPage {
                 result_view: progress::ResultView::new(cx),
                 inline_rows: None,
                 check_scroll: ui::VirtualListScrollHandle::new(),
+                retry: retry::State::default(),
             }
         });
         let page = cx.weak_entity();
@@ -365,8 +369,14 @@ impl Session {
         self.revoke();
     }
 
-    fn accept(&self, report: &Report, target: &str, epoch: u64) -> Report {
-        self.revoke();
+    fn accept(&self, report: &Report, target: &str, epoch: u64, retry: bool) -> Report {
+        if retry {
+            self.references
+                .borrow_mut()
+                .retain(|r| r.is_current(target, epoch));
+        } else {
+            self.revoke();
+        }
         let mut report = report.clone();
         for item in &mut report.batch_failures {
             item.reference = None;
@@ -439,6 +449,7 @@ struct Center {
     result_view: progress::ResultView,
     inline_rows: Option<inventory::InlineRows>,
     check_scroll: ui::VirtualListScrollHandle,
+    retry: retry::State,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -668,13 +679,15 @@ impl Center {
         let origin = self.origin.on_success(&command, &self.scope);
         let request = Request::for_command(&command, origin);
         let queue = match command {
-            Command::Apply(_) | Command::Reread => self.queued.clone(),
+            Command::Apply(_) | Command::RetryWrites(_) | Command::Reread => self.queued.clone(),
             _ => None,
         };
+        let retry = matches!(command, Command::RetryWrites(_));
         let started = self.central.update(cx, |model, cx| {
             model.run_update(&self.library.target, self.scope.clone(), command, queue, cx)
         });
         self.pending = started.then(|| request(self.central.read(cx).update_request()));
+        self.retry.running = started && retry;
         self.set_locked(started && protect, w, cx);
         if started && origin == Origin::Check {
             self.check_scroll = ui::VirtualListScrollHandle::new();
@@ -724,10 +737,7 @@ impl Center {
             }
             if let Some(report) = &outcome.report {
                 self.reset = None;
-                self.report = Some(
-                    self.session
-                        .accept(report, &self.library.target, self.epoch),
-                );
+                self.accept_write_report(report);
                 self.readback = true;
                 self.page
                     .update(cx, |p, cx| {

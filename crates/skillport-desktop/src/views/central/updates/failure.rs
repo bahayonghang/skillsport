@@ -14,6 +14,7 @@ pub(crate) fn match_failures(
     items: &[UpdatableSkill],
     library: &Library,
     epoch: u64,
+    earlier: usize,
 ) -> HashMap<usize, usize> {
     let mut candidates = HashMap::new();
     let mut request = None;
@@ -21,7 +22,9 @@ pub(crate) fn match_failures(
         let Some(reference) = &failure.reference else {
             continue;
         };
-        if *request.get_or_insert(reference.request()) != reference.request() {
+        if index < report.failures.len() - earlier
+            && *request.get_or_insert(reference.request()) != reference.request()
+        {
             return HashMap::new();
         }
         if !reference.is_current(&library.target, epoch)
@@ -118,7 +121,11 @@ pub fn failure_message(f: &SkillUpdateApplyFailure) -> SharedString {
         code,
         Some("central_updates.inventory_refresh_required" | "central_updates.snapshot_changed")
     ) {
-        return t(u::additionChanged);
+        return t(if f.phase.as_deref() == Some("recovery") {
+            u::retryChanged
+        } else {
+            u::additionChanged
+        });
     }
     let key = match f.phase.as_deref() {
         Some("source_fetch") => u::fetchFailure,

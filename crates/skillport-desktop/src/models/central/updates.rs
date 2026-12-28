@@ -15,6 +15,7 @@ pub use queued::QueuedSync;
 
 pub enum Command {
     Force(ForceSkillUpdateRequest),
+    RetryWrites(RetryWrites),
     PreviewMirror,
     Mirror(Arc<MirrorPlan>),
     PreviewReset,
@@ -201,7 +202,11 @@ impl CentralModel {
         );
         let job_progress = matches!(
             command,
-            Command::Apply(_) | Command::Repository(_) | Command::Force(_) | Command::Mirror(_)
+            Command::Apply(_)
+                | Command::Repository(_)
+                | Command::Force(_)
+                | Command::Mirror(_)
+                | Command::RetryWrites(_)
         );
         if job_progress {
             self.progress.begin_update(&id)
@@ -279,6 +284,7 @@ impl Command {
                 Kind::Preview
             }
             Self::Force(_)
+            | Self::RetryWrites(_)
             | Self::Mirror(_)
             | Self::Reset { .. }
             | Self::Sync(_)
@@ -298,6 +304,17 @@ impl Command {
         let mut report = None;
         let mut before_sync = Vec::new();
         let review = match self {
+            Self::RetryWrites(selection) => {
+                let kind = selection.kind();
+                let result = inventory::retry_failed_writes(events, state, id, selection).await?;
+                report = Some(Report {
+                    kind: Some(kind),
+                    ..result.into()
+                });
+                inventory::get_skill_update_inventory(state, Some(scope))
+                    .await
+                    .map(Review::new)
+            }
             Self::Force(request) => {
                 if request.skill_ids.is_empty() {
                     return Err(task_error());

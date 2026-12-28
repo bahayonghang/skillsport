@@ -163,16 +163,17 @@ pub(super) fn rollback_local(
         return Ok(());
     }
     verify_marker(marker, &manifest.operation_id)?;
-    if std::fs::symlink_metadata(backup).is_ok() {
-        if std::fs::symlink_metadata(target).is_ok() {
-            if hash_local_directory(target)? != manifest.new_fingerprint {
-                return Err(CentralOperationError::RecoveryCollision {
-                    code: "update_rollback_target_fingerprint",
-                }
-                .into());
-            }
-            remove_path(target)?;
+    let staged = std::fs::symlink_metadata(staging).is_ok();
+    if staged
+        && phase != OperationPhase::Prepared
+        && hash_local_directory(staging)? != manifest.new_fingerprint
+    {
+        return Err(CentralOperationError::RecoveryCollision {
+            code: "update_rollback_staging_fingerprint",
         }
+        .into());
+    }
+    if std::fs::symlink_metadata(backup).is_ok() {
         if hash_local_directory(backup)?
             != manifest.old_fingerprint.clone().ok_or_else(|| {
                 CentralOperationError::InvalidManifest(
@@ -184,6 +185,15 @@ pub(super) fn rollback_local(
                 code: "update_backup_fingerprint",
             }
             .into());
+        }
+        if std::fs::symlink_metadata(target).is_ok() {
+            if hash_local_directory(target)? != manifest.new_fingerprint {
+                return Err(CentralOperationError::RecoveryCollision {
+                    code: "update_rollback_target_fingerprint",
+                }
+                .into());
+            }
+            remove_path(target)?;
         }
         rename_with_retry(backup, target)
             .map_err(|error| CentralUpdatesError::io("Failed to restore update backup", error))?;
@@ -212,15 +222,7 @@ pub(super) fn rollback_local(
         }
         remove_path(target)?;
     }
-    if std::fs::symlink_metadata(staging).is_ok() {
-        if phase != OperationPhase::Prepared
-            && hash_local_directory(staging)? != manifest.new_fingerprint
-        {
-            return Err(CentralOperationError::RecoveryCollision {
-                code: "update_rollback_staging_fingerprint",
-            }
-            .into());
-        }
+    if staged {
         remove_path(staging)?;
     }
     std::fs::remove_file(marker)

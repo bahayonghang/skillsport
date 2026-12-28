@@ -44,6 +44,7 @@ impl Request {
             Command::Apply(_)
             | Command::Sync(_)
             | Command::Force(_)
+            | Command::RetryWrites(_)
             | Command::Mirror(_)
             | Command::Reset { .. } => Reply::Write,
         };
@@ -95,6 +96,7 @@ impl Pending {
             Command::Apply(_)
             | Command::Sync(_)
             | Command::Force(_)
+            | Command::RetryWrites(_)
             | Command::Mirror(_)
             | Command::Reset { .. }
             | Command::Clear => Self::Write,

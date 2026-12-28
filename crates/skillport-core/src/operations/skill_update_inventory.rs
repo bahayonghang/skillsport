@@ -362,6 +362,31 @@ pub async fn force_update_central_skills(
     job_id: String,
     request: ForceSkillUpdateRequest,
 ) -> crate::ipc_error::IpcResult<ForceSkillUpdateResult> {
+    execute_updates(events, state, job_id, Overwrite::New(request)).await
+}
+
+use crate::services::central_updates::inventory::{retry_writes, RetryWrites, UpdateCenterJobKind};
+
+pub async fn retry_failed_writes(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    job_id: String,
+    request: RetryWrites,
+) -> crate::ipc_error::IpcResult<ForceSkillUpdateResult> {
+    execute_updates(events, state, job_id, Overwrite::Retry(request)).await
+}
+
+enum Overwrite {
+    New(ForceSkillUpdateRequest),
+    Retry(RetryWrites),
+}
+
+async fn execute_updates(
+    events: Arc<dyn EventSink>,
+    state: &AppState,
+    job_id: String,
+    request: Overwrite,
+) -> crate::ipc_error::IpcResult<ForceSkillUpdateResult> {
     crate::ipc_boundary!(
         "force_update_central_skills",
         async move {
@@ -369,14 +394,26 @@ pub async fn force_update_central_skills(
             let active_target = request_context.target().clone();
             let pool = request_context.db().clone();
             let (_, target) = audit_target(&active_target);
-            let definition = OperationRunner::definition("force_update_central_skills");
+            let regular =
+                matches!(&request, Overwrite::Retry(s) if s.kind()==UpdateCenterJobKind::Apply);
+            let definition = if regular {
+                OperationRunner::definition("apply_skill_update_decisions")
+            } else {
+                OperationRunner::definition("force_update_central_skills")
+            };
             let batch_id = OperationBatchId::parse(&job_id).unwrap_or_default();
             state
                 .operations()
                 .run_operation(
                     definition,
                     OperationContext::new(target).batch(batch_id),
-                    force_update_result,
+                    |result| {
+                        if regular {
+                            write_log::retry_apply_result(result)
+                        } else {
+                            force_update_result(result)
+                        }
+                    },
                     || async {
                         let lease = state
                             .central_update_jobs
@@ -396,19 +433,38 @@ pub async fn force_update_central_skills(
                         let client = github_import::github_client()
                             .map_err(|error| unexpected_failure(definition, error.to_string()))?;
                         let progress_sink = update_center_progress_sink(Arc::clone(&events));
-                        force_update_central_skills_with_progress(
-                            &pool,
-                            &fs,
-                            lease.job_id(),
-                            lease.cancel_flag(),
-                            auth.as_deref(),
-                            &client,
-                            &state.central_update_snapshots,
-                            SnapshotCachePolicy::Bypass,
-                            request,
-                            Some(progress_sink),
-                        )
-                        .await
+                        match request {
+                            Overwrite::New(request) => {
+                                force_update_central_skills_with_progress(
+                                    &pool,
+                                    &fs,
+                                    lease.job_id(),
+                                    lease.cancel_flag(),
+                                    auth.as_deref(),
+                                    &client,
+                                    &state.central_update_snapshots,
+                                    SnapshotCachePolicy::Bypass,
+                                    request,
+                                    Some(progress_sink),
+                                )
+                                .await
+                            }
+                            Overwrite::Retry(selection) => {
+                                retry_writes(
+                                    &pool,
+                                    &fs,
+                                    lease.job_id(),
+                                    lease.cancel_flag(),
+                                    auth.as_deref(),
+                                    &client,
+                                    &state.central_update_snapshots,
+                                    SnapshotCachePolicy::Bypass,
+                                    selection,
+                                    Some(progress_sink),
+                                )
+                                .await
+                            }
+                        }
                         .map_err(|error| central_failure(definition, error))
                     },
                 )

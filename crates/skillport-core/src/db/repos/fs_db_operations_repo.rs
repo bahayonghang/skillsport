@@ -85,6 +85,21 @@ pub async fn get_fs_db_operation(
         .await
 }
 
+/// 优先返回未结冲突；没有待办时也要防止用旧请求处理后来已结案的操作。
+pub(crate) async fn latest_skill_operation(
+    pool: &DbPool,
+    target: &str,
+    skill: &str,
+) -> Result<Option<FsDbOperationRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT * FROM fs_db_operations WHERE target_id = ? AND skill_id = ?
+        ORDER BY phase NOT IN ('completed','rolled_back') DESC, rowid DESC LIMIT 1",
+    )
+    .bind(target)
+    .bind(skill)
+    .fetch_optional(pool)
+    .await
+}
 pub async fn list_pending_fs_db_operations(
     pool: &DbPool,
     target_id: &str,

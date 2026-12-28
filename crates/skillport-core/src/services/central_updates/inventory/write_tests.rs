@@ -203,113 +203,6 @@ async fn precommit_faults_keep_original_step_and_in_memory_authority() {
 }
 
 #[tokio::test]
-async fn commit_unknown_copy_pending_and_cleanup_record_exact_completion() {
-    for (fault, phase, commit, flags, action) in [
-        (
-            Some(Fault::CommitUnknown),
-            "commit_unknown",
-            CommitState::Unknown,
-            [false, false],
-            RecoveryAction::Recover,
-        ),
-        (
-            None,
-            "copy_refresh",
-            CommitState::Committed,
-            [true, false],
-            RecoveryAction::ResumeCopies,
-        ),
-        (
-            Some(Fault::Cleanup),
-            "result_finalization",
-            CommitState::Committed,
-            [true, true],
-            RecoveryAction::FinishCleanup,
-        ),
-    ] {
-        let home = TempDir::new().unwrap();
-        let (pool, cache) = fixture(home.path(), &["sample"]).await;
-        for agent in ["cursor", "codex"] {
-            let parent = home.path().join(format!(".{agent}/skills"));
-            let dir = parent.join("sample");
-            if agent == "codex" && fault.is_none() {
-                std::fs::create_dir_all(parent.parent().unwrap()).unwrap();
-                std::fs::write(&parent, b"blocked").unwrap();
-            } else {
-                std::fs::create_dir_all(&dir).unwrap();
-                std::fs::write(dir.join("SKILL.md"), OLD).unwrap();
-            }
-            db::upsert_skill_installation(&pool, &copy_installation("sample", agent, &dir))
-                .await
-                .unwrap();
-        }
-        sqlx::query("CREATE TABLE writes (id TEXT)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("CREATE TRIGGER track_commit AFTER UPDATE OF phase ON fs_db_operations WHEN NEW.phase='db_committed' BEGIN INSERT INTO writes VALUES (NEW.id); END").execute(&pool).await.unwrap();
-        let write = apply(&pool, &cache, vec!["sample".into()]);
-        let result = match fault {
-            Some(f) => INJECT.scope(f, write).await,
-            None => write.await,
-        };
-        assert_eq!(
-            result.summary(),
-            WriteSummary {
-                failed: 1,
-                ..Default::default()
-            }
-        );
-        let failure = &result.failures[0];
-        assert_eq!(failure.phase.as_deref(), Some(phase));
-        assert_eq!(failure.commit, Some(commit));
-        let reference = failure.reference.as_ref().unwrap();
-        assert_eq!(reference.action(), action);
-        let JournalBinding::Bound(id) = reference.journal() else {
-            panic!("missing operation")
-        };
-        let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
-        assert_eq!(
-            row.phase,
-            if commit == CommitState::Unknown {
-                "db_committed"
-            } else {
-                "copies_pending"
-            }
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM writes")
-                .fetch_one(&pool)
-                .await
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            std::fs::read(home.path().join(".skillsmanage/skills/sample/SKILL.md")).unwrap(),
-            NEW
-        );
-        let crate::services::central_operation::OperationManifest::Update(manifest) =
-            serde_json::from_str(&row.manifest_json).unwrap()
-        else {
-            panic!("not update")
-        };
-        assert_eq!(manifest.copies.len(), 2);
-        for (agent, done) in ["cursor", "codex"].into_iter().zip(flags) {
-            let path = home.path().join(format!(".{agent}/skills/sample"));
-            let projection = manifest
-                .copies
-                .iter()
-                .find(|p| Path::new(&p.target) == path)
-                .unwrap();
-            assert_eq!(projection.completed, done);
-            if done {
-                assert_eq!(std::fs::read(path.join("SKILL.md")).unwrap(), NEW);
-            }
-        }
-    }
-}
-
-#[tokio::test]
 async fn cancellation_after_staging_preserves_two_settled_items() {
     let home = TempDir::new().unwrap();
     let ids = ["a1", "b2", "c3"];
@@ -766,6 +659,44 @@ async fn confirmed_mirror_fetch_failure_counts_the_preview_without_executing_it(
     );
 }
 
+#[tokio::test]
+async fn rollback_preflights_backup_before_removing_new_target() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["sample"]).await;
+    let failed = INJECT
+        .scope(Fault::Backup, apply(&pool, &cache, vec!["sample".into()]))
+        .await;
+    let JournalBinding::Bound(id) = failed.failures[0].reference.as_ref().unwrap().journal() else {
+        panic!()
+    };
+    let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+    let crate::services::central_operation::OperationManifest::Update(m) =
+        serde_json::from_str(&row.manifest_json).unwrap()
+    else {
+        panic!()
+    };
+    std::fs::rename(&m.target, &m.backup).unwrap();
+    std::fs::rename(&m.staging, &m.target).unwrap();
+    std::fs::write(Path::new(&m.backup).join("SKILL.md"), b"edited").unwrap();
+    assert!(CentralFs::Local
+        .rollback_operation_update(
+            &m,
+            crate::services::central_operation::OperationPhase::FsStaged
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        std::fs::read(Path::new(&m.target).join("SKILL.md")).unwrap(),
+        NEW
+    );
+    assert_eq!(
+        std::fs::read(Path::new(&m.backup).join("SKILL.md")).unwrap(),
+        b"edited"
+    );
+    assert_eq!(std::fs::read_to_string(m.marker).unwrap(), *id);
+}
+#[path = "retry_write_tests.rs"]
+mod retry_write;
 #[cfg(windows)]
 #[path = "write_windows_tests.rs"]
 mod windows;

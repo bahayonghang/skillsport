@@ -111,7 +111,13 @@ impl Center {
         if library.target != self.library.target {
             return None;
         }
-        let matches = match_failures(report, &review.data.updatable, &library, epoch);
+        let matches = match_failures(
+            report,
+            &review.data.updatable,
+            &library,
+            epoch,
+            self.retry.earlier,
+        );
         let measure = list::Measure::new(window);
         let mut min_height = size::UPDATE_LIST_MIN_H;
         let mut sizes =
@@ -176,6 +182,7 @@ impl Center {
         line()
             .flex_wrap()
             .flex_shrink_0()
+            .children(self.retry_action(index, reference, cx))
             .child(
                 div()
                     .debug_selector(move || format!("view-write-result-{index}"))

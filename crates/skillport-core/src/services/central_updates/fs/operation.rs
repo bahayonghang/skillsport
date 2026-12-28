@@ -101,14 +101,7 @@ impl CentralFs {
         }
         .filter(|parent| !parent.is_empty())
         .ok_or_else(|| CentralUpdatesError::TargetDirNoParent(write.skill_id.clone()))?;
-        let token = short_digest(&target);
-        let separator = if matches!(self, Self::Local) {
-            std::path::MAIN_SEPARATOR
-        } else {
-            '/'
-        };
-        let sibling =
-            |role: &str| format!("{parent}{separator}.skillport-{role}-{operation_id}-{token}");
+        let [staging, backup, marker] = self.operation_paths(&parent, &target, operation_id);
         let had_target = match self {
             Self::Local => std::fs::symlink_metadata(&write.target_dir).is_ok(),
             Self::Remote(connection) => connection
@@ -128,9 +121,9 @@ impl CentralFs {
             version: MANIFEST_VERSION,
             operation_id: operation_id.to_string(),
             target,
-            staging: sibling("update-staging"),
-            backup: sibling("update-backup"),
-            marker: sibling("operation-marker"),
+            staging,
+            backup,
+            marker,
             had_target,
             old_fingerprint,
             new_fingerprint,
@@ -407,7 +400,8 @@ impl CentralFs {
                         )
                     })?;
                     verify_remote_hash(self, &manifest.backup, expected).await?;
-                } else if staging_exists {
+                }
+                if staging_exists && phase != OperationPhase::Prepared {
                     verify_remote_hash(self, &manifest.staging, &manifest.new_fingerprint).await?;
                 }
                 if !backup_exists {
@@ -786,6 +780,7 @@ fn append_archive_bytes<W: std::io::Write>(
 }
 
 mod helpers;
+mod retry;
 use helpers::{
     finalize_local, fingerprint_files, rollback_local, short_digest, stage_local, swap_local,
     verify_remote_hash,

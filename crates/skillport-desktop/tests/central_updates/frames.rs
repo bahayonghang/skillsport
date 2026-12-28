@@ -956,3 +956,6 @@ fn empty_buckets_say_what_is_known(cx: &mut VisualTestContext, h: &Harness, pool
 
 #[path = "write_rows.rs"]
 mod write_rows;
+#[cfg(windows)]
+#[path = "retry.rs"]
+pub(super) mod retry;

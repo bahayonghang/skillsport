@@ -163,7 +163,7 @@ impl Center {
                 .is_some_and(|review| self.result_view.hidden.as_ptr() == Arc::as_ptr(review));
         let mut strip = line().w_full().flex_wrap().justify_between();
         if !hidden {
-            let message = result_message(r);
+            let message = result_message(r, self.retry.earlier);
             strip = strip.child(
                 div()
                     .id("update-write-summary")
@@ -177,7 +177,7 @@ impl Center {
             );
         }
 
-        let mut actions = line().flex_wrap();
+        let mut actions = line().flex_wrap().children(self.retry_batch(r, cx));
         if !r.failures.is_empty() || !r.batch_failures.is_empty() {
             let label = if !self.expanded {
                 labels::viewResults
@@ -239,20 +239,20 @@ impl Center {
         {
             *cache = None;
         }
-        let (_, sizes) = cache.get_or_insert_with(|| {
+        if cache.is_none() {
             let sizes = (0..report.failures.len() + report.batch_failures.len())
                 .map(|index| {
-                    let label = detail_text(report, index);
-                    let height = measure.height(detail_body(label, cx), window, cx);
+                    let label = detail_text(report, index, self.retry.earlier);
+                    let height = measure.height(self.detail_row(index, label, cx), window, cx);
                     gpui::size(
                         Pixels::ZERO,
                         size::UPDATE_AUX_ROW_H.max(height + spacing::SM),
                     )
                 })
                 .collect();
-            (measure, Rc::new(sizes))
-        });
-        let sizes = sizes.clone();
+            self.result_view.details = Some((measure, Rc::new(sizes)));
+        }
+        let sizes = self.result_view.details.as_ref().unwrap().1.clone();
         let list = ui::virtual_list(
             cx.entity(),
             "update-errors",
@@ -261,7 +261,7 @@ impl Center {
                 let report = m.report.as_ref().unwrap();
                 range
                     .map(|index| {
-                        let label = detail_text(report, index);
+                        let label = detail_text(report, index, m.retry.earlier);
                         let mut row = div()
                             .id(SharedString::from(format!("update-error-{index}")))
                             .debug_selector(move || format!("update-error-{index}"))
@@ -274,7 +274,7 @@ impl Center {
                             .h(sizes[index].height)
                             .border_b_1()
                             .border_color(theme::tokens(cx).divider)
-                            .child(detail_body(label, cx));
+                            .child(m.detail_row(index, label, cx));
                         if index == m.result_view.current {
                             row = row.bg(theme::tokens(cx).selection);
                         }
@@ -319,7 +319,9 @@ impl ResultView {
     }
 }
 
-fn result_message(report: &Report) -> SharedString {
+fn result_message(report: &Report, earlier: usize) -> SharedString {
+    let mut summary = report.summary();
+    summary.failed -= earlier;
     let action = t(match report.kind {
         Some(UpdateCenterJobKind::Apply) => u::writeAction,
         Some(UpdateCenterJobKind::ForceUpdate) => u::forceAction,
@@ -328,7 +330,7 @@ fn result_message(report: &Report) -> SharedString {
         None => u::changesAction,
     });
     let status = t_with(
-        match report.summary().status() {
+        match summary.status() {
             UpdateCenterJobStatus::Cancelled => u::applyCancelled,
             UpdateCenterJobStatus::Failed => u::applyFailed,
             UpdateCenterJobStatus::Partial => u::applyPartialFailure,
@@ -340,11 +342,15 @@ fn result_message(report: &Report) -> SharedString {
         u::writeCounts,
         &[
             ("succeeded", &report.succeeded.to_string()),
-            ("failed", &report.failures.len().to_string()),
+            ("failed", &summary.failed.to_string()),
             ("skipped", &report.skipped.to_string()),
         ],
     );
     let mut text = format!("{status} · {counts}");
+    if earlier > 0 {
+        text.push_str(" · ");
+        text.push_str(&count(u::earlierFailures, earlier));
+    }
     if report.cancelled {
         text.push_str(" · ");
         text.push_str(&count(u::unstarted, report.unstarted));
@@ -356,9 +362,14 @@ fn result_message(report: &Report) -> SharedString {
     text.into()
 }
 
-fn detail_text(report: &Report, index: usize) -> SharedString {
+fn detail_text(report: &Report, index: usize, earlier: usize) -> SharedString {
     let (failure, label) = if let Some(f) = report.failures.get(index) {
-        (f, item_label(f))
+        let label = item_label(f);
+        if index >= report.failures.len() - earlier {
+            (f, format!("{} · {label}", t(u::earlierFailure)).into())
+        } else {
+            (f, label)
+        }
     } else {
         (
             &report.batch_failures[index - report.failures.len()],
@@ -378,6 +389,16 @@ fn item_label(failure: &SkillUpdateApplyFailure) -> SharedString {
         return action;
     }
     format!("{action} · {id}").into()
+}
+
+impl Center {
+    fn detail_row(&self, index: usize, label: SharedString, cx: &Context<Self>) -> Div {
+        let body = detail_body(label, cx);
+        match self.retry_controls(index, cx) {
+            Some(controls) => stack().gap(spacing::XS).child(body).child(controls),
+            None => body,
+        }
+    }
 }
 
 fn detail_body(label: SharedString, cx: &App) -> Div {

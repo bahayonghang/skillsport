@@ -123,6 +123,31 @@ pub async fn clear_all_skill_update_inventory(pool: &DbPool) -> Result<(), sqlx:
     tx.commit().await
 }
 
+/// 收尾期间可能已经发现更新的版本，不能按技能 ID 清空其他检查结果。
+pub(crate) async fn prune_completed_update(
+    pool: &DbPool,
+    skill: &str,
+    repository: &str,
+    source: &str,
+    branch: &str,
+    old: &str,
+    new: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM skill_update_inventory_entries WHERE bucket = 'updatable'
+        AND skill_id = ? AND repository_id = ? AND source_path = ? AND ref_name = ?
+        AND local_hash = ? AND remote_hash = ?",
+    )
+    .bind(skill)
+    .bind(repository)
+    .bind(source)
+    .bind(branch)
+    .bind(old)
+    .bind(new)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 pub async fn delete_skill_update_inventory_entries_for_skills(
     pool: &DbPool,
     skill_ids: &[String],
