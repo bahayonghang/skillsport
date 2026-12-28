@@ -13,7 +13,7 @@ async fn import_fixture(home: &Path) -> (DbPool, CentralUpdateSnapshotCache, Str
             pinned_snapshot(skill_snapshot(vec![
                 ("skills/owner/SKILL.md", NEW),
                 ("skills/alpha/SKILL.md", b"---\nname: Alpha\n---"),
-                ("skills/beta/SKILL.md", b"---\nname: Beta\n---"),
+                ("skills/Beta/SKILL.md", b"---\nname: Beta\n---"),
                 ("skills/gamma/SKILL.md", b"---\nname: Gamma\n---"),
                 ("skills/omit/SKILL.md", b"---\nname: Omit\n---"),
             ])),
@@ -73,10 +73,30 @@ async fn confirmed_mirror_prunes_only_the_additions_that_actually_committed() {
         .applied()
         .unwrap();
     assert_eq!(result.failed_items.len(), 1);
+    let failed = &result.failed_items[0];
+    assert_eq!(failed.source_path.as_deref(), Some("skills/Beta"));
     assert_eq!(
-        result.failed_items[0].source_path.as_deref(),
-        Some("skills/beta")
+        failed.repository_id.as_deref(),
+        Some(repository_id.as_str())
     );
+    assert_eq!(failed.skill_id, "beta");
+    let diagnostic = &failed.diagnostic;
+    assert_eq!(diagnostic.identifier, "beta");
+    assert_eq!(diagnostic.step, "import_addition");
+    assert_eq!(diagnostic.phase.as_deref(), Some("decision_apply"));
+    assert_eq!(
+        diagnostic.error_code.as_deref(),
+        Some("github_import.target_exists")
+    );
+    assert_eq!(
+        diagnostic.error_category.as_deref(),
+        Some("github_import.target_exists")
+    );
+    assert!(diagnostic.reference.is_none());
+    let serialized = serde_json::to_string(failed).unwrap();
+    assert!(!serialized.contains("skills/Beta"));
+    assert!(!serialized.contains(".skillsmanage"));
+    assert!(!diagnostic.error.contains(".skillsmanage"));
     assert_eq!(
         result.summary(),
         WriteSummary {
@@ -92,7 +112,7 @@ async fn confirmed_mirror_prunes_only_the_additions_that_actually_committed() {
     assert!(!central.join("beta/SKILL.md").exists());
     let pending = db::list_pending_additions(&pool).await.unwrap();
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].source_path, "skills/beta");
+    assert_eq!(pending[0].source_path, "skills/Beta");
 }
 
 #[tokio::test]
@@ -102,7 +122,7 @@ async fn pinned_import_keeps_commits_and_distinguishes_skips_from_unstarted() {
     let progress = Arc::new(Mutex::new(Vec::new()));
     let events = progress.clone();
     let selections =
-        ["alpha", "beta", "gamma", "omit"].map(|id| github_import::GitHubSkillImportSelection {
+        ["alpha", "Beta", "gamma", "omit"].map(|id| github_import::GitHubSkillImportSelection {
             source_path: format!("skills/{id}"),
             resolution: if id == "omit" {
                 github_import::DuplicateResolution::Skip
@@ -159,7 +179,7 @@ async fn pinned_import_keeps_commits_and_distinguishes_skips_from_unstarted() {
     let pending = db::list_pending_additions(&pool).await.unwrap();
     let mut paths: Vec<_> = pending.iter().map(|row| row.source_path.as_str()).collect();
     paths.sort_unstable();
-    assert_eq!(paths, ["skills/beta", "skills/gamma"]);
+    assert_eq!(paths, ["skills/Beta", "skills/gamma"]);
     let terminal = progress.lock().unwrap().pop().unwrap();
     assert_eq!(terminal.status, UpdateCenterJobStatus::Partial);
     assert_eq!(

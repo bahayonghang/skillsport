@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::events::EventSink;
@@ -68,6 +68,11 @@ pub(crate) async fn force_mirror_central_repositories_impl(
     .applied()
 }
 
+struct PlannedAddition {
+    source_path: String,
+    skill_id: String,
+}
+
 fn stopped_mirror(
     mode: &MirrorMode,
     tracker: &UpdateCenterProgressTracker,
@@ -89,7 +94,7 @@ fn stopped_mirror(
     if let MirrorMode::Confirm(plan) = mode {
         tracker.set_total(plan.updates().len() + plan.additions().len() + plan.deletions().len());
         if let Some(error) = &error {
-            let mut fail = |step: &str, id: &str, repo: Option<&str>| {
+            let mut fail = |step: &str, id: &str, repo: Option<&str>, path: Option<&str>| {
                 let mut diagnostic = SkillUpdateApplyFailure::source(step, id.to_string());
                 diagnostic.error_category = Some(error.snapshot_diagnostic_category().to_string());
                 if let Some((code, _)) = error.reviewed_operation_failure() {
@@ -98,17 +103,17 @@ fn stopped_mirror(
                 result.failed_items.push(ForceSkillUpdateFailure::new(
                     diagnostic,
                     repo.map(str::to_owned),
-                    None,
+                    path.map(str::to_owned),
                 ));
             };
             for (id, tracked) in &plan.tracked {
-                fail("mirror", id, Some(&tracked.repository));
+                fail("mirror", id, Some(&tracked.repository), None);
             }
-            for (repo, _, id) in plan.additions() {
-                fail("import_addition", id, Some(repo));
+            for (repo, path, id) in plan.additions() {
+                fail("import_addition", id, Some(repo), Some(path));
             }
             for deleted in plan.deletions() {
-                fail("delete_missing", &deleted.skill_id, None);
+                fail("delete_missing", &deleted.skill_id, None, None);
             }
         }
     }
@@ -279,8 +284,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         }
     }
 
-    let mut planned_additions_by_repo: BTreeMap<String, Vec<GitHubSkillImportSelection>> =
-        BTreeMap::new();
+    let mut planned_additions_by_repo: BTreeMap<String, Vec<PlannedAddition>> = BTreeMap::new();
     let mut pre_import_failures = Vec::new();
     if request.import_added {
         let mut failed = Vec::new();
@@ -314,15 +318,9 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             planned_additions_by_repo
                 .entry(item.repository_id)
                 .or_default()
-                .push(GitHubSkillImportSelection {
+                .push(PlannedAddition {
                     source_path: item.preview.source_path,
-                    // An explicit destination uses the importer’s no-clobber path.
-                    resolution: if plan.is_some() {
-                        DuplicateResolution::Rename
-                    } else {
-                        DuplicateResolution::Overwrite
-                    },
-                    renamed_skill_id: plan.as_ref().map(|_| item.preview.skill_id),
+                    skill_id: item.preview.skill_id,
                 });
         }
         pre_import_failures = failed
@@ -533,7 +531,7 @@ async fn force_import_planned_additions(
     auth_token: Option<&str>,
     valid_repositories: &[(db::SkillRepository, github_import::GitHubRepoRef)],
     snapshots: &super::super::snapshots::SharedGitHubSnapshots,
-    by_repository: BTreeMap<String, Vec<GitHubSkillImportSelection>>,
+    by_repository: BTreeMap<String, Vec<PlannedAddition>>,
     pinned: bool,
     cancel: &AtomicBool,
     tracker: &UpdateCenterProgressTracker,
@@ -541,7 +539,7 @@ async fn force_import_planned_additions(
     failures: &mut Vec<ForceSkillUpdateFailure>,
 ) -> (Vec<ImportedGitHubSkillSummary>, bool) {
     let mut imported = Vec::new();
-    for (repository_id, selections) in by_repository {
+    for (repository_id, planned) in by_repository {
         if cancel.load(Ordering::SeqCst) {
             return (imported, true);
         }
@@ -549,24 +547,29 @@ async fn force_import_planned_additions(
             .iter()
             .find(|(r, _)| r.id == repository_id)
         else {
-            remainder.skipped_count += selections.len();
-            tracker.record_outcome(0, 0, selections.len(), None);
+            remainder.skipped_count += planned.len();
+            tracker.record_outcome(0, 0, planned.len(), None);
             continue;
         };
         let repo_label = format!("{}/{}", repo.owner, repo.repo);
         tracker.set_current_item(Some(&repo_label));
-        let paths = selections
-            .iter()
-            .map(|s| s.source_path.clone())
-            .collect::<Vec<_>>();
-        let failed = |path: String, mut diagnostic: SkillUpdateApplyFailure| {
-            diagnostic.identifier = path.rsplit('/').next().unwrap_or("batch").to_string();
-            ForceSkillUpdateFailure::new(diagnostic, Some(repository_id.clone()), Some(path))
-        };
         let outcome = async {
             let snapshot = snapshots
                 .get(&repo_cache_key(repo))
                 .ok_or(CentralUpdatesError::SnapshotChanged)?;
+            let selections = planned
+                .iter()
+                .map(|item| GitHubSkillImportSelection {
+                    source_path: item.source_path.clone(),
+                    // 已确认的预览使用显式目标，不覆盖后来出现的目录。
+                    resolution: if pinned {
+                        DuplicateResolution::Rename
+                    } else {
+                        DuplicateResolution::Overwrite
+                    },
+                    renamed_skill_id: pinned.then(|| item.skill_id.clone()),
+                })
+                .collect::<Vec<_>>();
             let result = match active_target {
                 ActiveTarget::Local => {
                     let inspected =
@@ -606,12 +609,26 @@ async fn force_import_planned_additions(
                     )
                     .await?;
                     let count = partial.failed_skills.len();
-                    failures.extend(partial.failed_skills.into_iter().map(|failure| {
-                        failed(
-                            failure.source_path,
-                            SkillUpdateApplyFailure::new("import_addition", "batch"),
-                        )
-                    }));
+                    if count != 0 {
+                        // 候选检查、文件收集和写入可能分别失败，按原计划顺序回传。
+                        let mut errors = partial
+                            .failed_skills
+                            .into_iter()
+                            .map(|failure| (failure.source_path, failure.error))
+                            .collect::<HashMap<_, _>>();
+                        for item in &planned {
+                            if let Some((path, error)) = errors.remove_entry(&item.source_path) {
+                                failures.push(ForceSkillUpdateFailure::new(
+                                    SkillUpdateApplyFailure::from_github_import(
+                                        item.skill_id.clone(),
+                                        error,
+                                    ),
+                                    Some(repository_id.clone()),
+                                    Some(path),
+                                ));
+                            }
+                        }
+                    }
                     return Ok::<_, CentralUpdatesError>((
                         partial.imported_skills,
                         count,
@@ -681,8 +698,17 @@ async fn force_import_planned_additions(
                         e,
                     ),
                 };
-                tracker.record_outcome(0, paths.len(), 0, Some(&repo_label));
-                failures.extend(paths.into_iter().map(|path| failed(path, reason.clone())));
+                tracker.record_outcome(0, planned.len(), 0, Some(&repo_label));
+                failures.extend(planned.into_iter().map(|item| {
+                    ForceSkillUpdateFailure::new(
+                        SkillUpdateApplyFailure {
+                            identifier: item.skill_id,
+                            ..reason.clone()
+                        },
+                        Some(repository_id.clone()),
+                        Some(item.source_path),
+                    )
+                }));
             }
         }
     }

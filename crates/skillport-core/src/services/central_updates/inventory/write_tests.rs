@@ -484,6 +484,10 @@ async fn mirror_partial_import_keeps_skips_and_failed_overwrites_keep_preview_au
                 }
             );
             assert_eq!(f.step, "import_addition");
+            assert_eq!(
+                f.error_code.as_deref(),
+                Some("github_import.selection_unavailable")
+            );
             assert_eq!(terminal.status, UpdateCenterJobStatus::Partial);
             assert_eq!(
                 (terminal.succeeded, terminal.failed, terminal.skipped),
@@ -637,6 +641,10 @@ async fn confirmed_mirror_fetch_failure_counts_the_preview_without_executing_it(
             ("added", "import_addition"),
             ("gone", "delete_missing")
         ]
+    );
+    assert_eq!(
+        result.failed_items[1].source_path.as_deref(),
+        Some("skills/added")
     );
     assert!(result
         .failed_items
