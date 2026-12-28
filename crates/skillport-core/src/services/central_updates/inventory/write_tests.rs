@@ -87,6 +87,14 @@ async fn known_additions_share_one_failure_reason_but_settle_individually() {
         .all(|failure| failure.error_code.as_deref()
             == Some("central_updates.inventory_refresh_required")
             && failure.reference.is_none()));
+    assert_eq!(
+        result
+            .failures
+            .iter()
+            .map(|f| f.identifier.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two"]
+    );
     let terminal = progress.lock().unwrap().pop().unwrap();
     assert_eq!(terminal.status, UpdateCenterJobStatus::Partial);
     assert_eq!(

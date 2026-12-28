@@ -36,6 +36,117 @@ async fn import_fixture(home: &Path) -> (DbPool, CentralUpdateSnapshotCache, Str
 }
 
 #[tokio::test]
+async fn shared_addition_fetch_failure_identifies_each_destination_in_the_log() {
+    check_shared_addition_failure(
+        "source_fetch",
+        "github_import.transport_failed",
+        "github_import.archive_request",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn corrupt_addition_snapshot_identifies_each_destination_in_the_log() {
+    check_shared_addition_failure(
+        "fingerprint",
+        "central_updates.snapshot_changed",
+        "central_updates.snapshot_changed",
+    )
+    .await;
+}
+
+async fn check_shared_addition_failure(phase: &str, code: &str, category: &str) {
+    let home = TempDir::new().unwrap();
+    let (pool, _, repository_id) = import_fixture(home.path()).await;
+    let state = crate::test_support::app_state(pool.clone());
+    if phase == "fingerprint" {
+        let pending = db::list_pending_additions(&pool)
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        state
+            .central_update_snapshots
+            .insert(
+                repo_cache_key(&test_repo()),
+                CentralUpdateRepositorySnapshot::new(
+                    pending.resolved_commit_sha.unwrap(),
+                    pending.snapshot_digest.unwrap(),
+                    skill_snapshot(vec![("skills/Beta/SKILL.md", OLD)]),
+                ),
+            )
+            .unwrap();
+    }
+    let selections =
+        ["gamma", "omit", "Beta", "gamma"].map(|id| github_import::GitHubSkillImportSelection {
+            source_path: format!("skills/{id}"),
+            resolution: match id {
+                "omit" => github_import::DuplicateResolution::Skip,
+                "gamma" => github_import::DuplicateResolution::Rename,
+                _ => github_import::DuplicateResolution::Overwrite,
+            },
+            renamed_skill_id: (id == "gamma").then(|| "renamed-gamma".into()),
+        });
+    // 缓存未命中时拒绝下载；同身份的缓存内容被改动时应先报指纹冲突。
+    let result = INJECT
+        .scope(
+            Fault::Fetch,
+            crate::operations::skill_update_inventory::apply_skill_update_decisions(
+                Arc::new(crate::events::NoopEventSink),
+                &state,
+                "shared-additions".into(),
+                SkillUpdateDecisions {
+                    import_additions: vec![central_updates::CentralRepositoryAddedSkillSelection {
+                        repository_id,
+                        selections: selections.into(),
+                    }],
+                    ..Default::default()
+                },
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result.summary(),
+        WriteSummary {
+            failed: 2,
+            skipped: 1,
+            ..Default::default()
+        }
+    );
+    assert!(!home
+        .path()
+        .join(".skillsmanage/skills/renamed-gamma")
+        .exists());
+    assert!(!home
+        .path()
+        .join(".skillsmanage/skills/beta/SKILL.md")
+        .exists());
+    let page = db::list_operation_logs(&pool, db::OperationLogFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+    let details = page.entries[0].details_json.as_deref().unwrap();
+    assert!(!details.contains("skills/"));
+    let details: serde_json::Value = serde_json::from_str(details).unwrap();
+    assert_eq!(details["failedCount"], 2);
+    assert_eq!(details["skippedCount"], 1);
+    let items = details["failureItems"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    for (index, id) in ["renamed-gamma", "beta"].iter().enumerate() {
+        let failure = &result.failures[index];
+        assert_eq!(failure.phase.as_deref(), Some(phase));
+        assert_eq!(failure.error_code.as_deref(), Some(code));
+        assert_eq!(failure.error_category.as_deref(), Some(category));
+        assert!(failure.reference.is_none());
+        assert_eq!(failure.identifier, *id);
+        assert_eq!(items[index]["identifier"], *id);
+        assert_eq!(items[index]["errorCode"], code);
+        assert_eq!(items[index]["phase"], phase);
+    }
+}
+
+#[tokio::test]
 async fn confirmed_mirror_prunes_only_the_additions_that_actually_committed() {
     let home = TempDir::new().unwrap();
     let (pool, cache, repository_id) = import_fixture(home.path()).await;
