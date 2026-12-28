@@ -43,7 +43,7 @@ Scope is sticky per session. The current selection is shown next to the refresh 
 
 ## The tabs
 
-Each tab is a bucket of pending changes. A regular check shows eight: *Updates*, *Added*, *Removed*, *Failed*, *Duplicates*, *Leftovers*, *Orphans*, and *Unsupported*. A repository sync shows four: *Added*, *Skipped*, *Removed*, and *Failed*. Counts on the tab headers reflect inventory length, not the current selection. The note next to the apply button lists what is selected, for example "4 updates, 5 additions".
+Each tab is a bucket of pending changes. A regular check shows eight: *Updates*, *Added*, *Removed*, *Check failures*, *Duplicates*, *Leftovers*, *Orphans*, and *Unsupported*. A repository sync shows four: *Added*, *Skipped*, *Removed*, and *Check failures*. Counts on the tab headers reflect inventory length, not the current selection. The note next to the apply button lists what is selected, for example "4 updates, 5 additions". Only repository checks count toward *Check failures*.
 
 ### Updates
 
@@ -84,7 +84,7 @@ The **Clear inventory** footer button drops the persisted refresh results. Use i
 
 ## Read a write result
 
-Open the result to see which step failed. Moving the old directory to a backup, placing the new version and restoring the backup are separate steps. An access denial alone does not identify an application using the directory. If Central was updated but a platform copy failed, check the copy status before overwriting anything.
+Write failures appear next to the affected items. Choose **View results** for the full list, including items no longer in the inventory. **Back to list** keeps your tab and selections. Hiding the summary does not dismiss the failures. The details show which step failed. Moving the old directory to a backup, placing the new version and restoring the backup are separate steps. An access denial alone does not identify an application using the directory. If Central was updated but a platform copy failed, check the copy status before overwriting anything.
 
 The result counts successful, failed and skipped items separately. Cancellation keeps the work already completed. A failed inventory read after a write does not undo that write. Choose **Read again** to load the inventory without repeating the write. If that fails, your result and choices stay in place. A pending repository sync waits for a successful read. If the source or the items have changed, check for updates again before syncing.
 

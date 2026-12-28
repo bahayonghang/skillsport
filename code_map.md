@@ -156,7 +156,10 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `write_windows_tests.rs` with the desktop's `views/central/updates/failure.rs`.
   `models/central/updates/queued.rs` verifies a pending sync after the write.
   `tests/central_updates/readback.rs` drives consecutive failed reads and the
-  read-only continuation from a mounted Update Center.
+  read-only continuation from a mounted Update Center. `views/central/updates/failure.rs`
+  and `shell/central/updates/{inventory,progress}.rs` separate check failures from inline
+  write failures. `tests/central_updates/write_rows.rs` covers row identity, wrapping
+  and result navigation.
   The Platform scan passes the
   current agent and its rows directly to the same centered dialog.
   `src/ui/dialog.rs` centers all modals, including Logs → Advanced filters.
