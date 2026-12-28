@@ -121,7 +121,11 @@ pub fn failure_message(f: &SkillUpdateApplyFailure) -> SharedString {
         code,
         Some("central_updates.inventory_refresh_required" | "central_updates.snapshot_changed")
     ) {
-        return t(u::additionChanged);
+        return t(if f.phase.as_deref() == Some("recovery") {
+            u::retryChanged
+        } else {
+            u::additionChanged
+        });
     }
     let key = match f.phase.as_deref() {
         Some("source_fetch") => u::fetchFailure,

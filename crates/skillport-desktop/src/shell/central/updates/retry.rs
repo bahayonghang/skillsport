@@ -110,7 +110,12 @@ impl Center {
             ],
         );
         let view = cx.weak_entity();
-        Dialog::new(OVERWRITE, t(u::retryOverwrite))
+        let title = match r.action() {
+            RecoveryAction::ResumeCopies => u::retryCopies,
+            RecoveryAction::FinishCleanup => u::retryCleanup,
+            _ => u::retryOverwrite,
+        };
+        Dialog::new(OVERWRITE, t(title))
             .alert(true)
             .closable()
             .text(text)
@@ -201,7 +206,7 @@ impl Center {
     }
 
     pub(super) fn retry_batch(&self, report: &Report, cx: &Context<Self>) -> Option<Div> {
-        if self.is_locked() || report.failures.is_empty() {
+        if self.is_locked() || (report.failures.is_empty() && report.batch_failures.is_empty()) {
             return None;
         }
         if report.kind == Some(Kind::ForceMirror)

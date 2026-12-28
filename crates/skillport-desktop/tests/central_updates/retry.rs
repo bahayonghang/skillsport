@@ -132,6 +132,31 @@ pub(crate) fn check(cx: &mut VisualTestContext, h: &Harness, core: CoreState) {
     tap(cx, "approve-decisions");
     wait(cx, "write-failure-0");
     let request = cx.update(|_, cx| h.central.read(cx).update_request());
+    cx.simulate_resize(size(px(760.), px(480.)));
+    set_font_percent(cx, 150);
+    for language in [Language::Zh, Language::En] {
+        switch_text_language(cx, language);
+        let body = cx.debug_bounds("center-body").unwrap();
+        wheel(cx, body, -10000.);
+        let action = cx.debug_bounds("retry-write-0").unwrap();
+        let view = cx.debug_bounds("view-write-result-0").unwrap();
+        let reason = cx.debug_bounds("write-failure-0").unwrap();
+        assert_inside(body, action, "small retry button");
+        assert_inside(body, view, "small results button");
+        assert!(!rects_overlap(action, reason) && !rects_overlap(action, view));
+        tap(cx, "retry-write-0");
+        assert_centered_dialog(cx, 760., 480., "small retry");
+        assert_eq!(modal_ids(cx), ["central-updates", "retry-overwrite"]);
+        press(cx, "escape");
+        assert_eq!(
+            cx.update(|_, cx| h.central.read(cx).update_request()),
+            request
+        );
+        assert_eq!(cx.debug_bounds("retry-write-0"), Some(action));
+    }
+    set_font_percent(cx, 100);
+    cx.simulate_resize(size(px(1568.), px(936.)));
+    redraw(cx);
     tap(cx, "retry-write-0");
     redraw(cx);
     assert_eq!(modal_ids(cx), ["central-updates", "retry-overwrite"]);

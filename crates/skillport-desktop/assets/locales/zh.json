@@ -2169,6 +2169,7 @@
       "cleanupFailure": "中央已更新，只需完成清理。",
       "unknownFailure": "失败详情不足。请先重新检查，再决定是否修改。",
       "retryWrite": "重试更新",
+      "retryChanged": "目标、版本或恢复记录与原更新不符。请重新检查更新，若有待恢复操作，请先单独处理。",
       "retryRecovery": "恢复后重试",
       "retryCopies": "补齐副本",
       "retryCleanup": "完成清理",

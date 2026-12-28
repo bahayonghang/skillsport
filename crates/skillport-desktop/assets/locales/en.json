@@ -2169,6 +2169,7 @@
       "cleanupFailure": "Central was updated. Only cleanup remains.",
       "unknownFailure": "Details are unavailable. Check again before making changes.",
       "retryWrite": "Retry update",
+      "retryChanged": "The target, version or recovery record no longer matches this update. Check for updates again and resolve any pending recovery separately.",
       "retryRecovery": "Recover and retry",
       "retryCopies": "Finish copies",
       "retryCleanup": "Finish cleanup",
