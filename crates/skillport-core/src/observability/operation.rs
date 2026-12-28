@@ -17,7 +17,8 @@ mod reviewed;
 mod safe_values;
 pub use reviewed::{ReviewedDiagnostic, ReviewedFailure};
 pub use safe_values::{
-    SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult, SafeWriteFailure,
+    SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult,
+    SafeWriteFailure,
 };
 use safe_values::{SafeDetailValue, MAX_SAFE_DETAIL_ITEMS};
 
