@@ -46,6 +46,7 @@ pub(super) fn check_frames_and_empty_states(
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(9));
     redraw(cx);
+    first_screen::scaled_layout(cx, h, pool);
     check_form_fits_the_compact_frame(cx);
     short_lists_fit_the_compact_frame(cx, h, pool);
     small_windows_and_large_text_reach_the_last_item(cx, h, pool);
@@ -53,6 +54,7 @@ pub(super) fn check_frames_and_empty_states(
     // A manual skill is checked without contacting a provider.
     tap(cx, "skill-card-select-fail-skill-0");
     first_screen::check_opening_list(cx, h, pool);
+    first_screen::check_failure_layout(cx, h, pool);
     every_phase_has_its_frame(cx, h, pool);
     confirmations_and_results_have_their_frame(cx, h, pool);
     repository_review_measures_its_four_buckets(cx, h, pool);
@@ -403,6 +405,10 @@ fn reach_last_above_fixed_bar(
             && row.bottom() <= body.bottom().min(bar.origin.y) + px(1.),
         "{last}: cannot scroll the full row above the footer: {row:?} in {body:?}"
     );
+    if region == "reset-preview-list" {
+        // 150%：标题和路径各占一行，含间隙至少需要 57 个逻辑像素。
+        assert!(row.size.height >= px(57.), "reset text clipped: {row:?}");
+    }
     assert_eq!(assert_in_action_bar(cx, &[action], last), bar);
     set_font_percent(cx, 100);
     cx.simulate_resize(size(px(1200.), px(800.)));

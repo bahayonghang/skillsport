@@ -245,6 +245,7 @@ impl CentralPage {
                 opening_tab: Tab::Updates,
                 error: None,
                 rows: ui::FixedRows::new(size::UPDATE_INVENTORY_ROW_H),
+                failure_rows: None,
                 aux_rows: ui::FixedRows::new(size::UPDATE_AUX_ROW_H),
                 check_rows: ui::FixedRows::new(size::UPDATE_PROGRESS_ROW_H),
                 scroll: ui::VirtualListScrollHandle::new(),
@@ -348,6 +349,7 @@ struct Center {
     opening_tab: Tab,
     error: Option<SharedString>,
     rows: ui::FixedRows,
+    failure_rows: Option<inventory::FailureRows>,
     aux_rows: ui::FixedRows,
     check_rows: ui::FixedRows,
     scroll: ui::VirtualListScrollHandle,
@@ -539,6 +541,7 @@ impl Center {
             r.opening_tab(retained)
         };
         self.opening_tab = self.tab;
+        self.failure_rows = None;
         self.draft = Some(Draft::new(&r, self.scope.agent_ids.as_deref(), self.local));
         self.review = Some(r);
     }

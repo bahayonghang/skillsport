@@ -24,6 +24,66 @@ fn failure_message(f: &FailedRepository) -> SharedString {
         _ => t(keys::shell::operationFailed),
     }
 }
+
+/// 失败原因与下一步都要完整换行。按清单和排版缓存，滚动时不重新测量。
+pub(super) struct FailureRows {
+    width: Pixels,
+    fonts: Arc<theme::typography::FontSet>,
+    language: i18n::Language,
+    sizes: Rc<Vec<gpui::Size<Pixels>>>,
+    min_height: Pixels,
+}
+
+impl FailureRows {
+    fn layout<'a>(
+        cached: &'a mut Option<Self>,
+        failures: &[FailedRepository],
+        window: &mut Window,
+        cx: &mut Context<Center>,
+    ) -> &'a Self {
+        use gpui::AvailableSpace::{Definite, MaxContent};
+        let panel = ui::clamp_dialog_size(window.viewport_size(), size::UPDATE_DIALOG_W, None);
+        // 弹窗边框、列表外距、卡片边框和内距。
+        let width = panel.width - (spacing::XL + spacing::MD + size::HAIRLINE * 2.) * 2.;
+        let fonts = theme::typography::fonts();
+        let language = i18n::language();
+        if cached.as_ref().is_some_and(|rows| {
+            rows.width != width || rows.language != language || !Arc::ptr_eq(&rows.fonts, &fonts)
+        }) {
+            *cached = None;
+        }
+        cached.get_or_insert_with(|| {
+            let mut measured = HashMap::new();
+            let mut min_height = size::UPDATE_LIST_MIN_H;
+            let mut measure = |message: &SharedString| {
+                let text = note(message.clone(), cx)
+                    .w(width)
+                    .into_any_element()
+                    .layout_as_root(gpui::size(Definite(width), MaxContent), window, cx);
+                size::UPDATE_INVENTORY_ROW_H
+                    .max(size::CONTROL_H + spacing::XS + text.height + spacing::SM)
+            };
+            let sizes = failures
+                .iter()
+                .map(|failure| {
+                    let height = *measured
+                        .entry(failure_message(failure))
+                        .or_insert_with_key(&mut measure);
+                    min_height = min_height.max(height + spacing::SM + size::HAIRLINE * 2.);
+                    gpui::size(Pixels::ZERO, height)
+                })
+                .collect();
+            Self {
+                width,
+                fonts,
+                language,
+                sizes: Rc::new(sizes),
+                min_height,
+            }
+        })
+    }
+}
+
 impl Center {
     fn is_regular_inventory(&self, review: &Review) -> bool {
         footer::can_clear_inventory(&self.opener, &self.scope, review)
@@ -255,16 +315,28 @@ impl Center {
         let middle = if len == 0 {
             self.empty_bucket(review, cx).into_any_element()
         } else {
-            let sizes = self.rows.sizes(len);
+            let (sizes, min_height) = if self.tab == Tab::Failed {
+                let rows = FailureRows::layout(
+                    &mut self.failure_rows,
+                    &review.data.failed_repositories,
+                    window,
+                    cx,
+                );
+                (rows.sizes.clone(), rows.min_height)
+            } else {
+                (self.rows.sizes(len), size::UPDATE_LIST_MIN_H)
+            };
             let list = ui::virtual_list(
                 cx.entity(),
                 ("inventory", self.tab as usize),
-                sizes,
-                |m, range, _, cx| range.map(|i| m.row(i, cx)).collect(),
+                sizes.clone(),
+                move |m, range, _, cx| range.map(|i| m.row(i, sizes[i].height, cx)).collect(),
             )
             .track_scroll(&self.scroll)
             .size_full();
-            list::list_region("update-inventory-list", list, cx).into_any_element()
+            list::list_region("update-inventory-list", list, cx)
+                .min_h(min_height)
+                .into_any_element()
         };
 
         BodyFrame { top, middle }
@@ -291,10 +363,10 @@ impl Center {
             }
         }
     }
-    fn row(&self, i: usize, cx: &Context<Self>) -> Div {
+    fn row(&self, i: usize, height: Pixels, cx: &Context<Self>) -> Div {
         let mut row = stack()
             .debug_selector(move || format!("update-row-{i}"))
-            .h(size::UPDATE_INVENTORY_ROW_H)
+            .h(height)
             .justify_center()
             .gap(spacing::XS)
             .overflow_hidden()
@@ -437,9 +509,12 @@ impl Center {
                         ),
                 );
             }
-            row = row
-                .child(actions)
-                .child(note(failure_message(failure), cx).truncate());
+            row = row.child(actions).child(
+                note(failure_message(failure), cx)
+                    .debug_selector(move || format!("check-error-{i}"))
+                    .w_full()
+                    .flex_shrink_0(),
+            );
         }
         if self.tab == Tab::Orphans {
             let item = &review.data.orphans[i];
@@ -471,7 +546,7 @@ impl Center {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
+                    .truncate()
                     .debug_selector(move || selector.clone())
                     .child(check),
             );

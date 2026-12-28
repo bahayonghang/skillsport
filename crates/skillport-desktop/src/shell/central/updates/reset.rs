@@ -7,6 +7,7 @@ pub(super) struct Preview {
     data: Arc<BatchDeleteCentralSkillPreviewResult>,
     agents: Vec<String>,
     selected: HashSet<String>,
+    rows: ui::FixedRows,
 }
 impl Preview {
     pub(super) fn new(data: Arc<BatchDeleteCentralSkillPreviewResult>) -> Self {
@@ -19,6 +20,7 @@ impl Preview {
             data,
             agents: agents.into_iter().collect(),
             selected: HashSet::new(),
+            rows: ui::FixedRows::new(list::preview_row_height()),
         }
     }
     pub(super) fn preview_count(&self) -> usize {
@@ -38,7 +40,7 @@ impl Preview {
 }
 impl Center {
     pub(super) fn reset_form(&mut self, cx: &mut Context<Self>) -> Div {
-        let Some(form) = self.reset.as_ref() else {
+        let Some(form) = self.reset.as_mut() else {
             return stack();
         };
         let n = form.data.previews.len();
@@ -56,11 +58,15 @@ impl Center {
         if n == 0 {
             body = body.child(t(u::resetUnknownSourceEmpty))
         } else {
+            let height = list::preview_row_height();
+            if form.rows.height() != height {
+                form.rows = ui::FixedRows::new(height);
+            }
             let list = ui::virtual_list(
                 cx.entity(),
                 "reset-list",
-                self.aux_rows.sizes(n),
-                |m, range, _, cx| {
+                form.rows.sizes(n),
+                move |m, range, _, cx| {
                     let Some(form) = &m.reset else {
                         return Vec::new();
                     };
@@ -70,7 +76,7 @@ impl Center {
                             let id = item.skill_id.clone();
                             stack()
                                 .debug_selector(move || format!("reset-{id}"))
-                                .h(size::UPDATE_AUX_ROW_H)
+                                .h(height)
                                 .gap(spacing::XS)
                                 .child(div().truncate().child(item.skill_name.clone()))
                                 .child(note(item.central_path.clone(), cx).truncate())
@@ -89,7 +95,7 @@ impl Center {
                 .child(
                     div()
                         .debug_selector(|| "reset-preview-list".into())
-                        .h(size::UPDATE_AUX_ROW_H * (n.min(5) as f32))
+                        .h(height * (n.min(5) as f32))
                         .child(list),
                 );
         }

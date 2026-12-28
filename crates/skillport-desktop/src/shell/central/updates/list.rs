@@ -7,6 +7,13 @@
 use super::*;
 use crate::theme::tokens::radius;
 
+/// 确认与重置预览的标题、路径各占一行；大字号下按栅格向上取整。
+pub(super) fn preview_row_height() -> Pixels {
+    let line = |role: TextRole| role.scaled_size() * role.line_height();
+    let height = line(TextRole::Body) + spacing::XS + line(TextRole::Meta);
+    size::UPDATE_AUX_ROW_H.max(spacing::XS * (height / spacing::XS).ceil())
+}
+
 fn card(cx: &App) -> Div {
     let tokens = theme::tokens(cx);
     div()
