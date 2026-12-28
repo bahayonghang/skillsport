@@ -128,6 +128,16 @@ python -B scripts/perf/windows_check.py --phase visual --out D:/lab/150 --foregr
 Exit 0 means requested probes recorded, 1 indicates a failed check and 2 indicates
 incomplete measurements or invalid arguments. Review outstanding items even on exit 0.
 
+For a running isolated `--perf-manual` window, read its live modal counters with
+`powershell -NoProfile -File scripts/perf/probe-window.ps1 -Mode glass -ProcessId <child-pid>`.
+This reads one consistent HWND snapshot without focusing, sampling pixels or
+asking the application to render. A missing or changing snapshot is not a zero.
+Compare `captures` and `rebuilds` before and after a progress-only change; after
+closing the last modal and draining work, check `active_sessions`, `in_flight`
+and `textures` are zero. `foreground_us` and `ready_us` are separate latencies;
+null is not a timing. For a sensitive parent, verify `excluded_at` precedes
+`captured_at` in the same generation. No capture is not evidence of exclusion.
+
 ## Desktop Build
 
 Build the native 2.0 app from the root. This PowerShell example redirects home

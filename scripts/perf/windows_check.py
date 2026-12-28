@@ -96,7 +96,7 @@ def application(exe, home, args, *, activate=False):
         yield child
     finally:
         if child.poll() is None:
-            powershell("probe-window.ps1", "-ProcessId", child.pid, "-Mode", "close", timeout=8)
+            powershell("probe-window.ps1", "-ProcessId", child.pid, "-Mode", "close")
             child.wait(10)
 
 
