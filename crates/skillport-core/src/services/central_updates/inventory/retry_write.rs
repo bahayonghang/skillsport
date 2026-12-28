@@ -372,24 +372,38 @@ async fn record_installation(
     r: &WriteReference,
     prepared: PreparedSkillUpdate,
 ) -> Result<(), CentralUpdatesError> {
-    // 已有新一轮检查结果时，不把后来发现的新版本写回“已是最新”。
-    let states = update_states_repo::get_skill_update_states_for_skills(
+    let source = prepared.source.ok_or(Changed)?;
+    let installed = r.new_fingerprint().ok_or(Changed)?;
+    let previous = update_states_repo::get_skill_update_states_for_skills(
         pool,
         std::slice::from_ref(&prepared.skill.id),
     )
-    .await?;
-    if states.first().is_some_and(|state| {
-        state
-            .latest_remote_hash
-            .as_deref()
-            .is_some_and(|hash| Some(hash) != r.new_fingerprint())
-            || (state.last_remote_hash.as_deref() == r.new_fingerprint()
-                && state.status == SkillUpdateStatus::UpToDate)
-    }) {
-        return Ok(());
-    }
-    let source = prepared.source.ok_or(Changed)?;
+    .await?
+    .pop();
     let now = Utc::now().to_rfc3339();
+    if let Some(mut state) = previous {
+        // 只更新已安装的基线；同一来源后来查出的第三个版本仍待处理。
+        if state.source_type == "github"
+            && state.source_url.as_ref() == Some(&source.repo.normalized_url)
+            && state.ref_name.as_ref() == Some(&source.repo.branch)
+            && state.source_path.as_ref() == Some(&source.source_path)
+        {
+            if state.last_remote_hash.as_deref() == Some(installed) {
+                return Ok(());
+            }
+            if state
+                .latest_remote_hash
+                .as_deref()
+                .is_some_and(|latest| Some(latest) != r.old_fingerprint() && latest != installed)
+            {
+                state.last_remote_hash = Some(installed.to_owned());
+                state.last_updated_at = Some(now);
+                state.status = SkillUpdateStatus::UpdateAvailable;
+                update_states_repo::upsert_skill_update_state(pool, &state).await?;
+                return Ok(());
+            }
+        }
+    }
     update_states_repo::upsert_skill_update_state(
         pool,
         &db::SkillUpdateState {
@@ -398,8 +412,8 @@ async fn record_installation(
             source_url: Some(source.repo.normalized_url),
             ref_name: Some(source.repo.branch),
             source_path: Some(source.source_path),
-            last_remote_hash: r.new_fingerprint().map(str::to_owned),
-            latest_remote_hash: r.new_fingerprint().map(str::to_owned),
+            last_remote_hash: Some(installed.to_owned()),
+            latest_remote_hash: Some(installed.to_owned()),
             last_checked_at: Some(now.clone()),
             last_updated_at: Some(now),
             status: SkillUpdateStatus::UpToDate,

@@ -678,6 +678,91 @@ async fn commit_unknown_copy_pending_and_cleanup_record_exact_completion() {
 }
 
 #[tokio::test]
+async fn cleanup_advances_the_installed_baseline_and_keeps_later_checks_actionable() {
+    for later_check in [false, true] {
+        let home = TempDir::new().unwrap();
+        let (pool, cache) = fixture(home.path(), &["sample"]).await;
+        let scope = || scope_skills(vec!["sample"]);
+        let mut previous = get_skill_update_inventory_impl_scoped(&pool, Some(scope()), false)
+            .await
+            .unwrap()
+            .updatable
+            .remove(0)
+            .state;
+        previous
+            .latest_remote_hash
+            .clone_from(&previous.last_remote_hash);
+        previous.status = SkillUpdateStatus::UpToDate;
+        db::upsert_skill_update_state(&pool, &previous)
+            .await
+            .unwrap();
+        let reference = failed(&pool, &cache, Fault::Cleanup).await;
+        assert_eq!(
+            previous.last_remote_hash.as_deref(),
+            reference.old_fingerprint()
+        );
+        let changed = snapshots_cache_with(vec![(
+            test_repo(),
+            skill_snapshot(vec![(
+                "skills/sample/SKILL.md",
+                b"---\nname: Later\n---\nlater",
+            )]),
+        )]);
+        if later_check {
+            let next = refresh_skill_update_inventory_impl(
+                &pool,
+                &CentralFs::Local,
+                None,
+                &http_client(),
+                &changed,
+                scope(),
+            )
+            .await
+            .unwrap();
+            let checked = &next.updatable[0].state;
+            previous
+                .latest_remote_hash
+                .clone_from(&checked.latest_remote_hash);
+            previous
+                .last_checked_at
+                .clone_from(&checked.last_checked_at);
+            previous.status = SkillUpdateStatus::UpdateAvailable;
+            db::upsert_skill_update_state(&pool, &previous)
+                .await
+                .unwrap();
+        }
+        let result = retry(&pool, &changed, RetryWrites::Apply(vec![reference.clone()])).await;
+        assert_eq!(result.completed, ["sample"]);
+        let installed = db::get_skill_update_states(&pool).await.unwrap().remove(0);
+        assert_eq!(
+            installed.last_remote_hash.as_deref(),
+            reference.new_fingerprint()
+        );
+        if later_check {
+            assert_eq!(installed.latest_remote_hash, previous.latest_remote_hash);
+            assert_eq!(installed.last_checked_at, previous.last_checked_at);
+            assert_eq!(installed.status, SkillUpdateStatus::UpdateAvailable);
+        } else {
+            assert_eq!(installed.latest_remote_hash, installed.last_remote_hash);
+            assert_eq!(installed.status, SkillUpdateStatus::UpToDate);
+        }
+        let next = refresh_skill_update_inventory_impl(
+            &pool,
+            &CentralFs::Local,
+            None,
+            &http_client(),
+            &changed,
+            scope(),
+        )
+        .await
+        .unwrap();
+        let state = &next.updatable[0].state;
+        assert_eq!(state.last_remote_hash, installed.last_remote_hash);
+        assert_ne!(state.latest_remote_hash, installed.last_remote_hash);
+    }
+}
+
+#[tokio::test]
 async fn only_finish_the_committed_operation_even_when_upstream_has_changed() {
     let home = TempDir::new().unwrap();
     let (pool, cache) = fixture(home.path(), &["sample"]).await;
