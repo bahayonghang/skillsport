@@ -12,7 +12,7 @@ pub use operation::{
     mark_interrupted_operations_best_effort, record_runtime_failure, OperationBatchId,
     OperationContext, OperationId, OperationStatus, OperationSubjectKind, OperationTarget,
     OperationTargetKind, ReviewedDiagnostic, ReviewedFailure, RuntimeFailureContext, SafeDetailKey,
-    SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult,
+    SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult, SafeWriteFailure,
 };
 pub(crate) use operation::{record_terminal, run_operation};
 pub use policy::{

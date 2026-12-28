@@ -27,6 +27,7 @@ use crate::targets::ActiveTarget;
 
 use super::force::repository_id_for_state_from_db;
 use super::mirror_review::{MirrorMode, MirrorOutcome, MirrorPlan, Tracked};
+use super::SkillUpdateApplyFailure;
 use super::progress::{
     UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobStatus, UpdateCenterProgressSink,
     UpdateCenterProgressTracker,
@@ -122,6 +123,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             failed_repositories: Vec::new(),
             failed_items,
             cancelled: true,
+            remainder: Default::default(),
         }));
     }
 
@@ -155,6 +157,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
             failed_repositories: Vec::new(),
             failed_items,
             cancelled: true,
+            remainder: Default::default(),
         }));
     }
 
@@ -222,12 +225,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                 });
             }
             Err(RemoteSkillLoadError::Other(_error)) => {
-                failed_items.push(ForceSkillUpdateFailure {
-                    skill_id: skill.id.clone(),
-                    repository_id: None,
-                    source_path: None,
-                    error: "This update item could not be applied.".to_string(),
-                })
+                failed_items.push(ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::source("mirror", skill.id.clone()),None,None))
             }
         }
     }
@@ -280,12 +278,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         }
         pre_import_failures = failed
             .into_iter()
-            .map(|failure| ForceSkillUpdateFailure {
-                skill_id: failure.repository_id.clone(),
-                repository_id: Some(failure.repository_id),
-                source_path: None,
-                error: failure.error,
-            })
+            .map(|failure| ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::source("repository", failure.repository_id.clone()),Some(failure.repository_id),None))
             .collect();
     }
     let reviewed = if let Some(mut plan) = plan {
@@ -386,12 +379,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                     }
                     Err(error) => {
                         let skill_id = skill.id;
-                        failed_items.push(ForceSkillUpdateFailure {
-                            skill_id: skill_id.clone(),
-                            repository_id: repository_id_for_state_from_db(pool, &before).await?,
-                            source_path: before.source_path,
-                            error: error.error().public_update_message().to_string(),
-                        });
+                        failed_items.push({let mut diagnostic = SkillUpdateApplyFailure::from_central_update(crate::services::central_updates::CentralSkillUpdateFailure::from_item_error(skill_id.clone(), &error));diagnostic.step = "mirror".to_string();ForceSkillUpdateFailure::new(diagnostic, repository_id_for_state_from_db(pool, &before).await?,before.source_path)});
                         tracker.record_outcome(0, 1, 0, Some(&skill_id));
                     }
                 }
@@ -493,6 +481,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         failed_repositories: Vec::new(),
         failed_items,
         cancelled,
+        remainder: Default::default(),
     }))
 }
 
@@ -553,12 +542,7 @@ async fn force_import_planned_additions(
                     continue;
                 };
                 let Some(snapshot) = snapshots.get(&repo_cache_key(repo_ref)) else {
-                    failed_items.push(ForceSkillUpdateFailure {
-                        skill_id: repository_id.clone(),
-                        repository_id: Some(repository_id.clone()),
-                        source_path: None,
-                        error: "GitHub repository snapshot is unavailable.".to_string(),
-                    });
+                    failed_items.push(ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::source("import_addition", repository_id.clone()),Some(repository_id.clone()),None));
                     tracker.record_outcome(0, selection_count, 0, repo_label.as_deref());
                     continue;
                 };
@@ -587,12 +571,7 @@ async fn force_import_planned_additions(
                 .await?;
                 let failed_count = partial.failed_skills.len();
                 failed_items.extend(partial.failed_skills.into_iter().map(|failure| {
-                    ForceSkillUpdateFailure {
-                        skill_id: failure.source_path.clone(),
-                        repository_id: Some(repository_id.clone()),
-                        source_path: Some(failure.source_path),
-                        error: failure.error,
-                    }
+                    ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::new("import_addition",failure.source_path.clone()), Some(repository_id.clone()),Some(failure.source_path))
                 }));
                 tracker.record_outcome(
                     partial.imported_skills.len(),

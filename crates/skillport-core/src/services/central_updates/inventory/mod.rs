@@ -58,6 +58,7 @@ mod retry;
 mod scan;
 mod scope;
 mod short_circuit;
+mod summary;
 mod types;
 mod view;
 
@@ -86,6 +87,7 @@ pub(crate) use retry::*;
 pub(crate) use scan::*;
 pub(crate) use scope::*;
 use short_circuit::build_update_center_repo_plans;
+pub use summary::*;
 pub use types::*;
 pub(crate) use view::*;
 

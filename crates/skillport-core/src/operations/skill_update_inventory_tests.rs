@@ -463,7 +463,30 @@ async fn retry_inventory_logs_retry_action_on_recovered_and_stays_silent_when_cl
 }
 
 #[tokio::test]
-async fn apply_batch_partial_details_are_counts_only() {
+async fn all_failed_apply_is_failed_and_keeps_the_failed_step() {
+    let pool = crate::test_support::mem_pool().await;
+    let state = test_app_state(pool.clone());
+    let result = SkillUpdateApplyResult {
+        failures: vec![crate::services::central_updates::inventory::SkillUpdateApplyFailure::new("update", "skill-a")],
+        ..Default::default()
+    };
+    state.operations().run_operation(
+        OperationRunner::definition("apply_skill_update_decisions"),
+        OperationContext::new(OperationTarget::local()),
+        apply_result,
+        || async { Ok::<_, ReviewedFailure>(result) },
+    ).await.unwrap();
+    let page = db::list_operation_logs(&pool, OperationLogFilter::default()).await.unwrap();
+    assert_eq!(page.total, 1);
+    let entry = &page.entries[0];
+    assert_eq!(entry.status, "failed");
+    let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
+    assert_eq!(details["failureItems"][0]["identifier"], "skill-a");
+    assert_eq!(details["failureItems"][0]["phase"], "decision_apply");
+}
+
+#[tokio::test]
+async fn apply_batch_partial_details_are_redacted() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
     let definition = OperationRunner::definition("apply_skill_update_decisions");
@@ -500,6 +523,7 @@ async fn apply_batch_partial_details_are_counts_only() {
     let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
     assert_eq!(details["succeededCount"], 1);
     assert_eq!(details["failedCount"], 1);
-    assert_eq!(details.as_object().unwrap().len(), 4);
+    assert_eq!(details["failureItems"][0]["identifier"], "batch");
+    assert_eq!(details["failureItems"][0]["errorCode"], "central_updates.update_failed");
     assert!(!serde_json::to_string(entry).unwrap().contains(raw_seed));
 }

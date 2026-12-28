@@ -71,6 +71,21 @@ pub struct SafeFailureItem {
     pub error_category: SafeDiagnosticLabel,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SafeWriteFailure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<SafeIdentifier>,
+    pub step: SafeDiagnosticLabel,
+    pub phase: SafeDiagnosticLabel,
+    pub error_code: SafeDiagnosticLabel,
+    pub error_category: SafeDiagnosticLabel,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_phase: Option<SafeDiagnosticLabel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<SafeDiagnosticLabel>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SafeDetailKey {
     AffectedCount,
@@ -78,6 +93,8 @@ pub enum SafeDetailKey {
     SucceededCount,
     FailedCount,
     SkippedCount,
+    UnstartedCount,
+    BatchFailures,
     Changed,
     Mode,
     Scope,
@@ -98,6 +115,8 @@ impl SafeDetailKey {
             Self::SucceededCount => "succeededCount",
             Self::FailedCount => "failedCount",
             Self::SkippedCount => "skippedCount",
+            Self::UnstartedCount => "unstartedCount",
+            Self::BatchFailures => "batchFailures",
             Self::Changed => "changed",
             Self::Mode => "mode",
             Self::Scope => "scope",
@@ -120,6 +139,7 @@ pub(super) enum SafeDetailValue {
     Identifier(SafeIdentifier),
     DiagnosticLabels(Vec<SafeDiagnosticLabel>),
     FailureItems(Vec<SafeFailureItem>),
+    WriteFailures(Vec<SafeWriteFailure>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +150,15 @@ pub struct SafeOperationResult {
 }
 
 impl SafeOperationResult {
+    pub fn failed(summary: &'static str) -> Self {
+        Self::new(OperationStatus::Failed, summary)
+    }
+
+    pub(crate) fn write_failures(mut self, key: SafeDetailKey, mut items: Vec<SafeWriteFailure>) -> Self {
+        items.truncate(MAX_SAFE_DETAIL_ITEMS);
+        self.details.push((key, SafeDetailValue::WriteFailures(items)));
+        self
+    }
     pub fn succeeded(summary: &'static str) -> Self {
         Self::new(OperationStatus::Succeeded, summary)
     }

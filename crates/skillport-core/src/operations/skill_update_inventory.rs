@@ -96,65 +96,9 @@ fn reviewed_phase(phase: &str) -> OperationPhase {
     }
 }
 
-fn apply_success_count(result: &SkillUpdateApplyResult) -> usize {
-    result.updated_skill_ids.len()
-        + result.kept_missing_skill_ids.len()
-        + result.deleted_skill_ids.len()
-        + result.imported_skill_ids.len()
-        + result.skipped_additions.len()
-        + result.unskipped_additions.len()
-        + result.removed_platform_duplicate_paths.len()
-        + result.removed_deleted_platform_copy_paths.len()
-}
-
-fn apply_result(result: &SkillUpdateApplyResult) -> SafeOperationResult {
-    let succeeded = apply_success_count(result) as u64;
-    let failed = result.failures.len() as u64;
-    let safe = if result.cancelled {
-        SafeOperationResult::cancelled("Skill update decisions cancelled.")
-    } else if failed == 0 {
-        SafeOperationResult::succeeded("Skill update decisions applied.")
-    } else if succeeded == 0 {
-        SafeOperationResult::partial("Skill update decisions could not be applied.")
-    } else {
-        SafeOperationResult::partial("Skill update decisions completed with failures.")
-    };
-    safe.count(SafeDetailKey::SucceededCount, succeeded)
-        .count(SafeDetailKey::FailedCount, failed)
-}
-
-fn force_update_result(result: &ForceSkillUpdateResult) -> SafeOperationResult {
-    let safe = if result.cancelled {
-        SafeOperationResult::cancelled("Central skills force-update cancelled.")
-    } else if result.failed.is_empty() {
-        SafeOperationResult::succeeded("Central skills force-updated.")
-    } else {
-        SafeOperationResult::partial("Central skills force-update completed with failures.")
-    };
-    safe.count(
-        SafeDetailKey::SucceededCount,
-        result.overwritten.len() as u64,
-    )
-    .count(SafeDetailKey::SkippedCount, result.skipped.len() as u64)
-    .count(SafeDetailKey::FailedCount, result.failed.len() as u64)
-}
-
-fn force_mirror_result(result: &ForceRepositoryMirrorResult) -> SafeOperationResult {
-    let succeeded =
-        result.overwritten.len() + result.imported.len() + result.deleted.succeeded.len();
-    let failed =
-        result.deleted.failed.len() + result.failed_repositories.len() + result.failed_items.len();
-    let safe = if result.cancelled {
-        SafeOperationResult::cancelled("Central repository mirror cancelled.")
-    } else if failed == 0 {
-        SafeOperationResult::succeeded("Central repositories force-mirrored.")
-    } else {
-        SafeOperationResult::partial("Central repository mirror completed with failures.")
-    };
-    safe.count(SafeDetailKey::SucceededCount, succeeded as u64)
-        .count(SafeDetailKey::SkippedCount, result.skipped.len() as u64)
-        .count(SafeDetailKey::FailedCount, failed as u64)
-}
+#[path = "skill_update_inventory_write_log.rs"]
+mod write_log;
+use write_log::{apply_result, force_update_result, force_mirror_result};
 
 pub async fn refresh_skill_update_inventory(
     events: Arc<dyn EventSink>,

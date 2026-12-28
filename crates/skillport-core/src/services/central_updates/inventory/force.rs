@@ -16,6 +16,7 @@ use crate::services::central_updates::{
     SkillUpdateStatus, SnapshotCachePolicy,
 };
 
+use super::SkillUpdateApplyFailure;
 use super::progress::{
     UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobStatus, UpdateCenterProgressSink,
     UpdateCenterProgressTracker,
@@ -145,12 +146,7 @@ pub(crate) async fn force_update_central_skills_with_progress(
                 tracker.record_outcome(0, 0, 1, Some(&skill.id));
             }
             Err(RemoteSkillLoadError::Other(_error)) => {
-                result.failed.push(ForceSkillUpdateFailure {
-                    skill_id: skill.id.clone(),
-                    repository_id: None,
-                    source_path: None,
-                    error: "This update item could not be applied.".to_string(),
-                });
+                result.failed.push(ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::source("force_update", skill.id.clone()),None,None));
                 tracker.record_outcome(0, 1, 0, Some(&skill.id));
             }
         }
@@ -203,12 +199,7 @@ pub(crate) async fn force_update_central_skills_with_progress(
                 }
                 Err(error) => {
                     let skill_id = skill.id;
-                    result.failed.push(ForceSkillUpdateFailure {
-                        skill_id: skill_id.clone(),
-                        repository_id: repository_id_for_state_from_db(pool, &before).await?,
-                        source_path: before.source_path,
-                        error: error.error().public_update_message().to_string(),
-                    });
+                    result.failed.push({let mut diagnostic = SkillUpdateApplyFailure::from_central_update(crate::services::central_updates::CentralSkillUpdateFailure::from_item_error(skill_id.clone(), &error));diagnostic.step = "force_update".to_string();ForceSkillUpdateFailure::new(diagnostic, repository_id_for_state_from_db(pool, &before).await?,before.source_path)});
                     tracker.record_outcome(0, 1, 0, Some(&skill_id));
                 }
             }
