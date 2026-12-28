@@ -121,13 +121,13 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   modal, 1024 px wide, 480 px compact or 760 px workbench height, via
   `Dialog::fixed_height()`, `height_from()` and `clamp_dialog_size` in
   `src/ui/dialog.rs`) under `crates/skillport-desktop/`.
-  The dialog uses a three-band layout: top fixed region (single-row toolbar with
+  `updates/frame.rs` composes three bands: a fixed top region (single-row toolbar with
   localized refresh time in `updates/inventory.rs`, mode cards in
   `updates/check_form.rs`, bucket tabs in `updates/tabs.rs`, and reusable
   `RadioCardGroup` / `CountTabStrip` primitives in `src/ui/choice.rs`), middle
   elastic virtual list (72 px inventory rows with one quiet metadata line
-  in `updates/chips.rs`; independent 56 px auxiliary rows for `updates/reset.rs`
-  and expanded failure details in `updates/progress.rs`; the shared list surface
+  in `updates/chips.rs`; reset rows in `updates/reset.rs` and measured, wrapping
+  failure details in `updates/progress.rs`; the shared list surface
   and the empty states in `updates/list.rs`; 40 px repository status rows of a
   running check in `updates/checking.rs`), and a runtime-derived
   pinned 64 px action bar in `updates/footer.rs` (inventory actions and the
