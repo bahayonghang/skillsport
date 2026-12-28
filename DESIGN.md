@@ -719,6 +719,10 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 
 ## Known Gaps
 
+- **2.5 技能详情与批量栏（SD-05，2026-12-28）**：维护者确认手动验证无问题，同意关闭 [#163](https://github.com/bahayonghang/skillsport/issues/163) 和父规格 [#158](https://github.com/bahayonghang/skillsport/issues/158)。[合并回归记录](https://github.com/bahayonghang/skillsport/issues/163#issuecomment-7956334330)覆盖整卡点击、内部控件隔离、详情顶栏安装、浮栏空白防穿透及末行留白。
+  - [后续同窗磨砂复验](docs/specs/update-recovery-modal-glass/tickets.md)使用 `809655b9` 的 Windows 11 x64 Release，系统构建 26300。120 DPI 下亮暗 Mica 的 DWM 读回为 2，Mica Alt 为 4，纯色为 1；详情进入确认后退层，父窗恢复清晰。安装、管理、新增三层跨 120 和 144 DPI 后保留安装选项。当前弹窗取景规则替代早期仅以壁纸退场的预期。
+  - 维护者未随签收提供原 2.5 视觉矩阵逐格的窗口尺寸、壁纸和 DWM 读数；上列实测仅代表实际采样组合，不据此填补历史矩阵。
+
 - **OLED 纯黑**：`-oled` token 与对比度表随 `apply` 生成并保留，但 2.0 不开放 `black` 主题，延后到 2.1。
 - **未提供的材质**：Acrylic、HyperGlass（Optical Lens / Liquid Control）不在 2.0 范围；macOS 与 Linux 在 2.0 一律不透明。
 - **引擎版本**：SkillPort 自 2.7 起锁定官方 `gpui =0.3.0` 与 gpui-kit v1.1.0。2.7 UP-02 / UP-09 已在 Windows 11 build 26300 上完成新版本实机复验（见下方条目）；更早的 W0-06 至 2.6 条目保留为对应版本历史记录。design-atlas 中标为 run 的 GPUI 做法锚定在 gpui-kit v0.12.0 / `gpui-pre =0.3.15`。W0-06 骨架（`crates/skillport-desktop`）在 Windows 11 build 26300、深色、125% DPI 下的历史复验结果：

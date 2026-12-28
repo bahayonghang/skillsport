@@ -1,6 +1,6 @@
 # SkillPort 2.5：技能卡片整卡点击、居中原生玻璃详情弹窗与底部悬浮批量栏
 
-> 状态：已通过 Grilling、Codex（`gpt-6.3-astra` / `xhigh`）`tickets-review` 审阅与主 agent 独立核验并完成修订（2026-12-22），准备按波前实施
+> 状态：SD-01 至 SD-04 已实施，维护者于 2026-12-28 确认手动验证无问题。SD-05 的证据及边界见 [DESIGN.md](../../../DESIGN.md#known-gaps)。后续弹窗取景以[全局磨砂契约](../update-recovery-modal-glass/spec.md)为准。
 > GitHub 父 Spec Issue：[bahayonghang/skillsport#158](https://github.com/bahayonghang/skillsport/issues/158)
 > 配套文档：[`tickets.md`](tickets.md)（5 张 Tracer-Bullet 工单）· [`DESIGN.md`](../../../DESIGN.md)（原生玻璃设计契约）· [`../2.4-update-center-glass-density/spec.md`](../2.4-update-center-glass-density/spec.md)（2.4 已验证的工作区退场 Mica 玻璃契约）· [`../../../reports/tickets-review/github-spec-158.md`](../../../reports/tickets-review/github-spec-158.md)（修前审阅报告，gitignored）
 > 依据：两张 Windows 11 深色 Mica 实机截图（右侧不透明 `SKILL.md Preview` 抽屉、中央技能多选后底部空白）、2.4 候选 B 真机材质结论与 1.x Tauri 源码对照。
