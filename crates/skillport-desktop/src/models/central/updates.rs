@@ -42,29 +42,80 @@ impl EventEmitter<Scanned> for CentralModel {}
 
 #[derive(Default, Clone)]
 pub struct Report {
+    pub kind: Option<UpdateCenterJobKind>,
     pub succeeded: usize,
     pub skipped: usize,
+    pub unstarted: usize,
     pub cancelled: bool,
-    pub failures: Vec<(String, Option<String>)>,
+    pub failures: Vec<SkillUpdateApplyFailure>,
+    pub batch_failures: Vec<SkillUpdateApplyFailure>,
+}
+impl Report {
+    pub fn summary(&self) -> WriteSummary {
+        WriteSummary {
+            succeeded: self.succeeded,
+            skipped: self.skipped,
+            unstarted: self.unstarted,
+            cancelled: self.cancelled,
+            failed: self.failures.len(),
+            batch_failed: !self.batch_failures.is_empty(),
+        }
+    }
+    fn write(
+        kind: UpdateCenterJobKind,
+        s: WriteSummary,
+        failures: Vec<SkillUpdateApplyFailure>,
+        remainder: WriteRemainder,
+    ) -> Self {
+        Self {
+            kind: Some(kind),
+            succeeded: s.succeeded,
+            skipped: s.skipped,
+            unstarted: s.unstarted,
+            cancelled: s.cancelled,
+            failures,
+            batch_failures: remainder.batch_failures,
+        }
+    }
 }
 impl From<SkillUpdateApplyResult> for Report {
     fn from(r: SkillUpdateApplyResult) -> Self {
-        Self {
-            succeeded: r.updated_skill_ids.len()
-                + r.kept_missing_skill_ids.len()
-                + r.deleted_skill_ids.len()
-                + r.imported_skill_ids.len()
-                + r.unskipped_additions.len()
-                + r.removed_platform_duplicate_paths.len()
-                + r.removed_deleted_platform_copy_paths.len(),
-            skipped: r.skipped_additions.len(),
-            cancelled: r.cancelled,
-            failures: r
-                .failures
+        Self::write(
+            UpdateCenterJobKind::Apply,
+            r.summary(),
+            r.failures,
+            r.remainder,
+        )
+    }
+}
+impl From<ForceSkillUpdateResult> for Report {
+    fn from(r: ForceSkillUpdateResult) -> Self {
+        Self::write(
+            UpdateCenterJobKind::ForceUpdate,
+            r.summary(),
+            r.failed.into_iter().map(|f| f.into_diagnostic()).collect(),
+            r.remainder,
+        )
+    }
+}
+impl From<ForceRepositoryMirrorResult> for Report {
+    fn from(r: ForceRepositoryMirrorResult) -> Self {
+        Self::write(
+            UpdateCenterJobKind::ForceMirror,
+            r.summary(),
+            r.failed_repositories
                 .into_iter()
-                .map(|f| (f.identifier, f.error_code))
+                .map(SkillUpdateApplyFailure::repository)
+                .chain(r.failed_items.into_iter().map(|f| f.into_diagnostic()))
+                .chain(
+                    r.deleted
+                        .failed
+                        .into_iter()
+                        .map(SkillUpdateApplyFailure::from_central_delete),
+                )
                 .collect(),
-        }
+            r.remainder,
+        )
     }
 }
 pub struct Outcome {
@@ -150,7 +201,10 @@ impl CentralModel {
             let state = core.get().await.map_err(state_error)?;
             AppState::for_target(
                 &target,
-                command.execute(&state, events, scope, job, repositories),
+                WriteReference::for_target_epoch(
+                    epoch,
+                    command.execute(&state, events, scope, job, repositories),
+                ),
             )
             .await
         });
@@ -164,15 +218,16 @@ impl CentralModel {
                 model.progress.finish_inventory(&id);
                 if job_progress {
                     use super::progress::Status;
-                    let status = match result.as_ref().ok().and_then(|r| r.report.as_ref()) {
-                        Some(r) if r.cancelled => Status::Cancelled,
-                        Some(r) if r.failures.is_empty() => Status::Completed,
-                        None if result.as_ref().is_ok_and(|o| o.review.is_ok()) => {
+                    if let Some(report) = result.as_ref().ok().and_then(|r| r.report.as_ref()) {
+                        model.progress.settle_write(&id, report.summary());
+                    } else {
+                        let status = if result.as_ref().is_ok_and(|o| o.review.is_ok()) {
                             Status::Completed
-                        }
-                        _ => Status::Failed,
-                    };
-                    model.progress.finish_update(&id, status);
+                        } else {
+                            Status::Failed
+                        };
+                        model.progress.finish_update(&id, status);
+                    }
                 }
                 if (refresh || write || job_progress) && result.is_ok() {
                     model.reload(cx);
@@ -222,16 +277,7 @@ impl Command {
                 }
                 let result =
                     inventory::force_update_central_skills(events, state, id, request).await?;
-                report = Some(Report {
-                    succeeded: result.overwritten.len(),
-                    skipped: result.skipped.len(),
-                    cancelled: result.cancelled,
-                    failures: result
-                        .failed
-                        .into_iter()
-                        .map(|f| (f.skill_id, None))
-                        .collect(),
-                });
+                report = Some(result.into());
                 inventory::get_skill_update_inventory(state, Some(scope))
                     .await
                     .map(Review::new)
@@ -250,31 +296,7 @@ impl Command {
             }
             Self::Mirror(plan) => {
                 let result = inventory::confirm_repository_mirror(events, state, id, plan).await?;
-                report = Some(Report {
-                    succeeded: result.overwritten.len()
-                        + result.imported.len()
-                        + result.deleted.succeeded.len(),
-                    skipped: result.skipped.len(),
-                    cancelled: result.cancelled,
-                    failures: result
-                        .failed_items
-                        .into_iter()
-                        .map(|f| (f.skill_id, None))
-                        .chain(
-                            result
-                                .failed_repositories
-                                .into_iter()
-                                .map(|f| (f.repository_id, f.error_code)),
-                        )
-                        .chain(
-                            result
-                                .deleted
-                                .failed
-                                .into_iter()
-                                .map(|f| (f.skill_id, f.error_code)),
-                        )
-                        .collect(),
-                });
+                report = Some(result.into());
                 inventory::get_skill_update_inventory(state, Some(scope))
                     .await
                     .map(Review::new)
@@ -304,7 +326,7 @@ impl Command {
                     failures: result
                         .failed
                         .into_iter()
-                        .map(|f| (f.skill_id, f.error_code))
+                        .map(SkillUpdateApplyFailure::from_central_delete)
                         .collect(),
                     ..Default::default()
                 });
@@ -350,19 +372,19 @@ impl Command {
                             .map(|i| i.imported_skills.len())
                             .sum::<usize>(),
                     skipped: result.skipped_additions.len(),
-                    cancelled: false,
                     failures: result
                         .failed_repositories
                         .into_iter()
-                        .map(|r| (r.repository_id, None))
+                        .map(|r| SkillUpdateApplyFailure::new("repository", r.repository_id))
                         .chain(
                             result
                                 .delete_result
                                 .failed
                                 .into_iter()
-                                .map(|f| (f.skill_id, f.error_code)),
+                                .map(SkillUpdateApplyFailure::from_central_delete),
                         )
                         .collect(),
+                    ..Default::default()
                 });
                 inventory::get_skill_update_inventory(state, Some(scope))
                     .await

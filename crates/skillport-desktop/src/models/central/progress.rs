@@ -23,8 +23,22 @@ pub enum Status {
     Running,
     Cancelling,
     Completed,
+    Partial,
     Failed,
     Cancelled,
+}
+
+impl From<UpdateCenterJobStatus> for Status {
+    fn from(s: UpdateCenterJobStatus) -> Self {
+        use UpdateCenterJobStatus as S;
+        match s {
+            S::Started | S::Running => Self::Running,
+            S::Completed => Self::Completed,
+            S::Cancelled => Self::Cancelled,
+            S::Partial => Self::Partial,
+            S::Failed => Self::Failed,
+        }
+    }
 }
 
 impl Status {
@@ -179,6 +193,39 @@ impl Progress {
             ..Default::default()
         };
     }
+    // The operation can settle before the GPUI event queue delivers its terminal progress.
+    pub(super) fn settle_write(
+        &mut self,
+        id: &str,
+        summary: skillport_core::services::central_updates::inventory::WriteSummary,
+    ) {
+        let job = &mut self.updates;
+        if job.id != id {
+            return;
+        }
+        job.status = Status::from(summary.status());
+        job.completed = summary.completed();
+        job.total = job.completed + summary.unstarted;
+        job.succeeded = summary.succeeded;
+        job.failed = summary.failed;
+        job.skipped = summary.skipped;
+        if let Some(event) = &mut job.update {
+            event.status = summary.status();
+            event.total = job.total;
+            event.completed = job.completed;
+            event.failed = job.failed;
+            event.skipped = job.skipped;
+            event.succeeded = job.succeeded;
+            event.unstarted = summary.unstarted;
+            event.batch_failed = summary.batch_failed;
+            event.current_item = None;
+            event.batch_index = None;
+            event.batch_total = None;
+            event.sub_completed = None;
+            event.sub_total = None;
+        }
+    }
+
     pub fn finish_update(&mut self, id: &str, status: Status) {
         if self.updates.id == id {
             self.updates.status = status
@@ -217,7 +264,8 @@ impl Progress {
             .reduce(f32::max)?;
         Some((
             max,
-            self.jobs().any(|(_, job)| job.status == Status::Failed),
+            self.jobs()
+                .any(|(_, job)| matches!(job.status, Status::Failed | Status::Partial)),
         ))
     }
 
@@ -310,13 +358,7 @@ impl Progress {
                 }
             }
             CoreEvent::UpdateCenterJobProgress(p) if self.updates.id == p.job_id => {
-                use UpdateCenterJobStatus as S;
-                let status = match p.status {
-                    S::Started | S::Running => Running,
-                    S::Completed => Completed,
-                    S::Cancelled => Cancelled,
-                    S::Partial | S::Failed => Failed,
-                };
+                let status = Status::from(p.status);
                 self.updates.merge(
                     Job {
                         id: p.job_id.clone(),
@@ -483,6 +525,8 @@ mod tests {
                 succeeded: 1,
                 failed: 1,
                 skipped: 0,
+                unstarted: 0,
+                batch_failed: false,
                 current_item: Some("example-skill".into()),
                 batch_index: None,
                 batch_total: None,
@@ -503,6 +547,30 @@ mod tests {
         p.finish_update("apply", Status::Cancelled);
         p.receive(&event("apply"));
         assert_eq!(p.job(Family::Update).status, Status::Cancelled);
+        p.begin_update("late");
+        p.receive(&event("late"));
+        p.settle_write(
+            "late",
+            skillport_core::services::central_updates::inventory::WriteSummary {
+                succeeded: 2,
+                unstarted: 2,
+                cancelled: true,
+                ..Default::default()
+            },
+        );
+        p.receive(&event("late"));
+        let settled = p.job(Family::Update);
+        assert_eq!(
+            (
+                settled.status,
+                settled.completed,
+                settled.total,
+                settled.succeeded,
+                settled.failed
+            ),
+            (Status::Cancelled, 2, 4, 2, 0)
+        );
+        assert_eq!(settled.update.as_ref().unwrap().unstarted, 2);
     }
     #[test]
     fn a_check_keeps_every_repository_with_its_status_in_first_appearance_order() {

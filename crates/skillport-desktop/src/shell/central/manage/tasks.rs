@@ -63,6 +63,7 @@ impl TaskCenter {
             Status::Running => c::taskCenterStatusRunning,
             Status::Cancelling => c::taskCenterStatusCancelling,
             Status::Completed => c::taskCenterStatusCompleted,
+            Status::Partial => c::taskCenterStatusPartial,
             Status::Failed => c::taskCenterStatusFailed,
             Status::Cancelled => c::taskCenterStatusCancelled,
             Status::Idle => return div(),
@@ -103,6 +104,9 @@ impl TaskCenter {
                 Family::Ai => count(c::aiTagLowConfidence, j.reviews),
                 _ => count(c::updateSkipped, j.skipped),
             });
+        }
+        if family == Family::Update && j.status == Status::Cancelled && j.total > j.completed {
+            stats = stats.child(count(c::updateCenter::unstarted, j.total - j.completed));
         }
         row = row
             .child(ui::ProgressBar::new(
