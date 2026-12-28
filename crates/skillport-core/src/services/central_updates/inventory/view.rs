@@ -22,7 +22,6 @@ pub(crate) async fn get_skill_update_inventory_impl_scoped(
      */
 
     let scope_filter = InventoryScopeFilter::from_scope(pool, scope.clone()).await?;
-    pending_additions_repo::prune_orphaned_pending_additions(pool).await?;
     let entries = update_inventory_repo::list_skill_update_inventory_entries(
         pool,
         &inventory_id_for_scope(scope.as_ref()),
@@ -37,13 +36,14 @@ pub(crate) async fn get_skill_update_inventory_impl_scoped(
      * ========================================================================
      */
     let pending = match &scope_filter.pending {
-        PendingAdditionScope::All => pending_additions_repo::list_pending_additions(pool).await?,
-        PendingAdditionScope::Repositories(repository_ids) => {
-            let ids = repository_ids.iter().cloned().collect::<Vec<_>>();
-            pending_additions_repo::list_pending_additions_for_repos(pool, &ids).await?
+        PendingAdditionScope::All => {
+            pending_additions_repo::list_inventory_additions(pool, None).await?
+        }
+        PendingAdditionScope::Repositories(ids) => {
+            pending_additions_repo::list_inventory_additions(pool, Some(ids)).await?
         }
         PendingAdditionScope::SkillIds(skill_ids) => {
-            pending_additions_repo::list_pending_additions(pool)
+            pending_additions_repo::list_inventory_additions(pool, None)
                 .await?
                 .into_iter()
                 .filter(|p| skill_ids.contains(&p.skill_id))
