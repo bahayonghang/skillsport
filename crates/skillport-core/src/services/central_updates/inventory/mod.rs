@@ -47,6 +47,14 @@ mod apply;
 mod apply_steps;
 mod force;
 mod force_mirror;
+#[cfg(all(windows, feature = "test-support"))]
+mod holder_fixture;
+#[cfg(all(windows, feature = "test-support"))]
+pub use holder_fixture::held_update;
+mod holders;
+#[cfg(windows)]
+pub(crate) use holders::observe_holders;
+pub use holders::{HolderArea, HolderEntry, HolderObservation, HolderStatus};
 mod leftover_cleanup;
 mod mirror_review;
 mod persistence;

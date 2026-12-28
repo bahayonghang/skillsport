@@ -29,6 +29,7 @@ mod cleanup;
 mod edit;
 mod footer;
 mod frame;
+mod holders;
 mod inventory;
 mod list;
 mod presentation;
@@ -171,11 +172,17 @@ impl CentralPage {
         let preference = self.preferences.read(cx).sources.clone();
         let locked = Rc::new(Cell::new(false));
         let session = Rc::new(Session::default());
+        let holders = cx.new(|_| crate::models::central::updates::holders::Holders::default());
         let epoch = self.central.read(cx).target_epoch();
         let height = Rc::new(Cell::new(size::UPDATE_DIALOG_COMPACT_H));
         let page = cx.weak_entity();
         let local = self.target.read(cx).state().active().kind == TargetKind::Local;
         let view = cx.new(|cx: &mut Context<Center>| {
+            cx.observe(&holders, |this, _, cx| {
+                this.inline_rows = None;
+                cx.notify();
+            })
+            .detach();
             cx.observe_in(&self.target, w, |this, target, w, cx| {
                 if target.read(cx).state().active().id != this.library.target {
                     this.session.close();
@@ -185,6 +192,9 @@ impl CentralPage {
             })
             .detach();
             cx.observe_in(&self.central, w, |this, model, w, cx| {
+                if model.read(cx).mutating() {
+                    this.clear_holders(cx);
+                }
                 if model.read(cx).target_epoch() != this.epoch && !this.session.closed.get() {
                     this.session.close();
                     this.locked.set(false);
@@ -227,6 +237,7 @@ impl CentralPage {
                 .collect();
             let check_mode_focus = [cx.focus_handle(), cx.focus_handle()];
             Center {
+                holders: holders.clone(),
                 reset: None,
                 mirror: None,
                 rename,
@@ -290,6 +301,7 @@ impl CentralPage {
         .height_from(height)
         .body(view.clone())
         .on_close(move |_, cx| {
+            holders.update(cx, |model, cx| model.clear(cx));
             session.close();
             // The page or this view may be the one closing the dialog.
             let page = page.clone();
@@ -380,6 +392,7 @@ impl Drop for Session {
 }
 
 struct Center {
+    holders: Entity<crate::models::central::updates::holders::Holders>,
     reset: Option<reset::Preview>,
     mirror: Option<Arc<MirrorPlan>>,
     queued: Option<Arc<QueuedSync>>,
@@ -491,6 +504,7 @@ impl Center {
             return;
         }
         if self.tab != tab {
+            self.clear_holders(cx);
             self.tab = tab;
             self.reset_inventory_scroll();
         }
@@ -522,6 +536,7 @@ impl Center {
             return;
         }
         if pane != Pane::List {
+            self.clear_holders(cx);
             self.expanded = false;
         }
         if pane != Pane::Mirror {
@@ -623,6 +638,7 @@ impl Center {
         }
     }
     fn start(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
+        self.clear_holders(cx);
         let command = match (command, self.queued.as_ref()) {
             (Command::Load, Some(queue)) => Command::Confirm(queue.updates.clone()),
             (Command::Load, None) => {

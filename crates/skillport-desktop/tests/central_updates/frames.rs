@@ -8,6 +8,9 @@ use support::shell::{settle, Harness};
 
 #[path = "first_screen.rs"]
 mod first_screen;
+#[cfg(windows)]
+#[path = "holders.rs"]
+mod holders;
 #[path = "readback.rs"]
 pub(super) mod readback;
 
@@ -65,6 +68,8 @@ pub(super) fn check_frames_and_empty_states(
     reloads_keep_the_frame_until_data_arrives(cx, h, pool);
     empty_buckets_say_what_is_known(cx, h, pool);
     write_rows::check_write_results(cx, h, pool);
+    #[cfg(windows)]
+    holders::check(cx, h, pool);
     tap(cx, "skill-card-select-fail-skill-0");
     write_rows::leave_target(cx, h, pool);
 }

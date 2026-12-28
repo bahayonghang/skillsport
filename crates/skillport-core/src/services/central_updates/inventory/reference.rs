@@ -31,6 +31,7 @@ tokio::task_local! { static TARGET_EPOCH: u64; }
 pub struct WriteReference(Arc<Attempt>);
 struct Attempt {
     active: AtomicBool,
+    holder_area: Option<super::HolderArea>,
     target: String,
     target_kind: &'static str,
     epoch: Option<u64>,
@@ -88,6 +89,7 @@ impl WriteReference {
         };
         Self(Arc::new(Attempt {
             active: AtomicBool::new(true),
+            holder_area: None,
             target: crate::targets::LOCAL_TARGET_ID.into(),
             target_kind: "local",
             epoch: Some(epoch),
@@ -119,6 +121,18 @@ impl WriteReference {
         self.0.active.load(Ordering::Acquire)
             && self.0.target == target
             && self.0.epoch == Some(epoch)
+    }
+    /// 展示凭据或非目录交换错误不能触发系统查询。原请求被撤销时同步失效。
+    pub fn can_inspect_holders(&self, epoch: u64) -> bool {
+        cfg!(windows)
+            && self.0.holder_area.is_some()
+            && self.is_current(crate::targets::LOCAL_TARGET_ID, epoch)
+            && self.target_kind() == "local"
+            && matches!(self.journal(), JournalBinding::Bound(_))
+    }
+    #[cfg(windows)]
+    pub(super) fn holder_area(&self) -> Option<super::HolderArea> {
+        self.0.holder_area
     }
     pub fn target(&self) -> &str {
         &self.0.target
@@ -258,6 +272,11 @@ impl<'a> WriteRequest<'a> {
         };
         WriteReference(Arc::new(Attempt {
             active: AtomicBool::new(true),
+            holder_area: match diagnostic.phase.as_deref() {
+                Some("backup_rename" | "install_new") => Some(super::HolderArea::Current),
+                Some("restore_backup") => Some(super::HolderArea::Backup),
+                _ => None,
+            },
             target: self.fs.target_id().to_owned(),
             target_kind: self.fs.target_kind(),
             epoch: TARGET_EPOCH.try_with(|value| *value).ok(),

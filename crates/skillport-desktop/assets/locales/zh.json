@@ -2025,6 +2025,25 @@
       "metadata": "正在恢复标签与视图"
     },
     "updateCenter": {
+      "holders": {
+        "view": "查看占用",
+        "collapse": "收起占用",
+        "checking": "正在检查本机打开的文件和目录…",
+        "stop": "停止检查",
+        "again": "再次检查",
+        "found": "以下程序当前打开了文件或目录，不一定是此前更新失败的原因。",
+        "empty": "当前未发现占用。尚未重试更新。",
+        "partial": "检查未完成，部分位置或程序可能未列出。",
+        "restricted": "访问受限，无法检查占用。",
+        "unsupported": "当前系统或磁盘不支持检查占用。",
+        "timeout": "检查超时，结果可能不完整，请再次检查。",
+        "cancelled": "已停止检查。",
+        "expired": "本次检查已过期，请再次检查当前占用。",
+        "current": "技能目录",
+        "staging": "暂存目录",
+        "backup": "备份目录",
+        "entry": "{{program}}（PID {{pid}}） · {{area}}：{{location}}"
+      },
       "defer": "稍后处理",
       "returnToList": "返回列表",
       "keepAndDetach": "保留远程已移除的技能时，将解除它与远程来源的关联。",

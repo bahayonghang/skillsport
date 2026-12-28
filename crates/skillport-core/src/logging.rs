@@ -397,7 +397,7 @@ pub fn export_runtime_log_file(file_name: String) -> Result<String, LoggingError
     export_runtime_log_file_from_dir(&logs_dir(), &file_name)
 }
 
-fn export_runtime_log_file_from_dir(
+pub(crate) fn export_runtime_log_file_from_dir(
     log_dir: &Path,
     file_name: &str,
 ) -> Result<String, LoggingError> {

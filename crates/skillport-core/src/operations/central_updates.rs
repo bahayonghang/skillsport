@@ -24,6 +24,48 @@ use crate::services::central_updates::{
 use crate::services::github_import;
 use crate::AppState;
 
+use crate::services::central_updates::inventory::{
+    HolderObservation, HolderStatus, WriteReference,
+};
+
+/// 只读、限时、仅供当前窗口展示；不经可序列化的操作日志或 IPC 结果。
+pub async fn inspect_update_holders(
+    state: &AppState,
+    epoch: u64,
+    reference: &WriteReference,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+) -> HolderObservation {
+    #[cfg(not(windows))]
+    {
+        let _ = (state, epoch, reference, cancel);
+        HolderStatus::Unsupported.into()
+    }
+    #[cfg(windows)]
+    {
+        use crate::services::central_updates::inventory::observe_holders;
+        use crate::targets::{active_target_id, ActiveTarget, LOCAL_TARGET_ID};
+        if !reference.can_inspect_holders(epoch) {
+            return HolderStatus::Expired.into();
+        }
+        let inspect = async {
+            // 只读本机配置，不为远程目标建立连接、打开缓存或获取凭据。
+            if active_target_id(&state.db).await.ok().as_deref() != Some(LOCAL_TARGET_ID) {
+                return HolderStatus::Expired.into();
+            }
+            let result =
+                observe_holders(&state.db, &ActiveTarget::Local, epoch, reference, cancel).await;
+            if !reference.can_inspect_holders(epoch)
+                || active_target_id(&state.db).await.ok().as_deref() != Some(LOCAL_TARGET_ID)
+            {
+                return HolderStatus::Expired.into();
+            }
+            result
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(4), inspect)
+            .await
+            .unwrap_or_else(|_| HolderStatus::TimedOut.into())
+    }
+}
 fn reviewed_failure(definition: OperationDefinition) -> ReviewedFailure {
     ReviewedFailure::new(ReviewedDiagnostic::unexpected(definition))
 }

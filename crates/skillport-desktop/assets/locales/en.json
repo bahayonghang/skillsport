@@ -2025,6 +2025,25 @@
       "metadata": "Restoring tags and views"
     },
     "updateCenter": {
+      "holders": {
+        "view": "Check file use",
+        "collapse": "Hide file use",
+        "checking": "Checking open files and folders on this PC…",
+        "stop": "Stop checking",
+        "again": "Check again",
+        "found": "Open now. This does not show which program blocked the update.",
+        "empty": "No open files or folders found now. The update has not been retried.",
+        "partial": "The check was incomplete. Some locations or programs may be missing.",
+        "restricted": "Access denied. File use could not be checked.",
+        "unsupported": "This system or drive does not support checking file use.",
+        "timeout": "The check timed out. Results may be incomplete. Check again.",
+        "cancelled": "Check stopped.",
+        "expired": "This check has expired. Check again for current file use.",
+        "current": "Skill",
+        "staging": "Staged version",
+        "backup": "Backup",
+        "entry": "{{program}} (PID {{pid}}) · {{area}}: {{location}}"
+      },
       "defer": "Decide later",
       "returnToList": "Back to list",
       "keepAndDetach": "Keeping a missing skill removes its link to the remote source.",

@@ -8,29 +8,29 @@ use std::{
 #[test]
 #[ignore = "仅供隔离子进程持有测试目录"]
 fn hold_child_directory() {
-    let path = std::env::var_os("SKILLPORT_TEST_OPEN_CHILD").unwrap();
-    // FILE_FLAG_BACKUP_SEMANTICS；共享读、写和删除，只打开空子目录。
-    let handle = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(0x02000000)
-        .share_mode(7)
-        .open(path)
-        .unwrap();
+    let paths = std::env::var_os("SKILLPORT_TEST_OPEN_CHILD").unwrap();
+    // FILE_FLAG_BACKUP_SEMANTICS；共享读、写和删除。
+    let handles = std::env::split_paths(&paths)
+        .map(|path| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(0x02000000)
+                .share_mode(7)
+                .open(path)
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
     println!("DIRECTORY_READY");
     std::io::stdout().flush().unwrap();
-    std::io::stdin().read_exact(&mut [0]).unwrap();
-    drop(handle);
+    let _ = std::io::stdin().read_exact(&mut [0]);
+    drop(handles);
 }
 
-async fn blocked_write(force: bool) {
-    let home = TempDir::new().unwrap();
-    let (pool, cache) = fixture(home.path(), &["held", "free"]).await;
-    let root = home.path().join(".skillsmanage/skills");
-    let uid = db::get_skill_by_id(&pool, "held")
-        .await
-        .unwrap()
-        .unwrap()
-        .uid;
+fn hold(path: &Path) -> std::process::Child {
+    hold_all(&[path])
+}
+
+fn hold_all(paths: &[&Path]) -> std::process::Child {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--ignored",
@@ -41,7 +41,10 @@ async fn blocked_write(force: bool) {
                 .unwrap()
                 .1,
         ])
-        .env("SKILLPORT_TEST_OPEN_CHILD", root.join("held/scripts"))
+        .env(
+            "SKILLPORT_TEST_OPEN_CHILD",
+            std::env::join_paths(paths).unwrap(),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -49,8 +52,37 @@ async fn blocked_write(force: bool) {
     let mut output = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
     while !line.contains("DIRECTORY_READY") {
-        assert_ne!(output.read_line(&mut line).unwrap(), 0, "{line}");
+        assert_ne!(output.read_line(&mut line).unwrap(), 0);
     }
+    child.stdout = Some(output.into_inner());
+    child
+}
+
+fn release(mut child: std::process::Child) {
+    child.stdin.take().unwrap().write_all(&[1]).unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+async fn inspect(pool: &DbPool, reference: &WriteReference) -> HolderObservation {
+    observe_holders(
+        pool,
+        &ActiveTarget::Local,
+        73,
+        reference,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
+}
+async fn blocked_write(force: bool) {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["held", "free"]).await;
+    let root = home.path().join(".skillsmanage/skills");
+    let uid = db::get_skill_by_id(&pool, "held")
+        .await
+        .unwrap()
+        .unwrap()
+        .uid;
+    let mut child = hold(&root.join("held/scripts"));
     let ids = vec!["held".to_string(), "free".to_string()];
     let (phase, encoded) = if force {
         let result = force_update_central_skills_impl(
@@ -126,6 +158,337 @@ async fn blocked_write(force: bool) {
     assert_eq!(phase, "fs_staged");
 }
 
+#[tokio::test]
+async fn observes_only_the_live_child_handle() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["held"]).await;
+    let root = home.path().join(".skillsmanage/skills/held");
+    let child = hold(&root.join("scripts"));
+    let failure = apply(&pool, &cache, vec!["held".into()])
+        .await
+        .failures
+        .remove(0);
+    assert_eq!(failure.phase.as_deref(), Some("backup_rename"));
+    let reference = failure.reference.unwrap();
+    let observation = inspect(&pool, &reference).await;
+    let exe = std::env::current_exe().unwrap();
+    let basename = exe.file_name().unwrap().to_str().unwrap();
+    assert_eq!(observation.status, HolderStatus::Complete);
+    assert!(observation
+        .entries
+        .iter()
+        .any(|entry| entry.pid == child.id()
+            && entry.program == basename
+            && entry.location == "scripts"));
+    assert!(observation
+        .entries
+        .iter()
+        .all(|entry| entry.pid != std::process::id()));
+    let file = root.join("SKILL.md");
+    let two = hold_all(&[&file, &root.join("scripts")]);
+    let one = hold(&file);
+    let observation = inspect(&pool, &reference).await;
+    for (pid, location) in [
+        (child.id(), "scripts"),
+        (one.id(), "SKILL.md"),
+        (two.id(), "SKILL.md"),
+        (two.id(), "scripts"),
+    ] {
+        assert!(observation.entries.iter().any(|entry| entry.pid == pid
+            && entry.program == basename
+            && entry.area == HolderArea::Current
+            && entry.location == location));
+    }
+    release(child);
+    release(two);
+    let single = inspect(&pool, &reference).await;
+    assert_eq!(single.entries.len(), 1);
+    assert!(single.entries[0].pid == one.id());
+    release(one);
+    let after = inspect(&pool, &reference).await;
+    assert!(after.entries.is_empty());
+    assert_eq!(after.status, HolderStatus::Complete);
+    assert_eq!(std::fs::read(file).unwrap(), OLD);
+    let JournalBinding::Bound(op) = reference.journal() else {
+        panic!()
+    };
+    assert_eq!(
+        db::get_fs_db_operation(&pool, op)
+            .await
+            .unwrap()
+            .unwrap()
+            .phase,
+        "fs_staged"
+    );
+    reference.revoke();
+    assert_eq!(
+        inspect(&pool, &reference).await.status,
+        HolderStatus::Expired
+    );
+}
+
+async fn staged() -> (TempDir, DbPool, WriteReference) {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["held"]).await;
+    let mut result = INJECT
+        .scope(Fault::Backup, apply(&pool, &cache, vec!["held".into()]))
+        .await;
+    let reference = result.failures.remove(0).reference.unwrap();
+    (home, pool, reference)
+}
+
+fn capture() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
+    struct Buffer(Arc<Mutex<Vec<u8>>>);
+    impl Write for Buffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let bytes = Arc::new(Mutex::new(Vec::new()));
+    let sink = bytes.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_span_events(tracing_subscriber::fmt::format::FmtSpan::NEW)
+        .with_writer(move || Buffer(sink.clone()))
+        .finish();
+    (bytes, crate::test_support::capture_logs(subscriber))
+}
+
+#[tokio::test]
+async fn current_operation_is_read_only_and_private_even_in_diagnostic_exports() {
+    let (home, pool, reference) = staged().await;
+    let state = crate::test_support::app_state(pool.clone());
+    let dir = home
+        .path()
+        .join(".skillsmanage/skills/held/private-3a6d125");
+    std::fs::create_dir(&dir).unwrap();
+    let child = hold(&dir);
+    let pending = db::list_pending_fs_db_operations(&pool, "local")
+        .await
+        .unwrap();
+    let (logs, guard) = capture();
+    let observation = crate::operations::central_updates::inspect_update_holders(
+        &state,
+        73,
+        &reference,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await;
+    drop(guard);
+    let entry = observation
+        .entries
+        .iter()
+        .find(|e| e.pid == child.id())
+        .unwrap();
+    assert!(entry.location == "private-3a6d125");
+    release(child);
+    let check = |text: &str| {
+        assert!(!text.contains(&entry.program) && !text.contains(&entry.location));
+        assert!(!text.contains(&format!("pid={}", entry.pid)));
+        assert!(!text.contains(&format!("\"pid\":{}", entry.pid)));
+    };
+    let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+    assert!(logs.contains("update holder observation"));
+    check(&logs);
+    let name = "skillport-2026-06-03.log";
+    std::fs::write(home.path().join(name), logs).unwrap();
+    check(&crate::logging::export_runtime_log_file_from_dir(home.path(), name).unwrap());
+    let history = db::list_operation_logs(&pool, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(history.total, 0);
+    check(
+        &db::export_operation_logs_json(&pool, Default::default())
+            .await
+            .unwrap(),
+    );
+    assert!(
+        db::list_pending_fs_db_operations(&pool, "local")
+            .await
+            .unwrap()
+            == pending
+    );
+}
+
+#[tokio::test]
+async fn remote_targets_forged_identity_and_stale_sessions_never_start_the_probe() {
+    let (home, pool, reference) = staged().await;
+    let ssh = ActiveTarget::Ssh(Box::new(
+        serde_json::from_value(serde_json::json!({
+            "id":"ssh-lab", "label":"lab", "host":"invalid", "username":"test", "port":22,
+            "remoteHome":"/lab", "remoteOs":"Linux", "symlinkEnabled":false
+        }))
+        .unwrap(),
+    ));
+    let wsl = ActiveTarget::Wsl(Box::new(
+        serde_json::from_value(serde_json::json!({
+            "id":"wsl-lab", "label":"lab", "distribution":"lab", "remoteHome":"/lab",
+            "remoteOs":"Linux", "symlinkEnabled":false
+        }))
+        .unwrap(),
+    ));
+    let (logs, guard) = capture();
+    for (target, epoch) in [(ssh, 73), (wsl, 73), (ActiveTarget::Local, 74)] {
+        let result = observe_holders(
+            &pool,
+            &target,
+            epoch,
+            &reference,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await;
+        assert_eq!(result.status, HolderStatus::Expired);
+    }
+    let stopped = observe_holders(
+        &pool,
+        &ActiveTarget::Local,
+        73,
+        &reference,
+        Arc::new(AtomicBool::new(true)),
+    )
+    .await;
+    assert_eq!(stopped.status, HolderStatus::Cancelled);
+    let uid = reference.uid();
+    sqlx::query("UPDATE skills SET uid='different' WHERE id='held'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        inspect(&pool, &reference).await.status,
+        HolderStatus::Expired
+    );
+    sqlx::query("UPDATE skills SET uid=? WHERE id='held'")
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    crate::test_support::set_agent_dir(&pool, "central", home.path()).await;
+    assert_eq!(
+        inspect(&pool, &reference).await.status,
+        HolderStatus::Expired
+    );
+    crate::test_support::set_agent_dir(&pool, "central", &home.path().join(".skillsmanage/skills"))
+        .await;
+    let JournalBinding::Bound(id) = reference.journal() else {
+        panic!()
+    };
+    let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+    sqlx::query(
+        "UPDATE fs_db_operations SET manifest_json=json_set(manifest_json,'$.payload.staging',?)",
+    )
+    .bind(home.path().to_string_lossy().as_ref())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        inspect(&pool, &reference).await.status,
+        HolderStatus::Expired
+    );
+    sqlx::query("UPDATE fs_db_operations SET manifest_json=?")
+        .bind(&row.manifest_json)
+        .execute(&pool)
+        .await
+        .unwrap();
+    db::transition_fs_db_operation(&pool, id, "fs_staged", "rolled_back")
+        .await
+        .unwrap();
+    db::insert_fs_db_operation(
+        &pool,
+        db::NewFsDbOperation {
+            id: "different",
+            batch_id: None,
+            target_id: "local",
+            target_kind: "local",
+            operation_kind: "central_delete",
+            skill_id: "held",
+            manifest_version: 1,
+            manifest_json: "{}",
+            old_fingerprint: None,
+            new_fingerprint: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        inspect(&pool, &reference).await.status,
+        HolderStatus::Expired
+    );
+    drop(guard);
+    let text = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+    assert!(!text.contains("update holder observation"));
+}
+
+#[tokio::test]
+async fn deny_reparse_hops_and_marker_access_without_returning_outside_owners() {
+    let (home, pool, reference) = staged().await;
+    let root = home.path().join(".skillsmanage/skills");
+    let JournalBinding::Bound(id) = reference.journal() else {
+        panic!()
+    };
+    let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&row.manifest_json).unwrap();
+    let marker = manifest["payload"]["marker"].as_str().unwrap();
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(marker)
+        .unwrap();
+    assert_eq!(
+        inspect(&pool, &reference).await.status,
+        HolderStatus::Restricted
+    );
+    drop(file);
+    let outside = home.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    let child = hold(&outside);
+    crate::test_support::symlink_dir(&outside, &root.join("held/external"));
+    let rejected = inspect(&pool, &reference).await;
+    assert!(rejected.entries.is_empty());
+    assert_eq!(rejected.status, HolderStatus::Expired);
+    release(child);
+}
+
+#[tokio::test]
+async fn results_are_truncated_instead_of_reporting_an_exhaustive_observation() {
+    let (home, pool, reference) = staged().await;
+    let paths = (0..36)
+        .map(|i| {
+            let dir = home
+                .path()
+                .join(format!(".skillsmanage/skills/held/sub-{i}"));
+            std::fs::create_dir(&dir).unwrap();
+            dir
+        })
+        .collect::<Vec<_>>();
+    let child = hold_all(&paths.iter().map(|p| p.as_path()).collect::<Vec<_>>());
+    let partial = inspect(&pool, &reference).await;
+    assert_eq!(partial.status, HolderStatus::Partial);
+    assert_eq!(partial.entries.len(), 12);
+    assert!(partial.entries.iter().all(|e| e.pid == child.id()));
+    release(child);
+}
+#[tokio::test]
+async fn busy_database_times_out_with_no_observation() {
+    let (_home, _pool, reference) = staged().await;
+    let pool = crate::test_support::mem_pool_single_conn().await;
+    let state = crate::test_support::app_state(pool.clone());
+    let _held = pool.acquire().await.unwrap();
+    tokio::time::pause();
+    let result = crate::operations::central_updates::inspect_update_holders(
+        &state,
+        73,
+        &reference,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await;
+    assert_eq!(result.status, HolderStatus::TimedOut);
+    assert!(result.entries.is_empty());
+}
 #[tokio::test]
 async fn normal_held_child_blocks_only_its_parent() {
     blocked_write(false).await;
