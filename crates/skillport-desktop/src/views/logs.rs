@@ -29,7 +29,12 @@ impl Diagnostic {
         let Some(object) = value.as_object() else {
             return result;
         };
+        let mut projected = Vec::new();
         let items = value["failureItems"].as_array();
+        result.truncated = value["failureItemsTruncated"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or_default();
         if let Some(rows) = items.or_else(|| value["failureCodes"].as_array()) {
             for item in rows {
                 let code = if items.is_some() {
@@ -37,29 +42,42 @@ impl Diagnostic {
                 } else {
                     item
                 };
-                if let Some(code) = code.as_str().filter(|code| is_reviewed_ipc_code(code)) {
+                if let Some(code) = code.as_str().filter(|code| reviewed_failure_code(code)) {
                     if result.failures.len() < 50 {
-                        result.failures.push(code.to_owned());
+                        result.failures.push(code.to_string());
+                        projected.push(project_reason(item, code));
                     } else {
-                        result.truncated += 1;
+                        result.truncated = result.truncated.saturating_add(1);
                     }
                 }
+            }
+        }
+        if !projected.is_empty() {
+            result
+                .safe
+                .insert("failureItems".into(), Value::Array(projected));
+        }
+        if let Some(rows) = value["batchFailures"].as_array() {
+            let reasons = rows
+                .iter()
+                .filter_map(|item| {
+                    let code = item["errorCode"]
+                        .as_str()
+                        .filter(|code| reviewed_failure_code(code))?;
+                    Some(project_reason(item, code))
+                })
+                .take(50)
+                .collect::<Vec<_>>();
+            if !reasons.is_empty() {
+                result
+                    .safe
+                    .insert("batchFailures".into(), Value::Array(reasons));
             }
         }
         for (key, value) in object {
             if reviewed(key, value) {
                 result.safe.insert(key.clone(), value.clone());
             }
-        }
-        if !result.failures.is_empty() {
-            let failures = result
-                .failures
-                .iter()
-                .map(|code| json!({"errorCode":code}))
-                .collect();
-            result
-                .safe
-                .insert("failureItems".into(), Value::Array(failures));
         }
         if result.truncated > 0 {
             result
@@ -90,6 +108,89 @@ impl Diagnostic {
         }
         serde_json::to_string_pretty(&self.safe).ok()
     }
+}
+
+fn update_phase(value: &Value) -> bool {
+    use skillport_core::services::central_updates::CentralUpdateFailurePhase;
+    value.as_str().is_some()
+        && <CentralUpdateFailurePhase as serde::Deserialize>::deserialize(value).is_ok()
+}
+
+fn reviewed_failure_code(code: &str) -> bool {
+    is_reviewed_ipc_code(code)
+        || matches!(
+            code,
+            "central_updates.access_denied"
+                | "central_updates.sharing_violation"
+                | "central_updates.source_unavailable"
+                | "central_updates.item_failure"
+                | "central_updates.update_failed"
+                | "central_updates.import_addition_failed"
+                | "central_updates.skip_addition_failed"
+                | "central_updates.unskip_addition_failed"
+                | "central_updates.keep_missing_failed"
+                | "central_updates.delete_missing_failed"
+                | "central_updates.remove_platform_duplicate_failed"
+                | "central_updates.remove_deleted_platform_copy_failed"
+                | "central_operation.update_old_fingerprint"
+                | "central_operation.update_staging_fingerprint"
+                | "central_operation.update_remote_fingerprint"
+                | "central_operation.update_swap_collision"
+                | "central_operation.update_remote_swap"
+                | "central_operation.update_remote_stage"
+                | "central_operation.update_remote_finalize"
+        )
+        || code
+            .strip_prefix("central_updates.")
+            .and_then(|s| s.strip_suffix("_failed"))
+            .is_some_and(|phase| update_phase(&json!(phase)))
+}
+
+fn project_reason(item: &Value, code: &str) -> Value {
+    let mut row = json!({"errorCode":code});
+    for field in ["step", "phase", "originalPhase", "commit", "errorCategory"] {
+        let v = &item[field];
+        let s = v.as_str().unwrap_or_default();
+        let safe = match field {
+            "step" => matches!(
+                s,
+                "mirror"
+                    | "force_update"
+                    | "update"
+                    | "import_addition"
+                    | "repository"
+                    | "delete_missing"
+                    | "keep_missing"
+                    | "skip_addition"
+                    | "unskip_addition"
+                    | "remove_platform_duplicate"
+                    | "remove_deleted_platform_copy"
+            ),
+            "phase" | "originalPhase" => update_phase(v),
+            "commit" => matches!(s, "not_committed" | "committed" | "unknown"),
+            "errorCategory" => matches!(
+                s,
+                "central_updates.access_denied"
+                    | "central_updates.sharing_violation"
+                    | "central_updates.remote"
+                    | "central_updates.io"
+                    | "central_updates.db"
+                    | "central_updates.central_operation"
+                    | "central_updates.central_mutation"
+                    | "central_updates.installation"
+                    | "central_updates.item_failure"
+                    | "central_updates.remote_skill_load"
+                    | "central_updates.validation"
+                    | "github_import.http"
+                    | "github_import.network"
+            ),
+            _ => false,
+        };
+        if safe {
+            row[field] = v.clone();
+        }
+    }
+    row
 }
 
 fn reviewed(key: &str, value: &Value) -> bool {
@@ -156,6 +257,7 @@ fn reviewed(key: &str, value: &Value) -> bool {
         | "total"
         | "totalSkills"
         | "truncatedCount"
+        | "unstartedCount"
         | "unchanged"
         | "unlinked"
         | "updated" => value.is_number(),

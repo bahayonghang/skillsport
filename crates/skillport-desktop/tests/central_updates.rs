@@ -3,6 +3,8 @@
 mod frames;
 #[path = "central_updates/progress.rs"]
 mod progress;
+#[path = "central_updates/results.rs"]
+mod results;
 mod support;
 use gpui::{
     point, px, size, Bounds, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
@@ -728,6 +730,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     cx: &mut TestAppContext,
 ) {
     cx.executor().allow_parking();
+    results::localized_results();
     let dir = tempfile::tempdir().unwrap();
     paths::set_app_data_dir_override(dir.path()).unwrap();
     let core = CoreState::pending();
@@ -1961,7 +1964,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         }
         assert!(
             cx.debug_bounds("update-error-4").is_some(),
-            "failure details list must scroll to the last failure row"
+            "failure details list must scroll to the last failure row; list={err_list:?}, first={:?}, counts={:?}",cx.debug_bounds("update-error-0"),cx.update(|_,cx|{let j=h.central.read(cx).tasks().job(skillport_desktop::models::central::progress::Family::Update);(j.succeeded,j.failed,j.skipped)})
         );
         let err4 = cx.debug_bounds("update-error-4").unwrap();
         assert!(
@@ -3578,7 +3581,7 @@ fn a_write_keeps_the_choices_of_the_remaining_items(
         tap(cx, "approve-decisions");
         let report = Report {
             succeeded,
-            failures: (0..failed).map(|i| (format!("item-{i}"), None)).collect(),
+            failures: (0..failed).map(|i| skillport_core::services::central_updates::inventory::SkillUpdateApplyFailure::new("update",format!("item-{i}"))).collect(),
             ..Default::default()
         };
         frames::answer(

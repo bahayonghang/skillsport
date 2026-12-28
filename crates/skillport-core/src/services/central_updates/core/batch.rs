@@ -191,6 +191,7 @@ pub(crate) async fn update_skills_batch_with_observer(
     let batch_id = uuid::Uuid::new_v4().to_string();
     let total_plans = plans.len();
     let mut prepared = Vec::with_capacity(total_plans);
+    let mut operation_ids = vec![None; total_plans];
     async {
         for (index, plan) in plans.into_iter().enumerate() {
             if results[index].is_some() {
@@ -322,6 +323,7 @@ pub(crate) async fn update_skills_batch_with_observer(
     let mut copies_pending = Vec::new();
     let commit_total = prepared.len();
     for (commit_idx, update) in prepared.into_iter().enumerate() {
+        operation_ids[update.index] = Some(update.operation_id.clone());
         let stage_result = stage_results
             .remove(&update.operation_id)
             .unwrap_or_else(|| {
@@ -375,16 +377,23 @@ pub(crate) async fn update_skills_batch_with_observer(
     skill_ids
         .into_iter()
         .zip(results)
-        .map(|(skill_id, result)| SkillUpdateBatchOutcome {
-            skill_id: skill_id.clone(),
-            result: result.unwrap_or_else(|| {
-                Err(CentralUpdateItemError::new(
-                    CentralUpdateFailurePhase::ResultFinalization,
-                    CentralUpdatesError::Batch(format!(
-                        "Central update returned no outcome for skill '{skill_id}'."
-                    )),
-                ))
-            }),
+        .zip(operation_ids)
+        .map(|((skill_id, mut result), id)| {
+            if let (Some(Err(error)), Some(id)) = (&mut result, id) {
+                error.journal =
+                    crate::services::central_updates::inventory::JournalBinding::Bound(id);
+            }
+            SkillUpdateBatchOutcome {
+                skill_id: skill_id.clone(),
+                result: result.unwrap_or_else(|| {
+                    Err(CentralUpdateItemError::new(
+                        CentralUpdateFailurePhase::ResultFinalization,
+                        CentralUpdatesError::Batch(format!(
+                            "Central update returned no outcome for skill '{skill_id}'."
+                        )),
+                    ))
+                }),
+            }
         })
         .collect()
 }
@@ -463,23 +472,14 @@ async fn commit_staged_update(
         )
     })?;
     if let Err(error) = fs.swap_operation_update(&update.manifest).await {
-        transaction.rollback().await.map_err(|rollback_error| {
-            phased_item_error(
-                update.index,
-                CentralUpdateFailurePhase::Stage,
-                rollback_error.into(),
-            )
+        let item = CentralUpdateItemError::new(CentralUpdateFailurePhase::Swap, error);
+        transaction.rollback().await.map_err(|e| {
+            phased_item_error(update.index, CentralUpdateFailurePhase::Recovery, e.into())
         })?;
-        record_update_error(pool, &update.operation_id, &error)
+        record_update_error(pool, &update.operation_id, item.error())
             .await
-            .map_err(|record_error| {
-                phased_item_error(update.index, CentralUpdateFailurePhase::Stage, record_error)
-            })?;
-        return Err(phased_item_error(
-            update.index,
-            CentralUpdateFailurePhase::Stage,
-            error,
-        ));
+            .map_err(|e| phased_item_error(update.index, CentralUpdateFailurePhase::Recovery, e))?;
+        return Err((update.index, item));
     }
     let apply_result = async {
         fs_db_operations_repo::transition_fs_db_operation_in_transaction(
@@ -535,19 +535,37 @@ async fn commit_staged_update(
     #[cfg(not(test))]
     let commit_result = transaction.commit().await;
 
+    #[cfg(test)]
+    let lose_commit_reply = crate::services::central_updates::write_fault::current()
+        == Some(crate::services::central_updates::write_fault::Fault::CommitUnknown);
+    #[cfg(test)]
+    let commit_result = if lose_commit_reply && commit_result.is_ok() {
+        Err(sqlx::Error::Protocol(
+            "commit acknowledgement unavailable".into(),
+        ))
+    } else {
+        commit_result
+    };
     if let Err(error) = commit_result {
-        let commit_is_visible =
-            fs_db_operations_repo::get_fs_db_operation(pool, &update.operation_id)
-                .await
-                .map_err(|error| {
-                    phased_item_error(
-                        update.index,
-                        CentralUpdateFailurePhase::DatabaseCommit,
-                        error.into(),
-                    )
-                })?
-                .is_some_and(|row| row.phase == "db_committed");
-        if !commit_is_visible {
+        let row = fs_db_operations_repo::get_fs_db_operation(pool, &update.operation_id).await;
+        #[cfg(test)]
+        let row = if lose_commit_reply {
+            Err(sqlx::Error::Protocol("commit read-back unavailable".into()))
+        } else {
+            row
+        };
+        let phase = match &row {
+            Ok(Some(row)) => row.phase.as_str(),
+            _ => "unknown",
+        };
+        if phase != "db_committed" && phase != "fs_staged" {
+            return Err(phased_item_error(
+                update.index,
+                CentralUpdateFailurePhase::CommitUnknown,
+                error.into(),
+            ));
+        }
+        if phase == "fs_staged" {
             let error = rollback_staged_after_db_failure(
                 pool,
                 fs,

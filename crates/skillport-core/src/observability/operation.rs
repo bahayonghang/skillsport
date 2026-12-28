@@ -17,7 +17,7 @@ mod reviewed;
 mod safe_values;
 pub use reviewed::{ReviewedDiagnostic, ReviewedFailure};
 pub use safe_values::{
-    SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult,
+    SafeDetailKey, SafeDiagnosticLabel, SafeFailureItem, SafeIdentifier, SafeOperationResult, SafeWriteFailure,
 };
 use safe_values::{SafeDetailValue, MAX_SAFE_DETAIL_ITEMS};
 
@@ -223,6 +223,7 @@ impl From<OperationTarget> for OperationContext {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationStatus {
     Succeeded,
+    Failed,
     Partial,
     Cancelled,
 }
@@ -231,6 +232,7 @@ impl OperationStatus {
     const fn as_str(self) -> &'static str {
         match self {
             Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
             Self::Partial => "partial",
             Self::Cancelled => "cancelled",
         }
@@ -444,6 +446,7 @@ fn safe_result_details(
                     .map(|label| Value::String(label.into_string()))
                     .collect(),
             ),
+            SafeDetailValue::WriteFailures(items) => serde_json::json!(items),
             SafeDetailValue::FailureItems(items) => Value::Array(
                 items
                     .into_iter()

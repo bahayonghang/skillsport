@@ -19,6 +19,13 @@ pub enum CentralUpdateFailurePhase {
     Recovery,
     Prepare,
     Stage,
+    SourceFetch,
+    Fingerprint,
+    BackupRename,
+    InstallNew,
+    RestoreBackup,
+    Swap,
+    CommitUnknown,
     DatabaseCommit,
     CopyRefresh,
     ResultFinalization,
@@ -32,6 +39,13 @@ impl CentralUpdateFailurePhase {
             Self::Recovery => "recovery",
             Self::Prepare => "prepare",
             Self::Stage => "stage",
+            Self::SourceFetch => "source_fetch",
+            Self::Fingerprint => "fingerprint",
+            Self::BackupRename => "backup_rename",
+            Self::InstallNew => "install_new",
+            Self::RestoreBackup => "restore_backup",
+            Self::Swap => "swap",
+            Self::CommitUnknown => "commit_unknown",
             Self::DatabaseCommit => "database_commit",
             Self::CopyRefresh => "copy_refresh",
             Self::ResultFinalization => "result_finalization",
@@ -44,12 +58,39 @@ impl CentralUpdateFailurePhase {
 pub(crate) struct CentralUpdateItemError {
     pub(crate) phase: CentralUpdateFailurePhase,
     error: Arc<CentralUpdatesError>,
+    pub(crate) journal: super::inventory::JournalBinding,
 }
 
 impl CentralUpdateItemError {
     pub(crate) fn new(phase: CentralUpdateFailurePhase, error: CentralUpdatesError) -> Self {
+        let phase = match &error {
+            CentralUpdatesError::Swap { phase, .. } => *phase,
+            CentralUpdatesError::CentralOperation(
+                crate::services::central_operation::CentralOperationError::RecoveryCollision {
+                    code:
+                        "update_staging_fingerprint"
+                        | "update_old_fingerprint"
+                        | "update_swap_collision"
+                        | "update_remote_fingerprint",
+                },
+            ) if matches!(
+                phase,
+                CentralUpdateFailurePhase::Stage | CentralUpdateFailurePhase::Swap
+            ) =>
+            {
+                CentralUpdateFailurePhase::Fingerprint
+            }
+            _ => phase,
+        };
         Self {
             phase,
+            journal: if matches!(phase, CentralUpdateFailurePhase::Recovery)
+                || matches!(error, CentralUpdatesError::Db(_))
+            {
+                super::inventory::JournalBinding::Unknown
+            } else {
+                super::inventory::JournalBinding::NotCreated
+            },
             error: Arc::new(error),
         }
     }
@@ -98,6 +139,10 @@ pub struct CentralSkillUpdateFailure {
     #[serde(default)]
     pub phase: Option<CentralUpdateFailurePhase>,
     #[serde(default)]
+    pub old_version_verified: bool,
+    #[serde(skip)]
+    pub reference: Option<super::inventory::WriteReference>,
+    #[serde(default)]
     pub error_code: Option<String>,
     #[serde(default)]
     pub error_category: Option<String>,
@@ -110,7 +155,20 @@ impl CentralSkillUpdateFailure {
         Self {
             skill_id,
             phase: Some(error.phase),
-            error_code: Some(error.error().stable_error_code()),
+            old_version_verified: matches!(
+                error.error(),
+                CentralUpdatesError::Swap {
+                    old_verified: true,
+                    ..
+                }
+            ),
+            reference: None,
+            error_code: Some(match error.error().stable_error_code() {
+                code if code == "central_updates.update_failed" => {
+                    format!("central_updates.{}_failed", error.phase.as_str())
+                }
+                code => code,
+            }),
             error_category: Some(error.error().diagnostic_category().to_string()),
             error: error.error().public_update_message().to_string(),
         }
@@ -120,6 +178,8 @@ impl CentralSkillUpdateFailure {
         Self {
             skill_id,
             phase: Some(CentralUpdateFailurePhase::DecisionApply),
+            old_version_verified: false,
+            reference: None,
             error_code: Some("central_updates.update_failed".to_string()),
             error_category: Some("central_updates.remote_skill_load".to_string()),
             error: "This update item could not be applied.".to_string(),

@@ -326,17 +326,18 @@ fn refresh_mode_name(mode: SkillRefreshMode) -> &'static str {
 pub(super) async fn prune_applied_inventory_entries(
     pool: &DbPool,
     result: &SkillUpdateApplyResult,
-) {
+) -> Result<(), CentralUpdatesError> {
     let mut ids = Vec::new();
     ids.extend(result.updated_skill_ids.clone());
     ids.extend(result.kept_missing_skill_ids.clone());
     ids.extend(result.deleted_skill_ids.clone());
     ids.extend(result.imported_skill_ids.clone());
     if !ids.is_empty() {
-        let _ = update_inventory_repo::delete_skill_update_inventory_entries_for_skills(
+        update_inventory_repo::delete_skill_update_inventory_entries_for_skills(
             pool,
             &normalize_ids(ids),
         )
-        .await;
+        .await?;
     }
+    Ok(())
 }

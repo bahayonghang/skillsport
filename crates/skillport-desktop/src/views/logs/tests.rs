@@ -22,6 +22,25 @@ fn malformed_or_unreviewed_fields_never_reach_the_dialog_or_clipboard() {
     assert_eq!(value["retryable"], true);
 }
 
+#[test]
+fn writes_keep_stage_and_truncation_but_export_no_identifiers_or_dynamic_labels() {
+    let secret = "ghp_private_value";
+    let input = json!({"failureItemsTruncated":1,"unstartedCount":3,"failureItems":[
+        {"step":"mirror","identifier":secret,"phase":"restore_backup","originalPhase":"install_new","commit":"not_committed","errorCode":"central_updates.access_denied","errorCategory":secret,"reference":secret,"operationId":secret},
+        {"step":secret,"errorCode":"central_updates.stage_failed","phase":secret,"commit":secret},
+        {"errorCode":"central_updates.ghp_private_value_failed"}
+    ],"batchFailures":[{"errorCode":"central_updates.update_failed","phase":"result_finalization","manifest":secret}]});
+    let diag = Diagnostic::parse(Some(&input.to_string()));
+    assert_eq!(diag.truncated, 1);
+    let text = diag.pretty().unwrap();
+    assert!(!text.contains(secret));
+    let data: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(data["unstartedCount"], 3);
+    assert_eq!(data["failureItems"][0]["phase"], "restore_backup");
+    assert_eq!(data["failureItems"][0]["originalPhase"], "install_new");
+    assert_eq!(data["batchFailures"][0]["phase"], "result_finalization");
+}
+
 fn entry(status: &str, time: &str, duration: Option<i64>) -> OperationLogEntry {
     serde_json::from_value(
         json!({"id":"legacy","status":status,"createdAt":time,"durationMs":duration,

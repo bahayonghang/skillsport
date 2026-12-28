@@ -517,7 +517,12 @@ fn confirmations_and_results_have_their_frame(
     let report = |failures: usize| Report {
         succeeded: 1,
         failures: (0..failures)
-            .map(|i| (format!("uc08-failure-{i}"), None))
+            .map(|i| {
+                skillport_core::services::central_updates::inventory::SkillUpdateApplyFailure::new(
+                    "update",
+                    format!("uc08-failure-{i}"),
+                )
+            })
             .collect(),
         ..Default::default()
     };

@@ -146,7 +146,14 @@ async fn apply_remove_deleted_platform_copies_local(
         Err(error) => {
             let mut failed_paths = 0usize;
             for removal in &removals {
-                push_leftover_lock_failure(result, &removal.agent_id, &removal.skill_id, &error);
+                for _ in &removal.paths {
+                    push_leftover_lock_failure(
+                        result,
+                        &removal.agent_id,
+                        &removal.skill_id,
+                        &error,
+                    );
+                }
                 failed_paths += removal.paths.len().max(1);
             }
             if let Some(tracker) = tracker {
@@ -162,9 +169,9 @@ async fn apply_remove_deleted_platform_copies_local(
         let label = format!("{}::{}", removal.agent_id, removal.skill_id);
         let path_count = removal.paths.len().max(1);
         if !is_agent_allowed(&removal.agent_id, allowed_agent_ids) {
-            result.failures.push(SkillUpdateApplyFailure::new(
-                "remove_deleted_platform_copy",
-                label.clone(),
+            result.failures.extend(std::iter::repeat_n(
+                SkillUpdateApplyFailure::new("remove_deleted_platform_copy", label.clone()),
+                path_count,
             ));
             if let Some(tracker) = tracker {
                 tracker.record_outcome(0, path_count, 0, Some(&label));
@@ -217,10 +224,6 @@ fn push_leftover_failure(
             CentralUpdateFailurePhase::DecisionApply,
             error,
         ));
-}
-
-fn leftover_cancel_error() -> CentralUpdatesError {
-    CentralUpdatesError::BatchCancelled
 }
 
 fn push_leftover_lock_failure(

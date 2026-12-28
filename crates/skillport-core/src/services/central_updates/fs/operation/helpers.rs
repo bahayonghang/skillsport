@@ -1,6 +1,30 @@
 use super::*;
 use crate::fs_util::rename_with_retry;
 
+pub(super) fn remote_swap_result(output: &str) -> Result<(), CentralUpdatesError> {
+    use crate::services::central_updates::CentralUpdateFailurePhase as Phase;
+    let phase = match output.trim() {
+        "BACKUP_FAILED" => Some(Phase::BackupRename),
+        "INSTALL_FAILED" => Some(Phase::InstallNew),
+        "RESTORE_FAILED" => Some(Phase::RestoreBackup),
+        _ => None,
+    };
+    if let Some(phase) = phase {
+        return Err(CentralUpdatesError::Swap {
+            phase,
+            source: None,
+            old_verified: false,
+        });
+    }
+    if output.trim() != "SWAPPED" {
+        return Err(CentralOperationError::Remote {
+            code: "update_remote_swap_protocol",
+        }
+        .into());
+    }
+    Ok(())
+}
+
 pub(super) fn stage_local(
     manifest: &UpdateManifest,
     files: &[super::super::RemoteSkillFile],
@@ -37,7 +61,14 @@ pub(super) fn stage_local(
     Ok(())
 }
 
-pub(super) fn swap_local(manifest: &UpdateManifest) -> Result<(), CentralUpdatesError> {
+pub(super) fn swap_local(
+    manifest: &UpdateManifest,
+    #[cfg(test)] fault: Option<Fault>,
+) -> Result<(), CentralUpdatesError> {
+    #[cfg(test)]
+    if fault == Some(Fault::Fingerprint) {
+        std::fs::write(Path::new(&manifest.staging).join("tampered"), b"conflict").unwrap();
+    }
     let target = Path::new(&manifest.target);
     let staging = Path::new(&manifest.staging);
     let backup = Path::new(&manifest.backup);
@@ -64,23 +95,36 @@ pub(super) fn swap_local(manifest: &UpdateManifest) -> Result<(), CentralUpdates
         }
         .into());
     }
-    if manifest.had_target {
-        rename_with_retry(target, backup)
-            .map_err(|error| CentralUpdatesError::io("Failed to stage update backup", error))?;
-    }
-    if let Err(error) = rename_with_retry(staging, target) {
-        if manifest.had_target {
-            rename_with_retry(backup, target).map_err(|restore_error| {
-                CentralUpdatesError::io(
-                    "Failed to restore update backup after swap failure",
-                    restore_error,
-                )
-            })?;
+    use crate::services::central_updates::CentralUpdateFailurePhase as Phase;
+    let failed = |phase, source| CentralUpdatesError::Swap {
+        phase,
+        source: Some(source),
+        old_verified: manifest.had_target
+            && phase != Phase::RestoreBackup
+            && hash_local_directory(target)
+                .is_ok_and(|actual| Some(&actual) == manifest.old_fingerprint.as_ref()),
+    };
+    let rename = |from: &Path, to: &Path, _phase: Phase| {
+        #[cfg(test)]
+        if matches!(
+            (fault, _phase),
+            (Some(Fault::Backup), Phase::BackupRename)
+                | (Some(Fault::Install | Fault::Restore), Phase::InstallNew)
+                | (Some(Fault::Restore), Phase::RestoreBackup)
+        ) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
         }
-        return Err(CentralUpdatesError::io(
-            "Failed to swap staged Central update",
-            error,
-        ));
+        rename_with_retry(from, to)
+    };
+    if manifest.had_target {
+        rename(target, backup, Phase::BackupRename).map_err(|e| failed(Phase::BackupRename, e))?;
+    }
+    if let Err(error) = rename(staging, target, Phase::InstallNew) {
+        if manifest.had_target {
+            rename(backup, target, Phase::RestoreBackup)
+                .map_err(|e| failed(Phase::RestoreBackup, e))?;
+        }
+        return Err(failed(Phase::InstallNew, error));
     }
     Ok(())
 }

@@ -1,4 +1,8 @@
 use super::*;
+use crate::views::central::updates::{failure_action, failure_message};
+use skillport_core::services::central_updates::inventory::{
+    UpdateCenterJobKind, UpdateCenterJobStatus,
+};
 use skillport_core::services::central_updates::inventory::{
     UpdateCenterJobPhase as Phase, UpdateCenterJobProgressPayload,
 };
@@ -114,12 +118,11 @@ impl Center {
             return stack();
         };
         let message = t_with(
-            if r.cancelled {
-                u::applyCancelled
-            } else if !r.failures.is_empty() {
-                u::applyPartialFailure
-            } else {
-                u::applySuccess
+            match r.summary().status() {
+                UpdateCenterJobStatus::Cancelled => u::applyCancelled,
+                UpdateCenterJobStatus::Failed => u::applyFailed,
+                UpdateCenterJobStatus::Partial => u::applyPartialFailure,
+                _ => u::applySuccess,
             },
             &[
                 ("succeeded", &r.succeeded.to_string()),
@@ -127,12 +130,28 @@ impl Center {
                 ("failed", &r.failures.len().to_string()),
             ],
         );
-        let summary = line()
-            .debug_selector(|| "update-result".into())
-            .child(message)
-            .child(note(count(u::progress::skipped, r.skipped), cx));
+        let mut summary = line().flex_wrap().debug_selector(|| "update-result".into());
+        if let Some(kind @ (UpdateCenterJobKind::ForceUpdate | UpdateCenterJobKind::ForceMirror)) =
+            r.kind
+        {
+            summary = summary.child(t(if kind == UpdateCenterJobKind::ForceUpdate {
+                u::forceAction
+            } else {
+                u::mirrorAction
+            }));
+        }
+        summary = summary.child(message);
+        if r.skipped > 0 {
+            summary = summary.child(note(count(u::progress::skipped, r.skipped), cx));
+        }
+        if r.cancelled {
+            summary = summary.child(note(count(u::unstarted, r.unstarted), cx));
+        }
+        if !r.batch_failures.is_empty() {
+            summary = summary.child(t(u::batchFailed));
+        }
 
-        let n = r.failures.len();
+        let n = r.failures.len() + r.batch_failures.len();
         let mut actions = line();
         if n > 0 {
             actions = actions.child(tagged(
@@ -168,36 +187,81 @@ impl Center {
     }
 
     pub(super) fn result_errors(&mut self, cx: &mut Context<Self>) -> Div {
-        let n = self.report.as_ref().map_or(0, |r| r.failures.len());
-        let sizes = self.aux_rows.sizes(n);
-        let list = ui::virtual_list(cx.entity(), "update-errors", sizes, |m, range, _, cx| {
-            range
-                .map(|i| {
-                    let (label, code) = &m.report.as_ref().unwrap().failures[i];
-                    let message = code
-                        .as_deref()
-                        .map(|code| {
-                            i18n::format_backend_error(&skillport_core::ipc_error::IpcError::from(
-                                format!("{code}:"),
+        let Some(report) = &self.report else {
+            return div();
+        };
+        let n = report.failures.len() + report.batch_failures.len();
+        let height =
+            |f: &skillport_core::services::central_updates::inventory::SkillUpdateApplyFailure| {
+                if matches!(
+                    f.phase.as_deref(),
+                    Some("backup_rename" | "install_new" | "restore_backup")
+                ) {
+                    size::UPDATE_AUX_ROW_H * 3.
+                } else if f.reference.is_some() || f.phase.is_none() {
+                    size::UPDATE_AUX_ROW_H * 2.
+                } else {
+                    size::UPDATE_AUX_ROW_H
+                }
+            };
+        let sizes = if report
+            .failures
+            .iter()
+            .chain(&report.batch_failures)
+            .all(|f| height(f) == size::UPDATE_AUX_ROW_H)
+        {
+            self.aux_rows.sizes(n)
+        } else {
+            Rc::new(
+                report
+                    .failures
+                    .iter()
+                    .chain(&report.batch_failures)
+                    .map(|f| gpui::size(Pixels::ZERO, height(f)))
+                    .collect(),
+            )
+        };
+        let list = ui::virtual_list(
+            cx.entity(),
+            "update-errors",
+            sizes,
+            move |m, range, _, cx| {
+                let report = m.report.as_ref().unwrap();
+                range
+                    .map(|i| {
+                        let (f, label) = if let Some(f) = report.failures.get(i) {
+                            (f, format!("{} · {}", failure_action(&f.step), f.identifier))
+                        } else {
+                            (
+                                &report.batch_failures[i - report.failures.len()],
+                                t(u::batchFailed).to_string(),
+                            )
+                        };
+                        let message = failure_message(f);
+                        let row = div()
+                            .debug_selector(move || format!("update-error-{i}"))
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .min_w_0()
+                            .w_full()
+                            .h(height(f))
+                            .border_b_1()
+                            .border_color(theme::tokens(cx).divider)
+                            .text_color(theme::tokens(cx).danger);
+                        if height(f) == size::UPDATE_AUX_ROW_H {
+                            row.child(t_with(
+                                u::failureToast,
+                                &[("identifier", &label), ("error", &message)],
                             ))
-                        })
-                        .unwrap_or_else(|| t(keys::shell::operationFailed));
-                    let text = t_with(
-                        u::failureToast,
-                        &[("identifier", label), ("error", &message)],
-                    );
-                    div()
-                        .debug_selector(move || format!("update-error-{i}"))
-                        .flex()
-                        .items_center()
-                        .h(size::UPDATE_AUX_ROW_H)
-                        .border_b_1()
-                        .border_color(theme::tokens(cx).divider)
-                        .text_color(theme::tokens(cx).danger)
-                        .child(ui::with_tooltip(("update-error", i), text.clone(), text).truncate())
-                })
-                .collect()
-        })
+                        } else {
+                            row.child(note(label, cx).truncate())
+                                .child(div().w_full().child(message))
+                        }
+                    })
+                    .collect()
+            },
+        )
         .track_scroll(&self.errors_scroll)
         .size_full();
         list::list_region("update-errors-list", list, cx)

@@ -252,12 +252,16 @@ pub struct SkillUpdateApplyResult {
     pub failures: Vec<SkillUpdateApplyFailure>,
     #[serde(default)]
     pub cancelled: bool,
+    #[serde(default)]
+    pub remainder: super::WriteRemainder,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillUpdateApplyFailure {
+    #[serde(default)]
     pub step: String,
+    #[serde(default)]
     pub identifier: String,
     #[serde(default)]
     pub phase: Option<String>,
@@ -267,13 +271,43 @@ pub struct SkillUpdateApplyFailure {
     pub error_code: Option<String>,
     #[serde(default)]
     pub error_category: Option<String>,
+    #[serde(default)]
+    pub original_phase: Option<String>,
+    #[serde(default)]
+    pub commit: Option<super::CommitState>,
+    #[serde(default)]
+    pub old_version_verified: bool,
+    #[serde(skip)]
+    pub reference: Option<super::WriteReference>,
 }
 
 impl SkillUpdateApplyFailure {
+    pub fn repository(failure: FailedRepository) -> Self {
+        let mut f = Self::source("repository", failure.repository_id);
+        if failure.error_code.is_some() {
+            f.error_code = failure.error_code;
+        }
+        if failure.diagnostic_category.is_some() {
+            f.error_category = failure.diagnostic_category;
+        }
+        f
+    }
+    pub(crate) fn source(step: &str, id: String) -> Self {
+        let mut failure = Self::new(step, id);
+        failure.phase = Some("source_fetch".to_string());
+        failure.error_code = Some("central_updates.source_unavailable".to_string());
+        failure.error_category = Some("central_updates.remote_skill_load".to_string());
+        failure.commit = Some(super::CommitState::NotCommitted);
+        failure
+    }
     pub fn new(step: impl Into<String>, identifier: impl Into<String>) -> Self {
         let (step, error_code) = controlled_apply_step(step.into());
         Self {
             step: step.to_string(),
+            original_phase: None,
+            commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(identifier.into()),
             phase: Some("decision_apply".to_string()),
             error: "This update item could not be applied.".to_string(),
@@ -285,6 +319,23 @@ impl SkillUpdateApplyFailure {
     pub(crate) fn from_central_update(failure: central_updates::CentralSkillUpdateFailure) -> Self {
         Self {
             step: "update".to_string(),
+            original_phase: (failure.phase
+                == Some(central_updates::CentralUpdateFailurePhase::RestoreBackup))
+            .then(|| "install_new".to_string()),
+            commit: match failure.phase {
+                Some(
+                    central_updates::CentralUpdateFailurePhase::CopyRefresh
+                    | central_updates::CentralUpdateFailurePhase::ResultFinalization,
+                ) => Some(super::CommitState::Committed),
+                Some(
+                    central_updates::CentralUpdateFailurePhase::CommitUnknown
+                    | central_updates::CentralUpdateFailurePhase::Recovery,
+                ) => Some(super::CommitState::Unknown),
+                None => None,
+                _ => Some(super::CommitState::NotCommitted),
+            },
+            old_version_verified: failure.old_version_verified,
+            reference: failure.reference,
             identifier: safe_logical_identifier(failure.skill_id),
             phase: Some(
                 failure
@@ -307,9 +358,13 @@ impl SkillUpdateApplyFailure {
         }
     }
 
-    pub(crate) fn from_central_delete(failure: FailedCentralSkillDelete) -> Self {
+    pub fn from_central_delete(failure: FailedCentralSkillDelete) -> Self {
         Self {
             step: "delete_missing".to_string(),
+            original_phase: None,
+            commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(failure.skill_id),
             phase: Some(
                 failure
@@ -336,6 +391,10 @@ impl SkillUpdateApplyFailure {
     ) -> Self {
         Self {
             step: "delete_missing".to_string(),
+            original_phase: None,
+            commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(identifier.into()),
             phase: Some(error.delete_failure_phase().to_string()),
             error: error.public_delete_message().to_string(),
@@ -353,6 +412,10 @@ impl SkillUpdateApplyFailure {
         let (step, _) = controlled_apply_step(step.into());
         Self {
             step: step.to_string(),
+            original_phase: None,
+            commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(identifier.into()),
             phase: Some(phase.as_str().to_string()),
             error: error.public_update_message().to_string(),
@@ -372,6 +435,10 @@ impl SkillUpdateApplyFailure {
             .unwrap_or("This update item could not be applied.");
         Self {
             step: "import_addition".to_string(),
+            original_phase: None,
+            commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(repository_id.into()),
             phase: Some("decision_apply".to_string()),
             error: public_error.to_string(),
@@ -396,22 +463,22 @@ fn controlled_apply_step(step: String) -> (&'static str, &'static str) {
             "central_updates.remove_deleted_platform_copy_failed",
         ),
         "update" => ("update", "central_updates.update_failed"),
+        "force_update" => ("force_update", "central_updates.update_failed"),
+        "mirror" => ("mirror", "central_updates.update_failed"),
+        "repository" => ("repository", "central_updates.repository_check_failed"),
         "import_addition" => ("import_addition", "central_updates.import_addition_failed"),
         _ => ("unknown", "central_updates.item_failure"),
     }
 }
 
 pub(crate) fn safe_logical_identifier(identifier: String) -> String {
-    let is_safe = !identifier.is_empty()
-        && identifier.len() <= 160
-        && identifier
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'));
-    if is_safe {
-        identifier
-    } else {
-        "batch".to_string()
+    if identifier.to_ascii_lowercase().ends_with(".exe")
+        || identifier.starts_with("ghp_")
+        || identifier.starts_with("github_pat_")
+    {
+        return "batch".into();
     }
+    crate::observability::SafeIdentifier::new_with_fallback(identifier, "batch").into_string()
 }
 
 #[cfg(test)]
@@ -562,6 +629,8 @@ pub struct ForceSkillUpdateResult {
     pub failed: Vec<ForceSkillUpdateFailure>,
     #[serde(default)]
     pub cancelled: bool,
+    #[serde(default)]
+    pub remainder: super::WriteRemainder,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -588,8 +657,32 @@ pub struct ForceSkillUpdateSkip {
 pub struct ForceSkillUpdateFailure {
     pub skill_id: String,
     pub repository_id: Option<String>,
+    #[serde(skip)]
     pub source_path: Option<String>,
-    pub error: String,
+    #[serde(flatten)]
+    pub diagnostic: SkillUpdateApplyFailure,
+}
+
+impl ForceSkillUpdateFailure {
+    pub fn into_diagnostic(mut self) -> SkillUpdateApplyFailure {
+        if self.diagnostic.identifier.is_empty() {
+            self.diagnostic.identifier = safe_logical_identifier(self.skill_id);
+        }
+        self.diagnostic
+    }
+    pub(super) fn new(
+        mut diagnostic: SkillUpdateApplyFailure,
+        repository_id: Option<String>,
+        source_path: Option<String>,
+    ) -> Self {
+        diagnostic.identifier = safe_logical_identifier(diagnostic.identifier);
+        Self {
+            skill_id: diagnostic.identifier.clone(),
+            repository_id: repository_id.map(safe_logical_identifier),
+            source_path,
+            diagnostic,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -617,6 +710,8 @@ pub struct ForceRepositoryMirrorResult {
     pub failed_items: Vec<ForceSkillUpdateFailure>,
     #[serde(default)]
     pub cancelled: bool,
+    #[serde(default)]
+    pub remainder: super::WriteRemainder,
 }
 
 fn default_true() -> bool {

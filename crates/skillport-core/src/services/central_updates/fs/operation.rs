@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::services::central_updates::write_fault::{current, Fault};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -161,6 +163,13 @@ impl CentralFs {
         match self {
             Self::Local => {
                 let manifest = manifest.clone();
+                #[cfg(test)]
+                if current() == Some(Fault::Stage) {
+                    return Err(CentralUpdatesError::io(
+                        "staging",
+                        std::io::ErrorKind::PermissionDenied.into(),
+                    ));
+                }
                 let files = write.files;
                 run_blocking_fs_with(
                     "Central update durable staging",
@@ -278,6 +287,10 @@ impl CentralFs {
                         )
                         .await
                     };
+                    #[cfg(test)]
+                    if index == 1 && result.is_ok() && current() == Some(Fault::CancelAfterSecond) {
+                        cancel.unwrap().store(true, Ordering::SeqCst);
+                    }
                     outcomes.push(OperationUpdateStageOutcome {
                         operation_id,
                         result,
@@ -298,9 +311,17 @@ impl CentralFs {
         match self {
             Self::Local => {
                 let manifest = manifest.clone();
+                #[cfg(test)]
+                let fault = current();
                 run_blocking_fs_with(
                     "Central update durable swap",
-                    move || swap_local(&manifest),
+                    move || {
+                        swap_local(
+                            &manifest,
+                            #[cfg(test)]
+                            fault,
+                        )
+                    },
                     CentralUpdatesError::task_join,
                 )
                 .await
@@ -341,13 +362,7 @@ impl CentralFs {
                     .map_err(|_| CentralOperationError::Remote {
                         code: "update_remote_swap",
                     })?;
-                if output.trim() != "SWAPPED" {
-                    return Err(CentralOperationError::Remote {
-                        code: "update_remote_swap_protocol",
-                    }
-                    .into());
-                }
-                Ok(())
+                helpers::remote_swap_result(&output)
             }
         }
     }
@@ -460,6 +475,13 @@ impl CentralFs {
         match self {
             Self::Local => {
                 let manifest = manifest.clone();
+                #[cfg(test)]
+                if current() == Some(Fault::Cleanup) {
+                    return Err(CentralUpdatesError::io(
+                        "cleanup",
+                        std::io::ErrorKind::PermissionDenied.into(),
+                    ));
+                }
                 run_blocking_fs_with(
                     "Central update durable finalize",
                     move || finalize_local(&manifest),

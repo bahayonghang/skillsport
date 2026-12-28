@@ -463,7 +463,146 @@ async fn retry_inventory_logs_retry_action_on_recovered_and_stays_silent_when_cl
 }
 
 #[tokio::test]
-async fn apply_batch_partial_details_are_counts_only() {
+async fn all_failed_apply_is_failed_and_keeps_the_failed_step() {
+    let pool = crate::test_support::mem_pool().await;
+    let state = test_app_state(pool.clone());
+    let result = SkillUpdateApplyResult {
+        failures: vec![
+            crate::services::central_updates::inventory::SkillUpdateApplyFailure::new(
+                "update", "skill-a",
+            ),
+        ],
+        ..Default::default()
+    };
+    state
+        .operations()
+        .run_operation(
+            OperationRunner::definition("apply_skill_update_decisions"),
+            OperationContext::new(OperationTarget::local()),
+            apply_result,
+            || async { Ok::<_, ReviewedFailure>(result) },
+        )
+        .await
+        .unwrap();
+    let page = db::list_operation_logs(&pool, OperationLogFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+    let entry = &page.entries[0];
+    assert_eq!(entry.status, "failed");
+    let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
+    assert_eq!(details["failureItems"][0]["identifier"], "skill-a");
+    assert_eq!(details["failureItems"][0]["phase"], "decision_apply");
+}
+
+#[tokio::test]
+async fn write_log_counts_every_decision_once_and_bounds_only_details() {
+    use crate::services::central_updates::inventory::{
+        CommitState, SkillUpdateApplyFailure as Failure, WriteRemainder,
+    };
+    for (succeeded, failed, skipped, unstarted, batch, status) in [
+        (1, 0, 0, 0, false, "succeeded"),
+        (0, 0, 2, 0, false, "succeeded"),
+        (0, 1, 0, 0, false, "failed"),
+        (0, 1, 1, 0, false, "partial"),
+        (3, 1, 0, 0, false, "partial"),
+        (0, 3, 0, 0, false, "failed"),
+        (0, 2, 1, 0, false, "partial"),
+        (1, 1, 1, 0, false, "partial"),
+        (2, 0, 0, 1, false, "cancelled"),
+        (0, 50, 0, 0, false, "failed"),
+        (0, 51, 0, 0, false, "failed"),
+        (0, 0, 0, 0, true, "failed"),
+    ] {
+        let pool = crate::test_support::mem_pool().await;
+        let state = test_app_state(pool.clone());
+        let (logs, _guard) = capture_logs();
+        let mut reason = Failure::new("update", "batch");
+        reason.phase = Some("backup_rename".into());
+        reason.error_code = Some("central_updates.access_denied".into());
+        reason.error_category = reason.error_code.clone();
+        reason.commit = Some(CommitState::NotCommitted);
+        reason.error = "raw C:/Users/private/name.exe ghp_private_token manifest_json".into();
+        let result = SkillUpdateApplyResult {
+            updated_skill_ids: (0..succeeded).map(|i| i.to_string()).collect(),
+            failures: (0..failed)
+                .map(|i| Failure {
+                    identifier: format!("private-id-{i}"),
+                    ..reason.clone()
+                })
+                .collect(),
+            cancelled: unstarted > 0,
+            remainder: WriteRemainder {
+                skipped_count: skipped,
+                unstarted,
+                batch_failures: if batch { vec![reason] } else { vec![] },
+            },
+            ..Default::default()
+        };
+        let result = state
+            .operations()
+            .run_operation(
+                OperationRunner::definition("apply_skill_update_decisions"),
+                OperationContext::new(OperationTarget::local()),
+                apply_result,
+                || async { Ok::<_, ReviewedFailure>(result) },
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.failures.len(), failed);
+        let page = db::list_operation_logs(&pool, OperationLogFilter::default())
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        let entry = &page.entries[0];
+        assert_eq!(entry.status, status);
+        let json = entry.details_json.as_deref().unwrap();
+        let details: Value = serde_json::from_str(json).unwrap();
+        for (key, n) in [
+            ("succeededCount", succeeded),
+            ("failedCount", failed),
+            ("skippedCount", skipped),
+            ("unstartedCount", unstarted),
+            ("failureItemsTruncated", failed.saturating_sub(50)),
+        ] {
+            assert_eq!(details[key], n, "{json}");
+        }
+        let rows = details["failureItems"].as_array().unwrap();
+        assert_eq!(rows.len(), failed.min(50));
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row["identifier"], format!("private-id-{i}"));
+            assert_eq!(row["step"], "update");
+            assert_eq!(row["phase"], "backup_rename");
+            assert_eq!(row["commit"], "not_committed");
+            assert_eq!(row["errorCode"], "central_updates.access_denied");
+            assert_eq!(row["errorCategory"], "central_updates.access_denied");
+        }
+        if batch {
+            assert!(details["batchFailures"][0].get("identifier").is_none());
+            assert_eq!(details["batchFailures"][0]["phase"], "backup_rename");
+        }
+        let runtime = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+        assert!(!runtime.contains("private-id-"));
+        assert_eq!(
+            runtime
+                .matches("Update Center write settled with diagnostics")
+                .count(),
+            usize::from(batch || failed > 0)
+        );
+        for seed in [
+            "name.exe",
+            "manifest_json",
+            "ghp_private_token",
+            "C:/Users",
+            "reference",
+        ] {
+            assert!(!runtime.contains(seed) && !json.contains(seed));
+        }
+    }
+}
+
+#[tokio::test]
+async fn apply_batch_partial_details_are_redacted() {
     let pool = crate::test_support::mem_pool().await;
     let state = test_app_state(pool.clone());
     let definition = OperationRunner::definition("apply_skill_update_decisions");
@@ -500,6 +639,10 @@ async fn apply_batch_partial_details_are_counts_only() {
     let details: Value = serde_json::from_str(entry.details_json.as_deref().unwrap()).unwrap();
     assert_eq!(details["succeededCount"], 1);
     assert_eq!(details["failedCount"], 1);
-    assert_eq!(details.as_object().unwrap().len(), 4);
+    assert_eq!(details["failureItems"][0]["identifier"], "batch");
+    assert_eq!(
+        details["failureItems"][0]["errorCode"],
+        "central_updates.update_failed"
+    );
     assert!(!serde_json::to_string(entry).unwrap().contains(raw_seed));
 }

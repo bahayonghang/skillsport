@@ -526,7 +526,7 @@ impl Tags {
                                 Status::Running | Status::Cancelling => k::running,
                                 Status::Completed => k::succeeded,
                                 Status::Cancelled => k::cancelled,
-                                Status::Failed => k::failed,
+                                Status::Failed | Status::Partial => k::failed,
                             };
                             line().h(size::NAV_ROW).child(note(t(label), cx)).child(
                                 div().flex_1().truncate().child(

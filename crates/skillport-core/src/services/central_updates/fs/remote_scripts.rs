@@ -69,7 +69,7 @@ had_target=$6
 [ ! -e "$backup" ] && [ ! -L "$backup" ] || exit 83
 if [ "$had_target" = 1 ]; then
   ([ -e "$target" ] || [ -L "$target" ]) || exit 84
-  mv -- "$target" "$backup" || exit 85
+  mv -- "$target" "$backup" || { printf 'BACKUP_FAILED\n'; exit 0; }
 else
   [ ! -e "$target" ] && [ ! -L "$target" ] || exit 84
 fi
@@ -77,7 +77,7 @@ if mv -- "$staging" "$target"; then
   printf 'SWAPPED\n'
 else
   if [ "$had_target" = 1 ] && ([ -e "$backup" ] || [ -L "$backup" ]); then
-    mv -- "$backup" "$target" || exit 87
+    mv -- "$backup" "$target" || { printf 'RESTORE_FAILED\n'; exit 0; }
   fi
   exit 86
 fi

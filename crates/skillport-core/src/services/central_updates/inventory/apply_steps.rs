@@ -51,9 +51,11 @@ pub(crate) async fn apply_keep_missing_step_with_progress(
             }
         }
         Err(_error) => {
-            result
-                .failures
-                .push(SkillUpdateApplyFailure::new("keep_missing", "batch"));
+            result.failures.extend(
+                keep_missing
+                    .iter()
+                    .map(|id| SkillUpdateApplyFailure::new("keep_missing", id)),
+            );
             if let Some(tracker) = tracker {
                 tracker.record_outcome(0, keep_missing.len(), 0, None);
             }
@@ -127,11 +129,17 @@ pub(crate) async fn apply_delete_missing_step_with_progress(
             cancelled
         }
         Err(error) => {
-            result
-                .failures
-                .push(SkillUpdateApplyFailure::from_central_delete_error(
-                    "batch", error,
-                ));
+            let failure = SkillUpdateApplyFailure::from_central_delete_error("batch", error);
+            let mut seen = HashSet::new();
+            result.failures.extend(
+                delete_missing
+                    .iter()
+                    .filter(|item| seen.insert(&item.skill_id))
+                    .map(|item| SkillUpdateApplyFailure {
+                        identifier: super::safe_logical_identifier(item.skill_id.clone()),
+                        ..failure.clone()
+                    }),
+            );
             if let Some(tracker) = tracker {
                 tracker.record_outcome(0, delete_missing.len(), 0, None);
             }
@@ -208,7 +216,7 @@ pub(crate) async fn apply_skip_addition_step_with_progress(
                     .skipped_additions
                     .push(format!("{}::{}", saved.repository_id, saved.source_path));
                 if let Some(tracker) = tracker {
-                    tracker.record_outcome(1, 0, 0, Some(&label));
+                    tracker.record_outcome(0, 0, 1, Some(&label));
                 }
             }
             Err(_error) => {
@@ -347,9 +355,9 @@ pub(crate) async fn apply_remove_platform_duplicates_step_with_progress(
         let label = format!("{}::{}", removal.agent_id, removal.skill_id);
         let path_count = removal.paths.len().max(1);
         if !is_agent_allowed(&removal.agent_id, allowed_agent_ids) {
-            result.failures.push(SkillUpdateApplyFailure::new(
-                "remove_platform_duplicate",
-                label.clone(),
+            result.failures.extend(std::iter::repeat_n(
+                SkillUpdateApplyFailure::new("remove_platform_duplicate", label.clone()),
+                path_count,
             ));
             if let Some(tracker) = tracker {
                 tracker.record_outcome(0, path_count, 0, Some(&label));
@@ -360,9 +368,9 @@ pub(crate) async fn apply_remove_platform_duplicates_step_with_progress(
             match observations_repo::get_agent_skill_observations(pool, &removal.agent_id).await {
                 Ok(rows) => rows,
                 Err(_error) => {
-                    result.failures.push(SkillUpdateApplyFailure::new(
-                        "remove_platform_duplicate",
-                        label.clone(),
+                    result.failures.extend(std::iter::repeat_n(
+                        SkillUpdateApplyFailure::new("remove_platform_duplicate", label.clone()),
+                        path_count,
                     ));
                     if let Some(tracker) = tracker {
                         tracker.record_outcome(0, path_count, 0, Some(&label));

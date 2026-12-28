@@ -478,11 +478,9 @@ async fn cancel_before_remote_leftover_script_starts_no_runner() {
 
     assert_eq!(runner.calls().len(), 0);
     assert!(result.removed_deleted_platform_copy_paths.is_empty());
-    assert_eq!(result.failures.len(), 1);
-    assert_eq!(
-        result.failures[0].error_code.as_deref(),
-        Some("operation.cancelled")
-    );
+    assert!(result.failures.is_empty());
+    assert!(result.cancelled);
+    assert_eq!(result.remainder.unstarted, 1);
 }
 
 #[tokio::test]
@@ -721,11 +719,9 @@ async fn cancel_after_first_chunk_does_not_start_next_chunk() {
 
     assert_eq!(runner.inner.calls().len(), 1);
     assert_eq!(result.removed_deleted_platform_copy_paths.len(), 256);
-    assert_eq!(result.failures.len(), 1);
-    assert_eq!(
-        result.failures[0].error_code.as_deref(),
-        Some("operation.cancelled")
-    );
+    assert!(result.failures.is_empty());
+    assert!(result.cancelled);
+    assert_eq!(result.remainder.unstarted, 1);
 }
 
 async fn seed_leftover_observation(pool: &db::DbPool, agent_id: &str, skill_id: &str, path: &Path) {
