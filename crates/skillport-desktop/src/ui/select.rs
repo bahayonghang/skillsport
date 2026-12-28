@@ -95,7 +95,13 @@ impl RenderOnce for Select {
             .selected
             .and_then(|index| self.options.get(index).cloned())
             .unwrap_or(self.placeholder);
-        let mut trigger = Button::new("select-trigger", current.clone())
+        // 禁用时没有 Menu 包裹，按钮自身必须保留字段的唯一身份。
+        let trigger_id = if self.disabled {
+            self.id.clone()
+        } else {
+            "select-trigger".into()
+        };
+        let mut trigger = Button::new(trigger_id, current.clone())
             .trailing_icon(IconName::ChevronDown)
             .min_w(min_w)
             .accessible_name(SharedString::from(format!("{}: {current}", self.label)))
