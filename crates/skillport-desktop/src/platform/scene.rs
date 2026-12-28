@@ -57,6 +57,7 @@ pub(crate) struct Source {
 
 impl Drop for Source {
     fn drop(&mut self) {
+        self.revoke();
         SOURCES.with_borrow_mut(|sources| sources.remove(&self.id));
     }
 }

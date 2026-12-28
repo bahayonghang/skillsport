@@ -209,6 +209,40 @@ fn revoked_frames_never_replace_the_current_stack(cx: &mut TestAppContext) {
     assert_eq!(closed.ready, None);
 }
 
+#[gpui::test]
+fn destroying_a_window_with_an_unpresented_request_releases_its_source(cx: &mut TestAppContext) {
+    let (source, _, cx) = mount(cx);
+    cx.update(|w, cx| {
+        Dialog::new("task", "Progress").open(w, cx);
+        w.draw(cx).clear(cx);
+    });
+    let counters = source.stats.borrow().upgrade().unwrap();
+    assert_eq!(source.counts(), (0, 1, 0));
+    assert_eq!(counters.get().in_flight, 1);
+    let pending = Rc::downgrade(&source);
+    cx.update(|w, _| w.remove_window());
+    drop(source);
+    cx.run_until_parked();
+    assert!(
+        pending.upgrade().is_none(),
+        "task kept its own sender alive"
+    );
+    assert_eq!(counters.get().in_flight, 0);
+    assert_eq!(counters.get().rebuilds, 0);
+}
+
+#[gpui::test]
+fn destroying_a_window_with_an_open_dialog_frees_the_submitted_texture(cx: &mut TestAppContext) {
+    let (source, _, cx) = mount(cx);
+    cx.update(|w, cx| Dialog::new("task", "Progress").open(w, cx));
+    assert_eq!(ready(cx, &source).textures, 1);
+    let atlas = source.atlas.clone();
+    cx.update(|w, _| w.remove_window());
+    drop(source);
+    cx.run_until_parked();
+    assert!(atlas.textures.borrow().is_empty());
+}
+
 struct Progress(f32);
 
 impl Render for Progress {

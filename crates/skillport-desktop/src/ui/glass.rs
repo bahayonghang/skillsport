@@ -280,6 +280,8 @@ impl Glass {
         let stats = self.stats.clone();
         stats.update(|s| GlassStats { in_flight: 1, ..s });
         source.publish();
+        // The window owns the sender. A waiting receiver must not keep it alive.
+        let source = Rc::downgrade(&source);
         cx.spawn_in(window, async move |this, cx| {
             let result = match select(receive, executor.timer(timeout)).await {
                 Either::Left((Ok(Ok(frame)), _)) => {
@@ -292,6 +294,9 @@ impl Glass {
                 Either::Right(_) => Err(GlassFailure::TimedOut),
             };
             stats.update(|s| GlassStats { in_flight: 0, ..s });
+            let Some(source) = source.upgrade() else {
+                return;
+            };
             let _ = cx.update(|window, cx| {
                 let _ = this.update(cx, |layer, cx| {
                     let glass = &mut layer.glass;

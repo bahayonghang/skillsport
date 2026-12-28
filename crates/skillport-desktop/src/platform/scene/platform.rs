@@ -24,8 +24,9 @@ struct Desktop {
 }
 
 struct Surface {
-    native: Box<dyn PlatformWindow>,
+    // Drop the scene, its probe and atlas tiles before destroying the HWND.
     source: Rc<Source>,
+    native: Box<dyn PlatformWindow>,
 }
 
 macro_rules! forward {
@@ -127,13 +128,6 @@ impl HasWindowHandle for Surface {
 impl HasDisplayHandle for Surface {
     fn display_handle(&self) -> std::result::Result<DisplayHandle<'_>, HandleError> {
         self.native.display_handle()
-    }
-}
-
-impl Drop for Surface {
-    fn drop(&mut self) {
-        self.source.revoke();
-        self.source.probe.take();
     }
 }
 
