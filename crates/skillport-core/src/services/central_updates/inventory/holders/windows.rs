@@ -1,5 +1,8 @@
 use super::{HolderArea, HolderEntry, HolderObservation, HolderStatus as Status};
-use crate::db::{self, DbPool};
+use crate::db::{
+    repos::{fs_db_operations_repo, repositories_repo, skills_repo},
+    DbPool,
+};
 use crate::services::central_operation::{OperationManifest, MANIFEST_VERSION};
 use crate::services::central_updates::{
     content_digest_of,
@@ -44,7 +47,9 @@ async fn resolve(pool: &DbPool, reference: &WriteReference) -> Option<Scope> {
     let JournalBinding::Bound(id) = reference.journal() else {
         return None;
     };
-    let skill = db::get_skill_by_id(pool, reference.skill()).await.ok()??;
+    let skill = skills_repo::get_skill_by_id(pool, reference.skill())
+        .await
+        .ok()??;
     if !skill.is_central
         || skill.uid.is_empty()
         || skill.uid != reference.uid()
@@ -52,10 +57,12 @@ async fn resolve(pool: &DbPool, reference: &WriteReference) -> Option<Scope> {
     {
         return None;
     }
-    let mut assignments =
-        db::get_skill_repository_assignments_for_skills(pool, std::slice::from_ref(&skill.id))
-            .await
-            .ok()?;
+    let mut assignments = repositories_repo::get_skill_repository_assignments_for_skills(
+        pool,
+        std::slice::from_ref(&skill.id),
+    )
+    .await
+    .ok()?;
     let assignment = assignments.remove(&skill.id)?;
     let repo = &assignment.repository;
     let source = reference.repo()?;
@@ -87,7 +94,9 @@ async fn resolve(pool: &DbPool, reference: &WriteReference) -> Option<Scope> {
         return None;
     }
     // idx_fs_db_operations_one_active_skill 保证目标内同一技能最多一笔在途操作。
-    let row = db::get_fs_db_operation(pool, id).await.ok()??;
+    let row = fs_db_operations_repo::get_fs_db_operation(pool, id)
+        .await
+        .ok()??;
     if row.target_id != reference.target()
         || row.target_kind != "local"
         || row.skill_id != skill.id
