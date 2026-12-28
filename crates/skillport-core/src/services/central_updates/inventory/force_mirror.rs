@@ -663,6 +663,8 @@ async fn force_import_planned_additions(
         .await;
         match outcome {
             Ok((items, errors, skips)) => {
+                super::additions::prune_imported_additions(pool, &repository_id, &items, remainder)
+                    .await;
                 tracker.record_outcome(items.len(), errors, skips, Some(&repo_label));
                 remainder.skipped_count += skips;
                 imported.extend(items);

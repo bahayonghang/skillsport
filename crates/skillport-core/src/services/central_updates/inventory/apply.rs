@@ -416,34 +416,19 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                     result.remainder.unstarted += unstarted;
                     let imported_count = import_result.imported_skills.len();
                     let skipped_count = import_result.skipped_skills.len();
-                    for imported in import_result.imported_skills {
-                        result.imported_skill_ids.push(imported.imported_skill_id);
-                        let cleanup = async {
-                            let path = normalize_repo_path(&imported.source_path)?;
-                            repositories_repo::delete_skill_repository_sync_skip(
-                                pool,
-                                &repository_id,
-                                &path,
-                            )
-                            .await?;
-                            pending_additions_repo::delete_pending_addition(
-                                pool,
-                                &repository_id,
-                                &path,
-                            )
-                            .await?;
-                            Ok::<_, CentralUpdatesError>(())
-                        }
-                        .await;
-                        if let Err(error) = cleanup {
-                            writes::batch_error(
-                                &mut result.remainder,
-                                "import_addition",
-                                CentralUpdateFailurePhase::ResultFinalization,
-                                error,
-                            );
-                        }
-                    }
+                    additions::prune_imported_additions(
+                        pool,
+                        &repository_id,
+                        &import_result.imported_skills,
+                        &mut result.remainder,
+                    )
+                    .await;
+                    result.imported_skill_ids.extend(
+                        import_result
+                            .imported_skills
+                            .into_iter()
+                            .map(|item| item.imported_skill_id),
+                    );
                     if imported_count + skipped_count + failed_count + unstarted != selection_count
                     {
                         writes::batch_error(

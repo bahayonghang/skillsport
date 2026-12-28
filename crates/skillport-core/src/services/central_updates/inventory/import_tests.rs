@@ -36,6 +36,66 @@ async fn import_fixture(home: &Path) -> (DbPool, CentralUpdateSnapshotCache, Str
 }
 
 #[tokio::test]
+async fn confirmed_mirror_prunes_only_the_additions_that_actually_committed() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache, repository_id) = import_fixture(home.path()).await;
+    let client = http_client();
+    let cancel = AtomicBool::new(false);
+    let run = |mode| {
+        force_mirror_central_repositories_with_progress(
+            None,
+            &pool,
+            &ActiveTarget::Local,
+            &CentralFs::Local,
+            "import",
+            &cancel,
+            None,
+            &client,
+            &cache,
+            SnapshotCachePolicy::UseFresh,
+            ForceRepositoryMirrorRequest {
+                repository_ids: vec![repository_id.clone()],
+                delete_missing: true,
+                import_added: true,
+                overwrite_tracked: true,
+                remove_copy_installations_for_deleted: true,
+            },
+            None,
+            mode,
+        )
+    };
+    let MirrorOutcome::Preview(plan) = run(MirrorMode::Preview).await.unwrap() else {
+        panic!()
+    };
+    let result = run(MirrorMode::Confirm(plan))
+        .await
+        .unwrap()
+        .applied()
+        .unwrap();
+    assert_eq!(result.failed_items.len(), 1);
+    assert_eq!(
+        result.failed_items[0].source_path.as_deref(),
+        Some("skills/beta")
+    );
+    assert_eq!(
+        result.summary(),
+        WriteSummary {
+            succeeded: 4,
+            failed: 1,
+            ..Default::default()
+        }
+    );
+    let central = home.path().join(".skillsmanage/skills");
+    for id in ["alpha", "gamma", "omit"] {
+        assert!(central.join(id).join("SKILL.md").is_file());
+    }
+    assert!(!central.join("beta/SKILL.md").exists());
+    let pending = db::list_pending_additions(&pool).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].source_path, "skills/beta");
+}
+
+#[tokio::test]
 async fn pinned_import_keeps_commits_and_distinguishes_skips_from_unstarted() {
     let home = TempDir::new().unwrap();
     let (pool, cache, repository_id) = import_fixture(home.path()).await;
