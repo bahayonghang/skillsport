@@ -13,8 +13,8 @@ use super::super::progress::{UpdateCenterJobPhase, UpdateCenterProgressTracker};
 use super::super::{DeletedPlatformCopyRemoval, SkillUpdateApplyFailure, SkillUpdateApplyResult};
 use super::fs::ensure_remote_child_path;
 use super::{
-    ensure_central_still_missing, is_leftover_cancel_requested, leftover_cancel_error,
-    leftover_guard_timeout, push_leftover_failure, LEFTOVER_LOCK_OPERATION,
+    ensure_central_still_missing, is_leftover_cancel_requested, leftover_guard_timeout,
+    push_leftover_failure, LEFTOVER_LOCK_OPERATION,
 };
 
 pub(crate) const REMOTE_LEFTOVER_DELETE_CHUNK_SIZE: usize = 256;
@@ -74,7 +74,7 @@ pub(super) async fn apply_remove_deleted_platform_copies_remote(
         return false;
     }
     if is_leftover_cancel_requested(cancel) {
-        fail_remote_leftover_paths(&plan, plan.unique_paths.iter(), result);
+        not_started(&plan, &plan.unique_paths, result);
         return true;
     }
     let connection = match connect_remote_target(active_target).await {
@@ -132,7 +132,7 @@ pub(crate) async fn apply_remove_deleted_platform_copies_on_connection(
         return;
     }
     if is_leftover_cancel_requested(cancel) {
-        fail_remote_leftover_paths(&plan, plan.unique_paths.iter(), result);
+        not_started(&plan, &plan.unique_paths, result);
         return;
     }
     let _ = execute_remote_leftover_deletes(pool, connection, plan, result, cancel, None).await;
@@ -151,9 +151,12 @@ async fn plan_remote_leftover_deletes(
             .collect::<HashMap<_, _>>(),
         Err(_error) => {
             for removal in &removals {
-                result.failures.push(SkillUpdateApplyFailure::new(
-                    "remove_deleted_platform_copy",
-                    format!("{}::{}", removal.agent_id, removal.skill_id),
+                result.failures.extend(std::iter::repeat_n(
+                    SkillUpdateApplyFailure::new(
+                        "remove_deleted_platform_copy",
+                        format!("{}::{}", removal.agent_id, removal.skill_id),
+                    ),
+                    removal.paths.len(),
                 ));
             }
             return RemoteLeftoverPlan::default();
@@ -164,30 +167,27 @@ async fn plan_remote_leftover_deletes(
     let mut validated = Vec::new();
     for removal in removals {
         if !is_agent_allowed(&removal.agent_id, allowed_agent_ids) {
-            result.failures.push(SkillUpdateApplyFailure::new(
-                "remove_deleted_platform_copy",
-                format!("{}::{}", removal.agent_id, removal.skill_id),
+            result.failures.extend(std::iter::repeat_n(
+                SkillUpdateApplyFailure::new(
+                    "remove_deleted_platform_copy",
+                    format!("{}::{}", removal.agent_id, removal.skill_id),
+                ),
+                removal.paths.len(),
             ));
             continue;
         }
-        if removal.agent_id == "central" {
-            push_leftover_failure(
-                result,
-                &removal.agent_id,
-                &removal.skill_id,
-                CentralUpdatesError::CentralAgentPlatformCopy,
-            );
+        if removal.agent_id == "central" || !agents.contains_key(&removal.agent_id) {
+            for _ in &removal.paths {
+                let error = if removal.agent_id == "central" {
+                    CentralUpdatesError::CentralAgentPlatformCopy
+                } else {
+                    CentralUpdatesError::AgentNotFound(removal.agent_id.clone())
+                };
+                push_leftover_failure(result, &removal.agent_id, &removal.skill_id, error);
+            }
             continue;
         }
-        let Some(agent) = agents.get(&removal.agent_id) else {
-            push_leftover_failure(
-                result,
-                &removal.agent_id,
-                &removal.skill_id,
-                CentralUpdatesError::AgentNotFound(removal.agent_id.clone()),
-            );
-            continue;
-        };
+        let agent = &agents[&removal.agent_id];
         if let Err(error) =
             cached_central_still_missing(pool, &mut central_missing, &removal.skill_id).await
         {
@@ -278,7 +278,7 @@ async fn execute_remote_leftover_deletes(
     let mut offset = 0;
     while offset < plan.unique_paths.len() {
         if is_leftover_cancel_requested(cancel) {
-            fail_remote_leftover_paths(&plan, plan.unique_paths[offset..].iter(), result);
+            not_started(&plan, &plan.unique_paths[offset..], result);
             return true;
         }
         chunk_index += 1;
@@ -312,7 +312,13 @@ async fn execute_remote_leftover_deletes(
                 }
             },
             Err(crate::targets::TargetsError::ProcessCancelled(_)) => {
-                fail_remote_leftover_paths(&plan, plan.unique_paths[offset..].iter(), result);
+                fail_remote_leftover_paths_with(
+                    &plan,
+                    chunk.iter(),
+                    result,
+                    CentralUpdatesError::BatchCancelled,
+                );
+                not_started(&plan, &plan.unique_paths[end..], result);
                 return true;
             }
             Err(error) => {
@@ -412,12 +418,13 @@ async fn cleanup_remote_leftover_path(
     Ok(())
 }
 
-fn fail_remote_leftover_paths<'a>(
-    plan: &RemoteLeftoverPlan,
-    paths: impl IntoIterator<Item = &'a String>,
-    result: &mut SkillUpdateApplyResult,
-) {
-    fail_remote_leftover_paths_with(plan, paths, result, leftover_cancel_error());
+fn not_started(plan: &RemoteLeftoverPlan, paths: &[String], result: &mut SkillUpdateApplyResult) {
+    result.cancelled = true;
+    result.remainder.unstarted += paths
+        .iter()
+        .filter_map(|p| plan.requests_by_path.get(p))
+        .map(Vec::len)
+        .sum::<usize>();
 }
 
 fn fail_remote_leftover_paths_with<'a>(

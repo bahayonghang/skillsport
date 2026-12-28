@@ -259,7 +259,9 @@ pub struct SkillUpdateApplyResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillUpdateApplyFailure {
+    #[serde(default)]
     pub step: String,
+    #[serde(default)]
     pub identifier: String,
     #[serde(default)]
     pub phase: Option<String>,
@@ -273,21 +275,29 @@ pub struct SkillUpdateApplyFailure {
     pub original_phase: Option<String>,
     #[serde(default)]
     pub commit: Option<super::CommitState>,
+    #[serde(default)]
+    pub old_version_verified: bool,
+    #[serde(skip)]
+    pub reference: Option<super::WriteReference>,
 }
 
 impl SkillUpdateApplyFailure {
-    pub fn repository(failure:FailedRepository) -> Self {
-        let mut f=Self::source("repository",failure.repository_id);
-        f.error_code=failure.error_code;
-        f.error_category=failure.diagnostic_category;
+    pub fn repository(failure: FailedRepository) -> Self {
+        let mut f = Self::source("repository", failure.repository_id);
+        if failure.error_code.is_some() {
+            f.error_code = failure.error_code;
+        }
+        if failure.diagnostic_category.is_some() {
+            f.error_category = failure.diagnostic_category;
+        }
         f
     }
     pub(crate) fn source(step: &str, id: String) -> Self {
         let mut failure = Self::new(step, id);
-        failure.phase=Some("source_fetch".to_string());
-        failure.error_code=Some("central_updates.source_unavailable".to_string());
-        failure.error_category=Some("central_updates.remote_skill_load".to_string());
-        failure.commit=Some(super::CommitState::NotCommitted);
+        failure.phase = Some("source_fetch".to_string());
+        failure.error_code = Some("central_updates.source_unavailable".to_string());
+        failure.error_category = Some("central_updates.remote_skill_load".to_string());
+        failure.commit = Some(super::CommitState::NotCommitted);
         failure
     }
     pub fn new(step: impl Into<String>, identifier: impl Into<String>) -> Self {
@@ -296,6 +306,8 @@ impl SkillUpdateApplyFailure {
             step: step.to_string(),
             original_phase: None,
             commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(identifier.into()),
             phase: Some("decision_apply".to_string()),
             error: "This update item could not be applied.".to_string(),
@@ -307,8 +319,23 @@ impl SkillUpdateApplyFailure {
     pub(crate) fn from_central_update(failure: central_updates::CentralSkillUpdateFailure) -> Self {
         Self {
             step: "update".to_string(),
-            original_phase: None,
-            commit: None,
+            original_phase: (failure.phase
+                == Some(central_updates::CentralUpdateFailurePhase::RestoreBackup))
+            .then(|| "install_new".to_string()),
+            commit: match failure.phase {
+                Some(
+                    central_updates::CentralUpdateFailurePhase::CopyRefresh
+                    | central_updates::CentralUpdateFailurePhase::ResultFinalization,
+                ) => Some(super::CommitState::Committed),
+                Some(
+                    central_updates::CentralUpdateFailurePhase::CommitUnknown
+                    | central_updates::CentralUpdateFailurePhase::Recovery,
+                ) => Some(super::CommitState::Unknown),
+                None => None,
+                _ => Some(super::CommitState::NotCommitted),
+            },
+            old_version_verified: failure.old_version_verified,
+            reference: failure.reference,
             identifier: safe_logical_identifier(failure.skill_id),
             phase: Some(
                 failure
@@ -336,6 +363,8 @@ impl SkillUpdateApplyFailure {
             step: "delete_missing".to_string(),
             original_phase: None,
             commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(failure.skill_id),
             phase: Some(
                 failure
@@ -364,6 +393,8 @@ impl SkillUpdateApplyFailure {
             step: "delete_missing".to_string(),
             original_phase: None,
             commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(identifier.into()),
             phase: Some(error.delete_failure_phase().to_string()),
             error: error.public_delete_message().to_string(),
@@ -383,6 +414,8 @@ impl SkillUpdateApplyFailure {
             step: step.to_string(),
             original_phase: None,
             commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(identifier.into()),
             phase: Some(phase.as_str().to_string()),
             error: error.public_update_message().to_string(),
@@ -404,6 +437,8 @@ impl SkillUpdateApplyFailure {
             step: "import_addition".to_string(),
             original_phase: None,
             commit: None,
+            old_version_verified: false,
+            reference: None,
             identifier: safe_logical_identifier(repository_id.into()),
             phase: Some("decision_apply".to_string()),
             error: public_error.to_string(),
@@ -437,16 +472,13 @@ fn controlled_apply_step(step: String) -> (&'static str, &'static str) {
 }
 
 pub(crate) fn safe_logical_identifier(identifier: String) -> String {
-    let is_safe = !identifier.is_empty()
-        && identifier.len() <= 160
-        && identifier
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'));
-    if is_safe {
-        identifier
-    } else {
-        "batch".to_string()
+    if identifier.to_ascii_lowercase().ends_with(".exe")
+        || identifier.starts_with("ghp_")
+        || identifier.starts_with("github_pat_")
+    {
+        return "batch".into();
     }
+    crate::observability::SafeIdentifier::new_with_fallback(identifier, "batch").into_string()
 }
 
 #[cfg(test)]
@@ -632,9 +664,24 @@ pub struct ForceSkillUpdateFailure {
 }
 
 impl ForceSkillUpdateFailure {
-    pub(super) fn new(mut diagnostic: SkillUpdateApplyFailure, repository_id: Option<String>, source_path: Option<String>) -> Self {
+    pub fn into_diagnostic(mut self) -> SkillUpdateApplyFailure {
+        if self.diagnostic.identifier.is_empty() {
+            self.diagnostic.identifier = safe_logical_identifier(self.skill_id);
+        }
+        self.diagnostic
+    }
+    pub(super) fn new(
+        mut diagnostic: SkillUpdateApplyFailure,
+        repository_id: Option<String>,
+        source_path: Option<String>,
+    ) -> Self {
         diagnostic.identifier = safe_logical_identifier(diagnostic.identifier);
-        Self {skill_id: diagnostic.identifier.clone(), repository_id: repository_id.map(safe_logical_identifier), source_path, diagnostic}
+        Self {
+            skill_id: diagnostic.identifier.clone(),
+            repository_id: repository_id.map(safe_logical_identifier),
+            source_path,
+            diagnostic,
+        }
     }
 }
 

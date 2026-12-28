@@ -33,7 +33,7 @@ impl SafeIdentifier {
         }
     }
 
-    pub(super) fn into_string(self) -> String {
+    pub(crate) fn into_string(self) -> String {
         self.0
     }
 }
@@ -154,9 +154,14 @@ impl SafeOperationResult {
         Self::new(OperationStatus::Failed, summary)
     }
 
-    pub(crate) fn write_failures(mut self, key: SafeDetailKey, mut items: Vec<SafeWriteFailure>) -> Self {
+    pub(crate) fn write_failures(
+        mut self,
+        key: SafeDetailKey,
+        mut items: Vec<SafeWriteFailure>,
+    ) -> Self {
         items.truncate(MAX_SAFE_DETAIL_ITEMS);
-        self.details.push((key, SafeDetailValue::WriteFailures(items)));
+        self.details
+            .push((key, SafeDetailValue::WriteFailures(items)));
         self
     }
     pub fn succeeded(summary: &'static str) -> Self {

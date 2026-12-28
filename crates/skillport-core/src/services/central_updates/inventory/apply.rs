@@ -8,7 +8,6 @@ use crate::db::DbPool;
 use crate::services::github_import;
 use crate::targets::ActiveTarget;
 
-use super::super::core::update_central_skills_with_tracker;
 use super::super::error::CentralUpdatesError;
 use super::super::fs::{normalize_repo_path, CentralFs};
 use super::super::snapshots::CentralUpdateSnapshotCache;
@@ -22,9 +21,10 @@ use super::apply_steps::{
 use super::leftover_cleanup::apply_remove_deleted_platform_copies_step_with_progress;
 use super::persistence::prune_applied_inventory_entries;
 use super::progress::{
-    UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobStatus, UpdateCenterProgressSink,
+    UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterProgressSink,
     UpdateCenterProgressTracker,
 };
+use super::{normalize_ids, writes};
 use super::{
     normalize_optional_id_set, repository_repo_ref, SkillUpdateApplyFailure,
     SkillUpdateApplyResult, SkillUpdateDecisions,
@@ -121,24 +121,18 @@ fn count_planned_apply_items(decisions: &SkillUpdateDecisions) -> usize {
         .map(|entry| entry.paths.len().max(1))
         .sum();
     decisions.keep_missing.len()
-        + decisions.delete_missing.len()
+        + decisions
+            .delete_missing
+            .iter()
+            .map(|r| &r.skill_id)
+            .collect::<std::collections::HashSet<_>>()
+            .len()
         + decisions.skip_additions.len()
         + decisions.unskip_additions.len()
         + import_count
         + decisions.updates.len()
         + duplicate_count
         + leftover_count
-}
-
-fn apply_result_succeeded_count(result: &SkillUpdateApplyResult) -> usize {
-    result.updated_skill_ids.len()
-        + result.kept_missing_skill_ids.len()
-        + result.deleted_skill_ids.len()
-        + result.imported_skill_ids.len()
-        + result.skipped_additions.len()
-        + result.unskipped_additions.len()
-        + result.removed_platform_duplicate_paths.len()
-        + result.removed_deleted_platform_copy_paths.len()
 }
 
 /// 内核版本（带节流进度追踪与步骤间取消）：把面板决策一次性应用。
@@ -164,6 +158,37 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
      * 每一步独立 partial success：单项失败不中断其他步骤，只记 failures；
      * 取消标志在步骤边界与批次边界检查，已提交项照常 prune 清单。
      */
+    let mut decisions = decisions;
+    decisions.updates = normalize_ids(decisions.updates);
+    decisions.keep_missing = normalize_ids(decisions.keep_missing);
+    let mut seen = std::collections::HashSet::new();
+    decisions.remove_platform_duplicates.retain_mut(|r| {
+        r.paths
+            .retain(|p| seen.insert((r.agent_id.clone(), r.skill_id.clone(), p.clone())));
+        !r.paths.is_empty()
+    });
+    seen.clear();
+    decisions.remove_deleted_platform_copies.retain_mut(|r| {
+        r.paths
+            .retain(|p| seen.insert((r.agent_id.clone(), r.skill_id.clone(), p.clone())));
+        !r.paths.is_empty()
+    });
+    let mut skip = std::collections::HashSet::new();
+    decisions
+        .skip_additions
+        .retain(|a| skip.insert((a.repository_id.clone(), a.source_path.clone())));
+    let mut unskip = std::collections::HashSet::new();
+    decisions
+        .unskip_additions
+        .retain(|a| unskip.insert((a.repository_id.clone(), a.source_path.clone())));
+    decisions.import_additions =
+        additions::group_repository_import_additions(decisions.import_additions);
+    for group in &mut decisions.import_additions {
+        let mut seen = std::collections::HashSet::new();
+        group
+            .selections
+            .retain(|s| seen.insert(s.source_path.clone()));
+    }
     let kind = if is_leftover_only_decisions(&decisions) {
         UpdateCenterJobKind::CleanupLeftovers
     } else {
@@ -241,15 +266,14 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
      * ========================================================================
      */
     if !result.cancelled && !decisions.import_additions.is_empty() {
-        let grouped_additions =
-            additions::group_repository_import_additions(decisions.import_additions);
+        let grouped_additions = decisions.import_additions;
         tracker.start_step(UpdateCenterJobPhase::ImportAdditions, None);
         for addition in grouped_additions {
             if cancel.load(Ordering::SeqCst) {
                 result.cancelled = true;
                 break;
             }
-            let repository_id = addition.repository_id.clone();
+            let repository_id = addition.repository_id;
             let mut import_selections = Vec::new();
             for selection in addition.selections {
                 if cancel.load(Ordering::SeqCst) {
@@ -257,23 +281,39 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                     break;
                 }
                 if selection.resolution == github_import::DuplicateResolution::Skip {
-                    if let Ok(source_path) = normalize_repo_path(&selection.source_path) {
-                        let _ = repositories_repo::upsert_skill_repository_sync_skip(
+                    let saved = async {
+                        let source_path = normalize_repo_path(&selection.source_path)?;
+                        repositories_repo::upsert_skill_repository_sync_skip(
                             pool,
                             &repository_id,
                             &source_path,
                             &source_path,
                             &source_path,
                         )
-                        .await;
-                        let _ = pending_additions_repo::delete_pending_addition(
+                        .await?;
+                        pending_additions_repo::delete_pending_addition(
                             pool,
                             &repository_id,
                             &source_path,
                         )
-                        .await;
+                        .await?;
+                        Ok::<_, CentralUpdatesError>(())
                     }
-                    tracker.record_outcome(0, 0, 1, None);
+                    .await;
+                    if let Err(error) = saved {
+                        result
+                            .failures
+                            .push(SkillUpdateApplyFailure::from_central_error(
+                                "skip_addition",
+                                repository_id.clone(),
+                                CentralUpdateFailurePhase::DecisionApply,
+                                error,
+                            ));
+                        tracker.record_outcome(0, 1, 0, None);
+                    } else {
+                        result.remainder.skipped_count += 1;
+                        tracker.record_outcome(0, 0, 1, None);
+                    }
                 } else {
                     import_selections.push(selection);
                 }
@@ -285,31 +325,47 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                 continue;
             }
             let selection_count = import_selections.len();
-
+            let fail = |result: &mut SkillUpdateApplyResult,
+                        phase: CentralUpdateFailurePhase,
+                        error: CentralUpdatesError| {
+                let mut failure = match error {
+                    CentralUpdatesError::GithubImport(error) => {
+                        SkillUpdateApplyFailure::from_github_import(repository_id.clone(), error)
+                    }
+                    error => SkillUpdateApplyFailure::from_central_error(
+                        "import_addition",
+                        repository_id.clone(),
+                        phase,
+                        error,
+                    ),
+                };
+                failure.phase = Some(phase.as_str().to_string());
+                result
+                    .failures
+                    .extend(std::iter::repeat_n(failure, selection_count));
+                tracker.record_outcome(0, selection_count, 0, None);
+            };
             let repository =
-                match additions::load_repository_for_import_addition(pool, &repository_id).await? {
-                    Some(repository) => repository,
-                    None => {
+                match additions::load_repository_for_import_addition(pool, &repository_id).await {
+                    Ok(Some(repository)) => repository,
+                    Ok(None) => {
+                        result.remainder.skipped_count += selection_count;
                         tracker.record_outcome(0, 0, selection_count, None);
                         continue;
                     }
+                    Err(error) => {
+                        fail(&mut result, CentralUpdateFailurePhase::Prepare, error);
+                        continue;
+                    }
                 };
-            let repo = match repository_repo_ref(&repository) {
-                Some(repo) => repo,
-                None => {
-                    result
-                        .failures
-                        .push(SkillUpdateApplyFailure::from_central_error(
-                            "import_addition",
-                            repository.id,
-                            CentralUpdateFailurePhase::DecisionApply,
-                            CentralUpdatesError::InventoryRefreshRequired,
-                        ));
-                    tracker.record_outcome(0, selection_count, 0, None);
-                    continue;
-                }
+            let Some(repo) = repository_repo_ref(&repository) else {
+                fail(
+                    &mut result,
+                    CentralUpdateFailurePhase::Prepare,
+                    CentralUpdatesError::InventoryRefreshRequired,
+                );
+                continue;
             };
-
             let repo_label = format!("{}/{}", repo.owner, repo.repo);
             let identity = match additions::load_pending_addition_snapshot_identity(
                 pool,
@@ -320,15 +376,7 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
             {
                 Ok(identity) => identity,
                 Err(error) => {
-                    result
-                        .failures
-                        .push(SkillUpdateApplyFailure::from_central_error(
-                            "import_addition",
-                            repository.id,
-                            CentralUpdateFailurePhase::DecisionApply,
-                            error,
-                        ));
-                    tracker.record_outcome(0, selection_count, 0, Some(&repo_label));
+                    fail(&mut result, CentralUpdateFailurePhase::Prepare, error);
                     continue;
                 }
             };
@@ -356,52 +404,52 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                 Ok(import_result) => {
                     let imported_count = import_result.imported_skills.len();
                     let skipped_count = import_result.skipped_skills.len();
-                    for imported in &import_result.imported_skills {
-                        let source_path = normalize_repo_path(&imported.source_path)?;
-                        let _ = repositories_repo::delete_skill_repository_sync_skip(
-                            pool,
-                            &repository_id,
-                            &source_path,
-                        )
+                    for imported in import_result.imported_skills {
+                        result.imported_skill_ids.push(imported.imported_skill_id);
+                        let cleanup = async {
+                            let path = normalize_repo_path(&imported.source_path)?;
+                            repositories_repo::delete_skill_repository_sync_skip(
+                                pool,
+                                &repository_id,
+                                &path,
+                            )
+                            .await?;
+                            pending_additions_repo::delete_pending_addition(
+                                pool,
+                                &repository_id,
+                                &path,
+                            )
+                            .await?;
+                            Ok::<_, CentralUpdatesError>(())
+                        }
                         .await;
-                        let _ = pending_additions_repo::delete_pending_addition(
-                            pool,
-                            &repository_id,
-                            &source_path,
-                        )
-                        .await;
-                        result
-                            .imported_skill_ids
-                            .push(imported.imported_skill_id.clone());
+                        if let Err(error) = cleanup {
+                            writes::batch_error(
+                                &mut result.remainder,
+                                "import_addition",
+                                CentralUpdateFailurePhase::ResultFinalization,
+                                error,
+                            );
+                        }
                     }
-                    let settled = imported_count + skipped_count;
-                    let remaining_skipped = selection_count.saturating_sub(settled);
-                    tracker.record_outcome(
-                        imported_count,
-                        0,
-                        skipped_count + remaining_skipped,
-                        Some(&repo_label),
-                    );
-                }
-                Err(CentralUpdatesError::GithubImport(error)) => {
-                    result
-                        .failures
-                        .push(SkillUpdateApplyFailure::from_github_import(
-                            repository.id,
-                            error,
-                        ));
-                    tracker.record_outcome(0, selection_count, 0, Some(&repo_label));
+                    if imported_count + skipped_count != selection_count {
+                        writes::batch_error(
+                            &mut result.remainder,
+                            "import_addition",
+                            CentralUpdateFailurePhase::ResultFinalization,
+                            CentralUpdatesError::InventoryInvariant,
+                        );
+                    }
+                    result.remainder.skipped_count += skipped_count;
+                    tracker.record_outcome(imported_count, 0, skipped_count, Some(&repo_label));
                 }
                 Err(error) => {
-                    result
-                        .failures
-                        .push(SkillUpdateApplyFailure::from_central_error(
-                            "import_addition",
-                            repository.id,
-                            CentralUpdateFailurePhase::DecisionApply,
-                            error,
-                        ));
-                    tracker.record_outcome(0, selection_count, 0, Some(&repo_label));
+                    let phase = if matches!(error, CentralUpdatesError::SnapshotChanged) {
+                        CentralUpdateFailurePhase::Fingerprint
+                    } else {
+                        CentralUpdateFailurePhase::SourceFetch
+                    };
+                    fail(&mut result, phase, error);
                 }
             }
         }
@@ -416,46 +464,38 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
         if cancel.load(Ordering::SeqCst) {
             result.cancelled = true;
         } else {
-            let update_count = decisions.updates.len();
             tracker.start_step(
                 UpdateCenterJobPhase::UpdatingSkills,
                 decisions.updates.first().map(String::as_str),
             );
-            match update_central_skills_with_tracker(
+            let written = writes::selected(
                 pool,
                 fs,
                 cancel,
                 auth_token,
                 client,
                 snapshots_cache,
-                decisions.updates.clone(),
+                super::super::SnapshotCachePolicy::UseFresh,
+                &decisions.updates,
+                false,
+                true,
                 &tracker,
             )
-            .await
-            {
-                Ok((update_result, cancelled)) => {
-                    result.updated_skill_ids = update_result.succeeded;
-                    for failure in update_result.failed {
-                        result
-                            .failures
-                            .push(SkillUpdateApplyFailure::from_central_update(failure));
-                    }
-                    if cancelled {
-                        result.cancelled = true;
-                    }
-                }
-                Err(error) => {
-                    result
-                        .failures
-                        .push(SkillUpdateApplyFailure::from_central_error(
-                            "update",
-                            "batch",
-                            CentralUpdateFailurePhase::DecisionApply,
-                            error,
-                        ));
-                    tracker.record_outcome(0, update_count, 0, None);
-                }
-            }
+            .await;
+            result.updated_skill_ids = written
+                .overwritten
+                .into_iter()
+                .map(|f| f.skill_id)
+                .collect();
+            result
+                .failures
+                .extend(written.failed.into_iter().map(|f| f.diagnostic));
+            result.remainder.skipped_count += written.skipped.len();
+            result
+                .remainder
+                .batch_failures
+                .extend(written.remainder.batch_failures);
+            result.cancelled = written.cancelled;
         }
     }
 
@@ -496,19 +536,15 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
     if step_total > 0 {
         tracker.start_step(UpdateCenterJobPhase::PruningInventory, None);
     }
-    prune_applied_inventory_entries(pool, &result).await;
+    if let Err(error) = prune_applied_inventory_entries(pool, &result).await {
+        writes::batch_error(
+            &mut result.remainder,
+            "update",
+            CentralUpdateFailurePhase::ResultFinalization,
+            error,
+        );
+    }
 
-    let succeeded = apply_result_succeeded_count(&result);
-    let terminal_status = if result.cancelled {
-        UpdateCenterJobStatus::Cancelled
-    } else if result.failures.is_empty() {
-        UpdateCenterJobStatus::Completed
-    } else if succeeded == 0 {
-        UpdateCenterJobStatus::Failed
-    } else {
-        UpdateCenterJobStatus::Partial
-    };
-    tracker.finish(terminal_status);
-
+    tracker.settle(result.summary(), &mut result.remainder);
     Ok(result)
 }

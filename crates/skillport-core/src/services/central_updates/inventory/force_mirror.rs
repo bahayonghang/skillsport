@@ -1,41 +1,38 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::events::EventSink;
 
+use super::writes;
 use crate::db::repos::repositories_repo;
 use crate::db::repos::skills_repo;
 use crate::db::repos::update_inventory_repo;
-use crate::db::repos::update_states_repo;
 use crate::db::{self, DbPool};
 use crate::services::central_skills::{
     self, BatchDeleteCentralSkillRequest, BatchDeleteCentralSkillResult,
 };
-use crate::services::central_updates::core::{
-    apply_batch_event_to_tracker, update_skills_batch_with_observer, BatchUpdateProgressEvent,
-};
 use crate::services::central_updates::{
     collect_remote_added_skills, load_remote_skill_content, prepare_skill_updates,
-    prepare_snapshots_for_repo_refs_with_policy_and_progress, repo_cache_key, state_from_remote,
-    CentralFs, CentralUpdateSnapshotCache, CentralUpdatesError, RemoteSkillLoadError,
-    SkillUpdatePlan, SkillUpdateStatus, SnapshotCachePolicy,
+    prepare_snapshots_for_repo_refs_with_policy_and_progress, repo_cache_key, CentralFs,
+    CentralUpdateFailurePhase, CentralUpdateSnapshotCache, CentralUpdatesError,
+    RemoteSkillLoadError, SnapshotCachePolicy,
 };
 use crate::services::github_import::{
     self, DuplicateResolution, GitHubSkillImportSelection, ImportedGitHubSkillSummary,
 };
 use crate::targets::ActiveTarget;
 
-use super::force::repository_id_for_state_from_db;
 use super::mirror_review::{MirrorMode, MirrorOutcome, MirrorPlan, Tracked};
-use super::SkillUpdateApplyFailure;
 use super::progress::{
     UpdateCenterJobKind, UpdateCenterJobPhase, UpdateCenterJobStatus, UpdateCenterProgressSink,
     UpdateCenterProgressTracker,
 };
+use super::reference::WriteRequest;
+use super::SkillUpdateApplyFailure;
 use super::{
     load_syncable_github_repositories, normalize_ids, repository_import_url,
     ForceRepositoryMirrorRequest, ForceRepositoryMirrorResult, ForceSkillUpdateFailure,
-    ForceSkillUpdateSkip, ForceSkillUpdateSuccess,
+    ForceSkillUpdateSkip,
 };
 
 #[cfg(test)]
@@ -69,6 +66,64 @@ pub(crate) async fn force_mirror_central_repositories_impl(
     )
     .await?
     .applied()
+}
+
+fn stopped_mirror(
+    mode: &MirrorMode,
+    tracker: &UpdateCenterProgressTracker,
+    error: Option<CentralUpdatesError>,
+) -> MirrorOutcome {
+    let mut result = ForceRepositoryMirrorResult {
+        overwritten: vec![],
+        imported: vec![],
+        deleted: BatchDeleteCentralSkillResult {
+            succeeded: vec![],
+            failed: vec![],
+        },
+        skipped: vec![],
+        failed_repositories: vec![],
+        failed_items: vec![],
+        cancelled: error.is_none(),
+        remainder: Default::default(),
+    };
+    if let MirrorMode::Confirm(plan) = mode {
+        tracker.set_total(plan.updates().len() + plan.additions().len() + plan.deletions().len());
+        if let Some(error) = &error {
+            let mut fail = |step: &str, id: &str, repo: Option<&str>| {
+                let mut diagnostic = SkillUpdateApplyFailure::source(step, id.to_string());
+                diagnostic.error_category = Some(error.snapshot_diagnostic_category().to_string());
+                if let Some((code, _)) = error.reviewed_operation_failure() {
+                    diagnostic.error_code = Some(code.to_string());
+                }
+                result.failed_items.push(ForceSkillUpdateFailure::new(
+                    diagnostic,
+                    repo.map(str::to_owned),
+                    None,
+                ));
+            };
+            for (id, tracked) in &plan.tracked {
+                fail("mirror", id, Some(&tracked.repository));
+            }
+            for (repo, _, id) in plan.additions() {
+                fail("import_addition", id, Some(repo));
+            }
+            for deleted in plan.deletions() {
+                fail("delete_missing", &deleted.skill_id, None);
+            }
+        }
+    }
+    if result.failed_items.is_empty() {
+        if let Some(error) = error {
+            writes::batch_error(
+                &mut result.remainder,
+                "mirror",
+                CentralUpdateFailurePhase::SourceFetch,
+                error,
+            );
+        }
+    }
+    tracker.settle(result.summary(), &mut result.remainder);
+    MirrorOutcome::Applied(result)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -111,20 +166,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
     let mut cancelled = false;
 
     if cancel.load(Ordering::SeqCst) {
-        tracker.finish(UpdateCenterJobStatus::Cancelled);
-        return Ok(MirrorOutcome::Applied(ForceRepositoryMirrorResult {
-            overwritten,
-            imported: Vec::new(),
-            deleted: BatchDeleteCentralSkillResult {
-                succeeded: Vec::new(),
-                failed: Vec::new(),
-            },
-            skipped,
-            failed_repositories: Vec::new(),
-            failed_items,
-            cancelled: true,
-            remainder: Default::default(),
-        }));
+        return Ok(stopped_mirror(&mode, &tracker, None));
     }
 
     let valid_repositories =
@@ -142,23 +184,22 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         cache_policy,
         Some(tracker.snapshot_reporter()),
     )
-    .await?;
+    .await;
+    #[cfg(test)]
+    let snapshots =
+        if super::super::write_fault::current() == Some(super::super::write_fault::Fault::Fetch) {
+            Err(CentralUpdatesError::SnapshotDownloaderClosed)
+        } else {
+            snapshots
+        };
+    let snapshots = match snapshots {
+        Ok(s) => s,
+        Err(error) if matches!(mode, MirrorMode::Preview) => return Err(error),
+        Err(error) => return Ok(stopped_mirror(&mode, &tracker, Some(error))),
+    };
 
     if cancel.load(Ordering::SeqCst) {
-        tracker.finish(UpdateCenterJobStatus::Cancelled);
-        return Ok(MirrorOutcome::Applied(ForceRepositoryMirrorResult {
-            overwritten,
-            imported: Vec::new(),
-            deleted: BatchDeleteCentralSkillResult {
-                succeeded: Vec::new(),
-                failed: Vec::new(),
-            },
-            skipped,
-            failed_repositories: Vec::new(),
-            failed_items,
-            cancelled: true,
-            remainder: Default::default(),
-        }));
+        return Ok(stopped_mirror(&mode, &tracker, None));
     }
 
     let mut plan = match &mode {
@@ -187,7 +228,8 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
     };
     let prepared = prepare_skill_updates(pool, fs, skills, auth_token, false).await?;
     let mut pending_overwrites = Vec::new();
-    for prepared_skill in prepared {
+    let original = WriteRequest::new(fs, UpdateCenterJobKind::ForceMirror, true);
+    for (index, prepared_skill) in prepared.into_iter().enumerate() {
         let skill = &prepared_skill.skill;
         match load_remote_skill_content(&prepared_skill, &snapshots) {
             Ok(Some(remote)) if request.overwrite_tracked => {
@@ -203,8 +245,11 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                         },
                     );
                 }
-                let before = state_from_remote(skill, &remote, false);
-                pending_overwrites.push((skill.clone(), remote, before));
+                pending_overwrites.push(writes::Overwrite {
+                    index,
+                    prepared: prepared_skill,
+                    remote,
+                });
             }
             Ok(Some(_)) => {}
             Ok(None) => skipped.push(ForceSkillUpdateSkip {
@@ -224,14 +269,18 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                     reason,
                 });
             }
-            Err(RemoteSkillLoadError::Other(_error)) => {
-                failed_items.push(ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::source("mirror", skill.id.clone()),None,None))
-            }
+            Err(RemoteSkillLoadError::Other(_)) => failed_items.push(writes::source_failure(
+                &original,
+                "mirror",
+                index,
+                &prepared_skill,
+                None,
+            )),
         }
     }
 
-    let mut planned_additions_by_repo: HashMap<String, Vec<GitHubSkillImportSelection>> =
-        HashMap::new();
+    let mut planned_additions_by_repo: BTreeMap<String, Vec<GitHubSkillImportSelection>> =
+        BTreeMap::new();
     let mut pre_import_failures = Vec::new();
     if request.import_added {
         let mut failed = Vec::new();
@@ -278,14 +327,21 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         }
         pre_import_failures = failed
             .into_iter()
-            .map(|failure| ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::source("repository", failure.repository_id.clone()),Some(failure.repository_id),None))
+            .map(|failure| super::FailedRepository {
+                repository_id: super::types::safe_logical_identifier(failure.repository_id),
+                error: super::repository_check_failed_message(),
+                error_code: Some(super::REPOSITORY_CHECK_FAILED_CODE.into()),
+                diagnostic_category: Some("central_updates.remote_skill_load".into()),
+                retry: super::FailedRepositoryRetry::Retryable,
+                diagnostics: None,
+            })
             .collect();
     }
     let reviewed = if let Some(mut plan) = plan {
-        if !pre_import_failures.is_empty()
-            || !failed_items.is_empty()
-            || cancel.load(Ordering::SeqCst)
-        {
+        if cancel.load(Ordering::SeqCst) {
+            return Ok(stopped_mirror(&mode, &tracker, None));
+        }
+        if !pre_import_failures.is_empty() || !failed_items.is_empty() {
             return Err(CentralUpdatesError::SnapshotChanged);
         }
         plan.deleted =
@@ -306,7 +362,8 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         + planned_import_count
         + remote_missing_skill_ids.len()
         + skipped.len()
-        + failed_items.len();
+        + failed_items.len()
+        + pre_import_failures.len();
     let mut planned_steps = 2usize; // downloading_snapshots + pruning_inventory
     if !pending_overwrites.is_empty() {
         planned_steps += 1;
@@ -319,95 +376,67 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
     }
     tracker.set_step_total(planned_steps);
     tracker.set_total(planned_total);
-    if !skipped.is_empty() || !failed_items.is_empty() {
-        tracker.record_outcome(0, failed_items.len(), skipped.len(), None);
+    if !skipped.is_empty() || !failed_items.is_empty() || !pre_import_failures.is_empty() {
+        tracker.record_outcome(
+            0,
+            failed_items.len() + pre_import_failures.len(),
+            skipped.len(),
+            None,
+        );
     }
 
+    let mut written = super::ForceSkillUpdateResult::default();
     if !pending_overwrites.is_empty() {
-        if cancel.load(Ordering::SeqCst) {
-            cancelled = true;
-        } else {
-            tracker.start_step(
-                UpdateCenterJobPhase::UpdatingSkills,
-                pending_overwrites
-                    .first()
-                    .map(|(skill, _, _)| skill.id.as_str()),
-            );
-            let (before_overwrites, overwrite_plans): (Vec<_>, Vec<_>) = pending_overwrites
-                .into_iter()
-                .map(|(skill, remote, before)| {
-                    let plan = SkillUpdatePlan {
-                        skill: skill.clone(),
-                        remote,
-                        refresh_copies: true,
-                        first_upsert: false,
-                    };
-                    ((skill, before), plan)
-                })
-                .unzip();
-            let batch_observer = |event: BatchUpdateProgressEvent| {
-                apply_batch_event_to_tracker(&tracker, event);
-            };
-            let outcomes = update_skills_batch_with_observer(
-                pool,
-                fs,
-                overwrite_plans,
-                Some(cancel),
-                None,
-                Some(&batch_observer),
-            )
-            .await;
-            for ((skill, before), outcome) in before_overwrites.into_iter().zip(outcomes) {
-                debug_assert_eq!(skill.id, outcome.skill_id);
-                match outcome.result {
-                    Ok(state) => {
-                        update_states_repo::upsert_skill_update_state(pool, &state).await?;
-                        let skill_id = skill.id;
-                        overwritten.push(ForceSkillUpdateSuccess {
-                            skill_id: skill_id.clone(),
-                            repository_id: repository_id_for_state_from_db(pool, &before).await?,
-                            source_path: before.source_path,
-                            local_hash: before.last_remote_hash,
-                            remote_hash: before.latest_remote_hash,
-                            bytes_changed: before.status == SkillUpdateStatus::UpdateAvailable,
-                            copy_installations_refreshed: true,
-                        });
-                        tracker.record_outcome(1, 0, 0, Some(&skill_id));
-                    }
-                    Err(error) if matches!(error.error(), CentralUpdatesError::BatchCancelled) => {
-                        cancelled = true;
-                    }
-                    Err(error) => {
-                        let skill_id = skill.id;
-                        failed_items.push({let mut diagnostic = SkillUpdateApplyFailure::from_central_update(crate::services::central_updates::CentralSkillUpdateFailure::from_item_error(skill_id.clone(), &error));diagnostic.step = "mirror".to_string();ForceSkillUpdateFailure::new(diagnostic, repository_id_for_state_from_db(pool, &before).await?,before.source_path)});
-                        tracker.record_outcome(0, 1, 0, Some(&skill_id));
-                    }
-                }
-            }
-        }
+        tracker.start_step(
+            UpdateCenterJobPhase::UpdatingSkills,
+            pending_overwrites
+                .first()
+                .map(|w| w.prepared.skill.id.as_str()),
+        );
+        writes::overwrite(
+            pool,
+            fs,
+            cancel,
+            &original,
+            "mirror",
+            pending_overwrites,
+            true,
+            &tracker,
+            &mut written,
+        )
+        .await;
+        cancelled |= written.cancelled;
+        overwritten = written.overwritten;
+        failed_items.extend(written.failed);
+        failed_items.sort_by_key(|f| {
+            f.diagnostic
+                .reference
+                .as_ref()
+                .map(super::WriteReference::index)
+        });
     }
+    let mut remainder = written.remainder;
 
-    failed_items.extend(pre_import_failures);
-    let (imported, import_failures, import_cancelled) =
-        if !cancelled && request.import_added && !planned_additions_by_repo.is_empty() {
-            tracker.start_step(UpdateCenterJobPhase::ImportAdditions, None);
-            force_import_planned_additions(
-                events,
-                pool,
-                active_target,
-                auth_token,
-                &valid_repositories,
-                &snapshots,
-                planned_additions_by_repo,
-                reviewed.is_some(),
-                cancel,
-                &tracker,
-            )
-            .await?
-        } else {
-            (Vec::new(), Vec::new(), false)
-        };
-    failed_items.extend(import_failures);
+    let (imported, import_cancelled) = if !cancelled && !planned_additions_by_repo.is_empty() {
+        tracker.start_step(UpdateCenterJobPhase::ImportAdditions, None);
+        force_import_planned_additions(
+            events,
+            pool,
+            active_target,
+            auth_token,
+            &valid_repositories,
+            &snapshots,
+            planned_additions_by_repo,
+            reviewed.is_some(),
+            cancel,
+            &tracker,
+            &mut remainder,
+            &mut failed_items,
+        )
+        .await
+    } else {
+        (Vec::new(), false)
+    };
     cancelled |= import_cancelled;
 
     let (deleted, delete_cancelled) =
@@ -434,7 +463,22 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
                     cancel,
                     &tracker,
                 )
-                .await?
+                .await
+                .unwrap_or_else(|error| {
+                    writes::batch_error(
+                        &mut remainder,
+                        "delete_missing",
+                        CentralUpdateFailurePhase::DecisionApply,
+                        error,
+                    );
+                    (
+                        BatchDeleteCentralSkillResult {
+                            succeeded: Vec::new(),
+                            failed: Vec::new(),
+                        },
+                        cancel.load(Ordering::SeqCst),
+                    )
+                })
             }
         } else {
             (
@@ -454,35 +498,31 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         .collect::<Vec<_>>();
     affected.extend(imported.iter().map(|item| item.imported_skill_id.clone()));
     affected.extend(deleted.succeeded.iter().map(|item| item.skill_id.clone()));
-    update_inventory_repo::delete_skill_update_inventory_entries_for_skills(
+    if let Err(error) = update_inventory_repo::delete_skill_update_inventory_entries_for_skills(
         pool,
         &normalize_ids(affected),
     )
-    .await?;
-
-    let succeeded_total = overwritten.len() + imported.len() + deleted.succeeded.len();
-    let failed_total = failed_items.len() + deleted.failed.len();
-    let terminal_status = if cancelled {
-        UpdateCenterJobStatus::Cancelled
-    } else if failed_total == 0 {
-        UpdateCenterJobStatus::Completed
-    } else if succeeded_total == 0 && skipped.is_empty() {
-        UpdateCenterJobStatus::Failed
-    } else {
-        UpdateCenterJobStatus::Partial
-    };
-    tracker.finish(terminal_status);
-
-    Ok(MirrorOutcome::Applied(ForceRepositoryMirrorResult {
+    .await
+    {
+        writes::batch_error(
+            &mut remainder,
+            "mirror",
+            CentralUpdateFailurePhase::ResultFinalization,
+            error.into(),
+        );
+    }
+    let mut result = ForceRepositoryMirrorResult {
         overwritten,
         imported,
         deleted,
         skipped,
-        failed_repositories: Vec::new(),
+        failed_repositories: pre_import_failures,
         failed_items,
         cancelled,
-        remainder: Default::default(),
-    }))
+        remainder,
+    };
+    tracker.settle(result.summary(), &mut result.remainder);
+    Ok(MirrorOutcome::Applied(result))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -493,147 +533,145 @@ async fn force_import_planned_additions(
     auth_token: Option<&str>,
     valid_repositories: &[(db::SkillRepository, github_import::GitHubRepoRef)],
     snapshots: &super::super::snapshots::SharedGitHubSnapshots,
-    by_repository: HashMap<String, Vec<GitHubSkillImportSelection>>,
+    by_repository: BTreeMap<String, Vec<GitHubSkillImportSelection>>,
     pinned: bool,
     cancel: &AtomicBool,
     tracker: &UpdateCenterProgressTracker,
-) -> Result<
-    (
-        Vec<ImportedGitHubSkillSummary>,
-        Vec<ForceSkillUpdateFailure>,
-        bool,
-    ),
-    CentralUpdatesError,
-> {
+    remainder: &mut super::WriteRemainder,
+    failures: &mut Vec<ForceSkillUpdateFailure>,
+) -> (Vec<ImportedGitHubSkillSummary>, bool) {
     let mut imported = Vec::new();
-    let mut failed_items = Vec::new();
-    let mut cancelled = false;
-
     for (repository_id, selections) in by_repository {
         if cancel.load(Ordering::SeqCst) {
-            cancelled = true;
-            break;
+            return (imported, true);
         }
-        let selection_count = selections.len();
-        let Some(repository) =
-            repositories_repo::get_skill_repository_by_id(pool, &repository_id).await?
-        else {
-            tracker.record_outcome(0, 0, selection_count, None);
-            continue;
-        };
-        let Some(repo_url) = repository_import_url(&repository) else {
-            tracker.record_outcome(0, 0, selection_count, None);
-            continue;
-        };
-        let repo_label = valid_repositories
+        let Some((repository, repo)) = valid_repositories
             .iter()
-            .find(|(repo, _)| repo.id == repository_id)
-            .map(|(_, repo_ref)| format!("{}/{}", repo_ref.owner, repo_ref.repo));
-        tracker.set_current_item(repo_label.as_deref());
-
-        let result = match active_target {
-            ActiveTarget::Local => {
-                let Some(repo_ref) = valid_repositories
-                    .iter()
-                    .find(|(repo, _)| repo.id == repository_id)
-                    .map(|(_, repo_ref)| repo_ref)
-                else {
-                    tracker.record_outcome(0, 0, selection_count, repo_label.as_deref());
-                    continue;
-                };
-                let Some(snapshot) = snapshots.get(&repo_cache_key(repo_ref)) else {
-                    failed_items.push(ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::source("import_addition", repository_id.clone()),Some(repository_id.clone()),None));
-                    tracker.record_outcome(0, selection_count, 0, repo_label.as_deref());
-                    continue;
-                };
-                let inspected = github_import::inspect_repo_skill_candidates_from_snapshot_at_path(
-                    repo_ref, snapshot, None,
-                )?;
-                let central_root = github_import::central_skills_root(pool).await?;
-                std::fs::create_dir_all(&central_root).map_err(|error| {
-                    CentralUpdatesError::io(
-                        format!(
-                            "Failed to create central skills directory '{}'",
-                            central_root.display()
-                        ),
-                        error,
-                    )
-                })?;
-                let partial = github_import::import_github_repo_skills_from_snapshot_partially(
-                    pool,
-                    repo_ref,
-                    snapshot,
-                    inspected,
-                    selections,
-                    &central_root,
-                    events,
-                )
-                .await?;
-                let failed_count = partial.failed_skills.len();
-                failed_items.extend(partial.failed_skills.into_iter().map(|failure| {
-                    ForceSkillUpdateFailure::new(SkillUpdateApplyFailure::new("import_addition",failure.source_path.clone()), Some(repository_id.clone()),Some(failure.source_path))
-                }));
-                tracker.record_outcome(
-                    partial.imported_skills.len(),
-                    failed_count,
-                    partial.skipped_skills.len(),
-                    repo_label.as_deref(),
-                );
-                github_import::GitHubRepoImportResult {
-                    repo: partial.repo,
-                    imported_skills: partial.imported_skills,
-                    skipped_skills: partial.skipped_skills,
-                }
-            }
-            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) if pinned => {
-                let (_, repo) = valid_repositories
-                    .iter()
-                    .find(|(r, _)| r.id == repository_id)
-                    .ok_or(CentralUpdatesError::SnapshotChanged)?;
-                let snapshot = snapshots
-                    .get(&repo_cache_key(repo))
-                    .ok_or(CentralUpdatesError::SnapshotChanged)?;
-                let result = github_import::import_github_repo_skills_remote_from_pinned_snapshot(
-                    pool,
-                    active_target,
-                    repo,
-                    &snapshot.resolved_commit_sha,
-                    &snapshot.snapshot_digest,
-                    selections,
-                    events,
-                    auth_token,
-                )
-                .await?;
-                tracker.record_outcome(
-                    result.imported_skills.len(),
-                    0,
-                    result.skipped_skills.len(),
-                    repo_label.as_deref(),
-                );
-                result
-            }
-            ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
-                let remote_result = github_import::import_github_repo_skills_remote_with_auth(
-                    pool,
-                    active_target,
-                    &repo_url,
-                    selections,
-                    events,
-                    auth_token,
-                )
-                .await?;
-                tracker.record_outcome(
-                    remote_result.imported_skills.len(),
-                    0,
-                    remote_result.skipped_skills.len(),
-                    repo_label.as_deref(),
-                );
-                remote_result
-            }
+            .find(|(r, _)| r.id == repository_id)
+        else {
+            remainder.skipped_count += selections.len();
+            tracker.record_outcome(0, 0, selections.len(), None);
+            continue;
         };
-        imported.extend(result.imported_skills);
+        let repo_label = format!("{}/{}", repo.owner, repo.repo);
+        tracker.set_current_item(Some(&repo_label));
+        let paths = selections
+            .iter()
+            .map(|s| s.source_path.clone())
+            .collect::<Vec<_>>();
+        let failed = |path: String, mut diagnostic: SkillUpdateApplyFailure| {
+            diagnostic.identifier = path.rsplit('/').next().unwrap_or("batch").to_string();
+            ForceSkillUpdateFailure::new(diagnostic, Some(repository_id.clone()), Some(path))
+        };
+        let outcome = async {
+            let snapshot = snapshots
+                .get(&repo_cache_key(repo))
+                .ok_or(CentralUpdatesError::SnapshotChanged)?;
+            let result = match active_target {
+                ActiveTarget::Local => {
+                    let inspected =
+                        github_import::inspect_repo_skill_candidates_from_snapshot_at_path(
+                            repo, snapshot, None,
+                        )?;
+                    #[cfg(test)]
+                    let (inspected, selections) = if super::super::write_fault::current()
+                        == Some(super::super::write_fault::Fault::MirrorImports)
+                    {
+                        let mut inspected = inspected;
+                        let mut selections = selections;
+                        inspected
+                            .valid_candidates
+                            .retain(|c| c.source_path != "skills/rejected");
+                        for selection in &mut selections {
+                            if selection.source_path == "skills/kept-new" {
+                                selection.resolution = DuplicateResolution::Skip;
+                            }
+                        }
+                        (inspected, selections)
+                    } else {
+                        (inspected, selections)
+                    };
+                    let central_root = github_import::central_skills_root(pool).await?;
+                    std::fs::create_dir_all(&central_root).map_err(|error| {
+                        CentralUpdatesError::io("Failed to create central skills directory", error)
+                    })?;
+                    let partial = github_import::import_github_repo_skills_from_snapshot_partially(
+                        pool,
+                        repo,
+                        snapshot,
+                        inspected,
+                        selections,
+                        &central_root,
+                        events,
+                    )
+                    .await?;
+                    let count = partial.failed_skills.len();
+                    failures.extend(partial.failed_skills.into_iter().map(|failure| {
+                        failed(
+                            failure.source_path,
+                            SkillUpdateApplyFailure::new("import_addition", "batch"),
+                        )
+                    }));
+                    return Ok::<_, CentralUpdatesError>((
+                        partial.imported_skills,
+                        count,
+                        partial.skipped_skills.len(),
+                    ));
+                }
+                ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) if pinned => {
+                    github_import::import_github_repo_skills_remote_from_pinned_snapshot(
+                        pool,
+                        active_target,
+                        repo,
+                        &snapshot.resolved_commit_sha,
+                        &snapshot.snapshot_digest,
+                        selections,
+                        events,
+                        auth_token,
+                    )
+                    .await?
+                }
+                ActiveTarget::Ssh(_) | ActiveTarget::Wsl(_) => {
+                    let url = repository_import_url(repository)
+                        .ok_or(CentralUpdatesError::SnapshotChanged)?;
+                    github_import::import_github_repo_skills_remote_with_auth(
+                        pool,
+                        active_target,
+                        &url,
+                        selections,
+                        events,
+                        auth_token,
+                    )
+                    .await?
+                }
+            };
+            Ok((result.imported_skills, 0, result.skipped_skills.len()))
+        }
+        .await;
+        match outcome {
+            Ok((items, errors, skips)) => {
+                tracker.record_outcome(items.len(), errors, skips, Some(&repo_label));
+                remainder.skipped_count += skips;
+                imported.extend(items);
+            }
+            Err(error) => {
+                let reason = match error {
+                    CentralUpdatesError::GithubImport(e) => {
+                        SkillUpdateApplyFailure::from_github_import("batch", e)
+                    }
+                    e => SkillUpdateApplyFailure::from_central_error(
+                        "import_addition",
+                        "batch",
+                        CentralUpdateFailurePhase::Prepare,
+                        e,
+                    ),
+                };
+                tracker.record_outcome(0, paths.len(), 0, Some(&repo_label));
+                failures.extend(paths.into_iter().map(|path| failed(path, reason.clone())));
+            }
+        }
     }
-    Ok((imported, failed_items, cancelled))
+    (imported, cancel.load(Ordering::SeqCst))
 }
 
 async fn force_delete_remote_missing(

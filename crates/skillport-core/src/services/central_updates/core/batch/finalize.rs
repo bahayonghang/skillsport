@@ -93,6 +93,10 @@ pub(super) async fn refresh_and_finalize_copies(
                         error,
                     ))
                 } else if let Err(error) = fs.finalize_operation_update(&update.manifest).await {
+                    let error = record_update_error(pool, &update.operation_id, &error)
+                        .await
+                        .err()
+                        .unwrap_or(error);
                     Err(CentralUpdateItemError::new(
                         CentralUpdateFailurePhase::ResultFinalization,
                         error,
@@ -181,6 +185,7 @@ pub(super) async fn record_update_error(
 ) -> Result<(), CentralUpdatesError> {
     let (code, message) = match error {
         CentralUpdatesError::CentralOperation(error) => (error.code(), error.redacted_message()),
+        CentralUpdatesError::Swap { phase, .. } => (phase.as_str(), error.stable_error_code()),
         CentralUpdatesError::Db(_) => ("update_db", "Database update failed".to_string()),
         CentralUpdatesError::Remote(_) => ("update_remote", "Remote update failed".to_string()),
         _ => ("update_failed", "Central update failed".to_string()),

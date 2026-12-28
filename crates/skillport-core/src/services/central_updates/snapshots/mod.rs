@@ -131,10 +131,27 @@ pub(crate) async fn prepare_snapshots_with_policy_and_progress(
     cache_policy: SnapshotCachePolicy,
     progress: Option<SnapshotProgressReporter>,
 ) -> Result<SharedGitHubSnapshots, CentralUpdatesError> {
+    let acquisition =
+        acquire_prepared_snapshots(client, auth_token, prepared, cache, cache_policy, progress)
+            .await?;
+    match acquisition.failures.into_iter().next() {
+        Some(failure) => Err(failure.error),
+        None => Ok(acquisition.snapshots),
+    }
+}
+
+pub(crate) async fn acquire_prepared_snapshots(
+    client: &reqwest::Client,
+    auth_token: Option<&str>,
+    prepared: &[PreparedSkillUpdate],
+    cache: &CentralUpdateSnapshotCache,
+    cache_policy: SnapshotCachePolicy,
+    progress: Option<SnapshotProgressReporter>,
+) -> Result<SnapshotAcquisition, CentralUpdatesError> {
     let (repos, plans) = build_narrow_repo_plans_for_prepared(prepared);
     let client = client.clone();
     let auth = auth_token.map(str::to_string);
-    let acquisition = prepare_update_center_snapshots_collecting_failures_with_acquirer(
+    prepare_update_center_snapshots_collecting_failures_with_acquirer(
         &repos,
         Some(&plans),
         cache,
@@ -151,11 +168,7 @@ pub(crate) async fn prepare_snapshots_with_policy_and_progress(
             }
         },
     )
-    .await?;
-    match acquisition.failures.into_iter().next() {
-        Some(failure) => Err(failure.error),
-        None => Ok(acquisition.snapshots),
-    }
+    .await
 }
 
 pub(crate) async fn prepare_snapshots_for_repo_refs(

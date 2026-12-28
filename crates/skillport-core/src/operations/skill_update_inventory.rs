@@ -98,7 +98,7 @@ fn reviewed_phase(phase: &str) -> OperationPhase {
 
 #[path = "skill_update_inventory_write_log.rs"]
 mod write_log;
-use write_log::{apply_result, force_update_result, force_mirror_result};
+use write_log::{apply_result, force_mirror_result, force_update_result};
 
 pub async fn refresh_skill_update_inventory(
     events: Arc<dyn EventSink>,

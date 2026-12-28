@@ -1,7 +1,5 @@
-use std::collections::HashMap;
-
 use crate::db::repos::repositories_repo;
-use crate::db::{DbPool, SkillRepository, SkillUpdateState};
+use crate::db::{DbPool, SkillRepository};
 use crate::services::central_updates::{
     CentralRemoteAddedSkill, CentralUpdatesError, PreparedSkillUpdate,
 };
@@ -84,20 +82,6 @@ pub(crate) fn repository_repo_ref(repository: &SkillRepository) -> Option<GitHub
             .map(|url| url.trim().trim_end_matches('/').to_string())
             .unwrap_or_else(|| format!("https://github.com/{owner}/{repo}")),
     })
-}
-
-pub(crate) fn repository_id_for_state(
-    repo_by_id: &HashMap<String, SkillRepository>,
-    state_row: &SkillUpdateState,
-) -> Option<String> {
-    repo_by_id
-        .iter()
-        .find(|(_, repository)| {
-            repository.source_type == state_row.source_type
-                && repository.url == state_row.source_url
-                && repository.branch == state_row.ref_name
-        })
-        .map(|(id, _)| id.clone())
 }
 
 pub(crate) async fn load_syncable_github_repositories(

@@ -13,6 +13,12 @@ use crate::services::installation::InstallationError;
 /// sync, and the update-inventory panel.
 #[derive(Debug, thiserror::Error)]
 pub enum CentralUpdatesError {
+    #[error("Central update directory replacement failed.")]
+    Swap {
+        phase: super::CentralUpdateFailurePhase,
+        source: Option<std::io::Error>,
+        old_verified: bool,
+    },
     /// IO failure with an operation-context prefix.
     #[error("{context}: {source}")]
     Io {
@@ -287,6 +293,20 @@ impl CentralUpdatesError {
     /// Display text (which may carry paths, URLs, or command output).
     pub(crate) fn diagnostic_category(&self) -> &'static str {
         match self {
+            Self::Swap { source: None, .. } => "central_updates.remote",
+            Self::Swap {
+                source: Some(source),
+                ..
+            } if cfg!(windows) && matches!(source.raw_os_error(), Some(32 | 33)) => {
+                "central_updates.sharing_violation"
+            }
+            Self::Swap {
+                source: Some(source),
+                ..
+            } if source.kind() == std::io::ErrorKind::PermissionDenied => {
+                "central_updates.access_denied"
+            }
+            Self::Swap { .. } => "central_updates.io",
             Self::Io { .. } => "central_updates.io",
             Self::Db(_) => "central_updates.db",
             Self::CentralMutation(_) => "central_updates.central_mutation",
@@ -315,6 +335,14 @@ impl CentralUpdatesError {
     }
 
     pub(crate) fn stable_error_code(&self) -> String {
+        if let Self::Swap { phase, .. } = self {
+            return match self.diagnostic_category() {
+                code @ ("central_updates.sharing_violation" | "central_updates.access_denied") => {
+                    code.to_string()
+                }
+                _ => format!("central_updates.{}_failed", phase.as_str()),
+            };
+        }
         if let Self::CentralOperation(error) = self {
             return format!("central_operation.{}", error.code());
         }
