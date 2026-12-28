@@ -160,7 +160,8 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `tests/central_updates/holders.rs` for the protected panel and late-result cases.
   Targeted recovery enters `operations/skill_update_inventory.rs` through
   `retry_failed_writes`. See `inventory/retry_write.rs`, `fs/operation/retry.rs`
-  and `inventory/retry_write_tests.rs` for journal ownership and no-replay checks.
+  and `core/batch/retry.rs` for journal ownership and late copy checks. See
+  `inventory/{retry_write_tests,retry_late_tests}.rs` for the no-replay cases.
   Desktop `shell/central/updates/{open,retry}.rs` owns the opener and the second
   confirmation. `tests/central_updates/retry.rs` exercises both actions together.
   `models/central/updates/queued.rs` verifies a pending sync after the write.

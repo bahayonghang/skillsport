@@ -8,7 +8,7 @@
 
 `inventory/reference.rs` 的 `WriteReference` 只在内存中关联原请求、目标代次、技能 UID、来源、指纹、选项和恢复记录。`JournalBinding::NotCreated` 表示确定未建记录，不能用当前查不到记录代替；`Unknown` 不授权写入。展示名、错误文本、日志及旧结果不能重建引用。真实子目录占用见 `inventory/write_windows_tests.rs`，提交未知、副本及清理故障见 `inventory/write_tests.rs`。
 
-定向写入重试与仓库重查分开。`inventory/retry_write.rs` 只接收当前会话的原始引用，普通更新按原顺序去重，强制覆盖必须单独重新确认，镜像只走新预览。在中央锁内先验证原操作 ID、种类、目标、UID、来源和副本归属；不得按技能 ID 顺手恢复另一笔更新或删除。未建记录与原记录消失不可混同。新写入前重验上游快照，回滚后再核本地内容。`fs/operation/retry.rs` 在改动前校验标记和各阶段涉及的目录指纹；冲突保留现场。已提交只补缺失副本或清理，已结案只对账。裁剪清单时保留后来发现的版本。见 `inventory/retry_write_tests.rs`、`write_windows_tests.rs`。
+定向写入重试与仓库重查分开。`inventory/retry_write.rs` 只接收当前会话的原始引用，普通更新按原顺序去重，强制覆盖必须单独重新确认，镜像只走新预览。在中央锁内先验证原操作 ID、种类、目标、UID、来源和副本归属；不得按技能 ID 顺手恢复另一笔更新或删除。未建记录与原记录消失不可混同。新写入前重验上游快照，回滚后再核本地内容。`fs/operation/retry.rs` 在改动前校验标记和各阶段涉及的目录指纹；冲突保留现场。暂存之后、逐个刷新副本之前和清理之前均重验归属和现场指纹。已提交只补缺失副本或清理，已结案只对账；这两类成功返回 `completed`，不计入 `overwritten`。裁剪清单时保留后来发现的版本。见 `inventory/retry_write_tests.rs`、`write_windows_tests.rs`。
 
 `FailedRepository.retry`（`services/central_updates/inventory/types.rs`）决定前端在 Failed 标签页给出什么动作，写入方必须显式指定：
 

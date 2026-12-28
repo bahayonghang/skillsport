@@ -116,6 +116,8 @@ progress.written(&file.relative_path, file.bytes.len() as u64);
 - Archive construction and Local recursive IO run through `run_blocking_fs_with`.
 - Operation Logs store total action duration and non-sensitive counts, plus the reviewed diagnostics below. Phase spans may record target kind, counts, chunk counts, and payload bytes, never host, username, credentials, contents, or full paths.
 - Apply, force-update and mirror writes use the same per-decision result for the dialog, job and log. Cancellation takes precedence; unstarted items stay separate. Without cancellation, no item or batch failure means success. With a failure the result is `failed` if neither successes nor skips occurred, otherwise `partial`. A readback error never changes that outcome.
+- A strict multi-skill import may commit earlier items before an error stops it. Keep those successes, report the failed decision, and leave later items unstarted. Prune only committed paths, including on mirror.
+- Retry-only completion returns skill IDs in `completed`, not in `overwritten`. Count them as successes even if no new swap occurred. Revalidate each pending copy and the journal before refreshing or cleaning up; conflicts retain the current contents.
 - Operation Logs keep the first 50 failed decisions in request order with safe identifiers, controlled stage, original stage and commit state when known, code, category and a truncation count. Unattributed batch errors have no identifier and do not invent failed items. Runtime diagnostics contain only aggregate counts, flags and deduplicated codes and categories. Recovery references and local process observations are neither diagnostic data nor exportable.
 
 ## 4. Validation & Error Matrix
