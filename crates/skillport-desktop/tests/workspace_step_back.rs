@@ -291,6 +291,47 @@ fn menus_and_tooltips_of_the_dialog_still_paint(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn title_actions_and_shell_shortcuts_cannot_bypass_a_modal(cx: &mut TestAppContext) {
+    let (_h, cx) = mount(cx, "blocked", 2);
+    apply(cx, MICA[0]);
+    let sidebar = cx.debug_bounds("content").unwrap().left();
+    cx.update(|window, cx| Dialog::new("guard", "Guard").closable().open(window, cx));
+    tap(cx, "title-search");
+    assert_eq!(modal_ids(cx), ["guard"], "title search opens no palette");
+    tap(cx, "title-target");
+    assert!(!has_fill(cx, MICA[0].tokens().popup_surface()));
+    tap(cx, "title-sidebar-toggle");
+    assert_eq!(cx.debug_bounds("content").unwrap().left(), sidebar);
+    press(cx, "ctrl-b ctrl-k ctrl-/");
+    assert_eq!(modal_ids(cx), ["guard"]);
+    assert_eq!(cx.debug_bounds("content").unwrap().left(), sidebar);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    tap(cx, "title-search");
+    assert_eq!(modal_ids(cx).len(), 1);
+    press(cx, "escape");
+    tap(cx, "title-target");
+    assert!(has_fill(cx, MICA[0].tokens().popup_surface()));
+    press(cx, "escape");
+}
+
+#[gpui::test]
+fn missing_page_trigger_returns_to_shell_shortcuts(cx: &mut TestAppContext) {
+    use skillport_desktop::shell::route::Route;
+    let (h, cx) = mount(cx, "return", 2);
+    tap(cx, "skill-card-return-00");
+    press(cx, "enter");
+    wait(cx, "skill-tabs");
+    h.view
+        .update(cx, |shell, cx| shell.navigate(Route::Settings, cx));
+    wait(cx, "settings-search");
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    press(cx, "ctrl-k");
+    assert_eq!(modal_ids(cx), ["command-palette"]);
+}
+
+#[gpui::test]
 fn detail_stays_mounted_under_its_update_confirmation(cx: &mut TestAppContext) {
     let (h, cx) = mount(cx, "drawer", 2);
     for appearance in MICA {

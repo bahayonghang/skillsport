@@ -98,6 +98,74 @@ fn escape_closes_the_dialog_and_restores_focus(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn removing_a_covered_dialog_preserves_the_active_control_and_page_opener(cx: &mut TestAppContext) {
+    let (opener, log, cx) = modal_harness(cx, Kind::Dialog);
+    press(cx, "enter tab");
+    let active = cx.update(|window, cx| {
+        let active = cx.focus_handle();
+        Dialog::new("editor", "Editor")
+            .closable()
+            .body(cx.new(|_| TallDetails(active.clone())))
+            .open(window, cx);
+        active
+    });
+    focus(cx, &active);
+    cx.update(|window, cx| skillport_desktop::ui::close_dialog("confirm", window, cx));
+    redraw(cx);
+    assert_eq!(log.entries(), ["closed"]);
+    assert!(
+        is_focused(cx, &active),
+        "the editor must not lose its focus"
+    );
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(is_focused(cx, &opener));
+}
+
+#[gpui::test]
+fn same_id_replacement_restores_the_original_trigger_even_before_layout(cx: &mut TestAppContext) {
+    let (opener, _, cx) = modal_harness(cx, Kind::Dialog);
+    press(cx, "enter tab");
+    cx.update(|window, cx| {
+        for _ in 0..3 {
+            Dialog::new("confirm", "New").closable().open(window, cx);
+        }
+    });
+    assert_eq!(modal_ids(cx), ["confirm"]);
+    press(cx, "escape");
+    assert!(is_focused(cx, &opener));
+}
+
+#[gpui::test]
+fn lock_blocks_programmatic_close_replacement_and_footer_dispatch(cx: &mut TestAppContext) {
+    let (opener, log, cx) = modal_harness(cx, Kind::Dialog);
+    let locked = Rc::new(Cell::new(false));
+    cx.update(|window, cx| {
+        Dialog::new("submit", "Submit")
+            .lock_while(locked.clone())
+            .action(DialogAction::new("apply", "Apply", log.recorder("applied")))
+            .open(window, cx)
+    });
+    press(cx, "tab");
+    locked.set(true);
+    press(cx, "enter");
+    assert!(
+        log.entries().is_empty(),
+        "no second submit while committing"
+    );
+    cx.update(|window, cx| {
+        skillport_desktop::ui::close_dialog("submit", window, cx);
+        Dialog::new("submit", "Replacement").open(window, cx);
+        assert!(skillport_desktop::ui::modal_locked("submit", window, cx));
+    });
+    press(cx, "escape");
+    assert_eq!(modal_ids(cx), ["submit"]);
+    locked.set(false);
+    press(cx, "escape");
+    assert!(is_focused(cx, &opener));
+}
+
+#[gpui::test]
 fn tab_is_trapped_inside_the_dialog(cx: &mut TestAppContext) {
     let (open, log, cx) = modal_harness(cx, Kind::Dialog);
 

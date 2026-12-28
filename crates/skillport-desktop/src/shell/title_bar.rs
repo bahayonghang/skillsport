@@ -89,7 +89,7 @@ impl TitleBar {
 
 /// The field-like command palette trigger: icon and `muted` hint (DESIGN.md
 /// "App Shell"), `Ctrl K` caps at the right edge.
-fn search_trigger(on_search: Handler, cx: &App) -> impl IntoElement {
+fn search_trigger(on_search: Handler, blocked: bool, cx: &App) -> impl IntoElement {
     let caps = format_combo("ctrl-k", ShortcutPlatform::current());
     let hint = gpui::div()
         .flex()
@@ -115,6 +115,7 @@ fn search_trigger(on_search: Handler, cx: &App) -> impl IntoElement {
         .w(geo::TRIGGER_W)
         .child(
             Button::new("title-search", "")
+                .disabled(blocked)
                 .accessible_name(t(keys::palette::trigger))
                 .leading(hint)
                 .trailing(Keycaps::new(caps.tokens))
@@ -174,6 +175,7 @@ pub(super) fn theme_toggle(cx: &App) -> (IconName, gpui::SharedString, ThemePref
 
 impl RenderOnce for TitleBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let blocked = crate::ui::OverlayLayer::blocking(window, cx);
         let maximize_icon = if window.is_maximized() {
             IconName::WindowRestore
         } else {
@@ -193,6 +195,7 @@ impl RenderOnce for TitleBar {
                 .pl(spacing::SM)
                 .child(
                     IconButton::new("title-sidebar-toggle", toggle_icon, toggle_label)
+                        .disabled(blocked)
                         .expanded(expanded)
                         .on_click(move |event, window, cx| on_toggle(event, window, cx)),
                 )
@@ -205,6 +208,12 @@ impl RenderOnce for TitleBar {
 
         gpui::div()
             .id("title-bar")
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                if blocked {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            })
             .flex()
             .flex_row()
             .flex_shrink_0()
@@ -237,7 +246,7 @@ impl RenderOnce for TitleBar {
                 self.on_search
                     .map(|on_search| {
                         [
-                            search_trigger(on_search, cx).into_any_element(),
+                            search_trigger(on_search, blocked, cx).into_any_element(),
                             drag_area("title-bar-drag-end")
                                 .flex_1()
                                 .min_w(size::TITLE_DRAG_MIN_W)
@@ -250,12 +259,14 @@ impl RenderOnce for TitleBar {
             .children(self.update.map(|(label, on_click)| {
                 let hint = if window.viewport_size().width >= size::WINDOW_W {
                     Button::new("title-update", t(keys::settingsPage::about::updates))
+                        .disabled(blocked)
                         .icon(IconName::ArrowUp)
                         .accessible_name(label)
                         .on_click(move |event, window, cx| on_click(event, window, cx))
                         .into_any_element()
                 } else {
                     IconButton::new("title-update", IconName::Bell, label)
+                        .disabled(blocked)
                         .on_click(move |event, window, cx| on_click(event, window, cx))
                         .into_any_element()
                 };
@@ -268,6 +279,7 @@ impl RenderOnce for TitleBar {
             .child(
                 gpui::div().flex_shrink_0().pr(spacing::XS).child(
                     IconButton::new("title-theme-toggle", theme_icon, theme_label)
+                        .disabled(blocked)
                         .on_click(move |_, _, cx| SettingsModel::set_theme(next_theme, cx)),
                 ),
             )

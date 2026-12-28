@@ -350,6 +350,7 @@ impl AppShell {
         window.focus(&focus, cx);
         // The window's overlay layer exists only once this view is mounted.
         cx.defer_in(window, |this, window, cx| {
+            crate::ui::OverlayLayer::bind_workspace(this.focus.clone(), window, cx);
             this.schedule_update_check(window, cx);
             migration_toast(&this.startup, window, cx);
             this.offer_onboarding(window, cx);
