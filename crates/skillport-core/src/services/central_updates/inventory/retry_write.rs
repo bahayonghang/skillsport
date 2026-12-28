@@ -438,15 +438,7 @@ pub(crate) async fn retry_writes(
             Ok(Some(plan)) => pending.push(plan),
             Ok(None) => {
                 tracker.record_outcome(1, 0, 0, Some(r.skill()));
-                result.overwritten.push(ForceSkillUpdateSuccess {
-                    skill_id: r.skill().into(),
-                    repository_id: Some(r.repository().into()),
-                    source_path: r.source_path().map(str::to_owned),
-                    local_hash: r.old_fingerprint().map(str::to_owned),
-                    remote_hash: r.new_fingerprint().map(str::to_owned),
-                    bytes_changed: false,
-                    copy_installations_refreshed: copies,
-                });
+                result.completed.push(r.skill().into());
             }
             Err(CentralUpdatesError::BatchCancelled) => {
                 result.cancelled = true;
@@ -502,8 +494,13 @@ pub(crate) async fn retry_writes(
     result
         .overwritten
         .sort_by_key(|s| order[s.skill_id.as_str()]);
-    for success in &result.overwritten {
-        let r = &items[order[success.skill_id.as_str()]];
+    for skill in result
+        .overwritten
+        .iter()
+        .map(|s| &s.skill_id)
+        .chain(&result.completed)
+    {
+        let r = &items[order[skill.as_str()]];
         if let Err(error) = update_inventory_repo::prune_completed_update(
             pool,
             r.skill(),

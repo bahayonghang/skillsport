@@ -364,6 +364,13 @@ async fn retry_restores_before_install_and_never_replays_completed_rows() {
         }
         let result = retry(&pool, &cache, RetryWrites::Apply(vec![reference.clone()])).await;
         assert_eq!(result.summary().succeeded, 1, "{fault:?} {result:?}");
+        if fault == Fault::Cleanup {
+            assert_eq!(result.completed, ["sample"]);
+            assert!(result.overwritten.is_empty());
+        } else {
+            assert!(result.completed.is_empty());
+            assert_eq!(result.overwritten[0].skill_id, "sample");
+        }
         assert_eq!(
             std::fs::read(Path::new(&m.target).join("SKILL.md")).unwrap(),
             NEW
@@ -595,7 +602,8 @@ async fn commit_unknown_copy_pending_and_cleanup_record_exact_completion() {
         )
         .await;
         assert_eq!(result.summary().succeeded, 1, "{result:?}");
-        assert!(!result.overwritten[0].bytes_changed);
+        assert!(result.overwritten.is_empty());
+        assert_eq!(result.completed, ["sample"]);
         if flags[0] {
             assert!(untouched.is_dir());
         }

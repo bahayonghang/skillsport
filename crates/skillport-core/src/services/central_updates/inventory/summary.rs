@@ -95,7 +95,7 @@ impl SkillUpdateApplyResult {
 impl ForceSkillUpdateResult {
     pub fn summary(&self) -> WriteSummary {
         self.remainder.summary(
-            self.overwritten.len(),
+            self.overwritten.len() + self.completed.len(),
             self.failed.len(),
             self.skipped.len(),
             self.cancelled,

@@ -625,6 +625,9 @@ pub struct ForceSkillUpdateRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ForceSkillUpdateResult {
     pub overwritten: Vec<ForceSkillUpdateSuccess>,
+    /// 已提交的原操作已收尾或核实完成，本次没有写入中央目录。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub completed: Vec<String>,
     pub skipped: Vec<ForceSkillUpdateSkip>,
     pub failed: Vec<ForceSkillUpdateFailure>,
     #[serde(default)]
