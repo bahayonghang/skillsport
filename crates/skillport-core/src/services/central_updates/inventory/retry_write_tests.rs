@@ -595,13 +595,38 @@ async fn commit_unknown_copy_pending_and_cleanup_record_exact_completion() {
         if flags[0] {
             std::fs::create_dir(&untouched).unwrap();
         }
-        if fault.is_none() {
+        let next = if fault.is_none() {
             std::fs::remove_file(home.path().join(".codex/skills")).unwrap();
-        }
+            reference.clone()
+        } else {
+            let attempt = retry(&pool, &cache, RetryWrites::Apply(vec![reference.clone()]));
+            let (again, phase, action) = if fault == Some(Fault::Cleanup) {
+                (INJECT.scope(Fault::Cleanup, attempt).await, phase, action)
+            } else {
+                sqlx::query("CREATE TRIGGER block_copies BEFORE UPDATE OF phase ON fs_db_operations WHEN NEW.phase='copies_pending' BEGIN SELECT RAISE(ABORT, 'copy plan blocked'); END")
+                    .execute(&pool).await.unwrap();
+                let again = attempt.await;
+                sqlx::query("DROP TRIGGER block_copies")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                (again, "copy_refresh", RecoveryAction::ResumeCopies)
+            };
+            assert_eq!(again.summary().failed, 1);
+            let diagnostic = &again.failed[0].diagnostic;
+            assert_eq!(diagnostic.phase.as_deref(), Some(phase));
+            assert_eq!(diagnostic.commit, Some(CommitState::Committed));
+            let next = diagnostic.reference.clone().unwrap();
+            assert_eq!(next.action(), action);
+            assert_eq!(next.journal(), reference.journal());
+            assert_ne!(next.request(), reference.request());
+            assert!(!reference.is_current("local", 73));
+            next
+        };
         let result = retry(
             &pool,
             &CentralUpdateSnapshotCache::default(),
-            RetryWrites::Apply(vec![reference.clone()]),
+            RetryWrites::Apply(vec![next]),
         )
         .await;
         assert_eq!(result.summary().succeeded, 1, "{result:?}");

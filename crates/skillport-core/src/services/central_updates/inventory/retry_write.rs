@@ -1,8 +1,8 @@
 //! 只接受原报告的失败引用。先判定是否需要上游，再持同一把目标锁恢复与批量写入。
 use super::super::{
     snapshots::{prepare_snapshots_for_repo_refs_collecting_failures, SharedGitHubSnapshots},
-    types::{GitHubUpdateSource, PreparedSkillUpdate},
-    CentralUpdateFailurePhase as Phase,
+    types::{CentralUpdateItemError, GitHubUpdateSource, PreparedSkillUpdate},
+    CentralSkillUpdateFailure, CentralUpdateFailurePhase as Phase,
 };
 use super::*;
 use crate::db::{
@@ -306,46 +306,54 @@ async fn prepare_retry(
     snapshots: &SharedGitHubSnapshots,
     index: usize,
     cancel: &AtomicBool,
-) -> Result<Option<writes::Overwrite>, CentralUpdatesError> {
-    let prepared = owner(pool, fs, r).await?;
-    let mut j = journal(pool, r).await?;
+) -> Result<Option<writes::Overwrite>, CentralUpdateItemError> {
+    let recovery = |error| CentralUpdateItemError::new(Phase::Recovery, error);
+    let prepared = owner(pool, fs, r).await.map_err(recovery)?;
+    let mut j = journal(pool, r).await.map_err(recovery)?;
     let committed = j.as_ref().is_some_and(Journal::committed);
     let remote = if committed {
-        verify_committed_source(pool, r).await?;
+        verify_committed_source(pool, r).await.map_err(recovery)?;
         None
     } else {
         let remote = load_remote_skill_content(&prepared, snapshots)
-            .map_err(|_| Changed)?
-            .ok_or(Changed)?;
+            .map_err(|_| Changed)
+            .and_then(|remote| remote.ok_or(Changed))
+            .map_err(recovery)?;
         if remote.resolved_commit_sha.as_deref() != r.version()
             || remote.content_digest.as_deref() != r.content_digest()
             || Some(remote.remote_hash.as_str()) != r.new_fingerprint()
         {
-            return Err(Changed);
+            return Err(recovery(Changed));
         }
         Some(remote)
     };
-    inspect(pool, fs, r, j.as_ref()).await?;
+    inspect(pool, fs, r, j.as_ref()).await.map_err(recovery)?;
     if cancel.load(Ordering::SeqCst) {
-        return Err(CentralUpdatesError::BatchCancelled);
+        return Err(recovery(CentralUpdatesError::BatchCancelled));
     }
     if let Some(j) = &mut j {
         if !j.phase.is_terminal() {
             if committed {
                 super::super::core::recover_retry_update(pool, fs, r, &mut j.manifest, j.phase)
-                    .await
-                    .map_err(|error| error.into_error())?;
+                    .await?;
             } else {
-                super::super::recover_pending_update_operation(pool, fs, &j.row).await?;
+                super::super::recover_pending_update_operation(pool, fs, &j.row)
+                    .await
+                    .map_err(recovery)?;
             }
-            let settled = journal(pool, r).await?.ok_or(Changed)?;
+            let settled = journal(pool, r)
+                .await
+                .map_err(recovery)?
+                .ok_or_else(|| recovery(Changed))?;
             if !settled.phase.is_terminal() || settled.committed() != committed {
-                return Err(Changed);
+                return Err(recovery(Changed));
             }
-            inspect(pool, fs, r, Some(&settled)).await?;
+            inspect(pool, fs, r, Some(&settled))
+                .await
+                .map_err(recovery)?;
         }
     }
-    let prepared = owner(pool, fs, r).await?;
+    let prepared = owner(pool, fs, r).await.map_err(recovery)?;
     if let Some(remote) = remote {
         return Ok(Some(writes::Overwrite {
             index,
@@ -353,6 +361,17 @@ async fn prepare_retry(
             remote,
         }));
     }
+    record_installation(pool, r, prepared)
+        .await
+        .map_err(|error| CentralUpdateItemError::new(Phase::ResultFinalization, error))?;
+    Ok(None)
+}
+
+async fn record_installation(
+    pool: &DbPool,
+    r: &WriteReference,
+    prepared: PreparedSkillUpdate,
+) -> Result<(), CentralUpdatesError> {
     // 已有新一轮检查结果时，不把后来发现的新版本写回“已是最新”。
     let states = update_states_repo::get_skill_update_states_for_skills(
         pool,
@@ -367,7 +386,7 @@ async fn prepare_retry(
             || (state.last_remote_hash.as_deref() == r.new_fingerprint()
                 && state.status == SkillUpdateStatus::UpToDate)
     }) {
-        return Ok(None);
+        return Ok(());
     }
     let source = prepared.source.ok_or(Changed)?;
     let now = Utc::now().to_rfc3339();
@@ -388,7 +407,7 @@ async fn prepare_retry(
         },
     )
     .await?;
-    Ok(None)
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -483,22 +502,23 @@ pub(crate) async fn retry_writes(
                 tracker.record_outcome(1, 0, 0, Some(r.skill()));
                 result.completed.push(r.skill().into());
             }
-            Err(CentralUpdatesError::BatchCancelled) => {
+            Err(error) if matches!(error.error(), CentralUpdatesError::BatchCancelled) => {
                 result.cancelled = true;
                 break;
             }
             Err(error) => {
                 tracker.record_outcome(0, 1, 0, Some(r.skill()));
-                let action = match error {
-                    CentralUpdatesError::Io { .. } => RecoveryAction::Recover,
+                let action = match (error.phase, error.error()) {
+                    (_, Changed) => RecoveryAction::Recheck,
+                    (Phase::CopyRefresh, _) => RecoveryAction::ResumeCopies,
+                    (Phase::ResultFinalization, _) => RecoveryAction::FinishCleanup,
+                    (_, CentralUpdatesError::Io { .. }) => RecoveryAction::Recover,
                     _ => RecoveryAction::Recheck,
                 };
-                let mut diagnostic = SkillUpdateApplyFailure::from_central_error(
-                    step,
-                    r.skill(),
-                    Phase::Recovery,
-                    error,
+                let mut diagnostic = SkillUpdateApplyFailure::from_central_update(
+                    CentralSkillUpdateFailure::from_item_error(r.skill().into(), &error),
                 );
+                diagnostic.step = step.into();
                 diagnostic.reference = Some(request.reissue(index, r, action));
                 result.failed.push(ForceSkillUpdateFailure::new(
                     diagnostic,
