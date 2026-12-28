@@ -13,9 +13,10 @@
 6. **前端防线**：`src/lib/runtimeLogger.ts` 按 source 构造固定诊断结构。IPC args 仅保留层级与非字符串 scalar，所有字符串替换为 `[REDACTED]`，对象 key 改为 `field_N`；全局错误仅保留 allowlisted Error name 与安全行列。不得维护另一份敏感词表，也不得把任意动态 key/code/message 当成“已脱敏”。
 7. **两层日志模型勿混**：Operation Log 在持久化前脱敏。新的 structured Runtime event 也必须在 `tracing`/磁盘前通过 typed/allowlisted boundary；读取与导出脱敏是兼容历史行的最后防线，不能作为新事件写 raw message、path、host、stack、reason 或对象 key 的理由。
 8. **Recovery journal 是第三类受控存储**：`fs_db_operations.manifest_json` 可保存恢复所需完整路径和 fingerprint，但不得进入 Operation Log、Runtime Log、IPC summary、状态导出或 telemetry。IPC/Operation Log 仅暴露 operation/target/kind/phase、稳定 error code 与 `CentralOperationError::redacted_message()`；tracing 禁止格式化含 source/path 的原始 recovery error。
-9. **Update apply 单项诊断使用 allowlist**：Operation Log `failureItems` 只允许 `step`、安全逻辑 `identifier`、受控 `phase`、稳定 `errorCode` 和稳定 `errorCategory`，最多 50 项并记录截断数。Runtime apply 事件只记录排序去重的 code/category 与 phase counts。两层都不得记录 item `error`、manifest、完整路径、URL、repository source path 或命令输出。`step` 必须收敛到固定动作表；`identifier` 只保留有限长度的 ASCII 逻辑 ID（含 `agent_id::skill_id` 和 repository 前缀），不符合约束的动态输入统一降级为 `batch`。
+9. **更新写入诊断使用 allowlist**：普通、强制和镜像的 Operation Log `failureItems` 只允许 `step`、安全逻辑 `identifier`、受控 `phase`、可选的 `originalPhase` 与 `commit`、稳定 `errorCode` 和 `errorCategory`。按请求顺序最多 50 项并记录截断数。无逐项依据时只记不含标识的 `batchFailures`。Runtime 只记录计数、批级标记与去重后的 code/category。两层均不得记录原始错误、manifest、完整路径、URL、来源路径、命令输出或会话引用。`step` 必须收敛到固定动作表；`identifier` 只保留安全的有限长度 ASCII 逻辑 ID，其他输入统一降级为 `batch`。
 10. **Refresh/retry 仓库诊断使用同一 allowlist**：Operation Log 只允许安全 `repositoryId` 和静态 code/category，最多 50 项；Runtime Log 只允许聚合 code/category 与 retry 数字。持久化历史值在日志前重新校验；URL、owner/repo/ref、HTTP status/detail、响应正文、reqwest Display 与 failed row `error` 不得成为日志输入。
 11. **不可变库存身份不属于诊断载荷**：pending additions 可持久化完整 commit SHA 与 repository digest 作为 Apply 权威，但两者不得进入 IPC error、Operation Log、Runtime Log、telemetry 或 portable export。GitHub 401/403 必须由 typed `used_auth` 事实映射为匿名 `access_denied` 或 `configured_token_failed`；禁止记录 token、Authorization header 或为分类解析动态 Display。
+12. **本机占用不属于诊断载荷**：本机占用查询仅接收仍有效的失败引用。进程基本名、PID 和位置只用于当前窗口的临时敏感区域，不进入错误、日志、持久化、导出、遥测、剪贴板或背景采样。查询前验证 Local 目标、会话、UID、来源和原操作，拒绝重解析点；远程目标不得调用本机探针。
 
 ## Scenario: Structured IPC Error Payload
 
