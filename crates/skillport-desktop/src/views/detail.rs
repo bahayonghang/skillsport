@@ -77,7 +77,6 @@ fn show_drawer<V: Render>(
     Dialog::new(DRAWER, t(strings::preview))
         .fixed_height()
         .merged_header()
-        .step_back()
         .dismiss_on_backdrop()
         .width(size::DETAIL_DIALOG_W)
         .max_height(size::DETAIL_DIALOG_H)

@@ -486,70 +486,27 @@ impl Tokens {
         levels
     }
 
-    /// Modal scrim under a dialog or sheet (`DESIGN.md` "Do"): a true
-    /// semi-transparent dim veil (`0 < alpha < 1`) in Mica chains so the
-    /// workspace context remains visible behind centered modals and sheets,
-    /// pre-composited onto `window-bg` (`alpha == 1.0`) in opaque / high-
-    /// contrast / reduced-transparency chains.
+    /// One light dimming pass, including when the panel itself is solid.
     pub fn scrim(&self) -> Tint {
-        let dim = if self.is_dark() {
-            Tint::rgba(0x000000, 0.45)
-        } else {
-            Tint::rgba(0x000000, 0.32)
-        };
-        if self.is_opaque_chain() {
-            dim.over(self.window_bg)
-        } else {
-            dim
-        }
+        Tint::rgba(0x000000, 0.12)
     }
 
-    /// Centered dialogs use a translucent finish on Mica
-    /// and the solid backing in opaque chains.
+    /// Shared by dialogs and sheets. The neutral endpoints keep even muted
+    /// text readable over a white (dark mode) or black (light mode) page.
     pub fn dialog_surface(&self) -> Tint {
-        let base = self.flyout();
         if self.is_opaque_chain() {
-            base
+            self.flyout()
+        } else if self.is_dark() {
+            Tint::rgba(0x161616, 0.91)
         } else {
-            let alpha = if self.is_dark() { 0.92 } else { 0.94 };
-            Tint::rgba(base.rgb_hex(), alpha)
+            Tint::rgba(0xFFFFFF, 0.92)
         }
     }
 
-    /// Scrim under a dialog that makes the workspace step back
-    /// (`ui::Dialog::step_back`). The page is not painted then, so the veil
-    /// only has to separate the dialog from the material around it. Opaque
-    /// chains keep [`Self::scrim`].
-    pub fn step_back_scrim(&self) -> Tint {
-        if self.is_opaque_chain() {
-            self.scrim()
-        } else {
-            Tint::rgba(0x000000, 0.12)
-        }
-    }
-
-    /// Fill of a step-back dialog: thin enough for the system material to tint
-    /// it. Opaque chains keep [`Self::dialog_surface`].
-    pub fn step_back_surface(&self) -> Tint {
-        if self.is_opaque_chain() {
-            self.dialog_surface()
-        } else {
-            Tint::rgba(self.flyout().rgb_hex(), 0.60)
-        }
-    }
-
-    /// A step-back dialog on the reference ground. Outlines inside it composite
-    /// on this: over the thin fill alone they nearly match the light dialog.
-    pub fn step_back_ground(&self) -> Tint {
-        self.step_back_surface()
-            .over(self.step_back_scrim().over(self.window_bg))
-    }
-
-    /// Shadow of a step-back dialog. GPUI fills the whole dialog rectangle with
-    /// a drop shadow, which would darken the thin fill from below, so Mica
-    /// chains paint none.
-    pub fn step_back_shadow(&self) -> Option<Tint> {
-        self.is_opaque_chain().then(|| self.dialog_shadow())
+    /// Reference composite for decorative outlines inside modal cards.
+    pub fn dialog_ground(&self) -> Tint {
+        self.dialog_surface()
+            .over(self.scrim().over(self.window_bg))
     }
 
     /// 1 px top specular inner highlight on a centered modal dialog surface.
@@ -623,16 +580,6 @@ impl Tokens {
             border.over(self.content_bg)
         } else {
             border
-        }
-    }
-
-    /// Colour of the one outer shadow a modal dialog keeps (`DESIGN.md`
-    /// "Do"); geometry in [`size::DIALOG_SHADOW_Y`] / [`size::DIALOG_SHADOW_BLUR`].
-    pub fn dialog_shadow(&self) -> Tint {
-        if self.is_dark() {
-            Tint::rgba(0x000000, 0.50)
-        } else {
-            Tint::rgba(0x000000, 0.22)
         }
     }
 

@@ -125,9 +125,6 @@ pub const TOOLTIP_MAX_W: Pixels = px(320.);
 pub const EMPTY_MAX_W: Pixels = px(420.);
 /// Smallest select trigger width.
 pub const SELECT_MIN_W: Pixels = px(160.);
-/// The modal dialog shadow (the only outer shadow in the app).
-pub const DIALOG_SHADOW_Y: Pixels = px(8.);
-pub const DIALOG_SHADOW_BLUR: Pixels = px(32.);
 /// Debug `--gallery`: one state column / the row label column.
 pub const GALLERY_CELL: Pixels = px(128.);
 /// Debug `--gallery`: height of the virtual-list sample.

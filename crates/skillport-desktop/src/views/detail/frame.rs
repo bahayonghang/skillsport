@@ -6,7 +6,7 @@ use gpui::Stateful;
 
 pub(super) fn border(cx: &App) -> Tint {
     let tokens = theme::tokens(cx);
-    tokens.surface_hairline(tokens.step_back_ground())
+    tokens.surface_hairline(tokens.dialog_ground())
 }
 
 /// Whether the inspector has a column of its own, else it is a tab.

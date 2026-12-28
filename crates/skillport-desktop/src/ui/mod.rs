@@ -5,10 +5,8 @@
 //! Every component reads `theme::tokens(cx)` and `TextRole`s, takes an
 //! explicit id when it is interactive, exposes a role and an accessible name,
 //! and draws the 2 px inset `accent` ring only for keyboard focus. Flyouts
-//! (menu, select, tooltip, toast) use high-coverage glass with a 1 px border and no
-//! shadow; only the modal dialog keeps a shadow, over a translucent dim scrim
-//! under Mica (opaque fallback in solid / high-contrast / reduced-transparency
-//! chains). A dialog that opts in to `Dialog::step_back` has none under Mica.
+//! (menu, select, tooltip, toast) and modals use a fine border without outer
+//! shadows. Dialogs and sheets share one dimmed workspace.
 //!
 //! Call [`init`] once after `theme::init` and before the first window opens:
 //! it binds the menu / modal keys and registers the overlay layer.
@@ -23,6 +21,7 @@ mod empty;
 mod facet;
 mod feedback;
 mod font_picker;
+mod glass;
 mod icon;
 mod input;
 mod kbd;
@@ -66,10 +65,12 @@ pub use facet::{
 };
 pub use feedback::{report_failure, ActionFeedback};
 pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRow};
+pub(crate) use glass::workspace;
+pub use glass::{sensitive_content, GlassFailure, GlassStats};
 pub use icon::{semantic_icons, AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
-pub use layer::{set_toast_bottom_offset, workspace_steps_back, OverlayLayer, MAX_TOASTS};
+pub use layer::{set_toast_bottom_offset, OverlayLayer, MAX_TOASTS};
 pub use menu::{initial_highlight, step_highlight, Menu, MenuAction, MenuItem};
 pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
 pub use page_header::{

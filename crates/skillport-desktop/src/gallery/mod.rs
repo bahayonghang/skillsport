@@ -104,7 +104,7 @@ pub fn run(options: GalleryOptions) {
         let system = SystemOverrides::from_env().apply(platform::system_settings());
         resolve_backdrop(system.material_inputs(BackdropPreference::Mica))
     });
-    gpui_kit::application()
+    crate::platform::application()
         .with_assets(crate::ui::AppAssets)
         .run(move |cx| {
             i18n::switch_language(language, cx);
@@ -350,7 +350,7 @@ impl Render for Gallery {
             .flex_col()
             .size_full()
             .child(TitleBar::bare())
-            .child(
+            .child(crate::ui::workspace(
                 gpui::div()
                     .flex()
                     .flex_col()
@@ -369,7 +369,10 @@ impl Render for Gallery {
                             .p(spacing::PAGE)
                             .child(page),
                     ),
-            )
+                self.page as u64,
+                window,
+                cx,
+            ))
     }
 }
 

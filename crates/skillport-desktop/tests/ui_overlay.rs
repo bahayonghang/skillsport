@@ -131,6 +131,61 @@ fn a_scrim_click_closes_the_sheet(cx: &mut TestAppContext) {
     assert!(is_focused(cx, &open));
 }
 
+/// A protected subtree must contribute no paint at all while its parent is
+/// under a dialog. It is not enough to cover the result with another image.
+struct Protected(Rc<Cell<usize>>);
+
+impl Render for Protected {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let draws = self.0.clone();
+        gpui::div().child(skillport_desktop::ui::sensitive_content(
+            gpui::canvas(|_, _, _| (), move |_, _, _, _| draws.set(draws.get() + 1))
+                .w(px(100.))
+                .h(px(32.)),
+        ))
+    }
+}
+
+#[gpui::test]
+fn protected_content_is_excluded_before_paint_and_restored_on_pop(cx: &mut TestAppContext) {
+    use skillport_desktop::ui::{GlassFailure, OverlayLayer};
+
+    let (_, cx) = mount(cx, |_, _| Empty);
+    let draws = Rc::new(Cell::new(0));
+    cx.update(|window, cx| {
+        Dialog::sheet("protected", "Parent")
+            .body(cx.new(|_| Protected(draws.clone())))
+            .open(window, cx);
+    });
+    redraw(cx);
+    let before = draws.get();
+    assert!(before > 0);
+    cx.update(|window, cx| Dialog::new("child", "Child").open(window, cx));
+    redraw(cx);
+    cx.simulate_resize(gpui::size(px(950.), px(760.)));
+    redraw(cx);
+    assert_eq!(draws.get(), before);
+    cx.update(|window, cx| {
+        let layer = OverlayLayer::of(window, cx).unwrap();
+        let stats = layer.read(cx).glass_stats(window);
+        assert_eq!(stats.failure, Some(GlassFailure::Solid));
+        assert_eq!(
+            (
+                stats.captures,
+                stats.active_sessions,
+                stats.in_flight,
+                stats.textures
+            ),
+            (0, 0, 0, 0)
+        );
+        assert!(stats.foreground.is_some() && stats.ready.is_none());
+        assert_eq!(layer.read(cx).glass_stats(window), stats);
+    });
+    press(cx, "escape");
+    redraw(cx);
+    assert!(draws.get() > before);
+}
+
 struct Empty;
 
 impl Render for Empty {
@@ -653,7 +708,7 @@ fn fixed_height_dialog_traps_focus_honors_lock_and_restores_focus(cx: &mut TestA
 }
 
 #[gpui::test]
-fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppContext) {
+fn dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppContext) {
     let locked = Rc::new(Cell::new(false));
     let log = Log::default();
     let (view, cx) = mount(cx, |_, cx| FixedHeightHarness {
@@ -663,7 +718,7 @@ fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppCo
         log: Log::default(),
     });
     let opener = cx.update(|_, cx| view.read(cx).open.clone());
-    let only = [SharedString::from("step-back")];
+    let only = [SharedString::from("workbench")];
 
     for backdrop in [Backdrop::Mica, Backdrop::Opaque] {
         let mode = Mode::Dark;
@@ -672,9 +727,8 @@ fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppCo
             focus(cx, &opener);
             locked.set(true);
             cx.update(|window, cx| {
-                Dialog::new("step-back", "Workbench")
+                Dialog::new("workbench", "Workbench")
                     .fixed_height()
-                    .step_back()
                     .dismiss_on_backdrop()
                     .width(size::UPDATE_DIALOG_W)
                     .max_height(size::UPDATE_DIALOG_COMPACT_H)
@@ -713,14 +767,10 @@ fn step_back_dialog_keeps_the_lock_every_close_path_and_focus(cx: &mut TestAppCo
 #[gpui::test]
 fn a_sheet_under_another_dialog_keeps_focus_and_scroll(cx: &mut TestAppContext) {
     let (_, cx) = mount(cx, |_, _| Empty);
-    for (backdrop, step_back) in [
-        (Backdrop::Opaque, false),
-        (Backdrop::Mica, false),
-        (Backdrop::Mica, true),
-    ] {
+    for backdrop in [Backdrop::Opaque, Backdrop::Mica] {
         let mode = Mode::Light;
         cx.update(|_, cx| set_appearance(Appearance { backdrop, mode }, cx));
-        let label = format!("{backdrop:?}, step back {step_back}");
+        let label = format!("{backdrop:?}");
         let inner = cx.update(|window, cx| {
             let inner = cx.focus_handle();
             Dialog::sheet("lower", "Lower")
@@ -737,19 +787,14 @@ fn a_sheet_under_another_dialog_keeps_focus_and_scroll(cx: &mut TestAppContext) 
         let scrolled = bounds(cx, "sheet-probe");
         focus(cx, &inner);
 
-        cx.update(|window, cx| {
-            let mut upper = Dialog::new("upper", "Upper").closable();
-            if step_back {
-                upper = upper.step_back();
-            }
-            upper.open(window, cx)
-        });
+        cx.update(|window, cx| Dialog::new("upper", "Upper").closable().open(window, cx));
         redraw(cx);
         assert_eq!(
-            cx.debug_bounds("sheet-probe").is_none(),
-            step_back,
-            "{label}: only a step-back dialog hides the sheet"
+            bounds(cx, "sheet-probe"),
+            scrolled,
+            "{label}: lower sheet remains in place"
         );
+        assert!(!is_focused(cx, &inner), "{label}: lower sheet is inactive");
         press(cx, "escape");
         assert_eq!(modal_ids(cx), [SharedString::from("lower")], "{label}");
         assert_eq!(bounds(cx, "sheet-probe"), scrolled, "{label}: scroll");
@@ -897,7 +942,6 @@ fn merged_header_dialog_clamps_highlights_traps_focus_locks_and_restores_focus(
                     base.merged_header().fixed_height()
                 };
                 modal
-                    .step_back()
                     .dismiss_on_backdrop()
                     .width(px(1120.))
                     .max_height(px(760.))

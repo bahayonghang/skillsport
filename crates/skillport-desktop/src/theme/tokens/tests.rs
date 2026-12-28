@@ -60,32 +60,20 @@ fn a_day_without_calls_differs_from_the_chart_and_from_a_day_with_some() {
 }
 
 #[test]
-fn scrim_is_translucent_in_mica_and_opaque_in_opaque_chains() {
-    for (tokens, want_alpha, want_opaque) in [
-        (Tokens::light(), 0.32, "#A5A5A5"),
-        (Tokens::dark(), 0.45, "#121212"),
-    ] {
-        let mica_scrim = tokens.scrim();
-        assert!(
-            !mica_scrim.is_opaque(),
-            "Mica scrim must be translucent: {mica_scrim}"
-        );
-        assert!(
-            mica_scrim.alpha() > 0.0 && mica_scrim.alpha() < 1.0,
-            "{mica_scrim}"
-        );
-        assert!(
-            (mica_scrim.alpha() - want_alpha).abs() < 1e-4,
-            "{mica_scrim}"
-        );
-        assert_eq!(mica_scrim.rgb_hex(), 0x000000);
-
-        let opaque = tokens.opaque();
-        let opaque_scrim = opaque.scrim();
-        assert!(opaque_scrim.is_opaque(), "{opaque_scrim}");
-        let sum = |tint: Tint| tint.channels().iter().map(|c| u32::from(*c)).sum::<u32>();
-        assert!(sum(opaque_scrim) < sum(opaque.window_bg), "{opaque_scrim}");
-        assert_eq!(opaque_scrim.to_string(), want_opaque);
+fn a_dimmed_workspace_remains_visible_even_when_panels_are_solid() {
+    for tokens in [Tokens::light(), Tokens::dark()] {
+        for tokens in [tokens, tokens.opaque()] {
+            let black = Tint::solid(0x000000);
+            let white = Tint::solid(0xFFFFFF);
+            let dim = tokens.scrim();
+            assert_ne!(dim.over(white), white);
+            assert_ne!(dim.over(black), dim.over(white));
+            let surface = tokens.dialog_surface();
+            assert_eq!(
+                surface.over(dim.over(black)) == surface.over(dim.over(white)),
+                tokens.is_opaque_chain()
+            );
+        }
     }
 }
 
@@ -126,58 +114,6 @@ fn dialog_surface_highlight_tree_guide_and_facet_badges_respect_chain_alpha() {
     }
 }
 
-/// Fraction of the window material that survives every layer painted between it
-/// and the content of a step-back dialog.
-fn backdrop_share(tokens: &Tokens) -> f32 {
-    let layers = [
-        Some(tokens.step_back_scrim()),
-        tokens.step_back_shadow(),
-        Some(tokens.step_back_surface()),
-    ];
-    layers
-        .iter()
-        .flatten()
-        .map(|tint| 1. - tint.alpha())
-        .product()
-}
-
-#[test]
-fn step_back_dialog_lets_the_material_through_in_mica_only() {
-    for mode in [super::Mode::Light, super::Mode::Dark] {
-        let mica = Tokens::for_mode(mode);
-        assert_eq!(mica.step_back_scrim(), Tint::rgba(0x000000, 0.12));
-        assert_eq!(
-            mica.step_back_surface(),
-            Tint::rgba(mica.flyout().rgb_hex(), 0.60)
-        );
-        let share = backdrop_share(&mica);
-        assert!((0.15..=0.40).contains(&share), "{mode:?}: {share}");
-        assert!((share - 0.352).abs() < 1e-3, "{mode:?}: {share}");
-
-        // Opaque chains render exactly like any other dialog.
-        let opaque = mica.opaque();
-        assert_eq!(opaque.step_back_scrim(), opaque.scrim());
-        assert_eq!(opaque.step_back_surface(), opaque.dialog_surface());
-        assert_eq!(opaque.step_back_shadow(), Some(opaque.dialog_shadow()));
-        assert!(opaque.step_back_scrim().is_opaque());
-        assert!(opaque.step_back_surface().is_opaque());
-        assert_eq!(opaque.step_back_ground(), opaque.dialog_surface());
-    }
-}
-
-#[test]
-fn shared_dialog_tokens_keep_their_values() {
-    for (tokens, scrim, surface, shadow, flyout) in [
-        (Tokens::light(), 0.32, 0.94, 0.22, 0xFCFCFC),
-        (Tokens::dark(), 0.45, 0.92, 0.50, 0x303030),
-    ] {
-        assert_eq!(tokens.scrim(), Tint::rgba(0x000000, scrim));
-        assert_eq!(tokens.dialog_surface(), Tint::rgba(flyout, surface));
-        assert_eq!(tokens.dialog_shadow(), Tint::rgba(0x000000, shadow));
-        assert_eq!(tokens.flyout(), Tint::solid(flyout));
-    }
-}
-
 #[test]
 fn surface_hairline_stays_visible_between_a_dialog_and_its_card() {
     use crate::theme::contrast::contrast_ratio;
@@ -187,11 +123,8 @@ fn surface_hairline_stays_visible_between_a_dialog_and_its_card() {
         Tokens::light().opaque(),
         Tokens::dark().opaque(),
     ] {
-        let dialog = tokens
-            .dialog_surface()
-            .over(tokens.scrim().over(tokens.window_bg));
-        let step_back = tokens.step_back_ground();
-        for (dialog, surface) in [(dialog, tokens.dialog_surface()), (step_back, step_back)] {
+        let dialog = tokens.dialog_ground();
+        for surface in [tokens.dialog_surface(), dialog] {
             let card = tokens.card_bg.over(dialog);
             let line = tokens.surface_hairline(surface).over(card);
             for (ground, min) in [(dialog, 1.1), (card, 1.05)] {
@@ -210,62 +143,6 @@ fn surface_hairline_stays_visible_between_a_dialog_and_its_card() {
     assert!(line.is_opaque());
     assert!(contrast_ratio(line, dialog) > 1.25);
     assert!(contrast_ratio(dark.border, dialog) < 1.1);
-}
-
-#[test]
-fn surface_hairline_on_step_back_ground_has_exact_rgb_and_stays_distinct() {
-    use crate::theme::contrast::contrast_ratio;
-    let cases = [
-        (
-            "light/mica",
-            Tokens::light(),
-            false,
-            0xEDEDED,
-            0xDADADA,
-            1.15,
-        ),
-        ("dark/mica", Tokens::dark(), false, 0x282828, 0x3B3B3B, 1.20),
-        (
-            "light/opaque",
-            Tokens::light().opaque(),
-            true,
-            0xFCFCFC,
-            0xE8E8E8,
-            1.15,
-        ),
-        (
-            "dark/opaque",
-            Tokens::dark().opaque(),
-            true,
-            0x303030,
-            0x434343,
-            1.25,
-        ),
-    ];
-    for (chain, tokens, opaque_chain, want_ground, want_line, min_ratio) in cases {
-        let ground = tokens.step_back_ground();
-        let line = tokens.surface_hairline(ground);
-        assert_eq!(
-            ground,
-            Tint::solid(want_ground),
-            "{chain}: step_back_ground"
-        );
-        assert_eq!(
-            line,
-            Tint::solid(want_line),
-            "{chain}: surface_hairline(step_back_ground())"
-        );
-        assert_ne!(line, ground, "{chain}: hairline must differ from ground");
-        if opaque_chain {
-            assert_eq!(line.alpha(), 1.0, "{chain}: opaque hairline alpha == 1.0");
-            assert!(line.is_opaque(), "{chain}: opaque hairline must be solid");
-        }
-        let ratio = contrast_ratio(line, ground);
-        assert!(
-            ratio >= min_ratio,
-            "{chain}: {line} on {ground} = {ratio:.2} < {min_ratio}"
-        );
-    }
 }
 
 #[test]

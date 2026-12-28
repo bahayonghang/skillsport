@@ -144,14 +144,12 @@ fn opaque_leaves_every_surface_fully_opaque() {
         assert_eq!(opaque.notice_surface(), opaque.flyout());
         assert!(opaque.popup_edge().is_opaque());
 
-        // Modal scrim, centered glass dialog surface, top highlight, and tree guide:
-        // translucent in Mica chains, strictly alpha == 1.0 in opaque chains.
-        assert!(
-            tokens.scrim().alpha() > 0.0 && tokens.scrim().alpha() < 1.0,
-            "{name} Mica scrim must be translucent: {}",
-            tokens.scrim()
-        );
-        assert_eq!(opaque.scrim().alpha(), 1.0, "{name} opaque scrim");
+        for chain in [tokens, opaque] {
+            assert!(
+                chain.scrim().alpha() > 0.0 && !chain.scrim().is_opaque(),
+                "{name}: modal cannot replace the workspace"
+            );
+        }
 
         assert!(
             tokens.dialog_surface().alpha() > 0.0 && tokens.dialog_surface().alpha() < 1.0,
@@ -188,9 +186,9 @@ fn opaque_leaves_every_surface_fully_opaque() {
             "{name} opaque facet_active_border"
         );
         assert_eq!(
-            opaque.surface_hairline(opaque.step_back_ground()).alpha(),
+            opaque.surface_hairline(opaque.dialog_ground()).alpha(),
             1.0,
-            "{name} opaque step_back surface_hairline"
+            "{name} opaque dialog surface_hairline"
         );
 
         for wash in [

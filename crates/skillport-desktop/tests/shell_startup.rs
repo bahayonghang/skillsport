@@ -81,7 +81,7 @@ fn a_warm_deep_link_opens_import_on_the_current_page(cx: &mut TestAppContext) {
         .intents
         .update(cx, |model, cx| model.deliver(&intent, cx));
     assert!(shown(cx, "github-input"));
-    // Mica step-back dialogs stop painting the workspace without changing its route.
+    assert!(shown(cx, "dashboard-central"));
     assert_eq!(
         harness.view.read_with(cx, |view, _| view.route().clone()),
         Route::Dashboard
