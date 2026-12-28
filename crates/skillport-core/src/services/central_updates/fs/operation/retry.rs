@@ -189,7 +189,7 @@ fn plain_path(path: &Path, directory: bool) -> Result<bool, CentralUpdatesError>
                         meta.is_dir()
                     }) =>
             {
-                ()
+                continue;
             }
             _ => return Err(Changed),
         }
