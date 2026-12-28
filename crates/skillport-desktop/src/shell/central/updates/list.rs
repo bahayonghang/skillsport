@@ -7,6 +7,41 @@
 use super::*;
 use crate::theme::tokens::radius;
 
+pub(super) type Sizes = Rc<Vec<gpui::Size<Pixels>>>;
+
+/// 措辞、字体或内容宽度变化时丢弃已测行高。宽度与下方实际列表卡片一致。
+pub(super) struct Measure {
+    width: Pixels,
+    fonts: Arc<theme::typography::FontSet>,
+    language: i18n::Language,
+}
+
+impl Measure {
+    pub fn new(window: &Window) -> Self {
+        let panel = ui::clamp_dialog_size(window.viewport_size(), size::UPDATE_DIALOG_W, None);
+        Self {
+            width: panel.width - (spacing::XL + spacing::MD + size::HAIRLINE * 2.) * 2.,
+            fonts: theme::typography::fonts(),
+            language: i18n::language(),
+        }
+    }
+
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.width == other.width
+            && self.language == other.language
+            && Arc::ptr_eq(&self.fonts, &other.fonts)
+    }
+
+    pub fn height(&self, body: Div, window: &mut Window, cx: &mut App) -> Pixels {
+        use gpui::AvailableSpace::{Definite, MaxContent};
+        body.w(self.width)
+            .into_any_element()
+            .layout_as_root(gpui::size(Definite(self.width), MaxContent), window, cx)
+            .height
+            .ceil()
+    }
+}
+
 /// 确认与重置预览的标题、路径各占一行；大字号下按栅格向上取整。
 pub(super) fn preview_row_height() -> Pixels {
     let line = |role: TextRole| role.scaled_size() * role.line_height();

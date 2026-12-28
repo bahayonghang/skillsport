@@ -265,11 +265,12 @@ impl CentralPage {
                 error: None,
                 rows: ui::FixedRows::new(size::UPDATE_INVENTORY_ROW_H),
                 failure_rows: None,
-                aux_rows: ui::FixedRows::new(size::UPDATE_AUX_ROW_H),
                 check_rows: ui::FixedRows::new(size::UPDATE_PROGRESS_ROW_H),
                 scroll: ui::VirtualListScrollHandle::new(),
                 review_scroll: ui::VirtualListScrollHandle::new(),
                 errors_scroll: ui::VirtualListScrollHandle::new(),
+                result_view: progress::ResultView::new(cx),
+                inline_rows: None,
                 check_scroll: ui::VirtualListScrollHandle::new(),
             }
         });
@@ -416,11 +417,12 @@ struct Center {
     error: Option<SharedString>,
     rows: ui::FixedRows,
     failure_rows: Option<inventory::FailureRows>,
-    aux_rows: ui::FixedRows,
     check_rows: ui::FixedRows,
     scroll: ui::VirtualListScrollHandle,
     review_scroll: ui::VirtualListScrollHandle,
     errors_scroll: ui::VirtualListScrollHandle,
+    result_view: progress::ResultView,
+    inline_rows: Option<inventory::InlineRows>,
     check_scroll: ui::VirtualListScrollHandle,
 }
 
@@ -839,7 +841,7 @@ impl Render for Center {
         };
         top.extend(frame.top);
         let middle = if show_report && self.expanded {
-            self.result_errors(cx).into_any_element()
+            self.result_errors(window, cx).into_any_element()
         } else {
             frame.middle
         };
@@ -852,6 +854,7 @@ impl Render for Center {
             .flex_1()
             .w_full()
             .min_h_0()
+            .track_scroll(self.result_view.body_scroll(self.expanded))
             .overflow_y_scroll();
         if !top.is_empty() {
             body = body.child(

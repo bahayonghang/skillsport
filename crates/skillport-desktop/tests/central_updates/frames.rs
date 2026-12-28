@@ -64,6 +64,7 @@ pub(super) fn check_frames_and_empty_states(
     bounds_stay_fixed_inside_an_inventory(cx, h, pool);
     reloads_keep_the_frame_until_data_arrives(cx, h, pool);
     empty_buckets_say_what_is_known(cx, h, pool);
+    write_rows::check_write_results(cx, h, pool);
     tap(cx, "skill-card-select-fail-skill-0");
 }
 
@@ -946,3 +947,6 @@ fn empty_buckets_say_what_is_known(cx: &mut VisualTestContext, h: &Harness, pool
     wait(cx, "retry-repository-0");
     close(cx);
 }
+
+#[path = "write_rows.rs"]
+mod write_rows;

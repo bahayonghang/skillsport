@@ -1,7 +1,116 @@
 //! 更新结果只根据受控阶段和提交事实解释错误，不向用户显示原始异常。
 use crate::i18n::{self, keys::central::updateCenter as u, t};
 use gpui::SharedString;
-use skillport_core::services::central_updates::inventory::{CommitState, SkillUpdateApplyFailure};
+use skillport_core::services::central_updates::inventory::{
+    CommitState, SkillUpdateApplyFailure, UpdatableSkill, UpdateCenterJobKind as Kind,
+};
+use std::collections::HashMap;
+
+use crate::models::central::{library::Library, updates::Report};
+
+/// 行号只用于布局。只在本批次和当前清单中都能唯一定位同一技能时才显示行内说明。
+pub(crate) fn match_failures(
+    report: &Report,
+    items: &[UpdatableSkill],
+    library: &Library,
+    epoch: u64,
+) -> HashMap<usize, usize> {
+    let mut candidates = HashMap::new();
+    let mut request = None;
+    for (index, failure) in report.failures.iter().enumerate() {
+        let Some(reference) = &failure.reference else {
+            continue;
+        };
+        if *request.get_or_insert(reference.request()) != reference.request() {
+            return HashMap::new();
+        }
+        if !reference.is_current(&library.target, epoch)
+            || reference.uid().is_empty()
+            || reference.repository().is_empty()
+            || reference.source_path().is_none()
+            || report.kind != Some(reference.kind())
+            || !matches!(
+                (reference.kind(), failure.step.as_str()),
+                (Kind::Apply, "update")
+                    | (Kind::ForceUpdate, "force_update")
+                    | (Kind::ForceMirror, "mirror")
+            )
+        {
+            continue;
+        }
+        candidates
+            .entry(reference.skill())
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some((index, reference)));
+    }
+    let mut matches = HashMap::new();
+    if candidates.is_empty() {
+        return matches;
+    }
+    let mut verified = HashMap::new();
+    for row in &library.rows {
+        let skill = &row.skill;
+        let Some(Some((index, reference))) = candidates.get(skill.id.as_str()) else {
+            continue;
+        };
+        let Some(repo) = &skill.repository else {
+            continue;
+        };
+        if let Some(key) = reference.repository_key() {
+            // 分支名可包含斜线。仓库 ID 未变也不能接受换过来源的记录。
+            let mut parts = key.splitn(3, '/');
+            let (owner, name, branch) = (parts.next(), parts.next(), parts.next());
+            if repo.owner.as_deref().is_some_and(|s| Some(s) != owner)
+                || repo.repo.as_deref().is_some_and(|s| Some(s) != name)
+                || repo.branch.as_deref().is_some_and(|s| Some(s) != branch)
+            {
+                continue;
+            }
+        }
+        if skill.uid == reference.uid()
+            && skill.source_path.as_deref() == reference.source_path()
+            && repo.id == reference.repository()
+        {
+            verified.insert(skill.id.as_str(), (*index, *reference, repo));
+        }
+    }
+    let mut seen = HashMap::new();
+    for (row, item) in items.iter().enumerate() {
+        let state = &item.state;
+        let Some((index, reference, repo)) = verified.get(state.skill_id.as_str()) else {
+            continue;
+        };
+        if item.repository_id.as_deref() != Some(reference.repository())
+            || state.source_path.as_deref() != reference.source_path()
+            || state.source_type != repo.source_type
+            || state
+                .source_url
+                .as_ref()
+                .zip(repo.url.as_ref())
+                .is_some_and(|(url, current)| url != current)
+            || state.ref_name.as_deref().is_some_and(|branch| {
+                reference
+                    .repository_key()
+                    .and_then(|key| key.splitn(3, '/').nth(2))
+                    .or(repo.branch.as_deref())
+                    != Some(branch)
+            })
+            || state
+                .latest_remote_hash
+                .as_deref()
+                .zip(reference.new_fingerprint())
+                .is_some_and(|(current, expected)| current != expected)
+        {
+            continue;
+        }
+        if let Some(first) = seen.insert(*index, row) {
+            matches.remove(&first);
+        } else {
+            matches.insert(row, *index);
+        }
+    }
+    matches
+}
 
 pub fn failure_message(f: &SkillUpdateApplyFailure) -> SharedString {
     let code = f.error_code.as_deref();
@@ -63,6 +172,10 @@ pub fn failure_action(step: &str) -> SharedString {
         "force_update" => u::forceAction,
         "import_addition" => u::importAction,
         "delete_missing" => u::deleteAction,
+        "keep_missing" => u::keepAction,
+        "skip_addition" => u::skipAction,
+        "unskip_addition" => u::unskipAction,
+        "remove_platform_duplicate" | "remove_deleted_platform_copy" => u::cleanupAction,
         "repository" => u::repositoryAction,
         _ => u::writeAction,
     })
