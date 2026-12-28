@@ -165,7 +165,9 @@ fn only_workspace_and_parent_contribute_to_one_blurred_edge() {
         .unwrap();
     let bytes = image.as_bytes(0).unwrap();
     assert!(bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255));
     let row = &bytes[..400];
     assert!(
@@ -173,7 +175,9 @@ fn only_workspace_and_parent_contribute_to_one_blurred_edge() {
         "distinct parent and workspace"
     );
     let transition = row
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| (60..210).contains(&p[0]))
         .count();
     assert!(
