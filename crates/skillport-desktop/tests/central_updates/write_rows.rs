@@ -169,6 +169,26 @@ pub(super) fn check_write_results(cx: &mut VisualTestContext, h: &Harness, pool:
     batch_result(cx, h, pool);
 }
 
+pub(super) fn leave_target(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
+    let (review, report) = sample(cx, h);
+    let reference = report.failures[0].reference.clone().unwrap();
+    let epoch = reference.epoch().unwrap();
+    show(cx, h, pool, review, report);
+    wait(cx, "write-failure-0");
+    assert!(reference.is_current("local", epoch));
+    for target in ["wsl-ubuntu", "local"] {
+        h.target.update(cx, |model, cx| model.switch(target, cx));
+        settle(cx, |cx| h.target.read(cx).state().active().id == target);
+        redraw(cx);
+        assert!(cx.debug_bounds("write-failure-0").is_none());
+        assert!(!reference.is_current("local", epoch));
+    }
+    settle(cx, |cx| {
+        let central = h.central.read(cx);
+        central.target_epoch() != epoch
+            && central.library().is_some_and(|lib| lib.target == "local")
+    });
+}
 fn recheck_retains_write_failure(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
     let (mut review, report) = sample(cx, h);
     let reference = report.failures[0].reference.clone().unwrap();
