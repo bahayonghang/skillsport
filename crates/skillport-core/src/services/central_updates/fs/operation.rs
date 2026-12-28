@@ -407,7 +407,8 @@ impl CentralFs {
                         )
                     })?;
                     verify_remote_hash(self, &manifest.backup, expected).await?;
-                } else if staging_exists {
+                }
+                if staging_exists {
                     verify_remote_hash(self, &manifest.staging, &manifest.new_fingerprint).await?;
                 }
                 if !backup_exists {

@@ -766,6 +766,42 @@ async fn confirmed_mirror_fetch_failure_counts_the_preview_without_executing_it(
     );
 }
 
+#[tokio::test]
+async fn rollback_preflights_backup_before_removing_new_target() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["sample"]).await;
+    let failed = INJECT
+        .scope(Fault::Backup, apply(&pool, &cache, vec!["sample".into()]))
+        .await;
+    let JournalBinding::Bound(id) = failed.failures[0].reference.as_ref().unwrap().journal() else {
+        panic!()
+    };
+    let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+    let crate::services::central_operation::OperationManifest::Update(m) =
+        serde_json::from_str(&row.manifest_json).unwrap()
+    else {
+        panic!()
+    };
+    std::fs::rename(&m.target, &m.backup).unwrap();
+    std::fs::rename(&m.staging, &m.target).unwrap();
+    std::fs::write(Path::new(&m.backup).join("SKILL.md"), b"edited").unwrap();
+    assert!(CentralFs::Local
+        .rollback_operation_update(
+            &m,
+            crate::services::central_operation::OperationPhase::FsStaged
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        std::fs::read(Path::new(&m.target).join("SKILL.md")).unwrap(),
+        NEW
+    );
+    assert_eq!(
+        std::fs::read(Path::new(&m.backup).join("SKILL.md")).unwrap(),
+        b"edited"
+    );
+    assert_eq!(std::fs::read_to_string(m.marker).unwrap(), *id);
+}
 #[cfg(windows)]
 #[path = "write_windows_tests.rs"]
 mod windows;
