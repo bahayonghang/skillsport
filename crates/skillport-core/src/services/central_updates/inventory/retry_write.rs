@@ -123,6 +123,60 @@ fn parse_journal(
     })
 }
 
+impl WriteReference {
+    pub(super) fn matches_source(&self, assignment: &db::SkillRepositoryAssignment) -> bool {
+        let (Some(source), Some(path)) = (self.repo(), self.source_path()) else {
+            return false;
+        };
+        let repo = &assignment.repository;
+        !assignment.is_source_unknown
+            && !repo.is_unknown
+            && repo.source_type == "github"
+            && repo.id == self.repository()
+            && repo.owner.as_ref() == Some(&source.owner)
+            && repo.repo.as_ref() == Some(&source.repo)
+            && repo.branch.as_ref() == Some(&source.branch)
+            && repo
+                .url
+                .as_ref()
+                .is_none_or(|url| url == &source.normalized_url)
+            && super::super::types::normalized_github_source_path(assignment).as_deref()
+                == Some(path)
+    }
+
+    pub(super) fn owns_directory(&self, root: &Path, actual: &Path) -> bool {
+        let Some(dir) = self.directory() else {
+            return false;
+        };
+        let local = self.target_kind() == "local";
+        if dir.parent() != Some(root)
+            || actual.parent() != Some(root)
+            || dir
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || (local && !dir.is_absolute())
+        {
+            return false;
+        }
+        // 只比较受控根下的单个名称。此处不能 canonicalize，重解析点由后续无跟随检查拒绝。
+        let matches_id = |path: &Path| {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            let id = self.skill();
+            name == id
+                || (cfg!(windows)
+                    && local
+                    && !id.contains(['/', '\\', ':', '\0'])
+                    && name.trim() == name
+                    && id.trim() == id
+                    && crate::paths::path_comparison_key(Path::new(name))
+                        == crate::paths::path_comparison_key(Path::new(id)))
+        };
+        matches_id(dir) && (actual == dir || matches_id(actual))
+    }
+}
+
 async fn owner(
     pool: &DbPool,
     fs: &CentralFs,
@@ -132,7 +186,6 @@ async fn owner(
         .await?
         .ok_or(Changed)?;
     let assignment = repositories_repo::get_skill_repository_assignment(pool, r.skill()).await?;
-    let repo = &assignment.repository;
     let source = r.repo().ok_or(Changed)?;
     let path = r.source_path().ok_or(Changed)?;
     let dir = r.directory().ok_or(Changed)?;
@@ -144,25 +197,11 @@ async fn owner(
         || !skill.is_central
         || skill.uid != r.uid()
         || r.uid().is_empty()
-        || skill.canonical_path.as_deref().map(Path::new) != Some(dir)
-        || dir.parent() != Some(root)
-        || dir.file_name().and_then(|n| n.to_str()) != Some(r.skill())
-        || dir
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-        || (matches!(fs, CentralFs::Local) && !dir.is_absolute())
-        || repo.id != r.repository()
-        || repo.source_type != "github"
-        || repo.is_unknown
-        || assignment.is_source_unknown
-        || repo.owner.as_ref() != Some(&source.owner)
-        || repo.repo.as_ref() != Some(&source.repo)
-        || repo.branch.as_ref() != Some(&source.branch)
-        || repo
-            .url
-            .as_ref()
-            .is_some_and(|url| url != &source.normalized_url)
-        || super::super::types::normalized_github_source_path(&assignment).as_deref() != Some(path)
+        || !r.owns_directory(
+            root,
+            Path::new(skill.canonical_path.as_deref().ok_or(Changed)?),
+        )
+        || !r.matches_source(&assignment)
     {
         return Err(Changed);
     }
@@ -202,8 +241,14 @@ async fn copy_paths(pool: &DbPool, r: &WriteReference) -> Result<Vec<String>, Ce
             || (r.target_kind() == "local" && !target.is_absolute())
             || copy.agent_id == "central"
             || copy.symlink_target.is_some()
-            || r.directory()
-                .is_some_and(|d| target.starts_with(d) || d.starts_with(target))
+            || r.directory().is_some_and(|d| {
+                if cfg!(windows) && r.target_kind() == "local" {
+                    crate::paths::path_is_within(d, target)
+                        || crate::paths::path_is_within(target, d)
+                } else {
+                    target.starts_with(d) || d.starts_with(target)
+                }
+            })
         {
             return Err(Changed);
         }

@@ -8,7 +8,6 @@ use crate::services::central_updates::{
     content_digest_of,
     inventory::{JournalBinding, WriteReference},
     sha256_hex,
-    types::normalized_github_source_path,
 };
 use crate::targets::ActiveTarget;
 use sha2::{Digest, Sha256};
@@ -64,33 +63,19 @@ async fn resolve(pool: &DbPool, reference: &WriteReference) -> Option<Scope> {
     .await
     .ok()?;
     let assignment = assignments.remove(&skill.id)?;
-    let repo = &assignment.repository;
-    let source = reference.repo()?;
-    if assignment.is_source_unknown
-        || repo.is_unknown
-        || repo.source_type != "github"
-        || repo.id != reference.repository()
-        || normalized_github_source_path(&assignment)?.as_str() != reference.source_path()?
-        || repo.owner.as_ref() != Some(&source.owner)
-        || repo.repo.as_ref() != Some(&source.repo)
-        || repo.branch.as_ref() != Some(&source.branch)
-        || repo
-            .url
-            .as_ref()
-            .is_some_and(|url| url != &source.normalized_url)
-    {
+    if !reference.matches_source(&assignment) {
         return None;
     }
     let root = crate::services::github_import::central_skills_root(pool)
         .await
         .ok()?;
-    let target = root.join(&skill.id);
+    let target = reference.directory()?;
     let actual = skill
         .canonical_path
         .as_deref()
         .map(Path::new)
         .or_else(|| Path::new(&skill.file_path).parent())?;
-    if actual != target || reference.directory()? != target {
+    if !reference.owns_directory(&root, actual) {
         return None;
     }
     // idx_fs_db_operations_one_active_skill 保证目标内同一技能最多一笔在途操作。
@@ -136,7 +121,7 @@ async fn resolve(pool: &DbPool, reference: &WriteReference) -> Option<Scope> {
     let original = if area == HolderArea::Backup {
         backup
     } else {
-        skill.id
+        target.file_name()?.to_str()?.to_owned()
     };
     Some(Scope {
         root,

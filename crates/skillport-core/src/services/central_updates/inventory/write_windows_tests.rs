@@ -226,6 +226,67 @@ async fn blocked_write(force: bool) {
 }
 
 #[tokio::test]
+async fn mixed_case_directory_is_owned_by_the_scanned_id_for_holders_and_retry() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["held"]).await;
+    let root = home.path().join(".skillsmanage/skills");
+    let dir = root.join("HeLd");
+    std::fs::rename(root.join("held"), &dir).unwrap();
+    sqlx::query("UPDATE skills SET canonical_path=?, file_path=? WHERE id='held'")
+        .bind(dir.to_string_lossy().as_ref())
+        .bind(dir.join("SKILL.md").to_string_lossy().as_ref())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let child = hold(&dir.join("scripts"));
+    let pid = child.id();
+    let failure = apply(&pool, &cache, vec!["held".into()])
+        .await
+        .failures
+        .remove(0);
+    let reference = failure.reference.unwrap();
+    let observation = inspect(&pool, &reference).await;
+    release(child);
+    assert_eq!(reference.directory(), Some(dir.as_path()));
+    let result = retry_write::retry(&pool, &cache, RetryWrites::Apply(vec![reference])).await;
+    assert_eq!(
+        (observation.status, result.summary().succeeded),
+        (HolderStatus::Complete, 1)
+    );
+    assert!(observation
+        .entries
+        .iter()
+        .any(|e| e.pid == pid && e.location == "scripts"));
+    assert_eq!(std::fs::read(dir.join("SKILL.md")).unwrap(), NEW);
+}
+
+#[tokio::test]
+async fn invalid_owner_path_cannot_authorize_holders_or_retry() {
+    for bad in ["elsewhere", "held ", "other/../held", "../skills/held"] {
+        let home = TempDir::new().unwrap();
+        let (pool, cache) = fixture(home.path(), &["held"]).await;
+        let result = INJECT
+            .scope(Fault::Backup, apply(&pool, &cache, vec!["held".into()]))
+            .await;
+        let reference = result.failures[0].reference.clone().unwrap();
+        let root = home.path().join(".skillsmanage/skills");
+        sqlx::query("UPDATE skills SET canonical_path=? WHERE id='held'")
+            .bind(root.join(bad).to_string_lossy().as_ref())
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            inspect(&pool, &reference).await.status,
+            HolderStatus::Expired,
+            "{bad}"
+        );
+        let result = retry_write::retry(&pool, &cache, RetryWrites::Apply(vec![reference])).await;
+        assert_eq!(result.summary().failed, 1, "{bad}");
+        assert_eq!(std::fs::read(root.join("held/SKILL.md")).unwrap(), OLD);
+    }
+}
+
+#[tokio::test]
 async fn observes_only_the_live_child_handle() {
     let home = TempDir::new().unwrap();
     let (pool, cache) = fixture(home.path(), &["held"]).await;
