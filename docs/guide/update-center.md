@@ -100,6 +100,8 @@ After releasing an open folder, choose **Recover and retry** or **Retry update**
 
 If Central already has the new version, **Finish copies** or **Finish cleanup** completes the outstanding work without replacing it again. If the target, skill, source, content or recovery record has changed, check for updates again and resolve any conflicting operation separately. Don't remove backups or staging directories by hand.
 
+If an earlier scan listed an update staging or backup folder as a skill, rescan with the Central folder accessible. This removes the spurious entry from the list without deleting the recovery files.
+
 A failed force update needs a new confirmation. **Confirm overwrite again** identifies the skill and the effect on copies. Cancel to return without writing. For a mirror, **Preview full mirror again** shows the entire current plan, including deletions, before you decide.
 
 ## Force recovery actions
