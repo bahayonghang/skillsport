@@ -237,6 +237,39 @@ impl<'a> WriteRequest<'a> {
             request: uuid::Uuid::new_v4(),
         }
     }
+    /// 只更换这次尝试的身份，不用当前文件或来源重建旧授权。
+    pub(super) fn reissue(
+        &self,
+        index: usize,
+        original: &WriteReference,
+        action: RecoveryAction,
+    ) -> WriteReference {
+        let r = &original.0;
+        WriteReference(Arc::new(Attempt {
+            active: AtomicBool::new(original.authorized(self.fs)),
+            request: self.request,
+            index,
+            action,
+            kind: r.kind,
+            target: r.target.clone(),
+            target_kind: r.target_kind,
+            epoch: r.epoch,
+            skill: r.skill.clone(),
+            uid: r.uid.clone(),
+            repository: r.repository.clone(),
+            source_path: r.source_path.clone(),
+            repo_key: r.repo_key.clone(),
+            repo: r.repo.clone(),
+            directory: r.directory.clone(),
+            old: r.old.clone(),
+            version: r.version.clone(),
+            fingerprint: r.fingerprint.clone(),
+            digest: r.digest.clone(),
+            refresh_copies: r.refresh_copies,
+            journal: r.journal.clone(),
+        }))
+    }
+
     pub(crate) fn bind(
         &self,
         index: usize,
@@ -277,6 +310,11 @@ impl<'a> WriteRequest<'a> {
             && !matches!(journal, JournalBinding::Unknown);
         let action = match (self.kind, diagnostic.phase.as_deref(), diagnostic.commit) {
             (UpdateCenterJobKind::ForceMirror, ..) => RecoveryAction::Preview,
+            _ if diagnostic.error_code.as_deref()
+                == Some("central_updates.inventory_refresh_required") =>
+            {
+                RecoveryAction::Recheck
+            }
             (_, Some("recovery" | "restore_backup"), _) | (_, _, Some(CommitState::Unknown)) => {
                 RecoveryAction::Recover
             }

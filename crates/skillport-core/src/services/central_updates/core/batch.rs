@@ -481,6 +481,15 @@ async fn prepare_update(
         )
         .await?;
     }
+    #[cfg(test)]
+    if crate::services::central_updates::write_fault::current()
+        == Some(crate::services::central_updates::write_fault::Fault::BeforeJournal)
+    {
+        return Err(CentralUpdatesError::io(
+            "prepare",
+            std::io::ErrorKind::PermissionDenied.into(),
+        ));
+    }
     insert_update_operation(pool, fs, &plan, batch_id, &operation_id, &manifest).await?;
     Ok(PreparedUpdate {
         index,

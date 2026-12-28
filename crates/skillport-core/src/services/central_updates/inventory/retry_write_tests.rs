@@ -39,6 +39,8 @@ async fn conflicting_evidence_blocks_recovery_before_any_mutation() {
     for change in [
         "backup",
         "staging",
+        "missing-staging",
+        "copy-root",
         "marker",
         "missing-marker",
         "modified",
@@ -57,6 +59,11 @@ async fn conflicting_evidence_blocks_recovery_before_any_mutation() {
         let home = TempDir::new().unwrap();
         let (pool, mut cache) = fixture(home.path(), &["sample"]).await;
         let copy = home.path().join(".cursor/skills/sample");
+        sqlx::query("UPDATE agents SET global_skills_dir = ? WHERE id = 'cursor'")
+            .bind(copy.parent().unwrap().to_string_lossy().as_ref())
+            .execute(&pool)
+            .await
+            .unwrap();
         std::fs::create_dir_all(&copy).unwrap();
         std::fs::write(copy.join("SKILL.md"), OLD).unwrap();
         db::upsert_skill_installation(&pool, &copy_installation("sample", "cursor", &copy))
@@ -76,6 +83,17 @@ async fn conflicting_evidence_blocks_recovery_before_any_mutation() {
                 std::fs::write(Path::new(&m.backup).join("SKILL.md"), b"edited").unwrap();
             }
             "staging" => std::fs::write(Path::new(&m.staging).join("SKILL.md"), b"edited").unwrap(),
+            "missing-staging" => {
+                std::fs::rename(&m.staging, home.path().join("unrelated")).unwrap()
+            }
+            "copy-root" => {
+                sqlx::query(
+                    "UPDATE agents SET global_skills_dir = 'unrelated' WHERE id = 'cursor'",
+                )
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
             "marker" => std::fs::write(&m.marker, b"another").unwrap(),
             "missing-marker" => std::fs::remove_file(&m.marker).unwrap(),
             "modified" | "canonical" => {
@@ -153,6 +171,116 @@ async fn conflicting_evidence_blocks_recovery_before_any_mutation() {
     }
 }
 
+#[tokio::test]
+async fn before_journal_requires_the_same_epoch_kind_and_an_uncontested_target() {
+    for conflict in [false, true] {
+        let home = TempDir::new().unwrap();
+        let (pool, cache) = fixture(home.path(), &["sample"]).await;
+        let original = failed(&pool, &cache, Fault::BeforeJournal).await;
+        assert_eq!(original.journal(), &JournalBinding::NotCreated);
+        assert!(original.can_retry());
+        for (epoch, request) in [
+            (74, RetryWrites::Apply(vec![original.clone()])),
+            (73, RetryWrites::ConfirmOverwrite(original.clone())),
+        ] {
+            let result = WriteReference::for_target_epoch(
+                epoch,
+                retry_writes(
+                    &pool,
+                    &CentralFs::Local,
+                    "stale",
+                    &AtomicBool::new(false),
+                    None,
+                    &http_client(),
+                    &cache,
+                    SnapshotCachePolicy::UseFresh,
+                    request,
+                    None,
+                ),
+            )
+            .await;
+            assert!(matches!(
+                result,
+                Err(CentralUpdatesError::InventoryRefreshRequired)
+            ));
+        }
+        assert!(db::list_pending_fs_db_operations(&pool, "local")
+            .await
+            .unwrap()
+            .is_empty());
+        let before = if conflict {
+            let competing = failed(&pool, &cache, Fault::Backup).await;
+            let (row, m) = evidence(&pool, &competing).await;
+            Some((row, disk(&m), m))
+        } else {
+            None
+        };
+        let result = retry(&pool, &cache, RetryWrites::Apply(vec![original])).await;
+        let current =
+            std::fs::read(home.path().join(".skillsmanage/skills/sample/SKILL.md")).unwrap();
+        if let Some((row, files, m)) = before {
+            assert_eq!(result.summary().failed, 1);
+            assert_eq!(current, OLD);
+            assert_eq!(
+                db::get_fs_db_operation(&pool, &row.id)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                row
+            );
+            assert_eq!(disk(&m), files);
+        } else {
+            assert_eq!(result.summary().succeeded, 1, "{result:?}");
+            assert_eq!(current, NEW);
+        }
+    }
+}
+
+#[tokio::test]
+async fn revoked_during_acquisition_cannot_restore_or_write() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["sample"]).await;
+    let original = failed(&pool, &cache, Fault::Backup).await;
+    let (row, manifest) = evidence(&pool, &original).await;
+    let files = disk(&manifest);
+    let expired = original.clone();
+    let result = WriteReference::for_target_epoch(
+        73,
+        retry_writes(
+            &pool,
+            &CentralFs::Local,
+            "late",
+            &AtomicBool::new(false),
+            None,
+            &http_client(),
+            &cache,
+            SnapshotCachePolicy::UseFresh,
+            RetryWrites::Apply(vec![original]),
+            Some(Arc::new(move |event| {
+                if event.phase == UpdateCenterJobPhase::UpdatingSkills {
+                    expired.revoke();
+                }
+            })),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.summary().failed, 1);
+    assert!(!result.failed[0]
+        .diagnostic
+        .reference
+        .as_ref()
+        .unwrap()
+        .can_retry());
+    assert_eq!(
+        db::get_fs_db_operation(&pool, &row.id)
+            .await
+            .unwrap()
+            .unwrap(),
+        row
+    );
+    assert_eq!(disk(&manifest), files);
+}
 #[tokio::test]
 async fn old_request_never_resolves_another_update_or_delete() {
     for delete in [false, true] {
@@ -326,6 +454,177 @@ pub(super) async fn retry(
     )
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn commit_unknown_copy_pending_and_cleanup_record_exact_completion() {
+    for (fault, phase, commit, flags, action) in [
+        (
+            Some(Fault::CommitUnknown),
+            "commit_unknown",
+            CommitState::Unknown,
+            [false, false],
+            RecoveryAction::Recover,
+        ),
+        (
+            None,
+            "copy_refresh",
+            CommitState::Committed,
+            [true, false],
+            RecoveryAction::ResumeCopies,
+        ),
+        (
+            Some(Fault::Cleanup),
+            "result_finalization",
+            CommitState::Committed,
+            [true, true],
+            RecoveryAction::FinishCleanup,
+        ),
+    ] {
+        let home = TempDir::new().unwrap();
+        let (pool, cache) = fixture(home.path(), &["sample"]).await;
+        for agent in ["cursor", "codex"] {
+            let parent = home.path().join(format!(".{agent}/skills"));
+            sqlx::query("UPDATE agents SET global_skills_dir = ? WHERE id = ?")
+                .bind(parent.to_string_lossy().as_ref())
+                .bind(agent)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let dir = parent.join("sample");
+            if agent == "codex" && fault.is_none() {
+                std::fs::create_dir_all(parent.parent().unwrap()).unwrap();
+                std::fs::write(&parent, b"blocked").unwrap();
+            } else {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("SKILL.md"), OLD).unwrap();
+            }
+            db::upsert_skill_installation(&pool, &copy_installation("sample", agent, &dir))
+                .await
+                .unwrap();
+        }
+        sqlx::query("CREATE TABLE writes (id TEXT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TRIGGER track_commit AFTER UPDATE OF phase ON fs_db_operations WHEN NEW.phase='db_committed' BEGIN INSERT INTO writes VALUES (NEW.id); END").execute(&pool).await.unwrap();
+        let write = apply(&pool, &cache, vec!["sample".into()]);
+        let result = match fault {
+            Some(f) => INJECT.scope(f, write).await,
+            None => write.await,
+        };
+        assert_eq!(
+            result.summary(),
+            WriteSummary {
+                failed: 1,
+                ..Default::default()
+            }
+        );
+        let failure = &result.failures[0];
+        assert_eq!(failure.phase.as_deref(), Some(phase));
+        assert_eq!(failure.commit, Some(commit));
+        let reference = failure.reference.as_ref().unwrap();
+        assert_eq!(reference.action(), action);
+        let JournalBinding::Bound(id) = reference.journal() else {
+            panic!("missing operation")
+        };
+        let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+        assert_eq!(
+            row.phase,
+            if commit == CommitState::Unknown {
+                "db_committed"
+            } else {
+                "copies_pending"
+            }
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM writes")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            std::fs::read(home.path().join(".skillsmanage/skills/sample/SKILL.md")).unwrap(),
+            NEW
+        );
+        let crate::services::central_operation::OperationManifest::Update(manifest) =
+            serde_json::from_str(&row.manifest_json).unwrap()
+        else {
+            panic!("not update")
+        };
+        assert_eq!(manifest.copies.len(), 2);
+        for (agent, done) in ["cursor", "codex"].into_iter().zip(flags) {
+            let path = home.path().join(format!(".{agent}/skills/sample"));
+            let projection = manifest
+                .copies
+                .iter()
+                .find(|p| Path::new(&p.target) == path)
+                .unwrap();
+            assert_eq!(projection.completed, done);
+            if done {
+                assert_eq!(std::fs::read(path.join("SKILL.md")).unwrap(), NEW);
+            }
+        }
+        let cursor = home.path().join(".cursor/skills/sample");
+        let untouched = cursor.join("keep-empty");
+        if flags[0] {
+            std::fs::create_dir(&untouched).unwrap();
+        }
+        if fault.is_none() {
+            std::fs::remove_file(home.path().join(".codex/skills")).unwrap();
+        }
+        let result = retry(
+            &pool,
+            &CentralUpdateSnapshotCache::default(),
+            RetryWrites::Apply(vec![reference.clone()]),
+        )
+        .await;
+        assert_eq!(result.summary().succeeded, 1, "{result:?}");
+        assert!(!result.overwritten[0].bytes_changed);
+        if flags[0] {
+            assert!(untouched.is_dir());
+        }
+        for agent in ["cursor", "codex"] {
+            assert_eq!(
+                std::fs::read(home.path().join(format!(".{agent}/skills/sample/SKILL.md")))
+                    .unwrap(),
+                NEW
+            );
+        }
+        let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.phase, "completed");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM writes")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM fs_db_operations")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            db::get_skill_installations(&pool, "sample")
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(get_skill_update_inventory_impl_scoped(
+            &pool,
+            Some(scope_skills(vec!["sample"])),
+            false
+        )
+        .await
+        .unwrap()
+        .updatable
+        .is_empty());
+    }
 }
 
 #[tokio::test]

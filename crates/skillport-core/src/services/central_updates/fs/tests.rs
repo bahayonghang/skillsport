@@ -476,10 +476,8 @@ async fn ssh_and_wsl_rollback_restores_backup_when_failed_swap_left_target_missi
 
     let old_file_digest = crate::hashing::encode_lower_hex(Sha256::digest(b"old").as_ref());
     let old_fingerprint = hash_entries(vec![("SKILL.md".to_string(), old_file_digest.clone())]);
-    let new_fingerprint = hash_entries(vec![(
-        "SKILL.md".to_string(),
-        crate::hashing::encode_lower_hex(Sha256::digest(b"new").as_ref()),
-    )]);
+    let new_file_digest = crate::hashing::encode_lower_hex(Sha256::digest(b"new").as_ref());
+    let new_fingerprint = hash_entries(vec![("SKILL.md".to_string(), new_file_digest.clone())]);
     for (runner, fs) in fake_remote_update_filesystems() {
         let manifest = UpdateManifest {
             version: MANIFEST_VERSION,
@@ -498,12 +496,13 @@ async fn ssh_and_wsl_rollback_restores_backup_when_failed_swap_left_target_missi
         runner.push_output(1, "", "");
         runner.push_success("");
         runner.push_success(&remote_hash_output(&manifest.backup, &old_file_digest));
+        runner.push_success(&remote_hash_output(&manifest.staging, &new_file_digest));
         runner.push_success("ROLLED_BACK\n");
 
         fs.rollback_operation_update(&manifest, OperationPhase::FsStaged)
             .await
             .unwrap();
-        assert_eq!(runner.calls().len(), 5);
+        assert_eq!(runner.calls().len(), 6);
     }
 }
 

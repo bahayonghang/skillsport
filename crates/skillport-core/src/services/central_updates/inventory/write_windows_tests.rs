@@ -150,6 +150,7 @@ async fn blocked_write(force: bool) {
     );
     let next = held.failed[0].diagnostic.reference.clone().unwrap();
     assert_ne!(reference.request(), next.request());
+    assert!(!reference.is_current("local", 73));
     assert_ne!(reference.journal(), next.journal());
     assert_eq!(std::fs::read(root.join("held/SKILL.md")).unwrap(), OLD);
     child.stdin.take().unwrap().write_all(&[1]).unwrap();
@@ -187,6 +188,88 @@ async fn blocked_write(force: bool) {
     );
 }
 
+#[tokio::test]
+async fn mixed_apply_retries_only_the_released_item() {
+    let home = TempDir::new().unwrap();
+    let (pool, cache) = fixture(home.path(), &["done", "skip", "a", "b", "never"]).await;
+    let root = home.path().join(".skillsmanage/skills");
+    std::fs::write(root.join("skip/SKILL.md"), NEW).unwrap();
+    let held = |name: &str| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x02000000)
+            .share_mode(7)
+            .open(root.join(name).join("scripts"))
+            .unwrap()
+    };
+    let a = held("a");
+    let _b = held("b");
+    let first = apply(
+        &pool,
+        &cache,
+        ["done", "skip", "a", "b"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    )
+    .await;
+    assert_eq!(
+        first.summary(),
+        WriteSummary {
+            succeeded: 1,
+            skipped: 1,
+            failed: 2,
+            ..Default::default()
+        }
+    );
+    let b = first.failures[1].reference.as_ref().unwrap();
+    let before = db::list_pending_fs_db_operations(&pool, "local")
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.skill_id == "b")
+        .unwrap();
+    let request = first.failures[0].reference.clone().unwrap();
+    drop(a);
+    let result = retry_write::retry(&pool, &cache, RetryWrites::Apply(vec![request.clone()])).await;
+    assert_eq!(
+        result.summary(),
+        WriteSummary {
+            succeeded: 1,
+            ..Default::default()
+        }
+    );
+    assert_eq!(result.overwritten[0].skill_id, "a");
+    assert!(!request.is_current("local", 73));
+    assert!(b.is_current("local", 73));
+    assert_eq!(
+        db::list_pending_fs_db_operations(&pool, "local")
+            .await
+            .unwrap(),
+        vec![before]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM fs_db_operations WHERE skill_id IN ('done','skip','never')"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    for (id, expected) in [
+        ("done", NEW),
+        ("skip", NEW),
+        ("a", NEW),
+        ("b", OLD),
+        ("never", OLD),
+    ] {
+        assert_eq!(
+            std::fs::read(root.join(id).join("SKILL.md")).unwrap(),
+            expected
+        );
+    }
+}
 #[tokio::test]
 async fn normal_held_child_blocks_only_its_parent() {
     blocked_write(false).await;

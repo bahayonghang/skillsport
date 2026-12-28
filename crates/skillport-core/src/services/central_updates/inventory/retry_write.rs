@@ -17,7 +17,7 @@ use crate::services::{
     central_operation::{OperationManifest, OperationPhase, UpdateManifest, MANIFEST_VERSION},
 };
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 use CentralUpdatesError::InventoryRefreshRequired as Changed;
@@ -186,8 +186,12 @@ async fn copy_paths(pool: &DbPool, r: &WriteReference) -> Result<Vec<String>, Ce
         if copy.link_type != "copy" {
             continue;
         }
-        let target = PathBuf::from(&copy.installed_path);
-        if target.file_name().and_then(|n| n.to_str()) != Some(r.skill())
+        let target = Path::new(&copy.installed_path);
+        let agent = agents_repo::get_agent_by_id(pool, &copy.agent_id)
+            .await?
+            .ok_or(Changed)?;
+        if target.parent() != Some(Path::new(&agent.global_skills_dir))
+            || target.file_name().and_then(|n| n.to_str()) != Some(r.skill())
             || target
                 .components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -195,7 +199,7 @@ async fn copy_paths(pool: &DbPool, r: &WriteReference) -> Result<Vec<String>, Ce
             || copy.agent_id == "central"
             || copy.symlink_target.is_some()
             || r.directory()
-                .is_some_and(|d| target.starts_with(d) || d.starts_with(&target))
+                .is_some_and(|d| target.starts_with(d) || d.starts_with(target))
         {
             return Err(Changed);
         }
@@ -309,6 +313,22 @@ async fn prepare_retry(
             remote,
         }));
     }
+    // 已有新一轮检查结果时，不把后来发现的新版本写回“已是最新”。
+    let states = update_states_repo::get_skill_update_states_for_skills(
+        pool,
+        std::slice::from_ref(&prepared.skill.id),
+    )
+    .await?;
+    if states.first().is_some_and(|state| {
+        state
+            .latest_remote_hash
+            .as_deref()
+            .is_some_and(|hash| Some(hash) != r.new_fingerprint())
+            || (state.last_remote_hash.as_deref() == r.new_fingerprint()
+                && state.status == SkillUpdateStatus::UpToDate)
+    }) {
+        return Ok(None);
+    }
     let source = prepared.source.ok_or(Changed)?;
     let now = Utc::now().to_rfc3339();
     update_states_repo::upsert_skill_update_state(
@@ -356,19 +376,21 @@ pub(crate) async fn retry_writes(
     tracker.emit_started();
     let mut repos = Vec::new();
     for r in &items {
-        if !cancel.load(Ordering::SeqCst)
-            && journal(pool, r)
-                .await
-                .is_ok_and(|j| !j.is_some_and(|j| j.committed()))
-        {
-            repos.push(r.repo().ok_or(Changed)?.clone());
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
+        match journal(pool, r).await {
+            Ok(Some(j)) if j.committed() => continue,
+            Err(Changed) => continue,
+            Err(error) => return Err(error),
+            _ => repos.push(r.repo().ok_or(Changed)?.clone()),
         }
     }
-    let snapshots = if repos.is_empty() {
-        HashMap::new()
+    let (snapshots, fetch_failures) = if repos.is_empty() {
+        (HashMap::new(), Vec::new())
     } else {
         tracker.start_step(UpdateCenterJobPhase::DownloadingSnapshots, None);
-        prepare_snapshots_for_repo_refs_collecting_failures(
+        let round = prepare_snapshots_for_repo_refs_collecting_failures(
             client,
             auth,
             &repos,
@@ -376,8 +398,8 @@ pub(crate) async fn retry_writes(
             policy,
             Some(tracker.snapshot_reporter()),
         )
-        .await?
-        .snapshots
+        .await?;
+        (round.snapshots, round.failures)
     };
     let guard = central_mutation::acquire_target_mutation_guard_by_id(
         fs.target_id(),
@@ -387,6 +409,7 @@ pub(crate) async fn retry_writes(
     )
     .await
     .map_err(|e| CentralUpdatesError::CentralMutation(e.to_string()))?;
+    let mut request = reference::WriteRequest::new(fs, kind, copies);
     let mut result = ForceSkillUpdateResult::default();
     let mut pending = Vec::new();
     let mut refs = Vec::new();
@@ -395,6 +418,25 @@ pub(crate) async fn retry_writes(
         if cancel.load(Ordering::SeqCst) {
             result.cancelled = true;
             break;
+        }
+        if let Some(failure) = fetch_failures.iter().find(|f| Some(&f.repo) == r.repo()) {
+            if !journal(pool, r)
+                .await
+                .is_ok_and(|j| j.is_some_and(|j| j.committed()))
+            {
+                let mut diagnostic = SkillUpdateApplyFailure::source(step, r.skill().to_owned());
+                diagnostic.error_code = Some(failure.error.stable_error_code());
+                diagnostic.error_category =
+                    Some(failure.error.snapshot_diagnostic_category().to_owned());
+                diagnostic.reference = Some(request.reissue(index, r, r.action()));
+                result.failed.push(ForceSkillUpdateFailure::new(
+                    diagnostic,
+                    Some(r.repository().into()),
+                    r.source_path().map(str::to_owned),
+                ));
+                tracker.record_outcome(0, 1, 0, Some(r.skill()));
+                continue;
+            }
         }
         match prepare_retry(pool, fs, r, &snapshots, index, cancel).await {
             Ok(Some(plan)) => {
@@ -419,12 +461,17 @@ pub(crate) async fn retry_writes(
             }
             Err(error) => {
                 tracker.record_outcome(0, 1, 0, Some(r.skill()));
-                let diagnostic = SkillUpdateApplyFailure::from_central_error(
+                let action = match error {
+                    CentralUpdatesError::Io { .. } => RecoveryAction::Recover,
+                    _ => RecoveryAction::Recheck,
+                };
+                let mut diagnostic = SkillUpdateApplyFailure::from_central_error(
                     step,
                     r.skill(),
                     Phase::Recovery,
                     error,
                 );
+                diagnostic.reference = Some(request.reissue(index, r, action));
                 result.failed.push(ForceSkillUpdateFailure::new(
                     diagnostic,
                     Some(r.repository().into()),
@@ -433,7 +480,6 @@ pub(crate) async fn retry_writes(
             }
         }
     }
-    let mut request = reference::WriteRequest::new(fs, kind, copies);
     request.retry = Some((&guard, &refs));
     writes::overwrite(
         pool,
@@ -448,6 +494,13 @@ pub(crate) async fn retry_writes(
     )
     .await;
     tracker.start_step(UpdateCenterJobPhase::PruningInventory, None);
+    result
+        .failed
+        .sort_by_key(|f| f.diagnostic.reference.as_ref().expect("retry item").index());
+    for failure in &result.failed {
+        let reference = failure.diagnostic.reference.as_ref().expect("retry item");
+        items[reference.index()].revoke();
+    }
     let order = items
         .iter()
         .enumerate()

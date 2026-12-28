@@ -71,6 +71,8 @@ impl CentralFs {
         if (phase.is_terminal() && (marked || backup.is_some() || staged.is_some()))
             || (!marked
                 && (backup.is_some() || staged.is_some() || matches!(phase, FsStaged | FsSwapped)))
+            || (phase == FsStaged && staged.is_none() && (backup.is_none() || target.is_none()))
+            || (phase == FsSwapped && (backup.is_none() || target != Some(new) || staged.is_some()))
             || backup.is_some_and(|b| b != old)
             || staged.is_some_and(|s| s != new)
         {

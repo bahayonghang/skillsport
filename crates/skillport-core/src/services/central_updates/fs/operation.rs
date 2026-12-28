@@ -401,7 +401,7 @@ impl CentralFs {
                     })?;
                     verify_remote_hash(self, &manifest.backup, expected).await?;
                 }
-                if staging_exists {
+                if staging_exists && phase != OperationPhase::Prepared {
                     verify_remote_hash(self, &manifest.staging, &manifest.new_fingerprint).await?;
                 }
                 if !backup_exists {
