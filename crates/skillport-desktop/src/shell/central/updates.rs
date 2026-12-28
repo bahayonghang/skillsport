@@ -462,6 +462,8 @@ impl Center {
                 self.check = false;
                 self.error = None;
                 let before = if std::mem::take(&mut self.readback) {
+                    // 回读期间可展开详情；解锁后重试和占用按钮会改变行高。
+                    self.result_view.invalidate_details();
                     if let Some(queue) = self.queued.take() {
                         self.confirm = false;
                         if queue.matches(review) {

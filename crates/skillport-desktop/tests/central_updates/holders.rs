@@ -48,7 +48,9 @@ pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) 
     let dir = paths::central_skills_dir().join("gamma/scripts");
     std::fs::create_dir_all(&dir).unwrap();
     let child = open_folder(&dir);
-    let reference = open_failed_swap(cx, h, pool);
+    let report = failed_swap(cx, h, pool);
+    let reference = report.failures[0].reference.clone().unwrap();
+    show_after_reread(cx, h, pool, report);
     tap(cx, "view-write-result-0");
     wait(cx, "update-error-0");
     assert!(cx.debug_bounds("view-holders-0").is_some());
@@ -137,7 +139,9 @@ pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) 
     tap(cx, "view-holders-0");
     wait(cx, "holder-entry-0");
     write_rows::leave_and_return(cx, h, &reference, reference.epoch().unwrap());
-    let _current = open_failed_swap(cx, h, pool);
+    let report = failed_swap(cx, h, pool);
+    let (review, _) = write_rows::sample(cx, h);
+    write_rows::show(cx, h, pool, review, report);
     tap(cx, "view-holders-0");
     wait(cx, "holder-entry-0");
     release(child);
@@ -154,11 +158,7 @@ pub(super) fn check(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) 
     assert!(cx.debug_bounds("holder-entry-0").is_none());
 }
 
-fn open_failed_swap(
-    cx: &mut VisualTestContext,
-    h: &Harness,
-    pool: &db::DbPool,
-) -> skillport_core::services::central_updates::inventory::WriteReference {
+fn failed_swap(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) -> Report {
     let epoch = cx.update(|_, cx| h.central.read(cx).target_epoch());
     let db = pool.clone();
     let report = cx
@@ -169,13 +169,61 @@ fn open_failed_swap(
         .unwrap();
     let report = Report::from(report);
     assert_eq!(report.failures[0].phase.as_deref(), Some("backup_rename"));
-    let reference = report.failures[0].reference.clone().unwrap();
+    let reference = report.failures[0].reference.as_ref().unwrap();
     assert!(reference.can_inspect_holders(epoch));
-    let (review, _) = write_rows::sample(cx, h);
-    write_rows::show(cx, h, pool, review, report);
-    wait(cx, "write-failure-0");
-    reference
+    report
 }
+
+fn show_after_reread(
+    cx: &mut VisualTestContext,
+    h: &Harness,
+    pool: &db::DbPool,
+    mut report: Report,
+) {
+    use skillport_core::services::central_updates::inventory::SkillUpdateApplyFailure;
+
+    // 第一项是真实的换目录失败；第二项用于检查解锁后的按钮是否压住相邻行。
+    report
+        .failures
+        .push(SkillUpdateApplyFailure::new("force_update", "other"));
+    open(cx, h, pool, updates(1));
+    tap(cx, "apply-decisions");
+    let held = Held::new(pool);
+    tap(cx, "approve-decisions");
+    answer(
+        cx,
+        h,
+        Ok(Outcome {
+            report: Some(report),
+            review: Err(failure()),
+            ..outcome(Review::empty())
+        }),
+    );
+    held.release(cx, h);
+    tap(cx, "view-update-errors");
+    wait(cx, "update-error-1");
+    assert!(cx.debug_bounds("retry-write-0").is_none());
+    assert!(cx.debug_bounds("view-holders-0").is_none());
+
+    let (review, _) = write_rows::sample(cx, h);
+    let held = Held::new(pool);
+    tap(cx, "reread-inventory");
+    answer(cx, h, Ok(outcome(review)));
+    held.release(cx, h);
+    let row = cx.debug_bounds("update-error-0").unwrap();
+    let next = cx.debug_bounds("update-error-1").unwrap();
+    for id in ["retry-write-0", "view-holders-0"] {
+        let button = cx.debug_bounds(id).unwrap();
+        assert_inside(row, button, id);
+        assert!(!rects_overlap(button, next), "{id} overlaps next result");
+    }
+    tap(cx, "retry-write-0");
+    assert_eq!(modal_ids(cx), ["central-updates", "retry-overwrite"]);
+    press(cx, "escape");
+    tap(cx, "view-update-errors");
+    wait(cx, "write-failure-0");
+}
+
 fn cover(cx: &mut VisualTestContext) {
     cx.update(|w, cx| {
         skillport_desktop::ui::Dialog::new("safe-child", "Review")
