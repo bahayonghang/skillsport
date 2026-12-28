@@ -1,6 +1,5 @@
 //! Progress of a running check: the count and bar on top, one status row per
-//! repository below. The scope and count lines stay short enough for six rows
-//! in the compact frame.
+//! repository below. The workbench keeps this list separate from the footer.
 
 use super::*;
 use crate::models::central::progress::{RepositoryProgress, RepositoryStatus};

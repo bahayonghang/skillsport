@@ -6,6 +6,9 @@ use skillport_desktop::models::central::updates::{Confirm, Outcome, Report};
 use skillport_desktop::views::central::updates::Review;
 use support::shell::{settle, Harness};
 
+#[path = "first_screen.rs"]
+mod first_screen;
+
 const REGULAR_ROWS: [&str; 8] = [
     "update-tab-updates",
     "update-tab-added",
@@ -49,6 +52,7 @@ pub(super) fn check_frames_and_empty_states(
 
     // A manual skill is checked without contacting a provider.
     tap(cx, "skill-card-select-fail-skill-0");
+    first_screen::check_opening_list(cx, h, pool);
     every_phase_has_its_frame(cx, h, pool);
     confirmations_and_results_have_their_frame(cx, h, pool);
     repository_review_measures_its_four_buckets(cx, h, pool);
@@ -406,7 +410,7 @@ fn reach_last_above_fixed_bar(
 }
 
 fn every_phase_has_its_frame(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
-    // The first load starts compact, then the longest list decides.
+    // The first load starts compact, then the opening list decides.
     let held = Held::new(pool);
     tap(cx, "central-update-center");
     wait(cx, "modal-surface");
@@ -415,12 +419,11 @@ fn every_phase_has_its_frame(cx: &mut VisualTestContext, h: &Harness, pool: &db:
     assert_frame(cx, Workbench, "four rows");
     held.release(cx, h);
 
-    // A check is compact even when it starts from the workbench, and a failed
-    // one returns to the inventory it kept.
+    // A failed check returns to the inventory it kept.
     let held = Held::new(pool);
     tap(cx, "refresh-inventory");
     assert!(cx.debug_bounds("update-inventory-list").is_none());
-    assert_frame(cx, Compact, "check progress");
+    assert_frame(cx, Workbench, "check progress");
     answer(cx, h, Err(failure()));
     wait(cx, "update-select-upd-003");
     assert_frame(cx, Workbench, "failed check keeps the inventory");
@@ -434,7 +437,7 @@ fn every_phase_has_its_frame(cx: &mut VisualTestContext, h: &Harness, pool: &db:
     held.release(cx, h);
     let held = Held::new(pool);
     tap(cx, "retry-repository-0");
-    assert_frame(cx, Compact, "retry progress");
+    assert_frame(cx, Workbench, "retry progress");
     answer(cx, h, Ok(outcome(review_with(&["update-tab-failed"], 3))));
     assert_frame(cx, Compact, "three failed repositories");
     held.release(cx, h);
@@ -541,7 +544,7 @@ fn confirmations_and_results_have_their_frame(
         let held = Held::new(pool);
         tap(cx, "confirm-update");
         wait(cx, "update-stop");
-        assert_frame(cx, Compact, "write progress");
+        assert_frame(cx, Workbench, "write progress");
         answer(
             cx,
             h,
@@ -566,7 +569,7 @@ fn confirmations_and_results_have_their_frame(
         wait(cx, "approve-decisions");
         let held = Held::new(pool);
         tap(cx, "approve-decisions");
-        assert_frame(cx, Compact, "apply progress");
+        assert_frame(cx, Workbench, "apply progress");
         answer(
             cx,
             h,
@@ -910,7 +913,7 @@ fn empty_buckets_say_what_is_known(cx: &mut VisualTestContext, h: &Harness, pool
     let held = Held::new(pool);
     tap(cx, "empty-start-check");
     assert!(cx.debug_bounds("update-inventory-list").is_none());
-    assert_frame(cx, Compact, "check started from the empty inventory");
+    assert_frame(cx, Workbench, "check started from the empty inventory");
 
     // 4) Only failures: no bucket claims to be up to date.
     answer(cx, h, Ok(outcome(review_with(&["update-tab-failed"], 1))));

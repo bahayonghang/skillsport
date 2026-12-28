@@ -242,6 +242,7 @@ impl CentralPage {
                 origin,
                 draft: None,
                 tab: Tab::Updates,
+                opening_tab: Tab::Updates,
                 error: None,
                 rows: ui::FixedRows::new(size::UPDATE_INVENTORY_ROW_H),
                 aux_rows: ui::FixedRows::new(size::UPDATE_AUX_ROW_H),
@@ -343,6 +344,8 @@ struct Center {
     origin: Origin,
     draft: Option<Draft>,
     tab: Tab,
+    /// 保留清单时，检查失败或取消预览要回到入场档位，而不是当前标签的档位。
+    opening_tab: Tab,
     error: Option<SharedString>,
     rows: ui::FixedRows,
     aux_rows: ui::FixedRows,
@@ -488,7 +491,12 @@ impl Center {
         match change {
             Change::Finished(event) => self.finish(event, w, cx),
             _ if self.is_locked() => return,
-            Change::Scan(data) => self.present(data, Origin::Stored),
+            Change::Scan(data) => {
+                let tab = [Tab::Duplicates, Tab::Leftovers]
+                    .into_iter()
+                    .find(|&tab| data.count(tab) != 0);
+                self.present(data, Origin::Stored, tab);
+            }
             Change::Start(command) => {
                 if self.pending.is_some() {
                     return;
@@ -509,7 +517,7 @@ impl Center {
             terminal_summary: (self.confirm || !self.opener.agents.is_empty())
                 && self.report.is_some()
                 && self.review.is_some(),
-            review_rows: self.review.as_ref().map(|review| review.longest_visible()),
+            review_rows: self.review.as_ref().map(|r| r.count(self.opening_tab)),
             confirm: self.confirm,
         }
         .phase();
@@ -522,10 +530,15 @@ impl Center {
         cx.notify();
     }
 
-    fn present(&mut self, r: Arc<Review>, origin: Origin) {
+    fn present(&mut self, r: Arc<Review>, origin: Origin, retained: Option<Tab>) {
         self.origin = origin;
         self.reset_inventory_scroll();
-        self.tab = r.preferred();
+        self.tab = if self.confirm {
+            Tab::Updates
+        } else {
+            r.opening_tab(retained)
+        };
+        self.opening_tab = self.tab;
         self.draft = Some(Draft::new(&r, self.scope.agent_ids.as_deref(), self.local));
         self.review = Some(r);
     }
@@ -534,7 +547,7 @@ impl Center {
             self.confirm = false;
             self.pane = Pane::List;
             // Updates found by the same check may have been skipped or failed.
-            self.present(review, Origin::Stored);
+            self.present(review, Origin::Stored, None);
             self.focus.focus(w, cx);
         }
     }
@@ -628,7 +641,7 @@ impl Center {
         match review {
             Ok(review) => {
                 self.check = false;
-                self.present(review.clone(), origin);
+                self.present(review.clone(), origin, before.is_some().then_some(self.tab));
                 // Otherwise the next Apply would also include what was left out.
                 if let (Some((before, old)), Some(draft)) = (before, &mut self.draft) {
                     draft.keep_choices(review, &before, old);

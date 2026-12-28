@@ -156,6 +156,8 @@ fn rows_follow_the_events(cx: &mut VisualTestContext, h: &Harness, pool: &db::Db
     wait(cx, "check-continues");
     assert!(status_rows(cx).is_empty(), "nothing is known yet");
 
+    assert_frame(cx, Frame::Workbench, "check before the first event");
+    let initial = cx.debug_bounds("modal-surface").unwrap();
     send(cx, h, "started", None, 0, 6);
     wait(cx, "check-count:0/6");
     assert_eq!(bar_value(cx), 0.);
@@ -183,6 +185,7 @@ fn rows_follow_the_events(cx: &mut VisualTestContext, h: &Harness, pool: &db::Db
     send(cx, h, "repository_started", Some("acme/last"), 3, 6);
     wait(cx, "check-count:3/6");
     assert_eq!(bar_value(cx), 50.);
+    assert_eq!(cx.debug_bounds("modal-surface"), Some(initial));
     assert_eq!(
         status_rows(cx),
         [
@@ -200,6 +203,7 @@ fn rows_follow_the_events(cx: &mut VisualTestContext, h: &Harness, pool: &db::Db
     send(cx, h, "finalizing", None, 6, 6);
     wait(cx, "check-count:6/6");
     assert_eq!(bar_value(cx), 100.);
+    assert_eq!(cx.debug_bounds("modal-surface"), Some(initial));
     assert_eq!(status_rows(cx).len(), 6);
     assert_eq!(status_rows(cx)[0], "acme/c: Failed");
     answer(cx, h, Ok(outcome(updates(1))));
@@ -228,11 +232,11 @@ fn six_rows_fit_and_longer_lists_scroll_inside(
     h: &Harness,
     pool: &db::DbPool,
 ) {
-    // Even from the workbench a check uses the compact frame.
+    // Progress never shrinks the workbench, even with few repositories.
     open(cx, h, pool, updates(4));
     let held = Held::new(pool);
     start_check_with(cx, h, 6);
-    assert_frame(cx, Frame::Compact, "six repositories");
+    assert_frame(cx, Frame::Workbench, "six repositories");
     for (vw, vh) in [(1024., 640.), (1200., 800.), (1920., 1080.)] {
         cx.simulate_resize(size(px(vw), px(vh)));
         for (language, failed) in [(Language::Zh, "失败"), (Language::En, "Failed")] {
@@ -746,7 +750,7 @@ fn preview_repository(
     let held = Held::new(pool);
     tap(cx, "preview-repository");
     wait(cx, "update-stop");
-    assert_compact_dialog_size(cx, 1200., 800., 1024., 480., "running repository preview");
+    assert_workbench_dialog_size(cx, 1200., 800., 1024., 728., "running repository check");
     assert_in_action_bar(cx, &["update-stop"], "running repository preview");
     assert!(cx.debug_bounds("update-check").is_none());
     assert!(cx.debug_bounds("close-check").is_none());
@@ -813,9 +817,9 @@ fn repository_review_after_preview_or_confirmation(
 ) {
     for (rows, confirm_rows, expected) in [(3, 4, Frame::Compact), (4, 3, Frame::Workbench)] {
         for queued in [false, true] {
-            // Added is selected, Skipped determines the frame, Unsupported is hidden.
-            let mut review = review_with(&["update-tab-added"], 1);
-            review.skipped = review_with(&["update-tab-skipped"], rows).skipped;
+            // Added opens first, even with a longer Skipped or hidden Unsupported list.
+            let mut review = review_with(&["update-tab-added"], rows);
+            review.skipped = review_with(&["update-tab-skipped"], 10).skipped;
             review.data.unsupported = review_with(&["update-tab-unsupported"], 10)
                 .data
                 .unsupported;

@@ -46,7 +46,8 @@ impl Center {
     /// the first check.
     pub(super) fn empty_bucket(&self, review: &Review, cx: &Context<Self>) -> Div {
         let checked = self.origin.proves_clean();
-        let (title, guide) = if review.longest_visible() > 0 || (review.repository && !checked) {
+        let has_items = review.first_nonempty().is_some();
+        let (title, guide) = if has_items || (review.repository && !checked) {
             let label = t(if self.tab == Tab::Orphans {
                 u::orphansComingSoon
             } else {
