@@ -123,7 +123,7 @@ fn stopped_mirror(
         }
     }
     tracker.settle(result.summary(), &mut result.remainder);
-    MirrorOutcome::Applied(result)
+    MirrorOutcome::Applied(Box::new(result))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -522,7 +522,7 @@ pub(crate) async fn force_mirror_central_repositories_with_progress(
         remainder,
     };
     tracker.settle(result.summary(), &mut result.remainder);
-    Ok(MirrorOutcome::Applied(result))
+    Ok(MirrorOutcome::Applied(Box::new(result)))
 }
 
 #[allow(clippy::too_many_arguments)]

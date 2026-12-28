@@ -16,13 +16,13 @@ pub(crate) enum MirrorMode {
 }
 pub(crate) enum MirrorOutcome {
     Preview(Arc<MirrorPlan>),
-    Applied(ForceRepositoryMirrorResult),
+    Applied(Box<ForceRepositoryMirrorResult>),
 }
 
 impl MirrorOutcome {
     pub(crate) fn applied(self) -> Result<ForceRepositoryMirrorResult, CentralUpdatesError> {
         match self {
-            Self::Applied(result) => Ok(result),
+            Self::Applied(result) => Ok(*result),
             Self::Preview(_) => Err(CentralUpdatesError::SnapshotChanged),
         }
     }
