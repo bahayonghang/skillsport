@@ -299,9 +299,25 @@ pub(super) async fn overwrite(
         )
         .unzip();
     let observer = |event| apply_batch_event_to_tracker(tracker, event);
-    let outcomes =
-        update_skills_batch_with_observer(pool, fs, plans, Some(cancel), None, Some(&observer))
-            .await;
+    let outcomes = match request.retry {
+        Some((guard, refs)) => {
+            super::super::core::write_under_guard(
+                pool,
+                fs,
+                plans,
+                Some(cancel),
+                None,
+                Some(&observer),
+                guard,
+                Some(refs),
+            )
+            .await
+        }
+        None => {
+            update_skills_batch_with_observer(pool, fs, plans, Some(cancel), None, Some(&observer))
+                .await
+        }
+    };
     for ((index, prepared, version), outcome) in inputs.into_iter().zip(outcomes) {
         let id = outcome.skill_id;
         match outcome.result {

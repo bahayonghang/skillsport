@@ -34,7 +34,8 @@ mod tests;
 
 pub(crate) use batch::{
     recover_pending_update_operation, recover_pending_update_operations, update_skills_batch,
-    update_skills_batch_with_observer, BatchUpdateProgressEvent, SkillUpdatePlan,
+    update_skills_batch_with_observer, write_under_guard, BatchUpdateProgressEvent,
+    SkillUpdatePlan,
 };
 pub(crate) use bundle_upsert::{journaled_bundle_content_upsert, BundleContentUpsert};
 pub(crate) use content_upsert::{

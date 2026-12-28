@@ -94,6 +94,8 @@ pub struct CentralUpdateSnapshotCache {
 
 #[derive(Default)]
 struct SnapshotCacheState {
+    #[cfg(feature = "test-support")]
+    upstream: SharedGitHubSnapshots,
     snapshots: HashMap<String, CachedGitHubSnapshot>,
     retained_bytes: u64,
     next_access_seq: u64,
@@ -122,6 +124,40 @@ impl Default for CentralUpdateSnapshotCache {
 }
 
 impl CentralUpdateSnapshotCache {
+    /// 挂载测试的隔离上游，替代下载而非改变生产缓存策略。
+    #[cfg(feature = "test-support")]
+    pub fn set_fixture_upstream(
+        &self,
+        repo: GitHubRepoRef,
+        sha: String,
+        files: HashMap<String, Vec<u8>>,
+    ) {
+        let snapshot = GitHubRepoSnapshot { files };
+        let digest =
+            crate::services::github_import::repository_snapshot_digest_from_local(&snapshot);
+        self.state.lock().unwrap().upstream.insert(
+            repo_cache_key(&repo),
+            Arc::new(CentralUpdateRepositorySnapshot::new(sha, digest, snapshot)),
+        );
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn fixture_upstream(
+        &self,
+        key: &str,
+    ) -> Option<Arc<CentralUpdateRepositorySnapshot>> {
+        let state = self.state.lock().unwrap();
+        if state.upstream.is_empty() {
+            return None;
+        }
+        Some(
+            state
+                .upstream
+                .get(key)
+                .expect("unconfigured isolated source")
+                .clone(),
+        )
+    }
     pub(crate) fn get_fresh(&self, key: &str) -> Option<Arc<CentralUpdateRepositorySnapshot>> {
         self.get_fresh_at(key, chrono::Utc::now())
     }

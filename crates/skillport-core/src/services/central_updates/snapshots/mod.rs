@@ -627,6 +627,18 @@ where
     for repo in ordered_repos {
         let key = repo_cache_key(&repo);
         let plan = plans.and_then(|map| map.get(&key));
+        #[cfg(feature = "test-support")]
+        if let Some(snapshot) = cache.fixture_upstream(&key) {
+            settlement.snapshots.insert(key, snapshot);
+            report_repository_settled(
+                &progress,
+                &completed,
+                total,
+                &repo,
+                SnapshotProgressStatus::RepositoryCompleted,
+            );
+            continue;
+        }
         if cache_policy == SnapshotCachePolicy::UseFresh {
             if let Some(snapshot) = cache
                 .get_fresh(&key)

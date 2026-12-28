@@ -306,6 +306,64 @@ async fn commit_unknown_copy_pending_and_cleanup_record_exact_completion() {
                 assert_eq!(std::fs::read(path.join("SKILL.md")).unwrap(), NEW);
             }
         }
+        let cursor = home.path().join(".cursor/skills/sample");
+        let untouched = cursor.join("keep-empty");
+        if flags[0] {
+            std::fs::create_dir(&untouched).unwrap();
+        }
+        if fault.is_none() {
+            std::fs::remove_file(home.path().join(".codex/skills")).unwrap();
+        }
+        let result = retry_write::retry(
+            &pool,
+            &CentralUpdateSnapshotCache::default(),
+            RetryWrites::Apply(vec![reference.clone()]),
+        )
+        .await;
+        assert_eq!(result.summary().succeeded, 1, "{result:?}");
+        assert!(!result.overwritten[0].bytes_changed);
+        if flags[0] {
+            assert!(untouched.is_dir());
+        }
+        for agent in ["cursor", "codex"] {
+            assert_eq!(
+                std::fs::read(home.path().join(format!(".{agent}/skills/sample/SKILL.md")))
+                    .unwrap(),
+                NEW
+            );
+        }
+        let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.phase, "completed");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM writes")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM fs_db_operations")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            db::get_skill_installations(&pool, "sample")
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(get_skill_update_inventory_impl_scoped(
+            &pool,
+            Some(scope_skills(vec!["sample"])),
+            false
+        )
+        .await
+        .unwrap()
+        .updatable
+        .is_empty());
     }
 }
 
@@ -802,6 +860,8 @@ async fn rollback_preflights_backup_before_removing_new_target() {
     );
     assert_eq!(std::fs::read_to_string(m.marker).unwrap(), *id);
 }
+#[path = "retry_write_tests.rs"]
+mod retry_write;
 #[cfg(windows)]
 #[path = "write_windows_tests.rs"]
 mod windows;

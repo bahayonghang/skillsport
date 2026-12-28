@@ -42,6 +42,8 @@ struct Attempt {
     repository: String,
     source_path: Option<String>,
     repo_key: Option<String>,
+    repo: Option<crate::services::github_import::GitHubRepoRef>,
+    directory: Option<std::path::PathBuf>,
     old: Option<String>,
     version: Option<String>,
     fingerprint: Option<String>,
@@ -99,6 +101,8 @@ impl WriteReference {
             repository: repository.id.clone(),
             source_path: skill.source_path.clone(),
             repo_key,
+            repo: None,
+            directory: None,
             old: None,
             version: None,
             fingerprint: None,
@@ -171,6 +175,39 @@ impl WriteReference {
     pub fn journal(&self) -> &JournalBinding {
         &self.0.journal
     }
+    pub fn can_retry(&self) -> bool {
+        matches!(
+            self.kind(),
+            UpdateCenterJobKind::Apply | UpdateCenterJobKind::ForceUpdate
+        ) && !matches!(
+            self.action(),
+            RecoveryAction::Recheck | RecoveryAction::Preview
+        ) && self.0.epoch.is_some()
+            && self.0.directory.is_some()
+            && self.0.repo.is_some()
+            && self.0.old.is_some()
+            && self.0.fingerprint.is_some()
+            && self.0.digest.is_some()
+            && self
+                .0
+                .version
+                .as_deref()
+                .is_some_and(|sha| crate::services::github_import::validate_commit_sha(sha).is_ok())
+            && !matches!(self.journal(), JournalBinding::Unknown)
+    }
+    pub(super) fn authorized(&self, fs: &CentralFs) -> bool {
+        self.can_retry()
+            && self.target_kind() == fs.target_kind()
+            && TARGET_EPOCH
+                .try_with(|epoch| self.is_current(fs.target_id(), *epoch))
+                .unwrap_or(false)
+    }
+    pub(super) fn repo(&self) -> Option<&crate::services::github_import::GitHubRepoRef> {
+        self.0.repo.as_ref()
+    }
+    pub(super) fn directory(&self) -> Option<&std::path::Path> {
+        self.0.directory.as_deref()
+    }
     pub fn action(&self) -> RecoveryAction {
         if self.0.active.load(Ordering::Acquire) {
             self.0.action
@@ -181,6 +218,10 @@ impl WriteReference {
 }
 
 pub(crate) struct WriteRequest<'a> {
+    pub(super) retry: Option<(
+        &'a crate::services::central_mutation::CentralMutationGuard,
+        &'a [WriteReference],
+    )>,
     fs: &'a CentralFs,
     request: uuid::Uuid,
     kind: UpdateCenterJobKind,
@@ -191,6 +232,7 @@ impl<'a> WriteRequest<'a> {
         Self {
             fs,
             kind,
+            retry: None,
             refresh_copies,
             request: uuid::Uuid::new_v4(),
         }
@@ -269,6 +311,8 @@ impl<'a> WriteRequest<'a> {
             repository: prepared.assignment.repository.id.clone(),
             source_path,
             repo_key,
+            repo: prepared.source.as_ref().map(|source| source.repo.clone()),
+            directory: prepared.target_dir.clone(),
             old,
             version,
             fingerprint,

@@ -114,31 +114,45 @@ pub(crate) async fn update_skills_batch_with_observer(
     progress: Option<StageWriteProgressReporter>,
     observer: Option<BatchUpdateProgressObserver<'_>>,
 ) -> Vec<SkillUpdateBatchOutcome> {
-    let _mutation_guard =
-        match crate::services::central_mutation::acquire_target_mutation_guard_by_id(
-            fs.target_id(),
-            fs.target_kind_value(),
-            "update Central skills",
-            crate::services::central_mutation::DEFAULT_CENTRAL_MUTATION_TIMEOUT,
-        )
-        .await
-        {
-            Ok(guard) => guard,
-            Err(error) => {
-                let error = CentralUpdateItemError::new(
-                    CentralUpdateFailurePhase::MutationLock,
-                    CentralUpdatesError::CentralMutation(error.to_string()),
-                );
-                return plans
-                    .into_iter()
-                    .map(|plan| SkillUpdateBatchOutcome {
-                        skill_id: plan.skill.id,
-                        result: Err(error.clone()),
-                    })
-                    .collect();
-            }
-        };
+    let guard = match crate::services::central_mutation::acquire_target_mutation_guard_by_id(
+        fs.target_id(),
+        fs.target_kind_value(),
+        "update Central skills",
+        crate::services::central_mutation::DEFAULT_CENTRAL_MUTATION_TIMEOUT,
+    )
+    .await
+    {
+        Ok(guard) => guard,
+        Err(error) => {
+            let error = CentralUpdateItemError::new(
+                CentralUpdateFailurePhase::MutationLock,
+                CentralUpdatesError::CentralMutation(error.to_string()),
+            );
+            return plans
+                .into_iter()
+                .map(|plan| SkillUpdateBatchOutcome {
+                    skill_id: plan.skill.id,
+                    result: Err(error.clone()),
+                })
+                .collect();
+        }
+    };
 
+    write_under_guard(pool, fs, plans, cancel, progress, observer, &guard, None).await
+}
+
+/// 定向操作已在同一把锁内按操作 ID 完成恢复；禁止再次按技能 ID 扫描。
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn write_under_guard(
+    pool: &DbPool,
+    fs: &CentralFs,
+    plans: Vec<SkillUpdatePlan>,
+    cancel: Option<&AtomicBool>,
+    progress: Option<StageWriteProgressReporter>,
+    observer: Option<BatchUpdateProgressObserver<'_>>,
+    _guard: &crate::services::central_mutation::CentralMutationGuard,
+    retry: Option<&[crate::services::central_updates::inventory::WriteReference]>,
+) -> Vec<SkillUpdateBatchOutcome> {
     let mut results = std::iter::repeat_with(|| None)
         .take(plans.len())
         .collect::<Vec<Option<Result<SkillUpdateState, CentralUpdateItemError>>>>();
@@ -160,7 +174,9 @@ pub(crate) async fn update_skills_batch_with_observer(
             )));
         }
     }
-    let recovery_failures =
+    let recovery_failures = if retry.is_some() {
+        HashMap::new()
+    } else {
         match recover_selected_pending_update_operations(pool, fs, &selected_skill_ids).await {
             Ok(failures) => failures,
             Err(error) => {
@@ -174,7 +190,8 @@ pub(crate) async fn update_skills_batch_with_observer(
                     })
                     .collect();
             }
-        };
+        }
+    };
     for (index, skill_id) in skill_ids.iter().enumerate() {
         if results[index].is_none() {
             if let Some(error) = recovery_failures.get(skill_id) {
@@ -211,7 +228,16 @@ pub(crate) async fn update_skills_batch_with_observer(
                     total: total_plans,
                 });
             }
-            match prepare_update(pool, fs, plan, &batch_id, index).await {
+            match prepare_update(
+                pool,
+                fs,
+                plan,
+                &batch_id,
+                index,
+                retry.map(|refs| &refs[index]),
+            )
+            .await
+            {
                 Ok(update) => prepared.push(update),
                 Err(error) => {
                     results[index] = Some(Err(CentralUpdateItemError::new(
@@ -421,6 +447,7 @@ async fn prepare_update(
     mut plan: SkillUpdatePlan,
     batch_id: &str,
     index: usize,
+    retry: Option<&crate::services::central_updates::inventory::WriteReference>,
 ) -> Result<PreparedUpdate, CentralUpdatesError> {
     let copy_requests = if plan.refresh_copies {
         copy_refresh_requests(pool, &plan.skill.id, &plan.remote.target_dir).await?
@@ -447,6 +474,12 @@ async fn prepare_update(
         return Err(CentralUpdatesError::FirstUpsertTargetExists(
             plan.remote.target_dir.to_string_lossy().into_owned(),
         ));
+    }
+    if let Some(reference) = retry {
+        crate::services::central_updates::inventory::verify_retry_write(
+            pool, fs, reference, &manifest,
+        )
+        .await?;
     }
     insert_update_operation(pool, fs, &plan, batch_id, &operation_id, &manifest).await?;
     Ok(PreparedUpdate {

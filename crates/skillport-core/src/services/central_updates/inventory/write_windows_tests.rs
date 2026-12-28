@@ -52,49 +52,61 @@ async fn blocked_write(force: bool) {
         assert_ne!(output.read_line(&mut line).unwrap(), 0, "{line}");
     }
     let ids = vec!["held".to_string(), "free".to_string()];
-    let (phase, encoded) = if force {
-        let result = force_update_central_skills_impl(
-            &pool,
-            &CentralFs::Local,
-            None,
-            &http_client(),
-            &cache,
-            SnapshotCachePolicy::UseFresh,
-            ForceSkillUpdateRequest {
-                skill_ids: ids,
-                refresh_copy_installations: true,
-            },
+    let (phase, encoded, reference) = if force {
+        let result = WriteReference::for_target_epoch(
+            73,
+            force_update_central_skills_impl(
+                &pool,
+                &CentralFs::Local,
+                None,
+                &http_client(),
+                &cache,
+                SnapshotCachePolicy::UseFresh,
+                ForceSkillUpdateRequest {
+                    skill_ids: ids,
+                    refresh_copy_installations: true,
+                },
+            ),
         )
         .await
         .unwrap();
         assert_eq!(result.overwritten[0].skill_id, "free");
         let encoded = serde_json::to_value(&result.failed[0]).unwrap();
-        (encoded["phase"].clone(), encoded)
+        (
+            encoded["phase"].clone(),
+            encoded,
+            result.failed[0].diagnostic.reference.clone().unwrap(),
+        )
     } else {
-        let result = apply_skill_update_decisions_impl(
-            None,
-            "isolated",
-            &pool,
-            &ActiveTarget::Local,
-            &CentralFs::Local,
-            &AtomicBool::new(false),
-            None,
-            &http_client(),
-            &cache,
-            SkillUpdateDecisions {
-                updates: ids,
-                ..Default::default()
-            },
+        let result = WriteReference::for_target_epoch(
+            73,
+            apply_skill_update_decisions_impl(
+                None,
+                "isolated",
+                &pool,
+                &ActiveTarget::Local,
+                &CentralFs::Local,
+                &AtomicBool::new(false),
+                None,
+                &http_client(),
+                &cache,
+                SkillUpdateDecisions {
+                    updates: ids,
+                    ..Default::default()
+                },
+            ),
         )
         .await
         .unwrap();
         assert_eq!(result.updated_skill_ids, ["free"]);
         let encoded = serde_json::to_value(&result.failures[0]).unwrap();
-        (encoded["phase"].clone(), encoded)
+        (
+            encoded["phase"].clone(),
+            encoded,
+            result.failures[0].reference.clone().unwrap(),
+        )
     };
     assert!(child.try_wait().unwrap().is_none());
-    child.stdin.take().unwrap().write_all(&[1]).unwrap();
-    assert!(child.wait().unwrap().success());
     assert_eq!(phase, "backup_rename");
     assert_eq!(encoded["errorCode"], "central_updates.access_denied");
     assert_eq!(encoded["commit"], "not_committed");
@@ -124,6 +136,55 @@ async fn blocked_write(force: bool) {
             .await
             .unwrap();
     assert_eq!(phase, "fs_staged");
+    let select = |r| {
+        if force {
+            RetryWrites::ConfirmOverwrite(r)
+        } else {
+            RetryWrites::Apply(vec![r])
+        }
+    };
+    let held = retry_write::retry(&pool, &cache, select(reference.clone())).await;
+    assert_eq!(
+        held.failed[0].diagnostic.phase.as_deref(),
+        Some("backup_rename")
+    );
+    let next = held.failed[0].diagnostic.reference.clone().unwrap();
+    assert_ne!(reference.request(), next.request());
+    assert_ne!(reference.journal(), next.journal());
+    assert_eq!(std::fs::read(root.join("held/SKILL.md")).unwrap(), OLD);
+    child.stdin.take().unwrap().write_all(&[1]).unwrap();
+    assert!(child.wait().unwrap().success());
+    let settled = retry_write::retry(&pool, &cache, select(next)).await;
+    assert_eq!(settled.summary().succeeded, 1, "{settled:?}");
+    assert_eq!(std::fs::read(root.join("held/SKILL.md")).unwrap(), NEW);
+    assert_eq!(
+        db::get_skill_by_id(&pool, "held")
+            .await
+            .unwrap()
+            .unwrap()
+            .uid,
+        uid
+    );
+    assert!(db::list_pending_fs_db_operations(&pool, "local")
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(get_skill_update_inventory_impl_scoped(
+        &pool,
+        Some(scope_skills(vec!["held", "free"])),
+        false
+    )
+    .await
+    .unwrap()
+    .updatable
+    .is_empty());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM fs_db_operations WHERE skill_id='free'")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
 }
 
 #[tokio::test]
