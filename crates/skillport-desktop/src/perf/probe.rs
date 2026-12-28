@@ -7,6 +7,8 @@ use gpui::{
 };
 
 use super::{record, scroll_input, state, write_report, ScenarioMode};
+use crate::models::appearance::AppearanceModel;
+use crate::platform::material::Backdrop;
 
 /// Install the app-level parts (quit hook). Call once at start-up.
 pub fn install(cx: &mut App) {
@@ -23,14 +25,29 @@ pub fn install(cx: &mut App) {
 /// Zero-size element to add as the root view's last child: its paint runs at
 /// the end of every frame the root draws, which closes the frame sample.
 pub fn frame_probe() -> Option<impl IntoElement> {
-    state()?;
+    let manual = state()?.args.scenario.mode == ScenarioMode::Manual;
     Some(
         canvas(
             |_, _, _| {},
-            |_, _, window, _| {
+            move |_, _, window, cx| {
                 let viewport = window.viewport_size();
                 let scale = window.scale_factor();
                 record(|recorder, at| {
+                    if manual {
+                        let appearance = AppearanceModel::global(cx);
+                        let model = appearance.read(cx);
+                        recorder.window_material = (model.is_loaded()
+                            && model.last_error().is_none())
+                        .then(|| super::report::WindowMaterial {
+                            theme: model.stored().theme.as_setting(),
+                            requested: model.stored().backdrop.as_setting(),
+                            resolved: match model.resolved().material.backdrop {
+                                Backdrop::Mica => "mica",
+                                Backdrop::MicaAlt => "mica_alt",
+                                Backdrop::Opaque => "solid",
+                            },
+                        });
+                    }
                     recorder.viewport(scale, viewport.width.into(), viewport.height.into());
                     recorder.frame_end(at);
                 });

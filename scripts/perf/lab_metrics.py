@@ -107,11 +107,24 @@ def inspect_window(shot, expected, theme, material):
         matches = [[n["role"], n["name"]] for n in shot["nodes"] if n["id"] == key]
         if matches != [label]:
             errors.append("UIA: " + key)
-    if shot["pixels"] < 8:
+    if shot.get("theme") != theme or shot.get("requested") != material:
+        errors.append("wrong application sample")
+    if not valid(shot.get("dpi")) or shot["dpi"] == 0:
+        errors.append("missing DPI")
+    if not valid(shot.get("pixels")) or shot["pixels"] < 8 or shot.get("capture_error"):
         errors.append("empty screenshot")
-    if material == "mica" and not shot["foreground"]:
-        errors.append("Mica requires foreground")
-    if shot["backdrop"] != (1 if material == "solid" or shot["high_contrast"] else 2):
+    if material != "solid":
+        if shot.get("foreground") is not True:
+            errors.append("Mica requires foreground")
+        if shot.get("unobstructed") is not True:
+            errors.append("Mica requires uncovered client")
+        if type(shot.get("transparency")) is not bool:
+            errors.append("unknown transparency setting")
+    forced = shot["high_contrast"] or shot.get("transparency") is False
+    resolved = "solid" if forced else material
+    if shot.get("resolved") != resolved:
+        errors.append("application material")
+    if shot["backdrop"] != {"solid": 1, "mica": 2, "mica_alt": 4}[resolved]:
         errors.append("DWM backdrop")
     if not shot["high_contrast"] and bool(shot["dark"]) != (theme == "dark"):
         errors.append("DWM dark mode")

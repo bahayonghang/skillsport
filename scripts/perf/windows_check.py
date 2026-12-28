@@ -96,13 +96,8 @@ def application(exe, home, args, *, activate=False):
         yield child
     finally:
         if child.poll() is None:
-            try:
-                powershell("probe-window.ps1", "-ProcessId", child.pid, "-Mode", "close", timeout=8)
-                child.wait(10)
-            except (RuntimeError, sp.TimeoutExpired):
-                if child.poll() is None:
-                    child.kill()
-                child.wait(10)
+            powershell("probe-window.ps1", "-ProcessId", child.pid, "-Mode", "close", timeout=8)
+            child.wait(10)
 
 
 def flags(home, report):
@@ -112,29 +107,42 @@ def flags(home, report):
 def visual(out, home, foreground):
     baseline = load(HERE / "uia-en.json")
     results = {}
-    for material in (["solid", "mica"] if foreground else ["solid"]):
+    for material in (["solid", "mica", "mica_alt"] if foreground else ["solid"]):
         for theme in ["light", "dark"]:
             case = theme + "-" + material
             print("Capturing", case, flush=True)
             seed(home, theme, material)
             try:
-                with application(DESKTOP, home, [*flags(home, out / (case+"-app.json")), "--perf-manual"],
-                                 activate=material == "mica") as app:
+                app_report = out / (case+"-app.json")
+                with application(DESKTOP, home, [*flags(home, app_report), "--perf-manual"],
+                                 activate=material != "solid") as app:
                     time.sleep(4)
                     if app.poll() is not None:
                         raise RuntimeError("fixture closed before probe")
                     shot = powershell("probe-window.ps1", "-ProcessId", app.pid, "-OutputFile",
                                       out / (case+".png"), "-Mode", material)
-                    save(out / (case+".json"), shot)
-                    errors = lab_metrics.inspect_window(shot, baseline, theme, material)
-                    results[case] = dict(status="FAIL" if errors else "PASS", errors=errors,
-                                         dpi=shot["dpi"], nodes=len(shot["nodes"]),
-                                         motion=shot["motion"], high_contrast=shot["high_contrast"])
-                    if shot.get("capture_error"):
-                        checks = [e for e in errors if e not in ("empty screenshot", "Mica requires foreground")]
-                        results[case].update(status="FAIL" if checks else "UNVERIFIED",
-                                             errors=checks+[shot["capture_error"]])
-            except (sp.SubprocessError, RuntimeError, ValueError) as error:
+                # The manual report is written on a normal quit. Do not infer
+                # the application's decision from the seed or the DWM attribute.
+                report = load(app_report)
+                if (app.returncode or report.get("schema") != "skillport.perf-report.v1"
+                        or report.get("build") != "release"
+                        or report.get("data_dir") != str(home / ".skillsmanage")
+                        or (report.get("scenario") or {}).get("mode") != "manual"):
+                    raise ValueError("wrong application report")
+                appearance = report.get("window_material") or {}
+                shot.update({k: appearance.get(k) for k in ("theme", "requested", "resolved")})
+                save(out / (case+".json"), shot)
+                errors = lab_metrics.inspect_window(shot, baseline, theme, material)
+                results[case] = dict(status="FAIL" if errors else "PASS", errors=errors,
+                                     dpi=shot["dpi"], nodes=len(shot["nodes"]),
+                                     motion=shot["motion"], high_contrast=shot["high_contrast"],
+                                     resolved=shot["resolved"], backdrop=shot["backdrop"])
+                if shot.get("capture_error"):
+                    checks = [e for e in errors if e not in ("empty screenshot", "Mica requires foreground",
+                                                            "Mica requires uncovered client")]
+                    results[case].update(status="FAIL" if checks else "UNVERIFIED",
+                                         errors=checks+[shot["capture_error"]])
+            except (sp.SubprocessError, RuntimeError, ValueError, OSError) as error:
                 results[case] = {"status": "UNVERIFIED", "reason": str(error)[:270]}
             save(out / "visual.json", results)
     return results
@@ -312,12 +320,13 @@ def report(out, machine, rows, shots, opts):
                 budget=None if legacy else 25000000, status="RECORDED" if legacy else
                 ("PASS" if 0 < size <= 25000000 else "FAIL"))
     if shots:
-        for dpi in (120, 144):
+        for dpi in (96, 120, 144):
             for theme in ("light", "dark"):
-                for material in ("solid", "mica"):
+                for material in ("solid", "mica", "mica_alt"):
                     case = theme+"-"+material
                     shot = shots.get(case, {})
-                    if shot.get("status") != "PASS" or shot.get("dpi") != dpi or shot["high_contrast"]:
+                    if (shot.get("status") != "PASS" or shot.get("dpi") != dpi
+                            or shot["high_contrast"] or shot.get("resolved") != material):
                         pending.append(f"{case} at {dpi} DPI")
         for key, value in [("motion", False), ("high_contrast", True)]:
             if not any(s.get("status") == "PASS" and s[key] == value for s in shots.values()):
@@ -365,7 +374,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path, help="New output directory")
     parser.add_argument("--phase", choices=["prepare", "visual", "perf", "dashboard", "all", "legacy"], default="all")
-    parser.add_argument("--foreground", action="store_true", help="Include foreground Mica")
+    parser.add_argument("--foreground", action="store_true", help="Include foreground Mica and Mica Alt")
     parser.add_argument("--presentmon", type=Path, help="PresentMon 2.x console executable")
     parser.add_argument("--runs", type=int, choices=range(1, 6), default=5)
     parser.add_argument("--nsis", type=Path, help="Matching NSIS artifact")

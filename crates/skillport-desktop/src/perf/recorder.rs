@@ -111,6 +111,7 @@ pub struct PerfRecorder {
     frame_begin: Option<Duration>,
     first_frame_end: Option<Duration>,
     viewport: Option<(f32, f32, f32)>,
+    pub(super) window_material: Option<report::WindowMaterial>,
     /// Rows of the first rendered measured list, closed by the next frame end.
     list_pending: Option<usize>,
     list_ready: Option<(Duration, usize)>,
@@ -250,6 +251,7 @@ impl PerfRecorder {
         PerfReport::new(
             meta,
             report::Measured {
+                window_material: self.window_material,
                 scale_factor: self.viewport.map(|(scale, _, _)| scale),
                 viewport: self.viewport.map(|(_, w, h)| [w, h]),
                 main_entry_ms: self.main_entry.map(millis),

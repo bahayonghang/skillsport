@@ -3,7 +3,7 @@
 param(
     [int]$ProcessId,
     [string]$OutputFile,
-    [ValidateSet('solid','mica','environment','close')][string]$Mode
+    [ValidateSet('solid','mica','mica_alt','environment','close')][string]$Mode
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -26,6 +26,7 @@ public static class WindowProbe {
     [DllImport("user32")] public static extern bool SystemParametersInfo(uint action,uint a,out int result,uint b);
     [DllImport("user32")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out System.Drawing.Rectangle rect);
     [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr h,out int id);
     [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int key, out int result, int size);
@@ -39,10 +40,16 @@ public static class WindowProbe {
         int id;
         GetWindowThreadProcessId(h,out id);
         if (id != pid || GetForegroundWindow()!=h) throw new Exception("Lost foreground");
+        System.Drawing.Rectangle client;
+        var origin = new System.Drawing.Point();
+        if (IsIconic(h) || !GetClientRect(h,out client) || !ClientToScreen(h,ref origin)
+            || origin!=rect.Location || client.Size!=rect.Size) throw new Exception("Client changed");
         for (var p=GetWindow(h,3); p!=IntPtr.Zero; p=GetWindow(p,3)) {
             if (!IsWindowVisible(p) || IsIconic(p)) continue;
             System.Drawing.Rectangle r;
-            if (DwmGetWindowAttribute(p,9,out r,16)!=0 || Read(p,14)!=0) continue;
+            if (Read(p,14)!=0) continue;
+            if (DwmGetWindowAttribute(p,9,out r,16)!=0 && !GetWindowRect(p,out r))
+                throw new Exception("Unknown window bounds");
             if (rect.IntersectsWith(System.Drawing.Rectangle.FromLTRB(r.X,r.Y,r.Width,r.Height)))
                 throw new Exception("Another window covers the client");
         }
@@ -88,7 +95,7 @@ if ($Mode -eq 'solid') {
 Start-Sleep -Milliseconds 700
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
-if ($Mode -eq 'mica' -and [WindowProbe]::GetForegroundWindow() -ne $h) {
+if ($Mode -ne 'solid' -and [WindowProbe]::GetForegroundWindow() -ne $h) {
     try { $root.SetFocus() } catch { Write-Verbose 'UIA focus unavailable' }
     Start-Sleep -Milliseconds 300
 }
@@ -112,7 +119,9 @@ $result.dpi = [WindowProbe]::GetDpiForWindow($h)
 $result.backdrop = [WindowProbe]::Read($h,38)
 $result.dark = [WindowProbe]::Read($h,20)
 $result.foreground = [WindowProbe]::GetForegroundWindow() -eq $h
-if ($Mode -eq 'mica' -and !$result.foreground) {
+$result.transparency = [Windows.UI.ViewManagement.UISettings,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::new().AdvancedEffectsEnabled
+$result.unobstructed = $false
+if ($Mode -ne 'solid' -and !$result.foreground) {
     $result.pixels = 0
     $result.capture_error = 'Lost foreground'
     $result | ConvertTo-Json -Depth 6
@@ -123,6 +132,8 @@ $origin = New-Object Drawing.Point
 if (![WindowProbe]::GetClientRect($h,[ref]$size) -or ![WindowProbe]::ClientToScreen($h,[ref]$origin)) {
     throw 'No client rect'
 }
+$result.client_width = $size.Width
+$result.client_height = $size.Height
 $bmp = New-Object Drawing.Bitmap($size.Width,$size.Height)
 $g = [Drawing.Graphics]::FromImage($bmp)
 try {
@@ -138,6 +149,7 @@ try {
             [WindowProbe]::Check($h,$ProcessId,$rect)
             $g.CopyFromScreen($origin,[Drawing.Point]::Empty,$size.Size)
             [WindowProbe]::Check($h,$ProcessId,$rect)
+            $result.unobstructed = $true
         } catch {
             $result.pixels = 0
             $result.capture_error = $_.Exception.GetBaseException().Message

@@ -109,11 +109,17 @@ python -B scripts/perf/windows_check.py --phase visual --out D:/lab/150 --foregr
    The process tree needs startup presents to establish idle coverage. A missing trace
    leaves the metric unverified. Use an authorized ETW account if needed.
 4. Visual checks capture light and dark solid windows without requesting activation.
-   `--foreground` also raises the two Mica windows. Leave them unobstructed.
-   Review PNGs at native resolution for text, layout and focus. Each JSON records
-   UIA nodes, actual window DPI, motion, contrast and DWM attributes. Compare the
-   navigation IDs, roles and names against `scripts/perf/uia-en.json`.
-5. After the 125% pass, select 150% and repeat the visual command. Also inspect
+   `--foreground` adds light and dark Mica and Mica Alt. Leave each window
+   unobstructed. The probe checks foreground ownership, client geometry and
+   occlusion before and after sampling. Compare the manual app report's loaded
+   theme, requested and resolved material against each PNG's JSON (UIA nodes,
+   client pixels, DPI, motion, contrast, transparency and DWM attributes).
+   On supported systems expect DWM 2 for Mica and 4 for Mica Alt. High contrast,
+   disabled transparency and explicit solid require 1; a forced solid result
+   cannot count as a translucent sample. Review PNGs at native resolution for
+   text, layout and focus, and compare navigation against `scripts/perf/uia-en.json`.
+   Material checks alone do not demonstrate in-window blur.
+5. Repeat the visual command at 100% and 150% in fresh output paths. Also inspect
    reduced motion and high contrast once each using separate output paths. Confirm
    readable focus and solid fallback in high contrast. Restore original settings.
    Keep all reports together. Each report lists gaps for that run only.

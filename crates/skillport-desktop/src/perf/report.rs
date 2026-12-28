@@ -80,9 +80,18 @@ pub struct PageList {
     pub interactive_ms: f64,
 }
 
+/// 手动取样窗口实际加载的偏好和最后绘制的材质。DWM 由外部探针独立读取。
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct WindowMaterial {
+    pub theme: &'static str,
+    pub requested: &'static str,
+    pub resolved: &'static str,
+}
+
 /// What the recorder measured.
 #[derive(Debug, Clone, Default)]
 pub struct Measured {
+    pub window_material: Option<WindowMaterial>,
     pub scale_factor: Option<f32>,
     pub viewport: Option<[f32; 2]>,
     /// Process creation -> `main` (loader, image verification).
@@ -132,6 +141,8 @@ pub struct BudgetRow {
 #[derive(Debug, Clone, Serialize)]
 pub struct PerfReport {
     pub schema: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_material: Option<WindowMaterial>,
     pub app_version: String,
     pub build: String,
     pub os: String,
@@ -160,6 +171,7 @@ impl PerfReport {
         let budgets = budget_rows(&measured);
         Self {
             schema: SCHEMA,
+            window_material: measured.window_material,
             app_version: meta.app_version,
             build: meta.build,
             os: meta.os,

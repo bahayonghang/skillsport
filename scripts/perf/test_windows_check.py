@@ -29,13 +29,42 @@ class WindowsEvidence(unittest.TestCase):
         expected = {"nav-central": ["Hyperlink", "Central Skills"]}
         row = dict(id="nav-central", role="Hyperlink", name="Central Skills")
         shot = dict(nodes=[row], dpi=120, dark=0, backdrop=2, foreground=True,
-                    high_contrast=False, motion=True, pixels=50)
+                    high_contrast=False, motion=True, pixels=50, transparency=True,
+                    unobstructed=True, requested="mica", resolved="mica", theme="light")
         self.assertEqual(metrics.inspect_window(shot, expected, "light", "mica"), [])
         for patch in (dict(nodes=[]), dict(nodes=[row | {"name": ""}]),
                       dict(backdrop=1), dict(foreground=False), dict(pixels=1)):
             self.assertTrue(metrics.inspect_window(shot | patch, expected, "light", "mica"))
-        forced = shot | {"backdrop": 1, "high_contrast": True, "dark": 1}
+        forced = shot | dict(backdrop=1, high_contrast=True, dark=1, resolved="solid")
         self.assertEqual(metrics.inspect_window(forced, expected, "light", "mica"), [])
+
+    def test_foreground_materials_require_matching_application_and_uncovered_dwm_sample(self):
+        for theme in ("light", "dark"):
+            for requested, actual, swapped in (("mica", 2, 4), ("mica_alt", 4, 2)):
+                shot = dict(nodes=[], dpi=144, theme=theme, dark=int(theme == "dark"),
+                            requested=requested, resolved=requested, backdrop=actual,
+                            foreground=True, unobstructed=True, pixels=42,
+                            high_contrast=False, transparency=True)
+                with self.subTest(theme=theme, material=requested):
+                    self.assertEqual(metrics.inspect_window(shot, {}, theme, requested), [])
+                    for patch in (dict(backdrop=swapped), dict(foreground=False),
+                                  dict(unobstructed=False), dict(unobstructed=None),
+                                  dict(pixels=0), dict(pixels=None), dict(capture_error="occluded"),
+                                  dict(dpi=0), dict(requested="solid"), dict(resolved="solid"),
+                                  dict(resolved=None), dict(theme="system"), dict(transparency=False)):
+                        self.assertTrue(metrics.inspect_window(shot | patch, {}, theme, requested), patch)
+                    for reason in (dict(high_contrast=True), dict(transparency=False)):
+                        forced = shot | reason | dict(backdrop=1, resolved="solid")
+                        self.assertEqual(metrics.inspect_window(forced, {}, theme, requested), [])
+                        self.assertTrue(metrics.inspect_window(forced | dict(backdrop=actual),
+                                                               {}, theme, requested))
+
+    def test_solid_is_measured_without_foreground_or_screen_capture(self):
+        shot = dict(nodes=[], dpi=96, theme="dark", dark=1, backdrop=1, foreground=False,
+                    high_contrast=False, pixels=30, requested="solid", resolved="solid",
+                    transparency=True)
+        self.assertEqual(metrics.inspect_window(shot, {}, "dark", "solid"), [])
+        self.assertTrue(metrics.inspect_window(shot | dict(backdrop=4), {}, "dark", "solid"))
 
     def test_wrong_dataset_or_debug_cannot_substitute_for_release(self):
         report = dict(build="release", schema="skillport.perf-report.v1", central_rows=10000,
