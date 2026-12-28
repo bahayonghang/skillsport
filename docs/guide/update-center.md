@@ -94,6 +94,14 @@ For a failed directory swap on the Local target, choose **Check file use** on th
 
 Close the file or folder yourself, then choose **Check again**. An empty list does not mean the update succeeded. SkillPort never closes another program. Observations expire after 30 seconds. **Hide file use**, closing the dialog, switching targets or starting another operation clears the details. They are excluded from logs, exports and glass backgrounds.
 
+## Retry a failed update
+
+After releasing an open folder, choose **Recover and retry** or **Retry update** on that row. You can retry even if Windows found no program. To retry several ordinary updates, use **Select for retry** in the results and then **Retry selected**. Checkboxes in the inventory do not add items to a retry. Other failures stay available, but the new counts cover only this attempt.
+
+If Central already has the new version, **Finish copies** or **Finish cleanup** completes the outstanding work without replacing it again. If the target, skill, source, content or recovery record has changed, check for updates again and resolve any conflicting operation separately. Don't remove backups or staging directories by hand.
+
+A failed force update needs a new confirmation. **Confirm overwrite again** identifies the skill and the effect on copies. Cancel to return without writing. For a mirror, **Preview full mirror again** shows the entire current plan, including deletions, before you decide.
+
 ## Force recovery actions
 
 Update Center also exposes explicit recovery actions for cases where normal detection is suspected to be wrong.

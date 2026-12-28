@@ -13,6 +13,10 @@ or the `skillport-cli` compatibility boundary.
 - Reuse the existing Central mutation lock and installation/linker path, especially
   `ensure_centralized`. A Central migration retains target-only skills and does not delete the old
   directory.
+- A targeted retry must identify the original operation under the Central lock **before**
+  invoking recovery. A skill ID is not authorization to recover a later update or deletion.
+  Check all affected trees, marker and copy ownership before changing any of them. Retain
+  conflicting evidence. After commit, finish only missing copies or cleanup, never a new swap.
 - Windows Local file-use queries are opt-in and read-only. Resolve the failed swap from its
   live session, UID, source, journal, marker and controlled root. Reject reparse hops before
   traversal. Never accept a path or PID from the UI or probe a same-named local directory

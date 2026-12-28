@@ -158,6 +158,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `inventory/holders/windows.rs` and `holders/windows/handles.rs`. The per-dialog
   `models/central/updates/holders.rs` owns cancellation and expiration. See the mounted
   `tests/central_updates/holders.rs` for the protected panel and late-result cases.
+  Targeted recovery enters `operations/skill_update_inventory.rs` through
+  `retry_failed_writes`. See `inventory/retry_write.rs`, `fs/operation/retry.rs`
+  and `inventory/retry_write_tests.rs` for journal ownership and no-replay checks.
+  Desktop `shell/central/updates/{open,retry}.rs` owns the opener and the second
+  confirmation. `tests/central_updates/retry.rs` exercises both actions together.
   `models/central/updates/queued.rs` verifies a pending sync after the write.
   `tests/central_updates/readback.rs` drives consecutive failed reads and the
   read-only continuation from a mounted Update Center. `views/central/updates/failure.rs`
