@@ -93,7 +93,11 @@ impl Filters {
                     cx.notify();
                 })
             });
-        column().gap(spacing::XS).child(t(label)).child(menu)
+        column()
+            .debug_selector(move || tag.into())
+            .gap(spacing::XS)
+            .child(t(label))
+            .child(menu)
     }
 }
 impl Render for Filters {
@@ -153,20 +157,26 @@ impl Render for Filters {
             body = body
                 .child(
                     row()
-                        .child(self.select(
-                            "logs-status",
-                            k::filters::status,
-                            statuses,
-                            |f| &mut f.status,
-                            cx,
-                        ))
-                        .child(self.select(
-                            "logs-target",
-                            k::filters::target,
-                            targets,
-                            |f| &mut f.target,
-                            cx,
-                        )),
+                        .child(
+                            self.select(
+                                "logs-status",
+                                k::filters::status,
+                                statuses,
+                                |f| &mut f.status,
+                                cx,
+                            )
+                            .flex_1(),
+                        )
+                        .child(
+                            self.select(
+                                "logs-target",
+                                k::filters::target,
+                                targets,
+                                |f| &mut f.target,
+                                cx,
+                            )
+                            .flex_1(),
+                        ),
                 )
                 .child(self.input(2, k::fields::category))
                 .child(self.input(3, k::filters::action))

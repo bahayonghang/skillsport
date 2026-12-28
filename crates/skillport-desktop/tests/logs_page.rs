@@ -128,10 +128,26 @@ fn trace_from_a_filtered_virtual_row_and_return_by_exact_id(cx: &mut TestAppCont
     let initial = cx.update(|w, _| w.viewport_size());
     cx.simulate_resize(gpui::size(gpui::px(760.), gpui::px(480.)));
     assert_centered(cx);
-    cx.simulate_resize(initial);
+    let field = cx.debug_bounds("logs-id-draft").unwrap();
+    let target = cx.debug_bounds("logs-target").unwrap();
+    assert!((field.right() - target.right()).abs() <= gpui::px(1.));
     tap(cx, "logs-id-draft");
     cx.simulate_input("abc");
+    let viewport = cx.debug_bounds("dialog-body").unwrap();
+    let close = cx.debug_bounds("dialog-close").unwrap();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: viewport.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-800.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    let submit = cx.debug_bounds("logs-filter-submit").unwrap();
+    assert!(viewport.contains(&submit.center()));
+    assert_eq!(cx.debug_bounds("dialog-close"), Some(close));
+    tap(cx, "logs-filter-submit");
+    wait(cx, "logs-invalid-filter");
     press(cx, "escape");
+    cx.simulate_resize(initial);
     wait(cx, "logs-row-1");
     tap(cx, "logs-filters");
     tap(cx, "logs-id-draft");
