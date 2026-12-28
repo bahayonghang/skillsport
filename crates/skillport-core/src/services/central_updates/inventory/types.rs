@@ -472,10 +472,7 @@ fn controlled_apply_step(step: String) -> (&'static str, &'static str) {
 }
 
 pub(crate) fn safe_logical_identifier(identifier: String) -> String {
-    if identifier.to_ascii_lowercase().ends_with(".exe")
-        || identifier.starts_with("ghp_")
-        || identifier.starts_with("github_pat_")
-    {
+    if crate::redaction::is_private_update_identifier(&identifier) {
         return "batch".into();
     }
     crate::observability::SafeIdentifier::new_with_fallback(identifier, "batch").into_string()
@@ -498,6 +495,32 @@ mod apply_failure_tests {
             failure.error_code.as_deref(),
             Some("central_updates.item_failure")
         );
+    }
+
+    #[test]
+    fn update_failures_hide_credential_prefixes_and_process_names() {
+        for identifier in [
+            "ghp_",
+            "GHP_a",
+            "github_pat_x",
+            "GITHUB_PAT_",
+            "ghs_x",
+            "gho_example",
+            "sk-0123456789",
+            "private.ExE",
+        ] {
+            let failure = ForceSkillUpdateFailure::new(
+                SkillUpdateApplyFailure::new("force_update", identifier),
+                Some(identifier.into()),
+                None,
+            );
+            assert_eq!(failure.skill_id, "batch");
+            assert_eq!(failure.repository_id.as_deref(), Some("batch"));
+            assert_eq!(failure.diagnostic.identifier, "batch");
+            assert!(!serde_json::to_string(&failure)
+                .unwrap()
+                .contains(identifier));
+        }
     }
 
     #[test]

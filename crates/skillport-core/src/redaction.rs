@@ -24,7 +24,7 @@
 use regex::{Captures, Regex};
 use serde_json::Value;
 use std::net::IpAddr;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 /// Keys containing one of these needles (after normalization) are redacted.
 const SENSITIVE_KEY_NEEDLES: &[&str] = &[
@@ -94,6 +94,17 @@ const REVIEWED_DIAGNOSTIC_KEYS: &[&str] = &[
 const OPERATION_MARKER: &str = "[redacted]";
 /// Marker used across Runtime Log lines and payloads.
 const RUNTIME_MARKER: &str = "[REDACTED]";
+
+const GITHUB_TOKEN_PREFIX: &str = r"(?:gh[pousr]_|github_pat_)";
+
+/// 更新失败标识可能已截断，不能要求凭据前缀后仍有完整的值。
+pub(crate) fn is_private_update_identifier(value: &str) -> bool {
+    static PRIVATE_ID: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&format!(r"(?i)(?:^{GITHUB_TOKEN_PREFIX}|\.exe$)"))
+            .expect("valid private update identifier regex")
+    });
+    PRIVATE_ID.is_match(value)
+}
 
 struct RuntimeRedactionPatterns {
     json_field: Regex,
@@ -199,9 +210,9 @@ fn runtime_redaction_patterns() -> &'static RuntimeRedactionPatterns {
             .expect("valid POSIX path redaction regex"),
         network_candidate: Regex::new(r#"(?i)\[?[A-Za-z0-9:][A-Za-z0-9.:%-]*\]?"#)
             .expect("valid network candidate regex"),
-        credential_value: Regex::new(
-            r#"(?i)\b(?:gh[pousr]_[A-Za-z0-9_=-]{4,}|github_pat_[A-Za-z0-9_=-]{4,}|sk-[A-Za-z0-9_-]{8,})\b"#,
-        )
+        credential_value: Regex::new(&format!(
+            r"(?i)\b(?:{GITHUB_TOKEN_PREFIX}[A-Za-z0-9_=-]{{4,}}|sk-[A-Za-z0-9_-]{{8,}})\b"
+        ))
         .expect("valid credential value regex"),
         raw_diagnostic: Regex::new(
             r#"(?i)\b(?:raw[-_ ]?error|stack[-_ ]?trace|caused[-_ ]?by)\b[^\s"'<>]*"#,

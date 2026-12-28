@@ -151,6 +151,7 @@ pub(super) async fn selected(
         );
     }
     let mut pending = Vec::new();
+    let mut preparation_failures = Vec::new();
     let mut prepared = prepared.into_iter().peekable();
     for (index, id) in ids.iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
@@ -165,9 +166,8 @@ pub(super) async fn selected(
                 CentralUpdateFailurePhase::Prepare,
                 CentralUpdatesError::SkillNotFound(id.clone()),
             );
-            result
-                .failed
-                .push(ForceSkillUpdateFailure::new(diagnostic, None, None));
+            preparation_failures
+                .push((index, ForceSkillUpdateFailure::new(diagnostic, None, None)));
             tracker.record_outcome(0, 1, 0, Some(id));
             continue;
         };
@@ -211,25 +211,22 @@ pub(super) async fn selected(
                 "Remote skill is missing",
             ),
             Err(RemoteSkillLoadError::Other(_)) => {
-                result
-                    .failed
-                    .push(source_failure(&request, step, index, &item, fetch_error));
+                let failure = source_failure(&request, step, index, &item, fetch_error);
+                preparation_failures.push((index, failure));
                 tracker.record_outcome(0, 1, 0, Some(id));
                 continue;
             }
         };
         if !force {
             if let Err(error) = update_states_repo::upsert_skill_update_state(pool, &state).await {
-                result.failed.push(ForceSkillUpdateFailure::new(
-                    SkillUpdateApplyFailure::from_central_error(
-                        step,
-                        id.clone(),
-                        CentralUpdateFailurePhase::Prepare,
-                        error.into(),
-                    ),
-                    None,
-                    None,
-                ));
+                let diagnostic = SkillUpdateApplyFailure::from_central_error(
+                    step,
+                    id.clone(),
+                    CentralUpdateFailurePhase::Prepare,
+                    error.into(),
+                );
+                preparation_failures
+                    .push((index, ForceSkillUpdateFailure::new(diagnostic, None, None)));
                 tracker.record_outcome(0, 1, 0, Some(id));
                 continue;
             }
@@ -254,13 +251,24 @@ pub(super) async fn selected(
         )
         .await;
     }
-    result.failed.sort_by_cached_key(|f| {
-        f.diagnostic
-            .reference
-            .as_ref()
-            .map(WriteReference::index)
-            .or_else(|| ids.iter().position(|id| *id == f.skill_id))
-    });
+    // 准备和写入各自按计划顺序结算。按原位置合并，不用脱敏后的展示标识反查。
+    if !preparation_failures.is_empty() {
+        let mut writes = result.failed.into_iter().peekable();
+        result.failed = Vec::with_capacity(preparation_failures.len() + writes.len());
+        for (index, failure) in preparation_failures {
+            while let Some(earlier) = writes.next_if(|write| {
+                write
+                    .diagnostic
+                    .reference
+                    .as_ref()
+                    .is_some_and(|reference| reference.index() < index)
+            }) {
+                result.failed.push(earlier);
+            }
+            result.failed.push(failure);
+        }
+        result.failed.extend(writes);
+    }
     result
 }
 
