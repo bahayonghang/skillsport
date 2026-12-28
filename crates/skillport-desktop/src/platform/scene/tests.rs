@@ -1,3 +1,5 @@
+mod overlay;
+
 use super::*;
 use crate::theme::tokens::Tokens;
 use gpui::{point, px, size, ContentMask, HeadlessAtlas, NoopTextSystem, Quad};
@@ -108,7 +110,7 @@ fn revoked_upload_cannot_report_ready_or_leak_texture() {
     });
     source
         .atlas
-        .get_or_insert_with(key.clone(), &mut || {
+        .get_or_insert_with(key, &mut || {
             Ok(Some((image.size(0), image.as_bytes(0).unwrap().into())))
         })
         .unwrap()
@@ -118,7 +120,7 @@ fn revoked_upload_cannot_report_ready_or_leak_texture() {
     source.revoke();
     source.finish_submission();
     assert_eq!((stats.get().rebuilds, stats.get().ready), (0, None));
-    source.atlas.remove(&key);
+    // 窗口销毁后再没有 UI 帧替它回收最后一次已提交的纹理。
     assert_eq!(source.counts(), (1, 0, 0));
 }
 
