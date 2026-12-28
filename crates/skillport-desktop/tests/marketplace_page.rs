@@ -163,7 +163,7 @@ use skillport_desktop::{
 use std::sync::{Arc, Mutex};
 use support::{
     shell::{mount_shell_with, ShellOptions},
-    ui::{click, press, redraw},
+    ui::{click, modal_ids, press, redraw},
 };
 
 fn wait(cx: &mut VisualTestContext, tag: &'static str) {
@@ -464,9 +464,13 @@ fn skill_detail_reads_only_the_live_snapshot_and_imports_exact_selected_source(
     wait(cx, "market-markdown");
     tap(cx, "market-raw");
     wait(cx, "market-source");
+    assert_eq!(modal_ids(cx), ["marketplace-detail"]);
     tap(cx, "market-install");
     wait(cx, "github-review");
+    assert_eq!(modal_ids(cx), ["github-import"]);
+    assert!(cx.debug_bounds("market-source").is_none());
     press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
     assert_eq!(
         *source.actions.lock().unwrap(),
         [
