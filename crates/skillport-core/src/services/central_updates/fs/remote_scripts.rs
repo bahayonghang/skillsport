@@ -79,7 +79,7 @@ else
   if [ "$had_target" = 1 ] && ([ -e "$backup" ] || [ -L "$backup" ]); then
     mv -- "$backup" "$target" || { printf 'RESTORE_FAILED\n'; exit 0; }
   fi
-  exit 86
+  printf 'INSTALL_FAILED\n'
 fi
 "#;
 
