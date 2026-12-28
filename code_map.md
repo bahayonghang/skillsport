@@ -248,6 +248,10 @@ children with `ui::sensitive_content` before paint, never by redacting a capture
 Menus, selects, the font picker, tooltips, toasts and the bulk dock are nonmodal.
 They do not add a background pass. Inline readers, routes and OS file pickers are not
 dialogs in this stack.
+`tests/ui_popups.rs` covers pending hovers, filter menus, toast focus and dock lift.
+`tests/ui_overlay.rs` exercises instance replacement and input ownership. The mounted
+`platform/scene/tests/overlay.rs` checks sampling exclusions, stale frames and drained
+resources separately from the Windows foreground checks in `scripts/perf/`.
 
 ## Search Workflow
 
