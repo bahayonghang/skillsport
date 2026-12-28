@@ -20,7 +20,7 @@ use gpui::{
 use gpui_base::{Popover, Selectable};
 
 use super::icon::{Icon, IconName};
-use super::state;
+use super::{state, OverlayLayer};
 use crate::theme;
 use crate::theme::tokens::{radius, size, spacing, Tint};
 use crate::theme::typography::{TextRole, TypographyExt as _};
@@ -113,9 +113,37 @@ impl MenuItem {
     }
 }
 
+/// 延迟绘制的菜单不受弹窗遮罩裁剪。用栈顶实例而非业务 ID 区分同名替换。
+#[derive(Default, PartialEq)]
+pub(super) struct PopupOwner(Option<gpui::WeakFocusHandle>);
+
+impl PopupOwner {
+    pub(super) fn current(window: &Window, cx: &App) -> Self {
+        Self(OverlayLayer::of(window, cx).and_then(|layer| {
+            layer
+                .read(cx)
+                .modals
+                .last()
+                .map(|modal| modal.focus.downgrade())
+        }))
+    }
+}
+
+/// 外层 Popover 在捕获阶段先收起，阻止同一次按下再触发弹窗遮罩。
+pub(super) fn consume_dialog_press(
+    event: &gpui::MouseDownEvent,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if event.position.y >= size::TITLE_BAR && PopupOwner::current(window, cx).0.is_some() {
+        cx.stop_propagation();
+    }
+}
+
 /// Per-menu state kept across frames: the list focus and the highlight.
 pub struct MenuState {
     focus: FocusHandle,
+    owner: PopupOwner,
     highlighted: Option<usize>,
 }
 
@@ -190,8 +218,9 @@ impl<T: Selectable + IntoElement + 'static> Menu<T> {
 impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let initial = initial_highlight(&self.items);
-        let menu = window.use_keyed_state(self.id.clone(), cx, |_, cx| MenuState {
+        let menu = window.use_keyed_state(self.id.clone(), cx, |window, cx| MenuState {
             focus: cx.focus_handle(),
+            owner: PopupOwner::current(window, cx),
             highlighted: initial,
         });
         let focus = menu.read(cx).focus.clone();
@@ -200,15 +229,20 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
         let min_w = self.min_w;
         let on_open = menu.clone();
 
-        Popover::new(self.id)
+        let mut popup = Popover::new(self.id);
+        if menu.read(cx).owner != PopupOwner::current(window, cx) {
+            popup = popup.open(false);
+        }
+        popup
             .anchor(Anchor::TopLeft)
             .offset(spacing::XS)
             .default_open(self.default_open)
             .track_focus(&focus)
             .trigger(self.trigger)
-            .on_open_change(move |open, _, cx| {
+            .on_open_change(move |open, window, cx| {
                 if *open {
                     on_open.update(cx, |state, cx| {
+                        state.owner = PopupOwner::current(window, cx);
                         state.highlighted = initial;
                         cx.notify();
                     });
@@ -248,6 +282,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
                     .track_focus(&focus)
                     .role(Role::Menu)
                     .aria_label(label.clone())
+                    .on_mouse_down_out(consume_dialog_press)
                     .on_action(move |_: &SelectNext, window, cx| next(window, cx))
                     .on_action(move |_: &SelectPrev, window, cx| prev(window, cx))
                     .on_action(move |_: &SelectFirst, window, cx| {

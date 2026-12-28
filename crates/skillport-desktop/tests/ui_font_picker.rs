@@ -12,8 +12,8 @@ use gpui::{
     TestAppContext, Window,
 };
 use skillport_desktop::platform::fonts::{build_font_entries, FontEntry};
-use skillport_desktop::ui::{build_picker_rows, FontPicker, PickerRow};
-use support::ui::{bounds, click, focus, is_focused, mount, redraw, Log};
+use skillport_desktop::ui::{build_picker_rows, Dialog, FontPicker, PickerRow};
+use support::ui::{bounds, click, focus, is_focused, modal_ids, mount, press, redraw, Log};
 
 fn sample_entries() -> Arc<[FontEntry]> {
     let aliases = HashMap::from([
@@ -178,6 +178,34 @@ fn keyboard_navigation_bilingual_filter_and_focus_restoration(cx: &mut TestAppCo
         log.entries(),
         ["Microsoft YaHei", "<system>", "Custom Serif Pro"]
     );
+    assert!(is_focused(cx, &trigger));
+}
+
+#[gpui::test]
+fn a_dialog_supersedes_the_font_flyout_and_its_search(cx: &mut TestAppContext) {
+    let (_, trigger, log, cx) = mount_picker(cx, sample_entries(), None);
+    focus(cx, &trigger);
+    press(cx, "enter");
+    cx.simulate_input("雅黑");
+    let old = bounds(cx, "font-picker-row-0").center();
+    assert!(modal_ids(cx).is_empty());
+
+    cx.update(|window, cx| Dialog::new("confirm", "Confirm").open(window, cx));
+    redraw(cx);
+    click(cx, old.x, old.y);
+    assert!(
+        log.entries().is_empty(),
+        "covered font row received a click"
+    );
+    assert!(cx.debug_bounds("font-picker-flyout").is_none());
+    assert_eq!(modal_ids(cx).len(), 1);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(cx.debug_bounds("font-picker-flyout").is_none());
+
+    focus(cx, &trigger);
+    press(cx, "enter home enter");
+    assert_eq!(log.entries(), ["<system>"], "the old query is gone");
     assert!(is_focused(cx, &trigger));
 }
 

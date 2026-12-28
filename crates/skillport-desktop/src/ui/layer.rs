@@ -69,6 +69,7 @@ pub(crate) struct OpenToast {
 #[derive(Default)]
 pub struct OverlayLayer {
     pub(super) glass: Glass,
+    pub(super) hover: super::tooltip::HoverOwner,
     pub(crate) modals: Vec<OpenModal>,
     pub(crate) toasts: Vec<OpenToast>,
     next_toast: u64,
@@ -91,6 +92,7 @@ impl OverlayLayer {
     }
 
     fn stack_changed(&mut self, window: &mut Window) {
+        self.hover.invalidate();
         self.glass.changed(!self.modals.is_empty(), window);
     }
 
@@ -238,6 +240,7 @@ impl Render for OverlayLayer {
             .size_full()
             .children(modals)
             .children(render_toasts(&self.toasts, toast_offset, cx))
+            .children(self.hover.track())
     }
 }
 

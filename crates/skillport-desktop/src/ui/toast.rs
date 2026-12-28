@@ -121,6 +121,8 @@ pub(crate) fn render_toasts(
             .role(if is_error { Role::Alert } else { Role::Status })
             .aria_label(open.toast.message.clone())
             .occlude()
+            // 关闭通知仍触发点击，但不要把键盘焦点从正在编辑的控件移走。
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
             .flex()
             .flex_row()
             .items_start()
