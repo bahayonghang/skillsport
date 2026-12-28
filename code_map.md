@@ -155,10 +155,10 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   (`summary.rs`, `reference.rs`, `writes.rs`). Compare `write_tests.rs` and
   `write_windows_tests.rs` with the desktop's `views/central/updates/failure.rs`.
   The Platform scan passes the
-  current agent and its rows directly to the same centered dialog. Under Mica
-  the dialog opts in to `Dialog::step_back()`: `src/ui/layer.rs`
-  (`workspace_steps_back`) decides, `src/shell/app_shell.rs` hides the
-  workspace body, and the `step_back_*` tokens live in `src/theme/tokens.rs`;
+  current agent and its rows directly to the same centered dialog.
+  `src/ui/dialog.rs` centers all modals, including Logs → Advanced filters.
+  `src/ui/{layer,glass}.rs` coordinate the stack, protected content, and background;
+  `src/platform/scene/` captures only the current window’s clean GPUI scene;
   see `tests/workspace_step_back.rs`. For the rest see
   `tests/central_updates.rs` (heights and empty states in
   `tests/central_updates/frames.rs`, check progress, background results,
@@ -187,11 +187,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `Shift+click`, and inline card controls isolate selection and actions from opening
   detail. The shared detail entry points open a centered fixed-height `1120 x 760`
   (`size::DETAIL_DIALOG_W` / `DETAIL_DIALOG_H`) glass modal via
-  `Dialog::fixed_height().merged_header().step_back().dismiss_on_backdrop()` and
+  `Dialog::fixed_height().merged_header().dismiss_on_backdrop()` and
   `ui::dialog_close_button`. Modal mode renders one `52 px` merged header bar, drops the
   `980 px` inner width cap, evaluates the `800 px` split threshold against clamped dialog
   width, and outlines internal reader/inspector cards with
-  `Tokens::surface_hairline(step_back_ground())`. In Ready state for non-read-only Central
+  `Tokens::surface_hairline(dialog_ground())`. In Ready state for non-read-only Central
   skills (from Central, Collections, Platform, or Central-linked Obsidian, including when
   all enabled global platforms are already installed), the merged header renders a compact
   primary "Install to Platform" button gated by `CentralModel::install_readiness` (disabled
@@ -212,7 +212,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   (`views/detail/{explanation,files,frame,metadata,platforms}.rs`; `frame.rs` is the modal frame
   shared with `views/detail/project.rs`),
   `views/skill_document.rs`, `views/skill_installations.rs` and `ui/document.rs`.
-  Mounted reader, clamping, merged header, live resize, step-back stacking, and contrast
+  Mounted reader, clamping, merged header, live resize, frosted dialog stacking, and contrast
   checks live in `tests/skill_detail.rs`, `tests/workspace_step_back.rs`, `tests/ui_overlay.rs`,
   `tests/design_drift.rs`, and `tests/contrast.rs`.
 - The GPUI app updater lives under `crates/skillport-desktop/src/updater/`. The title bar
