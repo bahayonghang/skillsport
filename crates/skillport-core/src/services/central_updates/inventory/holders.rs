@@ -2,6 +2,11 @@
 #[cfg(windows)]
 mod windows;
 
+#[cfg(all(windows, test))]
+tokio::task_local! {
+    pub(super) static PROBE_COUNT: std::sync::Arc<std::sync::atomic::AtomicUsize>;
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum HolderArea {
     Current,

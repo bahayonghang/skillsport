@@ -2,11 +2,13 @@ use super::{HolderArea, HolderEntry, HolderObservation, HolderStatus as Status};
 use crate::db::{self, DbPool};
 use crate::services::central_operation::{OperationManifest, MANIFEST_VERSION};
 use crate::services::central_updates::{
+    content_digest_of,
     inventory::{JournalBinding, WriteReference},
     sha256_hex,
     types::normalized_github_source_path,
 };
 use crate::targets::ActiveTarget;
+use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::Read,
@@ -25,6 +27,7 @@ const MAX_ITEMS: usize = 12;
 const MAX_DIRECTORIES: usize = 128;
 const MAX_NODES: usize = 4096;
 const MAX_DEPTH: usize = 32;
+const MAX_PROOF_BYTES: usize = 64 * 1024 * 1024;
 const BUDGET: Duration = Duration::from_secs(3);
 
 #[derive(PartialEq, Eq)]
@@ -55,17 +58,19 @@ async fn resolve(pool: &DbPool, reference: &WriteReference) -> Option<Scope> {
             .ok()?;
     let assignment = assignments.remove(&skill.id)?;
     let repo = &assignment.repository;
+    let source = reference.repo()?;
     if assignment.is_source_unknown
         || repo.is_unknown
         || repo.source_type != "github"
         || repo.id != reference.repository()
         || normalized_github_source_path(&assignment)?.as_str() != reference.source_path()?
-        || format!(
-            "{}/{}/{}",
-            repo.owner.as_ref()?,
-            repo.repo.as_ref()?,
-            repo.branch.as_ref()?
-        ) != reference.repository_key()?
+        || repo.owner.as_ref() != Some(&source.owner)
+        || repo.repo.as_ref() != Some(&source.repo)
+        || repo.branch.as_ref() != Some(&source.branch)
+        || repo
+            .url
+            .as_ref()
+            .is_some_and(|url| url != &source.normalized_url)
     {
         return None;
     }
@@ -78,7 +83,7 @@ async fn resolve(pool: &DbPool, reference: &WriteReference) -> Option<Scope> {
         .as_deref()
         .map(Path::new)
         .or_else(|| Path::new(&skill.file_path).parent())?;
-    if actual != target {
+    if actual != target || reference.directory()? != target {
         return None;
     }
     // idx_fs_db_operations_one_active_skill 保证目标内同一技能最多一笔在途操作。
@@ -152,6 +157,8 @@ pub(crate) async fn observe_holders(
     let token = reference.clone();
     let stop = cancel.clone();
     let deadline = Instant::now() + BUDGET;
+    #[cfg(test)]
+    let probes = super::PROBE_COUNT.try_with(Arc::clone).ok();
     let result = crate::fs_util::run_blocking_fs_with(
         "update holder observation",
         move || {
@@ -162,6 +169,8 @@ pub(crate) async fn observe_holders(
                 epoch,
                 candidates: Vec::new(),
                 status: Status::Complete,
+                #[cfg(test)]
+                probes,
             };
             match scan.run(&scope) {
                 Ok(()) => (),
@@ -198,6 +207,8 @@ struct Scan<'a> {
     epoch: u64,
     candidates: Vec<Candidate>,
     status: Status,
+    #[cfg(test)]
+    probes: Option<Arc<std::sync::atomic::AtomicUsize>>,
 }
 
 struct Candidate {
@@ -205,6 +216,11 @@ struct Candidate {
     sampled: u64,
     area: HolderArea,
     location: String,
+}
+
+struct VerifiedTrees {
+    dirs: Vec<Directory>,
+    files: Vec<(usize, String, File)>,
 }
 
 struct Directory {
@@ -239,12 +255,31 @@ impl Scan<'_> {
     }
 
     fn run(&mut self, scope: &Scope) -> Result<(), Status> {
+        // 两棵树全部核验后才允许查询 PID，且只查询核验时留下的同一批句柄。
+        let VerifiedTrees { dirs, files } = self.verify(scope)?;
+        for dir in &dirs {
+            self.query(&dir.file, dir.area, || {
+                if dir.location.is_empty() {
+                    ".".into()
+                } else {
+                    dir.location.clone()
+                }
+            })?;
+        }
+        for (parent, name, file) in files {
+            let dir = &dirs[parent];
+            self.query(&file, dir.area, || dir.relative(&name))?;
+        }
+        self.check()
+    }
+
+    fn verify(&self, scope: &Scope) -> Result<VerifiedTrees, Status> {
         self.check()?;
         let root = directory(&scope.root)?;
         let JournalBinding::Bound(id) = self.reference.journal() else {
             return Err(Status::Expired);
         };
-        let marker = child(&root, &scope.marker, Access::Marker)?;
+        let marker = child(&root, &scope.marker, Access::Contents)?;
         let mut value = Vec::with_capacity(id.len() + 1);
         marker
             .take((id.len() + 1) as u64)
@@ -255,8 +290,7 @@ impl Scan<'_> {
         }
         let original = child(&root, &scope.original, Access::Directory)?;
         let staging = child(&root, &scope.staging, Access::Directory)?;
-        // 文件数远多于目录数。先广度扫描目录，不能让同级大量文件耗尽子目录的时间。
-        let mut dirs = std::collections::VecDeque::from([
+        let mut dirs = vec![
             Directory {
                 file: original,
                 area: scope.area,
@@ -269,64 +303,67 @@ impl Scan<'_> {
                 location: String::new(),
                 depth: 0,
             },
-        ]);
-        let mut deferred = Vec::new();
-        let mut nodes = 2;
-        while let Some(dir) = dirs.pop_front() {
+        ];
+        let mut files = Vec::new();
+        let mut old = Vec::new();
+        let mut new = Vec::new();
+        let mut remaining = MAX_PROOF_BYTES;
+        let mut buffer = [0; 32 * 1024];
+        let mut parent = 0;
+        while parent < dirs.len() {
             self.check()?;
-            self.query(&dir.file, dir.area, || {
-                if dir.location.is_empty() {
-                    ".".into()
-                } else {
-                    dir.location.clone()
-                }
-            })?;
-            let mut files = Vec::new();
-            while let Some((name, is_dir)) = next_child(&dir.file)? {
+            while let Some((name, is_dir)) = next_child(&dirs[parent].file)? {
                 self.check()?;
-                nodes += 1;
-                if nodes > MAX_NODES || dir.depth == MAX_DEPTH {
+                let dir = &dirs[parent];
+                if dirs.len() + files.len() >= MAX_NODES || dir.depth == MAX_DEPTH {
                     return Err(Status::Partial);
                 }
-                if !is_dir {
-                    files.push(name);
-                    continue;
-                }
-                if dirs.len() + deferred.len() >= MAX_DIRECTORIES {
-                    return Err(Status::Partial);
-                }
-                if let Some(file) = self.open(&dir.file, &name, Access::Directory)? {
-                    dirs.push_back(Directory {
-                        file,
+                if is_dir {
+                    if dirs.len() >= MAX_DIRECTORIES {
+                        return Err(Status::Partial);
+                    }
+                    dirs.push(Directory {
+                        file: child(&dir.file, &name, Access::Directory)?,
                         area: dir.area,
                         location: dir.relative(&name),
                         depth: dir.depth + 1,
                     });
+                    continue;
                 }
-            }
-            if !files.is_empty() {
-                deferred.push((dir, files));
-            }
-        }
-        for (dir, files) in deferred {
-            for name in files {
-                self.check()?;
-                if let Some(file) = self.open(&dir.file, &name, Access::File)? {
-                    self.query(&file, dir.area, || dir.relative(&name))?;
+                // 与更新清单一致，空目录不参与指纹，但仍保留目录句柄供查询。
+                let mut file = child(&dir.file, &name, Access::Contents)?;
+                let mut hash = Sha256::new();
+                loop {
+                    self.check()?;
+                    let limit = buffer.len().min(remaining + 1);
+                    let n = file
+                        .read(&mut buffer[..limit])
+                        .map_err(|_| Status::Restricted)?;
+                    if n == 0 {
+                        break;
+                    }
+                    remaining = remaining.checked_sub(n).ok_or(Status::Partial)?;
+                    hash.update(&buffer[..n]);
                 }
+                let entries = if dir.area == HolderArea::Staging {
+                    &mut new
+                } else {
+                    &mut old
+                };
+                entries.push((
+                    dir.relative(&name),
+                    crate::hashing::encode_lower_hex(&hash.finalize()),
+                ));
+                files.push((parent, name, file));
             }
+            parent += 1;
         }
-        self.check()
-    }
-
-    fn open(&mut self, parent: &File, name: &str, access: Access) -> Result<Option<File>, Status> {
-        match child(parent, name, access) {
-            Err(Status::Restricted) => {
-                self.status = Status::Partial;
-                Ok(None)
-            }
-            result => result.map(Some),
+        if content_digest_of(old) != self.reference.old_fingerprint().ok_or(Status::Expired)?
+            || content_digest_of(new) != self.reference.new_fingerprint().ok_or(Status::Expired)?
+        {
+            return Err(Status::Expired);
         }
+        Ok(VerifiedTrees { dirs, files })
     }
 
     fn query(
@@ -335,6 +372,11 @@ impl Scan<'_> {
         area: HolderArea,
         location: impl Fn() -> String,
     ) -> Result<(), Status> {
+        self.check()?;
+        #[cfg(test)]
+        if let Some(count) = &self.probes {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
         holders(file, |pid, sampled| {
             if self.candidates.len() == MAX_ITEMS {
                 return Err(Status::Partial);

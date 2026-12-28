@@ -289,6 +289,56 @@ async fn observes_only_the_live_child_handle() {
     );
 }
 
+#[tokio::test]
+async fn replaced_trees_expire_even_with_the_original_marker_and_uid() {
+    for restore_failed in [false, true] {
+        let home = TempDir::new().unwrap();
+        let (pool, cache) = fixture(home.path(), &["held"]).await;
+        let write = apply(&pool, &cache, vec!["held".into()]);
+        let (result, original) = if restore_failed {
+            (INJECT.scope(Fault::Restore, write).await, "backup")
+        } else {
+            let blocker = hold(&home.path().join(".skillsmanage/skills/held/scripts"));
+            let result = write.await;
+            release(blocker);
+            assert_eq!(result.failures[0].phase.as_deref(), Some("backup_rename"));
+            (result, "target")
+        };
+        let reference = result.failures[0].reference.as_ref().unwrap();
+        let JournalBinding::Bound(id) = reference.journal() else {
+            panic!()
+        };
+        let row = db::get_fs_db_operation(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.phase, "fs_staged");
+        let manifest: serde_json::Value = serde_json::from_str(&row.manifest_json).unwrap();
+        let path = |role: &str| Path::new(manifest["payload"][role].as_str().unwrap());
+        let saved = home.path().join("saved");
+        for role in [original, "staging"] {
+            let tree = path(role);
+            std::fs::rename(tree, &saved).unwrap();
+            std::fs::create_dir_all(tree.join("scripts")).unwrap();
+            std::fs::write(tree.join("SKILL.md"), b"unrelated").unwrap();
+            let child = hold(&tree.join("scripts"));
+            let probes = Arc::new(AtomicUsize::new(0));
+            let observation = holders::PROBE_COUNT
+                .scope(probes.clone(), inspect(&pool, reference))
+                .await;
+            release(child);
+            assert_eq!(probes.load(Ordering::Relaxed), 0, "{role}");
+            assert_eq!(std::fs::read(path("marker")).unwrap(), id.as_bytes());
+            assert_eq!(observation.status, HolderStatus::Expired, "{role}");
+            assert!(observation.entries.is_empty());
+            std::fs::remove_dir_all(tree).unwrap();
+            std::fs::rename(&saved, tree).unwrap();
+            let restored = holders::PROBE_COUNT
+                .scope(probes.clone(), inspect(&pool, reference))
+                .await;
+            assert_eq!(restored.status, HolderStatus::Complete);
+            assert!(probes.load(Ordering::Relaxed) > 0);
+        }
+    }
+}
+
 async fn staged() -> (TempDir, DbPool, WriteReference) {
     let home = TempDir::new().unwrap();
     let (pool, cache) = fixture(home.path(), &["held"]).await;
