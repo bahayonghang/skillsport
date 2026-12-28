@@ -3,11 +3,16 @@
 param(
     [int]$ProcessId,
     [string]$OutputFile,
-    [ValidateSet('solid','mica','mica_alt','environment','close')][string]$Mode
+    [ValidateSet('solid','mica','mica_alt','glass','environment','close')][string]$Mode
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+if ($Mode -eq 'close') {
+    # Closing the runner's child needs neither the C# compiler nor UI Automation.
+    if (!(Get-Process -Id $ProcessId).CloseMainWindow()) { throw 'Could not request close' }
+    exit
+}
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System;
@@ -17,6 +22,11 @@ public static class WindowProbe {
     [DllImport("user32")] public static extern int GetDpiForWindow(IntPtr h);
     [DllImport("user32")] public static extern int GetDpiForSystem();
     [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr h,string key);
+    public static long? Glass(IntPtr h, string key) {
+        long raw = GetProp(h,"SkillPort.Glass."+key).ToInt64();
+        return raw == 0 ? (long?)null : raw - 1;
+    }
     [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32")] public static extern bool BringWindowToTop(IntPtr h);
     [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int d, uint flags);
@@ -83,8 +93,27 @@ if ($Mode -eq 'environment') {
 $proc = Get-Process -Id $ProcessId
 $h = $proc.MainWindowHandle
 if (!$h -or $h -eq [IntPtr]::Zero) { throw 'No window' }
-if ($Mode -eq 'close') { [void]$proc.CloseMainWindow(); exit }
 if ($proc.ProcessName -ne 'skillport') { throw 'Unexpected process' }
+if ($Mode -eq 'glass') {
+    # No UIA walk, activation, capture, frame request, polling or output file.
+    $seq = [WindowProbe]::Glass($h,'sequence')
+    if ($null -eq $seq -or $seq % 2) { throw 'No stable manual glass sample' }
+    $sample = [ordered]@{ sequence = $seq }
+    foreach ($key in 'generation','captures','active_sessions','in_flight','rebuilds','textures',
+                     'exclusions','failure','foreground_us','ready_us','excluded_at','captured_at') {
+        $sample[$key] = [WindowProbe]::Glass($h,$key)
+        if ($null -eq $sample[$key] -and $key -notin 'foreground_us','ready_us','excluded_at','captured_at') {
+            throw 'Incomplete glass counters'
+        }
+    }
+    $owner = 0
+    [void][WindowProbe]::GetWindowThreadProcessId($h,[ref]$owner)
+    if ($owner -ne $ProcessId -or $seq -ne [WindowProbe]::Glass($h,'sequence')) {
+        throw 'Glass counters changed while reading'
+    }
+    $sample | ConvertTo-Json
+    exit
+}
 if ($Mode -eq 'solid') {
     # HWND_BOTTOM, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE
     if (![WindowProbe]::SetWindowPos($h,[IntPtr]1,0,0,0,0,0x13)) { throw 'Window positioning failed' }
