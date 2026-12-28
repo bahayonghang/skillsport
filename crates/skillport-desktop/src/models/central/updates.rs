@@ -274,22 +274,46 @@ impl CentralModel {
         true
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reply {
+    Load,
+    Confirm,
+    Repository,
+    Mirror,
+    Reset,
+    Check,
+    Clear,
+    Write,
+}
+
 impl Command {
-    fn kind(&self) -> Kind {
+    pub(crate) fn reply(&self) -> Reply {
         match self {
-            Self::Refresh => Kind::Refresh,
-            Self::Retry(ids, _) => Kind::Retry(ids.clone()),
-            Self::Load | Self::Reread => Kind::Load,
-            Self::Confirm(_) | Self::Repository(_) | Self::PreviewReset | Self::PreviewMirror => {
-                Kind::Preview
-            }
-            Self::Force(_)
+            Self::Load | Self::Reread => Reply::Load,
+            Self::Confirm(_) => Reply::Confirm,
+            Self::Repository(_) => Reply::Repository,
+            Self::PreviewMirror => Reply::Mirror,
+            Self::PreviewReset => Reply::Reset,
+            Self::Refresh | Self::Retry(..) => Reply::Check,
+            Self::Clear => Reply::Clear,
+            Self::Apply(_)
+            | Self::Sync(_)
+            | Self::Force(_)
             | Self::RetryWrites(_)
             | Self::Mirror(_)
-            | Self::Reset { .. }
-            | Self::Sync(_)
-            | Self::Clear
-            | Self::Apply(_) => Kind::Write,
+            | Self::Reset { .. } => Reply::Write,
+        }
+    }
+
+    fn kind(&self) -> Kind {
+        if let Self::Retry(ids, _) = self {
+            return Kind::Retry(ids.clone());
+        }
+        match self.reply() {
+            Reply::Load => Kind::Load,
+            Reply::Confirm | Reply::Repository | Reply::Mirror | Reply::Reset => Kind::Preview,
+            Reply::Check => Kind::Refresh,
+            Reply::Clear | Reply::Write => Kind::Write,
         }
     }
     async fn execute(

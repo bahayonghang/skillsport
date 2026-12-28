@@ -1,6 +1,7 @@
 //! Stable for the lifetime of a dialog phase. Job status, the active bucket,
 //! selection and sub-panes can change without remeasuring the dialog.
 use super::{size, Command, Origin, UpdateKind, Updated};
+use crate::models::central::updates::Reply;
 use gpui::Pixels;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,36 +19,10 @@ pub(super) struct Request {
     reply: Reply,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Reply {
-    Load,
-    Confirm,
-    Repository,
-    Mirror,
-    Reset,
-    Check,
-    Clear,
-    Write,
-}
-
 impl Request {
     pub(super) fn for_command(command: &Command, origin: Origin) -> impl FnOnce(u64) -> Self {
-        let phase = Pending::of(command);
-        let reply = match command {
-            Command::Load | Command::Reread => Reply::Load,
-            Command::Confirm(_) => Reply::Confirm,
-            Command::Repository(_) => Reply::Repository,
-            Command::PreviewMirror => Reply::Mirror,
-            Command::PreviewReset => Reply::Reset,
-            Command::Refresh | Command::Retry(..) => Reply::Check,
-            Command::Clear => Reply::Clear,
-            Command::Apply(_)
-            | Command::Sync(_)
-            | Command::Force(_)
-            | Command::RetryWrites(_)
-            | Command::Mirror(_)
-            | Command::Reset { .. } => Reply::Write,
-        };
+        let reply = command.reply();
+        let phase = Pending::from(reply);
         move |id| Self {
             phase,
             origin,
@@ -84,22 +59,12 @@ impl Request {
     }
 }
 
-impl Pending {
-    pub(super) fn of(command: &Command) -> Self {
-        match command {
-            Command::Load
-            | Command::Reread
-            | Command::Confirm(_)
-            | Command::PreviewReset
-            | Command::PreviewMirror => Self::Preview,
-            Command::Refresh | Command::Retry(..) | Command::Repository(_) => Self::Check,
-            Command::Apply(_)
-            | Command::Sync(_)
-            | Command::Force(_)
-            | Command::RetryWrites(_)
-            | Command::Mirror(_)
-            | Command::Reset { .. }
-            | Command::Clear => Self::Write,
+impl From<Reply> for Pending {
+    fn from(reply: Reply) -> Self {
+        match reply {
+            Reply::Load | Reply::Confirm | Reply::Reset | Reply::Mirror => Self::Preview,
+            Reply::Check | Reply::Repository => Self::Check,
+            Reply::Write | Reply::Clear => Self::Write,
         }
     }
 }

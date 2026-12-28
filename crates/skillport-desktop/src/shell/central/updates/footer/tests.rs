@@ -174,14 +174,14 @@ fn pending_commands_split_into_previews_checks_and_writes() {
         Command::PreviewReset,
         Command::PreviewMirror,
     ] {
-        assert_eq!(Pending::of(&command), Pending::Preview);
+        assert_eq!(Pending::from(command.reply()), Pending::Preview);
     }
     for command in [
         Command::Refresh,
         Command::Retry(Vec::new(), None),
         Command::Repository(Vec::new()),
     ] {
-        assert_eq!(Pending::of(&command), Pending::Check);
+        assert_eq!(Pending::from(command.reply()), Pending::Check);
     }
     for command in [
         Command::Apply(decisions()),
@@ -192,7 +192,7 @@ fn pending_commands_split_into_previews_checks_and_writes() {
             agents: Vec::new(),
         },
     ] {
-        assert_eq!(Pending::of(&command), Pending::Write);
+        assert_eq!(Pending::from(command.reply()), Pending::Write);
     }
 }
 
