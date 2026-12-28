@@ -104,6 +104,16 @@ fn count_planned_apply_steps(decisions: &SkillUpdateDecisions) -> usize {
     steps
 }
 
+fn retain_unique_paths(
+    seen: &mut std::collections::HashSet<(String, String, String)>,
+    agent_id: &str,
+    skill_id: &str,
+    paths: &mut Vec<String>,
+) -> bool {
+    paths.retain(|path| seen.insert((agent_id.to_owned(), skill_id.to_owned(), path.clone())));
+    !paths.is_empty()
+}
+
 fn count_planned_apply_items(decisions: &SkillUpdateDecisions) -> usize {
     let import_count: usize = decisions
         .import_additions
@@ -162,17 +172,13 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
     decisions.updates = normalize_ids(decisions.updates);
     decisions.keep_missing = normalize_ids(decisions.keep_missing);
     let mut seen = std::collections::HashSet::new();
-    decisions.remove_platform_duplicates.retain_mut(|r| {
-        r.paths
-            .retain(|p| seen.insert((r.agent_id.clone(), r.skill_id.clone(), p.clone())));
-        !r.paths.is_empty()
-    });
+    decisions
+        .remove_platform_duplicates
+        .retain_mut(|r| retain_unique_paths(&mut seen, &r.agent_id, &r.skill_id, &mut r.paths));
     seen.clear();
-    decisions.remove_deleted_platform_copies.retain_mut(|r| {
-        r.paths
-            .retain(|p| seen.insert((r.agent_id.clone(), r.skill_id.clone(), p.clone())));
-        !r.paths.is_empty()
-    });
+    decisions
+        .remove_deleted_platform_copies
+        .retain_mut(|r| retain_unique_paths(&mut seen, &r.agent_id, &r.skill_id, &mut r.paths));
     let mut skip = std::collections::HashSet::new();
     decisions
         .skip_additions
@@ -401,38 +407,36 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
             .await;
 
             match outcome {
-                Ok(import_result) => {
+                Ok(run) => {
+                    let import_result = run.completed;
+                    let failed_count = usize::from(run.interruption.is_some());
+                    let unstarted = run.interruption.map_or(0, |failure| {
+                        result
+                            .failures
+                            .push(SkillUpdateApplyFailure::from_github_import(
+                                failure.skill_id,
+                                failure.error,
+                            ));
+                        failure.unstarted
+                    });
+                    result.remainder.unstarted += unstarted;
                     let imported_count = import_result.imported_skills.len();
                     let skipped_count = import_result.skipped_skills.len();
-                    for imported in import_result.imported_skills {
-                        result.imported_skill_ids.push(imported.imported_skill_id);
-                        let cleanup = async {
-                            let path = normalize_repo_path(&imported.source_path)?;
-                            repositories_repo::delete_skill_repository_sync_skip(
-                                pool,
-                                &repository_id,
-                                &path,
-                            )
-                            .await?;
-                            pending_additions_repo::delete_pending_addition(
-                                pool,
-                                &repository_id,
-                                &path,
-                            )
-                            .await?;
-                            Ok::<_, CentralUpdatesError>(())
-                        }
-                        .await;
-                        if let Err(error) = cleanup {
-                            writes::batch_error(
-                                &mut result.remainder,
-                                "import_addition",
-                                CentralUpdateFailurePhase::ResultFinalization,
-                                error,
-                            );
-                        }
-                    }
-                    if imported_count + skipped_count != selection_count {
+                    additions::prune_imported_additions(
+                        pool,
+                        &repository_id,
+                        &import_result.imported_skills,
+                        &mut result.remainder,
+                    )
+                    .await;
+                    result.imported_skill_ids.extend(
+                        import_result
+                            .imported_skills
+                            .into_iter()
+                            .map(|item| item.imported_skill_id),
+                    );
+                    if imported_count + skipped_count + failed_count + unstarted != selection_count
+                    {
                         writes::batch_error(
                             &mut result.remainder,
                             "import_addition",
@@ -441,7 +445,12 @@ pub(crate) async fn apply_skill_update_decisions_with_progress(
                         );
                     }
                     result.remainder.skipped_count += skipped_count;
-                    tracker.record_outcome(imported_count, 0, skipped_count, Some(&repo_label));
+                    tracker.record_outcome(
+                        imported_count,
+                        failed_count,
+                        skipped_count,
+                        Some(&repo_label),
+                    );
                 }
                 Err(error) => {
                     let phase = if matches!(error, CentralUpdatesError::SnapshotChanged) {

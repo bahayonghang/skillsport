@@ -94,6 +94,7 @@ struct TrackerState {
     failed: usize,
     skipped: usize,
     batch_failed: bool,
+    unstarted: usize,
     current_item: Option<String>,
     batch_index: Option<usize>,
     batch_total: Option<usize>,
@@ -121,7 +122,7 @@ impl TrackerState {
             unstarted: if status == UpdateCenterJobStatus::Cancelled {
                 self.total.saturating_sub(self.completed)
             } else {
-                0
+                self.unstarted
             },
             batch_failed: self.batch_failed,
             current_item: self.current_item.clone(),
@@ -169,6 +170,7 @@ impl UpdateCenterProgressTracker {
                 failed: 0,
                 skipped: 0,
                 batch_failed: false,
+                unstarted: 0,
                 current_item: None,
                 batch_index: None,
                 batch_total: None,
@@ -381,6 +383,7 @@ impl UpdateCenterProgressTracker {
                 remainder.unstarted = guard.total.saturating_sub(guard.completed);
                 summary.unstarted = remainder.unstarted;
             }
+            guard.unstarted = summary.unstarted;
             guard.total = guard.completed + summary.unstarted;
         }
         self.finish(summary.status());

@@ -145,7 +145,8 @@ async fn import_from_preview_snapshot(
                 Some(&provenance),
                 events,
             )
-            .await
+            .await?
+            .into_result()
         }
     }
 }

@@ -16,7 +16,34 @@ use super::super::fs::normalize_repo_path;
 use super::super::snapshots::{
     repo_cache_key, CentralUpdateRepositorySnapshot, CentralUpdateSnapshotCache,
 };
-use super::super::CentralRepositoryAddedSkillSelection;
+use super::super::{CentralRepositoryAddedSkillSelection, CentralUpdateFailurePhase};
+use super::{writes, WriteRemainder};
+
+pub(super) async fn prune_imported_additions(
+    pool: &DbPool,
+    repository_id: &str,
+    imported: &[github_import::ImportedGitHubSkillSummary],
+    remainder: &mut WriteRemainder,
+) {
+    for skill in imported {
+        let cleanup = async {
+            let path = normalize_repo_path(&skill.source_path)?;
+            repositories_repo::delete_skill_repository_sync_skip(pool, repository_id, &path)
+                .await?;
+            pending_additions_repo::delete_pending_addition(pool, repository_id, &path).await?;
+            Ok::<_, CentralUpdatesError>(())
+        }
+        .await;
+        if let Err(error) = cleanup {
+            writes::batch_error(
+                remainder,
+                "import_addition",
+                CentralUpdateFailurePhase::ResultFinalization,
+                error,
+            );
+        }
+    }
+}
 
 pub(super) async fn load_repository_for_import_addition(
     pool: &DbPool,
@@ -119,7 +146,7 @@ pub(super) async fn apply_pinned_repository_additions(
     repo: &github_import::GitHubRepoRef,
     identity: &PendingAdditionSnapshotIdentity,
     selections: Vec<github_import::GitHubSkillImportSelection>,
-) -> Result<github_import::GitHubRepoImportResult, CentralUpdatesError> {
+) -> Result<github_import::ImportRun, CentralUpdatesError> {
     match active_target {
         ActiveTarget::Local => {
             let snapshot = load_verified_local_addition_snapshot(

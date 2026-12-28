@@ -29,6 +29,7 @@ mod branch;
 mod digest;
 mod error;
 mod import;
+mod import_run;
 mod pat;
 mod plugin_manifest;
 mod preview;
@@ -51,6 +52,8 @@ use archive::*;
 use branch::*;
 use digest::*;
 use import::*;
+use import_run::run_staged_imports;
+pub(crate) use import_run::ImportRun;
 use plugin_manifest::*;
 use preview::*;
 use progress::*;
@@ -93,7 +96,7 @@ pub(crate) use raw_http::fetch_raw_text;
 pub(crate) use remote::discard_preview_snapshot_for_target;
 pub(crate) use remote::{
     import_github_repo_skills_remote_from_pinned_snapshot,
-    import_github_repo_skills_remote_with_auth,
+    import_github_repo_skills_remote_with_auth, run_remote_import_with_auth,
 };
 pub(crate) use snapshot::{
     candidate_content_digest_from_snapshot, fetch_github_skill_markdown_from_snapshot,
