@@ -1,8 +1,8 @@
 # SkillPort 更新失败诊断、定向重试与全局磨砂弹窗
 
-> 状态：2026-12-28 经 Grilling 确认修订，待实现。分析基线为 `dev` 的 `a5c41eff`。仅在[8 张本地工单](./tickets.md)跟踪，不指定发布版本，不发布 GitHub Issue。
+> 状态：已实现，2026-12-28 由维护者手动验证并签收。分析基线 `a5c41eff`，生产复验代码 `809655b9`。范围和证据见[8 张本地工单](./tickets.md)，不指定发布版本。
 >
-> 对照：[领域上下文](../../../CONTEXT.md) · [设计契约](../../../DESIGN.md) · [继续使用官方 GPUI](../../adr/0001-stay-on-gpui.md) · [批量更新](../../../.trellis/spec/backend/central-update-batching.md) · [文件与数据库恢复](../../../.trellis/spec/backend/fs-db-operation-journal.md) · [异步失败反馈](../../../.trellis/spec/desktop/async-error-feedback.md)。下文的目标行为不代表当前版本已具备这些能力。
+> 对照：[领域上下文](../../../CONTEXT.md) · [设计契约](../../../DESIGN.md) · [继续使用官方 GPUI](../../adr/0001-stay-on-gpui.md) · [批量更新](../../../.trellis/spec/backend/central-update-batching.md) · [文件与数据库恢复](../../../.trellis/spec/backend/fs-db-operation-journal.md) · [异步失败反馈](../../../.trellis/spec/desktop/async-error-feedback.md)。验收针对开发分支，不代表已发布。
 
 ## Problem Statement
 
@@ -216,7 +216,7 @@ U1、U4 用受控故障验证提交未知、只补副本、仅清理和零重放
 
 ## Out of Scope
 
-不结束外部进程，不提权，不删除用户缓存、恢复记录或原目录，不改全局重试时长，不引入后台自动重试、热切换版本目录或逐文件覆盖。不改更新来源策略、镜像删除权限、远端执行模型、Skills CLI 更新机制或应用自身升级器。不迁移框架，不启用持续屏幕捕获，不改系统对话框，不全面重做导航、字体或品牌配色。本次只交付本地 Spec 与 Tickets。
+不结束外部进程，不提权，不删除用户缓存、恢复记录或原目录，不改全局重试时长，不引入后台自动重试、热切换版本目录或逐文件覆盖。不改更新来源策略、镜像删除权限、远端执行模型、Skills CLI 更新机制或应用自身升级器。不迁移框架，不启用持续屏幕捕获，不改系统对话框，不全面重做导航、字体或品牌配色。
 
 ## Further Notes
 
