@@ -74,6 +74,41 @@ impl From<&RemoteSkillContent> for PlannedVersion {
 }
 
 impl WriteReference {
+    /// 仅供桌面挂载测试。没有版本快照、日志绑定或写入权限。
+    #[cfg(feature = "test-support")]
+    pub fn display_fixture(
+        epoch: u64,
+        kind: UpdateCenterJobKind,
+        skill: &crate::services::central_skills::SkillWithLinks,
+    ) -> Self {
+        let repository = skill.repository.as_ref().unwrap();
+        let repo_key = match (&repository.owner, &repository.repo, &repository.branch) {
+            (Some(owner), Some(repo), Some(branch)) => Some(format!("{owner}/{repo}/{branch}")),
+            _ => None,
+        };
+        Self(Arc::new(Attempt {
+            active: AtomicBool::new(true),
+            target: crate::targets::LOCAL_TARGET_ID.into(),
+            target_kind: "local",
+            epoch: Some(epoch),
+            request: uuid::Uuid::new_v4(),
+            index: 0,
+            kind,
+            skill: skill.id.clone(),
+            uid: skill.uid.clone(),
+            repository: repository.id.clone(),
+            source_path: skill.source_path.clone(),
+            repo_key,
+            old: None,
+            version: None,
+            fingerprint: None,
+            digest: None,
+            refresh_copies: false,
+            journal: JournalBinding::Unknown,
+            action: RecoveryAction::Recheck,
+        }))
+    }
+
     pub async fn for_target_epoch<T>(epoch: u64, task: impl std::future::Future<Output = T>) -> T {
         TARGET_EPOCH.scope(epoch, task).await
     }

@@ -1,7 +1,7 @@
 use super::*;
-use crate::views::central::updates::{chips_for_row, format_last_refreshed};
+use crate::views::central::updates::{chips_for_row, format_last_refreshed, match_failures};
 use skillport_core::services::central_updates::inventory::{
-    FailedRepository, SkillRefreshScopeKind as Kind,
+    FailedRepository, SkillRefreshScopeKind as Kind, WriteReference,
 };
 
 pub(super) fn toggle(set: &mut HashSet<String>, id: &str) {
@@ -27,10 +27,8 @@ fn failure_message(f: &FailedRepository) -> SharedString {
 
 /// 失败原因与下一步都要完整换行。按清单和排版缓存，滚动时不重新测量。
 pub(super) struct FailureRows {
-    width: Pixels,
-    fonts: Arc<theme::typography::FontSet>,
-    language: i18n::Language,
-    sizes: Rc<Vec<gpui::Size<Pixels>>>,
+    measure: list::Measure,
+    sizes: list::Sizes,
     min_height: Pixels,
 }
 
@@ -41,27 +39,20 @@ impl FailureRows {
         window: &mut Window,
         cx: &mut Context<Center>,
     ) -> &'a Self {
-        use gpui::AvailableSpace::{Definite, MaxContent};
-        let panel = ui::clamp_dialog_size(window.viewport_size(), size::UPDATE_DIALOG_W, None);
-        // 弹窗边框、列表外距、卡片边框和内距。
-        let width = panel.width - (spacing::XL + spacing::MD + size::HAIRLINE * 2.) * 2.;
-        let fonts = theme::typography::fonts();
-        let language = i18n::language();
-        if cached.as_ref().is_some_and(|rows| {
-            rows.width != width || rows.language != language || !Arc::ptr_eq(&rows.fonts, &fonts)
-        }) {
+        let layout = list::Measure::new(window);
+        if cached
+            .as_ref()
+            .is_some_and(|rows| !rows.measure.same_as(&layout))
+        {
             *cached = None;
         }
         cached.get_or_insert_with(|| {
             let mut measured = HashMap::new();
             let mut min_height = size::UPDATE_LIST_MIN_H;
             let mut measure = |message: &SharedString| {
-                let text = note(message.clone(), cx)
-                    .w(width)
-                    .into_any_element()
-                    .layout_as_root(gpui::size(Definite(width), MaxContent), window, cx);
+                let height = layout.height(note(message.clone(), cx), window, cx);
                 size::UPDATE_INVENTORY_ROW_H
-                    .max(size::CONTROL_H + spacing::XS + text.height + spacing::SM)
+                    .max(size::CONTROL_H + spacing::XS + height + spacing::SM)
             };
             let sizes = failures
                 .iter()
@@ -74,9 +65,7 @@ impl FailureRows {
                 })
                 .collect();
             Self {
-                width,
-                fonts,
-                language,
+                measure: layout,
                 sizes: Rc::new(sizes),
                 min_height,
             }
@@ -84,7 +73,121 @@ impl FailureRows {
     }
 }
 
+pub(super) struct InlineRows {
+    review: std::sync::Weak<Review>,
+    library: std::sync::Weak<Library>,
+    request: u128,
+    epoch: u64,
+    matches: HashMap<usize, usize>,
+    layout: FailureRows,
+}
+
+impl InlineRows {
+    fn matches_report(&self, report: &Report, target: &str) -> bool {
+        let first = report.failures.iter().find_map(|f| f.reference.as_ref());
+        first.is_some_and(|r| r.request().as_u128() == self.request)
+            && self.matches.values().all(|&index| {
+                report
+                    .failures
+                    .get(index)
+                    .and_then(|f| f.reference.as_ref())
+                    .is_some_and(|r| r.is_current(target, self.epoch))
+            })
+    }
+}
+
 impl Center {
+    fn inline_rows(
+        &self,
+        review: &Arc<Review>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<InlineRows> {
+        let report = self.report.as_ref()?;
+        let reference = report.failures.iter().find_map(|f| f.reference.as_ref())?;
+        let epoch = reference.epoch()?;
+        let library = self.central.read(cx).library()?.clone();
+        if library.target != self.library.target {
+            return None;
+        }
+        let matches = match_failures(report, &review.data.updatable, &library, epoch);
+        let measure = list::Measure::new(window);
+        let mut min_height = size::UPDATE_LIST_MIN_H;
+        let mut sizes =
+            vec![gpui::size(Pixels::ZERO, self.rows.height()); review.data.updatable.len()];
+        for (&row, &index) in &matches {
+            let failure = &report.failures[index];
+            let body = self.failure_panel(row, index, failure.reference.as_ref()?, cx);
+            let height = self.rows.height() + measure.height(body, window, cx) + spacing::SM;
+            sizes[row].height = height;
+            min_height = min_height.max(height + spacing::SM + size::HAIRLINE * 2.);
+        }
+        Some(InlineRows {
+            review: Arc::downgrade(review),
+            library: Arc::downgrade(&library),
+            request: reference.request().as_u128(),
+            epoch,
+            matches,
+            layout: FailureRows {
+                measure,
+                sizes: Rc::new(sizes),
+                min_height,
+            },
+        })
+    }
+
+    fn failure_panel(
+        &self,
+        row: usize,
+        index: usize,
+        reference: &WriteReference,
+        cx: &Context<Self>,
+    ) -> Div {
+        let message = crate::views::central::updates::failure_message(
+            &self.report.as_ref().unwrap().failures[index],
+        );
+        let reason = div()
+            .id(SharedString::from(format!("write-failure-{row}")))
+            .debug_selector(move || format!("write-failure-{row}"))
+            .role(Role::Label)
+            .aria_value(message.clone())
+            .text_role(TextRole::Body)
+            .text_color(theme::tokens(cx).danger)
+            .flex_1()
+            .min_w_0()
+            .child(message);
+        line()
+            .w_full()
+            .flex_shrink_0()
+            .child(reason)
+            .child(self.failure_actions(index, reference, cx))
+    }
+
+    /// 传递报告中的不可变引用；结果下标只用于定位，不是操作凭据。
+    fn failure_actions(&self, index: usize, reference: &WriteReference, cx: &Context<Self>) -> Div {
+        let request = reference.request();
+        let item = reference.index();
+        line().flex_wrap().flex_shrink_0().child(
+            div()
+                .debug_selector(move || format!("view-write-result-{index}"))
+                .child(
+                    Button::new(("view-write-result", index), t(u::progress::viewResults))
+                        .ghost()
+                        .on_click(cx.listener(move |m, _, w, cx| {
+                            let original = m
+                                .report
+                                .as_ref()
+                                .and_then(|r| r.failures.get(index))
+                                .and_then(|f| f.reference.as_ref());
+                            if original.is_some_and(|r| r.request() == request && r.index() == item)
+                            {
+                                m.open_result(index, w, cx);
+                            }
+                        })),
+                ),
+        )
+    }
+
     fn is_regular_inventory(&self, review: &Review) -> bool {
         footer::can_clear_inventory(&self.opener, &self.scope, review)
     }
@@ -214,8 +317,11 @@ impl Center {
                     tools = tools.child(tagged(
                         id,
                         Button::new(id, t(label))
-                            .disabled(delete && r.previews.is_empty())
+                            .disabled(self.is_locked() || (delete && r.previews.is_empty()))
                             .on_click(cx.listener(move |m, _, _, cx| {
+                                if m.is_locked() {
+                                    return;
+                                }
                                 if let (Some(r), Some(d)) = (&m.review, &mut m.draft) {
                                     d.select_missing(r, delete);
                                 }
@@ -266,6 +372,12 @@ impl Center {
             .as_ref()
             .expect("inventory phase requires a draft");
         let len = review.count(self.tab);
+        if self.expanded && self.report.is_some() && self.pane == Pane::List {
+            return BodyFrame {
+                top: Vec::new(),
+                middle: div().into_any_element(),
+            };
+        }
         let mut top: Vec<gpui::AnyElement> = Vec::new();
         if matches!(self.phase, Phase::Confirm(_)) {
             if len == 0 {
@@ -323,6 +435,26 @@ impl Center {
                     cx,
                 );
                 (rows.sizes.clone(), rows.min_height)
+            } else if self.tab == Tab::Updates && self.report.is_some() {
+                let cached =
+                    self.inline_rows.as_ref().is_some_and(|rows| {
+                        rows.review.as_ptr() == Arc::as_ptr(review)
+                            && rows.layout.measure.same_as(&list::Measure::new(window))
+                            && self.central.read(cx).library().is_some_and(|library| {
+                                rows.library.as_ptr() == Arc::as_ptr(library)
+                            })
+                            && self.report.as_ref().is_some_and(|report| {
+                                rows.matches_report(report, &self.library.target)
+                            })
+                    });
+                if !cached {
+                    self.inline_rows = self.inline_rows(review, window, cx);
+                }
+                if let Some(rows) = &self.inline_rows {
+                    (rows.layout.sizes.clone(), rows.layout.min_height)
+                } else {
+                    (self.rows.sizes(len), size::UPDATE_LIST_MIN_H)
+                }
             } else {
                 (self.rows.sizes(len), size::UPDATE_LIST_MIN_H)
             };
@@ -411,6 +543,7 @@ impl Center {
                                 .debug_selector(move || format!("edit-addition-{i}"))
                                 .child(
                                     Button::new(("edit-add", i), t(label))
+                                        .disabled(self.is_locked())
                                         .trailing_icon(IconName::ChevronRight)
                                         .on_click(
                                             cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx)),
@@ -454,7 +587,7 @@ impl Center {
                                         t(c::remoteMissingCopyInstalls),
                                     )
                                     .ghost()
-                                    .disabled(!available)
+                                    .disabled(self.is_locked() || !available)
                                     .on_click(cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx))),
                                 ),
                         )
@@ -463,8 +596,11 @@ impl Center {
                                 .debug_selector(move || format!("update-missing-toggle-{i}"))
                                 .child(
                                     Button::new(("missing", i), label)
-                                        .disabled(!available)
+                                        .disabled(self.is_locked() || !available)
                                         .on_click(cx.listener(move |m, _, _, cx| {
+                                            if m.is_locked() {
+                                                return;
+                                            }
                                             if let Some(d) = &mut m.draft {
                                                 toggle(&mut d.delete, &id);
                                             }
@@ -486,6 +622,7 @@ impl Center {
             if failure.error_code.as_deref() == Some("github_import.configured_token_failed") {
                 actions = actions.child(
                     Button::new(("token", i), t(u::failed::openGitHubTokenSettings))
+                        .disabled(self.is_locked())
                         .on_click(cx.listener(|m, _, w, cx| m.settings("github-pat", w, cx))),
                 );
             }
@@ -528,9 +665,13 @@ impl Center {
             let selector = format!("update-select-{id}");
             let view = cx.weak_entity();
             let check = ui::Checkbox::new(("update-skill", i), d.updates.contains(&id))
+                .disabled(self.is_locked())
                 .label(id.clone())
                 .on_change(move |on, _, cx| {
                     view.update(cx, |m, cx| {
+                        if m.is_locked() {
+                            return;
+                        }
                         if let Some(d) = &mut m.draft {
                             if on {
                                 d.updates.insert(id.clone());
@@ -559,6 +700,7 @@ impl Center {
                         .child(
                             div().debug_selector(move || text_tag.clone()).child(
                                 Button::new(("update-source", i), source_label)
+                                    .disabled(self.is_locked())
                                     .ghost()
                                     .trailing_icon(IconName::ChevronRight)
                                     .on_click(cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx))),
@@ -570,6 +712,13 @@ impl Center {
             row = row
                 .child(header)
                 .child(chips::meta_chip_strip(i, &chips, cx));
+            if let (Some(rows), Some(report)) = (&self.inline_rows, &self.report) {
+                if let Some(&index) = rows.matches.get(&i) {
+                    if let Some(reference) = report.failures[index].reference.as_ref() {
+                        row = row.child(self.failure_panel(i, index, reference, cx));
+                    }
+                }
+            }
         }
         if self.tab == Tab::Unsupported {
             let skill = &review.data.unsupported[i];

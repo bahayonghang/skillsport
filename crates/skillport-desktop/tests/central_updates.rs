@@ -3761,7 +3761,7 @@ fn zero_counts_have_no_pill_in_any_tab_state(
         "Updatable (4)",
         "Added (5)",
         "Removed (0)",
-        "Failed (1)",
+        "Check failures (1)",
         "Platform duplicates (0)",
         "Platform leftovers (0)",
         "Orphans (0)",
@@ -3813,7 +3813,7 @@ fn zero_counts_have_no_pill_in_any_tab_state(
         (
             "update-tab-failed",
             "update-tab-failed-count",
-            "Failed (1)",
+            "Check failures (1)",
             1,
         ),
     ];

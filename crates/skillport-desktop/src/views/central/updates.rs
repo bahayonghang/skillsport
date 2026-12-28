@@ -1,5 +1,6 @@
 //! Scope and decisions shared by the check, inventory and repository dialogs.
 mod failure;
+pub(crate) use failure::match_failures;
 pub use failure::{failure_action, failure_message};
 mod meta;
 mod scope;
