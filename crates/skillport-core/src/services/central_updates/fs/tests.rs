@@ -34,7 +34,8 @@ fn fake_remote_fs() -> (Arc<FakeRunner>, CentralFs) {
     )
 }
 
-fn fake_remote_update_filesystems() -> Vec<(Arc<FakeRunner>, CentralFs)> {
+pub(in crate::services::central_updates) fn fake_remote_update_filesystems(
+) -> Vec<(Arc<FakeRunner>, CentralFs)> {
     let (ssh_runner, ssh) = fake_remote_fs();
     let wsl_runner = Arc::new(FakeRunner::new());
     let wsl = ConnectedWslTarget::for_tests_with_runner(

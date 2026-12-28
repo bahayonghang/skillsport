@@ -32,6 +32,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+pub(super) use batch::recover_retry_update;
 pub(crate) use batch::{
     recover_pending_update_operation, recover_pending_update_operations, update_skills_batch,
     update_skills_batch_with_observer, write_under_guard, BatchUpdateProgressEvent,

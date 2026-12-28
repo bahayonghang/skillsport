@@ -3,6 +3,9 @@ use crate::services::central_operation::{
     DeleteManifest, ManagedPath, OperationManifest, UpdateManifest, MANIFEST_VERSION,
 };
 
+#[path = "retry_late_tests.rs"]
+mod late;
+
 async fn failed(pool: &DbPool, cache: &CentralUpdateSnapshotCache, fault: Fault) -> WriteReference {
     let result = INJECT
         .scope(fault, apply(pool, cache, vec!["sample".into()]))

@@ -63,7 +63,7 @@ impl CentralFs {
         }
         let copy_start = paths.len();
         paths.extend(copies.iter().map(PathBuf::from));
-        let (mut hashes, marked) = self.retry_evidence(paths, marker).await?;
+        let (hashes, marked) = self.retry_evidence(paths, marker).await?;
         let committed = matches!(phase, DbCommitted | CopiesPending | Completed);
         let target = hashes[0].as_deref();
         let backup = journal.and_then(|_| hashes[1].as_deref());
@@ -92,20 +92,65 @@ impl CentralFs {
         } else if target != Some(old) {
             return Err(Changed);
         }
-        for (i, hash) in hashes.drain(copy_start..).enumerate() {
+        for (i, hash) in hashes[copy_start..].iter().enumerate() {
             let done = journal.is_some_and(|(m, _)| m.copies[i].completed);
             if done {
                 if !committed || hash.as_deref() != Some(new) {
                     return Err(Changed);
                 }
             } else if phase == Completed
-                || (committed && !marked)
+                || (committed && (!marked || backup.is_none()))
                 || hash.as_deref().is_some_and(|h| h != old)
             {
                 return Err(Changed);
             }
         }
         Ok(())
+    }
+
+    pub(in crate::services::central_updates) async fn refresh_retry_copy(
+        &self,
+        manifest: &UpdateManifest,
+        request: super::super::CopyRefreshRequest,
+    ) -> Result<(), CentralUpdatesError> {
+        match self {
+            Self::Local => {
+                let old = manifest.old_fingerprint.clone().ok_or(Changed)?;
+                let new = manifest.new_fingerprint.clone();
+                let marker = PathBuf::from(&manifest.marker);
+                let id = manifest.operation_id.clone();
+                run_blocking_fs_with(
+                    "Refresh Central retry copy",
+                    move || {
+                        // 阻塞线程排队期间文件也可能变化；在删除副本的线程内最后核对源和目标。
+                        if !plain_path(&marker, false)? {
+                            return Err(Changed);
+                        }
+                        helpers::verify_marker(&marker, &id)?;
+                        if local_hash(&request.source_dir)?.as_ref() != Some(&new)
+                            || local_hash(Path::new(&request.target))?
+                                .is_some_and(|hash| hash != old)
+                        {
+                            return Err(Changed);
+                        }
+                        super::super::refresh_copy_install_local(
+                            &request.skill_id,
+                            &request.source_dir,
+                            &request.target,
+                        )
+                    },
+                    CentralUpdatesError::task_join,
+                )
+                .await
+            }
+            Self::Remote(_) => {
+                self.refresh_copy_installs_cancellable(vec![request], None)
+                    .await
+                    .pop()
+                    .ok_or(Changed)?
+                    .result
+            }
+        }
     }
 
     async fn retry_evidence(
@@ -128,16 +173,10 @@ impl CentralFs {
                         } else {
                             false
                         };
-                        let mut hashes = Vec::with_capacity(paths.len());
-                        for path in paths {
-                            let hash = if plain_path(&path, true)? {
-                                check_tree(&path)?;
-                                Some(hash_local_directory(&path)?)
-                            } else {
-                                None
-                            };
-                            hashes.push(hash);
-                        }
+                        let hashes = paths
+                            .iter()
+                            .map(|path| local_hash(path))
+                            .collect::<Result<_, _>>()?;
                         Ok((hashes, marked))
                     },
                     CentralUpdatesError::task_join,
@@ -174,6 +213,14 @@ impl CentralFs {
             }
         }
     }
+}
+
+fn local_hash(path: &Path) -> Result<Option<String>, CentralUpdatesError> {
+    if !plain_path(path, true)? {
+        return Ok(None);
+    }
+    check_tree(path)?;
+    hash_local_directory(path).map(Some)
 }
 
 fn plain_path(path: &Path, directory: bool) -> Result<bool, CentralUpdatesError> {
