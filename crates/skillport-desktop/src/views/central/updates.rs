@@ -247,19 +247,14 @@ impl Review {
             Unsupported => self.data.unsupported.len(),
         }
     }
-    /// Rows of the largest bucket this review shows, selected or not.
-    pub fn longest_visible(&self) -> usize {
-        self.tabs()
-            .iter()
-            .map(|&tab| self.count(tab))
-            .max()
-            .unwrap_or(0)
+    pub(crate) fn first_nonempty(&self) -> Option<Tab> {
+        self.tabs().iter().copied().find(|&t| self.count(t) > 0)
     }
-    pub fn preferred(&self) -> Tab {
-        self.tabs()
-            .iter()
-            .copied()
-            .find(|&t| self.count(t) > 0)
+    /// 写后回读只保留仍可见且有内容的标签，其他情况按入口顺序定位。
+    pub(crate) fn opening_tab(&self, retained: Option<Tab>) -> Tab {
+        retained
+            .filter(|&tab| self.tabs().contains(&tab) && self.count(tab) > 0)
+            .or_else(|| self.first_nonempty())
             .unwrap_or(self.tabs()[0])
     }
 }

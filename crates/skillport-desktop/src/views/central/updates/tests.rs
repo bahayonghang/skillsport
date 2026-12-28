@@ -86,7 +86,7 @@ fn repository_sync_queues_available_updates_before_pending_and_remembered_skips(
     });
     let mut r = Review::from_sync(serde_json::from_value(json).unwrap());
     assert_eq!(r.take_update_queue(), ["old"]);
-    assert_eq!(r.preferred(), Tab::Skipped);
+    assert_eq!(r.opening_tab(None), Tab::Skipped);
     assert_eq!(r.skipped[0].source_path, "a/b");
     let mut plan = Draft::new(&r, None, true);
     plan.skipped[0] = Choice::Import;
@@ -96,20 +96,18 @@ fn repository_sync_queues_available_updates_before_pending_and_remembered_skips(
     assert!(r.data.failed_repositories[0].error.is_empty());
 }
 #[test]
-fn the_longest_list_counts_only_the_buckets_a_review_shows() {
+fn opening_tab_respects_priority_and_retains_only_visible_nonempty_buckets() {
     let mut review = Review::empty();
-    assert_eq!(review.longest_visible(), 0);
+    assert_eq!(review.opening_tab(None), Tab::Updates);
+    review.skipped = ["a", "b", "c"].map(addition).into();
+    assert_eq!(review.first_nonempty(), None, "skips are hidden");
     review.data.remote_added = vec![addition("a")];
     review.data.remote_missing = vec![missing("m"), missing("n")];
-    assert_eq!(review.longest_visible(), 2);
-    review.skipped = ["a", "b", "c"].map(addition).into();
-    assert_eq!(
-        review.longest_visible(),
-        2,
-        "skips are hidden outside a repository review"
-    );
+    assert_eq!(review.opening_tab(Some(Tab::Skipped)), Tab::Added);
+    assert_eq!(review.opening_tab(Some(Tab::Failed)), Tab::Added);
+    assert_eq!(review.opening_tab(Some(Tab::Missing)), Tab::Missing);
     review.repository = true;
-    assert_eq!(review.longest_visible(), 3);
+    assert_eq!(review.opening_tab(Some(Tab::Skipped)), Tab::Skipped);
     review.data.updatable = ["a", "b", "c", "d"]
         .map(|id| UpdatableSkill {
             state: missing(id).state,
@@ -117,13 +115,9 @@ fn the_longest_list_counts_only_the_buckets_a_review_shows() {
             diagnostics: None,
         })
         .into();
-    assert_eq!(
-        review.longest_visible(),
-        3,
-        "updates are hidden in a repository review"
-    );
+    assert_eq!(review.opening_tab(Some(Tab::Updates)), Tab::Added);
     review.repository = false;
-    assert_eq!(review.longest_visible(), 4);
+    assert_eq!(review.opening_tab(None), Tab::Updates);
 }
 #[test]
 fn unsupported_is_read_only_and_failed_retries_preserve_their_mode_and_scope() {
@@ -135,7 +129,7 @@ fn unsupported_is_read_only_and_failed_retries_preserve_their_mode_and_scope() {
         reason_code: UnsupportedSkillReasonCode::UnknownSource,
     });
     let mut review = Review::new(data);
-    assert_eq!(review.preferred(), Tab::Unsupported);
+    assert_eq!(review.opening_tab(None), Tab::Unsupported);
     let draft = Draft::new(&review, None, true);
     assert_eq!(decision_count(&draft.decisions(&review, false).unwrap()), 0);
     for (id, retry) in [
@@ -152,7 +146,7 @@ fn unsupported_is_read_only_and_failed_retries_preserve_their_mode_and_scope() {
             diagnostic_category: None,
         });
     }
-    assert_eq!(review.preferred(), Tab::Failed);
+    assert_eq!(review.opening_tab(None), Tab::Failed);
     assert_eq!(review.retry(None), Some((vec!["a".into()], None)));
     assert_eq!(review.retry(Some(1)), Some((vec!["b".into()], Some(Sync))));
     assert_eq!(review.retry(Some(2)), None);
@@ -163,7 +157,7 @@ fn unsupported_is_read_only_and_failed_retries_preserve_their_mode_and_scope() {
         repository_id: None,
         diagnostics: None,
     });
-    assert_eq!(review.preferred(), Tab::Updates);
+    assert_eq!(review.opening_tab(None), Tab::Updates);
     let draft = Draft::new(&review, None, true);
     assert_eq!(draft.decisions(&review, false).unwrap().updates, ["a"]);
 }
@@ -193,7 +187,7 @@ fn sync_defaults_keep_missing_remember_skips_and_only_delete_previewed_conflicts
         .previews
         .insert("existing".into(), preview("existing"));
     review.previews.insert("gone".into(), preview("gone"));
-    assert_eq!(review.preferred(), Tab::Added);
+    assert_eq!(review.opening_tab(None), Tab::Added);
     let mut draft = Draft::new(&review, None, true);
     let start = draft.decisions(&review, false).unwrap();
     assert_eq!(start.keep_missing, ["gone", "unavailable"]);

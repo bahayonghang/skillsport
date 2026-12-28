@@ -101,7 +101,7 @@ fn approval_primary_kind_preserves_destructive_vs_primary_contract() {
 }
 
 #[test]
-fn frame_follows_the_phase_and_the_longest_visible_list() {
+fn frame_follows_the_phase_and_the_opening_list() {
     use size::{UPDATE_DIALOG_COMPACT_H as COMPACT, UPDATE_DIALOG_MAX_H as WORKBENCH};
     let idle = Runtime::default();
     let loaded = Runtime {
@@ -117,8 +117,8 @@ fn frame_follows_the_phase_and_the_longest_visible_list() {
         assert_eq!(idle.phase().height(last), COMPACT, "failed load");
         for state in [check, loaded, idle] {
             for (pending, expected) in [
-                (Pending::Check, COMPACT),
-                (Pending::Write, COMPACT),
+                (Pending::Check, WORKBENCH),
+                (Pending::Write, WORKBENCH),
                 (Pending::Preview, last),
             ] {
                 let phase = Runtime {

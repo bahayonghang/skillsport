@@ -180,7 +180,8 @@ fn review_rows(
     cx: &Context<Center>,
 ) -> Div {
     let n = rows.len();
-    let sizes = ui::FixedRows::new(size::PAGE_HEADER).sizes(n);
+    let height = list::preview_row_height();
+    let sizes = ui::FixedRows::new(height).sizes(n);
     let list = ui::virtual_list(
         cx.entity(),
         "removal-review",
@@ -193,7 +194,7 @@ fn review_rows(
                     stack()
                         .debug_selector(move || selector.clone())
                         .gap(spacing::XS)
-                        .h(size::PAGE_HEADER)
+                        .h(height)
                         .child(ui::with_tooltip(
                             ("review-title", i),
                             title.clone().into(),
@@ -212,5 +213,5 @@ fn review_rows(
         },
     )
     .track_scroll(scroll);
-    div().h(size::PAGE_HEADER * (n.min(5) as f32)).child(list)
+    div().h(height * (n.min(5) as f32)).child(list)
 }

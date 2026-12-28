@@ -7,6 +7,13 @@
 use super::*;
 use crate::theme::tokens::radius;
 
+/// 确认与重置预览的标题、路径各占一行；大字号下按栅格向上取整。
+pub(super) fn preview_row_height() -> Pixels {
+    let line = |role: TextRole| role.scaled_size() * role.line_height();
+    let height = line(TextRole::Body) + spacing::XS + line(TextRole::Meta);
+    size::UPDATE_AUX_ROW_H.max(spacing::XS * (height / spacing::XS).ceil())
+}
+
 fn card(cx: &App) -> Div {
     let tokens = theme::tokens(cx);
     div()
@@ -46,7 +53,8 @@ impl Center {
     /// the first check.
     pub(super) fn empty_bucket(&self, review: &Review, cx: &Context<Self>) -> Div {
         let checked = self.origin.proves_clean();
-        let (title, guide) = if review.longest_visible() > 0 || (review.repository && !checked) {
+        let has_items = review.first_nonempty().is_some();
+        let (title, guide) = if has_items || (review.repository && !checked) {
             let label = t(if self.tab == Tab::Orphans {
                 u::orphansComingSoon
             } else {
