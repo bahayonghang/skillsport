@@ -8,6 +8,8 @@ use support::shell::{settle, Harness};
 
 #[path = "first_screen.rs"]
 mod first_screen;
+#[path = "readback.rs"]
+pub(super) mod readback;
 
 const REGULAR_ROWS: [&str; 8] = [
     "update-tab-updates",
@@ -53,6 +55,7 @@ pub(super) fn check_frames_and_empty_states(
 
     // A manual skill is checked without contacting a provider.
     tap(cx, "skill-card-select-fail-skill-0");
+    readback::ordinary(cx, h, pool);
     first_screen::check_opening_list(cx, h, pool);
     first_screen::check_failure_layout(cx, h, pool);
     every_phase_has_its_frame(cx, h, pool);
@@ -123,7 +126,8 @@ impl Held {
 }
 
 pub(super) fn answer(cx: &mut VisualTestContext, h: &Harness, result: Result<Outcome, IpcError>) {
-    h.central.update(cx, |_, cx| cx.emit(updated(result)));
+    h.central
+        .update(cx, |model, cx| cx.emit(updated(model, result)));
     redraw(cx);
     redraw(cx);
 }

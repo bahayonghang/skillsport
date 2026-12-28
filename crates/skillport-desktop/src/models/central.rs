@@ -180,6 +180,8 @@ pub struct CentralModel {
     reconciling: HashSet<(String, String)>,
     toggling_version: u64,
     target_epoch: u64,
+    update_request: u64,
+    update_kind: Option<updates::Kind>,
     progress: progress::Progress,
     events: Arc<dyn skillport_core::events::EventSink>,
     progress_pending: bool,
@@ -309,6 +311,8 @@ impl CentralModel {
             reconciling: HashSet::new(),
             toggling_version: 0,
             target_epoch: 0,
+            update_request: 0,
+            update_kind: None,
             progress: progress::Progress::default(),
             events: Arc::new(skillport_core::events::NoopEventSink),
             progress_pending: false,
@@ -387,6 +391,7 @@ impl CentralModel {
     /// A target change invalidates even the fallback rows of a failed refresh.
     pub fn reload_for_target(&mut self, cx: &mut Context<Self>) {
         self.target_epoch += 1;
+        self.update_kind = None;
         self.tagging = Default::default();
         self.mutating = false;
         self.projecting = false;

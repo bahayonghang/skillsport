@@ -2,17 +2,22 @@
 //! explicit update confirmations, and Platform cleanup scans.
 use super::*;
 use crate::i18n::keys::central::{updateCenter as u, updateCheckMode as mode};
-use crate::models::central::updates::{Command, Report, Updated};
+use crate::models::central::updates::{Command, Kind as UpdateKind, QueuedSync, Report, Updated};
 use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
 use crate::views::central::updates::{CheckPreview, Draft, Opener, Review, Tab};
 use background::Origin;
-use gpui::{Div, FocusHandle, Pixels, WeakEntity};
-use presentation::{Pending, Phase, Runtime};
+use gpui::{prelude::FluentBuilder, Div, FocusHandle, Pixels, WeakEntity};
+#[cfg(test)]
+use presentation::Pending;
+use presentation::{Phase, Request, Runtime};
 use skillport_core::services::central_updates::inventory::{
     MirrorPlan, SkillRefreshMode, SkillRefreshScope, SkillRefreshScopeKind,
-    UnsupportedSkillReasonCode,
+    UnsupportedSkillReasonCode, WriteReference,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 mod approval;
 pub(in crate::shell::central) mod background;
@@ -163,18 +168,29 @@ impl CentralPage {
         let dismiss_on_backdrop = !confirm;
         let preference = self.preferences.read(cx).sources.clone();
         let locked = Rc::new(Cell::new(false));
+        let session = Rc::new(Session::default());
+        let epoch = self.central.read(cx).target_epoch();
         let height = Rc::new(Cell::new(size::UPDATE_DIALOG_COMPACT_H));
         let page = cx.weak_entity();
         let local = self.target.read(cx).state().active().kind == TargetKind::Local;
         let view = cx.new(|cx: &mut Context<Center>| {
             cx.observe_in(&self.target, w, |this, target, w, cx| {
                 if target.read(cx).state().active().id != this.library.target {
+                    this.session.close();
                     this.locked.set(false);
                     ui::close_dialog(DIALOG, w, cx);
                 }
             })
             .detach();
-            cx.observe(&self.central, |_, _, cx| cx.notify()).detach();
+            cx.observe_in(&self.central, w, |this, model, w, cx| {
+                if model.read(cx).target_epoch() != this.epoch && !this.session.closed.get() {
+                    this.session.close();
+                    this.locked.set(false);
+                    ui::close_dialog(DIALOG, w, cx);
+                }
+                cx.notify();
+            })
+            .detach();
             cx.subscribe_in(&self.central, w, |this, _, event: &Updated, w, cx| {
                 this.transition(Change::Finished(event), w, cx)
             })
@@ -226,6 +242,8 @@ impl CentralPage {
                 preference: preference.clone(),
                 mode_initialized: false,
                 manual_mode_selected: false,
+                session: session.clone(),
+                epoch,
                 pending: None,
                 phase: Runtime {
                     check,
@@ -238,6 +256,7 @@ impl CentralPage {
                 check,
                 confirm,
                 report: None,
+                readback: false,
                 review: None,
                 origin,
                 draft: None,
@@ -269,6 +288,7 @@ impl CentralPage {
         .height_from(height)
         .body(view.clone())
         .on_close(move |_, cx| {
+            session.close();
             // The page or this view may be the one closing the dialog.
             let page = page.clone();
             cx.defer(move |cx| {
@@ -313,14 +333,61 @@ enum Change<'a> {
     CancelReset,
 }
 
+#[derive(Default)]
+struct Session {
+    closed: Cell<bool>,
+    references: RefCell<Vec<WriteReference>>,
+}
+
+impl Session {
+    fn revoke(&self) {
+        for reference in self.references.borrow_mut().drain(..) {
+            reference.revoke();
+        }
+    }
+
+    fn close(&self) {
+        self.closed.set(true);
+        self.revoke();
+    }
+
+    fn accept(&self, report: &Report, target: &str, epoch: u64) -> Report {
+        self.revoke();
+        let mut report = report.clone();
+        for item in &mut report.batch_failures {
+            item.reference = None;
+        }
+        let mut references = self.references.borrow_mut();
+        for item in &mut report.failures {
+            if let Some(reference) = &item.reference {
+                if reference.is_current(target, epoch) && report.kind == Some(reference.kind()) {
+                    references.push(reference.clone());
+                } else {
+                    item.reference = None;
+                }
+            }
+        }
+        report
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.revoke();
+    }
+}
+
 struct Center {
     reset: Option<reset::Preview>,
     mirror: Option<Arc<MirrorPlan>>,
-    queued: Option<Arc<Review>>,
+    queued: Option<Arc<QueuedSync>>,
+    session: Rc<Session>,
+    epoch: u64,
     rename: Entity<InputState>,
     pane: Pane,
     confirm: bool,
     report: Option<Report>,
+    readback: bool,
     focus: FocusHandle,
     tab_focus: HashMap<Tab, FocusHandle>,
     check_mode_focus: [FocusHandle; 2],
@@ -334,7 +401,7 @@ struct Center {
     mode_initialized: bool,
     manual_mode_selected: bool,
     /// Presentation phase and origin of a successful result are independent.
-    pending: Option<(Pending, Origin)>,
+    pending: Option<Request>,
     phase: Phase,
     /// Unclamped height shared with the overlay layer.
     height: Rc<Cell<Pixels>>,
@@ -424,8 +491,11 @@ impl BodyFrame {
 }
 
 impl Center {
+    fn readback_pending(&self) -> bool {
+        self.readback
+    }
     pub(super) fn is_locked(&self) -> bool {
-        self.locked.get()
+        self.locked.get() || self.readback_pending() || self.session.closed.get()
     }
     fn set_locked(&self, locked: bool, w: &mut Window, cx: &mut App) {
         self.locked.set(locked);
@@ -442,6 +512,9 @@ impl Center {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_locked() {
+            return;
+        }
         if self.tab != tab {
             self.tab = tab;
             self.reset_inventory_scroll();
@@ -490,21 +563,37 @@ impl Center {
     /// Publish only the final state, even if a completion starts a confirmation
     /// or resumes a queued review. Local pane, tab and selection edits stay local.
     fn transition(&mut self, change: Change<'_>, w: &mut Window, cx: &mut Context<Self>) {
+        if self.session.closed.get() || self.epoch != self.central.read(cx).target_epoch() {
+            return;
+        }
         match change {
-            Change::Finished(event) => self.finish(event, w, cx),
-            _ if self.is_locked() => return,
+            Change::Finished(event) => {
+                let Some(request) = self.pending else {
+                    return;
+                };
+                let model = self.central.read(cx);
+                if model.update_request() != event.request
+                    || model.update_kind().is_some_and(|kind| kind != &event.kind)
+                    || !request.accepts(event)
+                {
+                    return;
+                }
+                self.pending = None;
+                self.finish(event, request.origin, w, cx);
+            }
+            _ if self.locked.get() || self.pending.is_some() => return,
+            Change::Start(Command::Reread) if self.readback_pending() => {
+                self.start(Command::Reread, w, cx);
+            }
+            _ if self.readback_pending() => return,
+            Change::Start(Command::Reread) => return,
             Change::Scan(data) => {
                 let tab = [Tab::Duplicates, Tab::Leftovers]
                     .into_iter()
                     .find(|&tab| data.count(tab) != 0);
                 self.present(data, Origin::Stored, tab);
             }
-            Change::Start(command) => {
-                if self.pending.is_some() {
-                    return;
-                }
-                self.start(command, w, cx);
-            }
+            Change::Start(command) => self.start(command, w, cx),
             Change::Continue => self.proceed(w, cx),
             Change::CancelReset => {
                 self.reset = None;
@@ -513,10 +602,15 @@ impl Center {
             }
         }
         self.phase = Runtime {
-            pending: self.pending.map(|(pending, _)| pending),
+            pending: self
+                .pending
+                .filter(|_| !self.readback_pending())
+                .map(|request| request.phase),
             reset_rows: self.reset.as_ref().map(reset::Preview::preview_count),
             check: self.check,
-            terminal_summary: (self.confirm || !self.opener.agents.is_empty())
+            terminal_summary: !self.readback_pending()
+                && self.queued.is_none()
+                && (self.confirm || !self.opener.agents.is_empty())
                 && self.report.is_some()
                 && self.review.is_some(),
             review_rows: self.review.as_ref().map(|r| r.count(self.opening_tab)),
@@ -546,40 +640,50 @@ impl Center {
         self.review = Some(r);
     }
     fn proceed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(review) = self.queued.take() {
+        if let Some(queue) = self.queued.take() {
             self.confirm = false;
             self.pane = Pane::List;
-            // Updates found by the same check may have been skipped or failed.
-            self.present(review, Origin::Stored, None);
+            self.present(queue.review.clone(), Origin::Stored, None);
             self.focus.focus(w, cx);
         }
     }
     fn start(&mut self, command: Command, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(command, Command::Load) {
-            self.review = None;
-            self.draft = None;
+        let command = match (command, self.queued.as_ref()) {
+            (Command::Load, Some(queue)) => Command::Confirm(queue.updates.clone()),
+            (Command::Load, None) => {
+                self.review = None;
+                self.draft = None;
+                Command::Load
+            }
+            (command, _) => command,
+        };
+        if !self.readback_pending() {
+            self.error = None;
+            self.expanded = false;
+            self.review_scroll = ui::VirtualListScrollHandle::new();
+            self.errors_scroll = ui::VirtualListScrollHandle::new();
         }
-        self.error = None;
-        self.report = None;
-        self.expanded = false;
-        self.review_scroll = ui::VirtualListScrollHandle::new();
-        self.errors_scroll = ui::VirtualListScrollHandle::new();
         let protect = !matches!(
             command,
             Command::Refresh
                 | Command::Retry(..)
                 | Command::Load
+                | Command::Reread
                 | Command::PreviewReset
                 | Command::PreviewMirror
         );
         self.pane = Pane::List;
         self.mirror = None;
-        let pending = Pending::of(&command);
         let origin = self.origin.on_success(&command, &self.scope);
+        let request = Request::for_command(&command, origin);
+        let queue = match command {
+            Command::Apply(_) | Command::Reread => self.queued.clone(),
+            _ => None,
+        };
         let started = self.central.update(cx, |model, cx| {
-            model.run_update(&self.library.target, self.scope.clone(), command, cx)
+            model.run_update(&self.library.target, self.scope.clone(), command, queue, cx)
         });
-        self.pending = started.then_some((pending, origin));
+        self.pending = started.then(|| request(self.central.read(cx).update_request()));
         self.set_locked(started && protect, w, cx);
         if started && origin == Origin::Check {
             self.check_scroll = ui::VirtualListScrollHandle::new();
@@ -596,13 +700,9 @@ impl Center {
             self.error = Some(t(keys::shell::operationFailed))
         }
     }
-    fn finish(&mut self, event: &Updated, w: &mut Window, cx: &mut Context<Self>) {
+    fn finish(&mut self, event: &Updated, origin: Origin, w: &mut Window, cx: &mut Context<Self>) {
         self.set_locked(false, w, cx);
-        let Some((_, origin)) = self.pending.take() else {
-            return;
-        };
         self.focus.focus(w, cx);
-        let mut before = None;
         if let Ok(outcome) = &event.result {
             if let Some(plan) = &outcome.mirror {
                 self.mirror = Some(plan.clone());
@@ -615,7 +715,16 @@ impl Center {
             }
             if !outcome.before_sync.is_empty() {
                 if let Ok(review) = &outcome.review {
-                    self.queued = Some(review.clone());
+                    self.queued = Some(Arc::new(QueuedSync {
+                        review: review.clone(),
+                        updates: outcome.before_sync.clone(),
+                        repositories: self
+                            .scope
+                            .repository_ids
+                            .clone()
+                            .unwrap_or_else(|| self.opener.syncable.clone()),
+                        library: self.library.clone(),
+                    }));
                     self.confirm = true;
                     self.check = false;
                     self.start(Command::Confirm(outcome.before_sync.clone()), w, cx);
@@ -624,17 +733,16 @@ impl Center {
             }
             if let Some(report) = &outcome.report {
                 self.reset = None;
-                self.report = Some(report.clone());
-                before = self.review.take().zip(self.draft.take());
+                self.report = Some(
+                    self.session
+                        .accept(report, &self.library.target, self.epoch),
+                );
+                self.readback = true;
                 self.page
                     .update(cx, |p, cx| {
                         p.platforms.update(cx, |model, cx| model.reload(cx))
                     })
                     .ok();
-                if self.queued.is_some() {
-                    self.proceed(w, cx);
-                    return;
-                }
             }
         }
         let review = event
@@ -644,6 +752,24 @@ impl Center {
         match review {
             Ok(review) => {
                 self.check = false;
+                self.error = None;
+                let before = if std::mem::take(&mut self.readback) {
+                    if let Some(queue) = self.queued.take() {
+                        self.confirm = false;
+                        if queue.matches(review) {
+                            self.present(review.clone(), Origin::Stored, None);
+                        } else {
+                            self.review = None;
+                            self.draft = None;
+                            self.check = true;
+                            self.error = Some(t(u::recheckRequired));
+                        }
+                        return;
+                    }
+                    self.review.take().zip(self.draft.take())
+                } else {
+                    None
+                };
                 self.present(review.clone(), origin, before.is_some().then_some(self.tab));
                 // Otherwise the next Apply would also include what was left out.
                 if let (Some((before, old)), Some(draft)) = (before, &mut self.draft) {
@@ -651,8 +777,7 @@ impl Center {
                 }
             }
             Err(e) => {
-                let message = if self.report.is_some() {
-                    self.confirm = false;
+                let message = if self.readback_pending() {
                     t(u::reloadRequired)
                 } else {
                     i18n::format_backend_error(e)
@@ -686,6 +811,9 @@ impl Render for Center {
         if let Some(err) = self.error.clone() {
             top.push(
                 div()
+                    .when(self.check && self.report.is_some(), |element| {
+                        element.debug_selector(|| "update-recheck-required".into())
+                    })
                     .text_role(TextRole::Meta)
                     .text_color(theme::tokens(cx).danger)
                     .child(err)
@@ -698,16 +826,16 @@ impl Render for Center {
                 .unwrap_or_else(|| BodyFrame::scrollable(self.progress(cx))),
             Phase::Reset(_) => BodyFrame::scrollable(self.reset_form(cx)),
             Phase::Check => BodyFrame::scrollable(self.check_form(window, cx)),
-            Phase::Summary => BodyFrame {
-                top: Vec::new(),
-                middle: div().flex_1().min_h_0().into_any_element(),
-            },
-            Phase::Unavailable => BodyFrame::scrollable(tagged(
+            Phase::Unavailable if !self.readback_pending() => BodyFrame::scrollable(tagged(
                 "load",
                 Button::new("load", t(keys::common::retry))
                     .disabled(self.is_locked())
                     .on_click(cx.listener(|m, _, w, cx| m.run(Command::Load, w, cx))),
             )),
+            Phase::Summary | Phase::Unavailable => BodyFrame {
+                top: Vec::new(),
+                middle: div().flex_1().min_h_0().into_any_element(),
+            },
             Phase::Inventory(_) | Phase::Confirm(_) => self.inventory_frame(window, cx),
         };
         top.extend(frame.top);

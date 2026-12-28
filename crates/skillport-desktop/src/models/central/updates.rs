@@ -9,6 +9,9 @@ use skillport_core::{
 };
 use std::{collections::HashMap, sync::Arc};
 
+mod queued;
+pub use queued::QueuedSync;
+
 pub enum Command {
     Force(ForceSkillUpdateRequest),
     PreviewMirror,
@@ -24,6 +27,7 @@ pub enum Command {
     Clear,
     Refresh,
     Load,
+    Reread,
     Confirm(Vec<String>),
     Apply(Box<SkillUpdateDecisions>),
 }
@@ -137,12 +141,22 @@ pub enum Kind {
     Write,
 }
 pub struct Updated {
+    pub request: u64,
     pub kind: Kind,
     pub result: IpcResult<Outcome>,
 }
 impl EventEmitter<Updated> for CentralModel {}
 
 impl CentralModel {
+    pub fn target_epoch(&self) -> u64 {
+        self.target_epoch
+    }
+    pub fn update_request(&self) -> u64 {
+        self.update_request
+    }
+    pub fn update_kind(&self) -> Option<&Kind> {
+        self.update_kind.as_ref()
+    }
     pub fn confirm_update(&self, request: Confirm, cx: &mut Context<Self>) {
         if !self.mutating {
             cx.emit(request)
@@ -153,6 +167,7 @@ impl CentralModel {
         target: &str,
         scope: SkillRefreshScope,
         command: Command,
+        queued: Option<Arc<QueuedSync>>,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.mutating || self.library.as_ref().is_none_or(|l| l.target != target) {
@@ -194,6 +209,9 @@ impl CentralModel {
             self.progress.begin_inventory(&id)
         }
         self.mutating = true;
+        self.update_request += 1;
+        self.update_kind = Some(kind);
+        let request = self.update_request;
         let target = target.to_string();
         let job = id.clone();
         let events = self.events.clone();
@@ -203,7 +221,7 @@ impl CentralModel {
                 &target,
                 WriteReference::for_target_epoch(
                     epoch,
-                    command.execute(&state, events, scope, job, repositories),
+                    command.execute(&state, events, scope, job, repositories, queued),
                 ),
             )
             .await
@@ -211,9 +229,12 @@ impl CentralModel {
         cx.spawn(async move |this, cx| {
             let result = work.await.unwrap_or_else(|_| Err(task_error()));
             this.update(cx, |model, cx| {
-                if model.target_epoch != epoch {
+                if model.target_epoch != epoch || model.update_request != request {
                     return;
                 }
+                let Some(kind) = model.update_kind.take() else {
+                    return;
+                };
                 model.mutating = false;
                 model.progress.finish_inventory(&id);
                 if job_progress {
@@ -233,7 +254,11 @@ impl CentralModel {
                     model.reload(cx);
                     cx.emit(SummaryChanged);
                 }
-                cx.emit(Updated { kind, result });
+                cx.emit(Updated {
+                    request,
+                    kind,
+                    result,
+                });
                 cx.notify();
             })
             .ok();
@@ -248,7 +273,7 @@ impl Command {
         match self {
             Self::Refresh => Kind::Refresh,
             Self::Retry(ids, _) => Kind::Retry(ids.clone()),
-            Self::Load => Kind::Load,
+            Self::Load | Self::Reread => Kind::Load,
             Self::Confirm(_) | Self::Repository(_) | Self::PreviewReset | Self::PreviewMirror => {
                 Kind::Preview
             }
@@ -267,6 +292,7 @@ impl Command {
         scope: SkillRefreshScope,
         id: String,
         mut repositories: HashMap<String, String>,
+        queued: Option<Arc<QueuedSync>>,
     ) -> IpcResult<Outcome> {
         let mut report = None;
         let mut before_sync = Vec::new();
@@ -404,7 +430,7 @@ impl Command {
             Self::Refresh => inventory::refresh_skill_update_inventory(events, state, scope, id)
                 .await
                 .map(Review::new),
-            Self::Load => inventory::get_skill_update_inventory(state, Some(scope))
+            Self::Load | Self::Reread => inventory::get_skill_update_inventory(state, Some(scope))
                 .await
                 .map(Review::new),
             Self::Confirm(ids) => {
@@ -448,6 +474,12 @@ impl Command {
                     .await
                     .map(Review::new)
             }
+        };
+        // 回读和复核的错误必须保留在 Outcome 内，不能用 ? 丢掉写入报告。
+        let review = match (review, queued) {
+            (Ok(review), Some(queue)) => queue.reread(state, review).await,
+            (result, None) => result,
+            (Err(error), _) => Err(error),
         };
         let review = match review {
             Ok(mut r) => {

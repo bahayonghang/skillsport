@@ -123,6 +123,16 @@ fn action_bar_shell(left: Option<Div>, right: Div, cx: &App) -> gpui::AnyElement
 
 impl Center {
     pub(super) fn footer(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        if self.readback_pending() {
+            let right = line().child(tagged(
+                "reread-inventory",
+                Button::new("reread-inventory", t(u::reread))
+                    .primary()
+                    .disabled(self.pending.is_some() || self.central.read(cx).mutating())
+                    .on_click(cx.listener(|m, _, w, cx| m.run(Command::Reread, w, cx))),
+            ));
+            return Some(action_bar_shell(None, right, cx));
+        }
         let tasks = self.central.read(cx).tasks();
         let task = tasks.job(Family::Update);
         let state = FooterState {

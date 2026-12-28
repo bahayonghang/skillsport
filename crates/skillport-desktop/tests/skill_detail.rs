@@ -1439,8 +1439,9 @@ fn skill_detail_modal_auto_reloads_platforms_and_projects_on_local_install_and_r
                 .unwrap();
         }))
         .unwrap();
-    h.central.update(cx, |_, cx| {
+    h.central.update(cx, |model, cx| {
         cx.emit(Updated {
+            request: model.update_request(),
             kind: Kind::Write,
             result: Ok(Outcome {
                 mirror: None,

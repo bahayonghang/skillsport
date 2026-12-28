@@ -18,12 +18,17 @@ impl Center {
         ] {
             body = body.child(tagged(
                 id,
-                Button::new(id, t(key)).on_click(cx.listener(move |m, _, _, cx| {
-                    if let (Some(r), Some(d)) = (&m.review, &mut m.draft) {
-                        d.select_cleanup(r, m.tab, select)
-                    }
-                    cx.notify()
-                })),
+                Button::new(id, t(key))
+                    .disabled(self.is_locked())
+                    .on_click(cx.listener(move |m, _, _, cx| {
+                        if m.is_locked() {
+                            return;
+                        }
+                        if let (Some(r), Some(d)) = (&m.review, &mut m.draft) {
+                            d.select_cleanup(r, m.tab, select)
+                        }
+                        cx.notify()
+                    })),
             ));
         }
         if self.tab == Tab::Leftovers {
@@ -62,6 +67,7 @@ impl Center {
                     .debug_selector(move || format!("edit-cleanup-{i}"))
                     .child(
                         Button::new(("cleanup-edit", i), count(u::selected, n))
+                            .disabled(self.is_locked())
                             .trailing_icon(IconName::ChevronRight)
                             .on_click(cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx))),
                     ),
