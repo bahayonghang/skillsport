@@ -1,5 +1,6 @@
 //! 首屏按实际打开的标签定高；切换、选项和保留原清单的错误不改变档位。
 use super::*;
+use skillport_core::services::central_updates::inventory::SkillUpdateApplyFailure;
 
 fn mixed(rows: usize) -> Review {
     let mut review = updates(rows);
@@ -61,7 +62,7 @@ pub(super) fn check_opening_list(cx: &mut VisualTestContext, h: &Harness, pool: 
         h,
         Ok(Outcome {
             report: Some(Report {
-                failures: vec![("left-69".into(), None)],
+                failures: vec![SkillUpdateApplyFailure::new("update", "left-69")],
                 ..Default::default()
             }),
             ..outcome(mixed(1))
