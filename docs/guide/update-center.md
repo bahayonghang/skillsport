@@ -82,6 +82,12 @@ Refresh results are persisted in the local SkillPort database, so closing the di
 
 The **Clear inventory** footer button drops the persisted refresh results. Use it after a major reorganization to avoid stale entries. Clearing does not delete any skills or platform copies; it only resets the pending checklist.
 
+## Read a write result
+
+Open the result to see which step failed. Moving the old directory to a backup, placing the new version and restoring the backup are separate steps. An access denial alone does not identify an application using the directory. If Central was updated but a platform copy failed, check the copy status before overwriting anything.
+
+The result counts successful, failed and skipped items separately. Cancellation keeps the work already completed. A failed inventory read after a write does not undo that write.
+
 ## Force recovery actions
 
 Update Center also exposes explicit recovery actions for cases where normal detection is suspected to be wrong.

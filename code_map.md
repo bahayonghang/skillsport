@@ -150,7 +150,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   (`src/views/central/updates/selection.rs`), RFC3339 local time formatting
   (`src/views/central/updates/time.rs`), tab priority, and decisions live in
   `src/views/central/updates.rs`. Target-bound commands and progress live in
-  `src/models/central/{updates,progress}.rs`. The Platform scan passes the
+  `src/models/central/{updates,progress}.rs`. Write summaries and revocable
+  references originate in `crates/skillport-core/src/services/central_updates/inventory/`
+  (`summary.rs`, `reference.rs`, `writes.rs`). Compare `write_tests.rs` and
+  `write_windows_tests.rs` with the desktop's `views/central/updates/failure.rs`.
+  The Platform scan passes the
   current agent and its rows directly to the same centered dialog. Under Mica
   the dialog opts in to `Dialog::step_back()`: `src/ui/layer.rs`
   (`workspace_steps_back`) decides, `src/shell/app_shell.rs` hides the

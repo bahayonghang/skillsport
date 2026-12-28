@@ -4,6 +4,10 @@
 
 ## 1. 失败项分类
 
+仓库检查失败与写入失败分别处理。普通更新、强制更新和仓库镜像共用 `inventory/summary.rs` 的逐项计数。明确取消优先，成功和跳过都为零时有错误即失败，否则有错误为部分成功。跳过不是写入，回读失败不改写已提交结果。一次写入只记一条操作日志，按计划顺序保留前 50 项的安全诊断与截断数。不能归属的失败只记批级原因。
+
+`inventory/reference.rs` 的 `WriteReference` 只在内存中关联原请求、目标代次、技能 UID、来源、指纹、选项和恢复记录。`JournalBinding::NotCreated` 表示确定未建记录，不能用当前查不到记录代替；`Unknown` 不授权写入。展示名、错误文本、日志及旧结果不能重建引用。真实子目录占用见 `inventory/write_windows_tests.rs`，提交未知、副本及清理故障见 `inventory/write_tests.rs`。
+
 `FailedRepository.retry`（`services/central_updates/inventory/types.rs`）决定前端在 Failed 标签页给出什么动作，写入方必须显式指定：
 
 | 分类                | 语义                                                   | 产生位置                                     |

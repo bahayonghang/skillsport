@@ -32,7 +32,7 @@ SkillPort 2.0 is a native Rust and GPUI desktop app for managing AI coding agent
 - Portable `.skillport` bundles: export the full Central library (skill files, tags, tag groups, saved views, and source registries) to one file and import it on another installation or target. Import previews every skill first, skips identical content automatically, and asks before overwriting changed skills (with a backup). Credentials are never included. Legacy JSON state exports are no longer accepted.
 - Bilingual UI, onboarding, and responsive navigation.
 - **Central Library**: structured query syntax (`tag:`, `repo:`, `owner:`, `has:source`, etc.), saved views, command palette (`Ctrl+K`), tag groups, and group-by views (none / repository / owner / tag / status).
-- **[Update Center](docs/guide/update-center.md)**: short lists open in a compact dialog. Longer lists and running tasks get more space. Switching tabs keeps the dialog at the same height.
+- **[Update Center](docs/guide/update-center.md)**: see which step failed and whether Central was updated. Short lists open in a compact dialog. Longer lists and running tasks get more space. Switching tabs keeps the dialog at the same height.
 
 ## Rules
 
