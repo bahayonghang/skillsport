@@ -780,7 +780,7 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
     cx.update(|w, cx| {
         use skillport_desktop::models::detail::{DetailServices, SkillKey};
         DetailServices::install(
-            core,
+            core.clone(),
             h.platforms.clone(),
             h.central.clone(),
             h.target.clone(),
@@ -1488,6 +1488,8 @@ fn checks_scoped_skills_and_reviews_local_results_without_contacting_a_provider(
         })
     });
     wait(cx, "skill-card-gamma");
+    #[cfg(windows)]
+    frames::retry::check(cx, &h, core);
     redraw(cx);
     redraw(cx);
     let regular_width = cx.debug_bounds("central-check-updates").unwrap().size.width;

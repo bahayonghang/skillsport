@@ -111,7 +111,13 @@ impl Center {
         if library.target != self.library.target {
             return None;
         }
-        let matches = match_failures(report, &review.data.updatable, &library, epoch);
+        let matches = match_failures(
+            report,
+            &review.data.updatable,
+            &library,
+            epoch,
+            self.retry.earlier,
+        );
         let measure = list::Measure::new(window);
         let mut min_height = size::UPDATE_LIST_MIN_H;
         let mut sizes =
@@ -168,25 +174,30 @@ impl Center {
     fn failure_actions(&self, index: usize, reference: &WriteReference, cx: &Context<Self>) -> Div {
         let request = reference.request();
         let item = reference.index();
-        line().flex_wrap().flex_shrink_0().child(
-            div()
-                .debug_selector(move || format!("view-write-result-{index}"))
-                .child(
-                    Button::new(("view-write-result", index), t(u::progress::viewResults))
-                        .ghost()
-                        .on_click(cx.listener(move |m, _, w, cx| {
-                            let original = m
-                                .report
-                                .as_ref()
-                                .and_then(|r| r.failures.get(index))
-                                .and_then(|f| f.reference.as_ref());
-                            if original.is_some_and(|r| r.request() == request && r.index() == item)
-                            {
-                                m.open_result(index, w, cx);
-                            }
-                        })),
-                ),
-        )
+        line()
+            .flex_wrap()
+            .flex_shrink_0()
+            .children(self.retry_action(index, reference, cx))
+            .child(
+                div()
+                    .debug_selector(move || format!("view-write-result-{index}"))
+                    .child(
+                        Button::new(("view-write-result", index), t(u::progress::viewResults))
+                            .ghost()
+                            .on_click(cx.listener(move |m, _, w, cx| {
+                                let original = m
+                                    .report
+                                    .as_ref()
+                                    .and_then(|r| r.failures.get(index))
+                                    .and_then(|f| f.reference.as_ref());
+                                if original
+                                    .is_some_and(|r| r.request() == request && r.index() == item)
+                                {
+                                    m.open_result(index, w, cx);
+                                }
+                            })),
+                    ),
+            )
     }
 
     fn is_regular_inventory(&self, review: &Review) -> bool {

@@ -14,6 +14,7 @@ pub(crate) fn match_failures(
     items: &[UpdatableSkill],
     library: &Library,
     epoch: u64,
+    earlier: usize,
 ) -> HashMap<usize, usize> {
     let mut candidates = HashMap::new();
     let mut request = None;
@@ -21,7 +22,9 @@ pub(crate) fn match_failures(
         let Some(reference) = &failure.reference else {
             continue;
         };
-        if *request.get_or_insert(reference.request()) != reference.request() {
+        if index < report.failures.len() - earlier
+            && *request.get_or_insert(reference.request()) != reference.request()
+        {
             return HashMap::new();
         }
         if !reference.is_current(&library.target, epoch)

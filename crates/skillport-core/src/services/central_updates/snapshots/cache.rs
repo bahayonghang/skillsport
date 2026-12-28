@@ -142,6 +142,10 @@ impl CentralUpdateSnapshotCache {
     }
 
     #[cfg(feature = "test-support")]
+    pub fn clear_fixture_upstream(&self) {
+        self.state.lock().unwrap().upstream.clear();
+    }
+    #[cfg(feature = "test-support")]
     pub(super) fn fixture_upstream(
         &self,
         key: &str,
