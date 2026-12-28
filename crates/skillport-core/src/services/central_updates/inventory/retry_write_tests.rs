@@ -154,6 +154,11 @@ async fn conflicting_evidence_blocks_recovery_before_any_mutation() {
         let files = disk(&m);
         let result = retry(&pool, &cache, RetryWrites::Apply(vec![reference])).await;
         assert_eq!(result.summary().failed, 1, "{change}");
+        assert!(!result.failed[0]
+            .diagnostic
+            .reference
+            .as_ref()
+            .is_some_and(|r| r.can_inspect_holders(73)));
         assert_eq!(disk(&m), files, "{change}");
         assert_eq!(
             db::get_fs_db_operation(&pool, &row.id).await.unwrap(),

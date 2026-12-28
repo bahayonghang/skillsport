@@ -269,6 +269,8 @@ impl<'a> WriteRequest<'a> {
         let r = &original.0;
         WriteReference(Arc::new(Attempt {
             active: AtomicBool::new(original.authorized(self.fs)),
+            // 来源或恢复校验失败不是新一次目录交换，不能继承上次的占用查询权限。
+            holder_area: None,
             request: self.request,
             index,
             action,
