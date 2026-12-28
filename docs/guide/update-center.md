@@ -88,6 +88,12 @@ Write failures appear next to the affected items. Choose **View results** for th
 
 The result counts successful, failed and skipped items separately. Cancellation keeps the work already completed. A failed inventory read after a write does not undo that write. Choose **Read again** to load the inventory without repeating the write. If that fails, your result and choices stay in place. A pending repository sync waits for a successful read. If the source or the items have changed, check for updates again before syncing.
 
+### Check file use on Windows
+
+For a failed directory swap on the Local target, choose **Check file use** on the affected item. The list shows the program name, process ID and location within the skill for open files or folders. It describes what is open now, not what caused the earlier failure. Access limits or a timeout can leave gaps.
+
+Close the file or folder yourself, then choose **Check again**. An empty list does not mean the update succeeded. SkillPort never closes another program. Observations expire after 30 seconds. **Hide file use**, closing the dialog, switching targets or starting another operation clears the details. They are excluded from logs, exports and glass backgrounds.
+
 ## Force recovery actions
 
 Update Center also exposes explicit recovery actions for cases where normal detection is suspected to be wrong.

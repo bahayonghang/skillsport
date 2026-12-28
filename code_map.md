@@ -154,6 +154,10 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   references originate in `crates/skillport-core/src/services/central_updates/inventory/`
   (`summary.rs`, `reference.rs`, `writes.rs`). Compare `write_tests.rs` and
   `write_windows_tests.rs` with the desktop's `views/central/updates/failure.rs`.
+  Windows Local file-use observations go through `operations/central_updates.rs` to
+  `inventory/holders/windows.rs` and `holders/windows/handles.rs`. The per-dialog
+  `models/central/updates/holders.rs` owns cancellation and expiration. See the mounted
+  `tests/central_updates/holders.rs` for the protected panel and late-result cases.
   `models/central/updates/queued.rs` verifies a pending sync after the write.
   `tests/central_updates/readback.rs` drives consecutive failed reads and the
   read-only continuation from a mounted Update Center. `views/central/updates/failure.rs`
