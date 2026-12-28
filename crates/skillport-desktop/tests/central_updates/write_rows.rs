@@ -19,9 +19,8 @@ fn sample(cx: &mut VisualTestContext, h: &Harness) -> (Review, Report) {
         })
         .collect();
     let reference = cx.update(|_, cx| {
-        let skill = &h
-            .central
-            .read(cx)
+        let model = h.central.read(cx);
+        let skill = &model
             .library()
             .unwrap()
             .rows
@@ -33,7 +32,7 @@ fn sample(cx: &mut VisualTestContext, h: &Harness) -> (Review, Report) {
         let state = &mut review.data.updatable[0].state;
         state.source_url = repository.url.clone();
         state.ref_name = repository.branch.clone();
-        WriteReference::display_fixture(0, Kind::Apply, skill)
+        WriteReference::display_fixture(model.target_epoch(), Kind::Apply, skill)
     });
     let item = &mut review.data.updatable[0];
     item.repository_id = Some(reference.repository().into());
@@ -164,9 +163,47 @@ pub(super) fn check_write_results(cx: &mut VisualTestContext, h: &Harness, pool:
     set_font_percent(cx, 100);
     cx.simulate_resize(size(px(1200.), px(800.)));
     redraw(cx);
+    recheck_retains_write_failure(cx, h, pool);
     long_result(cx, h, pool);
     unmatched(cx, h, pool);
     batch_result(cx, h, pool);
+}
+
+fn recheck_retains_write_failure(cx: &mut VisualTestContext, h: &Harness, pool: &db::DbPool) {
+    let (mut review, report) = sample(cx, h);
+    let reference = report.failures[0].reference.clone().unwrap();
+    let (target, epoch) = cx.update(|_, cx| {
+        let model = h.central.read(cx);
+        (
+            model.library().unwrap().target.clone(),
+            model.target_epoch(),
+        )
+    });
+    review.data.failed_repositories = review_with(&["update-tab-failed"], 1)
+        .data
+        .failed_repositories;
+    show(cx, h, pool, review, report);
+    wait(cx, "write-failure-0");
+    tap(cx, "update-tab-failed");
+    let held = Held::new(pool);
+    tap(cx, "retry-repository-0");
+    let (remaining, _) = sample(cx, h);
+    answer(cx, h, Ok(outcome(remaining)));
+    held.release(cx, h);
+    wait(cx, "update-tab-updates");
+    tap(cx, "update-tab-updates");
+    wait(cx, "write-failure-0");
+    assert_eq!(
+        accessible_nodes(cx, "update-tab-failed")[0].0,
+        "Check failures (0)"
+    );
+    assert_eq!(
+        accessible_nodes(cx, "update-write-summary")[0].0,
+        "Update failed · Succeeded 0 · Failed 1 · Skipped 0"
+    );
+    assert!(reference.is_current(&target, epoch));
+    close(cx);
+    assert!(!reference.is_current(&target, epoch));
 }
 
 /// 用实际可用宽度独立排版，不能用一行或两行的假定高度代替。

@@ -105,8 +105,9 @@ impl Center {
     ) -> Option<InlineRows> {
         let report = self.report.as_ref()?;
         let reference = report.failures.iter().find_map(|f| f.reference.as_ref())?;
-        let epoch = reference.epoch()?;
-        let library = self.central.read(cx).library()?.clone();
+        let model = self.central.read(cx);
+        let epoch = model.target_epoch();
+        let library = model.library()?.clone();
         if library.target != self.library.target {
             return None;
         }
@@ -439,6 +440,7 @@ impl Center {
                 let cached =
                     self.inline_rows.as_ref().is_some_and(|rows| {
                         rows.review.as_ptr() == Arc::as_ptr(review)
+                            && rows.epoch == self.central.read(cx).target_epoch()
                             && rows.layout.measure.same_as(&list::Measure::new(window))
                             && self.central.read(cx).library().is_some_and(|library| {
                                 rows.library.as_ptr() == Arc::as_ptr(library)
