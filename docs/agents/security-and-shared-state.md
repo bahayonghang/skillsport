@@ -19,7 +19,8 @@ or the `skillport-cli` compatibility boundary.
   conflicting evidence. After commit, finish only missing copies or cleanup, never a new swap.
 - Windows Local file-use queries are opt-in and read-only. Resolve the failed swap from its
   live session, UID, source, journal, marker and controlled root. Reject reparse hops before
-  traversal. Never accept a path or PID from the UI or probe a same-named local directory
+  traversal. Verify both live tree fingerprints before looking up handles.
+  Never accept a path or PID from the UI or probe a same-named local directory
   for another target. Process observations belong only to the open view, never to logs,
   snapshots, the clipboard, telemetry, persistent state or exports.
 

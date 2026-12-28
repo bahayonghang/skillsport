@@ -90,7 +90,7 @@ The result counts successful, failed and skipped items separately. Cancellation 
 
 ### Check file use on Windows
 
-For a failed directory swap on the Local target, choose **Check file use** on the affected item. The list shows the program name, process ID and location within the skill for open files or folders. It describes what is open now, not what caused the earlier failure. Access limits or a timeout can leave gaps.
+For a failed directory swap on the Local target, choose **Check file use** on the affected item or under **View results**. If the folder contents no longer match the failed operation, the check expires. The list shows the program name, process ID and location within the skill for open files or folders. It describes what is open now, not what caused the earlier failure. Access limits or a timeout can leave gaps.
 
 Close the file or folder yourself, then choose **Check again**. An empty list does not mean the update succeeded. SkillPort never closes another program. Observations expire after 30 seconds. **Hide file use**, closing the dialog, switching targets or starting another operation clears the details. They are excluded from logs, exports and glass backgrounds.
 
