@@ -2,17 +2,50 @@
 
 mod support;
 
+use std::sync::RwLock;
 use std::time::Duration;
 
 use gpui::{px, size, Bounds, Pixels, TestAppContext, VisualTestContext};
+use skillport_desktop::i18n::Language;
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::shell::settings::HIGHLIGHT;
-use skillport_desktop::theme::typography::FontScale;
+use skillport_desktop::theme::tokens::size as token_size;
+use skillport_desktop::theme::typography::{FontPreference, FontScale};
 use skillport_desktop::updater::{Delivery, Release};
 use skillport_desktop::views::settings::Category;
 use support::shell::{mount_shell, mount_shell_with, Harness, Platforms, ShellOptions};
 use support::ui::{bounds, click, press, redraw};
 
+static GLOBAL_UI_LOCK: RwLock<()> = RwLock::new(());
+
+fn apply_font_scale(harness: &Harness, cx: &mut VisualTestContext, percent: u16) {
+    let scale = FontScale::from_percent(percent).unwrap();
+    harness
+        .settings
+        .update(cx, |s, cx| s.set_font_scale(scale, cx));
+    cx.update(|_, cx| {
+        skillport_desktop::theme::set_font_preference(
+            FontPreference {
+                scale,
+                ..FontPreference::default()
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    for _ in 0..3 {
+        redraw(cx);
+    }
+}
+
+struct ResetFontScale;
+impl Drop for ResetFontScale {
+    fn drop(&mut self) {
+        skillport_desktop::i18n::set_language(Language::En);
+    }
+}
+
+const TAB_GENERAL: &str = "settings-tabs-0";
 const TAB_SKILLS: &str = "settings-tabs-1";
 const TAB_CONNECTIONS: &str = "settings-tabs-2";
 
@@ -69,6 +102,7 @@ fn wait_for(cx: &mut VisualTestContext, selector: &'static str) {
 
 #[gpui::test]
 fn left_aligned_detail_container_and_header_tabs_adapt_across_viewports(cx: &mut TestAppContext) {
+    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
 
@@ -181,6 +215,7 @@ fn left_aligned_detail_container_and_header_tabs_adapt_across_viewports(cx: &mut
 fn appearance_uses_two_column_grid_and_side_by_side_specimen_when_wide_and_folds_when_narrow(
     cx: &mut TestAppContext,
 ) {
+    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
 
@@ -289,6 +324,7 @@ fn appearance_uses_two_column_grid_and_side_by_side_specimen_when_wide_and_folds
 
 #[gpui::test]
 fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestAppContext) {
+    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let release = Release {
         version: "2.10.0".into(),
         notes: Some("Layout polish release notes".into()),
@@ -513,6 +549,7 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
 
 #[gpui::test]
 fn font_scale_80_to_150_keeps_cards_and_controls_inside_bounds(cx: &mut TestAppContext) {
+    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
 
@@ -550,6 +587,7 @@ fn font_scale_80_to_150_keeps_cards_and_controls_inside_bounds(cx: &mut TestAppC
 fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
     cx: &mut TestAppContext,
 ) {
+    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
     // Wide (1920 px -> 2-column & side-by-side specimen) but short (520 px) so scrolling is needed.
@@ -616,6 +654,7 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
 
 #[gpui::test]
 fn skills_platforms_wide_upper_pair_and_exact_switch_grid_breakpoints(cx: &mut TestAppContext) {
+    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
     use skillport_core::services::agents::AgentWithStatus;
     use skillport_desktop::models::core_future::CoreFuture;
     use skillport_desktop::models::platforms::{PlatformSnapshot, PlatformSource};
@@ -762,4 +801,337 @@ fn skills_platforms_wide_upper_pair_and_exact_switch_grid_breakpoints(cx: &mut T
             _ => unreachable!(),
         }
     }
+}
+
+fn assert_single_line(cx: &mut VisualTestContext, selector: &'static str, context: &str) {
+    let rect = bounds(cx, selector);
+    assert!(
+        rect.size.height <= px(34.),
+        "49a single-line button/tab guard failed for {selector} ({context}): {rect:?}"
+    );
+}
+
+#[gpui::test]
+fn full_viewport_responsive_matrix_zero_overflow_and_single_line_controls(cx: &mut TestAppContext) {
+    let _guard = GLOBAL_UI_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    let _reset = ResetFontScale;
+
+    let release = Release {
+        version: "2.12.0".into(),
+        notes: Some("Full viewport responsive matrix verification".into()),
+        pub_date: Some("2026-12-28T10:00:00Z".into()),
+        delivery: Delivery::DownloadPage,
+    };
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            updates: vec![Ok(Some(release))],
+            ..ShellOptions::default()
+        },
+    );
+    cx.update(|_, cx| skillport_desktop::i18n::switch_language(Language::En, cx));
+    install_settings(&harness);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    wait_for(cx, "title-update");
+    open_settings(&harness, cx);
+
+    let viewports = [
+        (760., 480.),
+        (1024., 640.),
+        (1280., 800.),
+        (1440., 900.),
+        (1920., 1080.),
+    ];
+
+    for percent in [80u16, 100u16, 150u16] {
+        apply_font_scale(&harness, cx, percent);
+
+        for (w, h) in viewports {
+            let label = format!("{w}x{h}@{percent}%");
+            resize_and_settle(cx, w, h);
+
+            let window_bounds = Bounds {
+                origin: gpui::point(px(0.), px(0.)),
+                size: size(px(w), px(h)),
+            };
+            let sidebar = bounds(cx, "sidebar");
+            let page = bounds(cx, "settings-page");
+            assert_within_x(sidebar, window_bounds, &format!("sidebar {label}"));
+            assert_within_x(page, window_bounds, &format!("settings-page {label}"));
+
+            // Sidebar Zone 4 Ballast and Settings never clip at any viewport / scale.
+            let ballast = bounds(cx, "sidebar-ballast");
+            let nav_settings = bounds(cx, "nav-settings");
+            assert!(
+                ballast.bottom() < nav_settings.origin.y + px(1.),
+                "ballast overlaps nav-settings at {label}: ballast={ballast:?}, settings={nav_settings:?}"
+            );
+            assert!(
+                nav_settings.bottom() <= sidebar.bottom() + px(1.),
+                "nav-settings clipped at {label}: settings={nav_settings:?}, sidebar={sidebar:?}"
+            );
+            for nav in ["nav-dashboard", "nav-central", "nav-settings"] {
+                assert_single_line(cx, nav, &label);
+                assert_within_x(bounds(cx, nav), sidebar, &format!("{nav} {label}"));
+            }
+
+            // Header, search, and all 3 tabs stay inside settings-page and single-line.
+            assert_within_x(
+                bounds(cx, "settings-header"),
+                page,
+                &format!("header {label}"),
+            );
+            assert_within_x(
+                bounds(cx, "settings-search"),
+                page,
+                &format!("search {label}"),
+            );
+            assert_within_x(
+                bounds(cx, "settings-tabs-bar"),
+                page,
+                &format!("tabs-bar {label}"),
+            );
+            for tab in [TAB_GENERAL, TAB_SKILLS, TAB_CONNECTIONS] {
+                assert_single_line(cx, tab, &label);
+                assert_within_x(bounds(cx, tab), page, &format!("{tab} {label}"));
+            }
+
+            // Tab 1: General & Appearance
+            click_on(cx, TAB_GENERAL);
+            let detail = bounds(cx, "settings-detail");
+            let column = bounds(cx, "settings-detail-column");
+            assert_within_x(column, detail, &format!("tab1 column {label}"));
+            if w >= 1440. {
+                assert!(
+                    (column.origin.x - detail.origin.x).abs() <= px(1.),
+                    "wide {label} must stay left-aligned with zero vacuum gutter: col={column:?}, detail={detail:?}"
+                );
+                assert!(
+                    column.size.width <= px(1440.5),
+                    "wide {label} must cap at 1440 px: col={column:?}"
+                );
+            }
+            for id in [
+                "setting-theme",
+                "setting-theme-control",
+                "setting-language",
+                "setting-language-control",
+                "setting-font-scale",
+                "setting-font-scale-control",
+                "setting-appearance-material",
+                "setting-font-family",
+                "setting-font-family-control",
+                "setting-font-fallback",
+                "setting-font-fallback-control",
+                "setting-font-specimen",
+                "setting-about-version",
+                "setting-about-data-dir",
+                "setting-about-repository",
+                "setting-about-updates",
+                "setting-about-onboarding",
+            ] {
+                assert_within_x(bounds(cx, id), detail, &format!("tab1 {id} {label}"));
+            }
+            for btn in [
+                "settings-font-family-reset",
+                "settings-font-fallback-reset",
+                "settings-open-data-dir",
+                "settings-open-repository",
+                "settings-open-releases",
+                "settings-check-update",
+                "settings-show-onboarding",
+            ] {
+                assert_single_line(cx, btn, &label);
+                assert_within_x(bounds(cx, btn), detail, &format!("tab1 {btn} {label}"));
+            }
+
+            // Tab 2: Skills & Platforms
+            click_on(cx, TAB_SKILLS);
+            wait_for(cx, "setting-scan-add");
+            wait_for(cx, "visibility-cursor");
+            let detail = bounds(cx, "settings-detail");
+            for id in [
+                "setting-central-update-check-mode",
+                "setting-central-update-check-mode-control",
+                "setting-scan-directories",
+                "setting-scan-add",
+                "setting-scan-add-control",
+                "setting-platforms",
+                "setting-custom-platforms",
+                "setting-platform-visibility",
+                "visibility-claude-code",
+                "visibility-codex",
+                "visibility-cursor",
+                "visibility-kiro",
+            ] {
+                assert_within_x(bounds(cx, id), detail, &format!("tab2 {id} {label}"));
+            }
+            for btn in ["settings-add-directory", "custom-platform-add"] {
+                assert_single_line(cx, btn, &label);
+                assert_within_x(bounds(cx, btn), detail, &format!("tab2 {btn} {label}"));
+            }
+
+            // Tab 3: Connections & Integrations
+            click_on(cx, TAB_CONNECTIONS);
+            wait_for(cx, "setting-target-ssh");
+            wait_for(cx, "setting-ai-select");
+            let detail = bounds(cx, "settings-detail");
+            for id in [
+                "setting-remote-targets",
+                "setting-target-ssh",
+                "setting-target-wsl",
+                "setting-target-local",
+                "setting-target-wsl-ubuntu",
+                "setting-target-sync",
+                "setting-github-pat",
+                "setting-ai-provider",
+                "setting-ai-select",
+                "setting-ai-pace",
+            ] {
+                assert_within_x(bounds(cx, id), detail, &format!("tab3 {id} {label}"));
+            }
+            for btn in [
+                "add-ssh",
+                "add-wsl",
+                "use-wsl-ubuntu",
+                "edit-wsl-ubuntu",
+                "test-wsl-ubuntu",
+                "delete-wsl-ubuntu",
+                "edit-github-token",
+                "edit-ai-key",
+            ] {
+                assert_single_line(cx, btn, &label);
+                assert_within_x(bounds(cx, btn), detail, &format!("tab3 {btn} {label}"));
+            }
+
+            // Return to Tab 1 before next iteration.
+            click_on(cx, TAB_GENERAL);
+        }
+    }
+
+    apply_font_scale(&harness, cx, 100);
+}
+
+#[gpui::test]
+fn narrow_760px_max_320px_sidebar_150_percent_english_stacks_and_wraps_cleanly(
+    cx: &mut TestAppContext,
+) {
+    let _guard = GLOBAL_UI_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    let _reset = ResetFontScale;
+
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    cx.update(|_, cx| skillport_desktop::i18n::switch_language(Language::En, cx));
+    install_settings(&harness);
+    // Worst-case narrow expanded sidebar: 320 px max width at 760 px window + 150% English text.
+    harness
+        .settings
+        .update(cx, |s, cx| s.set_sidebar_width(320, cx));
+    apply_font_scale(&harness, cx, 150);
+    open_settings(&harness, cx);
+    resize_and_settle(cx, 760., 480.);
+
+    let sidebar = bounds(cx, "sidebar");
+    assert_eq!(
+        sidebar.size.width,
+        token_size::SIDEBAR_MAX_W,
+        "sidebar remains expanded at max 320 px when window is 760 px"
+    );
+    assert!(
+        bounds(cx, "nav-settings").bottom() <= sidebar.bottom() + px(1.),
+        "nav-settings stays unclipped in 760x480 @ 150%"
+    );
+    assert!(
+        bounds(cx, "sidebar-ballast").bottom() < bounds(cx, "nav-settings").origin.y + px(1.),
+        "sidebar-ballast stays cleanly above nav-settings in 760x480 @ 150%"
+    );
+
+    let page = bounds(cx, "settings-page");
+    let title = bounds(cx, "page-header-title");
+    let search = bounds(cx, "settings-search");
+    let tabs_bar = bounds(cx, "settings-tabs-bar");
+    assert!(
+        search.origin.y >= title.bottom() - px(1.),
+        "760 px + 320 px sidebar + 150% EN must stack search below Settings title: title={title:?}, search={search:?}"
+    );
+    assert_within_x(search, page, "worst-case stacked search");
+    assert_within_x(tabs_bar, page, "worst-case wrapped tabs bar");
+    assert!(
+        tabs_bar.size.height > px(44.),
+        "760 px + 320 px sidebar + 150% EN must wrap Segmented::tabs onto multiple rows: tabs_bar={tabs_bar:?}"
+    );
+    for tab in [TAB_GENERAL, TAB_SKILLS, TAB_CONNECTIONS] {
+        assert_single_line(cx, tab, "760x480 sidebar=320 @ 150% EN");
+        assert_within_x(bounds(cx, tab), page, tab);
+    }
+
+    // Check all 3 tabs for zero horizontal overflow of cards and controls.
+    let detail = bounds(cx, "settings-detail");
+    for id in [
+        "setting-theme",
+        "setting-theme-control",
+        "setting-language",
+        "setting-language-control",
+        "setting-font-scale",
+        "setting-font-scale-control",
+        "setting-font-family",
+        "setting-font-family-control",
+        "setting-font-fallback",
+        "setting-font-fallback-control",
+        "setting-about-data-dir",
+        "setting-about-repository",
+        "setting-about-updates",
+        "setting-about-updates-control",
+    ] {
+        assert_within_x(bounds(cx, id), detail, &format!("worst-case tab1 {id}"));
+    }
+    for btn in [
+        "settings-font-family-reset",
+        "settings-font-fallback-reset",
+        "settings-open-data-dir",
+        "settings-open-repository",
+        "settings-open-releases",
+        "settings-check-update",
+        "settings-show-onboarding",
+    ] {
+        assert_single_line(cx, btn, "worst-case tab1 760x480 sidebar=320 @ 150% EN");
+        assert_within_x(bounds(cx, btn), detail, &format!("worst-case tab1 {btn}"));
+    }
+
+    click_on(cx, TAB_SKILLS);
+    wait_for(cx, "setting-scan-add");
+    wait_for(cx, "visibility-cursor");
+    let detail = bounds(cx, "settings-detail");
+    for id in [
+        "setting-central-update-check-mode",
+        "setting-central-update-check-mode-control",
+        "setting-scan-add",
+        "setting-scan-add-control",
+        "setting-custom-platforms",
+        "setting-platform-visibility",
+        "visibility-claude-code",
+        "visibility-codex",
+        "visibility-cursor",
+    ] {
+        assert_within_x(bounds(cx, id), detail, &format!("worst-case tab2 {id}"));
+    }
+
+    click_on(cx, TAB_CONNECTIONS);
+    wait_for(cx, "setting-target-ssh");
+    wait_for(cx, "setting-ai-select");
+    let detail = bounds(cx, "settings-detail");
+    for id in [
+        "setting-target-ssh",
+        "setting-target-wsl",
+        "setting-target-local",
+        "setting-target-wsl-ubuntu",
+        "setting-target-sync",
+        "setting-github-pat",
+        "setting-ai-provider",
+        "setting-ai-select",
+        "setting-ai-pace",
+    ] {
+        assert_within_x(bounds(cx, id), detail, &format!("worst-case tab3 {id}"));
+    }
+
+    apply_font_scale(&harness, cx, 100);
 }

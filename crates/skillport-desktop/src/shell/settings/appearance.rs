@@ -344,6 +344,9 @@ fn font_row(
     let control = gpui::div()
         .flex()
         .flex_row()
+        .flex_wrap()
+        .min_w_0()
+        .max_w_full()
         .items_center()
         .gap(spacing::SM)
         .child(

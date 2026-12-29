@@ -3141,9 +3141,6 @@
     "aiSaveSaved": "AI settings saved",
     "aiSaveError": "AI settings failed to save: {{error}}",
     "pages": {
-      "eyebrow": "Settings Center",
-      "navAriaLabel": "Settings page navigation",
-      "legacyFallback": "This old settings link was redirected to the default page.",
       "generalAppearance": {
         "title": "General & Appearance",
         "description": "Adjust theme, window material, language, fonts, text size, version, and app updates."
@@ -3156,29 +3153,9 @@
         "title": "Connections & Integrations",
         "description": "Manage local, SSH, and WSL targets, remote sync, GitHub tokens, and AI providers."
       },
-      "appearance": {
-        "title": "Appearance",
-        "description": "Adjust the light or dark theme, window material, language, fonts, and font size."
-      },
-      "connections": {
-        "title": "Connections & Sync",
-        "description": "Manage local, SSH, and WSL targets, then start local-to-remote sync."
-      },
       "platforms": {
         "title": "Platforms",
         "description": "Register custom platforms and control tool group or platform visibility."
-      },
-      "integrations": {
-        "title": "Integrations & Keys",
-        "description": "Configure GitHub tokens, AI providers, API keys, and AI tagging limits."
-      },
-      "skillSources": {
-        "title": "Skill Sources",
-        "description": "Manage built-in and project directories scanned for skills."
-      },
-      "about": {
-        "title": "Help & About",
-        "description": "Check app updates, Windows diagnostics, help links, and project metadata."
       }
     },
     "aboutCockpit": {
@@ -3913,10 +3890,8 @@
       "fontFamilyDesc": "Choose an installed font or use the system default.",
       "fallbackFamily": "Fallback font",
       "fallbackFamilyDesc": "Used before the built-in fallbacks for characters the interface font lacks.",
-      "fontPlaceholder": "System font",
       "fontSystemDefault": "System default",
       "fontFallbackNone": "None (built-in)",
-      "fontApply": "Apply",
       "fontReset": "Use system font",
       "fontFallbackReset": "Clear fallback",
       "fontPickerSearch": "Search fonts (English or Chinese)...",

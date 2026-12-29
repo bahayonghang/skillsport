@@ -31,8 +31,29 @@ const TAB_GENERAL: &str = "settings-tabs-0";
 const TAB_SKILLS: &str = "settings-tabs-1";
 const TAB_CONNECTIONS: &str = "settings-tabs-2";
 
+static LANG_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn lang_read() -> std::sync::RwLockReadGuard<'static, ()> {
+    LANG_LOCK.read().unwrap_or_else(|e| e.into_inner())
+}
+
+struct LangWriteGuard(Option<std::sync::RwLockWriteGuard<'static, ()>>);
+
+impl Drop for LangWriteGuard {
+    fn drop(&mut self) {
+        skillport_desktop::i18n::set_language(Language::En);
+        self.0.take();
+    }
+}
+
+fn lang_write() -> LangWriteGuard {
+    let guard = LANG_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    LangWriteGuard(Some(guard))
+}
+
 #[gpui::test]
 fn update_hint_jumps_to_the_release_and_recheck_removes_stale_metadata(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     use skillport_desktop::updater::{Delivery, Release, UpdateError};
     let release = Release {
         version: "2.10.0".into(),
@@ -76,6 +97,7 @@ fn update_hint_jumps_to_the_release_and_recheck_removes_stale_metadata(cx: &mut 
 fn windows_update_action_displays_a_signature_failure_and_keeps_settings_open(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     use skillport_desktop::updater::{Delivery, Release};
     let release = Release {
         version: "2.10.0".into(),
@@ -161,6 +183,7 @@ fn appearance(cx: &mut VisualTestContext) -> Appearance {
 
 #[gpui::test]
 fn skill_sources_exposes_the_update_policy_and_scan_folders(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     click_on(cx, TAB_SKILLS);
@@ -170,6 +193,7 @@ fn skill_sources_exposes_the_update_policy_and_scan_folders(cx: &mut TestAppCont
 
 #[gpui::test]
 fn top_tabs_switch_categories_without_nested_rail_or_duplicate_accent_bar(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     assert_eq!(category(&harness, cx), Category::GeneralAppearance);
@@ -234,6 +258,7 @@ fn top_tabs_switch_categories_without_nested_rail_or_duplicate_accent_bar(cx: &m
 
 #[gpui::test]
 fn an_expander_header_toggles_its_rows_and_persists(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     assert!(shown(cx, "setting-backdrop"), "expanders start open");
@@ -260,6 +285,7 @@ fn an_expander_header_toggles_its_rows_and_persists(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn legacy_collapsed_section_keys_remain_compatible(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     use std::collections::HashMap;
     let (harness, cx) = mount_shell_with(
         cx,
@@ -291,6 +317,7 @@ fn install_settings(harness: &Harness) {
 
 #[gpui::test]
 fn connections_list_and_edit_forms_share_the_shell_target(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     install_settings(&harness);
     open(&harness, cx);
@@ -311,6 +338,7 @@ fn connections_list_and_edit_forms_share_the_shell_target(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_remote_sync_opens_a_dismissible_review_before_any_preview(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     install_settings(&harness);
     let opened = cx.update(|window, cx| {
@@ -329,6 +357,7 @@ fn a_remote_sync_opens_a_dismissible_review_before_any_preview(cx: &mut TestAppC
 
 #[gpui::test]
 fn platform_search_filters_inside_universal_and_excludes_central(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     click_on(cx, TAB_SKILLS);
@@ -347,6 +376,7 @@ fn platform_search_filters_inside_universal_and_excludes_central(cx: &mut TestAp
 
 #[gpui::test]
 fn live_search_can_open_a_secret_editor_without_exposing_a_saved_value(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     install_settings(&harness);
     open(&harness, cx);
@@ -391,6 +421,7 @@ fn live_search_can_open_a_secret_editor_without_exposing_a_saved_value(cx: &mut 
 
 #[gpui::test]
 fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     click_on(cx, "setting-appearance-material-toggle");
@@ -431,6 +462,7 @@ fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAp
 
 #[gpui::test]
 fn keyboard_shortcuts_focus_inline_search_and_escape_restores_focus(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
 
@@ -520,6 +552,7 @@ fn keyboard_shortcuts_focus_inline_search_and_escape_restores_focus(cx: &mut Tes
 fn highlight_timer_waits_for_async_mount_and_handles_rapid_jumps_and_target_switch(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     let (gate_tx, gate_rx) = async_channel::bounded::<()>(1);
     let source = Arc::new(GatedSettingsSource {
         gate: gate_rx,
@@ -627,6 +660,7 @@ fn highlight_timer_waits_for_async_mount_and_handles_rapid_jumps_and_target_swit
 
 #[gpui::test]
 fn concurrent_sources_and_platforms_failures_retry_independently(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (_, gate_rx) = async_channel::bounded::<()>(1);
     let settings_source = Arc::new(GatedSettingsSource {
         gate: gate_rx,
@@ -989,6 +1023,7 @@ impl SettingsDataSource for GatedSettingsSource {
 
 #[gpui::test]
 fn a_jump_scrolls_a_far_row_into_the_middle(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     cx.simulate_resize(gpui::size(px(1200.), px(520.)));
@@ -1007,6 +1042,7 @@ fn a_jump_scrolls_a_far_row_into_the_middle(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn open_settings_reveals_an_entry_from_elsewhere(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     let opened = cx.update(|window, cx| {
         harness.view.update(cx, |shell, cx| {
@@ -1035,6 +1071,7 @@ fn open_settings_reveals_an_entry_from_elsewhere(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn theme_and_material_apply_live(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
 
@@ -1064,6 +1101,7 @@ fn theme_and_material_apply_live(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn without_mica_support_only_solid_is_offered(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell_with(
         cx,
         ShellOptions {
@@ -1090,6 +1128,7 @@ fn without_mica_support_only_solid_is_offered(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn language_and_text_size_apply_live(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
 
@@ -1120,6 +1159,7 @@ fn language_and_text_size_apply_live(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn font_pickers_apply_bilingual_choices_reset_and_show_upgraded_specimen(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
 
@@ -1197,6 +1237,7 @@ fn font_pickers_apply_bilingual_choices_reset_and_show_upgraded_specimen(cx: &mu
 
 #[gpui::test]
 fn font_picker_validates_custom_entries_and_reconciles_legacy_gdi_names(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     use skillport_desktop::shell::settings::FontField;
     use std::collections::HashMap;
 
@@ -1278,6 +1319,7 @@ fn font_picker_validates_custom_entries_and_reconciles_legacy_gdi_names(cx: &mut
 
 #[gpui::test]
 fn late_async_font_catalog_never_overwrites_a_user_selection(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     use skillport_desktop::platform::fonts::build_font_entries;
     use skillport_desktop::shell::settings::FontCatalog;
     use std::collections::HashMap;
@@ -1752,6 +1794,7 @@ impl SettingsDataSource for ConfiguredSecretsSource {
 fn targets_section_unwraps_expander_honors_legacy_collapsed_key_and_preserves_quick_migrate(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     use std::collections::HashMap;
     let (harness, cx) = mount_shell_with(
         cx,
@@ -1815,6 +1858,7 @@ fn targets_section_unwraps_expander_honors_legacy_collapsed_key_and_preserves_qu
 
 #[gpui::test]
 fn quick_migrate_without_remote_targets_jumps_to_add_ssh(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell_with(
         cx,
         ShellOptions {
@@ -1835,6 +1879,7 @@ fn quick_migrate_without_remote_targets_jumps_to_add_ssh(cx: &mut TestAppContext
 fn connections_and_integrations_flatten_status_badges_separate_danger_ghost_and_use_external_link(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     let target_source = Arc::new(PasswordTargetSource::new());
     let settings_source = Arc::new(ConfiguredSecretsSource::new(target_source.deleted.clone()));
     let (harness, cx) = mount_shell_with(
@@ -1971,7 +2016,9 @@ fn connections_and_integrations_flatten_status_badges_separate_danger_ghost_and_
             .view
             .update(cx, |shell, cx| shell.open_settings("ai-key", window, cx))
     });
-    redraw(cx);
+    for _ in 0..3 {
+        redraw(cx);
+    }
     click_on(cx, "ai-get-key");
     assert!(
         cx.opened_url()
@@ -2026,6 +2073,7 @@ fn hovered_cursor(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) -> 
 fn about_section_is_unwrapped_never_persists_collapsed_state_and_tolerates_legacy_key(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     use std::collections::HashMap;
     let (harness, cx) = mount_shell_with(
         cx,
@@ -2100,6 +2148,7 @@ fn about_section_is_unwrapped_never_persists_collapsed_state_and_tolerates_legac
 fn section_headers_and_about_anchor_center_and_clamp_with_highlight_lifecycle(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     // Short viewport so Appearance + About require vertical scrolling and clamping.
@@ -2196,6 +2245,7 @@ fn section_headers_and_about_anchor_center_and_clamp_with_highlight_lifecycle(
 
 #[gpui::test]
 fn update_missing_key_hides_install_action(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     use skillport_desktop::updater::{Delivery, Release};
 
     let missing_key_release = Release {
@@ -2226,6 +2276,7 @@ fn update_missing_key_hides_install_action(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn windows_update_downloading_progress_handles_unknown_and_known_totals(cx: &mut TestAppContext) {
+    let _lang = lang_read();
     use skillport_desktop::models::app_update::{UpdateFuture, UpdateSource};
     use skillport_desktop::updater::{Delivery, Progress, Release, UpdateError};
 
@@ -2341,6 +2392,7 @@ fn windows_update_downloading_progress_handles_unknown_and_known_totals(cx: &mut
 fn general_appearance_external_links_and_font_reset_controls_follow_button_hierarchy(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     support::shell::settle(cx, |cx| {
@@ -2461,6 +2513,7 @@ fn general_appearance_external_links_and_font_reset_controls_follow_button_hiera
 
 #[gpui::test]
 fn skills_platforms_bilingual_visible_names_and_breadcrumbs(cx: &mut TestAppContext) {
+    let _lang = lang_write();
     use support::ui::accessible_tree;
 
     struct LanguageReset;
@@ -2585,6 +2638,7 @@ fn skills_platforms_bilingual_visible_names_and_breadcrumbs(cx: &mut TestAppCont
 fn skills_platforms_inline_deletes_use_danger_ghost_confirm_and_target_isolation(
     cx: &mut TestAppContext,
 ) {
+    let _lang = lang_read();
     use skillport_core::db::ScanDirectory;
     use skillport_core::services::agents::AgentWithStatus;
     use skillport_desktop::models::core_future::CoreFuture;
@@ -2894,4 +2948,601 @@ fn skills_platforms_inline_deletes_use_danger_ghost_confirm_and_target_isolation
     support::shell::settle(cx, |_| {
         source.dir_loads.load(Ordering::SeqCst) > loads_before
     });
+}
+
+#[gpui::test]
+fn cross_window_sole_3px_accent_bar_on_settings_direct_and_via_ballast(cx: &mut TestAppContext) {
+    let _lang = lang_read();
+    use skillport_desktop::updater::{Delivery, Release};
+
+    let release = Release {
+        version: "2.15.0".into(),
+        notes: None,
+        pub_date: None,
+        delivery: Delivery::DownloadPage,
+    };
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            updates: vec![Ok(Some(release))],
+            ..ShellOptions::default()
+        },
+    );
+    let all_indicators: [(&str, &str); 15] = [
+        ("nav-dashboard", "nav-dashboard-indicator"),
+        ("nav-central", "nav-central-indicator"),
+        ("nav-collections", "nav-collections-indicator"),
+        ("nav-marketplace", "nav-marketplace-indicator"),
+        ("nav-skills-cli", "nav-skills-cli-indicator"),
+        ("nav-obsidian", "nav-obsidian-indicator"),
+        ("nav-rules", "nav-rules-indicator"),
+        ("nav-usage", "nav-usage-indicator"),
+        ("nav-logs", "nav-logs-indicator"),
+        ("nav-settings", "nav-settings-indicator"),
+        (
+            "platform-universal-agents",
+            "platform-universal-agents-indicator",
+        ),
+        ("platform-claude-code", "platform-claude-code-indicator"),
+        ("platform-kiro", "platform-kiro-indicator"),
+        ("project-alpha", "project-alpha-indicator"),
+        ("project-beta", "project-beta-indicator"),
+    ];
+
+    let assert_sole_settings_3px_bar = |cx: &mut VisualTestContext, phase: &str| {
+        redraw(cx);
+        assert_eq!(
+            cx.update(|_, cx| harness.view.read(cx).route().clone()),
+            Route::Settings,
+            "expected Route::Settings during {phase}"
+        );
+        let mut active = Vec::new();
+        for (entry, selector) in all_indicators {
+            if let Some(rect) = cx.debug_bounds(selector) {
+                assert_eq!(
+                    rect.size.width,
+                    token_size::SELECTION_BAR,
+                    "{selector} width during {phase}"
+                );
+                active.push(entry);
+            }
+        }
+        assert_eq!(
+            active,
+            ["nav-settings"],
+            "global main sidebar must own the sole 3 px left accent bar during {phase}"
+        );
+        assert!(
+            cx.debug_bounds("settings-rail").is_none(),
+            "no nested settings rail during {phase}"
+        );
+        assert!(
+            cx.debug_bounds("sidebar-ballast-selection").is_none(),
+            "Ballast never renders a 3 px left bar during {phase}"
+        );
+        for tab_indicator in [
+            "settings-tabs-0-indicator",
+            "settings-tabs-1-indicator",
+            "settings-tabs-2-indicator",
+        ] {
+            assert!(
+                cx.debug_bounds(tab_indicator).is_none(),
+                "Settings tabs must not draw a 3 px left bar ({tab_indicator}) during {phase}"
+            );
+        }
+    };
+
+    // 1. Direct navigation via sidebar Settings row + across all 3 tabs.
+    click_on(cx, "nav-settings");
+    assert_sole_settings_3px_bar(cx, "direct click Tab 1");
+    click_on(cx, TAB_SKILLS);
+    assert_sole_settings_3px_bar(cx, "direct click Tab 2");
+    click_on(cx, TAB_CONNECTIONS);
+    assert_sole_settings_3px_bar(cx, "direct click Tab 3");
+
+    // 2. Navigate away to Dashboard, then click idle Sidebar Ballast -> Route::Settings.
+    click_on(cx, "nav-dashboard");
+    assert_eq!(
+        cx.update(|_, cx| harness.view.read(cx).route().clone()),
+        Route::Dashboard
+    );
+    click_on(cx, "sidebar-ballast");
+    assert_sole_settings_3px_bar(cx, "Ballast idle click");
+
+    // 3. Navigate to Central, trigger Available update, click Ballast -> Route::Settings.
+    click_on(cx, "nav-central");
+    harness.updates.update(cx, |m, cx| m.check(cx));
+    support::shell::settle(cx, |cx| {
+        matches!(
+            harness.updates.read(cx).state(),
+            skillport_desktop::models::app_update::State::Available(_)
+        )
+    });
+    click_on(cx, "sidebar-ballast");
+    assert_sole_settings_3px_bar(cx, "Ballast update-available click");
+
+    // 4. Collapsed 52 px icon rail still preserves the sole 3 px left accent bar on nav-settings.
+    press(cx, "ctrl-b");
+    assert_sole_settings_3px_bar(cx, "52 px collapsed rail on Settings");
+    press(cx, "ctrl-b");
+}
+
+#[gpui::test]
+fn keyboard_a11y_ballast_expanders_dialogs_external_links_and_all_settings_switches(
+    cx: &mut TestAppContext,
+) {
+    let _lang = lang_read();
+    use skillport_core::db::ScanDirectory;
+    use skillport_core::services::agents::AgentWithStatus;
+    use skillport_core::services::ai_provider::AiApiKeyState;
+    use skillport_core::services::github_import::GitHubPatState;
+    use skillport_desktop::models::core_future::CoreFuture;
+    use skillport_desktop::models::platforms::{PlatformSnapshot, PlatformSource};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use support::ui::{accessible_tree, modal_ids};
+
+    struct LanguageReset;
+    impl Drop for LanguageReset {
+        fn drop(&mut self) {
+            skillport_desktop::i18n::set_language(Language::En);
+        }
+    }
+    let _reset = LanguageReset;
+
+    struct DualCategoryPlatforms {
+        settings_map: Arc<Mutex<HashMap<String, String>>>,
+    }
+    impl PlatformSource for DualCategoryPlatforms {
+        fn snapshot(&self) -> CoreFuture<PlatformSnapshot> {
+            let visibility = self
+                .settings_map
+                .lock()
+                .unwrap()
+                .get("platform_category_visibility")
+                .cloned();
+            Box::pin(async move {
+                let mut snap = Platforms::default().snapshot().await?;
+                snap.visibility = visibility;
+                snap.agents.push(AgentWithStatus {
+                    id: "openclaw".into(),
+                    display_name: "OpenClaw".into(),
+                    category: "lobster".into(),
+                    global_skills_dir: "C:/fixture/openclaw".into(),
+                    project_skills_dir: None,
+                    icon_name: None,
+                    is_detected: true,
+                    is_builtin: true,
+                    is_enabled: true,
+                });
+                Ok(snap)
+            })
+        }
+
+        fn scan(&self) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    struct SwitchRecordingSource {
+        scan_active: Mutex<bool>,
+        scan_toggles: Mutex<Vec<(String, bool)>>,
+        settings_map: Arc<Mutex<HashMap<String, String>>>,
+    }
+
+    impl SettingsDataSource for SwitchRecordingSource {
+        fn settings(&self, keys: Vec<String>) -> CoreFuture<HashMap<String, Option<String>>> {
+            let map = self.settings_map.lock().unwrap().clone();
+            Box::pin(async move {
+                Ok(keys
+                    .into_iter()
+                    .map(|k| {
+                        let v = map.get(&k).cloned();
+                        (k, v)
+                    })
+                    .collect())
+            })
+        }
+        fn set_settings(&self, writes: HashMap<String, String>) -> CoreFuture<()> {
+            let mut map = self.settings_map.lock().unwrap();
+            for (k, v) in writes {
+                map.insert(k, v);
+            }
+            Box::pin(async { Ok(()) })
+        }
+        fn scan_directories(&self) -> CoreFuture<Vec<ScanDirectory>> {
+            let active = *self.scan_active.lock().unwrap();
+            Box::pin(async move {
+                Ok(vec![ScanDirectory {
+                    id: 10,
+                    path: "D:/workspace/skills".into(),
+                    label: None,
+                    is_active: active,
+                    is_builtin: false,
+                    added_at: "2026-01-02T00:00:00Z".into(),
+                }])
+            })
+        }
+        fn add_scan_directory(&self, _: String) -> CoreFuture<ScanDirectory> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn remove_scan_directory(&self, _: String) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn set_scan_directory_active(&self, path: String, active: bool) -> CoreFuture<()> {
+            *self.scan_active.lock().unwrap() = active;
+            self.scan_toggles.lock().unwrap().push((path, active));
+            Box::pin(async { Ok(()) })
+        }
+        fn github_pat(&self) -> CoreFuture<GitHubPatState> {
+            Box::pin(async {
+                Ok(GitHubPatState {
+                    configured: false,
+                    storage_state: skillport_core::secrets::SecretStorageState::Missing,
+                    error: None,
+                })
+            })
+        }
+        fn set_github_pat(&self, _: String) -> CoreFuture<GitHubPatState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn clear_github_pat(&self) -> CoreFuture<GitHubPatState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_github_pat(
+            &self,
+        ) -> CoreFuture<skillport_core::services::github_import::GitHubPatTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn ai_key(&self, provider: String) -> CoreFuture<AiApiKeyState> {
+            Box::pin(async move {
+                Ok(AiApiKeyState {
+                    provider,
+                    configured: false,
+                    storage_state: skillport_core::secrets::SecretStorageState::Missing,
+                    fingerprint: None,
+                    error: None,
+                })
+            })
+        }
+        fn set_ai_key(&self, _: String, _: String) -> CoreFuture<AiApiKeyState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn clear_ai_key(&self, _: String) -> CoreFuture<AiApiKeyState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_ai(
+            &self,
+        ) -> CoreFuture<skillport_core::operations::marketplace::AiConnectionTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn add_platform(
+            &self,
+            _: skillport_core::services::agents::CustomAgentConfig,
+        ) -> CoreFuture<AgentWithStatus> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_platform(
+            &self,
+            _: String,
+            _: skillport_core::services::agents::UpdateCustomAgentConfig,
+        ) -> CoreFuture<AgentWithStatus> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn remove_platform(&self, _: String) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn set_platform_enabled(&self, _: String, _: bool) -> CoreFuture<AgentWithStatus> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn quarantine(&self) -> CoreFuture<skillport_core::targets::TargetConfigQuarantineStatus> {
+            Box::pin(async { Ok(skillport_core::targets::TargetConfigQuarantineStatus::default()) })
+        }
+        fn wsl_distributions(
+            &self,
+        ) -> CoreFuture<Vec<skillport_core::targets::WslDistributionSummary>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn create_ssh(
+            &self,
+            _: skillport_core::targets::CreateSshTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_ssh(
+            &self,
+            _: skillport_core::targets::UpdateSshTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_ssh(
+            &self,
+            _: skillport_core::targets::TestSshTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::SshTargetTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_password(
+            &self,
+            _: String,
+            _: String,
+        ) -> CoreFuture<skillport_core::targets::SshTargetTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn create_wsl(
+            &self,
+            _: skillport_core::targets::CreateWslTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_wsl(
+            &self,
+            _: skillport_core::targets::UpdateWslTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_wsl(
+            &self,
+            _: skillport_core::targets::TestWslTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::WslTargetTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn delete_target(&self, _: String) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn sync_preview(
+            &self,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::local_remote_sync::LocalRemoteSyncPreview>
+        {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn sync_apply(
+            &self,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::local_remote_sync::LocalRemoteSyncApplyResult>
+        {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+    }
+
+    let shared_settings = Arc::new(Mutex::new(HashMap::from([
+        ("ai_provider".to_string(), "deepseek".to_string()),
+        ("ai_tag_stop_on_rate_limit".to_string(), "false".to_string()),
+    ])));
+    let source = Arc::new(SwitchRecordingSource {
+        scan_active: Mutex::new(true),
+        scan_toggles: Mutex::new(Vec::new()),
+        settings_map: shared_settings.clone(),
+    });
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            settings_source: Some(source.clone()),
+            platform_source: Some(Arc::new(DualCategoryPlatforms {
+                settings_map: shared_settings,
+            })),
+            ..ShellOptions::default()
+        },
+    );
+    cx.update(|_, cx| skillport_desktop::i18n::switch_language(Language::En, cx));
+    cx.simulate_resize(gpui::size(px(1440.), px(1200.)));
+    cx.simulate_accessibility_activation();
+    redraw(cx);
+
+    let read_tree = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        let json = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("a11y tree active");
+        accessible_tree(&json)
+    };
+    let focused_label = |cx: &mut VisualTestContext| -> Option<String> {
+        let tree = read_tree(cx);
+        let id = tree["gpui_focus"].as_str()?;
+        tree["nodes"][id]["aria"]["label"]
+            .as_str()
+            .map(ToOwned::to_owned)
+    };
+    let tab_to = |cx: &mut VisualTestContext, needle: &str| {
+        let mut seen = Vec::new();
+        for _ in 0..80 {
+            press(cx, "tab");
+            let label = focused_label(cx).unwrap_or_default();
+            if label.contains(needle) {
+                assert!(
+                    cx.update(|window, _| window.last_input_was_keyboard()),
+                    "keyboard focus ring must engage immediately with zero animation delay on {needle}"
+                );
+                return;
+            }
+            seen.push(label);
+        }
+        panic!("Tab did not reach {needle:?}; saw {seen:?}");
+    };
+    let find_node = |tree: &serde_json::Value, label: &str| {
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|n| n["aria"]["label"].as_str() == Some(label))
+            .cloned()
+            .unwrap_or_else(|| panic!("missing a11y node {label:?}"))
+    };
+    let has_click = |node: &serde_json::Value| {
+        node["aria"]["on_action"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("Click")))
+    };
+
+    // 1. Sidebar Ballast keyboard activation (Enter / Space) from Dashboard -> Settings.
+    click_on(cx, "nav-dashboard");
+    assert_eq!(
+        cx.update(|_, cx| harness.view.read(cx).route().clone()),
+        Route::Dashboard
+    );
+    tab_to(cx, "Local");
+    press(cx, "enter");
+    redraw(cx);
+    assert_eq!(
+        cx.update(|_, cx| harness.view.read(cx).route().clone()),
+        Route::Settings,
+        "Enter on focused Sidebar Ballast must navigate to Route::Settings"
+    );
+
+    click_on(cx, "nav-dashboard");
+    tab_to(cx, "Local");
+    press(cx, "space");
+    redraw(cx);
+    assert_eq!(
+        cx.update(|_, cx| harness.view.read(cx).route().clone()),
+        Route::Settings,
+        "Space on focused Sidebar Ballast must navigate to Route::Settings"
+    );
+
+    // 2. Tabs keyboard navigation (Right / Left / End / Home) + Expander Space/Enter toggle.
+    click_on(cx, TAB_GENERAL);
+    press(cx, "right");
+    assert_eq!(category(&harness, cx), Category::SkillsPlatforms);
+    press(cx, "end");
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
+    press(cx, "home");
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
+
+    tab_to(cx, "Window material");
+    let before = find_node(&read_tree(cx), "Window material, expanded");
+    assert_eq!(before["aria"]["expanded"], serde_json::json!(true));
+    press(cx, "space");
+    let after_collapse = find_node(&read_tree(cx), "Window material, collapsed");
+    assert_eq!(after_collapse["aria"]["expanded"], serde_json::json!(false));
+    press(cx, "enter");
+    let after_expand = find_node(&read_tree(cx), "Window material, expanded");
+    assert_eq!(after_expand["aria"]["expanded"], serde_json::json!(true));
+
+    // 3. ExternalLink keyboard activation on Tab 1 (Open releases).
+    tab_to(cx, "Open releases");
+    let releases_node = find_node(&read_tree(cx), "Open releases");
+    assert_eq!(releases_node["aria"]["role"], "Link");
+    press(cx, "enter");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/bahayonghang/skillsport/releases")
+    );
+
+    // 4. Tab 2: Dialog Esc restore + Scan directory Switch + Platform category mutual-exclusion Switch.
+    click_on(cx, TAB_SKILLS);
+    wait(cx, "setting-directory-10");
+    wait(cx, "visibility-openclaw");
+
+    // Open Add Scan Directory dialog via keyboard, press Esc -> dialog closes and restores focus.
+    click_on(cx, "settings-add-directory");
+    assert_eq!(modal_ids(cx), ["settings-add-directory"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // Switch family 2: Scan directory Switch (Space -> false, Enter -> true).
+    let scan_node = find_node(&read_tree(cx), "D:/workspace/skills");
+    assert_eq!(scan_node["aria"]["role"], "Switch");
+    assert_eq!(scan_node["aria"]["toggled"], "True");
+    tab_to(cx, "D:/workspace/skills");
+    press(cx, "space");
+    support::shell::settle(cx, |_| !*source.scan_active.lock().unwrap());
+    assert_eq!(
+        find_node(&read_tree(cx), "D:/workspace/skills")["aria"]["toggled"],
+        "False"
+    );
+    press(cx, "enter");
+    support::shell::settle(cx, |_| *source.scan_active.lock().unwrap());
+    assert_eq!(
+        find_node(&read_tree(cx), "D:/workspace/skills")["aria"]["toggled"],
+        "True"
+    );
+    assert_eq!(
+        *source.scan_toggles.lock().unwrap(),
+        vec![
+            ("D:/workspace/skills".to_string(), false),
+            ("D:/workspace/skills".to_string(), true),
+        ]
+    );
+
+    // Switch family 1: Platform category visibility mutual-exclusion constraint.
+    let coding_label = "Toggle visibility for the Coding group";
+    let lobster_label = "Toggle visibility for the Lobster group";
+    let tree = read_tree(cx);
+    let coding_before = find_node(&tree, coding_label);
+    let lobster_before = find_node(&tree, lobster_label);
+    assert_eq!(coding_before["aria"]["role"], "Switch");
+    assert_eq!(lobster_before["aria"]["role"], "Switch");
+    assert_eq!(coding_before["aria"]["toggled"], "True");
+    assert_eq!(lobster_before["aria"]["toggled"], "True");
+    assert!(has_click(&coding_before));
+    assert!(has_click(&lobster_before));
+
+    // Toggle Lobster OFF with Space -> Coding becomes disabled (mutual exclusion: last visible category).
+    tab_to(cx, lobster_label);
+    press(cx, "space");
+    support::shell::settle(cx, |cx| !harness.platforms.read(cx).visibility().lobster);
+    let tree = read_tree(cx);
+    let lobster_off = find_node(&tree, lobster_label);
+    let coding_locked = find_node(&tree, coding_label);
+    assert_eq!(lobster_off["aria"]["toggled"], "False");
+    assert_eq!(coding_locked["aria"]["toggled"], "True");
+    assert!(
+        !has_click(&coding_locked),
+        "last visible platform category switch must be disabled (mutual exclusion): {coding_locked:?}"
+    );
+    // Re-enable Lobster with Enter -> Coding becomes interactive again.
+    tab_to(cx, lobster_label);
+    press(cx, "enter");
+    support::shell::settle(cx, |cx| harness.platforms.read(cx).visibility().lobster);
+    let tree = read_tree(cx);
+    assert_eq!(find_node(&tree, lobster_label)["aria"]["toggled"], "True");
+    assert!(has_click(&find_node(&tree, coding_label)));
+
+    // 5. Tab 3: ExternalLink (Get key) + Switch family 3 (AI tag rate-limit stop_on_rate_limit).
+    click_on(cx, TAB_CONNECTIONS);
+    wait(cx, "ai-get-key");
+    wait(cx, "setting-ai-pace");
+
+    let get_key = find_node(&read_tree(cx), "Get key");
+    assert_eq!(get_key["aria"]["role"], "Link");
+    tab_to(cx, "Get key");
+    press(cx, "enter");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://platform.deepseek.com/api_keys")
+    );
+
+    let ai_stop_label = "AI Tag stop on 429";
+    let ai_before = find_node(&read_tree(cx), ai_stop_label);
+    assert_eq!(ai_before["aria"]["role"], "Switch");
+    assert_eq!(ai_before["aria"]["toggled"], "False");
+    tab_to(cx, ai_stop_label);
+    press(cx, "space");
+    support::shell::settle(cx, |_| {
+        source
+            .settings_map
+            .lock()
+            .unwrap()
+            .get("ai_tag_stop_on_rate_limit")
+            .map(String::as_str)
+            == Some("true")
+    });
+    assert_eq!(
+        find_node(&read_tree(cx), ai_stop_label)["aria"]["toggled"],
+        "True"
+    );
+    press(cx, "enter");
+    support::shell::settle(cx, |_| {
+        source
+            .settings_map
+            .lock()
+            .unwrap()
+            .get("ai_tag_stop_on_rate_limit")
+            .map(String::as_str)
+            == Some("false")
+    });
+    assert_eq!(
+        find_node(&read_tree(cx), ai_stop_label)["aria"]["toggled"],
+        "False"
+    );
 }

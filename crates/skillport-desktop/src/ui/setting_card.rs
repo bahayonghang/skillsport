@@ -142,7 +142,6 @@ fn content(
         .debug_selector(move || control_selector)
         .flex()
         .flex_row()
-        .flex_shrink_0()
         .items_center()
         .gap(spacing::SM)
         .child(control);
@@ -152,11 +151,12 @@ fn content(
             .flex_col()
             .gap(spacing::SM)
             .w_full()
+            .min_w_0()
             .child(head)
-            .child(control.pl(leading).flex_wrap())
+            .child(control.w_full().min_w_0().pl(leading).flex_wrap())
             .into_any_element()
     } else {
-        head.child(control).into_any_element()
+        head.child(control.flex_shrink_0()).into_any_element()
     }
 }
 
