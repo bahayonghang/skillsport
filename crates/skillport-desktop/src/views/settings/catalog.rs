@@ -173,7 +173,6 @@ const fn expander_card(
 
 /// Static (non-collapsible) section container header. Preserves search anchors
 /// and child breadcrumbs without writing to `settings_sections_collapsed_v2`.
-#[allow(dead_code)]
 const fn section_card(
     id: &'static str,
     category: Category,
@@ -325,7 +324,7 @@ static ENTRIES: &[Entry] = &[
         Some(ap::fallbackFamilyDesc),
         &["ui_font_fallback_v3", "ui_font_fallback_custom_v3"],
     ),
-    expander_card(
+    section_card(
         sec::ABOUT,
         GeneralAppearance,
         ab::title,

@@ -56,6 +56,7 @@ fn update_hint_jumps_to_the_release_and_recheck_removes_stale_metadata(cx: &mut 
     // The release date belongs on the same line as the version on a wide page.
     assert!(bounds(cx, "update-offer").size.height < px(30.));
     assert!(shown(cx, "settings-open-releases"));
+    assert!(shown(cx, "settings-update-manual"));
     assert!(!shown(cx, "settings-install-update"));
     click_on(cx, "settings-open-releases");
     assert_eq!(
@@ -1342,4 +1343,457 @@ fn late_async_font_catalog_never_overwrites_a_user_selection(cx: &mut TestAppCon
         Some("Cascadia Code".to_string())
     );
     assert!(!shown(cx, "settings-font-family-warning"));
+}
+
+// ── Section 1 (#193): General & Appearance + unwrapped About & Updates ──
+
+fn hovered_cursor(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) -> Option<String> {
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+    redraw(cx);
+    let id = cx.update(|window, _| window.window_handle().window_id().as_u64());
+    cx.read(|cx| {
+        cx.debug_state()["windows"]
+            .as_array()?
+            .iter()
+            .find(|w| w["id"].as_u64() == Some(id))?["cursor_style"]
+            .as_str()
+            .map(ToOwned::to_owned)
+    })
+}
+
+#[gpui::test]
+fn about_section_is_unwrapped_never_persists_collapsed_state_and_tolerates_legacy_key(
+    cx: &mut TestAppContext,
+) {
+    use std::collections::HashMap;
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            stored_settings: HashMap::from([(
+                COLLAPSED.into(),
+                r#"{"about":true,"appearance-material":true}"#.into(),
+            )]),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+    cx.simulate_accessibility_activation();
+    redraw(cx);
+
+    assert!(!shown(cx, "settings-error"));
+    // Appearance material respects persisted collapsed state; About never collapses.
+    assert!(!shown(cx, "setting-backdrop"));
+    assert!(shown(cx, "setting-about"));
+    assert!(
+        !shown(cx, "setting-about-toggle"),
+        "About must not render an outer expander toggle"
+    );
+    for id in [
+        "setting-about-version",
+        "setting-about-data-dir",
+        "setting-about-repository",
+        "setting-about-updates",
+        "setting-about-onboarding",
+    ] {
+        assert!(
+            shown(cx, id),
+            "{id} must stay visible even when legacy settings stored about=true"
+        );
+    }
+
+    let tree_json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("a11y tree active");
+    let tree: serde_json::Value = serde_json::from_str(&tree_json).unwrap();
+    let about_heading = tree["nodes"].as_object().unwrap().values().find(|node| {
+        node["aria"]["label"].as_str() == Some("SkillPort")
+            && node["aria"]["role"].as_str() == Some("Heading")
+    });
+    assert!(
+        about_heading.is_some(),
+        "unwrapped About header must expose Role::Heading"
+    );
+
+    // Jumping to about and an about child row never writes `about` into collapsed prefs.
+    let _ = harness.store.take();
+    assert!(cx.update(|window, cx| {
+        harness
+            .view
+            .update(cx, |shell, cx| shell.open_settings("about", window, cx))
+    }));
+    redraw(cx);
+    assert!(cx.update(|window, cx| {
+        harness.view.update(cx, |shell, cx| {
+            shell.open_settings("about-updates", window, cx)
+        })
+    }));
+    redraw(cx);
+    cx.run_until_parked();
+    assert!(
+        writes(&harness, COLLAPSED).is_empty(),
+        "navigating to non-collapsible about entries must not persist collapsed keys"
+    );
+}
+
+#[gpui::test]
+fn section_headers_and_about_anchor_center_and_clamp_with_highlight_lifecycle(
+    cx: &mut TestAppContext,
+) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open(&harness, cx);
+    // Short viewport so Appearance + About require vertical scrolling and clamping.
+    cx.simulate_resize(gpui::size(px(1200.), px(440.)));
+    for _ in 0..4 {
+        redraw(cx);
+    }
+
+    let assert_centered_or_clamped = |cx: &mut VisualTestContext,
+                                      target_selector: &'static str,
+                                      expect_scrolled: bool| {
+        let detail = bounds(cx, "settings-detail");
+        let column = bounds(cx, "settings-detail-column");
+        let target = bounds(cx, target_selector);
+        assert!(
+            column.origin.y <= detail.origin.y + px(1.),
+            "scroll must never overshoot top: column={column:?}, detail={detail:?}"
+        );
+        assert!(
+            column.bottom() >= detail.bottom() - px(2.),
+            "scroll must never overshoot bottom: column={column:?}, detail={detail:?}"
+        );
+        assert!(
+            detail.contains(&target.center()),
+            "{target_selector} must be inside viewport: target={target:?}, detail={detail:?}"
+        );
+        let at_top = (column.origin.y - detail.origin.y).abs() <= px(2.);
+        let at_bottom = (column.bottom() - detail.bottom()).abs() <= px(3.);
+        if expect_scrolled {
+            assert!(
+                    !at_top,
+                    "{target_selector} should scroll down from top: column={column:?}, detail={detail:?}"
+                );
+        }
+        if !at_top && !at_bottom {
+            assert!(
+                    (target.center().y - detail.center().y).abs() <= px(6.),
+                    "{target_selector} should center in viewport when unclamped: target={target:?}, detail={detail:?}"
+                );
+        }
+    };
+
+    // 1. Jump to appearance-typography expander header (mid-page: centered).
+    assert!(cx.update(|window, cx| {
+        harness.view.update(cx, |shell, cx| {
+            shell.open_settings("appearance-typography", window, cx)
+        })
+    }));
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    assert_eq!(highlighted(&harness, cx), Some("appearance-typography"));
+    assert_centered_or_clamped(cx, "setting-appearance-typography", true);
+    let detail = bounds(cx, "settings-detail");
+    let typo_header = bounds(cx, "setting-appearance-typography-toggle");
+    assert!(
+        detail.contains(&typo_header.center()),
+        "typography header toggle must be visible after jump: header={typo_header:?}, detail={detail:?}"
+    );
+
+    // 2. Jump to unwrapped `about` section header (lower half: centered or bottom-clamped).
+    assert!(cx.update(|window, cx| {
+        harness
+            .view
+            .update(cx, |shell, cx| shell.open_settings("about", window, cx))
+    }));
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    assert_eq!(highlighted(&harness, cx), Some("about"));
+    assert_centered_or_clamped(cx, "setting-about", true);
+
+    // 3. Jump back to appearance-material expander header (upper half: centered or top-clamped).
+    assert!(cx.update(|window, cx| {
+        harness.view.update(cx, |shell, cx| {
+            shell.open_settings("appearance-material", window, cx)
+        })
+    }));
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    assert_eq!(highlighted(&harness, cx), Some("appearance-material"));
+    assert_centered_or_clamped(cx, "setting-appearance-material", false);
+
+    // Highlight lasts the full 1.8 s window and then clears.
+    cx.executor()
+        .advance_clock(HIGHLIGHT - Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(highlighted(&harness, cx), Some("appearance-material"));
+    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.run_until_parked();
+    assert_eq!(highlighted(&harness, cx), None);
+}
+
+#[gpui::test]
+fn update_missing_key_hides_install_action(cx: &mut TestAppContext) {
+    use skillport_desktop::updater::{Delivery, Release};
+
+    let missing_key_release = Release {
+        version: "2.11.0".into(),
+        notes: Some("Security release".into()),
+        pub_date: Some("2026-12-15T10:00:00Z".into()),
+        delivery: Delivery::MissingKey,
+    };
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            updates: vec![Ok(Some(missing_key_release))],
+            ..Default::default()
+        },
+    );
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    wait(cx, "title-update");
+    click_on(cx, "title-update");
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
+    assert!(shown(cx, "update-offer"));
+    assert!(shown(cx, "settings-update-missing-key"));
+    assert!(
+        !shown(cx, "settings-install-update"),
+        "Delivery::MissingKey must never render the primary install button"
+    );
+    assert!(shown(cx, "settings-open-releases"));
+}
+
+#[gpui::test]
+fn windows_update_downloading_progress_handles_unknown_and_known_totals(cx: &mut TestAppContext) {
+    use skillport_desktop::models::app_update::{UpdateFuture, UpdateSource};
+    use skillport_desktop::updater::{Delivery, Progress, Release, UpdateError};
+
+    struct ScriptedInstall {
+        release: Release,
+        step_rx: async_channel::Receiver<Option<Progress>>,
+    }
+    impl UpdateSource for ScriptedInstall {
+        fn check(&self) -> UpdateFuture<Option<Release>> {
+            let release = self.release.clone();
+            Box::pin(async move { Ok(Some(release)) })
+        }
+        fn install(
+            &self,
+            _: Release,
+            progress: async_channel::Sender<Progress>,
+        ) -> UpdateFuture<()> {
+            let rx = self.step_rx.clone();
+            Box::pin(async move {
+                while let Ok(Some(value)) = rx.recv().await {
+                    let _ = progress.send(value).await;
+                }
+                Err(UpdateError::Download)
+            })
+        }
+    }
+
+    let (step_tx, step_rx) = async_channel::unbounded();
+    let windows_release = Release {
+        version: "2.12.0".into(),
+        notes: Some("Installer build".into()),
+        pub_date: None,
+        delivery: Delivery::Windows(
+            serde_json::from_str(r#"{"url":"mock","signature":"mock"}"#).unwrap(),
+        ),
+    };
+    let source = Arc::new(ScriptedInstall {
+        release: windows_release,
+        step_rx,
+    });
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            update_source: Some(source),
+            ..Default::default()
+        },
+    );
+    assert!(cx.update(|window, cx| {
+        harness.view.update(cx, |shell, cx| {
+            shell.open_settings("about-updates", window, cx)
+        })
+    }));
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    cx.simulate_accessibility_activation();
+    redraw(cx);
+
+    click_on(cx, "settings-check-update");
+    wait(cx, "settings-install-update");
+    click_on(cx, "settings-install-update");
+    wait(cx, "update-progress");
+
+    // Unknown total: shows downloading text status without a determinate progress bar,
+    // and disables Check for updates while busy.
+    step_tx
+        .send_blocking(Some(Progress {
+            downloaded: 512 * 1024,
+            total: None,
+        }))
+        .unwrap();
+    redraw(cx);
+    assert!(shown(cx, "update-progress"));
+    assert!(
+        !shown(cx, "settings-update-progress"),
+        "unknown total must not draw a determinate progress bar"
+    );
+    let tree_json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("a11y tree active");
+    let tree: serde_json::Value = serde_json::from_str(&tree_json).unwrap();
+    let check_btn = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .find(|node| node["aria"]["label"].as_str() == Some("Check for updates"))
+        .expect("Check for updates a11y node");
+    let check_clickable = check_btn["aria"]["on_action"]
+        .as_array()
+        .is_some_and(|actions| actions.iter().any(|a| a.as_str() == Some("Click")));
+    assert!(
+        !check_clickable,
+        "Check for updates must be disabled while downloading"
+    );
+
+    // Known total: shows both downloading status and determinate ProgressBar.
+    step_tx
+        .send_blocking(Some(Progress {
+            downloaded: 1024 * 1024,
+            total: Some(4 * 1024 * 1024),
+        }))
+        .unwrap();
+    wait(cx, "settings-update-progress");
+    assert!(shown(cx, "update-progress"));
+
+    // Download failure: shows alert error and hides primary install button.
+    step_tx.send_blocking(None).unwrap();
+    wait(cx, "settings-update-error");
+    assert!(!shown(cx, "settings-install-update"));
+}
+
+#[gpui::test]
+fn general_appearance_external_links_and_font_reset_controls_follow_button_hierarchy(
+    cx: &mut TestAppContext,
+) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open(&harness, cx);
+    support::shell::settle(cx, |cx| {
+        !harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .installed_fonts()
+            .entries()
+            .is_empty()
+    });
+    cx.simulate_accessibility_activation();
+    redraw(cx);
+
+    let read_a11y = |cx: &mut VisualTestContext| {
+        let json = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("a11y tree active");
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()
+    };
+    let find_node = |tree: &serde_json::Value, label: &str| {
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|node| node["aria"]["label"].as_str() == Some(label))
+            .cloned()
+            .unwrap_or_else(|| panic!("missing a11y node for {label:?}"))
+    };
+    let has_click = |node: &serde_json::Value| {
+        node["aria"]["on_action"]
+            .as_array()
+            .is_some_and(|actions| actions.iter().any(|a| a.as_str() == Some("Click")))
+    };
+
+    // Both About external links expose Role::Link and PointingHand cursor.
+    let tree = read_a11y(cx);
+    assert_eq!(find_node(&tree, "Open on GitHub")["aria"]["role"], "Link");
+    assert_eq!(find_node(&tree, "Open releases")["aria"]["role"], "Link");
+
+    // Font reset buttons start disabled (no Click action) with default Arrow cursor.
+    let family_reset = find_node(&tree, "Use system font");
+    let fallback_reset = find_node(&tree, "Clear fallback");
+    assert_eq!(family_reset["aria"]["role"], "Button");
+    assert_eq!(fallback_reset["aria"]["role"], "Button");
+    assert!(
+        !has_click(&family_reset),
+        "Use system font must be disabled when system default is active"
+    );
+    assert!(
+        !has_click(&fallback_reset),
+        "Clear fallback must be disabled when no fallback font is set"
+    );
+
+    // Resize tall enough that both Appearance and About controls are visible in viewport.
+    cx.simulate_resize(gpui::size(px(1920.), px(1200.)));
+    for _ in 0..4 {
+        redraw(cx);
+    }
+
+    for selector in ["settings-open-repository", "settings-open-releases"] {
+        let center = bounds(cx, selector).center();
+        assert_eq!(
+            hovered_cursor(cx, center).as_deref(),
+            Some("PointingHand"),
+            "{selector} must show PointingHand cursor"
+        );
+    }
+    for selector in ["settings-font-family-reset", "settings-font-fallback-reset"] {
+        let center = bounds(cx, selector).center();
+        let cursor = hovered_cursor(cx, center);
+        assert!(
+            matches!(cursor.as_deref(), None | Some("Arrow")),
+            "{selector} must keep default Arrow cursor, got {cursor:?}"
+        );
+    }
+
+    // Clicking Open on GitHub opens the repository URL.
+    click_on(cx, "settings-open-repository");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some(skillport_desktop::updater::REPO_URL)
+    );
+
+    // Selecting a primary and fallback font enables both reset buttons.
+    click_on(cx, "settings-font-family");
+    cx.simulate_input("Microsoft YaHei");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    click_on(cx, "settings-font-fallback");
+    cx.simulate_input("SimSun");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    redraw(cx);
+
+    let tree = read_a11y(cx);
+    assert!(
+        has_click(&find_node(&tree, "Use system font")),
+        "Use system font must become interactive after selecting a font"
+    );
+    assert!(
+        has_click(&find_node(&tree, "Clear fallback")),
+        "Clear fallback must become interactive after selecting a fallback"
+    );
+    for selector in ["settings-font-family-reset", "settings-font-fallback-reset"] {
+        let center = bounds(cx, selector).center();
+        let cursor = hovered_cursor(cx, center);
+        assert!(
+            matches!(cursor.as_deref(), None | Some("Arrow")),
+            "enabled {selector} must still keep default Arrow cursor, got {cursor:?}"
+        );
+    }
 }

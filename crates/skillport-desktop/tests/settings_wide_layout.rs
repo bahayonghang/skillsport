@@ -222,6 +222,10 @@ fn appearance_uses_two_column_grid_and_side_by_side_specimen_when_wide_and_folds
         "Specimen pane should sit beside font pickers when wide: family={family:?}, specimen={specimen:?}"
     );
     assert!(
+        (specimen.size.width - px(320.)).abs() <= px(4.),
+        "Wide live Specimen pane should be 320 px wide: specimen={specimen:?}"
+    );
+    assert!(
         specimen.origin.y < fallback.bottom(),
         "Specimen pane should align vertically beside font pickers: fallback={fallback:?}, specimen={specimen:?}"
     );
@@ -303,30 +307,46 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     wait_for(cx, "title-update");
     open_settings(&harness, cx);
 
-    // Tab 1: General & Appearance (includes About & Updates)
+    // Tab 1: General & Appearance (includes unwrapped About & Updates)
     resize_and_settle(cx, 1920., 1080.);
     wait_for(cx, "update-offer");
+    assert!(
+        cx.debug_bounds("setting-about-toggle").is_none(),
+        "About must not be wrapped in a collapsible SettingExpander shell (#193)"
+    );
     let detail = bounds(cx, "settings-detail");
+    let about_header = bounds(cx, "setting-about");
     let version = bounds(cx, "setting-about-version");
     let onboarding = bounds(cx, "setting-about-onboarding");
     let data_dir = bounds(cx, "setting-about-data-dir");
     let repo = bounds(cx, "setting-about-repository");
+    let updates = bounds(cx, "setting-about-updates");
     let offer = bounds(cx, "update-offer");
     assert!(
+        version.origin.y >= about_header.bottom() - px(1.),
+        "About section header should sit above Version card: header={about_header:?}, version={version:?}"
+    );
+    assert!(
         (version.origin.y - onboarding.origin.y).abs() <= px(2.)
-            && version.right() <= onboarding.origin.x + px(1.),
-        "Version & Onboarding should pair when wide: version={version:?}, onboarding={onboarding:?}"
+            && onboarding.origin.x - version.right() >= px(8.)
+            && (version.size.height - onboarding.size.height).abs() <= px(2.),
+        "Version & Onboarding should pair as balanced 2-col cards when wide: version={version:?}, onboarding={onboarding:?}"
     );
     assert!(
         (data_dir.origin.y - repo.origin.y).abs() <= px(2.)
-            && data_dir.right() <= repo.origin.x + px(1.),
-        "Data folder & Repository should pair when wide: data_dir={data_dir:?}, repo={repo:?}"
+            && repo.origin.x - data_dir.right() >= px(8.)
+            && (data_dir.size.height - repo.size.height).abs() <= px(2.),
+        "Data folder & Repository should pair as balanced 2-col cards when wide: data_dir={data_dir:?}, repo={repo:?}"
+    );
+    assert!(
+        updates.origin.y >= repo.bottom() - px(1.),
+        "Updates card should sit below Data folder & Repository: repo={repo:?}, updates={updates:?}"
     );
     assert!(
         offer.size.height < px(30.),
         "update-offer must stay single-line (< 30 px): {offer:?}"
     );
-    assert_within_x(bounds(cx, "setting-about-updates"), detail, "wide updates");
+    assert_within_x(updates, detail, "wide updates");
 
     resize_and_settle(cx, 760., 800.);
     let detail = bounds(cx, "settings-detail");

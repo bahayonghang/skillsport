@@ -1,6 +1,6 @@
 //! About > Updates (spec §7.3). Only the fixed releases page is clickable.
 use gpui::{
-    AnyElement, App, InteractiveElement as _, ParentElement as _, Role, SharedString,
+    App, InteractiveElement as _, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _,
 };
 
@@ -59,7 +59,7 @@ fn progress(value: Progress) -> (SharedString, Option<f32>) {
     )
 }
 
-pub(super) fn row(page: &SettingsPage, cx: &App) -> AnyElement {
+pub(super) fn row(page: &SettingsPage, cx: &App) -> SettingRow {
     let updates = page.deps.updates.clone();
     let state = updates.read(cx).state();
     let tokens = theme::tokens(cx);
@@ -71,6 +71,7 @@ pub(super) fn row(page: &SettingsPage, cx: &App) -> AnyElement {
     let actions = gpui::div()
         .flex()
         .flex_wrap()
+        .items_center()
         .gap(spacing::SM)
         .child(
             gpui::div()
@@ -119,15 +120,19 @@ pub(super) fn row(page: &SettingsPage, cx: &App) -> AnyElement {
             row.body(
                 summary
                     .id("update-progress")
+                    .debug_selector(|| "update-progress".into())
                     .role(Role::Status)
                     .flex()
                     .flex_col()
+                    .w_full()
                     .gap(spacing::SM)
                     .child(text.clone())
-                    .children(
-                        fraction
-                            .map(|ratio| ProgressBar::new("settings-update-progress", ratio, text)),
-                    ),
+                    .children(fraction.map(|ratio| {
+                        gpui::div()
+                            .debug_selector(|| "settings-update-progress".into())
+                            .w_full()
+                            .child(ProgressBar::new("settings-update-progress", ratio, text))
+                    })),
             )
         }
         State::Available(release) => {
@@ -192,10 +197,20 @@ pub(super) fn row(page: &SettingsPage, cx: &App) -> AnyElement {
                             ),
                     )
                 }
-                Delivery::DownloadPage => details.child(t(k::manual)),
-                Delivery::MissingKey => details.child(failure(UpdateError::PublicKey)),
+                Delivery::DownloadPage => details.child(
+                    gpui::div()
+                        .debug_selector(|| "settings-update-manual".into())
+                        .text_color(tokens.muted)
+                        .child(t(k::manual)),
+                ),
+                Delivery::MissingKey => details.child(
+                    gpui::div()
+                        .debug_selector(|| "settings-update-missing-key".into())
+                        .text_color(tokens.danger)
+                        .child(failure(UpdateError::PublicKey)),
+                ),
             })
         }
     };
-    page.anchor("about-updates", row)
+    row
 }
