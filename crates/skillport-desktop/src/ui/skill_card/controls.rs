@@ -191,7 +191,6 @@ fn button(
             .id(id)
             .role(Role::Button)
             .track_focus(&focus.clone().tab_stop(true))
-            .cursor_pointer()
             .on_click(isolated(click));
         if state::focus_visible(&focus, window) {
             button = button.shadow(state::ring(tokens.accent));

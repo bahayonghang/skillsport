@@ -352,7 +352,6 @@ impl Page {
             .aria_position_in_set(i + 1)
             .aria_size_of_set(self.rank.len())
             .rounded(radius::CONTROL)
-            .cursor_pointer()
             .hover(move |s| s.bg(tokens.hover))
             .on_click(cx.listener(move |p, _, w, cx| p.select_rank(i, w, cx)));
         let active = self.at() == i;

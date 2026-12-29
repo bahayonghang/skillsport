@@ -194,6 +194,8 @@ mod tests {
         }
         let component = IconName::LayoutDashboard.path();
         assert!(matches!(AppAssets.load(&component), Ok(Some(_))));
+        let external_link = IconName::ExternalLink.path();
+        assert!(matches!(AppAssets.load(&external_link), Ok(Some(_))));
         // Outside the manifest and the default bundle: not served.
         assert!(!matches!(
             AppAssets.load(Glyph::Anchor.path().as_ref()),

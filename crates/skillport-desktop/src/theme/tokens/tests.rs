@@ -294,3 +294,40 @@ fn bulk_dock_clearance_enforces_floor_and_grows_for_wrapped_heights() {
     assert_eq!(size::bulk_dock_clearance(gpui::px(90.)), gpui::px(122.));
     assert_eq!(size::bulk_dock_clearance(gpui::px(90.2)), gpui::px(123.));
 }
+
+#[test]
+fn shared_control_surfaces_stay_opaque_distinct_and_recede_when_disabled() {
+    use crate::theme::contrast::contrast_ratio;
+    for mode in [super::Mode::Light, super::Mode::Dark] {
+        let mica = Tokens::for_mode(mode);
+        let opaque = mica.opaque();
+        assert!(!mica.control_bg.is_opaque());
+        assert!(opaque.control_bg.is_opaque());
+        assert!(opaque.control_hover().is_opaque());
+        assert!(opaque.control_pressed().is_opaque());
+        assert!(opaque.control_border().is_opaque());
+        assert!(opaque.control_disabled().is_opaque());
+        assert!(opaque.control_disabled_border().is_opaque());
+        assert!(opaque.danger_ghost_hover().is_opaque());
+        assert!(opaque.danger_ghost_pressed().is_opaque());
+
+        for tokens in [mica, opaque] {
+            let card = tokens.card_bg.over(tokens.window_bg);
+            let rest = tokens.control_bg.over(card);
+            let hover = tokens.control_hover().over(card);
+            let pressed = tokens.control_pressed().over(card);
+            let disabled = tokens.control_disabled().over(card);
+            assert_ne!(rest, card);
+            assert_ne!(hover, rest);
+            assert_ne!(pressed, rest);
+            assert_ne!(pressed, hover);
+            assert_ne!(disabled, rest);
+            assert!(contrast_ratio(tokens.ink, rest) >= 4.5);
+            assert!(contrast_ratio(tokens.ink, hover) >= 4.5);
+            assert!(contrast_ratio(tokens.ink, pressed) >= 4.5);
+            assert!(contrast_ratio(tokens.muted, disabled) >= 4.5);
+            assert!(contrast_ratio(tokens.danger, tokens.danger_ghost_hover().over(card)) >= 4.5);
+            assert!(contrast_ratio(tokens.danger, tokens.danger_ghost_pressed().over(card)) >= 4.5);
+        }
+    }
+}

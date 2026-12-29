@@ -5,11 +5,14 @@
 mod support;
 
 use gpui::{
-    Context, FocusHandle, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext,
-    Window,
+    Context, FocusHandle, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
+    Pixels, Render, Styled as _, TestAppContext, VisualTestContext, Window,
 };
-use skillport_desktop::ui::{Button, Checkbox, IconButton, IconName, Segmented, Switch};
-use support::ui::{bounds, focus, is_focused, mount, press, Log};
+use skillport_desktop::ui::{
+    Button, ButtonVariant, Checkbox, ExternalLink, Glyph, IconButton, IconName, PageHeader,
+    Segmented, Switch,
+};
+use support::ui::{bounds, click, focus, is_focused, mount, press, redraw, Log};
 
 struct Controls {
     go: FocusHandle,
@@ -230,4 +233,271 @@ fn a_long_label_is_cut_to_the_width_of_its_checkbox(cx: &mut TestAppContext) {
     let (_, cx) = mount(cx, |_, _| Narrow);
     let label = bounds(cx, "toggle-label");
     assert!(label.right() <= gpui::px(160.), "{label:?}");
+}
+
+fn hovered_cursor(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) -> Option<String> {
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    redraw(cx);
+    let id = cx.update(|window, _| window.window_handle().window_id().as_u64());
+    cx.read(|cx| {
+        cx.debug_state()["windows"]
+            .as_array()?
+            .iter()
+            .find(|w| w["id"].as_u64() == Some(id))?["cursor_style"]
+            .as_str()
+            .map(ToOwned::to_owned)
+    })
+}
+
+struct ButtonSemanticsHarness {
+    secondary_focus: FocusHandle,
+    danger_focus: FocusHandle,
+    link_focus: FocusHandle,
+    disabled_link_focus: FocusHandle,
+    log: Log,
+}
+
+impl Render for ButtonSemanticsHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let log_secondary = self.log.clone();
+        let log_danger = self.log.clone();
+        let log_glyph_sec = self.log.clone();
+        let log_glyph_danger = self.log.clone();
+        let log_glyph_link = self.log.clone();
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(gpui::px(8.))
+            .p(gpui::px(12.))
+            .child(
+                gpui::div().debug_selector(|| "btn-secondary".into()).child(
+                    Button::new("btn-secondary", "Secondary action")
+                        .track_focus(&self.secondary_focus)
+                        .on_click(move |_, _, _| log_secondary.push("secondary")),
+                ),
+            )
+            .child(
+                gpui::div()
+                    .debug_selector(|| "btn-danger-ghost".into())
+                    .child(
+                        Button::new("btn-danger-ghost", "Delete item")
+                            .danger_ghost()
+                            .track_focus(&self.danger_focus)
+                            .on_click(move |_, _, _| log_danger.push("danger-ghost")),
+                    ),
+            )
+            .child(
+                gpui::div()
+                    .debug_selector(|| "btn-danger-ghost-disabled".into())
+                    .child(
+                        Button::new("btn-danger-ghost-disabled", "Delete disabled")
+                            .danger_ghost()
+                            .disabled(true)
+                            .on_click(|_, _, _| panic!("disabled danger ghost never clicks")),
+                    ),
+            )
+            .child(
+                gpui::div().debug_selector(|| "ext-enabled".into()).child(
+                    ExternalLink::new(
+                        "ext-enabled",
+                        "Open repository",
+                        "https://example.com/skillsport",
+                    )
+                    .track_focus(&self.link_focus),
+                ),
+            )
+            .child(
+                gpui::div().debug_selector(|| "ext-disabled".into()).child(
+                    ExternalLink::new(
+                        "ext-disabled",
+                        "Disabled external link",
+                        "https://example.com/disabled",
+                    )
+                    .disabled(true)
+                    .track_focus(&self.disabled_link_focus),
+                ),
+            )
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_row()
+                    .gap(gpui::px(8.))
+                    .child(
+                        gpui::div()
+                            .debug_selector(|| "glyph-secondary".into())
+                            .child(
+                                PageHeader::glyph_icon_button(
+                                    "glyph-secondary",
+                                    Glyph::Download,
+                                    "Download",
+                                )
+                                .variant(ButtonVariant::Secondary)
+                                .on_click(move |_, _, _| log_glyph_sec.push("glyph-secondary")),
+                            ),
+                    )
+                    .child(
+                        gpui::div().debug_selector(|| "glyph-danger".into()).child(
+                            PageHeader::glyph_icon_button(
+                                "glyph-danger",
+                                Glyph::BrushCleaning,
+                                "Clean",
+                            )
+                            .variant(ButtonVariant::DangerGhost)
+                            .on_click(move |_, _, _| log_glyph_danger.push("glyph-danger")),
+                        ),
+                    )
+                    .child(
+                        gpui::div().debug_selector(|| "glyph-link".into()).child(
+                            PageHeader::glyph_icon_button(
+                                "glyph-link",
+                                Glyph::ArrowUpRight,
+                                "Open external",
+                            )
+                            .variant(ButtonVariant::ExternalLink)
+                            .on_click(move |_, _, _| log_glyph_link.push("glyph-link")),
+                        ),
+                    )
+                    .child(
+                        gpui::div()
+                            .debug_selector(|| "glyph-link-disabled".into())
+                            .child(
+                                PageHeader::glyph_icon_button(
+                                    "glyph-link-disabled",
+                                    Glyph::ArrowUpRight,
+                                    "Disabled external",
+                                )
+                                .variant(ButtonVariant::ExternalLink)
+                                .disabled(true)
+                                .on_click(|_, _, _| panic!("disabled glyph button never clicks")),
+                            ),
+                    ),
+            )
+    }
+}
+
+#[gpui::test]
+fn external_link_and_button_variants_honor_roles_cursors_and_keyboard(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let recorder = log.clone();
+    let (view, cx) = mount(cx, move |_, cx| ButtonSemanticsHarness {
+        secondary_focus: cx.focus_handle(),
+        danger_focus: cx.focus_handle(),
+        link_focus: cx.focus_handle(),
+        disabled_link_focus: cx.focus_handle(),
+        log: recorder,
+    });
+    cx.simulate_accessibility_activation();
+    redraw(cx);
+
+    let tree_json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree is active");
+    let tree: serde_json::Value = serde_json::from_str(&tree_json).unwrap();
+    let find_node = |label: &str| {
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|node| node["aria"]["label"].as_str() == Some(label))
+            .unwrap_or_else(|| panic!("missing a11y node for {label:?}"))
+    };
+
+    let has_click = |label: &str| {
+        find_node(label)["aria"]["on_action"]
+            .as_array()
+            .is_some_and(|actions| actions.iter().any(|a| a.as_str() == Some("Click")))
+    };
+
+    assert_eq!(find_node("Secondary action")["aria"]["role"], "Button");
+    assert!(has_click("Secondary action"));
+    assert_eq!(find_node("Delete item")["aria"]["role"], "Button");
+    assert!(has_click("Delete item"));
+    assert_eq!(find_node("Open repository")["aria"]["role"], "Link");
+    assert!(has_click("Open repository"));
+    assert_eq!(find_node("Disabled external link")["aria"]["role"], "Link");
+    assert!(!has_click("Disabled external link"));
+    assert_eq!(find_node("Download")["aria"]["role"], "Button");
+    assert!(has_click("Download"));
+    assert_eq!(find_node("Clean")["aria"]["role"], "Button");
+    assert!(has_click("Clean"));
+    assert_eq!(find_node("Open external")["aria"]["role"], "Link");
+    assert!(has_click("Open external"));
+    assert_eq!(find_node("Disabled external")["aria"]["role"], "Link");
+    assert!(!has_click("Disabled external"));
+
+    // DA15 cursor contract: only interactive ExternalLink uses PointingHand.
+    // Check ExternalLink first so the platform cursor transitions to PointingHand,
+    // then verify every non-link and disabled control resets back to the default cursor.
+    for selector in ["ext-enabled", "glyph-link"] {
+        let center = bounds(cx, selector).center();
+        assert_eq!(
+            hovered_cursor(cx, center).as_deref(),
+            Some("PointingHand"),
+            "{selector} must show PointingHand cursor"
+        );
+    }
+    for selector in [
+        "btn-secondary",
+        "btn-danger-ghost",
+        "btn-danger-ghost-disabled",
+        "ext-disabled",
+        "glyph-secondary",
+        "glyph-danger",
+        "glyph-link-disabled",
+    ] {
+        let center = bounds(cx, selector).center();
+        let cursor = hovered_cursor(cx, center);
+        assert!(
+            matches!(cursor.as_deref(), None | Some("Arrow")),
+            "{selector} must keep default Arrow cursor, got {cursor:?}"
+        );
+    }
+
+    // Disabled controls ignore clicks; enabled ExternalLink opens its URL.
+    let disabled_link = bounds(cx, "ext-disabled").center();
+    click(cx, disabled_link.x, disabled_link.y);
+    assert!(cx.opened_url().is_none());
+
+    let enabled_link = bounds(cx, "ext-enabled").center();
+    click(cx, enabled_link.x, enabled_link.y);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://example.com/skillsport")
+    );
+
+    // Keyboard activation and Tab skipping disabled controls.
+    let secondary_focus = cx.update(|_, cx| view.read(cx).secondary_focus.clone());
+    let danger_focus = cx.update(|_, cx| view.read(cx).danger_focus.clone());
+    let link_focus = cx.update(|_, cx| view.read(cx).link_focus.clone());
+    let disabled_link_focus = cx.update(|_, cx| view.read(cx).disabled_link_focus.clone());
+
+    focus(cx, &secondary_focus);
+    press(cx, "enter tab");
+    assert!(is_focused(cx, &danger_focus));
+    press(cx, "space tab");
+    assert!(
+        is_focused(cx, &link_focus),
+        "Tab skips disabled DangerGhost"
+    );
+    press(cx, "tab");
+    assert!(
+        !is_focused(cx, &disabled_link_focus),
+        "Tab skips disabled ExternalLink"
+    );
+
+    for selector in ["glyph-secondary", "glyph-danger", "glyph-link"] {
+        let pt = bounds(cx, selector).center();
+        click(cx, pt.x, pt.y);
+    }
+    assert_eq!(
+        log.entries(),
+        [
+            "secondary",
+            "danger-ghost",
+            "glyph-secondary",
+            "glyph-danger",
+            "glyph-link"
+        ]
+    );
 }

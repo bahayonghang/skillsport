@@ -3773,6 +3773,8 @@
     "secondary": "次要",
     "ghost": "无边框",
     "destructive": "危险",
+    "dangerGhost": "危险幽灵",
+    "externalLink": "外部链接",
     "iconButtons": "图标按钮",
     "stateDefault": "默认",
     "stateHover": "悬停",

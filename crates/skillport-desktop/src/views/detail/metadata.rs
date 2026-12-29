@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     i18n::keys::{central, platform},
-    ui::{with_tooltip, Badge, Select},
+    ui::{with_tooltip, Badge, ExternalLink, Select},
 };
 
 /// A repository name should never turn into a file or application link.
@@ -121,11 +121,11 @@ impl SkillDetailView {
                 repo.owner.as_deref(),
                 repo.repo.as_deref(),
             ) {
-                card = card.child(
-                    Button::new("detail-github", t(strings::openGithubRepo))
-                        .ghost()
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                );
+                card = card.child(ExternalLink::new(
+                    "detail-github",
+                    t(strings::openGithubRepo),
+                    url,
+                ));
             }
         }
         if let Some(path) = &skill.source_path {

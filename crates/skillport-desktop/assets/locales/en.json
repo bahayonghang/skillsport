@@ -3773,6 +3773,8 @@
     "secondary": "Secondary",
     "ghost": "Ghost",
     "destructive": "Destructive",
+    "dangerGhost": "Danger ghost",
+    "externalLink": "External link",
     "iconButtons": "Icon buttons",
     "stateDefault": "Default",
     "stateHover": "Hover",

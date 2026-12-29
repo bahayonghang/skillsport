@@ -699,10 +699,10 @@ fn assert_whole_card_opens_detail<S: Scenario>(
 ) {
     let (view, cx) = mount_cards(cx, presentation, cards, |list| list);
     let body = card_body_point(cx, key, presentation);
-    assert_eq!(
-        hovered_cursor(cx, body).as_deref(),
-        Some("PointingHand"),
-        "{label} ({presentation:?}): detail-capable card root must show pointer cursor"
+    let cursor = hovered_cursor(cx, body);
+    assert!(
+        matches!(cursor.as_deref(), None | Some("Arrow")),
+        "{label} ({presentation:?}): desktop in-app card root must keep default Arrow cursor (DA15), got {cursor:?}"
     );
     cx.simulate_click(body, Modifiers::default());
     redraw(cx);
@@ -804,10 +804,10 @@ fn project_card_plain_click_takes_focus_and_opens_its_detail_once(cx: &mut TestA
         );
         let (view, cx) = mount_cards(cx, presentation, vec![card], |list| list);
         let body = card_body_point(cx, "proj0", presentation);
-        assert_eq!(
-            hovered_cursor(cx, body).as_deref(),
-            Some("PointingHand"),
-            "ProjectCard ({presentation:?}) opens its detail and must show it"
+        let cursor = hovered_cursor(cx, body);
+        assert!(
+            matches!(cursor.as_deref(), None | Some("Arrow")),
+            "ProjectCard ({presentation:?}) keeps default Arrow cursor (DA15), got {cursor:?}"
         );
         let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
         for modifiers in [Modifiers::shift(), secondary] {
@@ -951,9 +951,10 @@ fn title_plain_click_emits_detail_once_preserves_link_a11y_and_selection(cx: &mu
         assert_eq!(selected(&view, cx), ["k0"]);
 
         let title = get(cx, "skill-card-name-k1".into());
-        assert_eq!(
-            hovered_cursor(cx, title.center()).as_deref(),
-            Some("PointingHand")
+        let cursor = hovered_cursor(cx, title.center());
+        assert!(
+            matches!(cursor.as_deref(), None | Some("Arrow")),
+            "({presentation:?}) in-app card title keeps default Arrow cursor (DA15), got {cursor:?}"
         );
         click_with(cx, title, Modifiers::default());
         let recorded = events(&view, cx);

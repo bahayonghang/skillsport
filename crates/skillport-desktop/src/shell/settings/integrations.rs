@@ -14,7 +14,9 @@ use crate::i18n::{
 };
 use crate::models::settings_data::{AiTest, IntegrationsModel, Load, PatTest, SecretStatus};
 use crate::theme::tokens::{settings as geo, spacing};
-use crate::ui::{Button, Dialog, DialogAction, InputState, Select, SettingRow, Switch};
+use crate::ui::{
+    Button, Dialog, DialogAction, ExternalLink, InputState, Select, SettingRow, Switch,
+};
 use crate::views::settings::{
     ai::{self, Protocol, Region, TagPacing, PROVIDERS},
     catalog::expander::{AI_PROVIDER, GITHUB_PAT},
@@ -344,11 +346,7 @@ fn secret_row(page: &SettingsPage, ai_key: bool, cx: &App) -> AnyElement {
     let provider = ai::provider(&form.provider);
     if ai_key {
         if let Some(url) = provider.and_then(|p| p.key_url(form.region)) {
-            buttons = buttons.child(
-                Button::new("ai-get-key", t(k::aiApiKeyGetLink))
-                    .ghost()
-                    .on_click(move |_, _, cx| cx.open_url(url)),
-            );
+            buttons = buttons.child(ExternalLink::new("ai-get-key", t(k::aiApiKeyGetLink), url));
         }
         if let Some(fp) = status.and_then(|s| s.fingerprint.as_deref()) {
             content = content.child(note(

@@ -191,6 +191,54 @@ fn opaque_leaves_every_surface_fully_opaque() {
             "{name} opaque dialog surface_hairline"
         );
 
+        assert!(
+            tokens.control_bg.alpha() > 0.0 && tokens.control_bg.alpha() < 1.0,
+            "{name} Mica control_bg must be translucent: {}",
+            tokens.control_bg
+        );
+        assert_eq!(opaque.control_bg.alpha(), 1.0, "{name} opaque control_bg");
+        assert_ne!(
+            opaque.control_bg, opaque.card_bg,
+            "{name} opaque control_bg must remain distinct from card_bg"
+        );
+        for (label, tint) in [
+            ("control_hover", opaque.control_hover()),
+            ("control_pressed", opaque.control_pressed()),
+            ("control_border", opaque.control_border()),
+            ("control_disabled", opaque.control_disabled()),
+            ("control_disabled_border", opaque.control_disabled_border()),
+            ("danger_ghost_hover", opaque.danger_ghost_hover()),
+            ("danger_ghost_pressed", opaque.danger_ghost_pressed()),
+        ] {
+            assert_eq!(tint.alpha(), 1.0, "{name} opaque {label} must be solid");
+        }
+        for chain in [tokens, opaque] {
+            let card = chain.card_bg.over(chain.window_bg);
+            let rest = chain.control_bg.over(card);
+            let hover = chain.control_hover().over(card);
+            let pressed = chain.control_pressed().over(card);
+            let disabled = chain.control_disabled().over(card);
+            assert_ne!(rest, card, "{name}: control_bg must differ from card_bg");
+            assert_ne!(hover, rest, "{name}: control_hover must differ from rest");
+            assert_ne!(
+                pressed, rest,
+                "{name}: control_pressed must differ from rest"
+            );
+            assert_ne!(
+                pressed, hover,
+                "{name}: control_pressed must differ from hover"
+            );
+            assert_ne!(
+                disabled, rest,
+                "{name}: control_disabled must differ from rest"
+            );
+            assert_ne!(
+                chain.control_border().over(card),
+                chain.control_disabled_border().over(card),
+                "{name}: control_border must differ from control_disabled_border"
+            );
+        }
+
         for wash in [
             Role::WarningWash,
             Role::SecondaryWash,

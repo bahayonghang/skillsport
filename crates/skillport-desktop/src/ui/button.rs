@@ -1,9 +1,11 @@
-//! Button (primary / secondary / ghost / destructive) and IconButton.
+//! Button (`Primary` / `Secondary` / `Ghost` / `Destructive` / `DangerGhost` /
+//! `ExternalLink`) and `IconButton`.
 //!
 //! Self-drawn on a focusable `div`: `Enter` / `Space` activate through GPUI's
 //! keyboard click, the 2 px inset ring shows only for keyboard focus, and a
 //! disabled button leaves the tab order. An icon-only button must carry a
 //! tooltip and an accessible name, so [`IconButton::new`] takes the label.
+//! All variants share [`button_palette`] with [`super::page_header::GlyphIconButton`].
 
 use std::rc::Rc;
 
@@ -14,6 +16,7 @@ use gpui::{
 };
 use gpui_base::{A11yDisabledExt as _, Selectable};
 
+use super::external_link::apply_external_link_semantics;
 use super::icon::{Icon, IconName};
 use super::progress::Spinner;
 use super::state::{self, Preview};
@@ -29,58 +32,115 @@ pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub enum ButtonVariant {
     /// `accent` fill; at most one per page header (`DESIGN.md` "App Shell").
     Primary,
-    /// `card-bg` fill with a decorative hairline.
+    /// Dedicated neutral `control-bg` surface with a subtle `control_border`
+    /// hairline (distinct from `card-bg`, softer than 3:1 `control-edge`).
     #[default]
     Secondary,
-    /// Transparent until hovered; toolbars, menus triggers, icon buttons.
+    /// Transparent until hovered; toolbars, menu triggers, icon buttons.
     Ghost,
-    /// `danger` fill for irreversible actions.
+    /// `danger` fill for irreversible modal / bulk confirmations.
     Destructive,
+    /// Transparent until hovered (`danger` ink + `danger-wash` hover/pressed);
+    /// inline destructive actions (`Delete`, `Clear token`, `Clear key`).
+    DangerGhost,
+    /// Transparent until hovered (`accent-text` + external-link glyph +
+    /// `Role::Link` + sole allowed pointer cursor); actions opening a browser URL.
+    ExternalLink,
 }
 
-/// Fills for one variant, from the tokens of the current chain.
-struct Palette {
-    bg: Tint,
-    hover: Tint,
-    active: Tint,
-    fg: Tint,
-    edge: Option<Tint>,
+impl ButtonVariant {
+    pub const ALL: [Self; 6] = [
+        Self::Primary,
+        Self::Secondary,
+        Self::Ghost,
+        Self::Destructive,
+        Self::DangerGhost,
+        Self::ExternalLink,
+    ];
+}
+
+/// Resolved fills, edges and text colours for one [`ButtonVariant`], shared by
+/// [`Button`], [`IconButton`], [`super::page_header::GlyphIconButton`], and
+/// the four-chain contrast gate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ButtonPalette {
+    pub bg: Tint,
+    pub hover: Tint,
+    pub active: Tint,
+    pub fg: Tint,
+    pub edge: Option<Tint>,
+    pub disabled_bg: Tint,
+    pub disabled_fg: Tint,
+    pub disabled_edge: Option<Tint>,
     /// Focus ring: `accent`, or `on-accent` inside an accent / danger fill.
-    ring: Tint,
-    /// Loading spinner: `accent`, or `on-accent` on a fill.
-    spinner: Tint,
+    pub ring: Tint,
+    /// Loading spinner: `accent`, `danger`, `accent-text`, or `on-accent` on a fill.
+    pub spinner: Tint,
 }
 
-fn palette(variant: ButtonVariant, tokens: &Tokens) -> Palette {
-    let filled = |fill: Tint| Palette {
+pub fn button_palette(variant: ButtonVariant, tokens: &Tokens) -> ButtonPalette {
+    let filled = |fill: Tint| ButtonPalette {
         bg: fill,
         hover: tokens.fill_hover(fill),
         active: tokens.fill_pressed(fill),
         fg: tokens.on_accent,
         edge: None,
+        disabled_bg: tokens.control_disabled(),
+        disabled_fg: tokens.muted,
+        disabled_edge: Some(tokens.control_disabled_border()),
         ring: tokens.on_accent,
         spinner: tokens.on_accent,
     };
     match variant {
         ButtonVariant::Primary => filled(tokens.accent),
         ButtonVariant::Destructive => filled(tokens.danger),
-        ButtonVariant::Secondary => Palette {
-            bg: tokens.card_bg,
-            hover: tokens.hover.over(tokens.card_bg),
-            active: tokens.pressed.over(tokens.card_bg),
+        ButtonVariant::Secondary => ButtonPalette {
+            bg: tokens.control_bg,
+            hover: tokens.control_hover(),
+            active: tokens.control_pressed(),
             fg: tokens.ink,
-            edge: Some(tokens.border),
+            edge: Some(tokens.control_border()),
+            disabled_bg: tokens.control_disabled(),
+            disabled_fg: tokens.muted,
+            disabled_edge: Some(tokens.control_disabled_border()),
             ring: tokens.accent,
             spinner: tokens.accent,
         },
-        ButtonVariant::Ghost => Palette {
+        ButtonVariant::Ghost => ButtonPalette {
             bg: Tint::TRANSPARENT,
             hover: tokens.hover,
             active: tokens.pressed,
             fg: tokens.ink,
             edge: None,
+            disabled_bg: Tint::TRANSPARENT,
+            disabled_fg: tokens.muted,
+            disabled_edge: None,
             ring: tokens.accent,
             spinner: tokens.accent,
+        },
+        ButtonVariant::DangerGhost => ButtonPalette {
+            bg: Tint::TRANSPARENT,
+            hover: tokens.danger_ghost_hover(),
+            active: tokens.danger_ghost_pressed(),
+            fg: tokens.danger,
+            edge: None,
+            disabled_bg: Tint::TRANSPARENT,
+            disabled_fg: tokens.muted,
+            disabled_edge: None,
+            ring: tokens.accent,
+            spinner: tokens.danger,
+        },
+        ButtonVariant::ExternalLink => ButtonPalette {
+            bg: Tint::TRANSPARENT,
+            hover: tokens.hover,
+            active: tokens.pressed,
+            fg: tokens.accent_text,
+            edge: None,
+            disabled_bg: Tint::TRANSPARENT,
+            disabled_fg: tokens.muted,
+            disabled_edge: None,
+            ring: tokens.accent,
+            spinner: tokens.accent_text,
         },
     }
 }
@@ -123,13 +183,10 @@ impl Frame {
     fn root(self, square: bool, window: &mut Window, cx: &mut App) -> gpui::Stateful<gpui::Div> {
         let tokens = theme::tokens(cx);
         let focus = state::keyed_focus(&self.id, self.focus.clone(), window, cx);
-        let palette = palette(self.variant, &tokens);
+        let palette = button_palette(self.variant, &tokens);
         let interactive = !self.disabled && !self.loading;
         let bg = if self.disabled {
-            match self.variant {
-                ButtonVariant::Ghost => Tint::TRANSPARENT,
-                _ => tokens.hover,
-            }
+            palette.disabled_bg
         } else if self.selected || self.preview == Preview::Active {
             palette.active
         } else if self.preview == Preview::Hover {
@@ -138,16 +195,25 @@ impl Frame {
             palette.bg
         };
         let fg = if self.disabled {
-            tokens.muted
+            palette.disabled_fg
         } else {
             palette.fg
+        };
+        let edge = if self.disabled {
+            palette.disabled_edge
+        } else {
+            palette.edge
         };
         let ring = !self.disabled
             && (self.preview == Preview::FocusVisible || state::focus_visible(&focus, window));
 
-        let mut root = gpui::div()
-            .id(self.id)
-            .role(Role::Button)
+        let mut root = gpui::div().id(self.id);
+        root = if self.variant == ButtonVariant::ExternalLink {
+            apply_external_link_semantics(root, interactive)
+        } else {
+            root.role(Role::Button)
+        };
+        root = root
             .aria_label(self.accessible_name)
             .flex()
             .flex_row()
@@ -166,7 +232,7 @@ impl Frame {
         } else {
             root.px(spacing::MD)
         };
-        if let Some(edge) = palette.edge {
+        if let Some(edge) = edge {
             root = root.border_1().border_color(edge);
         }
         if let Some(expanded) = self.expanded {
@@ -246,6 +312,14 @@ impl Button {
 
     pub fn destructive(self) -> Self {
         self.variant(ButtonVariant::Destructive)
+    }
+
+    pub fn danger_ghost(self) -> Self {
+        self.variant(ButtonVariant::DangerGhost)
+    }
+
+    pub fn external_link(self) -> Self {
+        self.variant(ButtonVariant::ExternalLink)
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -336,7 +410,8 @@ impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.frame.disabled;
         let loading = self.frame.loading;
-        let spinner = palette(self.frame.variant, &theme::tokens(cx)).spinner;
+        let variant = self.frame.variant;
+        let spinner = button_palette(variant, &theme::tokens(cx)).spinner;
         let mut label_slot = gpui::div()
             .min_w_0()
             .overflow_hidden()
@@ -358,12 +433,13 @@ impl RenderOnce for Button {
             self.icon
                 .map(|icon| Icon::new(icon).size(size::ICON).into_any_element())
         };
+        let trailing = self.trailing.or_else(|| {
+            (variant == ButtonVariant::ExternalLink && self.trailing_element.is_none())
+                .then_some(IconName::ExternalLink)
+        });
         root.children(leading)
             .child(label_slot)
-            .children(
-                self.trailing
-                    .map(|icon| Icon::new(icon).size(size::ICON).into_any_element()),
-            )
+            .children(trailing.map(|icon| Icon::new(icon).size(size::ICON).into_any_element()))
             .children(self.trailing_element)
             .a11y_disabled(disabled)
     }
@@ -447,7 +523,7 @@ impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.frame.disabled;
         let loading = self.frame.loading;
-        let spinner = palette(self.frame.variant, &theme::tokens(cx)).spinner;
+        let spinner = button_palette(self.frame.variant, &theme::tokens(cx)).spinner;
         let label = self.label;
         let glyph = if loading {
             Spinner::new().color(spinner).into_any_element()

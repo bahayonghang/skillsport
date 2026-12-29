@@ -5,8 +5,11 @@
 
 mod support;
 
-use skillport_desktop::theme::contrast::{contrast_ratio, NON_TEXT_MIN, TEXT_MIN};
+use skillport_desktop::theme::contrast::{
+    contrast_ratio, relative_luminance, NON_TEXT_MIN, TEXT_MIN,
+};
 use skillport_desktop::theme::tokens::{Role, Tint, Tokens};
+use skillport_desktop::ui::{button_palette, ButtonVariant, GlyphIconButton};
 use support::design_md::{design_md, palette_tables, parse_color};
 
 fn chains() -> [(&'static str, Tokens); 4] {
@@ -86,6 +89,65 @@ impl Gate<'_> {
                 self.chain,
                 fg.over(bg)
             ));
+        }
+    }
+
+    fn check_buttons(&mut self, tokens: &Tokens, host_label: &str, host_bg: Tint) {
+        for variant in ButtonVariant::ALL {
+            let palette = button_palette(variant, tokens);
+            assert_eq!(
+                GlyphIconButton::palette(variant, tokens),
+                palette,
+                "{}: GlyphIconButton palette diverged from Button for {variant:?}",
+                self.chain
+            );
+            if tokens.is_opaque_chain() {
+                for (slot, tint) in [
+                    ("bg", palette.bg),
+                    ("hover", palette.hover),
+                    ("active", palette.active),
+                    ("disabled_bg", palette.disabled_bg),
+                ] {
+                    assert!(
+                        tint == Tint::TRANSPARENT || tint.is_opaque(),
+                        "{}: opaque {variant:?}.{slot} must be transparent or alpha == 1.0, got {tint}",
+                        self.chain
+                    );
+                }
+                for (slot, edge) in [
+                    ("edge", palette.edge),
+                    ("disabled_edge", palette.disabled_edge),
+                ] {
+                    if let Some(tint) = edge {
+                        assert!(
+                            tint.is_opaque(),
+                            "{}: opaque {variant:?}.{slot} must be alpha == 1.0, got {tint}",
+                            self.chain
+                        );
+                    }
+                }
+            }
+            let tag = format!("{variant:?}").to_ascii_lowercase();
+            for (state, bg) in [
+                ("rest", palette.bg),
+                ("hover", palette.hover),
+                ("pressed", palette.active),
+            ] {
+                self.check(
+                    &format!("{tag}-fg"),
+                    palette.fg,
+                    &format!("{tag}-{state}/{host_label}"),
+                    bg.over(host_bg),
+                    TEXT_MIN,
+                );
+            }
+            self.check(
+                &format!("{tag}-disabled-fg"),
+                palette.disabled_fg,
+                &format!("{tag}-disabled/{host_label}"),
+                palette.disabled_bg.over(host_bg),
+                TEXT_MIN,
+            );
         }
     }
 }
@@ -171,9 +233,64 @@ fn four_chains_pass_every_gate() {
             }
         }
 
+        // Shared button variants on setting cards (card-bg over window-bg),
+        // including Secondary surface/hairline separation and disabled distinction.
+        let card_ground = ground(&tokens, Role::CardBg);
+        gate.check_buttons(&tokens, "setting-card", card_ground);
+        let secondary = button_palette(ButtonVariant::Secondary, &tokens);
+        let sec_bg = secondary.bg.over(card_ground);
+        let sec_disabled_bg = secondary.disabled_bg.over(card_ground);
+        let sec_edge = secondary
+            .edge
+            .expect("Secondary button must carry a subtle hairline")
+            .over(card_ground);
+        let sec_disabled_edge = secondary
+            .disabled_edge
+            .expect("Disabled Secondary button must carry a softer hairline")
+            .over(card_ground);
+        assert_ne!(
+            sec_bg, card_ground,
+            "{chain}: Secondary button fill must be distinct from card-bg"
+        );
+        assert_ne!(
+            sec_bg, sec_disabled_bg,
+            "{chain}: disabled Secondary fill must differ from enabled fill"
+        );
+        assert_ne!(
+            secondary.fg, secondary.disabled_fg,
+            "{chain}: disabled Secondary text must differ from enabled text"
+        );
+        assert_ne!(
+            sec_edge, sec_disabled_edge,
+            "{chain}: disabled Secondary border must differ from enabled border"
+        );
+        let edge_ratio = contrast_ratio(sec_edge, card_ground);
+        assert!(
+            (1.15..NON_TEXT_MIN).contains(&edge_ratio),
+            "{chain}: Secondary hairline ({sec_edge} on {card_ground}) should be visible yet softer than 3:1 control-edge, got {edge_ratio:.2}"
+        );
+        if chain.starts_with("dark/") {
+            assert!(
+                relative_luminance(sec_bg) > relative_luminance(card_ground),
+                "{chain}: dark Secondary button should lift above card-bg"
+            );
+            assert!(
+                relative_luminance(sec_disabled_bg) < relative_luminance(sec_bg),
+                "{chain}: dark disabled Secondary button should recede below enabled state"
+            );
+        } else {
+            assert!(
+                relative_luminance(sec_bg) < relative_luminance(card_ground),
+                "{chain}: light Secondary button should separate from card-bg"
+            );
+            assert!(
+                relative_luminance(sec_disabled_bg) > relative_luminance(sec_bg),
+                "{chain}: light disabled Secondary button should recede toward card-bg"
+            );
+        }
+
         // StatTile surfaces: ink, muted, accent-text and secondary-text on
         // accent-wash, secondary-wash, tile-bg and hover over card-bg (>= 4.5).
-        let card_ground = ground(&tokens, Role::CardBg);
         for wash_role in [
             Role::AccentWash,
             Role::SecondaryWash,
@@ -304,21 +421,7 @@ fn four_chains_pass_every_gate() {
                     TEXT_MIN,
                 );
             }
-            for (state, fill) in [
-                ("button", tokens.card_bg),
-                ("button-hover", tokens.hover.over(tokens.card_bg)),
-                ("button-pressed", tokens.pressed.over(tokens.card_bg)),
-                ("ghost-hover", tokens.hover),
-                ("ghost-pressed", tokens.pressed),
-            ] {
-                gate.check(
-                    "ink",
-                    tokens.ink,
-                    &format!("{state}/{list_label}"),
-                    fill.over(list_bg),
-                    TEXT_MIN,
-                );
-            }
+            gate.check_buttons(&tokens, &list_label, list_bg);
             gate.check(
                 "control-edge",
                 tokens.control_edge,
@@ -480,51 +583,7 @@ fn four_chains_pass_every_gate() {
             dock_bg,
             NON_TEXT_MIN,
         );
-        for (variant, fill) in [
-            ("primary", tokens.accent),
-            ("primary-hover", tokens.fill_hover(tokens.accent)),
-            ("primary-pressed", tokens.fill_pressed(tokens.accent)),
-            ("destructive", tokens.danger),
-            ("destructive-hover", tokens.fill_hover(tokens.danger)),
-            ("destructive-pressed", tokens.fill_pressed(tokens.danger)),
-        ] {
-            gate.check(
-                "on-accent",
-                tokens.on_accent,
-                &format!("bulk-dock/{variant}"),
-                fill,
-                TEXT_MIN,
-            );
-        }
-        for (state, bg) in [
-            ("secondary", tokens.card_bg.over(dock_bg)),
-            (
-                "secondary-hover",
-                tokens.hover.over(tokens.card_bg).over(dock_bg),
-            ),
-            (
-                "secondary-pressed",
-                tokens.pressed.over(tokens.card_bg).over(dock_bg),
-            ),
-            ("ghost", dock_bg),
-            ("ghost-hover", tokens.hover.over(dock_bg)),
-            ("ghost-pressed", tokens.pressed.over(dock_bg)),
-        ] {
-            gate.check(
-                "ink",
-                tokens.ink,
-                &format!("bulk-dock/{state}"),
-                bg,
-                TEXT_MIN,
-            );
-        }
-        gate.check(
-            "muted",
-            tokens.muted,
-            "bulk-dock/disabled",
-            tokens.hover.over(dock_bg),
-            TEXT_MIN,
-        );
+        gate.check_buttons(&tokens, "bulk-dock", dock_bg);
 
         checked += gate.checked;
         failures.extend(gate.failures);

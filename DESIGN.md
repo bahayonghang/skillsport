@@ -22,6 +22,7 @@ colors:
   danger: "#B91C1C"
   danger-wash: "rgba(194,86,111,0.12)"
   accent-wash: "rgba(14,107,71,0.12)"
+  control-bg: "rgba(0,0,0,0.03)"
   secondary: "#6A58D6"
   secondary-text: "#5442BE"
   secondary-wash: "rgba(124,108,224,0.12)"
@@ -48,6 +49,7 @@ colors:
   danger-dark: "#FF99A4"
   danger-wash-dark: "rgba(255,143,163,0.12)"
   accent-wash-dark: "rgba(98,217,166,0.12)"
+  control-bg-dark: "rgba(255,255,255,0.09)"
   secondary-dark: "#A79BFF"
   secondary-text-dark: "#B9AEFF"
   secondary-wash-dark: "rgba(167,155,255,0.14)"
@@ -665,6 +667,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 | `info-wash` | `rgba(58,143,183,0.12)` | `rgba(124,196,228,0.12)` | 天蓝浅底；其上 `info-text` | 5.80 / 5.79 / 8.13 | 4.5 |
 | `danger-wash` | `rgba(194,86,111,0.12)` | `rgba(255,143,163,0.12)` | 错误浅底；其上 `danger` | 5.28 / 5.23 / 7.24 | 4.5 |
 | `accent-wash` | `rgba(14,107,71,0.12)` | `rgba(98,217,166,0.12)` | 已安装 / 完成浅底；其上 `accent-text` | 6.41 / 6.44 / — | 4.5 |
+| `control-bg` | `rgba(0,0,0,0.03)` | `rgba(255,255,255,0.09)` | 共享 `Secondary` 按钮独立中性控件面色（不透明链预合成到 `card-bg`，浅 `#F4F4F4` / 深 `#434343`）；配 `surface_hairline(control-bg)` 细描边 | 15.8 / 8.92 / —（`ink`） | 4.5 |
 
 - 不透明模式下，wash 必须预合成到其所在父表面后再参与渲染（`alpha == 1.0`），不得在半透明卡片上再叠半透明 wash 造成双重变暗。
 - 实现时这些 token 与 17 个规范 role 同住唯一的 Rust token 模块，并进入「浅色/深色 × Mica 参考/不透明」四链对比度测试。
@@ -691,6 +694,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - 长列表（技能、日志、导入预览、用量表）一律虚拟化，行高固定，加载用同高骨架。行宽由共用组件 `ui::virtual_list` 保证：每行至少与列表可视区同宽，页面不必声明，行尾操作因此靠右对齐。需要横向滚动的表格在行上用 `w` 或 `min_w` 声明更宽的行。行内容放不下时不会撑宽列表，长文字要在行内单行截断。
 - 数据表（技能使用页的“调用排名”和“未使用”）：表头高 32 px，固定在列表上方，`meta` + `muted`。行高 40 px，随字号增高，一行只放一行文字，行间用 1 px `divider`。每列的表头与内容共用同一宽度和对齐，数字右对齐，数量带千位分隔符，序号不带。主数值用 `ink` 加粗，其余数值和序号用 `meta` + `muted`。可排序的表头是按钮，当前列用 `ink`、加粗并带方向箭头。只有名称列伸缩，其余列宽取自 token 并随字号缩放。固定列里长度不定的名称（用户自定义的平台）单行截断，完整内容写进悬停提示。行没有点击动作时不加悬停底色和手形光标。宽度不足时按表声明的次序收起整列，内容移到悬停提示，不压窄列，也不裁切数值。比例条高 6 px，`accent` 填充在 `pressed` 轨道上，旁边必须有它表示的数字。
 - 交互控件都要有显式 `.id(...)`、角色与可访问名称；图标按钮必须有 tooltip 与可访问名称。
+- **共享按钮语义与 DA15 光标契约**：`ui::Button`、`ui::IconButton` 与页头 `ui::GlyphIconButton` 共用 `ui::button_palette`（六种变体：`Primary` / `Secondary` / `Ghost` / `Destructive` / `DangerGhost` / `ExternalLink`），均保持无外阴影、2 px 即时内嵌焦点环与四链 WCAG 2.2 AA（`>= 4.5:1`）。`Secondary` 采用区别于 `card-bg` 的独立中性面色 `{colors.control-bg}` 配 `surface_hairline(control-bg)` 细描边（不强加 `3:1` 粗 `control-edge`）；禁用态回退至内收的 `control_disabled` / `control_disabled_border` 与 `muted` 文字，与可用态一眼可分。`DangerGhost` 用于行内破坏性操作（`danger` 文字 + `danger-wash` 悬停/按压底色）；`ExternalLink`（独立隔离在 `src/ui/external_link.rs`）用于打开外部浏览器链接，采用 `accent-text` + 单色外链图标 + `Role::Link` + 全应用唯一允许的手型光标（禁用时退回默认箭头）。应用内其他按钮、卡片、折叠头、列表行与选择器一律保持桌面默认箭头光标。
 
 ### Don't
 
@@ -703,6 +707,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 - 不给卡片、菜单、tooltip 加外阴影；不用渐变、光斑、发光描边或大面积高光装饰。
 - 不复用同一图标表示两个不同入口；状态不只靠颜色表达。
 - 不把标题栏视图包进 `.cached(...)`（会丢失标题按钮命中测试与 Snap Layouts）。
+- 不在 `src/ui/external_link.rs` 以外的生产代码中调用 `.cursor_pointer()` 或 `CursorStyle::PointingHand`（`style_guard` `cursor-pointer` 规则强制防回退）。
 
 ## Responsive Behavior
 

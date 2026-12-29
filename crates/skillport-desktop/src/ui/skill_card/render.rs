@@ -88,9 +88,6 @@ impl<A: Copy + 'static> Parts<A> {
             .aria_label(self.model.name.clone())
             .relative()
             .flex_shrink_0();
-        if self.model.detail.is_some() {
-            root = root.cursor_pointer();
-        }
         if let Some(on_click) = self.on_click.clone() {
             root = root.on_click(move |event, window, cx| on_click(event, window, cx));
         }
@@ -239,7 +236,6 @@ pub(super) fn name<A: Copy + 'static>(
                 keys::central::viewDetailsLabel,
                 &[("name", &model.name)],
             ))
-            .cursor_pointer()
             .hover(move |style| style.text_color(accent))
             .on_click(move |event, window, cx| {
                 let modifiers = event.modifiers();

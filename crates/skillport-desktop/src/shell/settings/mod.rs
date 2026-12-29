@@ -578,7 +578,6 @@ fn result_row(
         .border_1()
         .border_color(tokens.border)
         .bg(tokens.card_bg)
-        .cursor_pointer()
         .hover({
             let hover = tokens.hover;
             move |style| style.bg(hover)

@@ -14,7 +14,7 @@ use crate::shell::onboarding::ShowOnboarding;
 use crate::theme;
 use crate::theme::tokens::settings as geo;
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use crate::ui::{Button, Glyph, SettingExpander, SettingRow};
+use crate::ui::{Button, ExternalLink, Glyph, SettingExpander, SettingRow};
 use crate::views::settings::catalog::expander;
 
 use keys::settingsPage::about as k;
@@ -55,8 +55,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
     let repo_row = SettingRow::new("about-repository", t(k::repository))
         .description(t(k::repositoryDesc))
         .control(
-            Button::new("settings-open-repository", t(k::openRepository))
-                .on_click(|_, _, cx| cx.open_url(REPO_URL)),
+            ExternalLink::new("settings-open-repository", t(k::openRepository), REPO_URL),
             geo::CONTROL_BUTTON_W,
         )
         .body(code(SharedString::from(REPO_URL)))

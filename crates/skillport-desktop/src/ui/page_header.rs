@@ -20,14 +20,15 @@ use gpui::{
 
 use gpui_base::{A11yDisabledExt as _, Selectable};
 
-use super::button::{Button, ButtonVariant, IconButton};
+use super::button::{button_palette, Button, ButtonPalette, ButtonVariant, IconButton};
+use super::external_link::apply_external_link_semantics;
 use super::icon::{Glyph, Icon, IconName};
 use super::menu::{Menu, MenuItem};
 use super::state;
 use super::tooltip::flat_tooltip;
 use crate::i18n::{keys, t};
 use crate::theme;
-use crate::theme::tokens::{radius, size, spacing, Tint};
+use crate::theme::tokens::{radius, size, spacing, Tokens};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 
 type ResponsiveActions = Box<dyn FnOnce(Option<Pixels>, &mut Window, &mut App) -> Vec<AnyElement>>;
@@ -129,6 +130,12 @@ pub struct GlyphIconButton {
 }
 
 impl GlyphIconButton {
+    /// Shared colour palette for one [`ButtonVariant`], delegated directly to
+    /// [`button_palette`] so header glyph buttons never diverge from `ui::Button`.
+    pub fn palette(variant: ButtonVariant, tokens: &Tokens) -> ButtonPalette {
+        button_palette(variant, tokens)
+    }
+
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
@@ -164,56 +171,33 @@ impl RenderOnce for GlyphIconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = theme::tokens(cx);
         let focus = state::keyed_focus(&self.id, None, window, cx);
-        let (bg, hover, active, fg, edge, ring_color) = match self.variant {
-            ButtonVariant::Primary => (
-                tokens.accent,
-                tokens.fill_hover(tokens.accent),
-                tokens.fill_pressed(tokens.accent),
-                tokens.on_accent,
-                None,
-                tokens.on_accent,
-            ),
-            ButtonVariant::Destructive => (
-                tokens.danger,
-                tokens.fill_hover(tokens.danger),
-                tokens.fill_pressed(tokens.danger),
-                tokens.on_accent,
-                None,
-                tokens.on_accent,
-            ),
-            ButtonVariant::Secondary => (
-                tokens.card_bg,
-                tokens.hover.over(tokens.card_bg),
-                tokens.pressed.over(tokens.card_bg),
-                tokens.ink,
-                Some(tokens.border),
-                tokens.accent,
-            ),
-            ButtonVariant::Ghost => (
-                Tint::TRANSPARENT,
-                tokens.hover,
-                tokens.pressed,
-                tokens.ink,
-                None,
-                tokens.accent,
-            ),
-        };
+        let palette = Self::palette(self.variant, &tokens);
         let fill = if self.disabled {
-            match self.variant {
-                ButtonVariant::Ghost => Tint::TRANSPARENT,
-                _ => tokens.hover,
-            }
+            palette.disabled_bg
         } else if self.selected {
-            active
+            palette.active
         } else {
-            bg
+            palette.bg
         };
-        let ink = if self.disabled { tokens.muted } else { fg };
+        let ink = if self.disabled {
+            palette.disabled_fg
+        } else {
+            palette.fg
+        };
+        let edge = if self.disabled {
+            palette.disabled_edge
+        } else {
+            palette.edge
+        };
         let show_ring = !self.disabled && state::focus_visible(&focus, window);
         let tooltip_text = self.label.clone();
-        let mut root = gpui::div()
-            .id(self.id)
-            .role(Role::Button)
+        let mut root = gpui::div().id(self.id);
+        root = if self.variant == ButtonVariant::ExternalLink {
+            apply_external_link_semantics(root, !self.disabled)
+        } else {
+            root.role(Role::Button)
+        };
+        root = root
             .aria_label(self.label)
             .flex()
             .flex_row()
@@ -231,6 +215,8 @@ impl RenderOnce for GlyphIconButton {
             root = root.border_1().border_color(edge);
         }
         if !self.disabled {
+            let hover = palette.hover;
+            let active = palette.active;
             root = root
                 .track_focus(&focus.clone().tab_stop(true))
                 .hover(move |style| style.bg(hover))
@@ -240,7 +226,7 @@ impl RenderOnce for GlyphIconButton {
             }
         }
         if show_ring {
-            root = root.shadow(state::ring(ring_color));
+            root = root.shadow(state::ring(palette.ring));
         }
         root.a11y_disabled(self.disabled)
     }

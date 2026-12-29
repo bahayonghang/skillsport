@@ -507,7 +507,6 @@ impl RenderOnce for SettingExpander {
             .min_h(geo::CARD_MIN_H)
             .px(geo::CARD_PAD_X)
             .py(geo::CARD_PAD_Y)
-            .cursor_pointer()
             .hover(move |style| style.bg(tokens.hover))
             .active(move |style| style.bg(tokens.pressed))
             .children(self.icon.map(|glyph| {

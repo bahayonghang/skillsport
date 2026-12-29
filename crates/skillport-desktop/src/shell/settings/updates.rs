@@ -12,7 +12,7 @@ use crate::theme::{
     tokens::{settings as geo, spacing},
     typography::{TextRole, TypographyExt as _},
 };
-use crate::ui::{Button, ProgressBar, SettingRow};
+use crate::ui::{Button, ExternalLink, ProgressBar, SettingRow};
 use crate::updater::{Delivery, Progress, UpdateError};
 
 fn failure(error: UpdateError) -> SharedString {
@@ -75,11 +75,11 @@ pub(super) fn row(page: &SettingsPage, cx: &App) -> AnyElement {
         .child(
             gpui::div()
                 .debug_selector(|| "settings-open-releases".into())
-                .child(
-                    Button::new("settings-open-releases", t(k::openReleases))
-                        .ghost()
-                        .on_click(|_, _, cx| cx.open_url(RELEASES_URL)),
-                ),
+                .child(ExternalLink::new(
+                    "settings-open-releases",
+                    t(k::openReleases),
+                    RELEASES_URL,
+                )),
         )
         .child(
             gpui::div()
