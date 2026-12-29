@@ -80,7 +80,6 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         }))
         .control(choices, geo::CONTROL_SEGMENTED_W)
         .highlighted(page.is_highlighted(MODE));
-    body.push(page.anchor(MODE, mode));
     let source = sources.clone();
     let scan_add = SettingRow::new("scan-add", t(k::addDirectory)).control(
         gpui::div().debug_selector(|| ADD.into()).child(
@@ -91,39 +90,9 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         geo::CONTROL_BUTTON_W,
     );
     let has_builtins = model.directories().iter().any(|d| d.is_builtin);
-    let mut section = page.section(SCAN_DIRECTORIES, cx);
-    if wide && has_builtins {
-        let settings = cx.entity();
-        let builtins_toggle = SettingRow::new("scan-builtins", t(k::builtinDir)).control(
-            Button::new(
-                "builtin-toggle",
-                t(if page.show_builtin {
-                    common::collapse
-                } else {
-                    common::expand
-                }),
-            )
-            .expanded(page.show_builtin)
-            .on_click(move |_, _, cx| {
-                settings.update(cx, |p, cx| {
-                    p.show_builtin = !p.show_builtin;
-                    cx.notify();
-                })
-            }),
-            geo::CONTROL_BUTTON_W,
-        );
-        section = section.row(row_pair(
-            page.item("scan-add", scan_add.no_top_border().fill_height()),
-            builtins_toggle
-                .no_top_border()
-                .compact_indent()
-                .fill_height()
-                .into_any_element(),
-            cx,
-        ));
-    } else {
-        section = section.row(page.item("scan-add", scan_add));
-    }
+    let mut section = page
+        .section(SCAN_DIRECTORIES, cx)
+        .row(page.item("scan-add", scan_add));
     if !ready {
         if matches!(model.load(), Load::Loading) {
             section = section.row(SettingRow::new("directory-loading", t(common::loading)));
@@ -136,9 +105,10 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         .iter()
         .filter(|d| !d.is_builtin)
         .map(|dir| {
+            let dir_id = dir.id as usize;
             let path = dir.path.clone();
             let source = sources.clone();
-            let toggle = Switch::new(("scan-toggle", dir.id as usize), dir.is_active)
+            let toggle = Switch::new(("scan-toggle", dir_id), dir.is_active)
                 .accessible_name(path.clone())
                 .on_change(move |active, _, cx| {
                     source.update(cx, |m, cx| m.set_active(&path, active, cx))
@@ -146,49 +116,51 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
             let path = dir.path.clone();
             let source = sources.clone();
             let label = t_with(k::removeDirLabel, &[("path", &path)]);
-            let remove = Button::new(("scan-remove", dir.id as usize), t(common::delete))
-                .ghost()
-                .accessible_name(label.clone())
-                .on_click(move |_, window, cx| {
-                    let source = source.clone();
-                    let path = path.clone();
-                    confirm(
-                        label.clone(),
-                        common::delete,
-                        move |cx| source.update(cx, |m, cx| m.remove(&path, cx)),
-                        window,
-                        cx,
-                    );
-                });
+            let remove = gpui::div()
+                .debug_selector(move || format!("scan-remove-{dir_id}"))
+                .child(
+                    Button::new(("scan-remove", dir_id), t(common::delete))
+                        .danger_ghost()
+                        .accessible_name(label.clone())
+                        .on_click(move |_, window, cx| {
+                            let source = source.clone();
+                            let path = path.clone();
+                            confirm(
+                                label.clone(),
+                                common::delete,
+                                move |cx| source.update(cx, |m, cx| m.remove(&path, cx)),
+                                window,
+                                cx,
+                            );
+                        }),
+                );
             SettingRow::new(format!("directory-{}", dir.id), dir.path.clone())
                 .control(actions().child(toggle).child(remove), geo::CONTROL_BUTTON_W)
         })
         .collect();
-    section = section.rows(layout_expander_rows(user_rows, wide, cx));
+    section = section.rows(user_rows.into_iter().map(IntoElement::into_any_element));
     if has_builtins {
-        if !wide {
-            let settings = cx.entity();
-            section = section.row(
-                SettingRow::new("scan-builtins", t(k::builtinDir)).control(
-                    Button::new(
-                        "builtin-toggle",
-                        t(if page.show_builtin {
-                            common::collapse
-                        } else {
-                            common::expand
-                        }),
-                    )
-                    .expanded(page.show_builtin)
-                    .on_click(move |_, _, cx| {
-                        settings.update(cx, |p, cx| {
-                            p.show_builtin = !p.show_builtin;
-                            cx.notify();
-                        })
+        let settings = cx.entity();
+        section = section.row(
+            SettingRow::new("scan-builtins", t(k::builtinDir)).control(
+                Button::new(
+                    "builtin-toggle",
+                    t(if page.show_builtin {
+                        common::collapse
+                    } else {
+                        common::expand
                     }),
-                    geo::CONTROL_BUTTON_W,
-                ),
-            );
-        }
+                )
+                .expanded(page.show_builtin)
+                .on_click(move |_, _, cx| {
+                    settings.update(cx, |p, cx| {
+                        p.show_builtin = !p.show_builtin;
+                        cx.notify();
+                    })
+                }),
+                geo::CONTROL_BUTTON_W,
+            ),
+        );
         if page.show_builtin {
             let builtin_rows: Vec<SettingRow> = model
                 .directories()
@@ -196,10 +168,17 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
                 .filter(|d| d.is_builtin)
                 .map(|dir| SettingRow::new(format!("directory-{}", dir.id), dir.path.clone()))
                 .collect();
-            section = section.rows(layout_expander_rows(builtin_rows, wide, cx));
+            section = section.rows(builtin_rows.into_iter().map(IntoElement::into_any_element));
         }
     }
-    body.push(page.anchor(SCAN_DIRECTORIES, section));
+    let mode_el = page.anchor(MODE, mode);
+    let scan_el = page.anchor(SCAN_DIRECTORIES, section);
+    if wide {
+        body.push(card_pair(mode_el, scan_el, false));
+    } else {
+        body.push(mode_el);
+        body.push(scan_el);
+    }
     body
 }
 

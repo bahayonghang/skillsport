@@ -1343,3 +1343,440 @@ fn late_async_font_catalog_never_overwrites_a_user_selection(cx: &mut TestAppCon
     );
     assert!(!shown(cx, "settings-font-family-warning"));
 }
+
+#[gpui::test]
+fn skills_platforms_bilingual_visible_names_and_breadcrumbs(cx: &mut TestAppContext) {
+    use support::ui::accessible_tree;
+
+    struct LanguageReset;
+    impl Drop for LanguageReset {
+        fn drop(&mut self) {
+            skillport_desktop::i18n::set_language(Language::En);
+        }
+    }
+    let _reset_lang = LanguageReset;
+
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    cx.update(|_, cx| skillport_desktop::i18n::switch_language(Language::En, cx));
+    cx.simulate_accessibility_activation();
+    open(&harness, cx);
+    click_on(cx, TAB_SKILLS);
+    wait(cx, "setting-platforms");
+
+    let collect_texts = |cx: &mut VisualTestContext| -> Vec<(String, String)> {
+        redraw(cx);
+        let json = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("accessibility tree");
+        let tree = accessible_tree(&json);
+        let mut texts = Vec::new();
+        for node in tree["nodes"].as_object().unwrap().values() {
+            let role = node["aria"]["role"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            for field in ["label", "value", "description"] {
+                if let Some(s) = node["aria"][field].as_str() {
+                    if !s.is_empty() {
+                        texts.push((role.clone(), s.to_string()));
+                    }
+                }
+            }
+        }
+        texts
+    };
+
+    // English visible surfaces
+    let en_texts = collect_texts(cx);
+    assert!(en_texts
+        .iter()
+        .any(|(r, s)| r == "Heading" && s == "Skills & Platforms"));
+    assert!(en_texts
+        .iter()
+        .any(|(r, s)| r == "Heading" && s == "Platforms"));
+    assert!(en_texts.iter().any(|(_, s)| s == "Custom Platforms"));
+    assert!(en_texts.iter().any(|(_, s)| s == "Platform Visibility"));
+    assert!(
+        !en_texts
+            .iter()
+            .any(|(_, s)| s.contains("Platform Management")),
+        "redundant 'Platform Management' must not appear: {en_texts:?}"
+    );
+
+    // English breadcrumbs in live search
+    click_on(cx, "settings-search");
+    cx.simulate_input("custom platforms");
+    let en_search_texts = collect_texts(cx);
+    assert!(
+        en_search_texts
+            .iter()
+            .any(|(r, s)| r == "ListItem" && s == "Skills & Platforms › Platforms"),
+        "expected EN breadcrumb 'Skills & Platforms › Platforms', got {en_search_texts:?}"
+    );
+    assert!(
+        !en_search_texts
+            .iter()
+            .any(|(_, s)| s.contains("Platform Management")),
+        "EN search breadcrumbs must not contain 'Platform Management': {en_search_texts:?}"
+    );
+    press(cx, "escape");
+
+    click_on(cx, "settings-search");
+    cx.simulate_input("add platform");
+    let en_row_search = collect_texts(cx);
+    assert!(
+        en_row_search
+            .iter()
+            .any(|(r, s)| r == "ListItem"
+                && s == "Skills & Platforms › Platforms › Custom Platforms"),
+        "expected EN row breadcrumb, got {en_row_search:?}"
+    );
+    press(cx, "escape");
+
+    // Switch to Chinese and verify every visible surface & breadcrumb
+    cx.update(|_, cx| skillport_desktop::i18n::switch_language(Language::Zh, cx));
+    cx.run_until_parked();
+    redraw(cx);
+
+    let zh_texts = collect_texts(cx);
+    assert!(zh_texts
+        .iter()
+        .any(|(r, s)| r == "Heading" && s == "技能与平台"));
+    assert!(zh_texts.iter().any(|(r, s)| r == "Heading" && s == "平台"));
+    assert!(zh_texts.iter().any(|(_, s)| s == "自定义平台"));
+    assert!(zh_texts.iter().any(|(_, s)| s == "平台可见性"));
+    assert!(
+        !zh_texts.iter().any(|(_, s)| s.contains("平台管理")),
+        "redundant '平台管理' must not appear: {zh_texts:?}"
+    );
+
+    click_on(cx, "settings-search");
+    cx.simulate_input("自定义平台");
+    let zh_search_texts = collect_texts(cx);
+    assert!(
+        zh_search_texts
+            .iter()
+            .any(|(r, s)| r == "ListItem" && s == "技能与平台 › 平台"),
+        "expected ZH breadcrumb '技能与平台 › 平台', got {zh_search_texts:?}"
+    );
+    assert!(
+        !zh_search_texts.iter().any(|(_, s)| s.contains("平台管理")),
+        "ZH search breadcrumbs must not contain '平台管理': {zh_search_texts:?}"
+    );
+    press(cx, "escape");
+}
+
+#[gpui::test]
+fn skills_platforms_inline_deletes_use_danger_ghost_confirm_and_target_isolation(
+    cx: &mut TestAppContext,
+) {
+    use skillport_core::db::ScanDirectory;
+    use skillport_core::services::agents::AgentWithStatus;
+    use skillport_desktop::models::core_future::CoreFuture;
+    use skillport_desktop::models::platforms::PlatformSnapshot;
+    use std::sync::Mutex;
+    use support::ui::modal_ids;
+
+    // Verify both Section 2 inline delete buttons wire Button::danger_ghost() (not .ghost()).
+    let sources_src = include_str!("../src/shell/settings/sources.rs");
+    let platforms_src = include_str!("../src/shell/settings/platforms.rs");
+    let scan_remove_snippet = sources_src
+        .split("\"scan-remove\"")
+        .nth(1)
+        .expect("scan-remove button in sources.rs");
+    assert!(
+        scan_remove_snippet
+            .lines()
+            .take(5)
+            .any(|l| l.contains(".danger_ghost()")),
+        "scan directory delete button must use .danger_ghost()"
+    );
+    let platform_remove_snippet = platforms_src
+        .split("format!(\"remove-{id}\")")
+        .nth(1)
+        .expect("custom platform remove button in platforms.rs");
+    assert!(
+        platform_remove_snippet
+            .lines()
+            .take(5)
+            .any(|l| l.contains(".danger_ghost()")),
+        "custom platform delete button must use .danger_ghost()"
+    );
+
+    struct CustomPlatformsFixture;
+    impl PlatformSource for CustomPlatformsFixture {
+        fn snapshot(&self) -> CoreFuture<PlatformSnapshot> {
+            Box::pin(async move {
+                let mut snap = Platforms::default().snapshot().await?;
+                snap.agents.push(AgentWithStatus {
+                    id: "custom-acme".into(),
+                    display_name: "Acme IDE".into(),
+                    category: "coding".into(),
+                    global_skills_dir: "C:/fixture/acme".into(),
+                    project_skills_dir: None,
+                    icon_name: None,
+                    is_detected: true,
+                    is_builtin: false,
+                    is_enabled: true,
+                });
+                Ok(snap)
+            })
+        }
+
+        fn scan(&self) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    struct RecordingSources {
+        dir_loads: AtomicUsize,
+        removed_dirs: Mutex<Vec<String>>,
+        removed_platforms: Mutex<Vec<String>>,
+    }
+
+    impl SettingsDataSource for RecordingSources {
+        fn settings(
+            &self,
+            _: Vec<String>,
+        ) -> CoreFuture<std::collections::HashMap<String, Option<String>>> {
+            Box::pin(async { Ok(std::collections::HashMap::new()) })
+        }
+        fn set_settings(&self, _: std::collections::HashMap<String, String>) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn scan_directories(&self) -> CoreFuture<Vec<ScanDirectory>> {
+            self.dir_loads.fetch_add(1, Ordering::SeqCst);
+            let removed = self.removed_dirs.lock().unwrap().clone();
+            Box::pin(async move {
+                let mut list = vec![ScanDirectory {
+                    id: 1,
+                    path: "C:/builtin/skills".into(),
+                    label: None,
+                    is_active: true,
+                    is_builtin: true,
+                    added_at: "2026-01-01T00:00:00Z".into(),
+                }];
+                if !removed.iter().any(|p| p == "D:/workspace/skills") {
+                    list.push(ScanDirectory {
+                        id: 10,
+                        path: "D:/workspace/skills".into(),
+                        label: None,
+                        is_active: true,
+                        is_builtin: false,
+                        added_at: "2026-01-02T00:00:00Z".into(),
+                    });
+                }
+                Ok(list)
+            })
+        }
+        fn add_scan_directory(&self, _: String) -> CoreFuture<ScanDirectory> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn remove_scan_directory(&self, path: String) -> CoreFuture<()> {
+            self.removed_dirs.lock().unwrap().push(path);
+            Box::pin(async { Ok(()) })
+        }
+        fn set_scan_directory_active(&self, _: String, _: bool) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn github_pat(
+            &self,
+        ) -> CoreFuture<skillport_core::services::github_import::GitHubPatState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn set_github_pat(
+            &self,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::github_import::GitHubPatState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn clear_github_pat(
+            &self,
+        ) -> CoreFuture<skillport_core::services::github_import::GitHubPatState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_github_pat(
+            &self,
+        ) -> CoreFuture<skillport_core::services::github_import::GitHubPatTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn ai_key(
+            &self,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::ai_provider::AiApiKeyState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn set_ai_key(
+            &self,
+            _: String,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::ai_provider::AiApiKeyState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn clear_ai_key(
+            &self,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::ai_provider::AiApiKeyState> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_ai(
+            &self,
+        ) -> CoreFuture<skillport_core::operations::marketplace::AiConnectionTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn add_platform(
+            &self,
+            _: skillport_core::services::agents::CustomAgentConfig,
+        ) -> CoreFuture<AgentWithStatus> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_platform(
+            &self,
+            _: String,
+            _: skillport_core::services::agents::UpdateCustomAgentConfig,
+        ) -> CoreFuture<AgentWithStatus> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn remove_platform(&self, id: String) -> CoreFuture<()> {
+            self.removed_platforms.lock().unwrap().push(id);
+            Box::pin(async { Ok(()) })
+        }
+        fn set_platform_enabled(&self, _: String, _: bool) -> CoreFuture<AgentWithStatus> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn quarantine(&self) -> CoreFuture<skillport_core::targets::TargetConfigQuarantineStatus> {
+            Box::pin(async { Ok(skillport_core::targets::TargetConfigQuarantineStatus::default()) })
+        }
+        fn wsl_distributions(
+            &self,
+        ) -> CoreFuture<Vec<skillport_core::targets::WslDistributionSummary>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn create_ssh(
+            &self,
+            _: skillport_core::targets::CreateSshTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_ssh(
+            &self,
+            _: skillport_core::targets::UpdateSshTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_ssh(
+            &self,
+            _: skillport_core::targets::TestSshTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::SshTargetTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_password(
+            &self,
+            _: String,
+            _: String,
+        ) -> CoreFuture<skillport_core::targets::SshTargetTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn create_wsl(
+            &self,
+            _: skillport_core::targets::CreateWslTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn update_wsl(
+            &self,
+            _: skillport_core::targets::UpdateWslTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::TargetSummary> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn test_wsl(
+            &self,
+            _: skillport_core::targets::TestWslTargetRequest,
+        ) -> CoreFuture<skillport_core::targets::WslTargetTestResult> {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn delete_target(&self, _: String) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn sync_preview(
+            &self,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::local_remote_sync::LocalRemoteSyncPreview>
+        {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+        fn sync_apply(
+            &self,
+            _: String,
+        ) -> CoreFuture<skillport_core::services::local_remote_sync::LocalRemoteSyncApplyResult>
+        {
+            Box::pin(async { Err(mock_err("unused")) })
+        }
+    }
+
+    let source = Arc::new(RecordingSources {
+        dir_loads: AtomicUsize::new(0),
+        removed_dirs: Mutex::new(Vec::new()),
+        removed_platforms: Mutex::new(Vec::new()),
+    });
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            settings_source: Some(source.clone()),
+            platform_source: Some(Arc::new(CustomPlatformsFixture)),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+    click_on(cx, TAB_SKILLS);
+    wait(cx, "scan-remove-10");
+    wait(cx, "custom-platform-remove-custom-acme");
+
+    // Built-in directory row starts collapsed, expands cleanly, and has no delete button.
+    assert!(!shown(cx, "setting-directory-1"));
+    let builtin_btn = bounds(cx, "setting-scan-builtins-control").center();
+    click(cx, builtin_btn.x, builtin_btn.y);
+    assert!(shown(cx, "setting-directory-1"));
+    assert!(!shown(cx, "scan-remove-1"));
+
+    // Scan directory delete: opens confirmation dialog, Escape cancels, confirm deletes.
+    click_on(cx, "scan-remove-10");
+    assert_eq!(modal_ids(cx), ["settings-confirm"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(source.removed_dirs.lock().unwrap().is_empty());
+
+    click_on(cx, "scan-remove-10");
+    assert_eq!(modal_ids(cx), ["settings-confirm"]);
+    press(cx, "tab tab enter");
+    support::shell::settle(cx, |_| !source.removed_dirs.lock().unwrap().is_empty());
+    assert_eq!(
+        *source.removed_dirs.lock().unwrap(),
+        vec!["D:/workspace/skills".to_string()]
+    );
+
+    // Custom platform delete: opens confirmation dialog, Escape cancels, confirm deletes.
+    click_on(cx, "custom-platform-remove-custom-acme");
+    assert_eq!(modal_ids(cx), ["settings-confirm"]);
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+    assert!(source.removed_platforms.lock().unwrap().is_empty());
+
+    click_on(cx, "custom-platform-remove-custom-acme");
+    assert_eq!(modal_ids(cx), ["settings-confirm"]);
+    press(cx, "tab tab enter");
+    support::shell::settle(cx, |_| !source.removed_platforms.lock().unwrap().is_empty());
+    assert_eq!(
+        *source.removed_platforms.lock().unwrap(),
+        vec!["custom-acme".to_string()]
+    );
+
+    // Target isolation: switching active target discards old SkillSourcesModel and reloads.
+    let loads_before = source.dir_loads.load(Ordering::SeqCst);
+    harness
+        .target
+        .update(cx, |t, cx| t.switch("wsl-ubuntu", cx));
+    support::shell::settle(cx, |_| {
+        source.dir_loads.load(Ordering::SeqCst) > loads_before
+    });
+}

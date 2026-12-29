@@ -220,6 +220,7 @@ pub mod section {
     pub const MATERIAL: &str = "appearance-material";
     pub const TYPOGRAPHY: &str = "appearance-typography";
     pub const REMOTE_TARGETS: &str = "remote-targets";
+    pub const PLATFORMS: &str = "platforms";
     pub const CUSTOM_PLATFORMS: &str = "custom-platforms";
     pub const PLATFORM_VISIBILITY: &str = "platform-visibility";
     pub const GITHUB_PAT: &str = "github-pat";
@@ -395,13 +396,22 @@ static ENTRIES: &[Entry] = &[
         None,
         &["add directory", "project folder"],
     ),
-    expander_card(
-        sec::CUSTOM_PLATFORMS,
+    section_card(
+        sec::PLATFORMS,
         SkillsPlatforms,
-        keys::settings::customPlatforms,
-        Some(keys::settings::customPlatformsDesc),
-        &["platform", "agent"],
+        keys::settings::pages::platforms::title,
+        Some(keys::settings::pages::platforms::description),
+        &["platforms", "platform", "agent"],
     ),
+    Entry {
+        id: sec::CUSTOM_PLATFORMS,
+        category: SkillsPlatforms,
+        section: Some(sec::PLATFORMS),
+        collapsible: true,
+        title: keys::settings::customPlatforms,
+        description: Some(keys::settings::customPlatformsDesc),
+        keywords: &["platform", "agent"],
+    },
     row(
         "platform-add",
         SkillsPlatforms,
@@ -410,13 +420,15 @@ static ENTRIES: &[Entry] = &[
         None,
         &["custom platform", "skills directory"],
     ),
-    expander_card(
-        sec::PLATFORM_VISIBILITY,
-        SkillsPlatforms,
-        keys::settings::platformVisibility,
-        Some(keys::settings::platformVisibilityDesc),
-        &["platform_category_visibility", "hide", "show"],
-    ),
+    Entry {
+        id: sec::PLATFORM_VISIBILITY,
+        category: SkillsPlatforms,
+        section: Some(sec::PLATFORMS),
+        collapsible: true,
+        title: keys::settings::platformVisibility,
+        description: Some(keys::settings::platformVisibilityDesc),
+        keywords: &["platform_category_visibility", "hide", "show"],
+    },
     row(
         "platform-filter",
         SkillsPlatforms,

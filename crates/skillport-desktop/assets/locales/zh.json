@@ -3165,7 +3165,7 @@
         "description": "管理本机、SSH 与 WSL 目标，并启动本机到远程同步。"
       },
       "platforms": {
-        "title": "平台管理",
+        "title": "平台",
         "description": "注册自定义平台，控制工具分组和平台在应用中的显示。"
       },
       "integrations": {

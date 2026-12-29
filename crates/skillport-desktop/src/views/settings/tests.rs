@@ -345,3 +345,76 @@ fn detail_width_and_breakpoints_match_1440_cap_and_mutually_exclusive_grid_bound
     assert_eq!(detail_width(-10.), 0.);
     assert_eq!(platform_switch_columns(2560.), 3);
 }
+
+#[test]
+fn skills_platforms_bilingual_naming_and_section_hierarchy() {
+    use crate::i18n::{catalog, keys, Language};
+
+    let text = catalog();
+
+    // Tab 2 title: Skills & Platforms / 技能与平台
+    assert_eq!(
+        text.t(Language::En, Category::SkillsPlatforms.title())
+            .as_ref(),
+        "Skills & Platforms"
+    );
+    assert_eq!(
+        text.t(Language::Zh, Category::SkillsPlatforms.title())
+            .as_ref(),
+        "技能与平台"
+    );
+
+    // Platforms section (DA15: no redundant "Management" / "管理")
+    let platforms = entry(section::PLATFORMS).expect("platforms section entry");
+    assert_eq!(platforms.category, Category::SkillsPlatforms);
+    assert!(!platforms.is_expander());
+    assert!(!expander::is_collapsible(section::PLATFORMS));
+    assert_eq!(text.t(Language::En, platforms.title).as_ref(), "Platforms");
+    assert_eq!(text.t(Language::Zh, platforms.title).as_ref(), "平台");
+
+    // Sub-sections keep exact names and nest under Platforms for breadcrumbs
+    let custom = entry(section::CUSTOM_PLATFORMS).expect("custom-platforms entry");
+    assert!(custom.is_expander());
+    assert_eq!(custom.owning_section(), Some(platforms));
+    assert_eq!(custom.collapsible_owner(), None);
+    assert_eq!(
+        text.t(Language::En, custom.title).as_ref(),
+        "Custom Platforms"
+    );
+    assert_eq!(text.t(Language::Zh, custom.title).as_ref(), "自定义平台");
+
+    let visibility = entry(section::PLATFORM_VISIBILITY).expect("platform-visibility entry");
+    assert!(visibility.is_expander());
+    assert_eq!(visibility.owning_section(), Some(platforms));
+    assert_eq!(visibility.collapsible_owner(), None);
+    assert_eq!(
+        text.t(Language::En, visibility.title).as_ref(),
+        "Platform Visibility"
+    );
+    assert_eq!(
+        text.t(Language::Zh, visibility.title).as_ref(),
+        "平台可见性"
+    );
+
+    // Child rows retain their collapsible expander owners for search jumps
+    assert_eq!(
+        entry("platform-add").and_then(super::Entry::collapsible_owner),
+        Some(section::CUSTOM_PLATFORMS)
+    );
+    assert_eq!(
+        entry("platform-filter").and_then(super::Entry::collapsible_owner),
+        Some(section::PLATFORM_VISIBILITY)
+    );
+
+    // Central platform management modal keeps its verb title unchanged
+    assert_eq!(
+        text.t(Language::En, keys::central::platformManageTitle)
+            .as_ref(),
+        "Manage install targets"
+    );
+    assert_eq!(
+        text.t(Language::Zh, keys::central::platformManageTitle)
+            .as_ref(),
+        "管理安装目标"
+    );
+}

@@ -341,17 +341,20 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     assert_within_x(data_dir, detail, "narrow data_dir");
     assert_within_x(repo, detail, "narrow repo");
 
-    // Tab 2: Skills & Platforms (Sources + Platform Management)
+    // Tab 2: Skills & Platforms (Sources + Platforms)
     resize_and_settle(cx, 1920., 1080.);
     click_on(cx, TAB_SKILLS);
     wait_for(cx, "setting-scan-add");
     wait_for(cx, "visibility-cursor");
     let detail = bounds(cx, "settings-detail");
-    assert_within_x(
-        bounds(cx, "setting-central-update-check-mode"),
-        detail,
-        "wide update mode",
+    let mode = bounds(cx, "setting-central-update-check-mode");
+    let scan = bounds(cx, "setting-scan-directories");
+    assert!(
+        (mode.origin.y - scan.origin.y).abs() <= px(2.) && mode.right() <= scan.origin.x + px(1.),
+        "Update check mode and Scan Directories should sit side-by-side when wide: mode={mode:?}, scan={scan:?}"
     );
+    assert_within_x(mode, detail, "wide update mode");
+    assert_within_x(scan, detail, "wide scan-directories");
     assert_within_x(bounds(cx, "setting-scan-add"), detail, "wide scan-add");
 
     let codex = bounds(cx, "visibility-codex");
@@ -387,11 +390,14 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
 
     resize_and_settle(cx, 760., 800.);
     let detail = bounds(cx, "settings-detail");
-    assert_within_x(
-        bounds(cx, "setting-central-update-check-mode"),
-        detail,
-        "narrow update mode",
+    let mode = bounds(cx, "setting-central-update-check-mode");
+    let scan = bounds(cx, "setting-scan-directories");
+    assert!(
+        scan.origin.y >= mode.bottom() - px(1.),
+        "Scan Directories should fold under Update check mode when narrow: mode={mode:?}, scan={scan:?}"
     );
+    assert_within_x(mode, detail, "narrow update mode");
+    assert_within_x(scan, detail, "narrow scan-directories");
     assert_within_x(bounds(cx, "setting-scan-add"), detail, "narrow scan-add");
     let codex = bounds(cx, "visibility-codex");
     let cursor = bounds(cx, "visibility-cursor");
@@ -564,4 +570,154 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
     let page_highlight =
         cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted());
     assert_eq!(page_highlight, None);
+}
+
+#[gpui::test]
+fn skills_platforms_wide_upper_pair_and_exact_switch_grid_breakpoints(cx: &mut TestAppContext) {
+    use skillport_core::services::agents::AgentWithStatus;
+    use skillport_desktop::models::core_future::CoreFuture;
+    use skillport_desktop::models::platforms::{PlatformSnapshot, PlatformSource};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    struct MultiPlatformSource;
+    impl PlatformSource for MultiPlatformSource {
+        fn snapshot(&self) -> CoreFuture<PlatformSnapshot> {
+            let make = |id: &str, name: &str| AgentWithStatus {
+                id: id.into(),
+                display_name: name.into(),
+                category: "coding".into(),
+                global_skills_dir: format!("C:/fixture/{id}"),
+                project_skills_dir: None,
+                icon_name: None,
+                is_detected: true,
+                is_builtin: true,
+                is_enabled: true,
+            };
+            Box::pin(async move {
+                Ok(PlatformSnapshot {
+                    agents: vec![
+                        make("central", "Central"),
+                        make("codex", "Codex"),
+                        make("cursor", "Cursor"),
+                        make("claude-code", "Claude Code"),
+                        make("kiro", "Kiro"),
+                        make("windsurf", "Windsurf"),
+                        make("trae", "Trae"),
+                    ],
+                    counts: HashMap::new(),
+                    collection_count: 0,
+                    visibility: None,
+                    ..PlatformSnapshot::default()
+                })
+            })
+        }
+
+        fn scan(&self) -> CoreFuture<()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            platform_source: Some(Arc::new(MultiPlatformSource)),
+            ..ShellOptions::default()
+        },
+    );
+    install_settings(&harness);
+    open_settings(&harness, cx);
+    click_on(cx, TAB_SKILLS);
+    wait_for(cx, "visibility-trae");
+
+    // Measure the exact sidebar + divider offset at a wide viewport so each
+    // resize sets settings-page width to the exact breakpoint width.
+    resize_and_settle(cx, 1280., 1100.);
+    let sidebar_offset = f32::from(bounds(cx, "settings-page").origin.x);
+    let cases = [
+        (759., false, 1usize),
+        (760., false, 1usize),
+        (761., false, 2usize),
+        (1079., false, 2usize),
+        (1080., true, 3usize),
+    ];
+
+    for (detail_w, expected_wide_upper, expected_cols) in cases {
+        resize_and_settle(cx, detail_w + sidebar_offset, 1100.);
+        let page = bounds(cx, "settings-page");
+        assert!(
+            (page.size.width - px(detail_w)).abs() <= px(0.5),
+            "expected settings-page width {detail_w} px, got {:?}",
+            page.size.width
+        );
+
+        let detail = bounds(cx, "settings-detail");
+        let mode = bounds(cx, "setting-central-update-check-mode");
+        let scan = bounds(cx, "setting-scan-directories");
+        if expected_wide_upper {
+            assert!(
+                (mode.origin.y - scan.origin.y).abs() <= px(2.)
+                    && mode.right() <= scan.origin.x + px(1.),
+                "at {detail_w} px update mode and scan directories must sit side-by-side: mode={mode:?}, scan={scan:?}"
+            );
+        } else {
+            assert!(
+                scan.origin.y >= mode.bottom() - px(1.),
+                "at {detail_w} px scan directories must fold under update mode: mode={mode:?}, scan={scan:?}"
+            );
+        }
+        assert_within_x(mode, detail, "update mode");
+        assert_within_x(scan, detail, "scan directories");
+
+        let switches = [
+            bounds(cx, "visibility-claude-code"),
+            bounds(cx, "visibility-kiro"),
+            bounds(cx, "visibility-trae"),
+            bounds(cx, "visibility-windsurf"),
+        ];
+        for (idx, sw) in switches.iter().enumerate() {
+            assert_within_x(*sw, detail, &format!("switch[{idx}] at {detail_w} px"));
+        }
+
+        match expected_cols {
+            1 => {
+                for pair in switches.windows(2) {
+                    assert!(
+                        pair[1].origin.y >= pair[0].bottom() - px(1.),
+                        "at {detail_w} px expected 1-column stack: {switches:?}"
+                    );
+                }
+            }
+            2 => {
+                assert!(
+                    (switches[0].origin.y - switches[1].origin.y).abs() <= px(2.)
+                        && switches[0].right() <= switches[1].origin.x + px(1.),
+                    "at {detail_w} px row 1 must have 2 columns: {switches:?}"
+                );
+                assert!(
+                    switches[2].origin.y >= switches[0].bottom() - px(1.),
+                    "at {detail_w} px item 3 must wrap to row 2 (not 3-col): {switches:?}"
+                );
+                assert!(
+                    (switches[2].origin.y - switches[3].origin.y).abs() <= px(2.)
+                        && switches[2].right() <= switches[3].origin.x + px(1.),
+                    "at {detail_w} px row 2 must have 2 columns: {switches:?}"
+                );
+            }
+            3 => {
+                assert!(
+                    (switches[0].origin.y - switches[1].origin.y).abs() <= px(2.)
+                        && (switches[1].origin.y - switches[2].origin.y).abs() <= px(2.)
+                        && switches[0].right() <= switches[1].origin.x + px(1.)
+                        && switches[1].right() <= switches[2].origin.x + px(1.),
+                    "at {detail_w} px row 1 must have 3 columns: {switches:?}"
+                );
+                assert!(
+                    switches[3].origin.y >= switches[0].bottom() - px(1.),
+                    "at {detail_w} px item 4 must wrap to row 2: {switches:?}"
+                );
+            }
+            _ => unreachable!(),
+        }
+    }
 }

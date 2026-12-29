@@ -8,18 +8,26 @@ use crate::models::{
     platforms::{PlatformModel, PlatformPhase},
     settings_data::{PlatformSettingsModel, SettingsDataSource},
 };
-use crate::theme::tokens::settings as geo;
+use crate::theme::{
+    self,
+    tokens::{radius, settings as geo, spacing},
+    typography::{TextRole, TypographyExt as _},
+};
 use crate::ui::{
     input_state, search_input, ActionFeedback, Button, Dialog, DialogAction, InputEvent,
     InputState, Select, SettingExpander, SettingRow, Switch,
 };
 use crate::views::settings::{
-    catalog::expander::{CUSTOM_PLATFORMS, PLATFORM_VISIBILITY},
+    catalog::{
+        expander::{CUSTOM_PLATFORMS, PLATFORM_VISIBILITY},
+        section::PLATFORMS,
+    },
     platforms::{group, suggested_path},
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window,
 };
 use skillport_core::services::agents::{
     AgentWithStatus, CustomAgentConfig, UpdateCustomAgentConfig,
@@ -48,12 +56,49 @@ impl State {
     }
 }
 
+fn platforms_heading(page: &SettingsPage, cx: &App) -> AnyElement {
+    let tokens = theme::tokens(cx);
+    let title = t(k::pages::platforms::title);
+    let mut heading = gpui::div()
+        .id("setting-platforms")
+        .debug_selector(|| "setting-platforms".into())
+        .role(Role::Heading)
+        .aria_label(title.clone())
+        .pt(spacing::SM)
+        .pb(spacing::XS)
+        .flex()
+        .flex_col()
+        .child(
+            gpui::div()
+                .text_role(TextRole::Title)
+                .text_color(tokens.ink)
+                .child(title),
+        )
+        .child(
+            gpui::div()
+                .text_role(TextRole::Meta)
+                .text_color(tokens.muted)
+                .child(t(k::pages::platforms::description)),
+        );
+    if page.is_highlighted(PLATFORMS) {
+        heading = heading
+            .rounded(radius::CARD)
+            .px(spacing::SM)
+            .bg(tokens.selection)
+            .border_1()
+            .border_color(tokens.accent);
+    }
+    page.anchor(PLATFORMS, heading)
+}
+
 pub(super) fn render(
     page: &mut SettingsPage,
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> Vec<AnyElement> {
-    render_panel(page, window, cx)
+    let mut body = vec![platforms_heading(page, cx)];
+    body.extend(render_panel(page, window, cx));
+    body
 }
 
 /// Both hosts share the editor, category constraints and visibility switches.
@@ -248,24 +293,29 @@ fn render_panel<V: Host>(
         let source = state.model.clone();
         let label = t_with(k::removePlatformLabel, &[("name", &agent.display_name)]);
         let id = agent.id.clone();
-        let remove = Button::new(
-            SharedString::from(format!("remove-{id}")),
-            t(common::delete),
-        )
-        .ghost()
-        .disabled(model.is_busy(&id))
-        .accessible_name(label.clone())
-        .on_click(move |_, w, cx| {
-            let id = id.clone();
-            let source = source.clone();
-            confirm(
-                label.clone(),
-                common::delete,
-                move |cx| source.update(cx, |m, cx| m.remove(&id, cx)),
-                w,
-                cx,
-            )
-        });
+        let selector_id = id.clone();
+        let remove = gpui::div()
+            .debug_selector(move || format!("custom-platform-remove-{selector_id}"))
+            .child(
+                Button::new(
+                    SharedString::from(format!("remove-{id}")),
+                    t(common::delete),
+                )
+                .danger_ghost()
+                .disabled(model.is_busy(&id))
+                .accessible_name(label.clone())
+                .on_click(move |_, w, cx| {
+                    let id = id.clone();
+                    let source = source.clone();
+                    confirm(
+                        label.clone(),
+                        common::delete,
+                        move |cx| source.update(cx, |m, cx| m.remove(&id, cx)),
+                        w,
+                        cx,
+                    )
+                }),
+            );
         custom_rows.push(
             SettingRow::new(format!("custom-{}", agent.id), agent.display_name.clone())
                 .description(agent.global_skills_dir.clone())
