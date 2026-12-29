@@ -45,17 +45,17 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 |---|---|
 | Window and process | `app.rs`, `launch.rs`, `platform/{single_instance,protocol,launch_args}.rs`, `models/import_intent.rs` |
 | Startup and recovery | `core_state.rs`, `bridge.rs`, `models/{startup,data_watch}.rs`, `shell/{startup_view,onboarding}.rs` |
-| Navigation | `shell/{app_shell,pages,route,title_bar,sidebar,layout,nav_entries,target_switcher}.rs`, `models/target.rs` |
+| Navigation | `shell/{app_shell,pages,route,title_bar,sidebar,ballast,layout,nav_entries,target_switcher}.rs`, `models/target.rs` |
 | Search and shortcuts | `shell/{palette,search,shortcuts,shortcuts_sheet}.rs`, `PaletteAction`, `--perf-search` |
-| Settings | `shell/settings/`, `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
-| Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/controls,tokens/size,typography,kit,motion}.rs` |
-| Shared controls | `ui/{button,external_link,nav,page_header,dialog,choice,segmented,semantic_icons}.rs` (`external_link.rs` isolates the sole allowed `.cursor_pointer()` boundary), `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `ui/virtual_list.rs` (fixed-row list; `ListRow` makes rows as wide as the list), `gallery/` (debug `--gallery`) |
+| Settings | `shell/settings/` (`search_results.rs` for cross-tab live search), `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
+| Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/controls,tokens/ballast,tokens/size,typography,kit,motion}.rs` |
+| Shared controls | `ui/{button,external_link,ballast,nav,page_header,dialog,choice,segmented,semantic_icons}.rs` (`external_link.rs` isolates the sole allowed `.cursor_pointer()` boundary; `ballast.rs` renders the Zone 4 sidebar status bar), `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `ui/virtual_list.rs` (fixed-row list; `ListRow` makes rows as wide as the list), `gallery/` (debug `--gallery`) |
 | Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` + `list/rows.rs` (virtual `CardList`, body clicks, selection and keyboard; row drawing), `columns.rs` (List columns a scenario declares), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs`, `tests/ui_skill_card/` |
 | Central | `shell/central/` toolbar, facets, bulk dock actions (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `shell/app_shell/perf_run.rs`, `--perf-report`, `--perf-page`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
-| Crate tests | `tests/support/shell.rs`, `tests/shell_*.rs`, `tests/ui_*.rs`, `tests/{style_guard,design_drift,contrast,central_page,central_facets,central_updates,shortcuts_keymap}.rs` |
+| Crate tests | `tests/support/shell.rs`, `tests/shell_*.rs`, `tests/ui_*.rs`, `tests/{style_guard,design_drift,contrast,settings_wide_layout,central_page,central_facets,central_updates,shortcuts_keymap}.rs` |
 
 - GPUI starts at Dashboard. See `crates/skillport-desktop/src/shell/route.rs` for
   startup and scripted Central scenarios, `shell/dashboard/` for the panels,
