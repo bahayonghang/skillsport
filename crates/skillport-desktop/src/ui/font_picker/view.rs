@@ -78,7 +78,6 @@ pub(super) fn render_picker_row(props: PickerRowProps<'_>) -> gpui::Stateful<gpu
         .items_center()
         .gap(spacing::SM)
         .rounded(radius::CONTROL)
-        .cursor_pointer()
         .bg(bg)
         .hover(move |style| style.bg(hover_bg))
         .child(
@@ -210,7 +209,6 @@ impl RenderOnce for TriggerButton {
         }
         if !self.disabled {
             root = root
-                .cursor_pointer()
                 .hover(move |style| style.bg(hover_bg))
                 .active(move |style| style.bg(active_bg));
         }

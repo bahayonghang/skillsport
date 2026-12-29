@@ -80,7 +80,6 @@ impl Render for Review {
         let state = self.model.read(cx).sync();
         let model = self.model.clone();
         let id = self.id.clone();
-        let pending = matches!(state, SyncState::Applying(_) | SyncState::Previewing { .. });
         let mut body =
             stack()
                 .debug_selector(|| "sync-dialog".into())
@@ -131,19 +130,22 @@ impl Render for Review {
                 }
             }
         }
+        let previewing = matches!(state, SyncState::Previewing { .. });
+        let applying = matches!(state, SyncState::Applying(_));
         let apply = model.clone();
         body.child(
             actions()
                 .child(
                     Button::new("sync-preview", t(k::preview))
-                        .disabled(pending)
+                        .loading(previewing)
+                        .disabled(applying)
                         .on_click(move |_, _, cx| model.update(cx, |m, cx| m.open_sync(&id, cx))),
                 )
                 .child(
                     Button::new("sync-apply", t(k::apply))
                         .primary()
-                        .disabled(!eligible || pending)
-                        .loading(matches!(state, SyncState::Applying(_)))
+                        .loading(applying)
+                        .disabled(!eligible || previewing)
                         .on_click(move |_, _, cx| apply.update(cx, |m, cx| m.apply_sync(cx))),
                 ),
         )

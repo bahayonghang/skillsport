@@ -230,7 +230,6 @@ impl Page {
             .gap_0()
             .px(spacing::MD)
             .rounded(radius::CONTROL)
-            .cursor_pointer()
             .hover(move |s| s.bg(color.hover))
             .child(div().truncate().semibold().child(title))
             .child(

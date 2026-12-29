@@ -101,6 +101,40 @@ fn manage_central_installs_in_an_isolated_library(cx: &mut TestAppContext) {
     tap(cx, "skill-card-action-alpha-0");
     tap(cx, "central-manage-platforms");
     assert_eq!(modal_ids(cx), ["central-manage", "central-platforms"]);
+    // Central's shared platform drawer keeps its verb title in EN and ZH and
+    // does not duplicate Settings' 'Platforms' section heading.
+    assert!(cx.debug_bounds("setting-platforms").is_none());
+    cx.simulate_accessibility_activation();
+    redraw(cx);
+    let en_modal_json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree");
+    assert!(
+        en_modal_json.contains("Manage install targets"),
+        "Central modal EN title must remain 'Manage install targets': {en_modal_json}"
+    );
+    press(cx, "escape");
+    cx.update(|_, cx| {
+        skillport_desktop::i18n::switch_language(skillport_desktop::i18n::Language::Zh, cx)
+    });
+    redraw(cx);
+    tap(cx, "central-manage-platforms");
+    assert!(cx.debug_bounds("setting-platforms").is_none());
+    redraw(cx);
+    let zh_modal_json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree");
+    assert!(
+        zh_modal_json.contains("管理安装目标"),
+        "Central modal ZH title must remain '管理安装目标': {zh_modal_json}"
+    );
+    press(cx, "escape");
+    cx.update(|_, cx| {
+        skillport_desktop::i18n::switch_language(skillport_desktop::i18n::Language::En, cx)
+    });
+    redraw(cx);
+    tap(cx, "central-manage-platforms");
+    assert_eq!(modal_ids(cx), ["central-manage", "central-platforms"]);
     // Short viewport: both expanders retain the natural height of their
     // rows. The scroll container must not shrink or overlap the controls.
     cx.simulate_resize(gpui::size(gpui::px(960.), gpui::px(500.)));

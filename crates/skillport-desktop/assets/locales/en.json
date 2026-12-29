@@ -542,7 +542,24 @@
     "resizeSidebar": "Resize sidebar",
     "obsidian": "Obsidian Vaults",
     "skillUsage": "Skill Usage",
-    "skillsCli": "Skills CLI global"
+    "skillsCli": "Skills CLI global",
+    "ballastAccessible": "{{primary}}: {{detail}}",
+    "ballastUpdateAvailable": "Update available",
+    "ballastVersion": "SkillPort v{{version}}",
+    "ballastDownloading": "Downloading update",
+    "ballastDownloadProgress": "{{percent}}% ({{downloaded}} / {{total}})",
+    "ballastDownloadUnknown": "{{downloaded}} downloaded",
+    "ballastInstallerLaunched": "Installer launched",
+    "ballastInstallerDetail": "Finish update in installer",
+    "ballastTargetUnreachable": "Target unreachable",
+    "ballastTargetChecking": "Checking target",
+    "ballastTargetSwitching": "Switching target",
+    "ballastScanningProject": "Scanning project",
+    "ballastScanningProjects": "Scanning projects",
+    "ballastScanningProjectsCount": "{{count}} projects in progress",
+    "ballastRefreshingPlatforms": "Refreshing platforms",
+    "ballastTargetReady": "{{target}} ready",
+    "ballastStarting": "Starting workspace"
   },
   "skillsCli": {
     "title": "Skills CLI global",
@@ -3124,32 +3141,21 @@
     "aiSaveSaved": "AI settings saved",
     "aiSaveError": "AI settings failed to save: {{error}}",
     "pages": {
-      "eyebrow": "Settings Center",
-      "navAriaLabel": "Settings page navigation",
-      "legacyFallback": "This old settings link was redirected to the default page.",
-      "appearance": {
-        "title": "Appearance",
-        "description": "Adjust the light or dark theme, window material, language, fonts, and font size."
+      "generalAppearance": {
+        "title": "General & Appearance",
+        "description": "Adjust theme, window material, language, fonts, text size, version, and app updates."
       },
-      "connections": {
-        "title": "Connections & Sync",
-        "description": "Manage local, SSH, and WSL targets, then start local-to-remote sync."
+      "skillsPlatforms": {
+        "title": "Skills & Platforms",
+        "description": "Configure update check policy, scan directories, custom platforms, and platform visibility."
+      },
+      "connectionsIntegrations": {
+        "title": "Connections & Integrations",
+        "description": "Manage local, SSH, and WSL targets, remote sync, GitHub tokens, and AI providers."
       },
       "platforms": {
-        "title": "Platform Management",
+        "title": "Platforms",
         "description": "Register custom platforms and control tool group or platform visibility."
-      },
-      "integrations": {
-        "title": "Integrations & Keys",
-        "description": "Configure GitHub tokens, AI providers, API keys, and AI tagging limits."
-      },
-      "skillSources": {
-        "title": "Skill Sources",
-        "description": "Manage built-in and project directories scanned for skills."
-      },
-      "about": {
-        "title": "Help & About",
-        "description": "Check app updates, Windows diagnostics, help links, and project metadata."
       }
     },
     "aboutCockpit": {
@@ -3773,6 +3779,8 @@
     "secondary": "Secondary",
     "ghost": "Ghost",
     "destructive": "Destructive",
+    "dangerGhost": "Danger ghost",
+    "externalLink": "External link",
     "iconButtons": "Icon buttons",
     "stateDefault": "Default",
     "stateHover": "Hover",
@@ -3882,10 +3890,8 @@
       "fontFamilyDesc": "Choose an installed font or use the system default.",
       "fallbackFamily": "Fallback font",
       "fallbackFamilyDesc": "Used before the built-in fallbacks for characters the interface font lacks.",
-      "fontPlaceholder": "System font",
       "fontSystemDefault": "System default",
       "fontFallbackNone": "None (built-in)",
-      "fontApply": "Apply",
       "fontReset": "Use system font",
       "fontFallbackReset": "Clear fallback",
       "fontPickerSearch": "Search fonts (English or Chinese)...",

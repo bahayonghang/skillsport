@@ -11,6 +11,7 @@
 //! Call [`init`] once after `theme::init` and before the first window opens:
 //! it binds the menu / modal keys and registers the overlay layer.
 
+mod ballast;
 mod bulk_dock;
 mod button;
 mod chart;
@@ -18,6 +19,7 @@ mod choice;
 mod dialog;
 mod document;
 mod empty;
+mod external_link;
 mod facet;
 mod feedback;
 mod font_picker;
@@ -44,8 +46,9 @@ mod toggle;
 mod tooltip;
 mod virtual_list;
 
+pub use ballast::{BallastBar, BallastIndicator};
 pub use bulk_dock::{BulkDock, BulkDockFrame};
-pub use button::{Button, ButtonVariant, ClickHandler, IconButton};
+pub use button::{button_palette, Button, ButtonPalette, ButtonVariant, ClickHandler, IconButton};
 pub use chart::activity_chart;
 pub use choice::{
     ChoiceSelectHandler, CountTabItem, CountTabPillTone, CountTabStrip, RadioCardGroup,
@@ -59,6 +62,7 @@ pub use document::{
     body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
 };
 pub use empty::EmptyState;
+pub use external_link::ExternalLink;
 pub use facet::{
     FacetBadgeTone, FacetDivider, FacetHeaderButton, FacetIconButton, FacetLeading, FacetPanel,
     FacetRow, FacetSectionHeader, FacetSectionTier, FacetTreeBranch,
@@ -72,9 +76,9 @@ pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
 pub use layer::{set_toast_bottom_offset, OverlayLayer, MAX_TOASTS};
 pub use menu::{initial_highlight, step_highlight, Menu, MenuAction, MenuItem};
-pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
+pub use nav::{nav_row_accessible_label, GroupLabel, NavIcon, NavRow, SectionHeader};
 pub use page_header::{
-    command_tier, CommandBar, CommandItem, CommandTier, CommandWidths, PageHeader,
+    command_tier, CommandBar, CommandItem, CommandTier, CommandWidths, GlyphIconButton, PageHeader,
 };
 pub use platform_icon::{
     resolve_asset as resolve_platform_asset, PlatformAsset, PlatformAssetKind, PlatformIcon,
@@ -83,7 +87,7 @@ pub use platform_icon::{
 pub use progress::{skeleton_rows, ProgressBar, Skeleton, Spinner};
 pub use segmented::{key_target, ChangeHandler, Segmented};
 pub use select::Select;
-pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow};
+pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow, SettingRowCard};
 pub use smooth_scroll::{smooth_scroll, SmoothScroll, SmoothScrollController, SmoothScrollPhysics};
 pub use stat_tile::{StatTile, StatTileTone, StatTileValue};
 pub use state::keyed_focus;

@@ -142,7 +142,6 @@ fn content(
         .debug_selector(move || control_selector)
         .flex()
         .flex_row()
-        .flex_shrink_0()
         .items_center()
         .gap(spacing::SM)
         .child(control);
@@ -152,11 +151,12 @@ fn content(
             .flex_col()
             .gap(spacing::SM)
             .w_full()
+            .min_w_0()
             .child(head)
-            .child(control.pl(leading).flex_wrap())
+            .child(control.w_full().min_w_0().pl(leading).flex_wrap())
             .into_any_element()
     } else {
-        head.child(control).into_any_element()
+        head.child(control.flex_shrink_0()).into_any_element()
     }
 }
 
@@ -214,6 +214,12 @@ impl SettingCard {
     pub fn fill_height(mut self) -> Self {
         self.fill_height = true;
         self
+    }
+
+    /// Wrap a [`SettingRow`] (which may carry a full-width `body`) in the
+    /// standard standalone card frame.
+    pub fn row_card(row: SettingRow) -> SettingRowCard {
+        SettingRowCard(row)
     }
 }
 
@@ -401,6 +407,55 @@ impl RenderOnce for SettingRow {
     }
 }
 
+/// A [`SettingRow`] rendered inside the standard standalone setting card frame.
+#[derive(IntoElement)]
+pub struct SettingRowCard(SettingRow);
+
+impl SettingRowCard {
+    /// Stretch to match a peer card's height inside a multi-column row.
+    pub fn fill_height(mut self) -> Self {
+        self.0.fill_height = true;
+        self
+    }
+}
+
+impl RenderOnce for SettingRowCard {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let row = self.0;
+        let tokens = theme::tokens(cx);
+        let (probe, width) = measured_width(&row.id, window, cx);
+        let inner = width.map(|width| width - geo::CARD_PAD_X * 2.);
+        let mut frame = card_frame(&row.id, row.title.clone(), row.highlighted, &tokens).min_w_0();
+        let mut body = gpui::div()
+            .relative()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(spacing::SM)
+            .w_full()
+            .min_w_0()
+            .min_h(geo::CARD_MIN_H)
+            .px(geo::CARD_PAD_X)
+            .py(spacing::SM)
+            .child(width_probe(probe))
+            .child(content(
+                &row.id,
+                None,
+                row.title,
+                row.description,
+                row.control.map(|c| (c, row.control_width)),
+                inner,
+                &tokens,
+            ))
+            .children(row.body);
+        if row.fill_height {
+            frame = frame.flex_1();
+            body = body.flex_1();
+        }
+        frame.child(body)
+    }
+}
+
 /// A card whose whole header row opens and closes its child rows.
 #[derive(IntoElement)]
 pub struct SettingExpander {
@@ -507,7 +562,6 @@ impl RenderOnce for SettingExpander {
             .min_h(geo::CARD_MIN_H)
             .px(geo::CARD_PAD_X)
             .py(geo::CARD_PAD_Y)
-            .cursor_pointer()
             .hover(move |style| style.bg(tokens.hover))
             .active(move |style| style.bg(tokens.pressed))
             .children(self.icon.map(|glyph| {

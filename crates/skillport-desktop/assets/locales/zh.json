@@ -542,7 +542,24 @@
     "resizeSidebar": "调整侧边栏宽度",
     "obsidian": "Obsidian 仓库",
     "skillUsage": "技能使用",
-    "skillsCli": "Skills CLI 全局"
+    "skillsCli": "Skills CLI 全局",
+    "ballastAccessible": "{{primary}}：{{detail}}",
+    "ballastUpdateAvailable": "有可用更新",
+    "ballastVersion": "SkillPort v{{version}}",
+    "ballastDownloading": "正在下载更新",
+    "ballastDownloadProgress": "{{percent}}%（{{downloaded}} / {{total}}）",
+    "ballastDownloadUnknown": "已下载 {{downloaded}}",
+    "ballastInstallerLaunched": "安装程序已启动",
+    "ballastInstallerDetail": "请在安装程序中完成更新",
+    "ballastTargetUnreachable": "目标不可达",
+    "ballastTargetChecking": "正在检查目标",
+    "ballastTargetSwitching": "正在切换目标",
+    "ballastScanningProject": "正在扫描项目",
+    "ballastScanningProjects": "正在扫描项目",
+    "ballastScanningProjectsCount": "{{count}} 个项目扫描中",
+    "ballastRefreshingPlatforms": "正在刷新平台",
+    "ballastTargetReady": "{{target}} 已就绪",
+    "ballastStarting": "正在初始化工作区"
   },
   "skillsCli": {
     "title": "Skills CLI 全局",
@@ -3124,32 +3141,21 @@
     "aiSaveSaved": "AI 设置已保存",
     "aiSaveError": "AI 设置保存失败：{{error}}",
     "pages": {
-      "eyebrow": "设置中心",
-      "navAriaLabel": "设置页面导航",
-      "legacyFallback": "已从旧设置链接跳转到默认页面。",
-      "appearance": {
-        "title": "外观",
-        "description": "调整明暗主题、窗口材质、语言、字体与字号。"
+      "generalAppearance": {
+        "title": "常规与外观",
+        "description": "调整主题、窗口材质、语言、字体、字号，以及版本信息与应用更新。"
       },
-      "connections": {
-        "title": "连接与同步",
-        "description": "管理本机、SSH 与 WSL 目标，并启动本机到远程同步。"
+      "skillsPlatforms": {
+        "title": "技能与平台",
+        "description": "配置更新检查策略、技能扫描目录、自定义平台及平台显示。"
+      },
+      "connectionsIntegrations": {
+        "title": "连接与集成",
+        "description": "管理本机、SSH 与 WSL 目标、远程同步、GitHub 令牌与 AI 服务。"
       },
       "platforms": {
-        "title": "平台管理",
+        "title": "平台",
         "description": "注册自定义平台，控制工具分组和平台在应用中的显示。"
-      },
-      "integrations": {
-        "title": "集成与密钥",
-        "description": "配置 GitHub 访问令牌、AI 提供商、API Key 和 AI 标注限流。"
-      },
-      "skillSources": {
-        "title": "技能来源",
-        "description": "管理用于扫描技能的内置目录和项目目录。"
-      },
-      "about": {
-        "title": "帮助与关于",
-        "description": "查看应用更新、Windows 诊断、帮助入口与项目仓库信息。"
       }
     },
     "aboutCockpit": {
@@ -3773,6 +3779,8 @@
     "secondary": "次要",
     "ghost": "无边框",
     "destructive": "危险",
+    "dangerGhost": "危险幽灵",
+    "externalLink": "外部链接",
     "iconButtons": "图标按钮",
     "stateDefault": "默认",
     "stateHover": "悬停",
@@ -3882,10 +3890,8 @@
       "fontFamilyDesc": "选择已安装字体，或保留系统默认字体。",
       "fallbackFamily": "回退字体",
       "fallbackFamilyDesc": "界面字体缺少的字符先用它显示，再交给内置回退字体。",
-      "fontPlaceholder": "系统字体",
       "fontSystemDefault": "系统默认",
       "fontFallbackNone": "无（内置回退）",
-      "fontApply": "应用",
       "fontReset": "使用系统字体",
       "fontFallbackReset": "清除回退",
       "fontPickerSearch": "搜索字体（支持中英文）…",

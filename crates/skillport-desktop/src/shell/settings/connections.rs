@@ -5,19 +5,35 @@ use crate::i18n::{
     t, t_with,
 };
 use crate::models::settings_data::{Load, RemoteTargetsModel, TargetTest};
-use crate::theme::tokens::settings as geo;
-use crate::ui::{Button, SettingRow};
+use crate::theme::tokens::{settings as geo, spacing};
+use crate::ui::{Button, Glyph, SettingCard, SettingRow, StatusChip, Tone};
 use crate::views::settings::{
-    catalog::expander::REMOTE_TARGETS,
+    catalog::section::REMOTE_TARGETS,
     targets::{credential_status, ssh_address},
 };
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _,
 };
 use skillport_core::targets::{TargetCredentialStatus, TargetKind, TargetSummary};
 
 pub(super) type Model = Entity<RemoteTargetsModel>;
+
+fn layout_target_cards(cards: Vec<AnyElement>, wide: bool) -> Vec<AnyElement> {
+    if !wide || cards.len() < 2 {
+        return cards;
+    }
+    let mut out = Vec::with_capacity(cards.len().div_ceil(2));
+    let mut iter = cards.into_iter();
+    while let Some(first) = iter.next() {
+        if let Some(second) = iter.next() {
+            out.push(card_pair(first, second, true));
+        } else {
+            out.push(first);
+        }
+    }
+    out
+}
 
 pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<AnyElement> {
     let source = page.connections.clone();
@@ -47,15 +63,29 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         );
     }
     let wide = page.is_wide();
-    let mut section = page.section(REMOTE_TARGETS, cx);
+    rows.push(page.section_header(
+        REMOTE_TARGETS,
+        Some(Glyph::Cable),
+        t(k::title),
+        t(k::description),
+        cx,
+    ));
+
     let build_add = |id: &'static str, button: &'static str, title, action, desc, kind| {
         let source = source.clone();
         let add = Button::new(button, t(action))
             .on_click(move |_, w, cx| target_form::open(source.clone(), kind, None, w, cx));
-        SettingRow::new(id, t(title)).description(t(desc)).control(
-            gpui::div().debug_selector(move || button.into()).child(add),
-            geo::CONTROL_BUTTON_W,
-        )
+        let mut card = SettingCard::new(id, t(title))
+            .description(t(desc))
+            .control(
+                gpui::div().debug_selector(move || button.into()).child(add),
+                geo::CONTROL_BUTTON_W,
+            )
+            .highlighted(page.is_highlighted(id));
+        if wide {
+            card = card.fill_height();
+        }
+        page.anchor(id, card)
     };
     let ssh_add = build_add(
         "target-ssh",
@@ -74,27 +104,23 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         TargetKind::Wsl,
     );
     if wide {
-        section = section.row(row_pair(
-            page.item("target-ssh", ssh_add.no_top_border().fill_height()),
-            page.item(
-                "target-wsl",
-                wsl_add.no_top_border().compact_indent().fill_height(),
-            ),
-            cx,
-        ));
+        rows.push(card_pair(ssh_add, wsl_add, true));
     } else {
-        section = section
-            .row(page.item("target-ssh", ssh_add))
-            .row(page.item("target-wsl", wsl_add));
+        rows.push(ssh_add);
+        rows.push(wsl_add);
     }
+
     let state = m.target_model().read(cx).state();
-    let target_rows: Vec<SettingRow> = state
+    let target_cards: Vec<AnyElement> = state
         .targets()
         .iter()
-        .map(|target| target_row(target, &source, cx))
+        .map(|target| target_card(target, &source, wide, cx))
         .collect();
-    section = section.rows(layout_expander_rows(target_rows, wide, cx));
-    let mut sync_row = SettingRow::new("target-sync", t(s::title)).description(t(s::boundary));
+    rows.extend(layout_target_cards(target_cards, wide));
+
+    let mut sync_row = SettingRow::new("target-sync", t(s::title))
+        .description(t(s::boundary))
+        .highlighted(page.is_highlighted("target-sync"));
     let remote: Vec<_> = state
         .targets()
         .iter()
@@ -120,12 +146,11 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
                 })),
         )
     };
-    section = section.row(page.item("target-sync", sync_row));
-    rows.push(page.anchor(REMOTE_TARGETS, section));
+    rows.push(page.anchor("target-sync", SettingCard::row_card(sync_row)));
     rows
 }
 
-fn target_row(target: &TargetSummary, source: &Model, cx: &App) -> SettingRow {
+fn target_card(target: &TargetSummary, source: &Model, fill_height: bool, cx: &App) -> AnyElement {
     let model = source.read(cx);
     let shell = model.target_model().clone();
     let state = shell.read(cx).state();
@@ -147,84 +172,156 @@ fn target_row(target: &TargetSummary, source: &Model, cx: &App) -> SettingRow {
             )],
         ),
     };
-    let id = target.id.clone();
-    let selector = format!("use-{id}");
-    let button = Button::new(
-        SharedString::from(selector.clone()),
-        t(if active { k::active } else { k::activate }),
-    )
-    .disabled(active || state.switching().is_some())
-    .on_click(move |_, _, cx| shell.update(cx, |m, cx| m.switch(&id, cx)));
+    let trailing = if active {
+        let badge_selector = format!("target-active-badge-{}", target.id);
+        let badge_id = SharedString::from(badge_selector.clone());
+        let label = t(k::active);
+        gpui::div()
+            .id(badge_id)
+            .debug_selector(move || badge_selector)
+            .role(Role::Status)
+            .aria_label(label.clone())
+            .child(StatusChip::new(Tone::Success, label))
+            .into_any_element()
+    } else {
+        let id = target.id.clone();
+        let selector = format!("use-{id}");
+        let switching_this = state.switching() == Some(target.id.as_str());
+        let switching_other = state.switching().is_some() && !switching_this;
+        let button = Button::new(SharedString::from(selector.clone()), t(k::activate))
+            .loading(switching_this)
+            .disabled(switching_other)
+            .on_click(move |_, _, cx| shell.update(cx, |m, cx| m.switch(&id, cx)));
+        gpui::div()
+            .debug_selector(move || selector)
+            .child(button)
+            .into_any_element()
+    };
     let mut row = SettingRow::new(format!("target-{}", target.id), title)
         .description(desc)
-        .control(
-            gpui::div().debug_selector(move || selector).child(button),
-            geo::CONTROL_BUTTON_W,
-        );
+        .control(trailing, geo::CONTROL_BUTTON_W);
+    if fill_height {
+        row = row.fill_height();
+    }
     if !local {
-        let mut controls = actions();
+        let mut body = stack();
         let testing = matches!(model.test(&target.id), Some(TargetTest::Testing));
+        let deleting_any = model.deleting().is_some();
+        let deleting_this = model.deleting() == Some(target.id.as_str());
+        if let Some(status) = credential_status(target) {
+            let (tone, key) = match status {
+                TargetCredentialStatus::Stored => (Tone::Neutral, k::credentialStatus::stored),
+                TargetCredentialStatus::Session => (Tone::Info, k::credentialStatus::session),
+                TargetCredentialStatus::Missing => (Tone::Warning, k::credentialStatus::missing),
+                TargetCredentialStatus::Unreadable => {
+                    (Tone::Danger, k::credentialStatus::unreadable)
+                }
+            };
+            let label = t(key);
+            let badge_selector = format!("target-credential-badge-{}", target.id);
+            let badge_id = SharedString::from(badge_selector.clone());
+            body = body.child(
+                gpui::div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(spacing::SM)
+                    .child(
+                        gpui::div()
+                            .id(badge_id)
+                            .debug_selector(move || badge_selector)
+                            .role(Role::Status)
+                            .aria_label(label.clone())
+                            .child(StatusChip::new(tone, label)),
+                    ),
+            );
+        }
         let editor = source.clone();
         let saved = target.clone();
         let test = source.clone();
         let probe = target.clone();
         let remove = source.clone();
         let id = target.id.clone();
+        let edit_selector = format!("edit-{id}");
+        let test_selector = format!("test-{id}");
+        let delete_selector = format!("delete-{id}");
         let delete = t_with(k::deleteLabel, &[("label", &target.label)]);
-        controls = controls
+        let mut safe_actions = actions()
             .child(
-                Button::new(SharedString::from(format!("edit-{id}")), t(common::edit))
-                    .accessible_name(t_with(k::editLabel, &[("label", &target.label)]))
-                    .on_click(move |_, w, cx| {
-                        target_form::open(editor.clone(), saved.kind, Some(&saved), w, cx)
-                    }),
+                gpui::div().debug_selector(move || edit_selector).child(
+                    Button::new(SharedString::from(format!("edit-{id}")), t(common::edit))
+                        .accessible_name(t_with(k::editLabel, &[("label", &target.label)]))
+                        .disabled(deleting_any)
+                        .on_click(move |_, w, cx| {
+                            target_form::open(editor.clone(), saved.kind, Some(&saved), w, cx)
+                        }),
+                ),
             )
             .child(
-                Button::new(SharedString::from(format!("test-{id}")), t(k::test))
-                    .loading(testing)
-                    .on_click(move |_, _, cx| test.update(cx, |m, cx| m.test_saved(&probe, cx))),
-            )
-            .child(
-                Button::new(
-                    SharedString::from(format!("delete-{id}")),
-                    t(common::delete),
-                )
-                .ghost()
-                .accessible_name(delete.clone())
-                .disabled(model.deleting().is_some() || testing)
-                .on_click(move |_, window, cx| {
-                    let remove = remove.clone();
-                    let id = id.clone();
-                    confirm(
-                        delete.clone(),
-                        common::delete,
-                        move |cx| remove.update(cx, |m, cx| m.delete(&id, cx)),
-                        window,
-                        cx,
-                    );
-                }),
+                gpui::div().debug_selector(move || test_selector).child(
+                    Button::new(SharedString::from(format!("test-{id}")), t(k::test))
+                        .loading(testing)
+                        .disabled(deleting_any)
+                        .on_click(move |_, _, cx| {
+                            test.update(cx, |m, cx| m.test_saved(&probe, cx))
+                        }),
+                ),
             );
-        if let Some(status) = credential_status(target) {
-            let status = match status {
-                TargetCredentialStatus::Stored => k::credentialStatus::stored,
-                TargetCredentialStatus::Session => k::credentialStatus::session,
-                TargetCredentialStatus::Unreadable => k::credentialStatus::unreadable,
-                TargetCredentialStatus::Missing => k::credentialStatus::missing,
-            };
+        if credential_status(target).is_some() {
             let source = source.clone();
             let target = target.clone();
-            controls = controls.child(note(t(status), false, cx)).child(
-                Button::new(
-                    SharedString::from(format!("password-{}", target.id)),
-                    t(k::updatePassword),
-                )
-                .disabled(testing)
-                .on_click(move |_, w, cx| target_form::password(source.clone(), &target, w, cx)),
+            let pw_selector = format!("password-{}", target.id);
+            safe_actions = safe_actions.child(
+                gpui::div().debug_selector(move || pw_selector).child(
+                    Button::new(
+                        SharedString::from(format!("password-{}", target.id)),
+                        t(k::updatePassword),
+                    )
+                    .disabled(testing || deleting_any)
+                    .on_click(move |_, w, cx| {
+                        target_form::password(source.clone(), &target, w, cx)
+                    }),
+                ),
             );
         }
-        row = row.body(controls.children(result(model.test(&target.id), cx)));
+        let delete_button = gpui::div().debug_selector(move || delete_selector).child(
+            Button::new(
+                SharedString::from(format!("delete-{}", target.id)),
+                t(common::delete),
+            )
+            .danger_ghost()
+            .accessible_name(delete.clone())
+            .loading(deleting_this)
+            .disabled((deleting_any && !deleting_this) || testing)
+            .on_click(move |_, window, cx| {
+                let remove = remove.clone();
+                let id = id.clone();
+                confirm(
+                    delete.clone(),
+                    common::delete,
+                    move |cx| remove.update(cx, |m, cx| m.delete(&id, cx)),
+                    window,
+                    cx,
+                );
+            }),
+        );
+        let action_bar = gpui::div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(spacing::MD)
+            .w_full()
+            .child(safe_actions)
+            .child(delete_button);
+        body = body
+            .child(action_bar)
+            .children(result(model.test(&target.id), cx));
+        row = row.body(body);
     }
-    row
+    SettingCard::row_card(row).into_any_element()
 }
 
 pub(super) fn result(status: Option<&TargetTest>, cx: &App) -> Option<gpui::Div> {

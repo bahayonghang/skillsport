@@ -43,6 +43,7 @@ pub struct Segmented {
     selected: usize,
     disabled: bool,
     wraps: bool,
+    full_width: bool,
     label: SharedString,
     preview: Option<(usize, Preview)>,
     on_change: Option<ChangeHandler>,
@@ -58,6 +59,7 @@ impl Segmented {
             selected: 0,
             disabled: false,
             wraps: false,
+            full_width: false,
             label: label.into(),
             preview: None,
             on_change: None,
@@ -104,6 +106,12 @@ impl Segmented {
     /// with large text. Only for tabs: the others are drawn as one shape.
     pub fn wraps(mut self) -> Self {
         self.wraps = true;
+        self
+    }
+
+    /// Stretch the tab strip across its container width (for full-width divider tabs).
+    pub fn full_width(mut self) -> Self {
+        self.full_width = true;
         self
     }
 
@@ -169,6 +177,9 @@ impl RenderOnce for Segmented {
         };
         if self.wraps {
             group = group.h_auto().min_h(size::CONTROL_H).flex_wrap();
+        }
+        if self.full_width {
+            group = group.w_full();
         }
         if !disabled {
             group = group.on_key_down(move |event: &KeyDownEvent, window, cx| {

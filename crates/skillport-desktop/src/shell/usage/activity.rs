@@ -162,7 +162,6 @@ impl Page {
             .aria_label(label.clone())
             .track_focus(&focus.call)
             .rounded(radius::CONTROL)
-            .cursor_pointer()
             .hover(move |s| s.bg(tokens.hover))
             .focus(move |s| s.shadow(ui::ring(tokens.accent)))
             .child(

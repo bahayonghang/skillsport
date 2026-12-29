@@ -82,6 +82,16 @@ fn buttons(cx: &mut Context<Gallery>) -> impl IntoElement {
             ButtonVariant::Destructive,
             t(keys::gallery::destructive),
         ),
+        (
+            "button-danger-ghost",
+            ButtonVariant::DangerGhost,
+            t(keys::gallery::dangerGhost),
+        ),
+        (
+            "button-external-link",
+            ButtonVariant::ExternalLink,
+            t(keys::gallery::externalLink),
+        ),
     ];
     let header = row(
         gpui::SharedString::default(),

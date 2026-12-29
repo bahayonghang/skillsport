@@ -18,6 +18,7 @@
 //! | `px-literal` | `px(<number>` / `rems(<number>` | `src/theme/` |
 //! | `scale-helper` | numeric Tailwind helpers (`p_2()`, `gap_4()`, `w_8()`, `rounded_md()` …; `_0` resets allowed) | `src/theme/` |
 //! | `outer-shadow` | `.shadow_sm()`..`.shadow_2xl()`, non-ring `.shadow(...)`, non-inset `BoxShadow` | nowhere |
+//! | `cursor-pointer` | `.cursor_pointer()`, `CursorStyle::PointingHand` | `src/ui/external_link.rs` |
 //!
 //! To allow a new exception add an [`ALLOW`] entry with the file, the rule
 //! and the reason; an entry that no longer matches anything fails the guard.
@@ -99,6 +100,12 @@ const RULES: &[Rule] = &[
         id: "outer-shadow",
         allowed: &[],
         help: "use `.shadow_none()` or inset `ui::ring(...)`",
+    },
+    Rule {
+        id: "cursor-pointer",
+        allowed: &["src/ui/external_link.rs"],
+        help:
+            "only `ui::ExternalLink` (`src/ui/external_link.rs`) may use `.cursor_pointer()` (DA15)",
     },
 ];
 
@@ -583,6 +590,11 @@ fn code_rules(line: &str) -> Vec<&'static str> {
     if method_names(line).any(is_outer_shadow_helper) {
         hits.push("outer-shadow");
     }
+    if method_names(line).any(|m| m == "cursor_pointer")
+        || line.contains("CursorStyle::PointingHand")
+    {
+        hits.push("cursor-pointer");
+    }
     hits
 }
 
@@ -798,6 +810,11 @@ fn each_rule_fires_on_its_banned_form() {
         ("div().shadow_2xl()", "outer-shadow"),
         ("div().shadow(vec![drop_shadow])", "outer-shadow"),
         ("let s = BoxShadow { inset: false };", "outer-shadow"),
+        ("div().cursor_pointer()", "cursor-pointer"),
+        (
+            "window.set_cursor_style(CursorStyle::PointingHand, &hitbox)",
+            "cursor-pointer",
+        ),
     ];
     for (source, rule) in cases {
         let found = rules_in(source);
@@ -925,6 +942,58 @@ fn dialogs_and_floating_docks_reject_outer_shadows_but_permit_focus_rings() {
         assert!(
             dock_ring.is_empty(),
             "inset focus ring and .shadow_none() must remain allowed: {dock_ring:?}"
+        );
+    }
+}
+
+#[test]
+fn cursor_pointer_is_isolated_to_external_link_module() {
+    // (a) A regular button in `button.rs` must be rejected (no whole-file exemption).
+    let in_button = scan(
+        "src/ui/button.rs",
+        "gpui::div().role(Role::Button).cursor_pointer()",
+    );
+    assert!(
+        in_button
+            .iter()
+            .any(|v| v.rule == "cursor-pointer" && !allowed(v)),
+        "regular button in button.rs must not bypass cursor-pointer guard: {in_button:?}"
+    );
+
+    // (b) The dedicated `ExternalLink` isolation module is the sole legal owner.
+    let in_external_link = scan(
+        "src/ui/external_link.rs",
+        "root.role(Role::Link).cursor_pointer()",
+    );
+    assert!(
+        in_external_link.iter().any(|v| v.rule == "cursor-pointer")
+            && in_external_link.iter().all(allowed),
+        "ExternalLink module must be allowed to set pointer cursor: {in_external_link:?}"
+    );
+
+    // (c) Any other production file must be rejected.
+    for path in [
+        "src/ui/page_header.rs",
+        "src/ui/setting_card.rs",
+        "src/ui/skill_card/render.rs",
+        "src/shell/settings/mod.rs",
+        "src/shell/dashboard.rs",
+    ] {
+        let hit = scan(path, "div().cursor_pointer()");
+        assert!(
+            hit.iter()
+                .any(|v| v.rule == "cursor-pointer" && !allowed(v)),
+            "{path} must fail cursor-pointer guard: {hit:?}"
+        );
+        let style_hit = scan(
+            path,
+            "window.set_cursor_style(CursorStyle::PointingHand, &h)",
+        );
+        assert!(
+            style_hit
+                .iter()
+                .any(|v| v.rule == "cursor-pointer" && !allowed(v)),
+            "{path} must fail CursorStyle::PointingHand guard: {style_hit:?}"
         );
     }
 }

@@ -14,7 +14,10 @@ use crate::ui::{
     InputState, Select, SettingExpander, SettingRow, Switch,
 };
 use crate::views::settings::{
-    catalog::expander::{CUSTOM_PLATFORMS, PLATFORM_VISIBILITY},
+    catalog::{
+        expander::{CUSTOM_PLATFORMS, PLATFORM_VISIBILITY},
+        section::PLATFORMS,
+    },
     platforms::{group, suggested_path},
 };
 use gpui::{
@@ -53,7 +56,15 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> Vec<AnyElement> {
-    render_panel(page, window, cx)
+    let mut body = vec![page.section_header(
+        PLATFORMS,
+        None,
+        t(k::pages::platforms::title),
+        t(k::pages::platforms::description),
+        cx,
+    )];
+    body.extend(render_panel(page, window, cx));
+    body
 }
 
 /// Both hosts share the editor, category constraints and visibility switches.
@@ -201,6 +212,7 @@ fn render_panel<V: Host>(
         PlatformPhase::Failed(error) => {
             let platforms = model.platforms().clone();
             return vec![retry(
+                RETRY_PLATFORMS,
                 error,
                 move |cx| platforms.update(cx, |p, cx| p.reload(cx)),
                 cx,
@@ -247,24 +259,29 @@ fn render_panel<V: Host>(
         let source = state.model.clone();
         let label = t_with(k::removePlatformLabel, &[("name", &agent.display_name)]);
         let id = agent.id.clone();
-        let remove = Button::new(
-            SharedString::from(format!("remove-{id}")),
-            t(common::delete),
-        )
-        .ghost()
-        .disabled(model.is_busy(&id))
-        .accessible_name(label.clone())
-        .on_click(move |_, w, cx| {
-            let id = id.clone();
-            let source = source.clone();
-            confirm(
-                label.clone(),
-                common::delete,
-                move |cx| source.update(cx, |m, cx| m.remove(&id, cx)),
-                w,
-                cx,
-            )
-        });
+        let selector_id = id.clone();
+        let remove = gpui::div()
+            .debug_selector(move || format!("custom-platform-remove-{selector_id}"))
+            .child(
+                Button::new(
+                    SharedString::from(format!("remove-{id}")),
+                    t(common::delete),
+                )
+                .danger_ghost()
+                .disabled(model.is_busy(&id))
+                .accessible_name(label.clone())
+                .on_click(move |_, w, cx| {
+                    let id = id.clone();
+                    let source = source.clone();
+                    confirm(
+                        label.clone(),
+                        common::delete,
+                        move |cx| source.update(cx, |m, cx| m.remove(&id, cx)),
+                        w,
+                        cx,
+                    )
+                }),
+            );
         custom_rows.push(
             SettingRow::new(format!("custom-{}", agent.id), agent.display_name.clone())
                 .description(agent.global_skills_dir.clone())

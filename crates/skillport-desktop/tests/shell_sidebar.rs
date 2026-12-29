@@ -15,11 +15,17 @@ use gpui::{
 };
 use skillport_core::services::agents::AgentWithStatus;
 use skillport_core::services::projects::{ProjectDto, SkillLocationId};
+use skillport_core::targets::{TargetKind, TargetSummary};
+use skillport_desktop::models::app_update::{UpdateFuture, UpdateSource};
 use skillport_desktop::models::core_future::CoreFuture;
 use skillport_desktop::models::platforms::{PlatformSnapshot, PlatformSource};
 use skillport_desktop::models::projects::{Change, Changed, Details, Preview, ProjectsSource};
+use skillport_desktop::models::target::{local_target, TargetSource};
+use skillport_desktop::shell::layout::{footer_height, SidebarMode};
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::theme::tokens::{size as token_size, spacing};
+use skillport_desktop::theme::typography::TextRole;
+use skillport_desktop::updater::{Delivery, Progress, Release, UpdateError};
 use support::shell::{
     mount_shell, mount_shell_with, settle, Harness, Platforms, ShellOptions, WIDE,
 };
@@ -546,24 +552,42 @@ fn gestalt_spacing_and_four_zone_footer_anchor(cx: &mut TestAppContext) {
     let intra_gap = box_of(cx, "nav-central").origin.y - box_of(cx, "nav-dashboard").bottom();
     let inter_gap =
         box_of(cx, "sidebar-group-sources").origin.y - box_of(cx, "sidebar-group-library").bottom();
+    let zone_divider = box_of(cx, "sidebar-zone-divider");
     let zone2_to_zone3 = box_of(cx, "sidebar-platforms").origin.y - box_of(cx, "nav-logs").bottom();
     let context_gap =
         box_of(cx, "sidebar-projects").origin.y - box_of(cx, "sidebar-platforms").bottom();
     let sidebar = box_of(cx, "sidebar");
     let context = box_of(cx, "sidebar-context");
     let footer = box_of(cx, "sidebar-footer");
+    let ballast = box_of(cx, "sidebar-ballast");
     let settings = box_of(cx, "nav-settings");
 
     assert_eq!(intra_gap, spacing::XS);
     assert_eq!(inter_gap, spacing::GROUP_GAP);
-    assert!(inter_gap > intra_gap);
-    assert_eq!(zone2_to_zone3, spacing::GROUP_GAP);
+    assert_eq!(zone_divider.size.height, token_size::HAIRLINE);
+    assert!(zone_divider.origin.y > box_of(cx, "nav-logs").bottom());
+    assert!(zone_divider.bottom() < box_of(cx, "sidebar-platforms").origin.y);
+    assert!(
+        intra_gap < inter_gap && inter_gap < zone2_to_zone3,
+        "strict stepped spacing: intra={intra_gap:?} < inter={inter_gap:?} < zone2_to_zone3={zone2_to_zone3:?}"
+    );
+    assert_eq!(
+        zone2_to_zone3,
+        spacing::MD * 2. + token_size::HAIRLINE,
+        "12 px above + 1 px divider + 12 px below"
+    );
     assert_eq!(context_gap, spacing::GROUP_GAP);
     assert_eq!(footer.origin.y, context.bottom());
-    assert_eq!(
+    assert!(
+        ballast.origin.y >= footer.origin.y && ballast.bottom() < settings.origin.y,
+        "Ballast sits directly above Settings inside Zone 4"
+    );
+    let expected_footer = footer_height(SidebarMode::Expanded, TextRole::Meta.scaled_size());
+    assert!(
+        (f32::from(footer.size.height) - f32::from(expected_footer)).abs() <= 2.0,
+        "rendered footer height {:?} should match layout budget {:?}",
         footer.size.height,
-        token_size::HAIRLINE + spacing::SM * 2. + token_size::NAV_ROW,
-        "1 px divider + vertical padding + 32 px Settings row"
+        expected_footer
     );
     assert_eq!(footer.bottom(), sidebar.bottom());
     assert!(settings.bottom() <= sidebar.bottom());
@@ -764,4 +788,428 @@ fn selection_indicator_rail_slots_and_keyboard_activation(cx: &mut TestAppContex
         box_of(cx, "nav-usage-indicator").size.width,
         token_size::SELECTION_BAR
     );
+}
+
+struct ZeroCountPlatforms;
+
+impl PlatformSource for ZeroCountPlatforms {
+    fn snapshot(&self) -> CoreFuture<PlatformSnapshot> {
+        Box::pin(async {
+            Ok(PlatformSnapshot {
+                agents: vec![
+                    make_agent("central", "Central"),
+                    make_agent("claude-code", "Claude Code"),
+                    make_agent("kiro", "Kiro"),
+                ],
+                counts: HashMap::from([
+                    ("central".to_string(), 12),
+                    ("claude-code".to_string(), 5),
+                    ("kiro".to_string(), 0),
+                ]),
+                collection_count: 0,
+                ..PlatformSnapshot::default()
+            })
+        })
+    }
+
+    fn scan(&self) -> CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct GatedScanProjects(Arc<Mutex<bool>>);
+
+impl ProjectsSource for GatedScanProjects {
+    fn details(&self, _: String) -> CoreFuture<Details> {
+        Box::pin(async {
+            Ok(Details {
+                summaries: Default::default(),
+                layout: support::shell::project_layout(),
+                last_scanned_at: None,
+            })
+        })
+    }
+    fn preview(&self, _: String, _: SkillLocationId) -> CoreFuture<Preview> {
+        Box::pin(async { unreachable!("unused") })
+    }
+    fn change(&self, _: Change) -> CoreFuture<Changed> {
+        Box::pin(async { unreachable!("unused") })
+    }
+    fn list(&self) -> CoreFuture<Vec<ProjectDto>> {
+        Box::pin(async {
+            Ok(vec![
+                ProjectDto {
+                    id: "alpha".into(),
+                    path: "C:/work/alpha".into(),
+                    name: "Alpha".into(),
+                    pinned: false,
+                    added_at: "2026-01-01".into(),
+                    last_scanned_at: None,
+                    skill_count: 0,
+                },
+                ProjectDto {
+                    id: "beta".into(),
+                    path: "C:/work/beta".into(),
+                    name: "Beta".into(),
+                    pinned: true,
+                    added_at: "2026-01-01".into(),
+                    last_scanned_at: None,
+                    skill_count: 7,
+                },
+            ])
+        })
+    }
+    fn set_pinned(&self, _: String, _: bool) -> CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn rescan(&self, _: String) -> CoreFuture<u32> {
+        let gate = self.0.clone();
+        Box::pin(async move {
+            while !*gate.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Ok(3)
+        })
+    }
+}
+
+#[gpui::test]
+fn zero_counts_are_hidden_while_nonzero_and_scanning_remain_visible(cx: &mut TestAppContext) {
+    let scan_gate = Arc::new(Mutex::new(false));
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            platform_source: Some(Arc::new(ZeroCountPlatforms)),
+            project_source: Some(Arc::new(GatedScanProjects(scan_gate.clone()))),
+            ..ShellOptions::default()
+        },
+    );
+
+    assert!(shown(cx, "nav-central-count"));
+    assert!(
+        !shown(cx, "nav-collections-count"),
+        "Collections count 0 must be suppressed"
+    );
+    assert!(shown(cx, "platform-claude-code-count"));
+    assert!(
+        shown(cx, "platform-kiro") && !shown(cx, "platform-kiro-count"),
+        "empty platform keeps its row but hides 0 count"
+    );
+    assert!(shown(cx, "project-beta-count"));
+    assert!(
+        shown(cx, "project-alpha") && !shown(cx, "project-alpha-count"),
+        "0-skill project hides 0 count"
+    );
+
+    harness
+        .projects
+        .update(cx, |model, cx| model.rescan("alpha", cx));
+    redraw(cx);
+    assert!(
+        shown(cx, "project-alpha-pending"),
+        "scanning project still shows spinner even when previous count was 0"
+    );
+    *scan_gate.lock().unwrap() = true;
+    settle(cx, |cx| !harness.projects.read(cx).is_scanning("alpha"));
+    assert!(!shown(cx, "project-alpha-pending"));
+    assert!(shown(cx, "project-alpha-count"));
+}
+
+#[gpui::test]
+fn project_monograms_align_with_linear_icons_across_zones(cx: &mut TestAppContext) {
+    let (_harness, cx) = mount_shell(cx, Platforms::default());
+    let fixed_row = box_of(cx, "nav-dashboard");
+    let fixed_icon = box_of(cx, "nav-dashboard-icon");
+    let platform_row = box_of(cx, "platform-claude-code");
+    let platform_icon = box_of(cx, "platform-claude-code-icon");
+    let project_row = box_of(cx, "project-beta");
+    let project_icon = box_of(cx, "project-beta-icon");
+
+    for (name, icon) in [
+        ("fixed", fixed_icon),
+        ("platform", platform_icon),
+        ("project", project_icon),
+    ] {
+        assert_eq!(icon.size.width, token_size::NAV_ICON, "{name} icon width");
+        assert_eq!(icon.size.height, token_size::NAV_ICON, "{name} icon height");
+    }
+    assert_eq!(
+        project_icon.origin.x, fixed_icon.origin.x,
+        "monogram left track matches Zone 2 18 px linear icons"
+    );
+    assert_eq!(
+        project_icon.origin.x, platform_icon.origin.x,
+        "monogram left track matches Zone 3 platform icons"
+    );
+    let fixed_offset = fixed_icon.center().y - fixed_row.center().y;
+    let platform_offset = platform_icon.center().y - platform_row.center().y;
+    let project_offset = project_icon.center().y - project_row.center().y;
+    assert!(
+        (f32::from(fixed_offset) - f32::from(project_offset)).abs() <= 0.5
+            && (f32::from(platform_offset) - f32::from(project_offset)).abs() <= 0.5,
+        "monogram vertical optical center matches linear/platform icons: fixed={fixed_offset:?} platform={platform_offset:?} project={project_offset:?}"
+    );
+}
+
+struct EmptyPlatforms(Arc<Mutex<bool>>);
+
+impl PlatformSource for EmptyPlatforms {
+    fn snapshot(&self) -> CoreFuture<PlatformSnapshot> {
+        let gate = self.0.clone();
+        Box::pin(async move {
+            while !*gate.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Ok(PlatformSnapshot {
+                agents: vec![make_agent("central", "Central")],
+                counts: HashMap::from([("central".to_string(), 0)]),
+                collection_count: 0,
+                ..PlatformSnapshot::default()
+            })
+        })
+    }
+
+    fn scan(&self) -> CoreFuture<()> {
+        let gate = self.0.clone();
+        Box::pin(async move {
+            while !*gate.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Ok(())
+        })
+    }
+}
+
+struct UnreachableSshTargets;
+
+impl TargetSource for UnreachableSshTargets {
+    fn list(&self) -> CoreFuture<Vec<TargetSummary>> {
+        Box::pin(async {
+            let mut local = local_target();
+            local.is_active = false;
+            let ssh = TargetSummary {
+                id: "ssh-lab".into(),
+                kind: TargetKind::Ssh,
+                label: "Test Lab".into(),
+                host: Some("lab.internal".into()),
+                is_active: true,
+                ..local_target()
+            };
+            Ok(vec![local, ssh])
+        })
+    }
+
+    fn activate(&self, _: String) -> CoreFuture<TargetSummary> {
+        Box::pin(async { Ok(local_target()) })
+    }
+
+    fn probe_ssh(&self, _: String) -> CoreFuture<bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+struct ScriptedUpdates(Mutex<Option<Release>>);
+
+impl UpdateSource for ScriptedUpdates {
+    fn check(&self) -> UpdateFuture<Option<Release>> {
+        let release = self.0.lock().unwrap().clone();
+        Box::pin(async move { Ok(release) })
+    }
+
+    fn install(&self, _: Release, _: async_channel::Sender<Progress>) -> UpdateFuture<()> {
+        Box::pin(async { Err(UpdateError::Network) })
+    }
+}
+
+#[gpui::test]
+fn ballast_routes_real_runtime_priorities_and_collapses_in_52px_rail(cx: &mut TestAppContext) {
+    let platform_gate = Arc::new(Mutex::new(true));
+    let scan_gate = Arc::new(Mutex::new(false));
+    let update_source = Arc::new(ScriptedUpdates(Mutex::new(Some(Release {
+        version: "2.9.0".into(),
+        notes: None,
+        pub_date: None,
+        delivery: Delivery::DownloadPage,
+    }))));
+
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            platform_source: Some(Arc::new(EmptyPlatforms(platform_gate.clone()))),
+            project_source: Some(Arc::new(GatedScanProjects(scan_gate.clone()))),
+            update_source: Some(update_source),
+            ..ShellOptions::default()
+        },
+    );
+
+    // Idle with no visible platforms: expanded Ballast shows 2-line text and routes to Settings.
+    assert!(shown(cx, "sidebar-ballast") && shown(cx, "sidebar-ballast-text"));
+    assert!(shown(cx, "platforms-empty"));
+    click_on(cx, "sidebar-ballast");
+    assert_eq!(route(&harness, cx), Route::Settings);
+
+    // 52 px rail collapses Ballast text card to a 32 x 32 centered indicator slot.
+    press(cx, "ctrl-b");
+    assert_eq!(width(cx, "sidebar"), token_size::SIDEBAR_RAIL_W);
+    assert!(shown(cx, "sidebar-ballast"));
+    assert!(!shown(cx, "sidebar-ballast-text"));
+    let ballast_rail = box_of(cx, "sidebar-ballast");
+    let settings_rail = box_of(cx, "nav-settings");
+    assert_eq!(ballast_rail.size.width, token_size::CONTROL_H);
+    assert_eq!(ballast_rail.size.height, token_size::NAV_ROW);
+    assert_eq!(ballast_rail.origin.x, settings_rail.origin.x);
+    press(cx, "ctrl-b");
+
+    // Narrow window (< 760 px) also collapses Ballast to the rail indicator slot.
+    cx.simulate_resize(size(px(759.), px(720.)));
+    redraw(cx);
+    assert!(shown(cx, "sidebar-ballast") && !shown(cx, "sidebar-ballast-text"));
+    cx.simulate_resize(size(px(WIDE.0), px(WIDE.1)));
+    redraw(cx);
+    assert!(shown(cx, "sidebar-ballast-text"));
+
+    // Priority 4: platform refresh in progress (even with 0 visible platforms) -> Route::Dashboard.
+    *platform_gate.lock().unwrap() = false;
+    harness.platforms.update(cx, |model, cx| model.rescan(cx));
+    redraw(cx);
+    click_on(cx, "sidebar-ballast");
+    assert_eq!(route(&harness, cx), Route::Dashboard);
+
+    // Priority 3 (single project scanning) overrides platform refresh -> Route::Project("alpha").
+    harness
+        .projects
+        .update(cx, |model, cx| model.rescan("alpha", cx));
+    redraw(cx);
+    click_on(cx, "sidebar-ballast");
+    assert_eq!(route(&harness, cx), Route::Project("alpha".into()));
+
+    // Priority 3 (multiple projects scanning) -> Route::Projects.
+    harness
+        .projects
+        .update(cx, |model, cx| model.rescan("beta", cx));
+    redraw(cx);
+    click_on(cx, "sidebar-ballast");
+    assert_eq!(route(&harness, cx), Route::Projects);
+
+    // Priority 1 (Available update) overrides scanning + platform refresh -> Route::Settings.
+    harness.updates.update(cx, |model, cx| model.check(cx));
+    settle(cx, |cx| {
+        matches!(
+            harness.updates.read(cx).state(),
+            skillport_desktop::models::app_update::State::Available(_)
+        )
+    });
+    click_on(cx, "sidebar-ballast");
+    assert_eq!(route(&harness, cx), Route::Settings);
+
+    *platform_gate.lock().unwrap() = true;
+    *scan_gate.lock().unwrap() = true;
+    settle(cx, |cx| {
+        !harness.platforms.read(cx).is_refreshing()
+            && !harness.projects.read(cx).is_scanning("alpha")
+            && !harness.projects.read(cx).is_scanning("beta")
+    });
+}
+
+#[gpui::test]
+fn ballast_routes_unreachable_target_to_settings(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            target_source: Some(Arc::new(UnreachableSshTargets)),
+            ..ShellOptions::default()
+        },
+    );
+    settle(cx, |cx| {
+        matches!(
+            harness.target.read(cx).state().reachability(),
+            skillport_desktop::models::target::Reachability::Unreachable(_)
+        )
+    });
+    assert_eq!(route(&harness, cx), Route::Central);
+    click_on(cx, "sidebar-ballast");
+    assert_eq!(route(&harness, cx), Route::Settings);
+}
+
+#[gpui::test]
+fn main_sidebar_renders_exactly_one_3px_accent_bar_and_never_on_ballast(cx: &mut TestAppContext) {
+    let (_harness, cx) = mount_shell(cx, Platforms::default());
+    let all_entries: [(&str, &str); 15] = [
+        ("nav-dashboard", "nav-dashboard-indicator"),
+        ("nav-central", "nav-central-indicator"),
+        ("nav-collections", "nav-collections-indicator"),
+        ("nav-marketplace", "nav-marketplace-indicator"),
+        ("nav-skills-cli", "nav-skills-cli-indicator"),
+        ("nav-obsidian", "nav-obsidian-indicator"),
+        ("nav-rules", "nav-rules-indicator"),
+        ("nav-usage", "nav-usage-indicator"),
+        ("nav-logs", "nav-logs-indicator"),
+        ("nav-settings", "nav-settings-indicator"),
+        (
+            "platform-universal-agents",
+            "platform-universal-agents-indicator",
+        ),
+        ("platform-claude-code", "platform-claude-code-indicator"),
+        ("platform-kiro", "platform-kiro-indicator"),
+        ("project-alpha", "project-alpha-indicator"),
+        ("project-beta", "project-beta-indicator"),
+    ];
+    let assert_single_bar = |cx: &mut VisualTestContext, expected: &str| {
+        redraw(cx);
+        let mut active = Vec::new();
+        for (entry, selector) in all_entries {
+            if let Some(bounds) = cx.debug_bounds(selector) {
+                assert_eq!(
+                    bounds.size.width,
+                    token_size::SELECTION_BAR,
+                    "{selector} width"
+                );
+                active.push(entry);
+            }
+        }
+        assert_eq!(active, [expected], "sole 3 px left bar in main sidebar");
+        assert!(
+            cx.debug_bounds("sidebar-ballast-selection").is_none(),
+            "Ballast never renders a 3 px selection bar"
+        );
+    };
+
+    assert_single_bar(cx, "nav-central");
+    for target in [
+        "nav-marketplace",
+        "platform-claude-code",
+        "project-beta",
+        "nav-settings",
+    ] {
+        click_on(cx, target);
+        assert_single_bar(cx, target);
+    }
+    press(cx, "ctrl-b");
+    assert_single_bar(cx, "nav-settings");
+    click_on(cx, "nav-dashboard");
+    assert_single_bar(cx, "nav-dashboard");
+}
+
+#[gpui::test]
+fn combined_scroll_fallback_at_640px_never_clips_ballast_or_settings(cx: &mut TestAppContext) {
+    let (_harness, cx) =
+        mount_shell_with(cx, long_shell_options(Arc::new(LongPlatforms::default())));
+    cx.simulate_resize(size(px(1200.), px(720.)));
+    redraw(cx);
+    assert!(shown(cx, "sidebar-primary") && shown(cx, "sidebar-context"));
+    assert!(shown(cx, "sidebar-zone-divider"));
+    assert!(box_of(cx, "nav-settings").bottom() <= box_of(cx, "sidebar").bottom());
+    assert!(box_of(cx, "sidebar-ballast").bottom() < box_of(cx, "nav-settings").origin.y);
+
+    for height in [640., 600., 480.] {
+        cx.simulate_resize(size(px(1200.), px(height)));
+        redraw(cx);
+        assert!(shown(cx, "sidebar-scroll"), "combined scroll at {height}px");
+        assert!(shown(cx, "sidebar-zone-divider"));
+        let sidebar = box_of(cx, "sidebar");
+        let ballast = box_of(cx, "sidebar-ballast");
+        let settings = box_of(cx, "nav-settings");
+        assert!(ballast.bottom() < settings.origin.y);
+        assert!(settings.bottom() <= sidebar.bottom());
+    }
 }

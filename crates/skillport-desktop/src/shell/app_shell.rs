@@ -50,6 +50,7 @@ actions!(
 );
 
 mod commands;
+pub(crate) use commands::typing;
 mod perf_run;
 
 const CONTEXT: &str = shortcuts::context::SHELL;
@@ -116,7 +117,7 @@ impl Render for NoPreview {
 }
 
 pub struct AppShell {
-    updates: Entity<AppUpdateModel>,
+    pub(super) updates: Entity<AppUpdateModel>,
     auto_check: bool,
     pub(super) history: NavHistory,
     workspace_revision: u64,
@@ -712,6 +713,11 @@ impl Render for AppShell {
             .id("app-shell")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.handle_settings_search_key(event, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
             )

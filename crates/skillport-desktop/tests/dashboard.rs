@@ -264,7 +264,7 @@ fn dashboard_header_opens_marketplace_library_platforms_and_sync_review(cx: &mut
     assert_eq!(
         h.view
             .read_with(cx, |v, cx| v.settings_page().read(cx).category()),
-        Category::Platforms
+        Category::SkillsPlatforms
     );
     press(cx, "alt-left");
     wait(cx, "dashboard-migrate");
@@ -272,7 +272,7 @@ fn dashboard_header_opens_marketplace_library_platforms_and_sync_review(cx: &mut
     assert_eq!(
         h.view
             .read_with(cx, |v, cx| v.settings_page().read(cx).category()),
-        Category::Connections
+        Category::ConnectionsIntegrations
     );
     assert!(cx.debug_bounds("sync-dialog").is_some());
 }

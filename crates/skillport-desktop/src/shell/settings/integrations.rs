@@ -3,7 +3,8 @@
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window,
 };
 use skillport_core::secrets::SecretStorageState;
 
@@ -14,7 +15,10 @@ use crate::i18n::{
 };
 use crate::models::settings_data::{AiTest, IntegrationsModel, Load, PatTest, SecretStatus};
 use crate::theme::tokens::{settings as geo, spacing};
-use crate::ui::{Button, Dialog, DialogAction, InputState, Select, SettingRow, Switch};
+use crate::ui::{
+    Button, Dialog, DialogAction, ExternalLink, InputState, Select, SettingRow, StatusChip, Switch,
+    Tone,
+};
 use crate::views::settings::{
     ai::{self, Protocol, Region, TagPacing, PROVIDERS},
     catalog::expander::{AI_PROVIDER, GITHUB_PAT},
@@ -30,6 +34,7 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         Load::Failed(error) => {
             let source = source.clone();
             return vec![retry(
+                RETRY_INTEGRATIONS,
                 error,
                 move |cx| source.update(cx, |m, cx| m.reload(cx)),
                 cx,
@@ -250,45 +255,84 @@ fn pacing(source: &Model, cx: &App) -> SettingRow {
         .body(choices)
 }
 
-fn status_label(state: &SecretStatus) -> SharedString {
+fn status_badge(state: Option<&SecretStatus>, busy: bool) -> (Tone, SharedString) {
     use k::githubPatStorageState as s;
-    t(match state.storage {
-        SecretStorageState::Stored => s::stored,
-        SecretStorageState::Session => s::session,
-        SecretStorageState::Missing => s::missing,
-        SecretStorageState::Unreadable => s::unreadable,
-    })
+    match state {
+        Some(st) => match st.storage {
+            SecretStorageState::Stored => (Tone::Neutral, t(s::stored)),
+            SecretStorageState::Session => (Tone::Info, t(s::session)),
+            SecretStorageState::Missing => (Tone::Neutral, t(s::missing)),
+            SecretStorageState::Unreadable => (Tone::Danger, t(s::unreadable)),
+        },
+        None if busy => (Tone::Neutral, t(common::loading)),
+        None => (Tone::Neutral, t(common::unknown)),
+    }
 }
 
 fn secret_row(page: &SettingsPage, ai_key: bool, cx: &App) -> AnyElement {
     let source = &page.integrations;
     let model = source.read(cx);
-    let (id, editor, title, clear_label, test_label, status, busy) = if ai_key {
+    let (id, editor, title, hint, clear_label, test_label, status, busy, testing) = if ai_key {
         (
             "ai-key",
             "edit-ai-key",
             k::aiApiKeyLabel,
+            k::aiApiKeyUsageHint,
             k::aiApiKeyClear,
             k::aiTestConnection,
             model.ai_key(),
             model.ai_busy(),
+            matches!(model.ai_test(), AiTest::Testing),
         )
     } else {
         (
             "github-token",
             "edit-github-token",
             k::githubPatLabel,
+            k::githubPatRateLimitHint,
             k::githubPatClear,
             k::githubPatTest,
             model.pat(),
             model.pat_busy(),
+            matches!(model.pat_test(), PatTest::Testing),
         )
     };
     let configured = status.is_some_and(|s| s.configured);
+    let (badge_tone, badge_text) = status_badge(status, busy);
+    let badge_selector = format!("{id}-status-badge");
+    let badge_id = SharedString::from(badge_selector.clone());
+    let mut meta_row = gpui::div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(spacing::SM)
+        .child(
+            gpui::div()
+                .id(badge_id)
+                .debug_selector(move || badge_selector)
+                .role(Role::Status)
+                .aria_label(badge_text.clone())
+                .child(StatusChip::new(badge_tone, badge_text)),
+        );
+    let form = model.form();
+    let provider = ai::provider(&form.provider);
+    if ai_key {
+        if let Some(fp) = status.and_then(|s| s.fingerprint.as_deref()) {
+            meta_row = meta_row.child(note(
+                t_with(k::aiApiKeyFingerprint, &[("fingerprint", fp)]),
+                false,
+                cx,
+            ));
+        }
+    }
+
     let edit = source.clone();
     let clear = source.clone();
     let test = source.clone();
-    let mut buttons = actions()
+    let test_selector = format!("test-{id}");
+    let clear_selector = format!("clear-{id}");
+    let mut safe_buttons = actions()
         .child(
             gpui::div().debug_selector(move || editor.into()).child(
                 Button::new(
@@ -304,59 +348,66 @@ fn secret_row(page: &SettingsPage, ai_key: bool, cx: &App) -> AnyElement {
             ),
         )
         .child(
-            Button::new((id, 1usize), t(test_label))
-                .disabled(busy || !configured)
-                .on_click(move |_, _, cx| {
-                    test.update(cx, |m, cx| {
-                        if ai_key {
-                            m.test_ai(cx)
-                        } else {
-                            m.test_pat(cx)
-                        }
-                    })
-                }),
-        )
-        .child(
-            Button::new((id, 2usize), t(clear_label))
-                .ghost()
-                .disabled(busy || !configured)
-                .on_click(move |_, w, cx| {
-                    let source = clear.clone();
-                    confirm(
-                        t(clear_label),
-                        clear_label,
-                        move |cx| {
-                            source.update(cx, |m, cx| {
-                                if ai_key {
-                                    m.clear_ai_key(cx)
-                                } else {
-                                    m.clear_pat(cx)
-                                }
-                            })
-                        },
-                        w,
-                        cx,
-                    );
-                }),
+            gpui::div().debug_selector(move || test_selector).child(
+                Button::new((id, 1usize), t(test_label))
+                    .loading(testing)
+                    .disabled((busy && !testing) || !configured)
+                    .on_click(move |_, _, cx| {
+                        test.update(cx, |m, cx| {
+                            if ai_key {
+                                m.test_ai(cx)
+                            } else {
+                                m.test_pat(cx)
+                            }
+                        })
+                    }),
+            ),
         );
-    let mut content = stack();
-    let form = model.form();
-    let provider = ai::provider(&form.provider);
     if ai_key {
         if let Some(url) = provider.and_then(|p| p.key_url(form.region)) {
-            buttons = buttons.child(
-                Button::new("ai-get-key", t(k::aiApiKeyGetLink))
-                    .ghost()
-                    .on_click(move |_, _, cx| cx.open_url(url)),
+            safe_buttons = safe_buttons.child(
+                gpui::div()
+                    .debug_selector(|| "ai-get-key".into())
+                    .child(ExternalLink::new("ai-get-key", t(k::aiApiKeyGetLink), url)),
             );
         }
-        if let Some(fp) = status.and_then(|s| s.fingerprint.as_deref()) {
-            content = content.child(note(
-                t_with(k::aiApiKeyFingerprint, &[("fingerprint", fp)]),
-                false,
-                cx,
-            ));
-        }
+    }
+    let clear_button = gpui::div().debug_selector(move || clear_selector).child(
+        Button::new((id, 2usize), t(clear_label))
+            .danger_ghost()
+            .disabled(busy || !configured)
+            .on_click(move |_, w, cx| {
+                let source = clear.clone();
+                confirm(
+                    t(clear_label),
+                    clear_label,
+                    move |cx| {
+                        source.update(cx, |m, cx| {
+                            if ai_key {
+                                m.clear_ai_key(cx)
+                            } else {
+                                m.clear_pat(cx)
+                            }
+                        })
+                    },
+                    w,
+                    cx,
+                );
+            }),
+    );
+    let action_bar = gpui::div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(spacing::MD)
+        .w_full()
+        .child(safe_buttons)
+        .child(clear_button);
+
+    let mut content = stack().child(meta_row);
+    if ai_key {
         if let AiTest::Done(result) = model.ai_test() {
             let name = provider.map(|p| t(p.name)).unwrap_or_default();
             let message = if result.ok {
@@ -366,19 +417,16 @@ fn secret_row(page: &SettingsPage, ai_key: bool, cx: &App) -> AnyElement {
             };
             content = content.child(note(message, !result.ok, cx));
         }
-    } else {
-        content = content.child(note(t(k::githubPatRateLimitHint), false, cx));
-        if let PatTest::Done(result) = model.pat_test() {
-            content = content.child(note(
-                t(if result.ok {
-                    k::githubPatTestSuccess
-                } else {
-                    k::githubPatTestFailure
-                }),
-                !result.ok,
-                cx,
-            ));
-        }
+    } else if let PatTest::Done(result) = model.pat_test() {
+        content = content.child(note(
+            t(if result.ok {
+                k::githubPatTestSuccess
+            } else {
+                k::githubPatTestFailure
+            }),
+            !result.ok,
+            cx,
+        ));
     }
     if status.is_some_and(|s| s.error.is_some()) {
         content = content.child(note(
@@ -391,18 +439,11 @@ fn secret_row(page: &SettingsPage, ai_key: bool, cx: &App) -> AnyElement {
             cx,
         ));
     }
-    let description = if busy {
-        t(common::loading)
-    } else {
-        status
-            .map(status_label)
-            .unwrap_or_else(|| t(common::unknown))
-    };
     page.item(
         id,
         SettingRow::new(id, t(title))
-            .description(description)
-            .body(content.child(buttons)),
+            .description(t(hint))
+            .body(content.child(action_bar)),
     )
 }
 

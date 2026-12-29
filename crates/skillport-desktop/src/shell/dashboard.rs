@@ -350,7 +350,6 @@ impl DashboardPage {
                     .debug_selector(move || selector.to_string())
                     .role(Role::Button)
                     .aria_label(group.accessible_name.clone())
-                    .cursor_pointer()
                     .track_focus(&focus.clone().tab_stop(true))
                     .flex()
                     .flex_row()

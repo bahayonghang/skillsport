@@ -19,11 +19,16 @@ use crate::theme;
 use crate::theme::tokens::{settings as geo, spacing};
 use crate::theme::typography::{FontScale, TextRole, TypographyExt as _};
 use crate::ui::{
-    Button, FontPicker, Glyph, Segmented, Select, SettingCard, SettingExpander, SettingRow,
+    Button, ButtonVariant, FontPicker, Glyph, Segmented, Select, SettingCard, SettingExpander,
+    SettingRow,
 };
 use crate::views::settings::catalog::expander;
 
 use keys::settingsPage::appearance as k;
+
+/// Font reset buttons use `Secondary` so enabled and disabled states remain
+/// clearly distinguishable on `card-bg` (`#193`).
+const FONT_RESET_VARIANT: ButtonVariant = ButtonVariant::Secondary;
 
 /// Text-size steps offered (spec D12: 80 %..150 %).
 pub const SCALE_STEPS: [u16; 8] = [80, 90, 100, 110, 120, 130, 140, 150];
@@ -280,18 +285,18 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
             ))
             .child(card_pair(
                 page.anchor("font-scale", scale),
-                material.into_any_element(),
+                page.anchor(expander::MATERIAL, material),
                 false,
             ))
-            .child(typography)
+            .child(page.anchor(expander::TYPOGRAPHY, typography))
             .into_any_element()]
     } else {
         vec![
             page.anchor("theme", theme),
-            material.into_any_element(),
+            page.anchor(expander::MATERIAL, material),
             page.anchor("language", language_card),
             page.anchor("font-scale", scale),
-            typography.into_any_element(),
+            page.anchor(expander::TYPOGRAPHY, typography),
         ]
         .into_iter()
         .map(|element| element.into_any_element())
@@ -339,6 +344,9 @@ fn font_row(
     let control = gpui::div()
         .flex()
         .flex_row()
+        .flex_wrap()
+        .min_w_0()
+        .max_w_full()
         .items_center()
         .gap(spacing::SM)
         .child(
@@ -357,17 +365,18 @@ fn font_row(
                 .min_w(geo::CONTROL_BUTTON_W)
                 .flex()
                 .justify_end()
-                .debug_selector(move || reset_selector)
                 .child(
-                    Button::new(
-                        SharedString::from(format!("{field_id}-reset")),
-                        t(reset_label_key),
-                    )
-                    .ghost()
-                    .disabled(current.is_none())
-                    .on_click(move |_, _, cx| {
-                        reset_entity.update(cx, |page, cx| page.reset_font(field, cx));
-                    }),
+                    gpui::div().debug_selector(move || reset_selector).child(
+                        Button::new(
+                            SharedString::from(format!("{field_id}-reset")),
+                            t(reset_label_key),
+                        )
+                        .variant(FONT_RESET_VARIANT)
+                        .disabled(current.is_none())
+                        .on_click(move |_, _, cx| {
+                            reset_entity.update(cx, |page, cx| page.reset_font(field, cx));
+                        }),
+                    ),
                 ),
         );
 
@@ -413,7 +422,7 @@ fn font_row(
                         SharedString::from(format!("{field_id}-apply-suggested")),
                         button_label,
                     )
-                    .ghost()
+                    .variant(FONT_RESET_VARIANT)
                     .on_click(move |_, _, cx| {
                         let canonical = suggested.clone();
                         apply_entity.update(cx, |page, cx| {
@@ -455,4 +464,54 @@ fn specimen(side_pane: bool, cx: &mut Context<SettingsPage>) -> AnyElement {
         row = row.no_top_border().compact_indent().fill_height();
     }
     row.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::tokens::Tokens;
+    use crate::ui::button_palette;
+
+    #[test]
+    fn font_reset_uses_secondary_palette_with_distinguishable_disabled_state() {
+        assert_eq!(FONT_RESET_VARIANT, ButtonVariant::Secondary);
+        for (name, tokens) in [
+            ("light/mica", Tokens::light()),
+            ("dark/mica", Tokens::dark()),
+            ("light/opaque", Tokens::light().opaque()),
+            ("dark/opaque", Tokens::dark().opaque()),
+        ] {
+            let palette = button_palette(FONT_RESET_VARIANT, &tokens);
+            assert!(
+                palette.edge.is_some() && palette.disabled_edge.is_some(),
+                "Secondary reset button keeps hairline borders in {name}"
+            );
+            assert_ne!(
+                palette.bg, palette.disabled_bg,
+                "Enabled and disabled surfaces must differ in {name}"
+            );
+            assert_ne!(
+                palette.fg, palette.disabled_fg,
+                "Enabled and disabled text roles must differ in {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn material_status_reports_reason_when_forced_opaque() {
+        for reason in [
+            OpaqueReason::HighContrast,
+            OpaqueReason::InAppSolid,
+            OpaqueReason::TransparencyOff,
+            OpaqueReason::UnsupportedBuild,
+            OpaqueReason::NonWindows,
+        ] {
+            let text = material_status(Backdrop::Opaque, Some(reason));
+            let base = material_status(Backdrop::Opaque, None);
+            assert!(
+                text.len() > base.len() && text.starts_with(base.as_ref()),
+                "Opaque reason {reason:?} must append an explanation: {text:?}"
+            );
+        }
+    }
 }

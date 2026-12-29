@@ -39,7 +39,7 @@ const OPAQUE: [Appearance; 2] = [
 
 /// Sidebar, page header, and list.
 const WORKSPACE: [&str; 4] = [
-    "sidebar-primary",
+    "sidebar",
     "content",
     "central-check-updates",
     "page-header-title",

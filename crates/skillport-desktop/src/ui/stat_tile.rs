@@ -226,7 +226,6 @@ impl RenderOnce for StatTile {
             let hover_bg = tokens.hover.over(surface);
             let active_bg = tokens.pressed.over(surface);
             root = root
-                .cursor_pointer()
                 .track_focus(&focus.clone().tab_stop(true))
                 .hover(move |style| style.bg(hover_bg))
                 .active(move |style| style.bg(active_bg))

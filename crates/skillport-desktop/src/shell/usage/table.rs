@@ -228,7 +228,6 @@ impl<C: Copy + PartialEq, K: SortKey + 'static> Fitted<C, K> {
                 .tab_stop(true)
                 .gap(spacing::XS)
                 .rounded(radius::CONTROL)
-                .cursor_pointer()
                 .hover(move |s| s.bg(tokens.hover))
                 .focus_visible(move |s| s.shadow(ui::ring(tokens.accent)))
                 .on_click(move |_, w, cx| on_sort(key, w, cx));

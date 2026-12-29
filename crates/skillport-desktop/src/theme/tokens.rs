@@ -40,6 +40,14 @@ impl Tint {
         Self { rgb, alpha }
     }
 
+    /// Return this RGB colour with a new alpha channel.
+    pub const fn with_alpha(self, alpha: f32) -> Self {
+        Self {
+            rgb: self.rgb,
+            alpha,
+        }
+    }
+
     /// The colour as `0xRRGGBB`, without alpha.
     pub fn rgb_hex(self) -> u32 {
         self.rgb
@@ -164,6 +172,7 @@ pub enum Role {
     InfoWash,
     DangerWash,
     AccentWash,
+    ControlBg,
 }
 
 impl Role {
@@ -189,7 +198,7 @@ impl Role {
     ];
 
     /// The SkillPort extension tokens (`DESIGN.md` "SkillPort 扩展 token").
-    pub const EXTENSION: [Role; 9] = [
+    pub const EXTENSION: [Role; 10] = [
         Role::Secondary,
         Role::SecondaryText,
         Role::SecondaryWash,
@@ -199,6 +208,7 @@ impl Role {
         Role::InfoWash,
         Role::DangerWash,
         Role::AccentWash,
+        Role::ControlBg,
     ];
 
     pub fn all() -> impl Iterator<Item = Role> {
@@ -234,6 +244,7 @@ impl Role {
             Role::InfoWash => "info-wash",
             Role::DangerWash => "danger-wash",
             Role::AccentWash => "accent-wash",
+            Role::ControlBg => "control-bg",
         }
     }
 }
@@ -283,6 +294,8 @@ pub struct Tokens {
     pub info_wash: Tint,
     pub danger_wash: Tint,
     pub accent_wash: Tint,
+    /// Shared neutral `Secondary` button control surface (distinct from `card-bg`).
+    pub control_bg: Tint,
 }
 
 impl Tokens {
@@ -322,6 +335,7 @@ impl Tokens {
             info_wash: Tint::rgba(0x3A8FB7, 0.12),
             danger_wash: Tint::rgba(0xC2566F, 0.12),
             accent_wash: Tint::rgba(0x0E6B47, 0.12),
+            control_bg: Tint::rgba(0x000000, 0.03),
         }
     }
 
@@ -354,6 +368,7 @@ impl Tokens {
             info_wash: Tint::rgba(0x7CC4E4, 0.12),
             danger_wash: Tint::rgba(0xFF8FA3, 0.12),
             accent_wash: Tint::rgba(0x62D9A6, 0.12),
+            control_bg: Tint::rgba(0xFFFFFF, 0.09),
         }
     }
 
@@ -362,17 +377,18 @@ impl Tokens {
     ///
     /// Surfaces, states and lines composite onto `window-bg`; `selection` and
     /// the wash tokens composite onto the opaque `content-bg` they sit on, so
-    /// no translucent wash darkens a second time. A wash on another parent
-    /// uses `Tint::over` with that parent at the call site.
+    /// no translucent wash darkens a second time. `control-bg` composites onto
+    /// `card-bg` so secondary controls retain surface separation on cards.
     pub fn opaque(&self) -> Self {
         let ground = self.window_bg;
         debug_assert!(ground.is_opaque(), "window-bg must be opaque");
         let content = self.content_bg.over(ground);
+        let card = self.card_bg.over(ground);
         Self {
             window_bg: ground,
             content_bg: content,
             tile_bg: self.tile_bg.over(ground),
-            card_bg: self.card_bg.over(ground),
+            card_bg: card,
             bar_bg: self.bar_bg.over(ground),
             hover: self.hover.over(ground),
             pressed: self.pressed.over(ground),
@@ -395,6 +411,7 @@ impl Tokens {
             info_wash: self.info_wash.over(content),
             danger_wash: self.danger_wash.over(content),
             accent_wash: self.accent_wash.over(content),
+            control_bg: self.control_bg.over(card),
         }
     }
 
@@ -648,6 +665,7 @@ impl Tokens {
             Role::InfoWash => self.info_wash,
             Role::DangerWash => self.danger_wash,
             Role::AccentWash => self.accent_wash,
+            Role::ControlBg => self.control_bg,
         }
     }
 }
@@ -683,6 +701,13 @@ pub mod spacing {
     /// Gestalt gap between sibling sidebar navigation groups (4x intra-group `XS`).
     pub const GROUP_GAP: Pixels = LG;
 }
+
+/// Zone 4 sidebar Ballast status bar surface derivation on [`Tokens`].
+mod ballast;
+pub use ballast::{BallastPalette, BallastTone};
+
+/// Shared button / inline-control surface derivation on [`Tokens`].
+mod controls;
 
 /// `SkillCard` list row / grid card geometry (`DESIGN.md` "Skill List &
 /// Cards"; W2-01). Kept in its own file so page tickets editing `size` do not
