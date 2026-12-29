@@ -3,14 +3,17 @@ use super::SettingsPage;
 use crate::i18n::{format_backend_error, keys, t, Key};
 use crate::theme::{
     self,
-    tokens::{settings as geo, spacing},
+    tokens::{radius, settings as geo, spacing},
     typography::{TextRole, TypographyExt as _},
 };
-use crate::ui::{Button, Dialog, DialogAction, InputState, SettingExpander, SettingRow, TextInput};
+use crate::ui::{
+    ring, Button, Dialog, DialogAction, Glyph, Icon, InputState, SettingExpander, SettingRow,
+    TextInput,
+};
 use crate::views::settings::entry;
 use gpui::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window,
 };
 use skillport_core::ipc_error::IpcError;
 
@@ -34,6 +37,63 @@ impl SettingsPage {
 
     pub(super) fn item(&self, id: &'static str, row: SettingRow) -> AnyElement {
         self.anchor(id, row.highlighted(self.is_highlighted(id)))
+    }
+
+    /// Unwrapped section header (`About`, `Platforms`, `Remote Targets`):
+    /// consistent `Role::Heading` + `TextRole::Title`, invariant padding so
+    /// search highlight rings never shift layout, and anchored for search jumps.
+    pub(super) fn section_header(
+        &self,
+        id: &'static str,
+        icon: Option<Glyph>,
+        title: SharedString,
+        description: SharedString,
+        cx: &App,
+    ) -> AnyElement {
+        let tokens = theme::tokens(cx);
+        let selector = format!("setting-{id}");
+        let mut header = gpui::div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .role(Role::Heading)
+            .aria_label(title.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(geo::CARD_ICON_GAP)
+            .w_full()
+            .px(spacing::XS)
+            .py(spacing::XS)
+            .rounded(radius::CARD)
+            .children(icon.map(|glyph| {
+                gpui::div()
+                    .flex_shrink_0()
+                    .text_color(tokens.ink)
+                    .child(Icon::new(glyph).size(geo::CARD_ICON))
+            }))
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        gpui::div()
+                            .text_role(TextRole::Title)
+                            .text_color(tokens.ink)
+                            .child(title),
+                    )
+                    .child(
+                        gpui::div()
+                            .text_role(TextRole::Meta)
+                            .text_color(tokens.muted)
+                            .child(description),
+                    ),
+            );
+        if self.is_highlighted(id) {
+            header = header.bg(tokens.selection).shadow(ring(tokens.accent));
+        }
+        self.anchor(id, header)
     }
 }
 

@@ -119,13 +119,6 @@ pub(crate) fn handles_search_shortcut(keystroke: &Keystroke, typing: bool, cx: &
     ctrl_f || slash
 }
 
-fn is_typing(window: &Window) -> bool {
-    window
-        .context_stack()
-        .iter()
-        .any(|context| context.contains("Input"))
-}
-
 struct HighlightState {
     id: &'static str,
     generation: u64,
@@ -406,7 +399,7 @@ impl SettingsPage {
     }
 
     fn on_page_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if handles_search_shortcut(&event.keystroke, is_typing(window), cx) {
+        if handles_search_shortcut(&event.keystroke, super::app_shell::typing(window), cx) {
             self.focus_search(window, cx);
             cx.stop_propagation();
         }

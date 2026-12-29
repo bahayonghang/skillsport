@@ -5,12 +5,8 @@ use crate::i18n::{
     t, t_with,
 };
 use crate::models::settings_data::{Load, RemoteTargetsModel, TargetTest};
-use crate::theme::{
-    self,
-    tokens::{radius, settings as geo, spacing},
-    typography::{TextRole, TypographyExt as _},
-};
-use crate::ui::{ring, Button, Glyph, Icon, SettingCard, SettingRow, StatusChip, Tone};
+use crate::theme::tokens::{settings as geo, spacing};
+use crate::ui::{Button, Glyph, SettingCard, SettingRow, StatusChip, Tone};
 use crate::views::settings::{
     catalog::section::REMOTE_TARGETS,
     targets::{credential_status, ssh_address},
@@ -22,70 +18,6 @@ use gpui::{
 use skillport_core::targets::{TargetCredentialStatus, TargetKind, TargetSummary};
 
 pub(super) type Model = Entity<RemoteTargetsModel>;
-
-fn standalone_card(content: impl IntoElement, cx: &App) -> gpui::Div {
-    let tokens = theme::tokens(cx);
-    gpui::div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .w_full()
-        .min_w_0()
-        .rounded(radius::CARD)
-        .border_1()
-        .border_color(tokens.border)
-        .bg(tokens.card_bg)
-        .overflow_hidden()
-        .child(content)
-}
-
-fn targets_header(page: &SettingsPage, cx: &App) -> AnyElement {
-    let tokens = theme::tokens(cx);
-    let title = t(k::title);
-    let mut header = gpui::div()
-        .id("setting-remote-targets")
-        .debug_selector(|| "setting-remote-targets".into())
-        .role(Role::Group)
-        .aria_label(title.clone())
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(geo::CARD_ICON_GAP)
-        .w_full()
-        .px(geo::CARD_PAD_X)
-        .py(spacing::SM)
-        .rounded(radius::CARD)
-        .child(
-            gpui::div()
-                .flex_shrink_0()
-                .text_color(tokens.ink)
-                .child(Icon::new(Glyph::Cable).size(geo::CARD_ICON)),
-        )
-        .child(
-            gpui::div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    gpui::div()
-                        .text_role(TextRole::Body)
-                        .semibold()
-                        .text_color(tokens.ink)
-                        .child(title),
-                )
-                .child(
-                    gpui::div()
-                        .text_role(TextRole::Meta)
-                        .text_color(tokens.muted)
-                        .child(t(k::description)),
-                ),
-        );
-    if page.is_highlighted(REMOTE_TARGETS) {
-        header = header.bg(tokens.selection).shadow(ring(tokens.accent));
-    }
-    page.anchor(REMOTE_TARGETS, header)
-}
 
 fn layout_target_cards(cards: Vec<AnyElement>, wide: bool) -> Vec<AnyElement> {
     if !wide || cards.len() < 2 {
@@ -131,7 +63,13 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         );
     }
     let wide = page.is_wide();
-    rows.push(targets_header(page, cx));
+    rows.push(page.section_header(
+        REMOTE_TARGETS,
+        Some(Glyph::Cable),
+        t(k::title),
+        t(k::description),
+        cx,
+    ));
 
     let build_add = |id: &'static str, button: &'static str, title, action, desc, kind| {
         let source = source.clone();
@@ -176,14 +114,12 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
     let target_cards: Vec<AnyElement> = state
         .targets()
         .iter()
-        .map(|target| target_card(target, &source, cx))
+        .map(|target| target_card(target, &source, wide, cx))
         .collect();
     rows.extend(layout_target_cards(target_cards, wide));
 
     let mut sync_row = SettingRow::new("target-sync", t(s::title))
         .description(t(s::boundary))
-        .no_top_border()
-        .compact_indent()
         .highlighted(page.is_highlighted("target-sync"));
     let remote: Vec<_> = state
         .targets()
@@ -210,11 +146,11 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
                 })),
         )
     };
-    rows.push(page.anchor("target-sync", standalone_card(sync_row, cx)));
+    rows.push(page.anchor("target-sync", SettingCard::row_card(sync_row)));
     rows
 }
 
-fn target_card(target: &TargetSummary, source: &Model, cx: &App) -> AnyElement {
+fn target_card(target: &TargetSummary, source: &Model, fill_height: bool, cx: &App) -> AnyElement {
     let model = source.read(cx);
     let shell = model.target_model().clone();
     let state = shell.read(cx).state();
@@ -263,10 +199,10 @@ fn target_card(target: &TargetSummary, source: &Model, cx: &App) -> AnyElement {
     };
     let mut row = SettingRow::new(format!("target-{}", target.id), title)
         .description(desc)
-        .no_top_border()
-        .compact_indent()
-        .fill_height()
         .control(trailing, geo::CONTROL_BUTTON_W);
+    if fill_height {
+        row = row.fill_height();
+    }
     if !local {
         let mut body = stack();
         let testing = matches!(model.test(&target.id), Some(TargetTest::Testing));
@@ -385,7 +321,7 @@ fn target_card(target: &TargetSummary, source: &Model, cx: &App) -> AnyElement {
             .children(result(model.test(&target.id), cx));
         row = row.body(body);
     }
-    standalone_card(row, cx).into_any_element()
+    SettingCard::row_card(row).into_any_element()
 }
 
 pub(super) fn result(status: Option<&TargetTest>, cx: &App) -> Option<gpui::Div> {

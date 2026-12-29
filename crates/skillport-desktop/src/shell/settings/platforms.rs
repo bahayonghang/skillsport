@@ -8,11 +8,7 @@ use crate::models::{
     platforms::{PlatformModel, PlatformPhase},
     settings_data::{PlatformSettingsModel, SettingsDataSource},
 };
-use crate::theme::{
-    self,
-    tokens::{radius, settings as geo, spacing},
-    typography::{TextRole, TypographyExt as _},
-};
+use crate::theme::tokens::settings as geo;
 use crate::ui::{
     input_state, search_input, ActionFeedback, Button, Dialog, DialogAction, InputEvent,
     InputState, Select, SettingExpander, SettingRow, Switch,
@@ -26,8 +22,7 @@ use crate::views::settings::{
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
 };
 use skillport_core::services::agents::{
     AgentWithStatus, CustomAgentConfig, UpdateCustomAgentConfig,
@@ -56,47 +51,18 @@ impl State {
     }
 }
 
-fn platforms_heading(page: &SettingsPage, cx: &App) -> AnyElement {
-    let tokens = theme::tokens(cx);
-    let title = t(k::pages::platforms::title);
-    let mut heading = gpui::div()
-        .id("setting-platforms")
-        .debug_selector(|| "setting-platforms".into())
-        .role(Role::Heading)
-        .aria_label(title.clone())
-        .pt(spacing::SM)
-        .pb(spacing::XS)
-        .flex()
-        .flex_col()
-        .child(
-            gpui::div()
-                .text_role(TextRole::Title)
-                .text_color(tokens.ink)
-                .child(title),
-        )
-        .child(
-            gpui::div()
-                .text_role(TextRole::Meta)
-                .text_color(tokens.muted)
-                .child(t(k::pages::platforms::description)),
-        );
-    if page.is_highlighted(PLATFORMS) {
-        heading = heading
-            .rounded(radius::CARD)
-            .px(spacing::SM)
-            .bg(tokens.selection)
-            .border_1()
-            .border_color(tokens.accent);
-    }
-    page.anchor(PLATFORMS, heading)
-}
-
 pub(super) fn render(
     page: &mut SettingsPage,
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> Vec<AnyElement> {
-    let mut body = vec![platforms_heading(page, cx)];
+    let mut body = vec![page.section_header(
+        PLATFORMS,
+        None,
+        t(k::pages::platforms::title),
+        t(k::pages::platforms::description),
+        cx,
+    )];
     body.extend(render_panel(page, window, cx));
     body
 }

@@ -8,12 +8,11 @@
 //! cannot accidentally opt back into a web-style hand cursor.
 
 use gpui::{
-    App, ClickEvent, Div, ElementId, FocusHandle, IntoElement, RenderOnce, Role, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    App, Div, ElementId, FocusHandle, IntoElement, RenderOnce, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window,
 };
 
 use super::button::Button;
-use super::state::Preview;
 
 /// Attach `Role::Link` and — only while interactive — the pointing-hand cursor.
 pub(super) fn apply_external_link_semantics(
@@ -54,24 +53,6 @@ impl ExternalLink {
 
     pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
         self.button = self.button.track_focus(handle);
-        self
-    }
-
-    pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
-        self.button = self.button.accessible_name(name);
-        self
-    }
-
-    pub fn preview(mut self, preview: Preview) -> Self {
-        self.button = self.button.preview(preview);
-        self
-    }
-
-    pub fn on_click(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.button = self.button.on_click(handler);
         self
     }
 }

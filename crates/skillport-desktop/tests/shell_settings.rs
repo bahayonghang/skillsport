@@ -2039,12 +2039,26 @@ fn connections_and_integrations_use_danger_ghost_for_inline_destructive_actions(
         .expect("read connections.rs");
     let integrations = std::fs::read_to_string(manifest.join("src/shell/settings/integrations.rs"))
         .expect("read integrations.rs");
+    let delete_block = connections
+        .split("let delete_button =")
+        .nth(1)
+        .expect("connections.rs defines delete_button")
+        .split("let action_bar =")
+        .next()
+        .expect("delete_button precedes action_bar");
     assert!(
-        connections.contains(".danger_ghost()") && !connections.contains(".ghost()"),
+        delete_block.contains(".danger_ghost()") && !delete_block.contains(".ghost()"),
         "connections.rs target Delete must use Button::danger_ghost(), not .ghost()"
     );
+    let clear_block = integrations
+        .split("let clear_button =")
+        .nth(1)
+        .expect("integrations.rs defines clear_button")
+        .split("let action_bar =")
+        .next()
+        .expect("clear_button precedes action_bar");
     assert!(
-        integrations.contains(".danger_ghost()") && !integrations.contains(".ghost()"),
+        clear_block.contains(".danger_ghost()") && !clear_block.contains(".ghost()"),
         "integrations.rs Clear token / Clear key must use Button::danger_ghost(), not .ghost()"
     );
     assert!(

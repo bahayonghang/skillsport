@@ -50,6 +50,7 @@ actions!(
 );
 
 mod commands;
+pub(crate) use commands::typing;
 mod perf_run;
 
 const CONTEXT: &str = shortcuts::context::SHELL;

@@ -87,7 +87,7 @@ pub use platform_icon::{
 pub use progress::{skeleton_rows, ProgressBar, Skeleton, Spinner};
 pub use segmented::{key_target, ChangeHandler, Segmented};
 pub use select::Select;
-pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow};
+pub use setting_card::{ExpandHandler, SettingCard, SettingExpander, SettingRow, SettingRowCard};
 pub use smooth_scroll::{smooth_scroll, SmoothScroll, SmoothScrollController, SmoothScrollPhysics};
 pub use stat_tile::{StatTile, StatTileTone, StatTileValue};
 pub use state::keyed_focus;

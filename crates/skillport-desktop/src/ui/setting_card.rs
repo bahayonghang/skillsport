@@ -215,6 +215,12 @@ impl SettingCard {
         self.fill_height = true;
         self
     }
+
+    /// Wrap a [`SettingRow`] (which may carry a full-width `body`) in the
+    /// standard standalone card frame.
+    pub fn row_card(row: SettingRow) -> SettingRowCard {
+        SettingRowCard(row)
+    }
 }
 
 fn card_frame(
@@ -398,6 +404,55 @@ impl RenderOnce for SettingRow {
             row = row.bg(tokens.selection).shadow(state::ring(tokens.accent));
         }
         row
+    }
+}
+
+/// A [`SettingRow`] rendered inside the standard standalone setting card frame.
+#[derive(IntoElement)]
+pub struct SettingRowCard(SettingRow);
+
+impl SettingRowCard {
+    /// Stretch to match a peer card's height inside a multi-column row.
+    pub fn fill_height(mut self) -> Self {
+        self.0.fill_height = true;
+        self
+    }
+}
+
+impl RenderOnce for SettingRowCard {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let row = self.0;
+        let tokens = theme::tokens(cx);
+        let (probe, width) = measured_width(&row.id, window, cx);
+        let inner = width.map(|width| width - geo::CARD_PAD_X * 2.);
+        let mut frame = card_frame(&row.id, row.title.clone(), row.highlighted, &tokens).min_w_0();
+        let mut body = gpui::div()
+            .relative()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(spacing::SM)
+            .w_full()
+            .min_w_0()
+            .min_h(geo::CARD_MIN_H)
+            .px(geo::CARD_PAD_X)
+            .py(spacing::SM)
+            .child(width_probe(probe))
+            .child(content(
+                &row.id,
+                None,
+                row.title,
+                row.description,
+                row.control.map(|c| (c, row.control_width)),
+                inner,
+                &tokens,
+            ))
+            .children(row.body);
+        if row.fill_height {
+            frame = frame.flex_1();
+            body = body.flex_1();
+        }
+        frame.child(body)
     }
 }
 
