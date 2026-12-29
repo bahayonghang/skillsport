@@ -2,58 +2,103 @@ use std::collections::HashSet;
 
 use skillport_core::services::settings::policy::is_settings_section_id;
 
-use super::catalog::expander;
+use super::catalog::{expander, section};
 use super::{
-    card_columns, centered_offset, control_wraps, detail_width, entries, entry, is_narrow_page,
-    is_wide_detail, platform_switch_columns, rail_width, search, Category,
+    card_columns, centered_offset, control_wraps, detail_width, entries, entry, is_wide_detail,
+    platform_switch_columns, search, Category,
 };
 
-// ---- categories (1.x settingsPages.ts / SettingsView.test.tsx) -----------
+// ---- categories (6 -> 3 consolidation with 1.x/2.0 lossless mapping) -------
 
 #[test]
-fn category_ids_round_trip_in_rail_order() {
+fn category_ids_round_trip_in_tab_order() {
     let ids: Vec<_> = Category::ALL.iter().map(|c| c.id()).collect();
     assert_eq!(
         ids,
-        [
-            "appearance",
-            "connections",
-            "platforms",
-            "integrations",
-            "skill-sources",
-            "about"
-        ]
+        ["general", "skills-platforms", "connections-integrations"]
     );
     for category in Category::ALL {
         assert_eq!(Category::from_id(category.id()), Some(category));
     }
-    assert_eq!(Category::from_id("Appearance"), None);
+    assert_eq!(Category::from_id("General"), None);
+    assert_eq!(Category::from_id("appearance"), None);
 }
 
 #[test]
-fn settings_links_resolve_like_1x() {
-    use Category::*;
-    // (sub-path, ?section=, #hash) -> page
-    let cases: [(&str, Option<&str>, Option<&str>, Category); 10] = [
-        ("/settings", None, None, Appearance),
-        ("/settings/connections", None, None, Connections),
-        ("/settings/skill-sources/extra", None, None, SkillSources),
-        // "canonicalizes unknown settings subpaths to Appearance"
-        ("/settings/nope", None, None, Appearance),
-        // "maps legacy settings links to the matching settings page"
-        ("/settings", Some("remote-targets"), None, Connections),
-        ("/settings", Some("ai"), None, Integrations),
-        ("/settings", None, Some("#github-pat-section"), Integrations),
-        // "maps Central update mode hashes to Skill Sources"
+fn settings_links_resolve_all_canonical_and_legacy_routes() {
+    use Category::{ConnectionsIntegrations, GeneralAppearance, SkillsPlatforms};
+    // (sub-path, ?section=, #hash) -> category
+    let cases: [(&str, Option<&str>, Option<&str>, Category); 24] = [
+        // Default and canonical 2.8 paths
+        ("/settings", None, None, GeneralAppearance),
+        ("/settings/general", None, None, GeneralAppearance),
+        ("/settings/skills-platforms", None, None, SkillsPlatforms),
+        (
+            "/settings/connections-integrations",
+            None,
+            None,
+            ConnectionsIntegrations,
+        ),
+        // Unknown subpath canonicalizes to default
+        ("/settings/nope", None, None, GeneralAppearance),
+        (
+            "/settings",
+            Some("unknown"),
+            Some("#nope"),
+            GeneralAppearance,
+        ),
+        // 1.x/2.0 legacy category subpaths
+        ("/settings/appearance", None, None, GeneralAppearance),
+        ("/settings/about", None, None, GeneralAppearance),
+        ("/settings/skill-sources/extra", None, None, SkillsPlatforms),
+        ("/settings/platforms", None, None, SkillsPlatforms),
+        ("/settings/connections", None, None, ConnectionsIntegrations),
+        (
+            "/settings/integrations",
+            None,
+            None,
+            ConnectionsIntegrations,
+        ),
+        // Legacy ?section= values
+        ("/settings", Some("appearance"), None, GeneralAppearance),
+        ("/settings", Some("about"), None, GeneralAppearance),
+        ("/settings", Some("skill-sources"), None, SkillsPlatforms),
+        ("/settings", Some("scan-directories"), None, SkillsPlatforms),
+        (
+            "/settings",
+            Some("central-update-check-mode"),
+            None,
+            SkillsPlatforms,
+        ),
+        ("/settings", Some("platforms"), None, SkillsPlatforms),
+        ("/settings", Some("custom-platforms"), None, SkillsPlatforms),
+        (
+            "/settings",
+            Some("platform-visibility"),
+            None,
+            SkillsPlatforms,
+        ),
+        (
+            "/settings",
+            Some("remote-targets"),
+            None,
+            ConnectionsIntegrations,
+        ),
+        ("/settings", Some("ai"), None, ConnectionsIntegrations),
+        // Legacy #... anchors (with -section suffix)
         (
             "/settings",
             None,
-            Some("#central-update-check-mode-section"),
-            SkillSources,
+            Some("#github-pat-section"),
+            ConnectionsIntegrations,
         ),
-        // A real sub-path wins over a legacy section.
-        ("/settings/about", Some("platforms"), None, About),
-        ("/settings", Some("unknown"), Some("#nope"), Appearance),
+        // Explicit subpath (canonical or legacy) wins over legacy ?section=
+        (
+            "/settings/about",
+            Some("platforms"),
+            None,
+            GeneralAppearance,
+        ),
     ];
     for (path, section, hash, expected) in cases {
         assert_eq!(
@@ -62,42 +107,113 @@ fn settings_links_resolve_like_1x() {
             "{path} {section:?} {hash:?}"
         );
     }
+
+    // Additional legacy anchor checks
+    assert_eq!(
+        Category::resolve(
+            "/settings",
+            None,
+            Some("#central-update-check-mode-section")
+        ),
+        SkillsPlatforms
+    );
+    assert_eq!(
+        Category::resolve("/settings", None, Some("#ai-provider-section")),
+        ConnectionsIntegrations
+    );
+    assert_eq!(
+        Category::resolve("/settings", Some("connections"), None),
+        ConnectionsIntegrations
+    );
+    assert_eq!(
+        Category::resolve("/settings", Some("integrations"), None),
+        ConnectionsIntegrations
+    );
 }
 
-// ---- catalog ---------------------------------------------------------------
+// ---- catalog & section/expander decoupling ---------------------------------
 
 #[test]
-fn entry_ids_are_unique_and_rows_sit_under_a_header_of_their_category() {
+fn entry_ids_are_unique_and_rows_sit_under_a_section_of_their_category() {
     let mut seen = HashSet::new();
     for item in entries() {
         assert!(seen.insert(item.id), "duplicate id {}", item.id);
-        if let Some(owner) = item.expander {
-            let header = entry(owner).unwrap_or_else(|| panic!("{} has no header", item.id));
-            assert!(header.is_expander(), "{owner} is not an expander");
+        if let Some(owner) = item.section {
+            let header = entry(owner).unwrap_or_else(|| panic!("{} has no section", item.id));
             assert_eq!(header.category, item.category, "{}", item.id);
+            assert_eq!(item.owning_section(), Some(header));
         }
     }
 }
 
 #[test]
-fn expander_ids_are_storable_collapsed_keys_and_keep_the_1x_spelling() {
-    for id in expander::ALL {
+fn expander_ids_derive_from_entries_and_decouple_section_ownership_from_collapsibility() {
+    let active_expanders: Vec<_> = expander::all().collect();
+    for id in &active_expanders {
         assert!(is_settings_section_id(id), "{id}");
         assert!(entry(id).is_some_and(|e| e.is_expander()), "{id}");
+        assert!(expander::is_collapsible(id), "{id}");
     }
     for legacy in [
-        "remote-targets",
-        "custom-platforms",
-        "platform-visibility",
-        "github-pat",
-        "ai-provider",
-        "scan-directories",
-        "about",
+        section::REMOTE_TARGETS,
+        section::CUSTOM_PLATFORMS,
+        section::PLATFORM_VISIBILITY,
+        section::GITHUB_PAT,
+        section::AI_PROVIDER,
+        section::SCAN_DIRECTORIES,
+        section::ABOUT,
     ] {
-        assert!(expander::ALL.contains(&legacy), "{legacy}");
+        assert!(is_settings_section_id(legacy), "{legacy}");
+        assert!(entry(legacy).is_some(), "{legacy}");
     }
-    let platforms: Vec<_> = Category::Platforms.expanders().collect();
-    assert_eq!(platforms, ["custom-platforms", "platform-visibility"]);
+    let general: Vec<_> = Category::GeneralAppearance.expanders().collect();
+    assert_eq!(
+        general,
+        [section::MATERIAL, section::TYPOGRAPHY, section::ABOUT]
+    );
+    let skills: Vec<_> = Category::SkillsPlatforms.expanders().collect();
+    assert_eq!(
+        skills,
+        [
+            section::SCAN_DIRECTORIES,
+            section::CUSTOM_PLATFORMS,
+            section::PLATFORM_VISIBILITY
+        ]
+    );
+    let connections: Vec<_> = Category::ConnectionsIntegrations.expanders().collect();
+    assert_eq!(
+        connections,
+        [
+            section::REMOTE_TARGETS,
+            section::GITHUB_PAT,
+            section::AI_PROVIDER
+        ]
+    );
+
+    // Non-collapsible standalone card is not an expander and has no collapsible owner.
+    let theme = entry("theme").expect("theme entry");
+    assert!(!theme.is_expander());
+    assert_eq!(theme.collapsible_owner(), None);
+    assert!(!expander::is_collapsible("theme"));
+
+    // Child row inside a collapsible section reports both section & collapsible owner.
+    let backdrop = entry("backdrop").expect("backdrop entry");
+    assert_eq!(backdrop.section, Some(section::MATERIAL));
+    assert_eq!(backdrop.collapsible_owner(), Some(section::MATERIAL));
+
+    // Decoupled contract: a row pointing to a non-collapsible section still resolves
+    // `owning_section()` for breadcrumbs, while `collapsible_owner()` returns `None`.
+    let synthetic = super::Entry {
+        id: "synthetic-child",
+        category: Category::GeneralAppearance,
+        section: Some("theme"),
+        collapsible: false,
+        title: theme.title,
+        description: None,
+        keywords: &[],
+    };
+    assert_eq!(synthetic.owning_section(), Some(theme));
+    assert_eq!(synthetic.collapsible_owner(), None);
 }
 
 #[test]
@@ -138,7 +254,8 @@ fn canonical_setting_keys_reach_rows_inside_expanders() {
         .iter()
         .find(|hit| hit.entry.id == "backdrop")
         .expect("backdrop row");
-    assert_eq!(backdrop.entry.expander, Some(expander::MATERIAL));
+    assert_eq!(backdrop.entry.section, Some(section::MATERIAL));
+    assert_eq!(backdrop.entry.collapsible_owner(), Some(section::MATERIAL));
     assert_eq!(ids("ui_language_v2"), ["language"]);
     assert_eq!(ids("font_scale_v1"), ["font-scale"]);
     // Underscores and spaces are interchangeable.
@@ -190,46 +307,41 @@ fn a_matched_row_is_centred_and_the_offset_clamped() {
 }
 
 #[test]
-fn narrow_rail_collapses_at_or_below_760_px() {
-    assert!(is_narrow_page(600.));
-    assert!(is_narrow_page(760.));
-    assert!(!is_narrow_page(761.));
-    assert_eq!(rail_width(760.), 52.);
-    assert_eq!(rail_width(761.), 232.);
-}
-
-#[test]
-fn detail_width_subtracts_rail_and_caps_at_1280_px() {
-    // 760 px page collapses rail to 52 px -> 708 px detail (narrow).
-    assert_eq!(detail_width(760.), 708.);
-    assert!(!is_wide_detail(detail_width(760.)));
-    assert_eq!(card_columns(detail_width(760.)), 1);
-
-    // 1280 px window with 232 px app sidebar -> 1048 px settings page -> 816 px detail.
-    assert_eq!(detail_width(1048.), 816.);
-    assert!(!is_wide_detail(detail_width(1048.)));
-    assert_eq!(card_columns(detail_width(1048.)), 1);
-
-    // Exact wide threshold: 1080 + 232 = 1312 px settings page -> 1080 px detail.
-    assert_eq!(detail_width(1311.), 1079.);
-    assert!(!is_wide_detail(detail_width(1311.)));
-    assert_eq!(detail_width(1312.), 1080.);
-    assert!(is_wide_detail(detail_width(1312.)));
-    assert_eq!(card_columns(detail_width(1312.)), 2);
-
-    // 1920 px window (1688 px page) and 2560 px window (2328 px page) cap at 1280 px.
-    assert_eq!(detail_width(1688.), 1280.);
-    assert_eq!(detail_width(2328.), 1280.);
-    assert!(is_wide_detail(detail_width(1688.)));
-    assert_eq!(card_columns(detail_width(2328.)), 2);
-}
-
-#[test]
-fn platform_switch_columns_scale_from_narrow_to_wide() {
-    assert_eq!(platform_switch_columns(480.), 1);
-    assert_eq!(platform_switch_columns(708.), 1);
-    assert_eq!(platform_switch_columns(816.), 2);
-    assert_eq!(platform_switch_columns(1079.), 2);
-    assert_eq!(platform_switch_columns(1080.), 3);
-    assert_eq!(platform_switch_columns(1280.), 3);
+fn detail_width_and_breakpoints_match_1440_cap_and_mutually_exclusive_grid_bounds() {
+    // Explicit boundaries: 759, 760, 761, 1079, 1080, 1439, 1440, 2560 px.
+    let cases = [
+        // (page_width, expected_detail_w, expected_wide, expected_card_cols, expected_switch_cols)
+        (759., 759., false, 1, 1),
+        (760., 760., false, 1, 1),
+        (761., 761., false, 1, 2),
+        (1079., 1079., false, 1, 2),
+        (1080., 1080., true, 2, 3),
+        (1439., 1439., true, 2, 3),
+        (1440., 1440., true, 2, 3),
+        (2560., 1440., true, 2, 3),
+    ];
+    for (page_w, expected_detail, expected_wide, expected_cards, expected_switches) in cases {
+        let actual_detail = detail_width(page_w);
+        assert_eq!(
+            actual_detail, expected_detail,
+            "detail_width({page_w}) should not subtract removed inner rail and should cap at 1440"
+        );
+        assert_eq!(
+            is_wide_detail(actual_detail),
+            expected_wide,
+            "is_wide_detail({actual_detail})"
+        );
+        assert_eq!(
+            card_columns(actual_detail),
+            expected_cards,
+            "card_columns({actual_detail})"
+        );
+        assert_eq!(
+            platform_switch_columns(actual_detail),
+            expected_switches,
+            "platform_switch_columns({actual_detail})"
+        );
+    }
+    assert_eq!(detail_width(-10.), 0.);
+    assert_eq!(platform_switch_columns(2560.), 3);
 }

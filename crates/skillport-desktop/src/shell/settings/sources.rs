@@ -18,12 +18,11 @@ use crate::ui::{
 use crate::views::settings::catalog::expander::SCAN_DIRECTORIES;
 
 pub(super) fn create(
-    core: crate::core_state::CoreState,
+    source: std::sync::Arc<dyn crate::models::settings_data::SettingsDataSource>,
     cx: &mut Context<SettingsPage>,
 ) -> Entity<SkillSourcesModel> {
-    use crate::models::settings_data::{CoreSettingsDataSource, DirectoriesChanged};
-    let source =
-        SkillSourcesModel::create(std::sync::Arc::new(CoreSettingsDataSource::new(core)), cx);
+    use crate::models::settings_data::DirectoriesChanged;
+    let source = SkillSourcesModel::create(source, cx);
     cx.observe(&source, |_, _, cx| cx.notify()).detach();
     cx.subscribe(&source, |page, _, _: &DirectoriesChanged, cx| {
         page.deps.platforms.update(cx, |p, cx| p.rescan(cx));
@@ -61,6 +60,7 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
     if let Load::Failed(error) = model.load() {
         let source = sources.clone();
         body.push(retry(
+            RETRY_SOURCES,
             error,
             move |cx| source.update(cx, |m, cx| m.reload(cx)),
             cx,

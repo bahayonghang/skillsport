@@ -201,6 +201,7 @@ fn render_panel<V: Host>(
         PlatformPhase::Failed(error) => {
             let platforms = model.platforms().clone();
             return vec![retry(
+                RETRY_PLATFORMS,
                 error,
                 move |cx| platforms.update(cx, |p, cx| p.reload(cx)),
                 cx,

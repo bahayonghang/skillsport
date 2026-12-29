@@ -1,5 +1,5 @@
-//! Setting-card geometry and adaptive wide-layout rules (`desktop-shell-settings.md`
-//! §3, `#133`), in logical pixels as plain numbers so they test without GPUI.
+//! Setting-card geometry and adaptive wide-layout rules (`#192`), in logical
+//! pixels as plain numbers so they test without GPUI.
 
 use crate::theme::tokens::settings as tokens;
 
@@ -7,36 +7,18 @@ use crate::theme::tokens::settings as tokens;
 pub const LABEL_MIN_W: f32 = 120.;
 /// Gap between the label stack and the trailing control.
 pub const CONTROL_GAP: f32 = 16.;
-/// At or below this settings page width the category rail collapses to 52 px.
-pub const NARROW_PAGE_W: f32 = tokens::NARROW_PAGE_PX;
-/// Expanded category rail width.
-pub const NAV_W: f32 = tokens::NAV_W_PX;
-/// Collapsed narrow icon rail width.
-pub const NAV_RAIL_W: f32 = tokens::NAV_RAIL_W_PX;
-/// Maximum centered detail column width on wide viewports.
+/// Maximum left-aligned detail column width on wide viewports (`1440 px`).
 pub const DETAIL_MAX_W: f32 = tokens::DETAIL_MAX_W_PX;
 /// Detail width at or above which 2-column / side-by-side layouts activate.
 pub const WIDE_DETAIL_W: f32 = tokens::WIDE_DETAIL_PX;
-/// Detail width at or above which platform switches move from 1 to 2 columns.
-pub const MEDIUM_SWITCH_DETAIL_W: f32 = tokens::NARROW_PAGE_PX;
+/// At or below this detail width platform switches stay in 1 column (`<= 760 px`);
+/// strictly above (`761..1079 px`) switches move to 2 columns; `>= 1080 px` uses 3.
+pub const SWITCH_SINGLE_MAX_W: f32 = tokens::SWITCH_MEDIUM_PX;
 
-/// Whether the settings page collapses its left category rail to an icon strip.
-pub fn is_narrow_page(page_width: f32) -> bool {
-    page_width <= NARROW_PAGE_W
-}
-
-/// Width of the left category rail for a settings page of `page_width`.
-pub fn rail_width(page_width: f32) -> f32 {
-    if is_narrow_page(page_width) {
-        NAV_RAIL_W
-    } else {
-        NAV_W
-    }
-}
-
-/// Effective centered detail column width (capped at [`DETAIL_MAX_W`]).
+/// Effective left-aligned detail column width (no secondary inner rail,
+/// capped at [`DETAIL_MAX_W`]).
 pub fn detail_width(page_width: f32) -> f32 {
-    (page_width - rail_width(page_width)).clamp(0., DETAIL_MAX_W)
+    page_width.clamp(0., DETAIL_MAX_W)
 }
 
 /// Whether `detail_w` is wide enough for 2-column cards and side-by-side panes.
@@ -53,11 +35,12 @@ pub fn card_columns(detail_w: f32) -> usize {
     }
 }
 
-/// Platform visibility switch grid columns inside `SettingsPage`.
+/// Platform visibility switch grid columns inside `SettingsPage`:
+/// `<= 760 px` -> 1 column, `761..1079 px` -> 2 columns, `>= 1080 px` -> 3 columns.
 pub fn platform_switch_columns(detail_w: f32) -> usize {
     if is_wide_detail(detail_w) {
         3
-    } else if detail_w >= MEDIUM_SWITCH_DETAIL_W {
+    } else if detail_w > SWITCH_SINGLE_MAX_W {
         2
     } else {
         1

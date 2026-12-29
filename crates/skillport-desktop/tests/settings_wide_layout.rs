@@ -1,4 +1,4 @@
-//! Adaptive wide-screen Settings layout and six-subpage rebalancing (`#133`).
+//! Adaptive wide-screen Settings layout and 3-tab skeleton (`#192`).
 
 mod support;
 
@@ -12,6 +12,9 @@ use skillport_desktop::updater::{Delivery, Release};
 use skillport_desktop::views::settings::Category;
 use support::shell::{mount_shell, mount_shell_with, Harness, Platforms, ShellOptions};
 use support::ui::{bounds, click, press, redraw};
+
+const TAB_SKILLS: &str = "settings-tabs-1";
+const TAB_CONNECTIONS: &str = "settings-tabs-2";
 
 fn open_settings(harness: &Harness, cx: &mut VisualTestContext) {
     harness
@@ -65,70 +68,112 @@ fn wait_for(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 #[gpui::test]
-fn centered_detail_container_adapts_across_narrow_standard_and_ultrawide_viewports(
-    cx: &mut TestAppContext,
-) {
+fn left_aligned_detail_container_and_header_tabs_adapt_across_viewports(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
 
-    // 760 px narrow viewport: icon rail (52 px), zero horizontal overflow.
+    // 760 px narrow viewport: no inner settings-rail, zero horizontal overflow, left-aligned.
     resize_and_settle(cx, 760., 800.);
-    assert_eq!(bounds(cx, "settings-rail").size.width, px(52.));
+    assert!(cx.debug_bounds("settings-rail").is_none());
     let detail = bounds(cx, "settings-detail");
     let column = bounds(cx, "settings-detail-column");
+    assert!(
+        (column.origin.x - detail.origin.x).abs() <= px(1.),
+        "narrow detail column must be left-aligned: col={column:?}, detail={detail:?}"
+    );
     assert_within_x(column, detail, "narrow detail column");
     assert_within_x(bounds(cx, "setting-theme"), detail, "narrow theme card");
 
-    // 1280 px viewport: full 232 px rail, detail column uses full available width (< 1280 px).
+    // Very narrow viewport (380 px; 52 px sidebar -> 328 px settings page):
+    // header search stacks below title and tabs wrap cleanly with zero horizontal overflow.
+    resize_and_settle(cx, 380., 800.);
+    let page = bounds(cx, "settings-page");
+    let title = bounds(cx, "page-header-title");
+    let search = bounds(cx, "settings-search");
+    let tabs_bar = bounds(cx, "settings-tabs-bar");
+    assert!(
+        search.origin.y >= title.bottom() - px(1.),
+        "narrow header must stack search below title: title={title:?}, search={search:?}"
+    );
+    assert_within_x(search, page, "stacked narrow search");
+    assert_within_x(tabs_bar, page, "wrapped narrow tabs bar");
+    assert!(
+        tabs_bar.size.height > px(44.),
+        "narrow tabs bar should wrap and grow beyond 44 px: tabs_bar={tabs_bar:?}"
+    );
+
+    // 1280 px viewport: single-row header, left-aligned detail fills available width (< 1440 px).
     resize_and_settle(cx, 1280., 800.);
-    assert_eq!(bounds(cx, "settings-rail").size.width, px(232.));
+    assert!(cx.debug_bounds("settings-rail").is_none());
+    let search = bounds(cx, "settings-search");
+    let title = bounds(cx, "page-header-title");
+    assert!(
+        search.origin.x >= title.right()
+            && search.size.width >= px(260.)
+            && search.size.width <= px(320.),
+        "1280 header search stays single-row 260-320 px: title={title:?}, search={search:?}"
+    );
     let detail = bounds(cx, "settings-detail");
     let column = bounds(cx, "settings-detail-column");
+    assert!(
+        (column.origin.x - detail.origin.x).abs() <= px(1.),
+        "1280 detail column must be left-aligned: col={column:?}, detail={detail:?}"
+    );
     assert!(
         (column.size.width - detail.size.width).abs() <= px(2.),
         "1280 viewport should fill available detail width without dead space: col={column:?}, detail={detail:?}"
     );
 
-    // 1536 px viewport (1920 @ 125% scaling): fills available width with no right-hand dead space.
+    // 1536 px viewport (1920 @ 125% scaling): fills available width (1304 px < 1440 px), left-aligned.
     resize_and_settle(cx, 1536., 864.);
     let detail = bounds(cx, "settings-detail");
     let column = bounds(cx, "settings-detail-column");
+    assert!(
+        (column.origin.x - detail.origin.x).abs() <= px(1.),
+        "1536 detail column must be left-aligned: col={column:?}, detail={detail:?}"
+    );
     assert!(
         (column.size.width - detail.size.width).abs() <= px(2.),
         "1536 viewport should use full detail width: col={column:?}, detail={detail:?}"
     );
 
-    // 1920 px viewport: capped at 1280 px and horizontally centered inside detail pane.
+    // 1920 px viewport: left-aligned from 24 px page padding, capped at 1440 px (no center gutter).
     resize_and_settle(cx, 1920., 1080.);
-    assert_eq!(bounds(cx, "settings-rail").size.width, px(232.));
+    assert!(cx.debug_bounds("settings-rail").is_none());
     let detail = bounds(cx, "settings-detail");
     let column = bounds(cx, "settings-detail-column");
+    let theme = bounds(cx, "setting-theme");
     assert!(
-        (column.size.width - px(1280.)).abs() <= px(1.),
-        "1920 detail column should cap at 1280 px, got {:?}",
+        (column.size.width - px(1440.)).abs() <= px(1.),
+        "1920 detail column should cap at 1440 px, got {:?}",
         column.size.width
     );
-    let left_gap = column.origin.x - detail.origin.x;
-    let right_gap = detail.right() - column.right();
     assert!(
-        (left_gap - right_gap).abs() <= px(2.),
-        "1920 detail column must be centered: left_gap={left_gap:?}, right_gap={right_gap:?}"
+        (column.origin.x - detail.origin.x).abs() <= px(1.),
+        "1920 detail column must stay left-aligned (no center gutter): col={column:?}, detail={detail:?}"
+    );
+    assert!(
+        (theme.origin.x - (detail.origin.x + px(24.))).abs() <= px(2.),
+        "1920 cards must start at 24 px left padding: theme={theme:?}, detail={detail:?}"
     );
 
-    // 2560 px ultrawide viewport: still capped at 1280 px and centered.
+    // 2560 px ultrawide viewport: still left-aligned and capped at 1440 px.
     resize_and_settle(cx, 2560., 1440.);
     let detail = bounds(cx, "settings-detail");
     let column = bounds(cx, "settings-detail-column");
+    let theme = bounds(cx, "setting-theme");
     assert!(
-        (column.size.width - px(1280.)).abs() <= px(1.),
-        "2560 detail column should cap at 1280 px, got {:?}",
+        (column.size.width - px(1440.)).abs() <= px(1.),
+        "2560 detail column should cap at 1440 px, got {:?}",
         column.size.width
     );
-    let left_gap = column.origin.x - detail.origin.x;
-    let right_gap = detail.right() - column.right();
     assert!(
-        (left_gap - right_gap).abs() <= px(2.),
-        "2560 detail column must be centered: left_gap={left_gap:?}, right_gap={right_gap:?}"
+        (column.origin.x - detail.origin.x).abs() <= px(1.),
+        "2560 detail column must stay left-aligned: col={column:?}, detail={detail:?}"
+    );
+    assert!(
+        (theme.origin.x - (detail.origin.x + px(24.))).abs() <= px(2.),
+        "2560 cards must start at 24 px left padding: theme={theme:?}, detail={detail:?}"
     );
 }
 
@@ -239,7 +284,7 @@ fn appearance_uses_two_column_grid_and_side_by_side_specimen_when_wide_and_folds
 }
 
 #[gpui::test]
-fn remaining_five_subpages_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestAppContext) {
+fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestAppContext) {
     let release = Release {
         version: "2.10.0".into(),
         notes: Some("Layout polish release notes".into()),
@@ -258,146 +303,8 @@ fn remaining_five_subpages_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut
     wait_for(cx, "title-update");
     open_settings(&harness, cx);
 
-    // 1. Connections & Sync
+    // Tab 1: General & Appearance (includes About & Updates)
     resize_and_settle(cx, 1920., 1080.);
-    click_on(cx, "settings-nav-connections");
-    wait_for(cx, "setting-target-ssh");
-    let detail = bounds(cx, "settings-detail");
-    let ssh = bounds(cx, "setting-target-ssh");
-    let wsl = bounds(cx, "setting-target-wsl");
-    let local = bounds(cx, "setting-target-local");
-    let ubuntu = bounds(cx, "setting-target-wsl-ubuntu");
-    assert!(
-        (ssh.origin.y - wsl.origin.y).abs() <= px(2.) && ssh.right() <= wsl.origin.x + px(1.),
-        "Add SSH and Add WSL should pair side-by-side when wide: ssh={ssh:?}, wsl={wsl:?}"
-    );
-    assert!(
-        (local.origin.y - ubuntu.origin.y).abs() <= px(2.)
-            && local.right() <= ubuntu.origin.x + px(1.),
-        "Target rows should pair side-by-side when wide: local={local:?}, ubuntu={ubuntu:?}"
-    );
-    assert_within_x(bounds(cx, "setting-target-sync"), detail, "wide sync row");
-
-    resize_and_settle(cx, 760., 800.);
-    let detail = bounds(cx, "settings-detail");
-    let ssh = bounds(cx, "setting-target-ssh");
-    let wsl = bounds(cx, "setting-target-wsl");
-    assert!(
-        wsl.origin.y >= ssh.bottom() - px(1.),
-        "Connections should fold to 1-col when narrow: ssh={ssh:?}, wsl={wsl:?}"
-    );
-    assert_within_x(ssh, detail, "narrow ssh");
-    assert_within_x(wsl, detail, "narrow wsl");
-
-    // 2. Platform Management
-    // Fixture groups: Universal = [Codex, Cursor]; Others = [Claude Code, Kiro].
-    resize_and_settle(cx, 1920., 1080.);
-    click_on(cx, "settings-nav-platforms");
-    wait_for(cx, "visibility-cursor");
-    let detail = bounds(cx, "settings-detail");
-    let codex = bounds(cx, "visibility-codex");
-    let cursor = bounds(cx, "visibility-cursor");
-    let claude = bounds(cx, "visibility-claude-code");
-    let kiro = bounds(cx, "visibility-kiro");
-    assert!(
-        (codex.origin.y - cursor.origin.y).abs() <= px(2.)
-            && codex.right() <= cursor.origin.x + px(1.),
-        "Universal switches should sit side-by-side in 3-col grid when wide: codex={codex:?}, cursor={cursor:?}"
-    );
-    assert!(
-        (claude.origin.y - kiro.origin.y).abs() <= px(2.)
-            && claude.right() <= kiro.origin.x + px(1.),
-        "Coding switches should sit side-by-side in 3-col grid when wide: claude={claude:?}, kiro={kiro:?}"
-    );
-    // In 3-col grid, 2 cells occupy 2/3 of the body width (each cell < half the detail width).
-    assert!(
-        codex.size.width < detail.size.width * 0.4,
-        "Wide 3-column cells should each be ~1/3 width, got {:?}",
-        codex.size.width
-    );
-    assert_within_x(cursor, detail, "wide cursor switch");
-    assert_within_x(kiro, detail, "wide kiro switch");
-
-    resize_and_settle(cx, 1280., 800.);
-    let codex = bounds(cx, "visibility-codex");
-    let cursor = bounds(cx, "visibility-cursor");
-    assert!(
-        (codex.origin.y - cursor.origin.y).abs() <= px(2.)
-            && codex.right() <= cursor.origin.x + px(1.),
-        "Platform switches should stay 2-column at 1280 px: codex={codex:?}, cursor={cursor:?}"
-    );
-
-    resize_and_settle(cx, 760., 800.);
-    let detail = bounds(cx, "settings-detail");
-    let codex = bounds(cx, "visibility-codex");
-    let cursor = bounds(cx, "visibility-cursor");
-    let claude = bounds(cx, "visibility-claude-code");
-    let kiro = bounds(cx, "visibility-kiro");
-    assert!(
-        cursor.origin.y >= codex.bottom() - px(1.) && kiro.origin.y >= claude.bottom() - px(1.),
-        "Platform switches should fold to 1 column when narrow: codex={codex:?}, cursor={cursor:?}, claude={claude:?}, kiro={kiro:?}"
-    );
-    assert_within_x(claude, detail, "narrow claude switch");
-    assert_within_x(codex, detail, "narrow codex switch");
-    assert_within_x(cursor, detail, "narrow cursor switch");
-    assert_within_x(kiro, detail, "narrow kiro switch");
-
-    // 3. Integrations & Keys
-    resize_and_settle(cx, 1920., 1080.);
-    click_on(cx, "settings-nav-integrations");
-    wait_for(cx, "setting-ai-select");
-    let detail = bounds(cx, "settings-detail");
-    let ai_select = bounds(cx, "setting-ai-select");
-    let ai_region = bounds(cx, "setting-ai-region");
-    let ai_model = bounds(cx, "setting-ai-model");
-    let ai_protocol = bounds(cx, "setting-ai-protocol");
-    assert!(
-        (ai_select.origin.y - ai_region.origin.y).abs() <= px(2.)
-            && ai_select.right() <= ai_region.origin.x + px(1.),
-        "AI provider & region should pair when wide: select={ai_select:?}, region={ai_region:?}"
-    );
-    assert!(
-        (ai_model.origin.y - ai_protocol.origin.y).abs() <= px(2.)
-            && ai_model.right() <= ai_protocol.origin.x + px(1.),
-        "AI model & protocol should pair when wide: model={ai_model:?}, protocol={ai_protocol:?}"
-    );
-    assert_within_x(bounds(cx, "setting-ai-pace"), detail, "wide ai-pace");
-
-    resize_and_settle(cx, 760., 800.);
-    let detail = bounds(cx, "settings-detail");
-    let ai_select = bounds(cx, "setting-ai-select");
-    let ai_region = bounds(cx, "setting-ai-region");
-    assert!(
-        ai_region.origin.y >= ai_select.bottom() - px(1.),
-        "Integrations should fold to 1 column when narrow: select={ai_select:?}, region={ai_region:?}"
-    );
-    assert_within_x(ai_select, detail, "narrow ai-select");
-    assert_within_x(ai_region, detail, "narrow ai-region");
-
-    // 4. Skill Sources
-    resize_and_settle(cx, 1920., 1080.);
-    click_on(cx, "settings-nav-skill-sources");
-    wait_for(cx, "setting-scan-add");
-    let detail = bounds(cx, "settings-detail");
-    assert_within_x(
-        bounds(cx, "setting-central-update-check-mode"),
-        detail,
-        "wide update mode",
-    );
-    assert_within_x(bounds(cx, "setting-scan-add"), detail, "wide scan-add");
-
-    resize_and_settle(cx, 760., 800.);
-    let detail = bounds(cx, "settings-detail");
-    assert_within_x(
-        bounds(cx, "setting-central-update-check-mode"),
-        detail,
-        "narrow update mode",
-    );
-    assert_within_x(bounds(cx, "setting-scan-add"), detail, "narrow scan-add");
-
-    // 5. Help & About
-    resize_and_settle(cx, 1920., 1080.);
-    click_on(cx, "settings-nav-about");
     wait_for(cx, "update-offer");
     let detail = bounds(cx, "settings-detail");
     let version = bounds(cx, "setting-about-version");
@@ -433,6 +340,127 @@ fn remaining_five_subpages_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut
     );
     assert_within_x(data_dir, detail, "narrow data_dir");
     assert_within_x(repo, detail, "narrow repo");
+
+    // Tab 2: Skills & Platforms (Sources + Platform Management)
+    resize_and_settle(cx, 1920., 1080.);
+    click_on(cx, TAB_SKILLS);
+    wait_for(cx, "setting-scan-add");
+    wait_for(cx, "visibility-cursor");
+    let detail = bounds(cx, "settings-detail");
+    assert_within_x(
+        bounds(cx, "setting-central-update-check-mode"),
+        detail,
+        "wide update mode",
+    );
+    assert_within_x(bounds(cx, "setting-scan-add"), detail, "wide scan-add");
+
+    let codex = bounds(cx, "visibility-codex");
+    let cursor = bounds(cx, "visibility-cursor");
+    let claude = bounds(cx, "visibility-claude-code");
+    let kiro = bounds(cx, "visibility-kiro");
+    assert!(
+        (codex.origin.y - cursor.origin.y).abs() <= px(2.)
+            && codex.right() <= cursor.origin.x + px(1.),
+        "Universal switches should sit side-by-side in 3-col grid when wide: codex={codex:?}, cursor={cursor:?}"
+    );
+    assert!(
+        (claude.origin.y - kiro.origin.y).abs() <= px(2.)
+            && claude.right() <= kiro.origin.x + px(1.),
+        "Coding switches should sit side-by-side in 3-col grid when wide: claude={claude:?}, kiro={kiro:?}"
+    );
+    assert!(
+        codex.size.width < detail.size.width * 0.4,
+        "Wide 3-column cells should each be ~1/3 width, got {:?}",
+        codex.size.width
+    );
+    assert_within_x(cursor, detail, "wide cursor switch");
+    assert_within_x(kiro, detail, "wide kiro switch");
+
+    resize_and_settle(cx, 1280., 800.);
+    let codex = bounds(cx, "visibility-codex");
+    let cursor = bounds(cx, "visibility-cursor");
+    assert!(
+        (codex.origin.y - cursor.origin.y).abs() <= px(2.)
+            && codex.right() <= cursor.origin.x + px(1.),
+        "Platform switches should stay 2-column at 1280 px (1048 px detail): codex={codex:?}, cursor={cursor:?}"
+    );
+
+    resize_and_settle(cx, 760., 800.);
+    let detail = bounds(cx, "settings-detail");
+    assert_within_x(
+        bounds(cx, "setting-central-update-check-mode"),
+        detail,
+        "narrow update mode",
+    );
+    assert_within_x(bounds(cx, "setting-scan-add"), detail, "narrow scan-add");
+    let codex = bounds(cx, "visibility-codex");
+    let cursor = bounds(cx, "visibility-cursor");
+    let claude = bounds(cx, "visibility-claude-code");
+    let kiro = bounds(cx, "visibility-kiro");
+    assert!(
+        cursor.origin.y >= codex.bottom() - px(1.) && kiro.origin.y >= claude.bottom() - px(1.),
+        "Platform switches should fold to 1 column when narrow (528 px detail <= 760 px): codex={codex:?}, cursor={cursor:?}, claude={claude:?}, kiro={kiro:?}"
+    );
+    assert_within_x(claude, detail, "narrow claude switch");
+    assert_within_x(codex, detail, "narrow codex switch");
+    assert_within_x(cursor, detail, "narrow cursor switch");
+    assert_within_x(kiro, detail, "narrow kiro switch");
+
+    // Tab 3: Connections & Integrations (Targets + GitHub PAT + AI Provider)
+    resize_and_settle(cx, 1920., 1080.);
+    click_on(cx, TAB_CONNECTIONS);
+    wait_for(cx, "setting-target-ssh");
+    wait_for(cx, "setting-ai-select");
+    let detail = bounds(cx, "settings-detail");
+    let ssh = bounds(cx, "setting-target-ssh");
+    let wsl = bounds(cx, "setting-target-wsl");
+    let local = bounds(cx, "setting-target-local");
+    let ubuntu = bounds(cx, "setting-target-wsl-ubuntu");
+    assert!(
+        (ssh.origin.y - wsl.origin.y).abs() <= px(2.) && ssh.right() <= wsl.origin.x + px(1.),
+        "Add SSH and Add WSL should pair side-by-side when wide: ssh={ssh:?}, wsl={wsl:?}"
+    );
+    assert!(
+        (local.origin.y - ubuntu.origin.y).abs() <= px(2.)
+            && local.right() <= ubuntu.origin.x + px(1.),
+        "Target rows should pair side-by-side when wide: local={local:?}, ubuntu={ubuntu:?}"
+    );
+    assert_within_x(bounds(cx, "setting-target-sync"), detail, "wide sync row");
+
+    let ai_select = bounds(cx, "setting-ai-select");
+    let ai_region = bounds(cx, "setting-ai-region");
+    let ai_model = bounds(cx, "setting-ai-model");
+    let ai_protocol = bounds(cx, "setting-ai-protocol");
+    assert!(
+        (ai_select.origin.y - ai_region.origin.y).abs() <= px(2.)
+            && ai_select.right() <= ai_region.origin.x + px(1.),
+        "AI provider & region should pair when wide: select={ai_select:?}, region={ai_region:?}"
+    );
+    assert!(
+        (ai_model.origin.y - ai_protocol.origin.y).abs() <= px(2.)
+            && ai_model.right() <= ai_protocol.origin.x + px(1.),
+        "AI model & protocol should pair when wide: model={ai_model:?}, protocol={ai_protocol:?}"
+    );
+    assert_within_x(bounds(cx, "setting-ai-pace"), detail, "wide ai-pace");
+
+    resize_and_settle(cx, 760., 800.);
+    let detail = bounds(cx, "settings-detail");
+    let ssh = bounds(cx, "setting-target-ssh");
+    let wsl = bounds(cx, "setting-target-wsl");
+    let ai_select = bounds(cx, "setting-ai-select");
+    let ai_region = bounds(cx, "setting-ai-region");
+    assert!(
+        wsl.origin.y >= ssh.bottom() - px(1.),
+        "Connections should fold to 1-col when narrow: ssh={ssh:?}, wsl={wsl:?}"
+    );
+    assert!(
+        ai_region.origin.y >= ai_select.bottom() - px(1.),
+        "Integrations should fold to 1 column when narrow: select={ai_select:?}, region={ai_region:?}"
+    );
+    assert_within_x(ssh, detail, "narrow ssh");
+    assert_within_x(wsl, detail, "narrow wsl");
+    assert_within_x(ai_select, detail, "narrow ai-select");
+    assert_within_x(ai_region, detail, "narrow ai-region");
 }
 
 #[gpui::test]
@@ -479,10 +507,10 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
     // Wide (1920 px -> 2-column & side-by-side specimen) but short (520 px) so scrolling is needed.
     resize_and_settle(cx, 1920., 520.);
 
-    // Collapse both Appearance expanders, then switch to About.
+    // Collapse both Appearance expanders, then switch to Connections & Integrations.
     click_on(cx, "setting-appearance-material-toggle");
     click_on(cx, "setting-appearance-typography-toggle");
-    click_on(cx, "settings-nav-about");
+    click_on(cx, TAB_CONNECTIONS);
     cx.run_until_parked();
 
     // Jump into collapsed Typography expander (side-by-side layout).
@@ -497,7 +525,7 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
         cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).category());
     let page_highlight =
         cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted());
-    assert_eq!(page_category, Category::Appearance);
+    assert_eq!(page_category, Category::GeneralAppearance);
     assert_eq!(page_highlight, Some("font-fallback"));
     let detail = bounds(cx, "settings-detail");
     let fallback = bounds(cx, "setting-font-fallback");

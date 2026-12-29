@@ -3127,6 +3127,18 @@
       "eyebrow": "Settings Center",
       "navAriaLabel": "Settings page navigation",
       "legacyFallback": "This old settings link was redirected to the default page.",
+      "generalAppearance": {
+        "title": "General & Appearance",
+        "description": "Adjust theme, window material, language, fonts, text size, version, and app updates."
+      },
+      "skillsPlatforms": {
+        "title": "Skills & Platforms",
+        "description": "Configure update check policy, scan directories, custom platforms, and platform visibility."
+      },
+      "connectionsIntegrations": {
+        "title": "Connections & Integrations",
+        "description": "Manage local, SSH, and WSL targets, remote sync, GitHub tokens, and AI providers."
+      },
       "appearance": {
         "title": "Appearance",
         "description": "Adjust the light or dark theme, window material, language, fonts, and font size."
