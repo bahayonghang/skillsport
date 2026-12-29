@@ -1343,3 +1343,664 @@ fn late_async_font_catalog_never_overwrites_a_user_selection(cx: &mut TestAppCon
     );
     assert!(!shown(cx, "settings-font-family-warning"));
 }
+
+// ── Section 3: Connections & Integrations (#195) ────────────────────
+
+struct LocalOnlyTargets;
+
+impl skillport_desktop::models::target::TargetSource for LocalOnlyTargets {
+    fn list(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        Vec<skillport_core::targets::TargetSummary>,
+    > {
+        Box::pin(async { Ok(vec![skillport_desktop::models::target::local_target()]) })
+    }
+
+    fn activate(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Ok(skillport_desktop::models::target::local_target()) })
+    }
+
+    fn probe_ssh(&self, _: String) -> skillport_desktop::models::core_future::CoreFuture<bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+struct PasswordTargetSource {
+    active_id: std::sync::Mutex<String>,
+    deleted: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl PasswordTargetSource {
+    fn new() -> Self {
+        Self {
+            active_id: std::sync::Mutex::new("local".into()),
+            deleted: Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    fn build_targets(&self) -> Vec<skillport_core::targets::TargetSummary> {
+        use skillport_core::targets::{SshAuthMethod, TargetCredentialStatus, TargetKind};
+        let active = self.active_id.lock().unwrap().clone();
+        let deleted = self.deleted.lock().unwrap();
+        let mut local = skillport_desktop::models::target::local_target();
+        local.is_active = active == "local";
+        let wsl = skillport_core::targets::TargetSummary {
+            id: "wsl-ubuntu".into(),
+            kind: TargetKind::Wsl,
+            label: "Ubuntu".into(),
+            distribution: Some("Ubuntu".into()),
+            is_active: active == "wsl-ubuntu",
+            ..skillport_desktop::models::target::local_target()
+        };
+        let ssh = skillport_core::targets::TargetSummary {
+            id: "ssh-lab".into(),
+            kind: TargetKind::Ssh,
+            label: "Test Lab".into(),
+            host: Some("10.0.0.8".into()),
+            username: Some("dev".into()),
+            port: Some(22),
+            auth_method: Some(SshAuthMethod::Password),
+            has_stored_password: Some(true),
+            credential_status: Some(TargetCredentialStatus::Stored),
+            is_active: active == "ssh-lab",
+            ..skillport_desktop::models::target::local_target()
+        };
+        [local, wsl, ssh]
+            .into_iter()
+            .filter(|t| !deleted.contains(&t.id))
+            .collect()
+    }
+}
+
+impl skillport_desktop::models::target::TargetSource for PasswordTargetSource {
+    fn list(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        Vec<skillport_core::targets::TargetSummary>,
+    > {
+        let targets = self.build_targets();
+        Box::pin(async move { Ok(targets) })
+    }
+
+    fn activate(
+        &self,
+        target: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        *self.active_id.lock().unwrap() = target.clone();
+        let chosen = self
+            .build_targets()
+            .into_iter()
+            .find(|t| t.id == target)
+            .unwrap_or_else(skillport_desktop::models::target::local_target);
+        Box::pin(async move { Ok(chosen) })
+    }
+
+    fn probe_ssh(&self, _: String) -> skillport_desktop::models::core_future::CoreFuture<bool> {
+        Box::pin(async { Ok(true) })
+    }
+}
+
+struct ConfiguredSecretsSource {
+    pat_configured: std::sync::Mutex<bool>,
+    ai_configured: std::sync::Mutex<bool>,
+    deleted_targets: Arc<std::sync::Mutex<Vec<String>>>,
+    pat_clears: AtomicUsize,
+    ai_clears: AtomicUsize,
+}
+
+impl ConfiguredSecretsSource {
+    fn new(deleted_targets: Arc<std::sync::Mutex<Vec<String>>>) -> Self {
+        Self {
+            pat_configured: std::sync::Mutex::new(true),
+            ai_configured: std::sync::Mutex::new(true),
+            deleted_targets,
+            pat_clears: AtomicUsize::new(0),
+            ai_clears: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl SettingsDataSource for ConfiguredSecretsSource {
+    fn settings(
+        &self,
+        _: Vec<String>,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        std::collections::HashMap<String, Option<String>>,
+    > {
+        Box::pin(async { Ok(std::collections::HashMap::new()) })
+    }
+
+    fn set_settings(
+        &self,
+        _: std::collections::HashMap<String, String>,
+    ) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn scan_directories(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<Vec<skillport_core::db::ScanDirectory>>
+    {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn add_scan_directory(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::db::ScanDirectory> {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn remove_scan_directory(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn set_scan_directory_active(
+        &self,
+        _: String,
+        _: bool,
+    ) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn github_pat(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatState,
+    > {
+        let configured = *self.pat_configured.lock().unwrap();
+        let storage_state = if configured {
+            skillport_core::secrets::SecretStorageState::Stored
+        } else {
+            skillport_core::secrets::SecretStorageState::Missing
+        };
+        Box::pin(async move {
+            Ok(skillport_core::services::github_import::GitHubPatState {
+                configured,
+                storage_state,
+                error: None,
+            })
+        })
+    }
+
+    fn set_github_pat(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatState,
+    > {
+        *self.pat_configured.lock().unwrap() = true;
+        self.github_pat()
+    }
+
+    fn clear_github_pat(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatState,
+    > {
+        self.pat_clears.fetch_add(1, Ordering::SeqCst);
+        *self.pat_configured.lock().unwrap() = false;
+        self.github_pat()
+    }
+
+    fn test_github_pat(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn ai_key(
+        &self,
+        provider: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::ai_provider::AiApiKeyState,
+    > {
+        let configured = *self.ai_configured.lock().unwrap();
+        let storage_state = if configured {
+            skillport_core::secrets::SecretStorageState::Stored
+        } else {
+            skillport_core::secrets::SecretStorageState::Missing
+        };
+        let fingerprint = configured.then(|| "sk-***test".into());
+        Box::pin(async move {
+            Ok(skillport_core::services::ai_provider::AiApiKeyState {
+                provider,
+                configured,
+                storage_state,
+                fingerprint,
+                error: None,
+            })
+        })
+    }
+
+    fn set_ai_key(
+        &self,
+        provider: String,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::ai_provider::AiApiKeyState,
+    > {
+        *self.ai_configured.lock().unwrap() = true;
+        self.ai_key(provider)
+    }
+
+    fn clear_ai_key(
+        &self,
+        provider: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::ai_provider::AiApiKeyState,
+    > {
+        self.ai_clears.fetch_add(1, Ordering::SeqCst);
+        *self.ai_configured.lock().unwrap() = false;
+        self.ai_key(provider)
+    }
+
+    fn test_ai(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::operations::marketplace::AiConnectionTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn add_platform(
+        &self,
+        _: skillport_core::services::agents::CustomAgentConfig,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::agents::AgentWithStatus,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_platform(
+        &self,
+        _: String,
+        _: skillport_core::services::agents::UpdateCustomAgentConfig,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::agents::AgentWithStatus,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn remove_platform(&self, _: String) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn set_platform_enabled(
+        &self,
+        _: String,
+        _: bool,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::agents::AgentWithStatus,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn quarantine(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::TargetConfigQuarantineStatus,
+    > {
+        Box::pin(async { Ok(skillport_core::targets::TargetConfigQuarantineStatus::default()) })
+    }
+
+    fn wsl_distributions(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        Vec<skillport_core::targets::WslDistributionSummary>,
+    > {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn create_ssh(
+        &self,
+        _: skillport_core::targets::CreateSshTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_ssh(
+        &self,
+        _: skillport_core::targets::UpdateSshTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn test_ssh(
+        &self,
+        _: skillport_core::targets::TestSshTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::SshTargetTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_password(
+        &self,
+        _: String,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::SshTargetTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn create_wsl(
+        &self,
+        _: skillport_core::targets::CreateWslTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_wsl(
+        &self,
+        _: skillport_core::targets::UpdateWslTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn test_wsl(
+        &self,
+        _: skillport_core::targets::TestWslTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::WslTargetTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn delete_target(&self, id: String) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        self.deleted_targets.lock().unwrap().push(id);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn sync_preview(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::local_remote_sync::LocalRemoteSyncPreview,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn sync_apply(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::local_remote_sync::LocalRemoteSyncApplyResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+}
+
+#[gpui::test]
+fn targets_section_unwraps_expander_honors_legacy_collapsed_key_and_preserves_quick_migrate(
+    cx: &mut TestAppContext,
+) {
+    use std::collections::HashMap;
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Dashboard,
+            stored_settings: HashMap::from([(
+                COLLAPSED.into(),
+                r#"{"remote-targets":true,"github-pat":true}"#.into(),
+            )]),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+    click_on(cx, TAB_CONNECTIONS);
+    assert!(!shown(cx, "settings-error"));
+    assert!(shown(cx, "setting-remote-targets"));
+    assert!(
+        !shown(cx, "setting-remote-targets-toggle"),
+        "Targets must not render an outer SettingExpander toggle"
+    );
+    // Even with legacy `"remote-targets":true`, all target cards & sync stay visible.
+    assert!(shown(cx, "setting-target-ssh"));
+    assert!(shown(cx, "setting-target-wsl"));
+    assert!(shown(cx, "setting-target-local"));
+    assert!(shown(cx, "setting-target-wsl-ubuntu"));
+    assert!(shown(cx, "setting-target-sync"));
+    // Still-collapsible GitHub PAT expander remains collapsed until toggled.
+    assert!(!shown(cx, "setting-github-token"));
+
+    // Jumping to `target-sync` or `target-ssh` never writes `remote-targets` into collapsed prefs.
+    harness.store.take();
+    click_on(cx, "settings-search");
+    cx.simulate_input("target-sync");
+    redraw(cx);
+    let opened = cx.update(|window, cx| {
+        harness.view.update(cx, |shell, cx| {
+            shell.open_settings("target-sync", window, cx)
+        })
+    });
+    assert!(opened);
+    redraw(cx);
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
+    assert_eq!(highlighted(&harness, cx), Some("target-sync"));
+    cx.run_until_parked();
+    assert!(
+        writes(&harness, COLLAPSED).is_empty(),
+        "revealing non-collapsible target-sync must not write collapsed preferences"
+    );
+
+    // quick_migrate with a remote target jumps to target-sync and opens sync-dialog.
+    harness
+        .view
+        .update(cx, |shell, cx| shell.navigate(Route::Dashboard, cx));
+    wait(cx, "dashboard-migrate");
+    click_on(cx, "dashboard-migrate");
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
+    assert_eq!(highlighted(&harness, cx), Some("target-sync"));
+    assert!(shown(cx, "sync-dialog"));
+    press(cx, "escape");
+}
+
+#[gpui::test]
+fn quick_migrate_without_remote_targets_jumps_to_add_ssh(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Dashboard,
+            target_source: Some(Arc::new(LocalOnlyTargets)),
+            ..ShellOptions::default()
+        },
+    );
+    wait(cx, "dashboard-migrate");
+    click_on(cx, "dashboard-migrate");
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
+    assert_eq!(highlighted(&harness, cx), Some("target-ssh"));
+    assert!(shown(cx, "setting-target-ssh"));
+    assert!(!shown(cx, "sync-dialog"));
+}
+
+#[gpui::test]
+fn connections_and_integrations_flatten_status_badges_separate_danger_ghost_and_use_external_link(
+    cx: &mut TestAppContext,
+) {
+    let target_source = Arc::new(PasswordTargetSource::new());
+    let settings_source = Arc::new(ConfiguredSecretsSource::new(target_source.deleted.clone()));
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            target_source: Some(target_source.clone()),
+            settings_source: Some(settings_source.clone()),
+            ..ShellOptions::default()
+        },
+    );
+    cx.simulate_accessibility_activation();
+    open(&harness, cx);
+    click_on(cx, TAB_CONNECTIONS);
+    wait(cx, "setting-target-ssh-lab");
+    wait(cx, "setting-github-token");
+    wait(cx, "setting-ai-key");
+
+    // 1. Active target renders as a read-only semantic Status badge (NOT a disabled button),
+    //    clearly distinct from sibling Activate buttons.
+    assert!(shown(cx, "target-active-badge-local"));
+    assert!(
+        !shown(cx, "use-local"),
+        "active target must not render a disabled use-local button"
+    );
+    assert!(shown(cx, "use-wsl-ubuntu"));
+    assert!(shown(cx, "use-ssh-lab"));
+
+    let tree_json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility tree is active");
+    let tree: serde_json::Value = serde_json::from_str(&tree_json).unwrap();
+    let nodes: Vec<&serde_json::Value> = tree["nodes"].as_object().unwrap().values().collect();
+    let active_nodes: Vec<_> = nodes
+        .iter()
+        .filter(|n| n["aria"]["label"].as_str() == Some("Active"))
+        .collect();
+    assert!(
+        !active_nodes.is_empty(),
+        "Active status badge must exist in a11y tree"
+    );
+    assert!(
+        active_nodes
+            .iter()
+            .all(|n| n["aria"]["role"].as_str() == Some("Status")),
+        "Active must be a read-only Status badge, not a Button: {active_nodes:?}"
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|n| n["aria"]["label"].as_str() == Some("Activate")
+                && n["aria"]["role"].as_str() == Some("Button")),
+        "Inactive sibling targets must expose Activate as a Button"
+    );
+
+    // 2. Get key uses ExternalLink (Role::Link) and opens the provider URL on click.
+    assert!(shown(cx, "ai-get-key"));
+    assert!(
+        nodes
+            .iter()
+            .any(|n| n["aria"]["label"].as_str() == Some("Get key")
+                && n["aria"]["role"].as_str() == Some("Link")),
+        "AI Get key must expose Role::Link via ExternalLink"
+    );
+
+    // 3. Credential storage status badges (`Saved` etc.) are standalone meta badges
+    //    cleanly separated from destructive buttons (never jammed next to Delete / Clear).
+    let ssh_badge = bounds(cx, "target-credential-badge-ssh-lab");
+    let ssh_delete = bounds(cx, "delete-ssh-lab");
+    assert!(
+        ssh_badge.bottom() <= ssh_delete.origin.y + px(1.),
+        "SSH credential badge must sit cleanly separated from Delete button: badge={ssh_badge:?}, delete={ssh_delete:?}"
+    );
+    let pat_badge = bounds(cx, "github-token-status-badge");
+    let pat_clear = bounds(cx, "clear-github-token");
+    assert!(
+        pat_badge.bottom() <= pat_clear.origin.y + px(1.),
+        "GitHub PAT status badge must sit cleanly separated from Clear token: badge={pat_badge:?}, clear={pat_clear:?}"
+    );
+    let ai_badge = bounds(cx, "ai-key-status-badge");
+    let ai_clear = bounds(cx, "clear-ai-key");
+    assert!(
+        ai_badge.bottom() <= ai_clear.origin.y + px(1.),
+        "AI API Key status badge must sit cleanly separated from Clear key: badge={ai_badge:?}, clear={ai_clear:?}"
+    );
+
+    // 4. Switching active target moves the read-only Active badge to the new active target.
+    click_on(cx, "use-wsl-ubuntu");
+    support::shell::settle(cx, |cx| {
+        harness.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    assert!(shown(cx, "target-active-badge-wsl-ubuntu"));
+    assert!(!shown(cx, "use-wsl-ubuntu"));
+    assert!(shown(cx, "use-local"));
+
+    // 5. Destructive actions (Delete, Clear token, Clear key) keep confirmation dialogs intact,
+    //    and clicking AI Get key opens the external HTTPS URL once scrolled into view.
+    let confirm_destructive = |cx: &mut VisualTestContext, trigger: &'static str| {
+        click_on(cx, trigger);
+        assert_eq!(support::ui::modal_ids(cx), ["settings-confirm"]);
+        // Escape cancels without executing.
+        press(cx, "escape");
+        assert!(support::ui::modal_ids(cx).is_empty());
+        // Open again and click the destructive confirm button at the bottom-right of the modal.
+        click_on(cx, trigger);
+        assert_eq!(support::ui::modal_ids(cx), ["settings-confirm"]);
+        let modal = bounds(cx, "modal-surface");
+        click(cx, modal.right() - px(48.), modal.bottom() - px(36.));
+        assert!(support::ui::modal_ids(cx).is_empty());
+    };
+
+    confirm_destructive(cx, "delete-ssh-lab");
+    support::shell::settle(cx, |_| {
+        target_source
+            .deleted
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|id| id == "ssh-lab")
+    });
+
+    cx.update(|window, cx| {
+        harness.view.update(cx, |shell, cx| {
+            shell.open_settings("github-token", window, cx)
+        })
+    });
+    redraw(cx);
+    confirm_destructive(cx, "clear-github-token");
+    support::shell::settle(cx, |_| {
+        settings_source.pat_clears.load(Ordering::SeqCst) == 1
+    });
+
+    cx.update(|window, cx| {
+        harness
+            .view
+            .update(cx, |shell, cx| shell.open_settings("ai-key", window, cx))
+    });
+    redraw(cx);
+    click_on(cx, "ai-get-key");
+    assert!(
+        cx.opened_url()
+            .as_deref()
+            .is_some_and(|u| u.starts_with("https://")),
+        "Clicking AI Get key must open an external HTTPS URL"
+    );
+    confirm_destructive(cx, "clear-ai-key");
+    support::shell::settle(cx, |_| {
+        settings_source.ai_clears.load(Ordering::SeqCst) == 1
+    });
+}
+
+#[test]
+fn connections_and_integrations_use_danger_ghost_for_inline_destructive_actions() {
+    let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let connections = std::fs::read_to_string(manifest.join("src/shell/settings/connections.rs"))
+        .expect("read connections.rs");
+    let integrations = std::fs::read_to_string(manifest.join("src/shell/settings/integrations.rs"))
+        .expect("read integrations.rs");
+    assert!(
+        connections.contains(".danger_ghost()") && !connections.contains(".ghost()"),
+        "connections.rs target Delete must use Button::danger_ghost(), not .ghost()"
+    );
+    assert!(
+        integrations.contains(".danger_ghost()") && !integrations.contains(".ghost()"),
+        "integrations.rs Clear token / Clear key must use Button::danger_ghost(), not .ghost()"
+    );
+    assert!(
+        integrations.contains("ExternalLink::new(\"ai-get-key\""),
+        "integrations.rs Get key must use ui::ExternalLink"
+    );
+}

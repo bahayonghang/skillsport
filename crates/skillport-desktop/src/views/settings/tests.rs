@@ -181,14 +181,19 @@ fn expander_ids_derive_from_entries_and_decouple_section_ownership_from_collapsi
         ]
     );
     let connections: Vec<_> = Category::ConnectionsIntegrations.expanders().collect();
-    assert_eq!(
-        connections,
-        [
-            section::REMOTE_TARGETS,
-            section::GITHUB_PAT,
-            section::AI_PROVIDER
-        ]
+    assert_eq!(connections, [section::GITHUB_PAT, section::AI_PROVIDER]);
+    assert!(
+        !expander::is_collapsible(section::REMOTE_TARGETS),
+        "remote-targets is a static section header, not a collapsible expander"
     );
+    let remote_targets = entry(section::REMOTE_TARGETS).expect("remote-targets section entry");
+    assert!(!remote_targets.is_expander());
+    for child_id in ["target-ssh", "target-wsl", "target-sync"] {
+        let child = entry(child_id).unwrap_or_else(|| panic!("missing {child_id}"));
+        assert_eq!(child.section, Some(section::REMOTE_TARGETS), "{child_id}");
+        assert_eq!(child.owning_section(), Some(remote_targets), "{child_id}");
+        assert_eq!(child.collapsible_owner(), None, "{child_id}");
+    }
 
     // Non-collapsible standalone card is not an expander and has no collapsible owner.
     let theme = entry("theme").expect("theme entry");

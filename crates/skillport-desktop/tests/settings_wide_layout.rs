@@ -412,10 +412,20 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     wait_for(cx, "setting-target-ssh");
     wait_for(cx, "setting-ai-select");
     let detail = bounds(cx, "settings-detail");
+    assert!(
+        cx.debug_bounds("setting-remote-targets-toggle").is_none(),
+        "Targets must no longer render an outer collapsible expander toggle"
+    );
+    let targets_header = bounds(cx, "setting-remote-targets");
     let ssh = bounds(cx, "setting-target-ssh");
     let wsl = bounds(cx, "setting-target-wsl");
     let local = bounds(cx, "setting-target-local");
     let ubuntu = bounds(cx, "setting-target-wsl-ubuntu");
+    assert_within_x(targets_header, detail, "wide targets header");
+    assert!(
+        ssh.origin.y >= targets_header.bottom() - px(1.),
+        "Add SSH/WSL cards sit cleanly under the Targets section header: header={targets_header:?}, ssh={ssh:?}"
+    );
     assert!(
         (ssh.origin.y - wsl.origin.y).abs() <= px(2.) && ssh.right() <= wsl.origin.x + px(1.),
         "Add SSH and Add WSL should pair side-by-side when wide: ssh={ssh:?}, wsl={wsl:?}"
@@ -423,9 +433,13 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     assert!(
         (local.origin.y - ubuntu.origin.y).abs() <= px(2.)
             && local.right() <= ubuntu.origin.x + px(1.),
-        "Target rows should pair side-by-side when wide: local={local:?}, ubuntu={ubuntu:?}"
+        "Target cards should pair side-by-side when wide: local={local:?}, ubuntu={ubuntu:?}"
     );
-    assert_within_x(bounds(cx, "setting-target-sync"), detail, "wide sync row");
+    assert!(
+        (local.size.height - ubuntu.size.height).abs() <= px(2.),
+        "Paired target cards should match height when wide: local={local:?}, ubuntu={ubuntu:?}"
+    );
+    assert_within_x(bounds(cx, "setting-target-sync"), detail, "wide sync card");
 
     let ai_select = bounds(cx, "setting-ai-select");
     let ai_region = bounds(cx, "setting-ai-region");
@@ -447,11 +461,17 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     let detail = bounds(cx, "settings-detail");
     let ssh = bounds(cx, "setting-target-ssh");
     let wsl = bounds(cx, "setting-target-wsl");
+    let local = bounds(cx, "setting-target-local");
+    let ubuntu = bounds(cx, "setting-target-wsl-ubuntu");
     let ai_select = bounds(cx, "setting-ai-select");
     let ai_region = bounds(cx, "setting-ai-region");
     assert!(
         wsl.origin.y >= ssh.bottom() - px(1.),
-        "Connections should fold to 1-col when narrow: ssh={ssh:?}, wsl={wsl:?}"
+        "Connections Add cards should fold to 1-col when narrow: ssh={ssh:?}, wsl={wsl:?}"
+    );
+    assert!(
+        ubuntu.origin.y >= local.bottom() - px(1.),
+        "Target cards should fold to 1-col when narrow: local={local:?}, ubuntu={ubuntu:?}"
     );
     assert!(
         ai_region.origin.y >= ai_select.bottom() - px(1.),
@@ -459,6 +479,8 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     );
     assert_within_x(ssh, detail, "narrow ssh");
     assert_within_x(wsl, detail, "narrow wsl");
+    assert_within_x(local, detail, "narrow local");
+    assert_within_x(ubuntu, detail, "narrow ubuntu");
     assert_within_x(ai_select, detail, "narrow ai-select");
     assert_within_x(ai_region, detail, "narrow ai-region");
 }
