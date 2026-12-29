@@ -3165,7 +3165,7 @@
         "description": "Manage local, SSH, and WSL targets, then start local-to-remote sync."
       },
       "platforms": {
-        "title": "Platform Management",
+        "title": "Platforms",
         "description": "Register custom platforms and control tool group or platform visibility."
       },
       "integrations": {

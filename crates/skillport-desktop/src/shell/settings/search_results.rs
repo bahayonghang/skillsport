@@ -46,10 +46,16 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
 }
 
 pub(super) fn breadcrumb(entry: &Entry) -> SharedString {
-    let mut parts = vec![t(entry.category.title())];
-    if let Some(owner) = entry.owning_section() {
-        parts.push(t(owner.title));
+    let mut ancestors = Vec::new();
+    let mut current = entry.owning_section();
+    while let Some(owner) = current {
+        ancestors.push(t(owner.title));
+        current = owner.owning_section();
     }
+    ancestors.reverse();
+    let mut parts = Vec::with_capacity(1 + ancestors.len());
+    parts.push(t(entry.category.title()));
+    parts.extend(ancestors);
     SharedString::from(
         parts
             .iter()
@@ -66,11 +72,13 @@ fn result_row(
 ) -> gpui::Stateful<gpui::Div> {
     let selector = format!("settings-result-{}", entry.id);
     let title = t(entry.title);
+    let crumb = breadcrumb(entry);
     let mut row = gpui::div()
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector)
         .role(Role::ListItem)
         .aria_label(title.clone())
+        .aria_description(crumb.clone())
         .aria_selected(active)
         .flex()
         .flex_col()
@@ -98,7 +106,7 @@ fn result_row(
             gpui::div()
                 .text_role(TextRole::Meta)
                 .text_color(tokens.muted)
-                .child(breadcrumb(entry)),
+                .child(crumb),
         );
     if active {
         row = row.bg(tokens.selection);
