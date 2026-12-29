@@ -324,7 +324,7 @@ static ENTRIES: &[Entry] = &[
         Some(ap::fallbackFamilyDesc),
         &["ui_font_fallback_v3", "ui_font_fallback_custom_v3"],
     ),
-    expander_card(
+    section_card(
         sec::ABOUT,
         GeneralAppearance,
         ab::title,

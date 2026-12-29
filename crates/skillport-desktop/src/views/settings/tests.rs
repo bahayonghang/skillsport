@@ -167,10 +167,26 @@ fn expander_ids_derive_from_entries_and_decouple_section_ownership_from_collapsi
         assert!(entry(legacy).is_some(), "{legacy}");
     }
     let general: Vec<_> = Category::GeneralAppearance.expanders().collect();
-    assert_eq!(
-        general,
-        [section::MATERIAL, section::TYPOGRAPHY, section::ABOUT]
+    assert_eq!(general, [section::MATERIAL, section::TYPOGRAPHY]);
+    assert!(
+        !expander::is_collapsible(section::ABOUT) && !active_expanders.contains(&section::ABOUT),
+        "about section must be non-collapsible after unwrapping (#193)"
     );
+    let about_section = entry(section::ABOUT).expect("about section entry");
+    assert!(!about_section.is_expander());
+    assert_eq!(about_section.category, Category::GeneralAppearance);
+    for child_id in [
+        "about-version",
+        "about-data-dir",
+        "about-repository",
+        "about-updates",
+        "about-onboarding",
+    ] {
+        let child = entry(child_id).expect("about child entry");
+        assert_eq!(child.section, Some(section::ABOUT));
+        assert_eq!(child.owning_section(), Some(about_section));
+        assert_eq!(child.collapsible_owner(), None);
+    }
     let skills: Vec<_> = Category::SkillsPlatforms.expanders().collect();
     assert_eq!(
         skills,
