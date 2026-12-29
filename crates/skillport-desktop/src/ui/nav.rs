@@ -175,9 +175,10 @@ fn icon_slot(
     icon_fg: Tint,
     icon_hover_fg: Tint,
     group_name: SharedString,
+    selector: Option<String>,
     cx: &App,
 ) -> AnyElement {
-    match icon {
+    let inner = match icon {
         NavIcon::Glyph(glyph) => {
             let mut svg = gpui::svg()
                 .path(glyph.path())
@@ -217,12 +218,13 @@ fn icon_slot(
                 .items_center()
                 .justify_center()
                 .size(size::MONOGRAM)
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .rounded(radius::CHECK)
                 .bg(tokens.tile_bg)
                 .border_1()
                 .border_color(tokens.border)
-                .text_role(TextRole::Meta)
-                .semibold()
+                .monogram_text()
                 .text_color(icon_fg)
                 .child(letters);
             if !selected {
@@ -230,7 +232,18 @@ fn icon_slot(
             }
             badge.into_any_element()
         }
+    };
+    let mut slot = gpui::div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .size(size::NAV_ICON)
+        .child(inner);
+    if let Some(selector) = selector {
+        slot = slot.debug_selector(move || selector);
     }
+    slot.into_any_element()
 }
 
 impl RenderOnce for NavRow {
@@ -263,10 +276,13 @@ impl RenderOnce for NavRow {
         if !self.selected {
             root = root.hover(move |style| style.bg(tokens.hover));
         }
-        let indicator_selector = self
-            .automation_id
-            .as_ref()
-            .map(|id| format!("{id}-indicator"));
+        let sub = |suffix: &str| {
+            self.automation_id
+                .as_ref()
+                .map(|id| format!("{id}-{suffix}"))
+        };
+        let (indicator_selector, icon_selector, count_selector, pending_selector) =
+            (sub("indicator"), sub("icon"), sub("count"), sub("pending"));
         if let Some(id) = self.automation_id {
             // Tests find rows by the same id (a no-op outside test builds).
             let selector = id.to_string();
@@ -309,6 +325,7 @@ impl RenderOnce for NavRow {
             colors.icon_fg,
             colors.icon_hover_fg,
             group_name,
+            icon_selector,
             cx,
         ));
         if self.rail {
@@ -328,16 +345,27 @@ impl RenderOnce for NavRow {
                 .text_color(tokens.muted)
         }))
         .children(if self.pending {
-            Some(Spinner::new().size(size::ICON).into_any_element())
+            let mut slot = gpui::div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .child(Spinner::new().size(size::ICON));
+            if let Some(selector) = pending_selector {
+                slot = slot.debug_selector(move || selector);
+            }
+            Some(slot.into_any_element())
         } else {
             self.count.map(|count| {
-                gpui::div()
+                let mut badge = gpui::div()
                     .flex_shrink_0()
                     .text_role(TextRole::Meta)
                     .regular()
                     .text_color(colors.count_fg)
-                    .child(count.to_string())
-                    .into_any_element()
+                    .child(count.to_string());
+                if let Some(selector) = count_selector {
+                    badge = badge.debug_selector(move || selector);
+                }
+                badge.into_any_element()
             })
         })
     }
@@ -683,99 +711,5 @@ impl RenderOnce for SectionHeader {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::contrast::{contrast_ratio, NON_TEXT_MIN, TEXT_MIN};
-
-    #[test]
-    fn nav_row_palette_enforces_semantic_restraint_and_four_chain_wcag_aa() {
-        let chains = [
-            ("light/mica", Tokens::light()),
-            ("dark/mica", Tokens::dark()),
-            ("light/opaque", Tokens::light().opaque()),
-            ("dark/opaque", Tokens::dark().opaque()),
-        ];
-        for (name, tokens) in chains {
-            let window = tokens.window_bg;
-            let hover = tokens.hover.over(window);
-            let selected_bg = tokens.selection.over(window);
-            let tile = tokens.tile_bg.over(window);
-
-            let inactive = nav_row_colors(false, &tokens);
-            assert_eq!(inactive.bg, Tint::TRANSPARENT, "{name} inactive bg");
-            assert_eq!(inactive.bar, None, "{name} inactive bar");
-            assert_eq!(inactive.icon_fg, tokens.muted, "{name} inactive icon");
-            assert_eq!(
-                inactive.icon_hover_fg, tokens.ink,
-                "{name} inactive hover icon"
-            );
-            assert_eq!(inactive.label_fg, tokens.ink, "{name} inactive label");
-            assert_eq!(inactive.count_fg, tokens.muted, "{name} inactive count");
-
-            let active = nav_row_colors(true, &tokens);
-            assert_eq!(active.bg, tokens.selection, "{name} active bg");
-            assert_eq!(active.bar, Some(tokens.accent), "{name} active bar");
-            assert_eq!(active.icon_fg, tokens.accent_text, "{name} active icon");
-            assert_eq!(active.label_fg, tokens.ink, "{name} active label");
-            assert_eq!(active.count_fg, tokens.accent_text, "{name} active count");
-
-            assert!(
-                contrast_ratio(inactive.icon_fg, window) >= TEXT_MIN,
-                "{name} muted icon on window_bg"
-            );
-            assert!(
-                contrast_ratio(inactive.icon_hover_fg, hover) >= TEXT_MIN,
-                "{name} hover icon on hover"
-            );
-            assert!(
-                contrast_ratio(inactive.label_fg, window) >= TEXT_MIN,
-                "{name} label on window_bg"
-            );
-            assert!(
-                contrast_ratio(inactive.icon_fg, tile) >= TEXT_MIN,
-                "{name} inactive monogram on tile_bg"
-            );
-            assert!(
-                contrast_ratio(active.icon_fg, selected_bg) >= TEXT_MIN,
-                "{name} active icon on selection"
-            );
-            assert!(
-                contrast_ratio(active.icon_fg, tile) >= TEXT_MIN,
-                "{name} active monogram on tile_bg"
-            );
-            assert!(
-                contrast_ratio(active.label_fg, selected_bg) >= TEXT_MIN,
-                "{name} active label on selection"
-            );
-            assert!(
-                contrast_ratio(active.count_fg, selected_bg) >= TEXT_MIN,
-                "{name} active count on selection"
-            );
-            assert!(
-                contrast_ratio(active.bar.unwrap(), window) >= NON_TEXT_MIN,
-                "{name} accent bar on window_bg"
-            );
-            assert!(
-                contrast_ratio(active.bar.unwrap(), selected_bg) >= NON_TEXT_MIN,
-                "{name} accent bar on selection"
-            );
-        }
-    }
-
-    #[test]
-    fn rail_accessible_label_carries_count_without_crowding_expanded_mode() {
-        let label = SharedString::from("Central Skills");
-        assert_eq!(
-            nav_row_accessible_label(&label, Some(12), true),
-            "Central Skills (12)"
-        );
-        assert_eq!(
-            nav_row_accessible_label(&label, None, true),
-            "Central Skills"
-        );
-        assert_eq!(
-            nav_row_accessible_label(&label, Some(12), false),
-            "Central Skills"
-        );
-    }
-}
+#[path = "nav_tests.rs"]
+mod tests;

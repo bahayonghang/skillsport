@@ -438,6 +438,16 @@ pub trait TypographyExt: Styled + Sized {
     fn regular(self) -> Self {
         self.font_weight(REGULAR)
     }
+
+    /// Compact 1–2 letter uppercase monogram typography sized to stay optically
+    /// centred inside an 18 px [`crate::theme::tokens::size::MONOGRAM`] badge
+    /// without overflowing its 16 px interior across 80%–150% text scales.
+    fn monogram_text(self) -> Self {
+        self.font(TextRole::Meta.font())
+            .text_size(gpui::px(10.))
+            .line_height(relative(1.0))
+            .font_weight(SEMIBOLD)
+    }
 }
 
 impl<T: Styled> TypographyExt for T {}

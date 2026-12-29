@@ -11,6 +11,7 @@
 //! Call [`init`] once after `theme::init` and before the first window opens:
 //! it binds the menu / modal keys and registers the overlay layer.
 
+mod ballast;
 mod bulk_dock;
 mod button;
 mod chart;
@@ -45,6 +46,7 @@ mod toggle;
 mod tooltip;
 mod virtual_list;
 
+pub use ballast::{BallastBar, BallastIndicator};
 pub use bulk_dock::{BulkDock, BulkDockFrame};
 pub use button::{button_palette, Button, ButtonPalette, ButtonVariant, ClickHandler, IconButton};
 pub use chart::activity_chart;
@@ -74,7 +76,7 @@ pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
 pub use layer::{set_toast_bottom_offset, OverlayLayer, MAX_TOASTS};
 pub use menu::{initial_highlight, step_highlight, Menu, MenuAction, MenuItem};
-pub use nav::{GroupLabel, NavIcon, NavRow, SectionHeader};
+pub use nav::{nav_row_accessible_label, GroupLabel, NavIcon, NavRow, SectionHeader};
 pub use page_header::{
     command_tier, CommandBar, CommandItem, CommandTier, CommandWidths, GlyphIconButton, PageHeader,
 };

@@ -407,6 +407,7 @@ pub struct Harness {
     pub target: Entity<TargetModel>,
     pub platforms: Entity<PlatformModel>,
     pub projects: Entity<ProjectsModel>,
+    pub updates: Entity<AppUpdateModel>,
     pub central: Entity<CentralModel>,
     pub usage: Entity<UsageModel>,
     pub intents: Entity<ImportIntentModel>,
@@ -450,6 +451,7 @@ pub struct ShellOptions {
     pub central_core: Option<skillport_desktop::core_state::CoreState>,
     pub central_events: Option<Arc<dyn skillport_core::events::EventSink>>,
     pub updates: Vec<Result<Option<Release>, UpdateError>>,
+    pub update_source: Option<Arc<dyn UpdateSource>>,
     pub central_db: Option<std::path::PathBuf>,
     pub early_migration: Option<skillport_core::events::MigrationProgress>,
     pub platforms: Platforms,
@@ -480,6 +482,7 @@ impl Default for ShellOptions {
     fn default() -> Self {
         Self {
             updates: Vec::new(),
+            update_source: None,
             platforms: Platforms::default(),
             platform_source: None,
             target_source: None,
@@ -647,7 +650,10 @@ pub fn mount_shell_with(
         intents.update(cx, |model, cx| model.deliver(&intent, cx));
     }
     let auto_check = !options.updates.is_empty();
-    let updates = cx.new(|_| AppUpdateModel::new(Arc::new(Updates(Mutex::new(options.updates)))));
+    let update_source: Arc<dyn UpdateSource> = options
+        .update_source
+        .unwrap_or_else(|| Arc::new(Updates(Mutex::new(options.updates))));
+    let updates = cx.new(|_| AppUpdateModel::new(update_source));
     let rules = cx.new(|_| {
         use skillport_desktop::{core_state::CoreState, models::rules::RulesModel};
         RulesModel::new(
@@ -708,7 +714,7 @@ pub fn mount_shell_with(
         data_watch: data_watch.clone(),
         start: options.start,
         settings: SettingsPageDeps {
-            updates,
+            updates: updates.clone(),
             auto_check,
             data_dir: std::env::temp_dir().join("skillport-shell-test"),
             fonts: options.fonts.unwrap_or_else(font_catalog),
@@ -754,6 +760,7 @@ pub fn mount_shell_with(
         target,
         platforms: platform_model,
         projects,
+        updates,
         central,
         usage,
         intents,

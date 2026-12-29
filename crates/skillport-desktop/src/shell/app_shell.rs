@@ -116,7 +116,7 @@ impl Render for NoPreview {
 }
 
 pub struct AppShell {
-    updates: Entity<AppUpdateModel>,
+    pub(super) updates: Entity<AppUpdateModel>,
     auto_check: bool,
     pub(super) history: NavHistory,
     workspace_revision: u64,

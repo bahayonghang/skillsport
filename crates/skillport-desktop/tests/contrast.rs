@@ -8,7 +8,7 @@ mod support;
 use skillport_desktop::theme::contrast::{
     contrast_ratio, relative_luminance, NON_TEXT_MIN, TEXT_MIN,
 };
-use skillport_desktop::theme::tokens::{Role, Tint, Tokens};
+use skillport_desktop::theme::tokens::{BallastTone, Role, Tint, Tokens};
 use skillport_desktop::ui::{button_palette, ButtonVariant, GlyphIconButton};
 use support::design_md::{design_md, palette_tables, parse_color};
 
@@ -461,6 +461,47 @@ fn four_chains_pass_every_gate() {
         ] {
             gate.check("muted", tokens.muted, bg_name, bg, TEXT_MIN);
             gate.check("ink", tokens.ink, bg_name, bg, TEXT_MIN);
+        }
+
+        // Zone 4 sidebar Ballast status bar: all semantic tones across rest,
+        // hover, and pressed states over window-bg, keeping opaque chains at
+        // alpha == 1.0 and WCAG 2.2 AA contrast across all four chains.
+        for tone in BallastTone::ALL {
+            let palette = tokens.ballast_palette(tone);
+            if tokens.is_opaque_chain() {
+                for (slot, tint) in [
+                    ("bg", palette.bg),
+                    ("hover", palette.hover),
+                    ("active", palette.active),
+                    ("border", palette.border),
+                ] {
+                    assert!(
+                        tint.is_opaque(),
+                        "{chain}: opaque ballast {tone:?}.{slot} must have alpha == 1.0, got {tint}"
+                    );
+                }
+            }
+            let tag = format!("{tone:?}").to_ascii_lowercase();
+            let indicator_min = match tone {
+                BallastTone::Neutral => NON_TEXT_MIN,
+                _ => TEXT_MIN,
+            };
+            for (state, bg) in [
+                ("rest", palette.bg.over(tokens.window_bg)),
+                ("hover", palette.hover.over(tokens.window_bg)),
+                ("pressed", palette.active.over(tokens.window_bg)),
+            ] {
+                let surface = format!("ballast-{tag}/{state}");
+                gate.check("primary_fg", palette.primary_fg, &surface, bg, TEXT_MIN);
+                gate.check("detail_fg", palette.detail_fg, &surface, bg, TEXT_MIN);
+                gate.check(
+                    "indicator_fg",
+                    palette.indicator_fg,
+                    &surface,
+                    bg,
+                    indicator_min,
+                );
+            }
         }
 
         // Secondary Facet sidebar: recessed panel ground (content-bg), hover, and

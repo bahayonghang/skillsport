@@ -113,17 +113,43 @@ pub fn stepped_width(current: u16, direction: i8) -> u16 {
     clamp_sidebar_width(f32::from(current) + step * f32::from(direction))
 }
 
+/// Vertical height occupied by the Zone 4 Ballast status bar in each mode.
+///
+/// Expanded renders a bordered 2-line compact status bar (`1 px` top/bottom
+/// border + `SM` top/bottom padding + two `TextRole::Meta` lines); rail
+/// collapses to a single `32 x 32 px` status indicator slot.
+pub fn ballast_height(mode: SidebarMode, meta_font_size: Pixels) -> Pixels {
+    match mode {
+        SidebarMode::Expanded => {
+            size::HAIRLINE * 2.0
+                + spacing::SM * 2.0
+                + meta_font_size * TextRole::Meta.line_height() * 2.0
+        }
+        SidebarMode::Rail => size::NAV_ROW,
+    }
+}
+
+/// Total vertical height occupied by the anchored Zone 4 footer (`1 px` top
+/// divider + vertical padding + Ballast bar + gap + `32 px` Settings row).
+pub fn footer_height(mode: SidebarMode, meta_font_size: Pixels) -> Pixels {
+    size::HAIRLINE
+        + spacing::SM * 2.0
+        + ballast_height(mode, meta_font_size)
+        + spacing::SM
+        + size::NAV_ROW
+}
+
 /// Decide whether Zone 2 (fixed primary navigation) and Zone 3 (dynamic
 /// Platforms / Projects) can split cleanly above the anchored Zone 4 footer,
 /// or must fall back to one combined scroll container above Zone 4 so primary
-/// destinations stay reachable and `Settings` never clips.
+/// destinations stay reachable and neither Ballast nor `Settings` clips.
 pub fn scroll_layout(
     window_height: Pixels,
     mode: SidebarMode,
     meta_font_size: Pixels,
 ) -> SidebarScrollLayout {
     let sidebar_h = (window_height - size::TITLE_BAR).max(Pixels::ZERO);
-    let zone4_h = size::HAIRLINE + spacing::SM * 2.0 + size::NAV_ROW;
+    let zone4_h = footer_height(mode, meta_font_size);
     let available = (sidebar_h - zone4_h).max(Pixels::ZERO);
 
     let label_h = match mode {
@@ -134,11 +160,13 @@ pub fn scroll_layout(
         let rows = group.routes().len() as f32;
         acc + label_h + size::NAV_ROW * rows + spacing::XS * (rows - 1.0).max(0.0)
     }) + spacing::GROUP_GAP * (NavGroup::ALL.len().saturating_sub(1) as f32);
-    let zone2_h = spacing::SM * 2.0 + groups_h;
-    // Reserve at least one section header + two rows plus top/bottom padding
-    // for Zone 3 before staying split; below that, collapse into combined
-    // scrolling so Zone 3 is never squished and Zone 2 never pushes Settings.
-    let min_zone3_h = spacing::SM * 2.0 + size::NAV_ROW * 3.0;
+    // Zone 2 top padding (SM) + groups + Zone 2 bottom padding (MD) + 1 px Zone 2/3 divider.
+    let zone2_h = spacing::SM + groups_h + spacing::MD + size::HAIRLINE;
+    // Reserve at least one section header + two rows (with XS intra-gaps) plus
+    // Zone 3 top (MD) and bottom (SM) padding before staying split; below that,
+    // collapse into combined scrolling so Zone 3 is never squished and Zone 2
+    // never pushes Ballast or Settings.
+    let min_zone3_h = spacing::MD + spacing::SM + size::NAV_ROW * 3.0 + spacing::XS * 2.0;
 
     if available >= zone2_h + min_zone3_h {
         SidebarScrollLayout::SplitZones
@@ -227,39 +255,141 @@ mod tests {
     fn scroll_layout_splits_on_desktop_and_falls_back_on_short_or_scaled_viewports() {
         let meta_100 = TextRole::Meta.size_at(FontScale::DEFAULT);
         let meta_150 = TextRole::Meta.size_at(FontScale::MAX);
-        assert_eq!(
-            scroll_layout(px(720.), SidebarMode::Expanded, meta_100),
-            SidebarScrollLayout::SplitZones
-        );
-        assert_eq!(
-            scroll_layout(px(720.), SidebarMode::Expanded, meta_150),
-            SidebarScrollLayout::SplitZones
-        );
-        assert_eq!(
-            scroll_layout(px(720.), SidebarMode::Rail, meta_150),
-            SidebarScrollLayout::SplitZones
-        );
-        // 1280x800 @ 125% DPI (640 logical px): split at 100%, combined at 150%.
-        assert_eq!(
-            scroll_layout(px(640.), SidebarMode::Expanded, meta_100),
-            SidebarScrollLayout::SplitZones
-        );
-        assert_eq!(
-            scroll_layout(px(640.), SidebarMode::Expanded, meta_150),
-            SidebarScrollLayout::CombinedScroll
-        );
-        // Ultra-short viewports (< 600 px and minimum 480 px) fall back cleanly.
-        assert_eq!(
-            scroll_layout(px(599.), SidebarMode::Expanded, meta_100),
-            SidebarScrollLayout::CombinedScroll
-        );
-        assert_eq!(
-            scroll_layout(size::WINDOW_MIN_H, SidebarMode::Expanded, meta_100),
-            SidebarScrollLayout::CombinedScroll
-        );
-        assert_eq!(
-            scroll_layout(size::WINDOW_MIN_H, SidebarMode::Rail, meta_100),
-            SidebarScrollLayout::CombinedScroll
-        );
+        let matrix = [
+            // Expanded @ 100%: Zone 2/3 divider + 2-line Ballast fit cleanly at >= 720 px,
+            // and fall back to CombinedScroll at 480 / 600 / 640 px.
+            (
+                480.,
+                SidebarMode::Expanded,
+                meta_100,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                600.,
+                SidebarMode::Expanded,
+                meta_100,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                640.,
+                SidebarMode::Expanded,
+                meta_100,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                720.,
+                SidebarMode::Expanded,
+                meta_100,
+                SidebarScrollLayout::SplitZones,
+            ),
+            (
+                900.,
+                SidebarMode::Expanded,
+                meta_100,
+                SidebarScrollLayout::SplitZones,
+            ),
+            // Expanded @ 150%: dynamically budgeted (NOT unconditional fallback) —
+            // 720 px falls back while 900 px stays split.
+            (
+                480.,
+                SidebarMode::Expanded,
+                meta_150,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                600.,
+                SidebarMode::Expanded,
+                meta_150,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                640.,
+                SidebarMode::Expanded,
+                meta_150,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                720.,
+                SidebarMode::Expanded,
+                meta_150,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                900.,
+                SidebarMode::Expanded,
+                meta_150,
+                SidebarScrollLayout::SplitZones,
+            ),
+            // Rail @ 100%: group labels hide and Ballast collapses to a 32 px slot,
+            // so 480 / 600 px fall back while >= 640 px stay split.
+            (
+                480.,
+                SidebarMode::Rail,
+                meta_100,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                600.,
+                SidebarMode::Rail,
+                meta_100,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                640.,
+                SidebarMode::Rail,
+                meta_100,
+                SidebarScrollLayout::SplitZones,
+            ),
+            (
+                720.,
+                SidebarMode::Rail,
+                meta_100,
+                SidebarScrollLayout::SplitZones,
+            ),
+            (
+                900.,
+                SidebarMode::Rail,
+                meta_100,
+                SidebarScrollLayout::SplitZones,
+            ),
+            // Rail @ 150%: rail icon slots do not grow with text scale.
+            (
+                480.,
+                SidebarMode::Rail,
+                meta_150,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                600.,
+                SidebarMode::Rail,
+                meta_150,
+                SidebarScrollLayout::CombinedScroll,
+            ),
+            (
+                640.,
+                SidebarMode::Rail,
+                meta_150,
+                SidebarScrollLayout::SplitZones,
+            ),
+            (
+                720.,
+                SidebarMode::Rail,
+                meta_150,
+                SidebarScrollLayout::SplitZones,
+            ),
+            (
+                900.,
+                SidebarMode::Rail,
+                meta_150,
+                SidebarScrollLayout::SplitZones,
+            ),
+        ];
+        for (height, mode, meta, expected) in matrix {
+            assert_eq!(
+                scroll_layout(px(height), mode, meta),
+                expected,
+                "height={height} mode={mode:?} meta={meta:?}"
+            );
+        }
     }
 }

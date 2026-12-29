@@ -702,6 +702,10 @@ pub mod spacing {
     pub const GROUP_GAP: Pixels = LG;
 }
 
+/// Zone 4 sidebar Ballast status bar surface derivation on [`Tokens`].
+mod ballast;
+pub use ballast::{BallastPalette, BallastTone};
+
 /// Shared button / inline-control surface derivation on [`Tokens`].
 mod controls;
 

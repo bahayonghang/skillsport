@@ -6,7 +6,7 @@ mod support;
 use std::collections::BTreeSet;
 
 use gpui::FontWeight;
-use skillport_desktop::theme::tokens::{radius, size, spacing, Role, Tint, Tokens};
+use skillport_desktop::theme::tokens::{radius, size, spacing, BallastTone, Role, Tint, Tokens};
 use skillport_desktop::theme::typography::{TextRole, FONT_CHAINS};
 use support::design_md::{
     design_md, first_family, frontmatter, palette_table, parse_color, parse_px,
@@ -258,6 +258,28 @@ fn opaque_leaves_every_surface_fully_opaque() {
                 "{name} opaque facet_badge_surface({})",
                 wash.name()
             );
+        }
+
+        for tone in BallastTone::ALL {
+            let mica_ballast = tokens.ballast_palette(tone);
+            let opaque_ballast = opaque.ballast_palette(tone);
+            assert!(
+                mica_ballast.bg.alpha() > 0.0 && mica_ballast.bg.alpha() < 1.0,
+                "{name} Mica ballast {tone:?} bg must stay translucent: {}",
+                mica_ballast.bg
+            );
+            for (slot, tint) in [
+                ("bg", opaque_ballast.bg),
+                ("hover", opaque_ballast.hover),
+                ("active", opaque_ballast.active),
+                ("border", opaque_ballast.border),
+            ] {
+                assert_eq!(
+                    tint.alpha(),
+                    1.0,
+                    "{name} opaque ballast {tone:?}.{slot} must be solid"
+                );
+            }
         }
 
         assert_eq!(opaque.opaque(), opaque, "{name} opaque() is idempotent");
