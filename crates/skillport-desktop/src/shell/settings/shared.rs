@@ -9,9 +9,16 @@ use crate::theme::{
 use crate::ui::{Button, Dialog, DialogAction, InputState, SettingExpander, SettingRow, TextInput};
 use crate::views::settings::entry;
 use gpui::{
-    AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window,
 };
 use skillport_core::ipc_error::IpcError;
+
+/// Section-specific unique retry button ids so concurrent failures across merged
+/// tabs never collide in GPUI's element ID namespace.
+pub(super) const RETRY_SOURCES: &str = "settings-retry-sources";
+pub(super) const RETRY_PLATFORMS: &str = "settings-retry-platforms";
+pub(super) const RETRY_INTEGRATIONS: &str = "settings-retry-integrations";
 
 impl SettingsPage {
     pub(super) fn section(&self, id: &'static str, cx: &App) -> SettingExpander {
@@ -65,6 +72,7 @@ pub(super) fn issue(error: &IpcError, cx: &App) -> AnyElement {
 }
 
 pub(super) fn retry(
+    id: &'static str,
     error: &IpcError,
     handler: impl Fn(&mut App) + 'static,
     cx: &App,
@@ -72,8 +80,9 @@ pub(super) fn retry(
     actions()
         .child(issue(error, cx))
         .child(
-            Button::new("settings-retry", t(keys::common::retry))
-                .on_click(move |_, _, cx| handler(cx)),
+            gpui::div().debug_selector(move || id.into()).child(
+                Button::new(id, t(keys::common::retry)).on_click(move |_, _, cx| handler(cx)),
+            ),
         )
         .into_any_element()
 }

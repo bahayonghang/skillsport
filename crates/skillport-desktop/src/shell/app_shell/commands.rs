@@ -29,6 +29,29 @@ fn modal_open(key: &str, window: &Window, cx: &App) -> bool {
 }
 
 impl AppShell {
+    /// Forward `Ctrl+F` and non-typing `/` to the Settings inline search box
+    /// when Settings is active and no modal dialog is open.
+    pub(super) fn handle_settings_search_key(
+        &self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if *self.history.current() != crate::shell::route::Route::Settings
+            || OverlayLayer::of(window, cx)
+                .is_some_and(|layer| !layer.read(cx).modal_ids().is_empty())
+        {
+            return false;
+        }
+        if crate::shell::settings::handles_search_shortcut(&event.keystroke, typing(window), cx) {
+            self.pages
+                .settings
+                .update(cx, |page, cx| page.focus_search(window, cx));
+            return true;
+        }
+        false
+    }
+
     /// `Ctrl+K` / the title-bar trigger.
     pub fn open_palette(
         &mut self,

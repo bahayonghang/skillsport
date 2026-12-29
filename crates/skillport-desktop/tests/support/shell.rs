@@ -471,6 +471,9 @@ pub struct ShellOptions {
     pub central_open: Option<Arc<Mutex<bool>>>,
     /// Override the installed font catalog for Settings › Appearance › Fonts.
     pub fonts: Option<FontCatalog>,
+    /// Override the settings data source (for deterministic async / failure tests).
+    pub settings_source:
+        Option<Arc<dyn skillport_desktop::models::settings_data::SettingsDataSource>>,
     /// Extra persisted settings pre-seeded before `SettingsModel` loads.
     pub stored_settings: HashMap<String, String>,
     /// How long the models may take to load when that is longer than [`settle`]
@@ -506,6 +509,7 @@ impl Default for ShellOptions {
             start: Route::Central,
             pending_import: None,
             fonts: None,
+            settings_source: None,
             stored_settings: HashMap::new(),
             patience: Duration::ZERO,
         }
@@ -719,6 +723,7 @@ pub fn mount_shell_with(
             data_dir: std::env::temp_dir().join("skillport-shell-test"),
             fonts: options.fonts.unwrap_or_else(font_catalog),
             core: settings_core.clone(),
+            data_source: options.settings_source,
             platforms: platform_model.clone(),
             target: target.clone(),
         },

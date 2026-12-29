@@ -32,6 +32,7 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
         Load::Failed(error) => {
             let source = source.clone();
             return vec![retry(
+                RETRY_INTEGRATIONS,
                 error,
                 move |cx| source.update(cx, |m, cx| m.reload(cx)),
                 cx,

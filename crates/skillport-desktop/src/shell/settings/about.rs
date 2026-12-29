@@ -3,8 +3,7 @@
 //! rewrites the flag).
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _,
+    AnyElement, Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _,
 };
 
 use super::shared::row_pair;
@@ -117,5 +116,5 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
             .row(updates_row)
             .row(page.anchor("about-onboarding", onboarding_row))
     };
-    vec![about.into_any_element()]
+    vec![page.anchor(expander::ABOUT, about)]
 }

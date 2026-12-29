@@ -269,9 +269,9 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 ## Layout
 
-- Pair transparent chrome bars (`40 px` / compact `32 px` title/tab strip, `48 px` / compact `40 px` address row, `44 px` / compact `38 px` command bar) with a `232 px` two-pane Settings navigation rail collapsing to a `52 px` icon strip on narrow widths (`<= 760 px`) and a `1280 px` max-width centered adaptive scrolling detail column (`>= 1080 px` enables balanced 2-column grids and side-by-side preview panes).
+- Pair transparent chrome bars (`40 px` / compact `32 px` title/tab strip, `48 px` / compact `40 px` address row, `44 px` / compact `38 px` command bar) with a Settings top chrome of a single-row `56 px` `PageHeader` (inline `260–320 px` search on the right, stacking below title when narrow) plus a min-`44 px` wrapping 3-tab underline `Segmented::tabs` strip (`General & Appearance`, `Skills & Platforms`, `Connections & Integrations`), and a left-aligned scrolling detail column from `24 px` left padding up to `1440 px` max width (`>= 1080 px` enables balanced 2-column grids and side-by-side preview panes). Relative to `desktop-shell-settings.md` §2, SkillPort intentionally omits a nested secondary Settings left rail because the app already has a persistent `232 px` global workbench sidebar; removing the inner rail eliminates both the dual-sidebar vacuum gutter and duplicate `3 px` left accent bars.
 - Full cross-stack shell, setting card wrapping, whole-row expander, live search highlight, Appearance controls, and Home Quick Setup / Quick Access specifications live in the design-atlas skill reference `references/desktop-shell-settings.md`（技能目录内，不在本仓库）。
-- **间距节奏**：页面内边距 `{spacing.page}`（24 px），区块间距 `{spacing.xl}`（24 px），卡片内边距 `{spacing.lg}`（16 px），行内元素间距 `{spacing.sm}`（8 px）；只用 4 的倍数。内容列最大宽度：列表/表格页不设上限（`min-width: 0`），独立详情历史页（`Route::Skill`）阅读区上限 980 px，共享技能详情居中弹窗逻辑上限 1120 x 760 px（随视口夹紧、移除内层 980 px 宽上限，双栏 800 px 折叠阈值按夹紧后的弹窗实宽判定），设置页详情列采用居中自适应容器，上限 1280 px（详情宽 ≥ 1080 px 时启用双栏卡片与左右并排实时预览）。
+- **间距节奏**：页面内边距 `{spacing.page}`（24 px），区块间距 `{spacing.xl}`（24 px），卡片内边距 `{spacing.lg}`（16 px），行内元素间距 `{spacing.sm}`（8 px）；只用 4 的倍数。内容列最大宽度：列表/表格页不设上限（`min-width: 0`），独立详情历史页（`Route::Skill`）阅读区上限 980 px，共享技能详情居中弹窗逻辑上限 1120 x 760 px（随视口夹紧、移除内层 980 px 宽上限，双栏 800 px 折叠阈值按夹紧后的弹窗实宽判定），设置页详情列取消居中留沟，自左缘 24 px 流式铺展并封顶 1440 px（详情宽 ≥ 1080 px 时启用双栏卡片与左右并排实时预览，平台开关网采用互斥断点 `<= 760` 1 列 / `761..1079` 2 列 / `>= 1080` 3 列）。
 
 ## App Shell
 
@@ -711,7 +711,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 
 ## Responsive Behavior
 
-- Collapse the `232 px` Settings navigation rail into a compact icon-only strip with tooltips below the narrow-pane threshold.
+- Stack the Settings `PageHeader` inline search below the title when measured space beside the title falls below `260 px`, and wrap the 3-section `Segmented::tabs` strip onto multiple lines without clipping on narrow widths.
 - Wrap setting-card trailing controls onto their own row whenever remaining label width falls below `120 px`.
 - Switch toolbar/title strips into compact density metrics (`32 px` / `40 px` / `38 px`) on compact windows.
 - 技能使用页的断点按内容宽度算，即窗口宽减侧栏再减左右各 24 px 页边距：

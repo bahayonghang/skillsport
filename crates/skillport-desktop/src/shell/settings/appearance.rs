@@ -280,18 +280,18 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
             ))
             .child(card_pair(
                 page.anchor("font-scale", scale),
-                material.into_any_element(),
+                page.anchor(expander::MATERIAL, material),
                 false,
             ))
-            .child(typography)
+            .child(page.anchor(expander::TYPOGRAPHY, typography))
             .into_any_element()]
     } else {
         vec![
             page.anchor("theme", theme),
-            material.into_any_element(),
+            page.anchor(expander::MATERIAL, material),
             page.anchor("language", language_card),
             page.anchor("font-scale", scale),
-            typography.into_any_element(),
+            page.anchor(expander::TYPOGRAPHY, typography),
         ]
         .into_iter()
         .map(|element| element.into_any_element())

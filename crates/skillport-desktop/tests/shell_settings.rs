@@ -4,22 +4,32 @@
 
 mod support;
 
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use std::time::Duration;
 
 use gpui::{px, TestAppContext, VisualTestContext};
+use skillport_core::ipc_error::IpcError;
 use skillport_desktop::i18n::Language;
 use skillport_desktop::models::appearance::ThemePreference;
+use skillport_desktop::models::platforms::PlatformSource;
+use skillport_desktop::models::settings_data::SettingsDataSource;
 use skillport_desktop::platform::material::{Backdrop, BackdropPreference, HostOs};
 use skillport_desktop::platform::SystemSettings;
 use skillport_desktop::shell::route::Route;
 use skillport_desktop::shell::settings::HIGHLIGHT;
-use skillport_desktop::theme::tokens::Mode;
+use skillport_desktop::theme::tokens::{size as token_size, Mode};
 use skillport_desktop::theme::Appearance;
 use skillport_desktop::views::settings::Category;
 use support::shell::{mount_shell, mount_shell_with, Harness, Platforms, ShellOptions};
 use support::ui::{bounds, click, press, redraw};
 
 const COLLAPSED: &str = "settings_sections_collapsed_v2";
+const TAB_GENERAL: &str = "settings-tabs-0";
+const TAB_SKILLS: &str = "settings-tabs-1";
+const TAB_CONNECTIONS: &str = "settings-tabs-2";
 
 #[gpui::test]
 fn update_hint_jumps_to_the_release_and_recheck_removes_stale_metadata(cx: &mut TestAppContext) {
@@ -40,7 +50,7 @@ fn update_hint_jumps_to_the_release_and_recheck_removes_stale_metadata(cx: &mut 
     cx.update(|window, cx| window.simulate_next_frame(cx));
     wait(cx, "title-update");
     click_on(cx, "title-update");
-    assert_eq!(category(&harness, cx), Category::About);
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
     assert_eq!(highlighted(&harness, cx), Some("about-updates"));
     assert!(shown(cx, "settings-update-notes"));
     // The release date belongs on the same line as the version on a wide page.
@@ -87,7 +97,7 @@ fn windows_update_action_displays_a_signature_failure_and_keeps_settings_open(
     click_on(cx, "settings-install-update");
     wait(cx, "settings-update-error");
     assert!(!shown(cx, "settings-install-update"));
-    assert_eq!(category(&harness, cx), Category::About);
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
     assert!(cx.opened_url().is_none());
 }
 
@@ -152,27 +162,73 @@ fn appearance(cx: &mut VisualTestContext) -> Appearance {
 fn skill_sources_exposes_the_update_policy_and_scan_folders(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
-    click_on(cx, "settings-nav-skill-sources");
+    click_on(cx, TAB_SKILLS);
     assert!(shown(cx, "setting-scan-directories"));
     assert!(shown(cx, "setting-central-update-check-mode"));
 }
 
 #[gpui::test]
-fn the_rail_switches_categories(cx: &mut TestAppContext) {
+fn top_tabs_switch_categories_without_nested_rail_or_duplicate_accent_bar(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
-    assert_eq!(category(&harness, cx), Category::Appearance);
-    assert_eq!(bounds(cx, "settings-rail").size.width, px(232.));
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
+
+    // No nested secondary left rail or duplicate 3 px accent indicator inside Settings.
+    assert!(!shown(cx, "settings-rail"));
+    assert!(!shown(cx, "settings-nav-general"));
+    assert!(!shown(cx, "settings-nav-general-indicator"));
+    assert!(!shown(cx, "settings-nav-appearance-indicator"));
+    // The global main sidebar retains the sole 3 px left accent bar.
+    assert_eq!(
+        bounds(cx, "nav-settings-indicator").size.width,
+        token_size::SELECTION_BAR
+    );
+
+    // Top 56 px header with right-aligned 260-320 px inline search + min 44 px tabs bar.
+    let header = bounds(cx, "settings-header");
+    let title = bounds(cx, "page-header-title");
+    let search = bounds(cx, "settings-search");
+    let tabs_bar = bounds(cx, "settings-tabs-bar");
+    assert!(header.size.height >= px(56.), "header={header:?}");
+    assert!(
+        search.origin.x >= title.right(),
+        "inline search sits right of Settings title: title={title:?}, search={search:?}"
+    );
+    assert!(
+        (search.center().y - title.center().y).abs() <= px(8.),
+        "single-row header aligns title and search: title={title:?}, search={search:?}"
+    );
+    assert!(
+        search.size.width >= px(260.) && search.size.width <= px(320.),
+        "inline search width must be 260-320 px, got {:?}",
+        search.size.width
+    );
+    assert!(tabs_bar.size.height >= px(44.), "tabs_bar={tabs_bar:?}");
+    assert!(
+        tabs_bar.origin.y >= header.bottom() - px(1.),
+        "tabs bar sits below header: header={header:?}, tabs_bar={tabs_bar:?}"
+    );
+
     assert!(shown(cx, "setting-theme"));
+    assert!(shown(cx, "setting-about"));
+    assert!(!shown(cx, "setting-custom-platforms"));
     assert!(bounds(cx, "setting-theme").size.height >= px(64.));
 
-    click_on(cx, "settings-nav-about");
-    assert_eq!(category(&harness, cx), Category::About);
-    assert!(shown(cx, "setting-about") && !shown(cx, "setting-theme"));
+    click_on(cx, TAB_SKILLS);
+    assert_eq!(category(&harness, cx), Category::SkillsPlatforms);
+    assert!(shown(cx, "setting-scan-directories"));
+    assert!(shown(cx, "setting-custom-platforms"));
+    assert!(!shown(cx, "setting-theme"));
 
-    click_on(cx, "settings-nav-appearance");
-    assert_eq!(category(&harness, cx), Category::Appearance);
-    assert!(shown(cx, "setting-theme") && !shown(cx, "setting-about"));
+    click_on(cx, TAB_CONNECTIONS);
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
+    assert!(shown(cx, "setting-remote-targets"));
+    assert!(!shown(cx, "setting-theme"));
+
+    click_on(cx, TAB_GENERAL);
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
+    assert!(shown(cx, "setting-theme") && shown(cx, "setting-about"));
+    assert!(!shown(cx, "setting-remote-targets"));
 }
 
 #[gpui::test]
@@ -188,9 +244,9 @@ fn an_expander_header_toggles_its_rows_and_persists(cx: &mut TestAppContext) {
     assert_eq!(saved.len(), 1);
     assert!(saved[0].contains("appearance-material"), "{saved:?}");
 
-    // Leaving and coming back keeps it closed.
-    click_on(cx, "settings-nav-about");
-    click_on(cx, "settings-nav-appearance");
+    // Leaving to another tab and coming back keeps it closed.
+    click_on(cx, TAB_CONNECTIONS);
+    click_on(cx, TAB_GENERAL);
     assert!(!shown(cx, "setting-backdrop"));
 
     click_on(cx, "setting-appearance-material-toggle");
@@ -199,6 +255,28 @@ fn an_expander_header_toggles_its_rows_and_persists(cx: &mut TestAppContext) {
     let saved = writes(&harness, COLLAPSED);
     assert_eq!(saved.len(), 1);
     assert!(!saved[0].contains("appearance-material"), "{saved:?}");
+}
+
+#[gpui::test]
+fn legacy_collapsed_section_keys_remain_compatible(cx: &mut TestAppContext) {
+    use std::collections::HashMap;
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            stored_settings: HashMap::from([(
+                COLLAPSED.into(),
+                r#"{"appearance-material":true,"legacy-obsolete-section":true}"#.into(),
+            )]),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+    assert!(!shown(cx, "settings-error"));
+    assert!(!shown(cx, "setting-backdrop"));
+    click_on(cx, "setting-appearance-material-toggle");
+    assert!(shown(cx, "setting-backdrop"));
+    cx.run_until_parked();
+    assert!(!shown(cx, "settings-error"));
 }
 
 fn install_settings(harness: &Harness) {
@@ -215,7 +293,7 @@ fn connections_list_and_edit_forms_share_the_shell_target(cx: &mut TestAppContex
     let (harness, cx) = mount_shell(cx, Platforms::default());
     install_settings(&harness);
     open(&harness, cx);
-    click_on(cx, "settings-nav-connections");
+    click_on(cx, TAB_CONNECTIONS);
     assert!(shown(cx, "setting-target-wsl-ubuntu"));
     click_on(cx, "add-ssh");
     assert!(shown(cx, "target-ssh-form"));
@@ -252,7 +330,7 @@ fn a_remote_sync_opens_a_dismissible_review_before_any_preview(cx: &mut TestAppC
 fn platform_search_filters_inside_universal_and_excludes_central(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
-    click_on(cx, "settings-nav-platforms");
+    click_on(cx, TAB_SKILLS);
     assert!(shown(cx, "setting-custom-platforms"));
     assert!(shown(cx, "setting-visibility-universal"));
     assert!(shown(cx, "visibility-cursor"));
@@ -274,7 +352,7 @@ fn live_search_can_open_a_secret_editor_without_exposing_a_saved_value(cx: &mut 
     click_on(cx, "settings-search");
     cx.simulate_input("ai_api_key");
     click_on(cx, "settings-result-ai-key");
-    assert_eq!(category(&harness, cx), Category::Integrations);
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
     for _ in 0..500 {
         if shown(cx, "setting-ai-key") {
             break;
@@ -315,17 +393,20 @@ fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAp
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
     click_on(cx, "setting-appearance-material-toggle");
-    click_on(cx, "settings-nav-about");
+    click_on(cx, TAB_CONNECTIONS);
     cx.run_until_parked();
     harness.store.take();
 
     click_on(cx, "settings-search");
     cx.simulate_input("mica alt");
     assert!(shown(cx, "settings-result-backdrop"));
-    assert!(!shown(cx, "setting-about"), "results replace the category");
+    assert!(
+        !shown(cx, "setting-remote-targets"),
+        "results replace the category"
+    );
 
     press(cx, "enter");
-    assert_eq!(category(&harness, cx), Category::Appearance);
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
     assert_eq!(highlighted(&harness, cx), Some("backdrop"));
     assert!(!shown(cx, "settings-result-backdrop"), "the query clears");
     assert!(shown(cx, "setting-backdrop"), "the owning expander opened");
@@ -345,6 +426,564 @@ fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAp
         .advance_clock(HIGHLIGHT + Duration::from_millis(50));
     cx.run_until_parked();
     assert_eq!(highlighted(&harness, cx), None, "the highlight fades");
+}
+
+#[gpui::test]
+fn keyboard_shortcuts_focus_inline_search_and_escape_restores_focus(cx: &mut TestAppContext) {
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open(&harness, cx);
+
+    // Focus tab 1 (Skills & Platforms) via click + arrow so focus lives on the tab list.
+    click_on(cx, TAB_SKILLS);
+    assert_eq!(category(&harness, cx), Category::SkillsPlatforms);
+    // Click tab 0 then press right to focus TAB_SKILLS cleanly.
+    click_on(cx, TAB_GENERAL);
+    press(cx, "right");
+    assert_eq!(category(&harness, cx), Category::SkillsPlatforms);
+
+    // Ctrl+F focuses inline search; Esc clears query and restores focus to TAB_SKILLS.
+    press(cx, "ctrl-f");
+    cx.simulate_input("theme");
+    redraw(cx);
+    assert!(shown(cx, "settings-result-theme"));
+    press(cx, "escape");
+    redraw(cx);
+    assert!(!shown(cx, "settings-result-theme"));
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .query()
+            .to_string()),
+        ""
+    );
+    // Focus was restored to the tab list, so Right arrow moves TAB_SKILLS -> TAB_CONNECTIONS.
+    press(cx, "right");
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
+
+    // `/` outside text fields focuses inline search without inserting `/`; arrow + Enter jumps.
+    press(cx, "/");
+    redraw(cx);
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .query()
+            .to_string()),
+        ""
+    );
+    cx.simulate_input("github");
+    redraw(cx);
+    assert!(shown(cx, "settings-result-github-pat"));
+    assert!(shown(cx, "settings-result-about-repository"));
+    press(cx, "down");
+    press(cx, "up");
+    press(cx, "escape");
+    redraw(cx);
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .query()
+            .to_string()),
+        ""
+    );
+
+    // `/` inside another text input (platform filter) keeps focus in that field instead of
+    // hijacking focus to the header search.
+    click_on(cx, TAB_SKILLS);
+    click_on(cx, "settings-platform-search");
+    press(cx, "/");
+    cx.simulate_input("zzz-no-match");
+    redraw(cx);
+    assert_eq!(
+        cx.update(|_, cx| harness
+            .view
+            .read(cx)
+            .settings_page()
+            .read(cx)
+            .query()
+            .to_string()),
+        ""
+    );
+    assert!(shown(cx, "setting-visibility-none"));
+}
+
+#[gpui::test]
+fn highlight_timer_waits_for_async_mount_and_handles_rapid_jumps_and_target_switch(
+    cx: &mut TestAppContext,
+) {
+    let (gate_tx, gate_rx) = async_channel::bounded::<()>(1);
+    let source = Arc::new(GatedSettingsSource {
+        gate: gate_rx,
+        sources_fail_first: false,
+        sources_calls: AtomicUsize::new(0),
+    });
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            settings_source: Some(source),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+
+    // 1. Delayed async load: jump to `ai-key` while IntegrationsModel is blocked in Load::Loading.
+    click_on(cx, "settings-search");
+    cx.simulate_input("ai_api_key");
+    click_on(cx, "settings-result-ai-key");
+    assert_eq!(category(&harness, cx), Category::ConnectionsIntegrations);
+    assert!(!shown(cx, "setting-ai-key"), "still loading asynchronously");
+    assert_eq!(highlighted(&harness, cx), Some("ai-key"));
+
+    // Even if more than HIGHLIGHT (1.8 s) passes while loading, highlight must NOT burn down.
+    cx.executor()
+        .advance_clock(HIGHLIGHT + Duration::from_millis(600));
+    cx.run_until_parked();
+    assert_eq!(
+        highlighted(&harness, cx),
+        Some("ai-key"),
+        "highlight timer must not start until target mounts"
+    );
+
+    // Release async load so `setting-ai-key` mounts and paints; timer starts NOW.
+    gate_tx.send_blocking(()).unwrap();
+    wait(cx, "setting-ai-key");
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(1000));
+    cx.run_until_parked();
+    assert_eq!(
+        highlighted(&harness, cx),
+        Some("ai-key"),
+        "full 1.8 s highlight remains active 1.0 s after mount"
+    );
+    cx.executor().advance_clock(Duration::from_millis(900));
+    cx.run_until_parked();
+    assert_eq!(
+        highlighted(&harness, cx),
+        None,
+        "highlight clears 1.8 s after mount"
+    );
+
+    // 2. Rapid consecutive jumps: jump A then immediately jump B; A's timer must not clear B.
+    let page = cx.update(|_, cx| harness.view.read(cx).settings_page().clone());
+    cx.update(|window, cx| {
+        page.update(cx, |p, cx| {
+            assert!(p.reveal("theme", window, cx));
+        });
+    });
+    redraw(cx);
+    redraw(cx);
+    assert_eq!(highlighted(&harness, cx), Some("theme"));
+    cx.executor().advance_clock(Duration::from_millis(1000));
+    cx.run_until_parked();
+
+    cx.update(|window, cx| {
+        page.update(cx, |p, cx| {
+            assert!(p.reveal("about-updates", window, cx));
+        });
+    });
+    redraw(cx);
+    redraw(cx);
+    assert_eq!(highlighted(&harness, cx), Some("about-updates"));
+
+    // Past jump A's 1.8 s deadline (1000 + 900 = 1900 ms), jump B is only 900 ms in.
+    cx.executor().advance_clock(Duration::from_millis(900));
+    cx.run_until_parked();
+    assert_eq!(
+        highlighted(&harness, cx),
+        Some("about-updates"),
+        "stale jump A timer must not clear jump B"
+    );
+    cx.executor().advance_clock(Duration::from_millis(1000));
+    cx.run_until_parked();
+    assert_eq!(highlighted(&harness, cx), None);
+
+    // 3. Target switch & tab switch: switching active target reloads target-scoped sources
+    // without panicking, and switching tabs clears any active jump highlight.
+    cx.update(|window, cx| {
+        page.update(cx, |p, cx| {
+            assert!(p.reveal("scan-add", window, cx));
+        });
+    });
+    redraw(cx);
+    harness
+        .target
+        .update(cx, |m, cx| m.switch("wsl-ubuntu", cx));
+    support::shell::settle(cx, |cx| {
+        harness.target.read(cx).state().active().id == "wsl-ubuntu"
+    });
+    wait(cx, "setting-scan-add");
+    click_on(cx, TAB_GENERAL);
+    assert_eq!(highlighted(&harness, cx), None);
+}
+
+#[gpui::test]
+fn concurrent_sources_and_platforms_failures_retry_independently(cx: &mut TestAppContext) {
+    let (_, gate_rx) = async_channel::bounded::<()>(1);
+    let settings_source = Arc::new(GatedSettingsSource {
+        gate: gate_rx,
+        sources_fail_first: true,
+        sources_calls: AtomicUsize::new(0),
+    });
+    let platform_source = Arc::new(FailFirstPlatforms {
+        calls: AtomicUsize::new(0),
+    });
+    let (harness, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            platforms: Platforms {
+                open: Arc::new(std::sync::Mutex::new(false)),
+                ..Platforms::default()
+            },
+            settings_source: Some(settings_source.clone()),
+            platform_source: Some(platform_source.clone()),
+            ..ShellOptions::default()
+        },
+    );
+    open(&harness, cx);
+    click_on(cx, TAB_SKILLS);
+    wait(cx, "settings-retry-sources");
+    wait(cx, "settings-retry-platforms");
+
+    // Both unique retry buttons render concurrently without ID collision.
+    let src_calls_before = settings_source.sources_calls.load(Ordering::SeqCst);
+    let plat_calls_before = platform_source.calls.load(Ordering::SeqCst);
+    assert!(src_calls_before >= 1);
+    assert!(plat_calls_before >= 1);
+
+    // Retrying sources recovers ONLY sources; platforms remains failed and untouched.
+    click_on(cx, "settings-retry-sources");
+    wait(cx, "setting-scan-add");
+    assert!(!shown(cx, "settings-retry-sources"));
+    assert!(shown(cx, "settings-retry-platforms"));
+    assert_eq!(
+        platform_source.calls.load(Ordering::SeqCst),
+        plat_calls_before,
+        "retrying sources must not reload platforms"
+    );
+
+    // Retrying platforms recovers ONLY platforms.
+    click_on(cx, "settings-retry-platforms");
+    wait(cx, "visibility-cursor");
+    assert!(!shown(cx, "settings-retry-platforms"));
+    assert!(platform_source.calls.load(Ordering::SeqCst) > plat_calls_before);
+}
+
+fn mock_err(message: &'static str) -> IpcError {
+    IpcError::from_legacy_boundary(message)
+}
+
+struct FailFirstPlatforms {
+    calls: AtomicUsize,
+}
+
+impl PlatformSource for FailFirstPlatforms {
+    fn snapshot(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_desktop::models::platforms::PlatformSnapshot,
+    > {
+        let attempt = self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            if attempt == 0 {
+                return Err(mock_err("mock platforms load failure"));
+            }
+            Platforms::default().snapshot().await
+        })
+    }
+
+    fn scan(&self) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct GatedSettingsSource {
+    gate: async_channel::Receiver<()>,
+    sources_fail_first: bool,
+    sources_calls: AtomicUsize,
+}
+
+impl SettingsDataSource for GatedSettingsSource {
+    fn settings(
+        &self,
+        keys: Vec<String>,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        std::collections::HashMap<String, Option<String>>,
+    > {
+        let gate = self.gate.clone();
+        let needs_gate = keys.iter().any(|k| k.starts_with("ai_"));
+        Box::pin(async move {
+            if needs_gate {
+                let _ = gate.recv().await;
+            }
+            Ok(std::collections::HashMap::new())
+        })
+    }
+
+    fn set_settings(
+        &self,
+        _: std::collections::HashMap<String, String>,
+    ) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn scan_directories(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<Vec<skillport_core::db::ScanDirectory>>
+    {
+        let attempt = self.sources_calls.fetch_add(1, Ordering::SeqCst);
+        let fail = self.sources_fail_first && attempt == 0;
+        Box::pin(async move {
+            if fail {
+                Err(mock_err("mock sources load failure"))
+            } else {
+                Ok(Vec::new())
+            }
+        })
+    }
+
+    fn add_scan_directory(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::db::ScanDirectory> {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn remove_scan_directory(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn set_scan_directory_active(
+        &self,
+        _: String,
+        _: bool,
+    ) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn github_pat(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatState,
+    > {
+        Box::pin(async {
+            Ok(skillport_core::services::github_import::GitHubPatState {
+                configured: false,
+                storage_state: skillport_core::secrets::SecretStorageState::Missing,
+                error: None,
+            })
+        })
+    }
+
+    fn set_github_pat(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatState,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn clear_github_pat(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatState,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn test_github_pat(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::github_import::GitHubPatTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn ai_key(
+        &self,
+        provider: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::ai_provider::AiApiKeyState,
+    > {
+        Box::pin(async move {
+            Ok(skillport_core::services::ai_provider::AiApiKeyState {
+                provider,
+                configured: false,
+                storage_state: skillport_core::secrets::SecretStorageState::Missing,
+                fingerprint: None,
+                error: None,
+            })
+        })
+    }
+
+    fn set_ai_key(
+        &self,
+        _: String,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::ai_provider::AiApiKeyState,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn clear_ai_key(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::ai_provider::AiApiKeyState,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn test_ai(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::operations::marketplace::AiConnectionTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn add_platform(
+        &self,
+        _: skillport_core::services::agents::CustomAgentConfig,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::agents::AgentWithStatus,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_platform(
+        &self,
+        _: String,
+        _: skillport_core::services::agents::UpdateCustomAgentConfig,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::agents::AgentWithStatus,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn remove_platform(&self, _: String) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn set_platform_enabled(
+        &self,
+        _: String,
+        _: bool,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::agents::AgentWithStatus,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn quarantine(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::TargetConfigQuarantineStatus,
+    > {
+        Box::pin(async { Ok(skillport_core::targets::TargetConfigQuarantineStatus::default()) })
+    }
+
+    fn wsl_distributions(
+        &self,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        Vec<skillport_core::targets::WslDistributionSummary>,
+    > {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn create_ssh(
+        &self,
+        _: skillport_core::targets::CreateSshTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_ssh(
+        &self,
+        _: skillport_core::targets::UpdateSshTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn test_ssh(
+        &self,
+        _: skillport_core::targets::TestSshTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::SshTargetTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_password(
+        &self,
+        _: String,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::SshTargetTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn create_wsl(
+        &self,
+        _: skillport_core::targets::CreateWslTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn update_wsl(
+        &self,
+        _: skillport_core::targets::UpdateWslTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<skillport_core::targets::TargetSummary>
+    {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn test_wsl(
+        &self,
+        _: skillport_core::targets::TestWslTargetRequest,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::targets::WslTargetTestResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn delete_target(&self, _: String) -> skillport_desktop::models::core_future::CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn sync_preview(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::local_remote_sync::LocalRemoteSyncPreview,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
+
+    fn sync_apply(
+        &self,
+        _: String,
+    ) -> skillport_desktop::models::core_future::CoreFuture<
+        skillport_core::services::local_remote_sync::LocalRemoteSyncApplyResult,
+    > {
+        Box::pin(async { Err(mock_err("unused")) })
+    }
 }
 
 #[gpui::test]
@@ -379,7 +1018,7 @@ fn open_settings_reveals_an_entry_from_elsewhere(cx: &mut TestAppContext) {
         cx.update(|_, cx| harness.view.read(cx).route().clone()),
         Route::Settings
     );
-    assert_eq!(category(&harness, cx), Category::About);
+    assert_eq!(category(&harness, cx), Category::GeneralAppearance);
     assert_eq!(highlighted(&harness, cx), Some("about-onboarding"));
     assert!(shown(cx, "settings-show-onboarding"));
 
