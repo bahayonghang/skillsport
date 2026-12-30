@@ -114,29 +114,15 @@ impl Render for Detail {
                     );
                 }
                 body = body.child(
-                    div()
-                        .debug_selector(|| "market-reader-card".into())
-                        .flex()
-                        .flex_col()
+                    ui::modal_reader_card("market-reader-card", hairline, cx).child(
+                        if self.raw {
+                            tagged("market-source", self.reader.source(&doc.raw, w, cx))
+                        } else {
+                            tagged("market-markdown", self.reader.preview(&doc.markdown, cx))
+                        }
                         .flex_1()
-                        .min_h_0()
-                        .min_w_0()
-                        .w_full()
-                        .bg(tokens.modal_card_surface())
-                        .border_1()
-                        .border_color(hairline)
-                        .rounded(theme::tokens::radius::CARD)
-                        .p(spacing::XL)
-                        .overflow_hidden()
-                        .child(
-                            if self.raw {
-                                tagged("market-source", self.reader.source(&doc.raw, w, cx))
-                            } else {
-                                tagged("market-markdown", self.reader.preview(&doc.markdown, cx))
-                            }
-                            .flex_1()
-                            .min_h_0(),
-                        ),
+                        .min_h_0(),
+                    ),
                 );
             }
         }

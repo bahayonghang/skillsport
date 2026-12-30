@@ -80,19 +80,7 @@ pub(super) fn columns(
     cx: &App,
 ) -> Div {
     let reader_slot = if framed_reader {
-        div()
-            .debug_selector(|| "detail-reader-card".into())
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .bg(theme::tokens(cx).modal_card_surface())
-            .border_1()
-            .border_color(border)
-            .rounded(radius::CARD)
-            .p(spacing::XL)
-            .overflow_hidden()
+        crate::ui::modal_reader_card("detail-reader-card", border, cx)
             .child(reader.flex_1().min_h_0().w_full())
     } else {
         // Folded Metadata tab lets inspector sections sit directly on the modal
@@ -200,7 +188,13 @@ fn badge_label(item: &Value) -> String {
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => n.to_string(),
         Value::Null => "null".to_owned(),
-        Value::Array(_) | Value::Object(_) => serde_json::to_string(item).unwrap_or_default(),
+        Value::Array(_) | Value::Object(_) => serde_norway::to_string(item)
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join(", "),
     }
 }
 
@@ -278,17 +272,14 @@ pub(super) fn frontmatter(
     } else {
         strings::expandFrontmatter
     });
-    let label = if document.malformed {
-        aria.clone()
-    } else {
+    let count_label = (!document.malformed).then(|| {
         t_with(
             strings::frontmatterItems,
             &[("count", &filtered.len().to_string())],
         )
-    };
-    let toggle = Button::new("frontmatter-toggle", label)
+    });
+    let toggle = Button::new("frontmatter-toggle", aria.clone())
         .ghost()
-        .full_width()
         .expanded(open)
         .accessible_name(aria)
         .icon(if open {
@@ -301,8 +292,25 @@ pub(super) fn frontmatter(
         .debug_selector(|| "skill-frontmatter".into())
         .child(
             div()
-                .debug_selector(|| "frontmatter-toggle".into())
-                .child(toggle),
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(spacing::SM)
+                .children(count_label.map(|count| {
+                    div()
+                        .id("frontmatter-count")
+                        .role(gpui::Role::Status)
+                        .aria_label(count.clone())
+                        .text_role(TextRole::Meta)
+                        .text_color(theme::tokens(cx).muted)
+                        .child(count)
+                }))
+                .child(
+                    div()
+                        .debug_selector(|| "frontmatter-toggle".into())
+                        .child(toggle),
+                ),
         );
     if !open {
         return Some(card);
@@ -501,7 +509,7 @@ mod tests {
         )
         .is_empty());
 
-        // Nested array object renders as compact JSON summary without YAML "- ".
-        assert_eq!(badge_label(&json!({"name": "bun"})), r#"{"name":"bun"}"#);
+        // Nested array object renders as compact single-line serde_norway summary without YAML "- ".
+        assert_eq!(badge_label(&json!({"name": "bun"})), "name: bun");
     }
 }

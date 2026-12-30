@@ -145,19 +145,7 @@ impl Render for Document {
                 path(self.skill.file_path.clone(), cx),
             ));
         let content = match &self.content {
-            Some(Ok(text)) => div()
-                .debug_selector(|| "vault-reader-card".into())
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .bg(tokens.modal_card_surface())
-                .border_1()
-                .border_color(hairline)
-                .rounded(theme::tokens::radius::CARD)
-                .p(spacing::XL)
-                .overflow_hidden()
+            Some(Ok(text)) => ui::modal_reader_card("vault-reader-card", hairline, cx)
                 .child(
                     div()
                         .debug_selector(|| "vault-markdown".into())

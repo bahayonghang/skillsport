@@ -217,10 +217,11 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `ui::KubaiIcon`. `theme/markdown.rs` centralizes `gpui_base::TextViewStyle` and
   `MarkdownExtensions` (`TextRole::Prose` 14 px / 1.6, `tokens/markdown.rs` translucent
   surfaces, `Overflow::Scroll` wide tables, 5 GitHub Alerts, `raw_html(false)`), while
-  `DocumentReader::source` keeps its independent read-only `Editor`. `Marketplace` and
-  `Obsidian` read-only preview modals align to `1320 x 860`, `DETAIL_ASIDE`, and
-  `modal_card_surface` + `surface_hairline(dialog_ground())` cards (`Obsidian` uses
-  `fixed_height()` with an elastic `vault-reader-card`). In Ready state for non-read-only Central
+  `DocumentReader::source` keeps its independent read-only `Editor`, and non-modal callers
+  use `DocumentReader::preview_inline` (`card_bg` hairline ground). `Marketplace` aligns to
+  `1320 x 860`, `DETAIL_ASIDE`, and `modal_card_surface` + `surface_hairline(dialog_ground())`
+  cards; `Obsidian` is a single-column `1320 x 860` `fixed_height()` modal with an elastic
+  `vault-reader-card` (no `DETAIL_ASIDE` column). In Ready state for non-read-only Central
   skills (from Central, Collections, Platform, or Central-linked Obsidian, including when
   all enabled global platforms are already installed), the merged header renders a compact
   primary "Install to Platform" button gated by `CentralModel::install_readiness` (disabled

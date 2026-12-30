@@ -667,6 +667,9 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
         "standalone Route::Skill must keep 980 px cap: {:?}",
         standalone_body.size.width
     );
+    // In Opaque chains `dialog_ground()` equals `flyout() == card_bg`, so the
+    // inner `preview_inline` code-block hairline matches `want_hairline` while
+    // outer standalone cards keep plain `tokens.border`.
     let standalone_md = bounds(cx, "skill-markdown");
     let standalone_hairline_quads = cx.update(|window, _| {
         let md_scaled = standalone_md.scale(window.scale_factor());
@@ -2376,7 +2379,7 @@ fn skill_detail_frontmatter_collapses_dedups_renders_badges_and_handles_malforme
     std::fs::create_dir_all(bad_file.parent().unwrap()).unwrap();
     std::fs::write(
         &rich_file,
-        "---\nname: Rich Skill\ndescription: Rich desc\ntags:\n  - ops\n  - extra\nallowed-tools:\n  - Read\n  - Grep\ncategory: review\n---\n# Rich\n",
+        "---\nname: Rich Skill\ndescription_zh: Rich desc\ntags:\n  - ops\n  - extra\nallowed-tools:\n  - Read\n  - Grep\ncategory: review\n---\n# Rich\n",
     )
     .unwrap();
     std::fs::write(
@@ -2458,13 +2461,53 @@ fn skill_detail_frontmatter_collapses_dedups_renders_badges_and_handles_malforme
         )
     });
 
-    // 1. Rich skill: collapsed by default, dedups name/description & shown tag "ops",
-    //    keeps remaining tag "extra" and allowed-tools as Badge pills.
+    let read_a11y = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        let raw = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .unwrap_or_else(|| {
+                cx.simulate_accessibility_activation();
+                redraw(cx);
+                cx.update(|w, _| w.debug_a11y_tree_json())
+                    .expect("accessibility tree active")
+            });
+        support::ui::accessible_tree(&raw)
+    };
+    let find_expanded = |tree: &serde_json::Value, needle: &str| {
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|node| node["aria"]["label"].as_str() == Some(needle))
+            .and_then(|node| node["aria"]["expanded"].as_bool())
+    };
+    let has_label_containing = |tree: &serde_json::Value, needle: &str| {
+        tree["nodes"].as_object().unwrap().values().any(|node| {
+            node["aria"]["label"]
+                .as_str()
+                .is_some_and(|s| s.contains(needle))
+                || node["aria"]["value"]
+                    .as_str()
+                    .is_some_and(|s| s.contains(needle))
+        })
+    };
+
+    // 1. Rich skill: collapsed by default, dedups name/description/description_zh & shown tag "ops",
+    //    exposes expanded=false + item count, keeps remaining tag "extra" and allowed-tools as Badge pills.
     cx.simulate_resize(size(px(1920.), px(1080.)));
     redraw(cx);
     cx.update(|w, cx| open_drawer(SkillKey::central("fm-rich"), w, cx));
     shown(cx, "skill-frontmatter");
     assert!(cx.debug_bounds("frontmatter-body").is_none());
+    let tree_collapsed = read_a11y(cx);
+    assert_eq!(
+        find_expanded(&tree_collapsed, "Expand frontmatter"),
+        Some(false)
+    );
+    assert!(
+        has_label_containing(&tree_collapsed, "3 item(s)"),
+        "expected remaining item count label for tags/allowed-tools/category"
+    );
     let inspector_rect = bounds(cx, "detail-inspector");
     cx.simulate_event(ScrollEvent {
         position: inspector_rect.center(),
@@ -2476,8 +2519,16 @@ fn skill_detail_frontmatter_collapses_dedups_renders_badges_and_handles_malforme
     let toggle = bounds(cx, "frontmatter-toggle").center();
     click(cx, toggle.x, toggle.y);
     shown(cx, "frontmatter-body");
+    let tree_expanded = read_a11y(cx);
+    assert_eq!(
+        find_expanded(&tree_expanded, "Collapse frontmatter"),
+        Some(true)
+    );
     assert!(cx.debug_bounds("frontmatter-field-name").is_none());
     assert!(cx.debug_bounds("frontmatter-field-description").is_none());
+    assert!(cx
+        .debug_bounds("frontmatter-field-description_zh")
+        .is_none());
     assert!(cx.debug_bounds("frontmatter-badge-ops").is_none());
     assert!(cx.debug_bounds("frontmatter-badge-extra").is_some());
     assert!(cx.debug_bounds("frontmatter-badge-Read").is_some());

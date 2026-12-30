@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::{
-    div, App, AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _,
+    div, App, AppContext as _, ClipboardItem, Context, Div, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, RenderOnce, Styled as _, Task, Window,
 };
 use gpui_base::{text::CodeBlock, MarkdownExtensions, TextView, TextViewMotion, TextViewState};
@@ -18,11 +18,29 @@ use crate::{
     i18n::{keys::detail as strings, t, Key},
     theme::{
         self,
-        tokens::{size, spacing, MarkdownAlertTone, Tokens},
+        tokens::{radius, size, spacing, MarkdownAlertTone, Tint, Tokens},
         typography::{TextRole, TypographyExt as _},
     },
     ui::{Icon, IconButton, KubaiIcon},
 };
+
+/// Shared translucent glass card frame used by modal Markdown/source readers.
+pub fn modal_reader_card(selector: &'static str, border: Tint, cx: &App) -> Div {
+    div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .w_full()
+        .bg(theme::tokens(cx).modal_card_surface())
+        .border_1()
+        .border_color(border)
+        .rounded(radius::CARD)
+        .p(spacing::XL)
+        .overflow_hidden()
+}
 
 pub fn markdown_editor(text: String, w: &mut Window, cx: &mut App) -> Entity<EditorState> {
     cx.new(|cx| {
@@ -60,7 +78,7 @@ fn markdown_extensions() -> MarkdownExtensions {
         let (icon, label_key) = alert_meta(tone);
         let fg = theme::markdown::alert_text(tone, tokens);
         div()
-            .debug_selector(move || format!("md-alert-{}", tone_slug(tone)))
+            .debug_selector(move || format!("md-alert-{}", theme::markdown::alert_marker(tone)))
             .flex()
             .items_center()
             .gap(spacing::SM)
@@ -70,16 +88,6 @@ fn markdown_extensions() -> MarkdownExtensions {
             .child(Icon::new(icon).size(size::ICON).text_color(fg))
             .child(t(label_key))
     })
-}
-
-fn tone_slug(tone: MarkdownAlertTone) -> &'static str {
-    match tone {
-        MarkdownAlertTone::Info => "note",
-        MarkdownAlertTone::Accent => "tip",
-        MarkdownAlertTone::Warning => "warning",
-        MarkdownAlertTone::Danger => "caution",
-        MarkdownAlertTone::Secondary => "important",
-    }
 }
 
 /// Per-code-block copy feedback state. Uses one single-shot timer triggered
@@ -110,6 +118,7 @@ fn code_hash(block: &CodeBlock) -> u64 {
     let mut hash = DefaultHasher::new();
     block.lang().hash(&mut hash);
     block.code().hash(&mut hash);
+    format!("{:?}", block.span).hash(&mut hash);
     hash.finish()
 }
 
@@ -144,16 +153,20 @@ fn code_block_copy_action(
         )
 }
 
+fn blocked_image_source(_url: &gpui::SharedUri) -> gpui::ImageSource {
+    gpui::ImageSource::Custom(Arc::new(|_, _| None))
+}
+
 /// Untrusted skill files cannot trigger file, data URL or network requests
 /// when rendered. Only a click on an ordinary web link can leave the app.
-fn safe_markdown(view: TextView, cx: &App) -> TextView {
+fn safe_markdown(view: TextView, ground: Tint, cx: &App) -> TextView {
     let tokens = theme::tokens(cx);
     view.text_role(TextRole::Prose)
-        .style(theme::markdown::style(&tokens))
+        .style(theme::markdown::style(&tokens, ground))
         .markdown_extensions(markdown_extensions())
         .selectable(true)
         .motion(TextViewMotion::default())
-        .image_source(|_| gpui::ImageSource::Custom(Arc::new(|_, _| None)))
+        .image_source(blocked_image_source)
         .link(|link, _| is_allowed_link(&link.url).then(|| link.clone()))
         .code_block_actions(code_block_copy_action)
 }
@@ -192,8 +205,10 @@ impl RenderOnce for ExplanationMarkdown {
         if !self.streaming {
             self.text.hash(&mut hash);
         }
+        let ground = theme::tokens(cx).dialog_ground();
         safe_markdown(
             TextView::markdown(("explanation", hash.finish() as usize), self.text),
+            ground,
             cx,
         )
         .scrollable(true)
@@ -211,13 +226,23 @@ pub fn explanation_markdown(text: &str, streaming: bool) -> impl IntoElement {
 }
 
 impl DocumentReader {
-    pub fn preview(&mut self, text: &str, cx: &mut App) -> impl IntoElement {
+    fn preview_with_ground(&mut self, text: &str, ground: Tint, cx: &mut App) -> impl IntoElement {
         let state = retain_document(&mut self.preview, text, || {
             cx.new(|cx| TextViewState::markdown(text, cx))
         });
-        safe_markdown(TextView::new(state), cx)
+        safe_markdown(TextView::new(state), ground, cx)
             .scrollable(true)
             .size_full()
+    }
+
+    pub fn preview(&mut self, text: &str, cx: &mut App) -> impl IntoElement {
+        let ground = theme::tokens(cx).dialog_ground();
+        self.preview_with_ground(text, ground, cx)
+    }
+
+    pub fn preview_inline(&mut self, text: &str, cx: &mut App) -> impl IntoElement {
+        let ground = theme::tokens(cx).card_bg;
+        self.preview_with_ground(text, ground, cx)
     }
 
     pub fn source(&mut self, text: &str, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -414,6 +439,53 @@ fn hello() -> usize { 42 }
         assert!(
             cx.debug_bounds("md-code-copy").is_some(),
             "copy button should reset after transient feedback"
+        );
+
+        // Remote/file images resolve to an empty custom image source (no fetch).
+        for url in ["https://example.com/banner.png", "file:///tmp/secret.png"] {
+            match super::blocked_image_source(&gpui::SharedUri::from(url)) {
+                gpui::ImageSource::Custom(load) => {
+                    let result = cx.update(|w, cx| load(w, cx));
+                    assert!(result.is_none(), "image {url} must resolve to None");
+                }
+                _ => panic!("expected blocked Custom image source for {url}"),
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn duplicate_code_blocks_keep_independent_copy_state(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            theme::init(Backdrop::Mica, Mode::Dark, cx);
+            ui::init(cx);
+        });
+        let sample = "```yaml\nkey: same\n```\n\n```yaml\nkey: same\n```\n";
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let host = cx.new(|_| PreviewHost {
+                reader: DocumentReader::default(),
+                text: sample,
+            });
+            gpui_base::Root::new(host, window, cx)
+        });
+        cx.simulate_resize(size(px(900.), px(800.)));
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+
+        let first = cx
+            .debug_bounds("md-code-copy")
+            .expect("first copy button should render");
+        cx.simulate_click(first.center(), Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(
+            cx.debug_bounds("md-code-copied").is_some(),
+            "clicked block should switch to copied"
+        );
+        assert!(
+            cx.debug_bounds("md-code-copy").is_some(),
+            "second identical block must remain independent and un-copied"
         );
     }
 }

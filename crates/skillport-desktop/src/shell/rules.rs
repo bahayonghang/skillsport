@@ -348,7 +348,7 @@ impl Page {
                         .debug_selector(|| "rules-preview".into())
                         .min_h_0()
                         .flex_1()
-                        .child(self.reader.preview(&body, cx)),
+                        .child(self.reader.preview_inline(&body, cx)),
                 )
                 .child(links);
         }

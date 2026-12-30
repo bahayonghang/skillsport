@@ -477,10 +477,30 @@ fn project_preview_keeps_order_sizes_to_1320x860_and_collapses_frontmatter_with_
         "unexpected project preview order: place={place_y:?}, plat={plat_y:?}, files={files_y:?}, fm={fm_y:?}"
     );
 
-    // Collapsed by default, expands on click, keeps tags and renders arrays as badges.
+    // Collapsed by default, exposes expanded=false -> true, keeps tags and renders arrays as badges.
+    let read_expanded = |cx: &mut VisualTestContext, label: &str| {
+        redraw(cx);
+        let raw = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .unwrap_or_else(|| {
+                cx.simulate_accessibility_activation();
+                redraw(cx);
+                cx.update(|w, _| w.debug_a11y_tree_json())
+                    .expect("accessibility tree active")
+            });
+        let tree = crate::support::ui::accessible_tree(&raw);
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|node| node["aria"]["label"].as_str() == Some(label))
+            .and_then(|node| node["aria"]["expanded"].as_bool())
+    };
     assert!(!shown(cx, "frontmatter-body"));
+    assert_eq!(read_expanded(cx, "Expand frontmatter"), Some(false));
     tap(cx, "frontmatter-toggle");
     wait(cx, "frontmatter-body");
+    assert_eq!(read_expanded(cx, "Collapse frontmatter"), Some(true));
     let fm_texts = in_dialog(cx, "Label");
     assert!(
         fm_texts.iter().any(|t| t == "ops") || cx.debug_bounds("frontmatter-badge-ops").is_some()

@@ -29,9 +29,19 @@ impl MarkdownAlertTone {
     ];
 }
 
+/// Keep every colour literal inside `src/theme/tokens.rs` (`style_guard`).
+fn pure_white() -> Tint {
+    Tokens::light().on_accent
+}
+
+/// Keep every colour literal inside `src/theme/tokens.rs` (`style_guard`).
+fn pure_black() -> Tint {
+    Tokens::light().scrim()
+}
+
 impl Tokens {
     fn markdown_mode(&self) -> Mode {
-        if self.is_dark_mode() {
+        if self.is_dark() {
             Mode::Dark
         } else {
             Mode::Light
@@ -48,22 +58,18 @@ impl Tokens {
 
     /// Translucent table frame surface replacing the opaque library `surface` fill.
     pub fn markdown_table_surface(&self) -> Tint {
-        let white = Tokens::light().on_accent;
-        let black = Tokens::light().scrim();
         let raw = match self.markdown_mode() {
-            Mode::Light => white.with_alpha(0.24),
-            Mode::Dark => black.with_alpha(0.16),
+            Mode::Light => pure_white().with_alpha(0.24),
+            Mode::Dark => pure_black().with_alpha(0.16),
         };
         self.markdown_over_card(raw)
     }
 
     /// Subtle header row tint layered over [`Self::markdown_table_surface`].
     pub fn markdown_table_head_surface(&self) -> Tint {
-        let white = Tokens::light().on_accent;
-        let black = Tokens::light().scrim();
         let raw = match self.markdown_mode() {
-            Mode::Light => black.with_alpha(0.03),
-            Mode::Dark => white.with_alpha(0.04),
+            Mode::Light => pure_black().with_alpha(0.03),
+            Mode::Dark => pure_white().with_alpha(0.04),
         };
         if self.is_opaque_chain() {
             raw.over(self.markdown_table_surface())
@@ -74,10 +80,9 @@ impl Tokens {
 
     /// Translucent fenced code block surface inside modal reading cards.
     pub fn markdown_code_surface(&self) -> Tint {
-        let black = Tokens::light().scrim();
         let raw = match self.markdown_mode() {
-            Mode::Light => black.with_alpha(0.03),
-            Mode::Dark => black.with_alpha(0.22),
+            Mode::Light => pure_black().with_alpha(0.03),
+            Mode::Dark => pure_black().with_alpha(0.22),
         };
         self.markdown_over_card(raw)
     }

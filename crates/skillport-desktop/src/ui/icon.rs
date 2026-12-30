@@ -404,13 +404,22 @@ mod tests {
     }
 
     #[test]
-    fn markdown_action_and_alert_kubai_icons_roundtrip_and_load() {
+    fn detail_and_markdown_kubai_icons_roundtrip_and_load() {
         for icon in [
+            KubaiIcon::Download,
+            KubaiIcon::LayoutGrid,
+            KubaiIcon::Info,
+            KubaiIcon::FolderOpen,
+            KubaiIcon::Layers,
+            KubaiIcon::FolderSearch,
+            KubaiIcon::FileText,
+            KubaiIcon::Pin,
             KubaiIcon::Copy,
             KubaiIcon::Check,
             KubaiIcon::Lightbulb,
             KubaiIcon::TriangleAlert,
             KubaiIcon::OctagonAlert,
+            KubaiIcon::CircleAlert,
         ] {
             for variant in [KubaiVariant::Outline, KubaiVariant::LineDuo] {
                 let path = icon.path(variant);

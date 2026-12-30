@@ -672,13 +672,8 @@ impl Tokens {
         shade.over(fill)
     }
 
-    /// Whether this token set uses dark polarity.
-    pub fn is_dark_mode(&self) -> bool {
-        self.is_dark()
-    }
-
     /// Whether this is a dark set: dark `window-bg` is below mid grey.
-    fn is_dark(&self) -> bool {
+    pub fn is_dark(&self) -> bool {
         self.window_bg
             .channels()
             .iter()

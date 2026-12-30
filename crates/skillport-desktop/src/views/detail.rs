@@ -236,19 +236,29 @@ impl SkillDetailView {
                 .debug_selector(|| "skill-markdown".into())
                 .flex()
                 .flex_col()
-                .child(self.reader.preview(&document.markdown, cx)),
+                .child(if self.drawer {
+                    self.reader
+                        .preview(&document.markdown, cx)
+                        .into_any_element()
+                } else {
+                    self.reader
+                        .preview_inline(&document.markdown, cx)
+                        .into_any_element()
+                }),
         };
         let aside = split.then(|| self.inspector(detail, cx));
         frame::columns(
             controls,
             reader,
             aside,
-            self.tab != 3,
+            self.tab != METADATA_TAB,
             self.card_border(cx),
             cx,
         )
     }
 }
+
+const METADATA_TAB: usize = 3;
 
 impl Render for SkillDetailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

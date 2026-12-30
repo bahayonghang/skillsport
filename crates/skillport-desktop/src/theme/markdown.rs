@@ -100,13 +100,22 @@ pub fn alert_surface(
         .child(header)
 }
 
-/// Build the `emerald + lavender` [`TextViewStyle`] for the active token set.
-pub fn style(tokens: &Tokens) -> TextViewStyle {
+pub fn alert_marker(tone: MarkdownAlertTone) -> &'static str {
+    ALERTS
+        .iter()
+        .find(|spec| spec.tone == tone)
+        .map(|spec| spec.marker)
+        .unwrap_or("note")
+}
+
+/// Build the `emerald + lavender` [`TextViewStyle`] for the active token set,
+/// computing code/table hairline borders against `ground`.
+pub fn style(tokens: &Tokens, ground: Tint) -> TextViewStyle {
     let ink = tokens.ink;
     let muted = tokens.muted;
     let accent_text = tokens.accent_text;
     let divider = tokens.divider;
-    let hairline = tokens.surface_hairline(tokens.dialog_ground());
+    let hairline = tokens.surface_hairline(ground);
 
     let inline_code_bg = tokens.markdown_inline_code_surface();
     let inline_code_border = tokens.markdown_inline_code_border();
@@ -198,7 +207,7 @@ pub fn style(tokens: &Tokens) -> TextViewStyle {
         .with_table_head(table_head)
         .with_table_row_hover(tokens.hover.into())
         .with_code_block(code_block)
-        .with_dark(tokens.is_dark_mode())
+        .with_dark(tokens.is_dark())
 }
 
 /// Build [`MarkdownExtensions`] with raw HTML disabled, stable parser revision,
@@ -237,7 +246,7 @@ mod tests {
     #[test]
     fn heading_hierarchy_uses_emerald_accent_on_h2_and_only_semibold() {
         let tokens = Tokens::dark();
-        let tv = style(&tokens);
+        let tv = style(&tokens, tokens.dialog_ground());
 
         let h1 = tv.heading(1);
         assert_eq!(h1.text.color, Some(Hsla::from(tokens.ink)));
@@ -277,7 +286,7 @@ mod tests {
     fn surfaces_inline_code_blockquote_and_tables_follow_design_atlas() {
         for mode in [Mode::Light, Mode::Dark] {
             let tokens = Tokens::for_mode(mode);
-            let tv = style(&tokens);
+            let tv = style(&tokens, tokens.dialog_ground());
 
             assert_eq!(tv.paragraph_gap(), paragraph_gap());
             assert_eq!(tv.paragraph_gap(), gpui::rems(0.85));
@@ -331,6 +340,17 @@ mod tests {
             );
             assert_eq!(cb.corner_radii.top_left, Some(radius::WELL.into()));
             assert_eq!(cb.overflow.x, Some(Overflow::Scroll));
+
+            // Non-modal backing ground produces hairlines against card_bg rather than dialog_ground.
+            let inline_tv = style(&tokens, tokens.card_bg);
+            assert_eq!(
+                inline_tv.code_block().border_color,
+                Some(Hsla::from(tokens.surface_hairline(tokens.card_bg)))
+            );
+            assert_eq!(
+                inline_tv.table().border_color,
+                Some(Hsla::from(tokens.surface_hairline(tokens.card_bg)))
+            );
         }
     }
 

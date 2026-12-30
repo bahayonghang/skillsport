@@ -100,6 +100,8 @@ fn line(tag: &'static str, text: SharedString) -> Stateful<Div> {
         .child(text)
 }
 
+const METADATA_TAB: usize = 2;
+
 impl ProjectPreview {
     /// Keep up with the project. `false` once it does not have this skill at
     /// this place any more, or is not the one on screen.
@@ -297,13 +299,20 @@ impl ProjectPreview {
                     cx.notify();
                 })
             });
-        let reader = if self.tab == 2 {
+        let reader = if self.tab == METADATA_TAB {
             div().flex().flex_col().child(self.inspector(read, cx))
         } else {
             self.document(read, window, cx)
         };
         let aside = split.then(|| self.inspector(read, cx));
-        frame::columns(tabs, reader, aside, self.tab != 2, frame::border(cx), cx)
+        frame::columns(
+            tabs,
+            reader,
+            aside,
+            self.tab != METADATA_TAB,
+            frame::border(cx),
+            cx,
+        )
     }
 }
 
