@@ -90,6 +90,11 @@ typography:
     fontSize: 15px
     fontWeight: 600
     lineHeight: 1.4
+  prose:
+    fontFamily: '"Segoe UI Variable Text", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif'
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.6
   body:
     fontFamily: '"Segoe UI Variable Text", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif'
     fontSize: 13px

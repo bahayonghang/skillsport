@@ -402,4 +402,26 @@ mod tests {
         let unique: HashSet<_> = sidebar_and_smart.into_iter().collect();
         assert_eq!(unique.len(), sidebar_and_smart.len());
     }
+
+    #[test]
+    fn markdown_action_and_alert_kubai_icons_roundtrip_and_load() {
+        for icon in [
+            KubaiIcon::Copy,
+            KubaiIcon::Check,
+            KubaiIcon::Lightbulb,
+            KubaiIcon::TriangleAlert,
+            KubaiIcon::OctagonAlert,
+        ] {
+            for variant in [KubaiVariant::Outline, KubaiVariant::LineDuo] {
+                let path = icon.path(variant);
+                assert_eq!(KubaiIcon::from_asset_path(path), Some((icon, variant)));
+                let bytes = AppAssets
+                    .load(path)
+                    .expect("load kubai icon")
+                    .unwrap_or_else(|| panic!("{path} is not served"));
+                let text = std::str::from_utf8(&bytes).expect("utf-8 svg");
+                assert!(text.contains("<svg"), "{path} missing <svg>");
+            }
+        }
+    }
 }

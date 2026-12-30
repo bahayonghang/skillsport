@@ -170,6 +170,12 @@ define_kubai_icons! {
     Cable => ("cable", line::cable),
     KeyRound => ("key-round", line::key_round),
     Bot => ("bot", line::bot),
+    // Markdown code block actions and GitHub Alerts (SkillPort 2.10)
+    Copy => ("copy", line::copy),
+    Check => ("check", line::check),
+    Lightbulb => ("lightbulb", line::lightbulb),
+    TriangleAlert => ("triangle-alert", line::triangle_alert),
+    OctagonAlert => ("octagon-alert", line::octagon_alert),
 }
 
 impl IconNamed for KubaiIcon {
