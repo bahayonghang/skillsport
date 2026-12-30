@@ -58,6 +58,10 @@ impl LogsDensity {
     }
 }
 
+/// Retired section ids tolerated when reading historical settings but never
+/// written back on save (flattened into static cards in SkillPort 2.9).
+const RETIRED_COLLAPSED_KEYS: &[&str] = &["appearance-material"];
+
 /// `settings_sections_collapsed_v2`: which Settings sections are collapsed.
 /// Absent ids are expanded (the 2.0 default); unknown 1.x ids are kept so a
 /// rollback still sees them.
@@ -97,15 +101,15 @@ impl SectionsCollapsed {
     }
 
     /// The value with `id` set, or `None` when `id` is not a valid section id
-    /// or the result would break the policy bounds. Expanded ids are dropped:
-    /// absent already means expanded.
+    /// or the result would break the policy bounds. Expanded and retired ids
+    /// are dropped: absent already means expanded.
     pub fn with(&self, id: &str, collapsed: bool) -> Option<Self> {
         if !is_settings_section_id(id) {
             return None;
         }
         let mut next = self.0.clone();
-        next.retain(|_, flag| *flag);
-        if collapsed {
+        next.retain(|key, flag| *flag && !RETIRED_COLLAPSED_KEYS.contains(&key.as_str()));
+        if collapsed && !RETIRED_COLLAPSED_KEYS.contains(&id) {
             next.insert(id.to_string(), true);
         } else {
             next.remove(id);

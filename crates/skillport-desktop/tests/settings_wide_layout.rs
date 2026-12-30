@@ -269,12 +269,20 @@ fn appearance_uses_two_column_grid_and_side_by_side_specimen_when_wide_and_folds
         "Text Size should sit left of Window Material: scale={scale:?}, material={material:?}"
     );
     assert!(
+        (scale.size.height - material.size.height).abs() <= px(2.),
+        "Text Size and flattened Window Material must match height when wide: scale={scale:?}, material={material:?}"
+    );
+    assert!(
+        cx.debug_bounds("setting-appearance-material-toggle").is_none(),
+        "Window Material must be flattened without a collapsible toggle"
+    );
+    assert!(
         specimen.origin.x >= family.right() - px(2.),
         "Specimen pane should sit beside font pickers when wide: family={family:?}, specimen={specimen:?}"
     );
     assert!(
-        (specimen.size.width - px(320.)).abs() <= px(4.),
-        "Wide live Specimen pane should be 320 px wide: specimen={specimen:?}"
+        specimen.size.width >= px(280.) && specimen.size.width <= px(300.),
+        "Wide live Specimen pane should be 280-300 px wide: specimen={specimen:?}"
     );
     assert!(
         specimen.origin.y < fallback.bottom(),
@@ -421,9 +429,16 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     let detail = bounds(cx, "settings-detail");
     let mode = bounds(cx, "setting-central-update-check-mode");
     let scan = bounds(cx, "setting-scan-directories");
+    let wide_column = bounds(cx, "settings-detail-column");
     assert!(
-        (mode.origin.y - scan.origin.y).abs() <= px(2.) && mode.right() <= scan.origin.x + px(1.),
-        "Update check mode and Scan Directories should sit side-by-side when wide: mode={mode:?}, scan={scan:?}"
+        scan.origin.y >= mode.bottom() - px(1.),
+        "Scan Directories must sit below Central update check mode when wide: mode={mode:?}, scan={scan:?}"
+    );
+    assert!(
+        (mode.size.width - px(1072.)).abs() <= px(2.)
+            && (scan.size.width - px(1072.)).abs() <= px(2.)
+            && (scan.size.width - (wide_column.size.width - px(48.))).abs() <= px(2.),
+        "Central update check mode and Scan Directories must span full 1072 px inner width: mode={mode:?}, scan={scan:?}, col={wide_column:?}"
     );
     assert_within_x(mode, detail, "wide update mode");
     assert_within_x(scan, detail, "wide scan-directories");
@@ -565,7 +580,8 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
 
 #[gpui::test]
 fn font_scale_80_to_150_keeps_cards_and_controls_inside_bounds(cx: &mut TestAppContext) {
-    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
+    let _guard = GLOBAL_UI_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    let _reset = ResetFontScale;
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
 
@@ -609,8 +625,7 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
     // Wide (1920 px -> 2-column & side-by-side specimen) but short (520 px) so scrolling is needed.
     resize_and_settle(cx, 1920., 520.);
 
-    // Collapse both Appearance expanders, then switch to Connections & Integrations.
-    click_on(cx, "setting-appearance-material-toggle");
+    // Collapse Typography expander, then switch to Connections & Integrations.
     click_on(cx, "setting-appearance-typography-toggle");
     click_on(cx, TAB_CONNECTIONS);
     cx.run_until_parked();
@@ -641,7 +656,7 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
         "Wide search jump must scroll fallback into viewport: fallback={fallback:?}, detail={detail:?}"
     );
 
-    // Jump into collapsed Window Material expander inside the 2-column grid.
+    // Jump to flattened Window Material single card via legacy search query.
     click_on(cx, "settings-search");
     cx.simulate_input("mica alt");
     redraw(cx);
@@ -651,17 +666,23 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
     }
     let page_highlight =
         cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted());
-    assert_eq!(page_highlight, Some("backdrop"));
+    assert_eq!(page_highlight, Some("appearance-material"));
     let detail = bounds(cx, "settings-detail");
-    let backdrop = bounds(cx, "setting-backdrop");
+    let material = bounds(cx, "setting-appearance-material");
     assert!(
-        detail.contains(&backdrop.center()),
-        "Wide search jump must open and center backdrop row: backdrop={backdrop:?}, detail={detail:?}"
+        detail.contains(&material.center()),
+        "Wide search jump must center/clamp flattened material card: material={material:?}, detail={detail:?}"
     );
 
-    // Highlight clears after HIGHLIGHT (1.8 s).
+    // Highlight lasts the full 1.8 s window and then clears.
     cx.executor()
-        .advance_clock(HIGHLIGHT + Duration::from_millis(50));
+        .advance_clock(HIGHLIGHT - Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted()),
+        Some("appearance-material")
+    );
+    cx.executor().advance_clock(Duration::from_millis(150));
     cx.run_until_parked();
     let page_highlight =
         cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted());
@@ -725,21 +746,24 @@ fn skills_platforms_wide_upper_pair_and_exact_switch_grid_breakpoints(cx: &mut T
     install_settings(&harness);
     open_settings(&harness, cx);
     click_on(cx, TAB_SKILLS);
+    // Resize taller before waiting so the full-width Scan Directories section
+    // never pushes the platform visibility switches off-screen before mount.
+    resize_and_settle(cx, 1280., 1100.);
     wait_for(cx, "visibility-trae");
 
     // Measure the exact sidebar + divider offset at a wide viewport so each
     // resize sets settings-page width to the exact breakpoint width.
-    resize_and_settle(cx, 1280., 1100.);
     let sidebar_offset = f32::from(bounds(cx, "settings-page").origin.x);
     let cases = [
-        (759., false, 1usize),
-        (760., false, 1usize),
-        (761., false, 2usize),
-        (1079., false, 2usize),
-        (1080., true, 3usize),
+        (759., 1usize),
+        (760., 1usize),
+        (761., 2usize),
+        (1079., 2usize),
+        (1080., 3usize),
+        (1120., 3usize),
     ];
 
-    for (detail_w, expected_wide_upper, expected_cols) in cases {
+    for (detail_w, expected_cols) in cases {
         resize_and_settle(cx, detail_w + sidebar_offset, 1100.);
         let page = bounds(cx, "settings-page");
         assert!(
@@ -751,18 +775,16 @@ fn skills_platforms_wide_upper_pair_and_exact_switch_grid_breakpoints(cx: &mut T
         let detail = bounds(cx, "settings-detail");
         let mode = bounds(cx, "setting-central-update-check-mode");
         let scan = bounds(cx, "setting-scan-directories");
-        if expected_wide_upper {
-            assert!(
-                (mode.origin.y - scan.origin.y).abs() <= px(2.)
-                    && mode.right() <= scan.origin.x + px(1.),
-                "at {detail_w} px update mode and scan directories must sit side-by-side: mode={mode:?}, scan={scan:?}"
-            );
-        } else {
-            assert!(
-                scan.origin.y >= mode.bottom() - px(1.),
-                "at {detail_w} px scan directories must fold under update mode: mode={mode:?}, scan={scan:?}"
-            );
-        }
+        let expected_inner_w = px(detail_w - 48.);
+        assert!(
+            scan.origin.y >= mode.bottom() - px(1.),
+            "at {detail_w} px scan directories must sit below update mode: mode={mode:?}, scan={scan:?}"
+        );
+        assert!(
+            (mode.size.width - expected_inner_w).abs() <= px(2.)
+                && (scan.size.width - expected_inner_w).abs() <= px(2.),
+            "at {detail_w} px update mode and scan directories must span full inner width {expected_inner_w:?}: mode={mode:?}, scan={scan:?}"
+        );
         assert_within_x(mode, detail, "update mode");
         assert_within_x(scan, detail, "scan directories");
 
@@ -1149,6 +1171,35 @@ fn narrow_760px_max_320px_sidebar_150_percent_english_stacks_and_wraps_cleanly(
     }
 
     apply_font_scale(&harness, cx, 100);
+}
+
+#[gpui::test]
+fn narrow_760_sidebar_320_scale_150_wraps_material_and_zero_overflow(cx: &mut TestAppContext) {
+    let _guard = GLOBAL_UI_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    let _reset = ResetFontScale;
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open_settings(&harness, cx);
+    harness
+        .settings
+        .update(cx, |s, cx| s.set_sidebar_width(320, cx));
+    apply_font_scale(&harness, cx, 150);
+    resize_and_settle(cx, 760., 900.);
+
+    let detail = bounds(cx, "settings-detail");
+    let card = bounds(cx, "setting-appearance-material");
+    let control = bounds(cx, "setting-appearance-material-control");
+    assert!(
+        cx.debug_bounds("setting-appearance-material-toggle").is_none(),
+        "flattened material card must not have a toggle"
+    );
+    assert_within_x(card, detail, "760/320/150% material card");
+    assert_within_x(control, card, "760/320/150% material control");
+    assert!(
+        control.origin.y >= card.origin.y + px(40.),
+        "control must wrap below labels at 760px + 320px sidebar + 150% EN: card={card:?}, control={control:?}"
+    );
+    assert_single_line(cx, "settings-open-data-dir", "760/320/150%");
+    assert_single_line(cx, "settings-show-onboarding", "760/320/150%");
 }
 
 #[gpui::test]

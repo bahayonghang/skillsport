@@ -27,7 +27,7 @@ pub const WIDE_DETAIL: Pixels = px(WIDE_DETAIL_PX);
 /// Gap between grid columns and side-by-side panes in wide settings layouts.
 pub const GRID_GAP: Pixels = px(12.);
 /// Width of the side-by-side live typography specimen pane on wide viewports.
-pub const PREVIEW_PANE_W: Pixels = px(320.);
+pub const PREVIEW_PANE_W: Pixels = px(288.);
 /// Setting card / expander header minimum height.
 pub const CARD_MIN_H: Pixels = px(64.);
 /// Card horizontal padding.

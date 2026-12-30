@@ -262,6 +262,9 @@ impl RenderOnce for SettingCard {
         let (probe, width) = measured_width(&self.id, window, cx);
         let inner = width.map(|width| width - geo::CARD_PAD_X * 2.);
         let mut frame = card_frame(&self.id, self.title.clone(), self.highlighted, &tokens);
+        if let Some(description) = self.description.as_ref() {
+            frame = frame.aria_description(description.clone());
+        }
         let mut body = gpui::div()
             .relative()
             .flex()

@@ -21,7 +21,7 @@ pub mod platforms;
 pub mod search;
 pub mod targets;
 
-pub use catalog::{entries, entry, Category, Entry};
+pub use catalog::{canonical_id, entries, entry, Category, Entry};
 pub use layout::{
     card_columns, centered_offset, control_wraps, detail_width, is_wide_detail,
     platform_switch_columns, LABEL_MIN_W,
