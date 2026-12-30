@@ -726,6 +726,9 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 
 ## Known Gaps
 
+- **2.9 设置页中轴精修、Kubai Icons 与 2.1.0 升级（SK-06，2026-12-29）**：维护者确认真机验证无问题，同意关闭 [#205](https://github.com/bahayonghang/skillsport/issues/205) 和父规格 [#199](https://github.com/bahayonghang/skillsport/issues/199)。自动化门禁已于 `4d732406`（合入 `dev` 提交 `246e598d`）通过全量 `just ci`、`just audit`（`0 blocking advisories`）、102 项打包/版本 Node 单测及 `design_catalog.py validate --root .`（`0 error(s), 1 warning(s)`，仅既有 `> 64 KB` 非阻断体积提示）。
+  - 维护者未随签收提供 125% / 150% DPI 逐格截图、系统构建号与 DWM 读回数值、Track A `UIAutomationClient` 快照、Track B 前景 Mica 像素采样、PresentMon 60 s 空闲帧日志、`VERSIONINFO` / `smoke-identity.json` 本地安装包实测体积与解包记录或 macOS/Linux 包内 `THIRD-PARTY-NOTICES.txt` 运行时校验；上述未附带数值样本仍记为未记录，不据此回填或虚构真机遥测矩阵。
+
 - **2.8 设置页、主侧边栏与按钮控件优化（SS-08，2026-12-29）**：维护者确认真机验证无问题，同意关闭 [#198](https://github.com/bahayonghang/skillsport/issues/198) 和父规格 [#190](https://github.com/bahayonghang/skillsport/issues/190)。自动化门禁已于 `6648fa4d`（合入 `dev` 提交 `b21fca2f`）通过全量 `just ci`（含 `style_guard`、`design_drift`、`contrast`、`settings_wide_layout`、`shell_settings`、`shell_sidebar` 与全 workspace clippy/测试）及 `design_catalog.py validate --root .`（`0 error(s), 1 warning(s)`，仅既有 `> 64 KB` 非阻断体积提示）。
   - 维护者未随签收提供 125% / 150% DPI 逐格截图、系统构建号与 DWM 读回数值、Track A `UIAutomationClient` 快照、Track B 前景 Mica 像素采样或 PresentMon 60 s 空闲帧日志；上述未附带数值样本仍记为未记录，不据此回填或虚构真机遥测矩阵。
 
