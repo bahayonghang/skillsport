@@ -1,8 +1,8 @@
 # SkillPort
 
-SkillPort 2.0 is a native Rust and GPUI desktop app for managing AI coding agent skills across platforms.
+SkillPort 2.1 is a native Rust and GPUI desktop app for managing AI coding agent skills across platforms.
 
-**Development version.** 2.0 has not been released. See [Download](#download) for published builds and upgrade guidance.
+**Development version.** 2.1.0 is in development on `dev`. See [Download](#download) for published builds and upgrade guidance.
 
 [中文文档](README_CN.md)
 

@@ -302,7 +302,7 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
   - **表面与焦点解耦**：退居次级工作台面板层级（`content-bg` 配右侧 `1 px` `divider`，宽约 212–220 px，默认 `216 px`），不再套用与右侧技能卡片平级的 `card-bg` 白色卡片框；所有 Facet 行**不绘制** `3 px` 左缘竖条（该指示条由全局主侧边栏独占），局部筛选激活态改用圆角柔底（`accent-wash` + 柔和强调细描边 `facet_active_border` + `accent-text` 图标与 600 字重），未激活仓库筛选时「全部仓库」保持中性克制态。
   - **仓库树引导线**：GitHub 仓库呈三级树（`GitHub` 子标 -> `owner` 折叠行含右对齐计数 -> 缩进仓库子行配 `1 px` 竖向树引导线、剥离匹配 `owner/` 前缀的短名与同源 `repo_color_index` 确定性色点）；Local 仓库呈两级列表，不虚构 `owner`。树引导线在 Mica 链使用 `0.20–0.28` alpha（实现取 `0.24`），在 Opaque 链预合成至 `content-bg` 保持 `alpha == 1.0`。
   - **Badge-Count Decoupling（计数与待办徽章解耦）**：被动库存总数维持右对齐无底色 `tabular-nums`；非零可操作队列（可更新 `warning-wash`/`warning-text`、AI 审阅队列 `secondary-wash`/`secondary-text`）升格为圆角语义胶囊徽章，其底色须独立预合成到 Facet 面板底色（`content-bg` over `window-bg`，四链恒为 `alpha == 1.0`），禁止与行激活洗底做透明双叠（防止暗色激活态对比度跌破 4.5:1），数量为 `0` 时退回低调灰字。
-- **跨区域唯一语义图标清单**：全局主侧栏固定入口与 Central Smart views 固定入口严禁撞车，均统一采用 `ui::KubaiIcon`（`kubai-icons = "=0.39.0"` `line` 家族，`Outline` 常态 / `LineDuo` 全局侧栏选中态，24×24 网格与 `1.5` 线宽）并受自动化单测守卫：Dashboard (`LayoutDashboard`)、Central (`Blocks`)、Collections (`Layers`)、Marketplace (`Store`)、Skills CLI (`Terminal`)、Obsidian (`Gem`)、Rules (`FileText`)、Usage (`ChartColumn`)、Operation Logs (`Scroll`)、Settings (`Settings`)；Central Smart views 依次为 All skills (`Library`)、Uncategorized (`FolderSearch`)、Updates available (`CircleArrowUp`)、AI review queue (`Sparkles`)；高频操作映射为 Update Center (`Package`)、Check updates (`CloudDownload`)、Projects sort (`ArrowUpDown`)、Platforms/Projects 菜单触发 (`MoreHorizontal`)、Facet Collapse/Expand all (`ChevronsDownUp` / `ChevronsUpDown`)、Pin/Unpin (`Pin` / `PinOff`)。`ui::SHELL_GLYPHS` 仅保留尚未迁移的页面以及待并行的 Settings 6 个旧图标，零引用壳层旧 Lucide 图标已清理。
+- **跨区域唯一语义图标清单**：全局主侧栏固定入口与 Central Smart views 固定入口严禁撞车，均统一采用 `ui::KubaiIcon`（`kubai-icons = "=0.39.0"` `line` 家族，`Outline` 常态 / `LineDuo` 全局侧栏选中态，24×24 网格与 `1.5` 线宽）并受自动化单测守卫：Dashboard (`LayoutDashboard`)、Central (`Blocks`)、Collections (`Layers`)、Marketplace (`Store`)、Skills CLI (`Terminal`)、Obsidian (`Gem`)、Rules (`FileText`)、Usage (`ChartColumn`)、Operation Logs (`Scroll`)、Settings (`Settings`)；Central Smart views 依次为 All skills (`Library`)、Uncategorized (`FolderSearch`)、Updates available (`CircleArrowUp`)、AI review queue (`Sparkles`)；高频操作映射为 Update Center (`Package`)、Check updates (`CloudDownload`)、Projects sort (`ArrowUpDown`)、Platforms/Projects 菜单触发 (`MoreHorizontal`)、Facet Collapse/Expand all (`ChevronsDownUp` / `ChevronsUpDown`)、Pin/Unpin (`Pin` / `PinOff`)。`ui::SHELL_GLYPHS` 仅保留尚未迁移的页面仍引用的 19 项旧 Lucide 条目，壳层及设置页的 19 项零引用旧 Lucide 图标已全部退役清理。
 
 ## Skill List & Cards
 
@@ -318,7 +318,7 @@ Switch colourways with `apply style:native-glass --force --palette <preset|hue:N
 
 ## Theme & Material Settings
 
-- **主题**：`theme` = `system`（默认）/ `light` / `dark`。OLED 纯黑（`black`）的 token 已随本文件生成，但 2.0 不开放选项，延后到 2.1。
+- **主题**：`theme` = `system`（默认）/ `light` / `dark`。OLED 纯黑（`black`）的 token 已随本文件生成；2.0 未开放该选项，2.1.0 继续保留 `-oled` token，暂不开放 `black` UI 选项。
 - **窗口材质**：`backdrop` = `mica`（默认）/ `mica_alt` / `solid`。只在 Windows 11 build ≥ 22621 显示 Mica 选项；不提供 Acrylic 与 HyperGlass。1.x 的 `window_material_v1`：`mica` → `mica`，`off` → `solid`。
 - **强制不透明**（优先级从高到低）：系统高对比度 → 应用内 `solid` → 跟随系统且系统关闭透明效果 → Windows build < 22621 / Windows 10 → macOS / Linux（2.0 一律不透明）。不透明时使用 `opaque()` 预合成 token，根节点绘制实心 `window-bg`。
 - **明暗同步**：在首帧前、每次系统外观回调、每次窗口激活、每次设置变化时写入 `DWMWA_USE_IMMERSIVE_DARK_MODE`，保证应用固定主题时 Mica 色调不被系统覆盖。
@@ -733,7 +733,7 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
   - [后续同窗磨砂复验](docs/specs/update-recovery-modal-glass/tickets.md)使用 `809655b9` 的 Windows 11 x64 Release，系统构建 26300。120 DPI 下亮暗 Mica 的 DWM 读回为 2，Mica Alt 为 4，纯色为 1；详情进入确认后退层，父窗恢复清晰。安装、管理、新增三层跨 120 和 144 DPI 后保留安装选项。当前弹窗取景规则替代早期仅以壁纸退场的预期。
   - 维护者未随签收提供原 2.5 视觉矩阵逐格的窗口尺寸、壁纸和 DWM 读数；上列实测仅代表实际采样组合，不据此填补历史矩阵。
 
-- **OLED 纯黑**：`-oled` token 与对比度表随 `apply` 生成并保留，但 2.0 不开放 `black` 主题，延后到 2.1。
+- **OLED 纯黑**：`-oled` token 与对比度表随 `apply` 生成并保留；2.0 未开放该选项，2.1.0 继续保留 `-oled` token，暂不开放 `black` UI 选项。
 - **未提供的材质**：Acrylic、HyperGlass（Optical Lens / Liquid Control）不在 2.0 范围；macOS 与 Linux 在 2.0 一律不透明。
 - **引擎版本**：SkillPort 自 2.7 起锁定官方 `gpui =0.3.0` 与 gpui-kit v1.1.0。2.7 UP-02 / UP-09 已在 Windows 11 build 26300 上完成新版本实机复验（见下方条目）；更早的 W0-06 至 2.6 条目保留为对应版本历史记录。design-atlas 中标为 run 的 GPUI 做法锚定在 gpui-kit v0.12.0 / `gpui-pre =0.3.15`。W0-06 骨架（`crates/skillport-desktop`）在 Windows 11 build 26300、深色、125% DPI 下的历史复验结果：
   - **Mica 根插件**：run（2.7 已在新版本前台复验）。`MaterialRootPlugin` 在 Mica 下透明、不透明时绘制 `window-bg`。前台窗口读回 `DWMWA_SYSTEMBACKDROP_TYPE = 2`、`DWMWA_USE_IMMERSIVE_DARK_MODE = 1`，标题栏一行 1050 个采样点有 7 种颜色。不透明回退（debug 构建 `SKILLPORT_DEBUG_OS_BUILD=22000`）下同一行只有 `#202020` 一种颜色；GPUI 的 Opaque 分支不写 backdrop 属性，读回值为 0（DWM 默认）。

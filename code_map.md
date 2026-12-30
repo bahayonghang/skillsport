@@ -6,7 +6,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 
 | Path | Role | Search anchors |
 |---|---|---|
-| `crates/skillport-desktop/` | 2.0 Rust + GPUI desktop (`skillport` binary) and bundled locales/catalog assets | [Desktop routes](#desktop-routes), `assets/locales/`, `assets/marketplace.json`, [desktop contracts](.trellis/spec/desktop/index.md) |
+| `crates/skillport-desktop/` | 2.1 Rust + GPUI desktop (`skillport` binary), Kubai Icons adapter (`ui/kubai_icon.rs`), and bundled locales/catalog assets | [Desktop routes](#desktop-routes), `assets/locales/`, `assets/marketplace.json`, `THIRD-PARTY-NOTICES.txt`, [desktop contracts](.trellis/spec/desktop/index.md) |
 | `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `operations/`, `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`), `examples/perf_fixture/` (5k / 10k perf fixture generator, W0-07) |
 | `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
 | `crates/skillport-release-verifier/` | Standalone updater signature verifier | `src/main.rs` |

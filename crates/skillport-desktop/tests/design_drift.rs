@@ -59,7 +59,7 @@ fn every_design_md_colour_has_a_rust_token() {
         .get("colors")
         .map()
         .keys()
-        // OLED Pure Black is generated but deferred to 2.1 (DESIGN.md Known Gaps).
+        // OLED Pure Black tokens stay generated and retained in 2.1.0 without exposing the `black` UI option (DESIGN.md Known Gaps).
         .filter(|key| !key.ends_with("-oled") && !mapped.contains(*key))
         .collect();
     assert!(

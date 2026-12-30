@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.0 - Unreleased
+
+SkillPort 2.1.0 refines the Settings centered axis and card pairing, migrates the shell and Settings iconography to Kubai Icons (`line`), bundles third-party license notices across distribution packages, and bumps the workspace version to `2.1.0`. Full specification: `docs/specs/2.9-settings-layout-kubai-icons-2.1/spec.md`; release notes: `release-notes/2.1.0.md`.
+
+### Added
+
+- Pinned `kubai-icons = "=0.39.0"` (MIT) via an alpha-mask `Paint` adapter (`theme::tokens::KUBAI_MASK_*`) keeping both 100% alpha primary strokes and 42% alpha decorative `LineDuo` fills across all four theme chains without extra caches or idle redraws.
+- Added repo-root `THIRD-PARTY-NOTICES.txt` and bundled it into Windows portable ZIP, NSIS, MSI, macOS `cargo-packager.json` (`resources`), and Linux `deb`/`appimage`/`rpm` (`/usr/share/doc/skill-port/THIRD-PARTY-NOTICES.txt`) configurations.
+- Assigned 14 unique semantic Kubai `line` `Outline` icons across every fixed Settings card, expander, and section header (including `Platforms`), leaving `SettingRowCard` sub-cards iconless.
+
+### Changed
+
+- Unified Settings `PageHeader` (with inline search), 3-section underline Tabs bar, and detail column under a centered `1120 px` outer frame (`24 px × 2` page padding, `1072 px` card inner width) while keeping the outer scroll viewport full-width to the window right edge.
+- Flattened `Window material` into a standard `SettingCard` equal-height paired with `Text size` (combining description, active material, and forced-opaque reason, plus `aria_description` and legacy `backdrop`/`backdrop-status` aliases), tightened the wide `Fonts` preview pane to `288 px`, preserved `About` `2 + 2 + 1` symmetry, and moved `Scan Directories` full-width (`1072 px`) below `Central update check mode`.
+- Migrated global sidebar fixed routes (`Outline` resting / `LineDuo` selected), sidebar controls, Ballast, non-OS TitleBar buttons, and Central Smart views / header / Facet controls to Kubai `line` (`1.5` stroke), retiring 19 zero-caller shell and Settings Lucide entries from `ui::SHELL_GLYPHS` (leaving 19 entries still used by not-yet-migrated pages).
+- Bumped workspace version from `2.0.0` to `2.1.0` via `just sync-version`; OLED Pure Black (`-oled` tokens) remains retained in `2.1.0` without exposing the `black` UI option.
+
 ## 2.0.0 - 2026-12-16
 
 SkillPort 2.0.0 rewrites the desktop application in native Rust using GPUI and replaces the 1.x Tauri v2 + React / WebView2 shell. Full specification: `docs/specs/2.0-gpui/spec.md`; release notes: `release-notes/2.0.0.md`.
