@@ -11,8 +11,8 @@ use gpui::{
     IntoElement, ParentElement as _, RenderOnce, Styled as _, Task, Window,
 };
 use gpui_base::{text::CodeBlock, MarkdownExtensions, TextView, TextViewMotion, TextViewState};
-pub use gpui_component::input::EditorState;
 use gpui_component::input::Editor;
+pub use gpui_component::input::EditorState;
 
 use crate::{
     i18n::{keys::detail as strings, t, Key},
@@ -95,9 +95,7 @@ impl CodeCopyState {
         cx.write_to_clipboard(ClipboardItem::new_string(code));
         self.copied = true;
         self._reset = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(2))
-                .await;
+            cx.background_executor().timer(Duration::from_secs(2)).await;
             let _ = this.update(cx, |state, cx| {
                 state.copied = false;
                 state._reset = None;
@@ -115,7 +113,11 @@ fn code_hash(block: &CodeBlock) -> u64 {
     hash.finish()
 }
 
-fn code_block_copy_action(block: &CodeBlock, window: &mut Window, cx: &mut App) -> impl IntoElement {
+fn code_block_copy_action(
+    block: &CodeBlock,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let key = code_hash(block);
     let code = block.code().to_string();
     let state = window.use_keyed_state(("md-code-copy", key), cx, |_, _| CodeCopyState::default());
@@ -135,12 +137,10 @@ fn code_block_copy_action(block: &CodeBlock, window: &mut Window, cx: &mut App) 
             }
         })
         .child(
-            IconButton::new(("md-code-copy-btn", key), icon, label).on_click(
-                move |_, _, cx| {
-                    let text = code.clone();
-                    state_for_click.update(cx, |state, cx| state.copy(text, cx));
-                },
-            ),
+            IconButton::new(("md-code-copy-btn", key), icon, label).on_click(move |_, _, cx| {
+                let text = code.clone();
+                state_for_click.update(cx, |state, cx| state.copy(text, cx));
+            }),
         )
 }
 

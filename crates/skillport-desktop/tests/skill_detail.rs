@@ -196,11 +196,13 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
     );
     press(cx, "escape");
     shown(cx, "remove-installed-platform");
+    settle(cx, |cx| shell.central.read(cx).library().is_some());
     shown(cx, "detail-directory");
     assert!(cx.debug_bounds("detail-nested-file").is_none());
     let folder = cx.debug_bounds("detail-directory").unwrap().center();
     click(cx, folder.x, folder.y);
     shown(cx, "detail-nested-file");
+    let folder = cx.debug_bounds("detail-directory").unwrap().center();
     click(cx, folder.x, folder.y);
     redraw(cx);
     assert!(cx.debug_bounds("detail-nested-file").is_none());

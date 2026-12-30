@@ -352,9 +352,7 @@ fn shared_control_surfaces_stay_opaque_distinct_and_recede_when_disabled() {
 
 #[test]
 fn glass_modal_formula_and_markdown_surface_tokens_match_2_10_contract() {
-    use super::{
-        MarkdownAlertTone, Mode, DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR,
-    };
+    use super::{MarkdownAlertTone, Mode, DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR};
 
     assert_eq!(LIGHT_GLASS_FLOOR, 0xD0);
     assert_eq!(DARK_GLASS_CEILING, 0x68);
@@ -369,14 +367,8 @@ fn glass_modal_formula_and_markdown_surface_tokens_match_2_10_contract() {
         Tokens::dark().dialog_glass_surface(),
         Tint::rgba(0x0E0E0E, 0.62)
     );
-    assert_eq!(
-        Tokens::light().dialog_surface(),
-        Tint::rgba(0xFFFFFF, 0.92)
-    );
-    assert_eq!(
-        Tokens::dark().dialog_surface(),
-        Tint::rgba(0x161616, 0.91)
-    );
+    assert_eq!(Tokens::light().dialog_surface(), Tint::rgba(0xFFFFFF, 0.92));
+    assert_eq!(Tokens::dark().dialog_surface(), Tint::rgba(0x161616, 0.91));
     assert_eq!(
         Tokens::light().modal_card_surface(),
         Tint::rgba(0xFFFFFF, 0.28)
@@ -491,8 +483,15 @@ fn glass_modal_formula_and_markdown_surface_tokens_match_2_10_contract() {
                 m.alpha() > 0.0 && m.alpha() < 1.0,
                 "{mode:?} mica alert {tone:?} must be translucent: {m}"
             );
-            assert!(o.is_opaque(), "{mode:?} opaque alert {tone:?} must be solid: {o}");
-            assert_eq!(gpui::Rgba::from(o).a, 1.0, "{mode:?} opaque alert {tone:?} alpha");
+            assert!(
+                o.is_opaque(),
+                "{mode:?} opaque alert {tone:?} must be solid: {o}"
+            );
+            assert_eq!(
+                gpui::Rgba::from(o).a,
+                1.0,
+                "{mode:?} opaque alert {tone:?} alpha"
+            );
             assert_eq!(
                 o,
                 m.over(opaque.card_bg),

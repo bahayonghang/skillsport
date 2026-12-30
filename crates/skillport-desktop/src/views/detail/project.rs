@@ -219,16 +219,16 @@ impl ProjectPreview {
             cx,
         )
         .debug_selector(|| "project-preview-platforms".into())
-            .child(
-                div()
-                    .id("project-preview-platforms")
-                    .role(Role::Label)
-                    .aria_value(SharedString::from(names.join(", ")))
-                    .flex()
-                    .flex_wrap()
-                    .gap(spacing::XS)
-                    .children(names.into_iter().map(|name| Badge::new(name.to_owned()))),
-            )
+        .child(
+            div()
+                .id("project-preview-platforms")
+                .role(Role::Label)
+                .aria_value(SharedString::from(names.join(", ")))
+                .flex()
+                .flex_wrap()
+                .gap(spacing::XS)
+                .children(names.into_iter().map(|name| Badge::new(name.to_owned()))),
+        )
     }
 
     fn inspector(&mut self, read: &Preview, cx: &mut Context<Self>) -> AnyElement {

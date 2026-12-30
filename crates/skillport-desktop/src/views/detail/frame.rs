@@ -49,7 +49,13 @@ pub(super) fn section(title: SharedString, icon: KubaiIcon, border: Tint, cx: &A
                 .items_center()
                 .gap(spacing::SM)
                 .child(Icon::new(icon).size(size::ICON).text_color(tokens.muted))
-                .child(div().min_w_0().flex_1().text_role(TextRole::Title).child(title)),
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .text_role(TextRole::Title)
+                        .child(title),
+                ),
         )
 }
 
@@ -218,9 +224,15 @@ fn render_field(name: String, value: Value, cx: &App) -> Div {
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
-            div().text_role(TextRole::Code).child(text).into_any_element()
+            div()
+                .text_role(TextRole::Code)
+                .child(text)
+                .into_any_element()
         }
-        Value::String(text) => div().text_role(TextRole::Body).child(text).into_any_element(),
+        Value::String(text) => div()
+            .text_role(TextRole::Body)
+            .child(text)
+            .into_any_element(),
         other => div()
             .text_role(TextRole::Body)
             .child(badge_label(&other))
@@ -477,9 +489,8 @@ mod tests {
         assert!(all_keys.contains(&"tags".to_owned()));
 
         // Only duplicate name/description yields empty result -> card hides.
-        let dup_only = SkillDocument::parse(
-            "---\nname: own\ndescription: about own\n---\n# Body".to_owned(),
-        );
+        let dup_only =
+            SkillDocument::parse("---\nname: own\ndescription: about own\n---\n# Body".to_owned());
         assert!(filter_frontmatter_fields(
             &dup_only,
             &FrontmatterDedup {

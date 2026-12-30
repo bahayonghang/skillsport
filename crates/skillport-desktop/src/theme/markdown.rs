@@ -81,7 +81,11 @@ pub fn alert_text(tone: MarkdownAlertTone, tokens: &Tokens) -> Tint {
 }
 
 /// Build the container div for a GitHub Alert `block_surface`.
-pub fn alert_surface(tone: MarkdownAlertTone, tokens: &Tokens, header: impl gpui::IntoElement) -> Div {
+pub fn alert_surface(
+    tone: MarkdownAlertTone,
+    tokens: &Tokens,
+    header: impl gpui::IntoElement,
+) -> Div {
     div()
         .w_full()
         .flex()
@@ -256,7 +260,10 @@ mod tests {
         let h3 = tv.heading(3);
         assert_eq!(h3.text.color, Some(Hsla::from(tokens.ink)));
         assert_eq!(h3.text.font_weight, Some(SEMIBOLD));
-        assert_eq!(h3.text.font_size, Some(TextRole::Title.scaled_size().into()));
+        assert_eq!(
+            h3.text.font_size,
+            Some(TextRole::Title.scaled_size().into())
+        );
 
         for level in 4..=6 {
             let h = tv.heading(level);

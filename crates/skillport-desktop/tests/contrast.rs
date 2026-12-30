@@ -601,7 +601,12 @@ fn four_chains_pass_every_gate() {
                 (
                     format!("md-table-head/{list_label}"),
                     md_th,
-                    &[Role::Ink, Role::Muted, Role::AccentText, Role::SecondaryText][..],
+                    &[
+                        Role::Ink,
+                        Role::Muted,
+                        Role::AccentText,
+                        Role::SecondaryText,
+                    ][..],
                 ),
                 (
                     format!("md-code/{list_label}"),
@@ -617,7 +622,12 @@ fn four_chains_pass_every_gate() {
                 (
                     format!("md-blockquote/{list_label}"),
                     md_bq,
-                    &[Role::Ink, Role::Muted, Role::AccentText, Role::SecondaryText][..],
+                    &[
+                        Role::Ink,
+                        Role::Muted,
+                        Role::AccentText,
+                        Role::SecondaryText,
+                    ][..],
                 ),
             ] {
                 for &role in roles {
@@ -649,7 +659,13 @@ fn four_chains_pass_every_gate() {
                 };
                 let alert_label = format!("md-alert-{tone:?}/{list_label}");
                 for role in [Role::Ink, Role::Muted, fg_role] {
-                    gate.check(role.name(), tokens.get(role), &alert_label, alert_bg, TEXT_MIN);
+                    gate.check(
+                        role.name(),
+                        tokens.get(role),
+                        &alert_label,
+                        alert_bg,
+                        TEXT_MIN,
+                    );
                 }
             }
         }

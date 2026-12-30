@@ -454,7 +454,11 @@ fn project_preview_keeps_order_sizes_to_1320x860_and_collapses_frontmatter_with_
     cx.simulate_resize(gpui::size(px(1920.), px(1080.)));
     redraw(cx);
     tap(cx, format!("skill-card-name-{own}"));
-    for part in ["skill-markdown", "skill-frontmatter", "project-preview-files"] {
+    for part in [
+        "skill-markdown",
+        "skill-frontmatter",
+        "project-preview-files",
+    ] {
         wait(cx, part);
     }
 
@@ -478,7 +482,9 @@ fn project_preview_keeps_order_sizes_to_1320x860_and_collapses_frontmatter_with_
     tap(cx, "frontmatter-toggle");
     wait(cx, "frontmatter-body");
     let fm_texts = in_dialog(cx, "Label");
-    assert!(fm_texts.iter().any(|t| t == "ops") || cx.debug_bounds("frontmatter-badge-ops").is_some());
+    assert!(
+        fm_texts.iter().any(|t| t == "ops") || cx.debug_bounds("frontmatter-badge-ops").is_some()
+    );
     assert!(cx.debug_bounds("frontmatter-badge-Read").is_some());
     assert!(cx.debug_bounds("frontmatter-badge-Grep").is_some());
     assert!(cx.debug_bounds("frontmatter-field-name").is_none());

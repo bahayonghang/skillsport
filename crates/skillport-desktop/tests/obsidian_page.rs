@@ -81,6 +81,8 @@ impl Source for Vaults {
     }
 }
 
+static FONT_SCALE_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 fn wait(cx: &mut VisualTestContext, tag: &'static str) {
     for _ in 0..300 {
         redraw(cx);
@@ -99,6 +101,7 @@ fn tap(cx: &mut VisualTestContext, tag: &'static str) {
 
 #[gpui::test]
 fn navigate_search_read_and_import_a_vault_skill(cx: &mut TestAppContext) {
+    let _font = FONT_SCALE_LOCK.read().unwrap_or_else(|e| e.into_inner());
     cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();
     paths::set_app_data_dir_override(dir.path()).unwrap();
@@ -284,6 +287,7 @@ impl Source for BusyVaults {
 fn busy_obsidian_card_allows_whole_card_detail_while_locking_write_actions(
     cx: &mut TestAppContext,
 ) {
+    let _font = FONT_SCALE_LOCK.read().unwrap_or_else(|e| e.into_inner());
     cx.executor().allow_parking();
     let import_started = Arc::new(AtomicBool::new(false));
     let import_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -419,6 +423,7 @@ impl skillport_desktop::models::obsidian::Source for FlakyVault {
 fn obsidian_document_modal_uses_fixed_1320x860_elastic_reader_retry_and_epoch_close(
     cx: &mut TestAppContext,
 ) {
+    let _font = FONT_SCALE_LOCK.write().unwrap_or_else(|e| e.into_inner());
     use skillport_desktop::theme::{
         self,
         tokens::{size as token_size, Mode},
@@ -483,7 +488,10 @@ fn obsidian_document_modal_uses_fixed_1320x860_elastic_reader_retry_and_epoch_cl
             .filter(|q| q.border_color == want_hairline)
             .count()
     });
-    assert!(hairlines >= 1, "vault-reader-card must paint dialog hairline");
+    assert!(
+        hairlines >= 1,
+        "vault-reader-card must paint dialog hairline"
+    );
 
     // Narrow viewports and font scales stay inside modal bounds.
     for percent in [80_u16, 100_u16, 150_u16] {

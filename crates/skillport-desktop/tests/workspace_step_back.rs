@@ -194,6 +194,30 @@ fn has_fill(cx: &mut VisualTestContext, tint: Tint) -> bool {
     fills(cx).contains(&Hsla::from(tint))
 }
 
+/// Full-width overlay dimming passes below the title bar, excluding `divider`
+/// quads that share light `scrim()`'s RGB/alpha (`0x000000 @ 0.06`).
+fn scrim_passes(cx: &mut VisualTestContext, tint: Tint) -> usize {
+    redraw(cx);
+    let target = Hsla::from(tint);
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let vp_w = window.viewport_size().width.scale(scale);
+        let vp_h = window.viewport_size().height.scale(scale);
+        let title_h = size::TITLE_BAR.scale(scale);
+        let tol = gpui::px(1.).scale(scale);
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| {
+                quad.background.as_solid() == Some(target)
+                    && quad.bounds.origin.x <= tol
+                    && quad.bounds.size.width >= vp_w - tol
+                    && quad.bounds.size.height >= vp_h - title_h - tol
+            })
+            .count()
+    })
+}
+
 fn assert_glass_surface(cx: &mut VisualTestContext, expected: Tint) {
     let bounds = cx.debug_bounds("modal-surface").unwrap();
     assert!(!expected.is_opaque());
@@ -544,7 +568,7 @@ fn detail_stays_mounted_under_its_update_confirmation(cx: &mut TestAppContext) {
         cx.update(|window, cx| open_drawer(SkillKey::central("drawer-00"), window, cx));
         wait(cx, "detail-update");
         assert_workspace(cx, &label);
-        assert!(has_fill(cx, tokens.scrim()), "{label}: detail scrim");
+        assert_eq!(scrim_passes(cx, tokens.scrim()), 1, "{label}: detail scrim");
         assert_glass_surface(cx, tokens.dialog_surface());
 
         tap(cx, "detail-update");
@@ -555,9 +579,8 @@ fn detail_stays_mounted_under_its_update_confirmation(cx: &mut TestAppContext) {
             assert!(painted(cx, id), "{label}: {id}");
         }
         assert_workspace(cx, &label);
-        let scrim = Hsla::from(tokens.scrim());
         assert_eq!(
-            fills(cx).iter().filter(|fill| **fill == scrim).count(),
+            scrim_passes(cx, tokens.scrim()),
             1,
             "{label}: exactly one dimming pass"
         );
