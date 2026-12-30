@@ -349,3 +349,155 @@ fn shared_control_surfaces_stay_opaque_distinct_and_recede_when_disabled() {
         }
     }
 }
+
+#[test]
+fn glass_modal_formula_and_markdown_surface_tokens_match_2_10_contract() {
+    use super::{
+        MarkdownAlertTone, Mode, DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR,
+    };
+
+    assert_eq!(LIGHT_GLASS_FLOOR, 0xD0);
+    assert_eq!(DARK_GLASS_CEILING, 0x68);
+
+    assert_eq!(Tokens::light().scrim(), Tint::rgba(0x000000, 0.06));
+    assert_eq!(Tokens::dark().scrim(), Tint::rgba(0x000000, 0.12));
+    assert_eq!(
+        Tokens::light().dialog_glass_surface(),
+        Tint::rgba(0xFFFFFF, 0.64)
+    );
+    assert_eq!(
+        Tokens::dark().dialog_glass_surface(),
+        Tint::rgba(0x0E0E0E, 0.62)
+    );
+    assert_eq!(
+        Tokens::light().dialog_surface(),
+        Tint::rgba(0xFFFFFF, 0.92)
+    );
+    assert_eq!(
+        Tokens::dark().dialog_surface(),
+        Tint::rgba(0x161616, 0.91)
+    );
+    assert_eq!(
+        Tokens::light().modal_card_surface(),
+        Tint::rgba(0xFFFFFF, 0.28)
+    );
+    assert_eq!(
+        Tokens::dark().modal_card_surface(),
+        Tint::rgba(0xFFFFFF, 0.04)
+    );
+
+    assert_eq!(
+        Tokens::light().markdown_table_surface(),
+        Tint::rgba(0xFFFFFF, 0.24)
+    );
+    assert_eq!(
+        Tokens::dark().markdown_table_surface(),
+        Tint::rgba(0x000000, 0.16)
+    );
+    assert_eq!(
+        Tokens::light().markdown_table_head_surface(),
+        Tint::rgba(0x000000, 0.03)
+    );
+    assert_eq!(
+        Tokens::dark().markdown_table_head_surface(),
+        Tint::rgba(0xFFFFFF, 0.04)
+    );
+    assert_eq!(
+        Tokens::light().markdown_code_surface(),
+        Tint::rgba(0x000000, 0.03)
+    );
+    assert_eq!(
+        Tokens::dark().markdown_code_surface(),
+        Tint::rgba(0x000000, 0.22)
+    );
+    assert_eq!(
+        Tokens::light().markdown_inline_code_surface(),
+        Tint::rgba(0x7C6CE0, 0.11)
+    );
+    assert_eq!(
+        Tokens::dark().markdown_inline_code_surface(),
+        Tint::rgba(0x6A58D6, 0.18)
+    );
+    assert_eq!(
+        Tokens::light().markdown_inline_code_border(),
+        Tint::rgba(0x7C6CE0, 0.24)
+    );
+    assert_eq!(
+        Tokens::dark().markdown_inline_code_border(),
+        Tint::rgba(0xA79BFF, 0.26)
+    );
+    assert_eq!(
+        Tokens::light().markdown_blockquote_surface(),
+        Tint::rgba(0x0E6B47, 0.07)
+    );
+    assert_eq!(
+        Tokens::dark().markdown_blockquote_surface(),
+        Tint::rgba(0x62D9A6, 0.07)
+    );
+
+    for mode in [Mode::Light, Mode::Dark] {
+        let mica = Tokens::for_mode(mode);
+        let opaque = mica.opaque();
+        for (name, m, o, parent) in [
+            (
+                "table",
+                mica.markdown_table_surface(),
+                opaque.markdown_table_surface(),
+                opaque.card_bg,
+            ),
+            (
+                "table_head",
+                mica.markdown_table_head_surface(),
+                opaque.markdown_table_head_surface(),
+                opaque.markdown_table_surface(),
+            ),
+            (
+                "code",
+                mica.markdown_code_surface(),
+                opaque.markdown_code_surface(),
+                opaque.card_bg,
+            ),
+            (
+                "inline_code_surface",
+                mica.markdown_inline_code_surface(),
+                opaque.markdown_inline_code_surface(),
+                opaque.card_bg,
+            ),
+            (
+                "inline_code_border",
+                mica.markdown_inline_code_border(),
+                opaque.markdown_inline_code_border(),
+                opaque.card_bg,
+            ),
+            (
+                "blockquote",
+                mica.markdown_blockquote_surface(),
+                opaque.markdown_blockquote_surface(),
+                opaque.card_bg,
+            ),
+        ] {
+            assert!(
+                m.alpha() > 0.0 && m.alpha() < 1.0,
+                "{mode:?} mica {name} must be translucent: {m}"
+            );
+            assert!(o.is_opaque(), "{mode:?} opaque {name} must be solid: {o}");
+            assert_eq!(gpui::Rgba::from(o).a, 1.0, "{mode:?} opaque {name} alpha");
+            assert_eq!(o, m.over(parent), "{mode:?} opaque {name} composite");
+        }
+        for tone in MarkdownAlertTone::ALL {
+            let m = mica.markdown_alert_surface(tone);
+            let o = opaque.markdown_alert_surface(tone);
+            assert!(
+                m.alpha() > 0.0 && m.alpha() < 1.0,
+                "{mode:?} mica alert {tone:?} must be translucent: {m}"
+            );
+            assert!(o.is_opaque(), "{mode:?} opaque alert {tone:?} must be solid: {o}");
+            assert_eq!(gpui::Rgba::from(o).a, 1.0, "{mode:?} opaque alert {tone:?} alpha");
+            assert_eq!(
+                o,
+                m.over(opaque.card_bg),
+                "{mode:?} opaque alert {tone:?} composite"
+            );
+        }
+    }
+}

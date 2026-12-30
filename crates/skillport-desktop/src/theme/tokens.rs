@@ -17,8 +17,8 @@ use gpui::{Fill, Hsla, Rgba};
 
 /// Polarity-safe channel clamp bounds and premultiplied base opacities shared
 /// by the scene blur rasterizer and the contrast gate.
-pub const LIGHT_GLASS_FLOOR: u8 = 0xB8;
-pub const DARK_GLASS_CEILING: u8 = 0x60;
+pub const LIGHT_GLASS_FLOOR: u8 = 0xD0;
+pub const DARK_GLASS_CEILING: u8 = 0x68;
 pub const LIGHT_GLASS_BASE_ALPHA: f32 = 0.42;
 pub const DARK_GLASS_BASE_ALPHA: f32 = 0.48;
 
@@ -513,9 +513,9 @@ impl Tokens {
     /// One light dimming pass, including when the panel itself is solid.
     pub fn scrim(&self) -> Tint {
         if self.is_dark() {
-            Tint::rgba(0x000000, 0.14)
+            Tint::rgba(0x000000, 0.12)
         } else {
-            Tint::rgba(0x000000, 0.08)
+            Tint::rgba(0x000000, 0.06)
         }
     }
 
@@ -536,9 +536,9 @@ impl Tokens {
         if self.is_opaque_chain() {
             self.flyout()
         } else if self.is_dark() {
-            Tint::rgba(0x161616, 0.74)
+            Tint::rgba(0x0E0E0E, 0.62)
         } else {
-            Tint::rgba(0xFFFFFF, 0.76)
+            Tint::rgba(0xFFFFFF, 0.64)
         }
     }
 
@@ -548,9 +548,9 @@ impl Tokens {
         if self.is_opaque_chain() {
             self.card_bg
         } else if self.is_dark() {
-            Tint::rgba(0xFFFFFF, 0.05)
+            Tint::rgba(0xFFFFFF, 0.04)
         } else {
-            Tint::rgba(0xFFFFFF, 0.36)
+            Tint::rgba(0xFFFFFF, 0.28)
         }
     }
 
@@ -672,6 +672,11 @@ impl Tokens {
         shade.over(fill)
     }
 
+    /// Whether this token set uses dark polarity.
+    pub fn is_dark_mode(&self) -> bool {
+        self.is_dark()
+    }
+
     /// Whether this is a dark set: dark `window-bg` is below mid grey.
     fn is_dark(&self) -> bool {
         self.window_bg
@@ -753,6 +758,9 @@ pub use ballast::{BallastPalette, BallastTone};
 
 /// Shared button / inline-control surface derivation on [`Tokens`].
 mod controls;
+/// Translucent Markdown and GitHub Alert surface derivation on [`Tokens`].
+mod markdown;
+pub use markdown::MarkdownAlertTone;
 
 /// `SkillCard` list row / grid card geometry (`DESIGN.md` "Skill List &
 /// Cards"; W2-01). Kept in its own file so page tickets editing `size` do not

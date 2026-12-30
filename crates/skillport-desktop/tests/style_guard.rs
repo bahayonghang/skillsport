@@ -687,6 +687,10 @@ fn production_files(root: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn production_sources_follow_the_style_contract() {
+    assert!(
+        ALLOW.is_empty(),
+        "style_guard ALLOW must remain empty: {ALLOW:?}"
+    );
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let files = production_files(&root);
     assert!(files.len() > 10, "found only {} source files", files.len());

@@ -18,6 +18,9 @@ use crate::theme::tokens::{
 };
 use crate::ui::GlassFailure::{self, *};
 
+/// Mild chroma boost preserving hue inside the polarity-safe glass clamp.
+pub(crate) const GLASS_VIBRANCY: f32 = 1.30;
+
 type Rect = Bounds<ScaledPixels>;
 
 enum Draw {
@@ -256,7 +259,6 @@ impl Frame {
         // Blur in premultiplied BGRA so transparent regions preserve Mica tint
         // without dark fringes, then convert back to straight alpha for GPUI.
         let mut result = imageops::blur(&pm_image, 12. * self.scale / pixels.step);
-        const GLASS_VIBRANCY: f32 = 1.20;
         let (floor, ceiling) = if is_dark {
             (0., f32::from(DARK_GLASS_CEILING))
         } else {
