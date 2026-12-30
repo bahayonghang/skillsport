@@ -722,3 +722,88 @@ fn editing_a_preview_releases_the_snapshot_before_submitting_a_new_branch(cx: &m
         "preview:https://github.com/sample/tools:main"
     );
 }
+
+#[gpui::test]
+fn marketplace_detail_modal_aligns_1320x860_glass_cards_and_narrow_bounds(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::theme::{
+        self,
+        tokens::{size as token_size, Mode},
+        typography::{FontPreference, FontScale},
+        Appearance,
+    };
+    cx.executor().allow_parking();
+    let source = Arc::new(Fixture::default());
+    let (_h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            start: Route::Marketplace,
+            marketplace: Some(source),
+            ..Default::default()
+        },
+    );
+    cx.update(|_, cx| {
+        theme::set_appearance(
+            Appearance {
+                backdrop: skillport_desktop::platform::material::Backdrop::Opaque,
+                mode: Mode::Dark,
+            },
+            cx,
+        )
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1920.), gpui::px(1080.)));
+    tap(cx, "market-official");
+    tap(cx, "market-repo-0");
+    tap(cx, "skill-card-name-github:microsoft/azure-skills:one");
+    wait(cx, "market-markdown");
+
+    let surface = cx.debug_bounds("modal-surface").unwrap();
+    assert!(
+        (surface.size.width - token_size::DETAIL_DIALOG_W).abs() <= gpui::px(1.)
+            && (surface.size.height - token_size::DETAIL_DIALOG_H).abs() <= gpui::px(1.),
+        "marketplace detail modal must clamp to 1320x860 at 1920x1080: {surface:?}"
+    );
+    let tokens = theme::Appearance {
+        backdrop: skillport_desktop::platform::material::Backdrop::Opaque,
+        mode: Mode::Dark,
+    }
+    .tokens();
+    let want_hairline = gpui::Hsla::from(tokens.surface_hairline(tokens.dialog_ground()));
+    let card_hairlines = cx.update(|w, _| {
+        w.painted_quads()
+            .iter()
+            .filter(|q| q.border_color == want_hairline)
+            .count()
+    });
+    assert!(
+        card_hairlines >= 2,
+        "reader and metadata cards must paint surface_hairline(dialog_ground()), found {card_hairlines}"
+    );
+    assert!(cx.debug_bounds("market-reader-card").is_some());
+
+    for percent in [80_u16, 100_u16, 150_u16] {
+        cx.update(|_, cx| {
+            theme::set_font_preference(
+                FontPreference {
+                    scale: FontScale::from_percent(percent).unwrap(),
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        for (vw, vh) in [(760., 480.), (1024., 640.)] {
+            cx.simulate_resize(gpui::size(gpui::px(vw), gpui::px(vh)));
+            redraw(cx);
+            let modal = cx.debug_bounds("modal-surface").unwrap();
+            let reader = cx.debug_bounds("market-reader-card").unwrap();
+            assert!(
+                reader.right() <= modal.right() + gpui::px(1.) && reader.size.width > gpui::px(100.),
+                "{percent}% {vw}x{vh}: reader overflows modal: reader={reader:?}, modal={modal:?}"
+            );
+        }
+    }
+    cx.update(|_, cx| theme::set_font_preference(FontPreference::default(), cx));
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+}

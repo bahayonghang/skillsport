@@ -30,7 +30,7 @@ pub(super) fn open(shared: Shared, entry: Entry, w: &mut Window, cx: &mut App) {
     ui::Dialog::new(KEY, title)
         .fixed_height()
         .dismiss_on_backdrop()
-        .width(size::DETAIL_W)
+        .width(size::DETAIL_DIALOG_W)
         .max_height(size::DETAIL_DIALOG_H)
         .body(view)
         .on_close(move |_, cx| model.update(cx, |m, cx| m.close_detail(cx)))
@@ -57,9 +57,11 @@ pub(super) fn install(s: &Shared, entry: Entry, w: &mut Window, cx: &mut App) {
 
 impl Render for Detail {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tokens = theme::tokens(cx);
+        let hairline = tokens.surface_hairline(tokens.dialog_ground());
         let data = self.shared.model.read(cx).detail.body.clone();
         let mut aside = column()
-            .w(size::DETAIL_ASIDE)
+            .w_full()
             .h_full()
             .child(note(t(k::previewPublisher), cx))
             .child(self.entry.publisher.clone())
@@ -112,13 +114,29 @@ impl Render for Detail {
                     );
                 }
                 body = body.child(
-                    if self.raw {
-                        tagged("market-source", self.reader.source(&doc.raw, w, cx))
-                    } else {
-                        tagged("market-markdown", self.reader.preview(&doc.markdown, cx))
-                    }
-                    .flex_1()
-                    .min_h_0(),
+                    div()
+                        .debug_selector(|| "market-reader-card".into())
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .w_full()
+                        .bg(tokens.modal_card_surface())
+                        .border_1()
+                        .border_color(hairline)
+                        .rounded(theme::tokens::radius::CARD)
+                        .p(spacing::XL)
+                        .overflow_hidden()
+                        .child(
+                            if self.raw {
+                                tagged("market-source", self.reader.source(&doc.raw, w, cx))
+                            } else {
+                                tagged("market-markdown", self.reader.preview(&doc.markdown, cx))
+                            }
+                            .flex_1()
+                            .min_h_0(),
+                        ),
                 );
             }
         }
@@ -202,14 +220,22 @@ impl Render for Detail {
         }
         row()
             .size_full()
-            .p(spacing::LG)
-            .gap(spacing::XL)
-            .child(body)
+            .min_w_0()
+            .p(spacing::XL)
+            .gap(spacing::LG)
+            .child(body.min_w_0())
             .child(
                 div()
                     .id("market-detail-metadata")
+                    .w(size::DETAIL_ASIDE)
                     .h_full()
                     .flex_shrink_0()
+                    .min_w_0()
+                    .bg(tokens.modal_card_surface())
+                    .border_1()
+                    .border_color(hairline)
+                    .rounded(theme::tokens::radius::CARD)
+                    .p(spacing::LG)
                     .overflow_y_scroll()
                     .child(aside),
             )

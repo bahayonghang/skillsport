@@ -368,3 +368,153 @@ fn busy_obsidian_card_allows_whole_card_detail_while_locking_write_actions(
     }
     support::shell::settle(cx, |_| imported.load(Ordering::Acquire));
 }
+
+struct FlakyVault {
+    fail_read: AtomicBool,
+}
+
+impl skillport_desktop::models::obsidian::Source for FlakyVault {
+    fn run(&self, r: Request) -> CoreFuture<Reply> {
+        let fail = self.fail_read.load(Ordering::Acquire);
+        Box::pin(async move {
+            match r {
+                Request::Vaults => Ok(Reply::Vaults(vec![ObsidianVault {
+                    id: "a".into(),
+                    name: "Alpha".into(),
+                    skill_count: 1,
+                    path: "/notes/a".into(),
+                }])),
+                Request::Skills(id) if id == "a" => Ok(Reply::Skills(Skills {
+                    rows: vec![ObsidianSkill {
+                        id: "a-long".into(),
+                        name: "long-doc".into(),
+                        description: Some("Long document preview".into()),
+                        file_path: "/notes/a/.skills/long/SKILL.md".into(),
+                        dir_path: "/notes/a/.skills/long".into(),
+                        platform_id: "obsidian".into(),
+                        platform_name: "Obsidian".into(),
+                        project_path: "/notes/a".into(),
+                        project_name: "Alpha".into(),
+                        is_already_central: false,
+                    }],
+                    summaries: Default::default(),
+                })),
+                Request::Read(_) if fail => Err(skillport_core::ipc_error::IpcError::new(
+                    "obsidian_read_failed",
+                    "read failed",
+                    true,
+                )),
+                Request::Read(_) => Ok(Reply::Document(
+                    (0..80)
+                        .map(|i| format!("Line {i}: obsidian glass preview scrolling check.\n\n"))
+                        .collect(),
+                )),
+                _ => panic!("unexpected FlakyVault request"),
+            }
+        })
+    }
+}
+
+#[gpui::test]
+fn obsidian_document_modal_uses_fixed_1320x860_elastic_reader_retry_and_epoch_close(
+    cx: &mut TestAppContext,
+) {
+    use skillport_desktop::theme::{
+        self,
+        tokens::{size as token_size, Mode},
+        typography::{FontPreference, FontScale},
+        Appearance,
+    };
+    cx.executor().allow_parking();
+    let source = Arc::new(FlakyVault {
+        fail_read: AtomicBool::new(true),
+    });
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            obsidian: Some(source.clone()),
+            ..Default::default()
+        },
+    );
+    cx.update(|_, cx| {
+        theme::set_appearance(
+            Appearance {
+                backdrop: skillport_desktop::platform::material::Backdrop::Opaque,
+                mode: Mode::Dark,
+            },
+            cx,
+        )
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1920.), gpui::px(1080.)));
+    tap(cx, "nav-obsidian");
+    wait(cx, "skill-card-a-long");
+    tap(cx, "skill-card-name-a-long");
+    wait(cx, "vault-read-error");
+    assert_eq!(support::ui::modal_ids(cx), ["vault-document"]);
+
+    // Retry recovers into the elastic glass reader card.
+    source.fail_read.store(false, Ordering::Release);
+    tap(cx, "vault-read-retry");
+    wait(cx, "vault-markdown");
+
+    let surface = cx.debug_bounds("modal-surface").unwrap();
+    assert!(
+        (surface.size.width - token_size::DETAIL_DIALOG_W).abs() <= gpui::px(1.)
+            && (surface.size.height - token_size::DETAIL_DIALOG_H).abs() <= gpui::px(1.),
+        "obsidian document modal must be fixed-height 1320x860 at 1920x1080: {surface:?}"
+    );
+    let md = cx.debug_bounds("vault-markdown").unwrap();
+    assert!(
+        md.size.height > gpui::px(500.),
+        "vault-markdown must grow elastically beyond legacy 280 px cap: {md:?}"
+    );
+    assert!(cx.debug_bounds("vault-reader-card").is_some());
+
+    // Verify surface_hairline(dialog_ground()) is painted on the glass card.
+    let tokens = theme::Appearance {
+        backdrop: skillport_desktop::platform::material::Backdrop::Opaque,
+        mode: Mode::Dark,
+    }
+    .tokens();
+    let want_hairline = gpui::Hsla::from(tokens.surface_hairline(tokens.dialog_ground()));
+    let hairlines = cx.update(|w, _| {
+        w.painted_quads()
+            .iter()
+            .filter(|q| q.border_color == want_hairline)
+            .count()
+    });
+    assert!(hairlines >= 1, "vault-reader-card must paint dialog hairline");
+
+    // Narrow viewports and font scales stay inside modal bounds.
+    for percent in [80_u16, 100_u16, 150_u16] {
+        cx.update(|_, cx| {
+            theme::set_font_preference(
+                FontPreference {
+                    scale: FontScale::from_percent(percent).unwrap(),
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        for (vw, vh) in [(760., 480.), (1024., 640.)] {
+            cx.simulate_resize(gpui::size(gpui::px(vw), gpui::px(vh)));
+            redraw(cx);
+            let modal = cx.debug_bounds("modal-surface").unwrap();
+            let card = cx.debug_bounds("vault-reader-card").unwrap();
+            assert!(
+                card.right() <= modal.right() + gpui::px(1.)
+                    && card.bottom() <= modal.bottom() + gpui::px(1.),
+                "{percent}% {vw}x{vh}: card overflows modal: card={card:?}, modal={modal:?}"
+            );
+        }
+    }
+    cx.update(|_, cx| theme::set_font_preference(FontPreference::default(), cx));
+
+    // Epoch bump via set_local(false) closes the read-only modal automatically.
+    h.obsidian.update(cx, |m, cx| m.set_local(false, cx));
+    redraw(cx);
+    assert!(
+        support::ui::modal_ids(cx).is_empty(),
+        "obsidian document modal must close on epoch change"
+    );
+}
