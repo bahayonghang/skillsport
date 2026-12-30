@@ -103,10 +103,9 @@ macro_rules! define_kubai_icons {
             pub fn from_asset_path(path: &str) -> Option<(Self, KubaiVariant)> {
                 let (variant, rest) = if let Some(r) = path.strip_prefix("kubai/line/outline/") {
                     (KubaiVariant::Outline, r)
-                } else if let Some(r) = path.strip_prefix("kubai/line/line-duo/") {
-                    (KubaiVariant::LineDuo, r)
                 } else {
-                    return None;
+                    let r = path.strip_prefix("kubai/line/line-duo/")?;
+                    (KubaiVariant::LineDuo, r)
                 };
                 let slug = rest.strip_suffix(".svg")?;
                 let icon = match slug {

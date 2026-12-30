@@ -300,7 +300,9 @@ mod tests {
                     assert_eq!(img.size(0), size(DevicePixels(dim), DevicePixels(dim)));
                     let pixels = img.as_bytes(0).expect("frame bytes");
                     let max_alpha = pixels
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .map(|bgra| bgra[3])
                         .max()
                         .unwrap_or(0);
@@ -327,11 +329,15 @@ mod tests {
                             .expect("render outline");
                         let outline_pixels = outline_img.as_bytes(0).expect("outline frame bytes");
                         let soft_light = pixels
-                            .chunks_exact(4)
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
                             .filter(|bgra| (80..=135).contains(&bgra[3]))
                             .count();
                         let soft_fill = pixels
-                            .chunks_exact(4)
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
                             .filter(|bgra| (35..=70).contains(&bgra[3]))
                             .count();
                         if has_light || global_sidebar.contains(&icon) {
