@@ -15,6 +15,7 @@ function nsisData(identity) {
         version: "2.0.0",
         mainBinaryPath: "C:\\stage\\skillport.exe",
         binaries: { "C:\\stage\\skillport-cli.exe": "skillport-cli.exe" },
+        resources: { "C:\\stage\\THIRD-PARTY-NOTICES.txt": ["THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES.txt"] },
         licensePath: "C:\\stage\\license_file",
         installerIconPath: "C:\\repo\\packaging\\icons\\icon.ico",
         installerHooksPath: "C:\\stage\\installer-hooks.nsh",
@@ -143,6 +144,10 @@ describe("release-identity NSIS installer", () => {
         expect(rendered).toContain('File /a "/oname=skillport-cli.exe" "C:\\stage\\skillport-cli.exe"');
         expect(rendered).toContain('Delete "$INSTDIR\\skillport-cli.exe"');
         expect(rendered).not.toContain("release-signature-verifier.exe");
+    });
+    it("installs and removes THIRD-PARTY-NOTICES.txt in $INSTDIR", () => {
+        expect(rendered).toContain('File /a "/oname=THIRD-PARTY-NOTICES.txt" "C:\\stage\\THIRD-PARTY-NOTICES.txt"');
+        expect(rendered).toContain('Delete "$INSTDIR\\THIRD-PARTY-NOTICES.txt"');
     });
     // GPUI does not use WebView2; spec §6.3 item 4 is the installer hook.
     it("compiles WebView2 out and includes the SkillPort installer hooks", () => {

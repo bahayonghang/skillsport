@@ -30,11 +30,9 @@ macro_rules! define_shell_glyphs {
 }
 
 define_shell_glyphs!([
-    AppWindow,
     ArrowUpRight,
     Blocks,
     BrushCleaning,
-    Cable,
     CircleAlert,
     CircleArrowUp,
     CircleCheck,
@@ -44,17 +42,13 @@ define_shell_glyphs!([
     FolderSearch,
     Gauge,
     GitBranch,
-    Languages,
     Layers,
     Library,
-    PanelsTopLeft,
     Pin,
     Sparkles,
     Store,
-    SunMoon,
     Tags,
     Terminal,
-    Type,
 ]);
 
 impl From<IconName> for UiGlyph {
@@ -122,7 +116,10 @@ impl AssetSource for AppAssets {
         if let Some(bytes) = platform_icon::load_asset(path) {
             return Ok(Some(bytes));
         }
-        gpui_kit::assets::Assets.load(path)
+        match gpui_kit::assets::Assets.load(path) {
+            Ok(bytes) => Ok(bytes),
+            Err(_) => Ok(None),
+        }
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -181,7 +178,9 @@ mod tests {
     #[test]
     fn retired_shell_glyphs_are_removed_from_manifest_and_unserved_when_not_default() {
         let retired = [
+            Glyph::AppWindow,
             Glyph::ArrowUpDown,
+            Glyph::Cable,
             Glyph::ChartColumn,
             Glyph::ChevronsDownUp,
             Glyph::ChevronsLeftRight,
@@ -189,11 +188,15 @@ mod tests {
             Glyph::CloudDownload,
             Glyph::Gem,
             Glyph::House,
+            Glyph::Languages,
             Glyph::PackageCheck,
+            Glyph::PanelsTopLeft,
             Glyph::PinOff,
             Glyph::ScrollText,
             Glyph::Server,
+            Glyph::SunMoon,
             Glyph::Tag,
+            Glyph::Type,
         ];
         for glyph in retired {
             assert!(
@@ -204,24 +207,10 @@ mod tests {
             let in_defaults = matches!(gpui_kit::assets::Assets.load(path.as_ref()), Ok(Some(_)));
             if !in_defaults {
                 assert!(
-                    !matches!(AppAssets.load(path.as_ref()), Ok(Some(_))),
-                    "retired non-default glyph {path} must no longer be served"
+                    matches!(AppAssets.load(path.as_ref()), Ok(None)),
+                    "retired non-default glyph {path} must return Ok(None)"
                 );
             }
-        }
-        // Keep the 6 Settings glyphs reserved for Worker 2B / #204.
-        for glyph in [
-            Glyph::AppWindow,
-            Glyph::Cable,
-            Glyph::Languages,
-            Glyph::PanelsTopLeft,
-            Glyph::SunMoon,
-            Glyph::Type,
-        ] {
-            assert!(
-                SHELL_GLYPHS.contains(&glyph),
-                "Settings glyph {glyph:?} must remain in SHELL_GLYPHS"
-            );
         }
     }
 

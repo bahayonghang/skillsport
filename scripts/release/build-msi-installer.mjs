@@ -110,6 +110,25 @@ export function wixBinary(identity, name, binaryPath) {
 }
 
 /**
+ * Deterministic WiX component metadata for a static root-level resource such
+ * as `THIRD-PARTY-NOTICES.txt`.
+ */
+export function wixResource(identity, name, resourcePath) {
+  const sanitized = name.replace(/[^A-Za-z0-9_]/g, "_");
+  const id = `Res_${sanitized}`;
+  const guid = uuidV5(TAURI_UUID_NAMESPACE, `${identity.identifier}.resource.${name}`);
+  return {
+    guid,
+    path: resourcePath,
+    id,
+    xml:
+      `<Component Id="${id}" Guid="${guid}" Win64="$(var.Win64)">\n` +
+      `                <File Id="File_${id}" Source="${resourcePath}" KeyPath="yes"/>\n` +
+      `            </Component>`,
+  };
+}
+
+/**
  * The handlebars data tauri-bundler 2.11.0 builds for the 1.x WiX config
  * (`wix.language`, `wix.upgradeCode`, no fragments, no elevated update task),
  * without WebView2 and with `componentRefs` naming the cleanup component.
@@ -119,6 +138,7 @@ export function buildWixTemplateData({
   version,
   mainBinaryPath,
   binaries = [],
+  resources = [],
   iconPath,
   licenseRtfPath,
   componentRefs,
@@ -138,8 +158,8 @@ export function buildWixTemplateData({
     path_component_guid: pathGuid,
     shortcut_guid: pathGuid,
     binaries,
-    resources: "",
-    resource_file_ids: [],
+    resources: resources.map((resource) => resource.xml).join("\n            "),
+    resource_file_ids: resources.map((resource) => resource.id),
     merge_modules: [],
     main_binary_name: identity.mainBinaryName,
     main_binary_path: mainBinaryPath,
@@ -191,7 +211,7 @@ function run(tool, args, cwd, env) {
 
 /** Stage, render, compile and link the MSI for `identity`. Returns `outputPath`. */
 export function buildMsiInstaller(
-  { identity, binary, extraBinaries = [], version, stagingRoot, outputPath },
+  { identity, binary, extraBinaries = [], extraResources = [], version, stagingRoot, outputPath },
   env = process.env,
 ) {
   const wix = resolveWixToolset(env);
@@ -209,6 +229,12 @@ export function buildMsiInstaller(
     fs.copyFileSync(extra.path, staged);
     return wixBinary(identity, extra.name, staged);
   });
+  const resources = extraResources.map((resource) => {
+    const targetName = resource.name ?? path.basename(resource.path);
+    const staged = path.join(staging, targetName);
+    fs.copyFileSync(resource.path, staged);
+    return wixResource(identity, targetName, staged);
+  });
   const iconPath = path.join(staging, "icon.ico");
   fs.copyFileSync(path.join(REPO_ROOT, identity.icon), iconPath);
   let licenseRtfPath;
@@ -222,6 +248,7 @@ export function buildMsiInstaller(
     version,
     mainBinaryPath,
     binaries,
+    resources,
     iconPath,
     licenseRtfPath,
     componentRefs: [CLEANUP_COMPONENT_ID],

@@ -35,12 +35,14 @@
       "libvulkan1"
     ],
     "files": {
-      "com.bahayonghang.skillport.metainfo.xml": "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml"
+      "com.bahayonghang.skillport.metainfo.xml": "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml",
+      "../../THIRD-PARTY-NOTICES.txt": "/usr/share/doc/skill-port/THIRD-PARTY-NOTICES.txt"
     }
   },
   "appimage": {
     "files": {
-      "com.bahayonghang.skillport.metainfo.xml": "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml"
+      "com.bahayonghang.skillport.metainfo.xml": "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml",
+      "../../THIRD-PARTY-NOTICES.txt": "/usr/share/doc/skill-port/THIRD-PARTY-NOTICES.txt"
     }
   }
 }

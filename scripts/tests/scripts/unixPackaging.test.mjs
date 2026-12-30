@@ -49,6 +49,7 @@ const CANONICAL_IDENTITY = {
 };
 const desktopAppId = readRepo("crates/skillport-desktop/src/app.rs").match(/pub const APP_ID: &str = "([^"]+)"/)?.[1];
 const METAINFO_DEST = "/usr/share/metainfo/com.bahayonghang.skillport.metainfo.xml";
+const NOTICES_DEST = "/usr/share/doc/skill-port/THIRD-PARTY-NOTICES.txt";
 function decodeXmlEntities(text) {
     return text
         .replace(/&lt;/g, "<")
@@ -189,9 +190,10 @@ describe("macOS packaging configuration", () => {
         expect(config.identifier).toBe(CANONICAL_IDENTITY.identifier);
         expect(config.formats).toEqual(["app", "dmg"]);
         expect(config.binaries).toEqual([{ path: "skillport", main: true }, { path: "skillport-cli" }]);
-        for (const relative of [...config.icons, config.licenseFile, config.macos?.infoPlistPath ?? ""]) {
+        for (const relative of [...config.icons, config.licenseFile, ...(config.resources ?? []), config.macos?.infoPlistPath ?? ""]) {
             expect(fs.existsSync(path.resolve(repoRoot, "packaging/macos", relative)), relative).toBe(true);
         }
+        expect(config.resources).toEqual(["../../THIRD-PARTY-NOTICES.txt"]);
         expect(config.icons.every((icon) => icon.endsWith(".icns"))).toBe(true);
     });
     it("registers the skillport URL scheme in Info.plist", () => {
@@ -255,10 +257,11 @@ describe("Linux packaging configuration", () => {
         }
         expect(config.icons.every((icon) => icon.endsWith(".png"))).toBe(true);
     });
-    it("installs the AppStream metainfo in the deb and the AppImage", () => {
+    it("installs the AppStream metainfo and THIRD-PARTY-NOTICES.txt in the deb and the AppImage", () => {
         const source = "com.bahayonghang.skillport.metainfo.xml";
-        expect(config.deb?.files).toEqual({ [source]: METAINFO_DEST });
-        expect(config.appimage?.files).toEqual({ [source]: METAINFO_DEST });
+        const expected = { [source]: METAINFO_DEST, "../../THIRD-PARTY-NOTICES.txt": NOTICES_DEST };
+        expect(config.deb?.files).toEqual(expected);
+        expect(config.appimage?.files).toEqual(expected);
     });
     it("ships a static desktop entry that handles skillport:// links", () => {
         const text = readRepo("packaging/linux/skillport.desktop");
@@ -330,6 +333,7 @@ describe("Unix packaging plan", () => {
             outDir: path.join(work, "out"),
             formats: ["app", "dmg"],
             licenseFile: repoPath("LICENSE"),
+            resources: [repoPath("THIRD-PARTY-NOTICES.txt")],
             icons: [repoPath("packaging", "icons", "icon.icns")],
             macos: { minimumSystemVersion: "10.15", infoPlistPath: repoPath("packaging", "macos", "Info.plist") },
         });
@@ -364,9 +368,17 @@ describe("Unix packaging plan", () => {
             deb: {
                 packageName: "skill-port",
                 desktopTemplate: repoPath("packaging", "linux", "skillport.desktop"),
-                files: { [repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml")]: METAINFO_DEST },
+                files: {
+                    [repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml")]: METAINFO_DEST,
+                    [repoPath("THIRD-PARTY-NOTICES.txt")]: NOTICES_DEST,
+                },
             },
-            appimage: { files: { [repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml")]: METAINFO_DEST } },
+            appimage: {
+                files: {
+                    [repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml")]: METAINFO_DEST,
+                    [repoPath("THIRD-PARTY-NOTICES.txt")]: NOTICES_DEST,
+                },
+            },
         });
         expect(plan.commands).toEqual([
             { command: "cargo", args: ["packager", "--config", plan.packagerConfigPath] },
@@ -431,6 +443,7 @@ describe("Unix packaging plan", () => {
                 mode: "644",
             },
             { source: repoPath("packaging", "linux", "com.bahayonghang.skillport.metainfo.xml"), dest: METAINFO_DEST, mode: "644" },
+            { source: repoPath("THIRD-PARTY-NOTICES.txt"), dest: NOTICES_DEST, mode: "644" },
             { source: repoPath("packaging", "icons", "32x32.png"), dest: "/usr/share/icons/hicolor/32x32/apps/skillport.png", mode: "644" },
             { source: repoPath("packaging", "icons", "128x128.png"), dest: "/usr/share/icons/hicolor/128x128/apps/skillport.png", mode: "644" },
             {

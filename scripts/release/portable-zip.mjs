@@ -75,10 +75,17 @@ export function createZip(entries) {
   return Buffer.concat([...locals, centralDirectory, end]);
 }
 
-/** Write the portable ZIP holding `binary` as `<mainBinaryName>.exe`. */
-export function writePortableZip({ binary, mainBinaryName, outputPath }) {
-  const data = fs.readFileSync(binary);
-  const zip = createZip([{ name: `${mainBinaryName}.exe`, data, modified: fs.statSync(binary).mtime }]);
+/** Write the portable ZIP holding `binary` as `<mainBinaryName>.exe` and optional notice file. */
+export function writePortableZip({ binary, mainBinaryName, noticesPath, outputPath }) {
+  const entries = [{ name: `${mainBinaryName}.exe`, data: fs.readFileSync(binary), modified: fs.statSync(binary).mtime }];
+  if (noticesPath) {
+    entries.push({
+      name: path.basename(noticesPath),
+      data: fs.readFileSync(noticesPath),
+      modified: fs.statSync(noticesPath).mtime,
+    });
+  }
+  const zip = createZip(entries);
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, zip);
   return outputPath;

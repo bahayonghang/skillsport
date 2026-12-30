@@ -10,6 +10,7 @@
   "publisher": "bahayonghang",
   "category": "DeveloperTool",
   "licenseFile": "../../LICENSE",
+  "resources": ["../../THIRD-PARTY-NOTICES.txt"],
   "icons": ["../icons/icon.icns"],
   "formats": ["app", "dmg"],
   "binaries": [{ "path": "skillport", "main": true }, { "path": "skillport-cli" }],

@@ -152,6 +152,23 @@ describe("portable ZIP", () => {
         const entry = { name: "skillport.exe", data: Buffer.from("same"), modified: new Date(2026, 0, 2, 3, 4, 6) };
         expect(createZip([entry]).equals(createZip([entry]))).toBe(true);
     });
+    it("bundles THIRD-PARTY-NOTICES.txt beside skillport.exe when provided", () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillport-zip-notices-"));
+        try {
+            const binary = path.join(dir, "skillport.exe");
+            const notices = path.join(dir, "THIRD-PARTY-NOTICES.txt");
+            const outputPath = path.join(dir, "out.zip");
+            fs.writeFileSync(binary, Buffer.from("MZportable"));
+            fs.writeFileSync(notices, "kubai-icons MIT");
+            zipModule.writePortableZip({ binary, mainBinaryName: "skillport", noticesPath: notices, outputPath });
+            const entries = readZip(fs.readFileSync(outputPath));
+            expect(entries.map((entry) => entry.name)).toEqual(["skillport.exe", "THIRD-PARTY-NOTICES.txt"]);
+            expect(entries[1].data.toString("utf8")).toBe("kubai-icons MIT");
+        }
+        finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
     it("opens with the Windows archive tooling", () => {
         // tar (bsdtar) ships with Windows 10+ and reads ZIP; skip elsewhere.
         if (process.platform !== "win32")
