@@ -48,7 +48,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Navigation | `shell/{app_shell,pages,route,title_bar,sidebar,ballast,layout,nav_entries,target_switcher}.rs`, `models/target.rs` |
 | Search and shortcuts | `shell/{palette,search,shortcuts,shortcuts_sheet}.rs`, `PaletteAction`, `--perf-search` |
 | Settings | `shell/settings/` (`search_results.rs` for cross-tab live search), `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
-| Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/controls,tokens/ballast,tokens/size,typography,kit,motion}.rs` |
+| Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/controls,tokens/ballast,tokens/markdown,tokens/size,typography,markdown,kit,motion}.rs` |
 | Shared controls | `ui/{button,external_link,ballast,nav,page_header,dialog,choice,segmented,semantic_icons}.rs` (`external_link.rs` isolates the sole allowed `.cursor_pointer()` boundary; `ballast.rs` renders the Zone 4 sidebar status bar), `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `ui/virtual_list.rs` (fixed-row list; `ListRow` makes rows as wide as the list), `gallery/` (debug `--gallery`) |
 | Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` + `list/rows.rs` (virtual `CardList`, body clicks, selection and keyboard; row drawing), `columns.rs` (List columns a scenario declares), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs`, `tests/ui_skill_card/` |
 | Central | `shell/central/` toolbar, facets, bulk dock actions (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
@@ -201,13 +201,26 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   project's own skill, `open_platform_drawer` for Platform, and local read-only
   previews for Marketplace, Skills CLI, and unimported Obsidian), while `Ctrl/Cmd+click`,
   `Shift+click`, and inline card controls isolate selection and actions from opening
-  detail. The shared detail entry points open a centered fixed-height `1120 x 760`
-  (`size::DETAIL_DIALOG_W` / `DETAIL_DIALOG_H`) glass modal via
-  `Dialog::fixed_height().merged_header().dismiss_on_backdrop()` and
-  `ui::dialog_close_button`. Modal mode renders one `52 px` merged header bar, drops the
-  `980 px` inner width cap, evaluates the `800 px` split threshold against clamped dialog
-  width, and outlines internal reader/inspector cards with
-  `Tokens::surface_hairline(dialog_ground())`. In Ready state for non-read-only Central
+  detail. The shared detail entry points open a centered fixed-height `1320 x 860`
+  (`size::DETAIL_DIALOG_W` / `DETAIL_DIALOG_H`, right inspector `size::DETAIL_ASIDE = 336 px`)
+  glass modal via `Dialog::fixed_height().merged_header().dismiss_on_backdrop()` and
+  `ui::dialog_close_button`. Modal mode renders one min-height `52 px` merged header bar,
+  drops the `980 px` inner width cap, frames the reader card with `24 px` (`spacing::XL`)
+  inner padding (omitting the outer duplicate `modal_card_surface` on the narrow folded
+  `Metadata` tab), evaluates the `800 px` split threshold against clamped dialog width, and
+  outlines internal reader/inspector cards with `Tokens::surface_hairline(dialog_ground())`.
+  The inspector order is `platforms -> metadata -> file_tree -> collections -> projects -> frontmatter`;
+  `Frontmatter` defaults to collapsed, deduplicates values against already visible fields
+  (`description_source` + `FrontmatterDedup`), renders arrays as `Badge` pills, falls back to
+  raw YAML on parse failure, and hides when only duplicates remain. Section headers, the
+  merged header install action (`Download`), and Markdown copy / Alert icons use
+  `ui::KubaiIcon`. `theme/markdown.rs` centralizes `gpui_base::TextViewStyle` and
+  `MarkdownExtensions` (`TextRole::Prose` 14 px / 1.6, `tokens/markdown.rs` translucent
+  surfaces, `Overflow::Scroll` wide tables, 5 GitHub Alerts, `raw_html(false)`), while
+  `DocumentReader::source` keeps its independent read-only `Editor`. `Marketplace` and
+  `Obsidian` read-only preview modals align to `1320 x 860`, `DETAIL_ASIDE`, and
+  `modal_card_surface` + `surface_hairline(dialog_ground())` cards (`Obsidian` uses
+  `fixed_height()` with an elastic `vault-reader-card`). In Ready state for non-read-only Central
   skills (from Central, Collections, Platform, or Central-linked Obsidian, including when
   all enabled global platforms are already installed), the merged header renders a compact
   primary "Install to Platform" button gated by `CentralModel::install_readiness` (disabled
