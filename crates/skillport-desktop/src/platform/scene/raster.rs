@@ -13,7 +13,9 @@ use image::{imageops, Frame as ImageFrame, RgbaImage};
 
 use super::atlas::{Atlas, Ink};
 use super::{marker, Request};
-use crate::theme::tokens::Tint;
+use crate::theme::tokens::{
+    Tint, DARK_GLASS_BASE_ALPHA, DARK_GLASS_CEILING, LIGHT_GLASS_BASE_ALPHA, LIGHT_GLASS_FLOOR,
+};
 use crate::ui::GlassFailure::{self, *};
 
 type Rect = Bounds<ScaledPixels>;
@@ -165,7 +167,9 @@ impl Frame {
         base: Tint,
         deadline: Instant,
     ) -> Result<Arc<RenderImage>, GlassFailure> {
-        let mut pixels = Canvas::new(self.bounds, self.scale, base)?;
+        let [br, bg, bb] = base.channels();
+        let is_dark = (u32::from(br) + u32::from(bg) + u32::from(bb)) < 3 * 128;
+        let mut pixels = Canvas::new(self.bounds, self.scale, base, is_dark)?;
         let mut textures = Vec::with_capacity(self.sprites.len());
         for (tile, ink) in self.sprites {
             if Instant::now() >= deadline {
@@ -234,15 +238,42 @@ impl Frame {
             }
         }
         if pixels
-            .image
-            .pixels()
-            .all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0)
+            .pixels
+            .iter()
+            .all(|p| p[0] < 0.5 && p[1] < 0.5 && p[2] < 0.5)
         {
             return Err(BlackFrame);
         }
-        // All source-over math is against the opaque theme ground. No alpha
-        // fringe and no sharp duplicate text behind a translucent bitmap.
-        let result = imageops::blur(&pixels.image, 9. * self.scale / pixels.step);
+        let mut pm_image = RgbaImage::new(pixels.width, pixels.height);
+        for (dst, src) in pm_image.pixels_mut().zip(&pixels.pixels) {
+            *dst = image::Rgba([
+                src[0].clamp(0., 255.).round() as u8,
+                src[1].clamp(0., 255.).round() as u8,
+                src[2].clamp(0., 255.).round() as u8,
+                (src[3] * 255.).clamp(0., 255.).round() as u8,
+            ]);
+        }
+        // Blur in premultiplied BGRA so transparent regions preserve Mica tint
+        // without dark fringes, then convert back to straight alpha for GPUI.
+        let mut result = imageops::blur(&pm_image, 12. * self.scale / pixels.step);
+        const GLASS_VIBRANCY: f32 = 1.20;
+        let (floor, ceiling) = if is_dark {
+            (0., f32::from(DARK_GLASS_CEILING))
+        } else {
+            (f32::from(LIGHT_GLASS_FLOOR), 255.)
+        };
+        for p in result.pixels_mut() {
+            let pa = p[3];
+            let a = (f32::from(pa) / 255.).max(1. / 255.);
+            let b = (f32::from(p[0]) / a).clamp(0., 255.);
+            let g = (f32::from(p[1]) / a).clamp(0., 255.);
+            let r = (f32::from(p[2]) / a).clamp(0., 255.);
+            let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let b = (y + (b - y) * GLASS_VIBRANCY).clamp(floor, ceiling).round() as u8;
+            let g = (y + (g - y) * GLASS_VIBRANCY).clamp(floor, ceiling).round() as u8;
+            let r = (y + (r - y) * GLASS_VIBRANCY).clamp(floor, ceiling).round() as u8;
+            *p = image::Rgba([b, g, r, pa]);
+        }
         if Instant::now() >= deadline {
             return Err(TimedOut);
         }
@@ -303,11 +334,13 @@ fn bgra(color: Hsla) -> [f32; 4] {
 struct Canvas {
     bounds: Rect,
     step: f32,
-    image: RgbaImage,
+    width: u32,
+    height: u32,
+    pixels: Vec<[f32; 4]>,
 }
 
 impl Canvas {
-    fn new(bounds: Rect, scale: f32, base: Tint) -> Result<Self, GlassFailure> {
+    fn new(bounds: Rect, scale: f32, base: Tint, is_dark: bool) -> Result<Self, GlassFailure> {
         let step = 3. * scale;
         let width = (bounds.size.width.0 / step).ceil() as u32;
         let height = (bounds.size.height.0 / step).ceil() as u32;
@@ -315,11 +348,23 @@ impl Canvas {
             return Err(InvalidSize);
         }
         let [r, g, b] = base.channels();
-        let image = RgbaImage::from_pixel(width, height, image::Rgba([b, g, r, 255]));
+        let base_alpha = if is_dark {
+            DARK_GLASS_BASE_ALPHA
+        } else {
+            LIGHT_GLASS_BASE_ALPHA
+        };
+        let seed = [
+            f32::from(b) * base_alpha,
+            f32::from(g) * base_alpha,
+            f32::from(r) * base_alpha,
+            base_alpha,
+        ];
         Ok(Self {
             bounds,
             step,
-            image,
+            width,
+            height,
+            pixels: vec![seed; width as usize * height as usize],
         })
     }
 
@@ -363,20 +408,26 @@ impl Canvas {
         let y0 = (visible.top().0 - self.bounds.top().0) / self.step;
         let x1 = (visible.right().0 - self.bounds.left().0) / self.step;
         let y1 = (visible.bottom().0 - self.bounds.top().0) / self.step;
-        for y in y0 as u32..(y1.ceil() as u32).min(self.image.height()) {
+        for y in y0 as u32..(y1.ceil() as u32).min(self.height) {
             let top = y0.max(y as f32);
             let bottom = y1.min(y as f32 + 1.);
             let cy = self.bounds.top().0 + (top + bottom) * self.step * 0.5;
-            for x in x0 as u32..(x1.ceil() as u32).min(self.image.width()) {
+            let row = y as usize * self.width as usize;
+            for x in x0 as u32..(x1.ceil() as u32).min(self.width) {
                 let left = x0.max(x as f32);
                 let right = x1.min(x as f32 + 1.);
                 let cx = self.bounds.left().0 + (left + right) * self.step * 0.5;
                 let src = sample(cx, cy);
-                let alpha = src[3] * (right - left) * (bottom - top);
-                let dst = self.image.get_pixel_mut(x, y);
-                for i in 0..3 {
-                    dst[i] = (dst[i] as f32 + alpha * (src[i] - dst[i] as f32) + 0.5) as u8;
+                let alpha = (src[3] * (right - left) * (bottom - top)).clamp(0., 1.);
+                if alpha <= 0. {
+                    continue;
                 }
+                let inv = 1. - alpha;
+                let dst = &mut self.pixels[row + x as usize];
+                for i in 0..3 {
+                    dst[i] = src[i] * alpha + dst[i] * inv;
+                }
+                dst[3] = alpha + dst[3] * inv;
             }
         }
     }

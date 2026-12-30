@@ -93,6 +93,24 @@ fn dialog_surface_highlight_tree_guide_and_facet_badges_respect_chain_alpha() {
         assert!(opaque.dialog_surface().is_opaque());
         assert_eq!(opaque.dialog_surface(), opaque.flyout());
 
+        let mica_glass = mica.dialog_glass_surface();
+        assert!(mica_glass.alpha() > 0.0 && mica_glass.alpha() < mica_dialog.alpha());
+        assert!(opaque.dialog_glass_surface().is_opaque());
+        assert_eq!(opaque.dialog_glass_surface(), opaque.flyout());
+
+        let mica_modal_card = mica.modal_card_surface();
+        assert!(mica_modal_card.alpha() > 0.0 && mica_modal_card.alpha() < mica.card_bg.alpha());
+        assert!(opaque.modal_card_surface().is_opaque());
+        assert_eq!(opaque.modal_card_surface(), opaque.card_bg);
+
+        let mica_dialog_border = mica.dialog_border();
+        assert!(mica_dialog_border.alpha() > 0.0 && mica_dialog_border.alpha() < 1.0);
+        assert!(opaque.dialog_border().is_opaque());
+        assert_eq!(
+            opaque.dialog_border(),
+            opaque.surface_hairline(opaque.window_bg)
+        );
+
         let mica_rim = mica.dialog_top_highlight();
         assert!(mica_rim.alpha() > 0.0 && mica_rim.alpha() < 1.0);
         assert!(opaque.dialog_top_highlight().is_opaque());

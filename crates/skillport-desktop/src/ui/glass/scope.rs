@@ -121,6 +121,14 @@ impl Element for Scope {
         if !*visible {
             return;
         }
+        // Once the current-generation blurred backdrop image is ready, skip
+        // painting the live workspace/parent underneath so translucent Mica
+        // regions never reveal sharp duplicate text.
+        if self.role != Role::Sensitive
+            && OverlayLayer::of(window, cx).is_some_and(|layer| layer.read(cx).glass.is_ready())
+        {
+            return;
+        }
         #[cfg(windows)]
         let source = (self.role != Role::Sensitive)
             .then(|| crate::platform::scene::source(window))

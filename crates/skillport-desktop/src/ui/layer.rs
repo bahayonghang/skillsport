@@ -306,11 +306,13 @@ impl Render for OverlayLayer {
         }
         let top = self.modals.len().saturating_sub(1);
         let mut modals = Vec::with_capacity(self.modals.len() + 1);
+        let mut glass_ready = false;
         for (index, modal) in self.modals.iter().enumerate() {
             if index == top {
                 modals.extend(self.glass.render(self.modals.len(), window, cx));
+                glass_ready = self.glass.is_ready();
             }
-            let element = render_modal(modal, index == top, window, cx);
+            let element = render_modal(modal, index == top, glass_ready, window, cx);
             modals.push(if index == top {
                 element
             } else {

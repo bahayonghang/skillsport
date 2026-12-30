@@ -282,3 +282,41 @@ fn repeated_open_progress_and_close_return_to_the_warm_baseline(cx: &mut TestApp
         );
     }
 }
+
+#[gpui::test]
+fn top_modal_switches_from_fallback_surface_to_glass_surface_when_ready(cx: &mut TestAppContext) {
+    let (source, _, cx) = mount(cx);
+    let tokens = Tokens::light();
+    cx.update(|w, cx| Dialog::new("glass-check", "Glass").open(w, cx));
+    present(cx, &source);
+    let modal_bounds = cx.debug_bounds("modal-surface").unwrap();
+    let pending_fills = cx.update(|window, _| {
+        let target = modal_bounds.scale(window.scale_factor());
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.bounds == target)
+            .filter_map(|q| q.background.as_solid())
+            .collect::<Vec<_>>()
+    });
+    assert!(
+        pending_fills.contains(&Hsla::from(tokens.dialog_surface())),
+        "fallback fill expected before blur completes: {pending_fills:?}"
+    );
+    ready(cx, &source);
+    let modal_bounds = cx.debug_bounds("modal-surface").unwrap();
+    let ready_fills = cx.update(|window, _| {
+        let target = modal_bounds.scale(window.scale_factor());
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.bounds == target)
+            .filter_map(|q| q.background.as_solid())
+            .collect::<Vec<_>>()
+    });
+    assert!(
+        ready_fills.contains(&Hsla::from(tokens.dialog_glass_surface())),
+        "glass fill expected once blur is ready: {ready_fills:?}"
+    );
+    assert!(!ready_fills.contains(&Hsla::from(tokens.dialog_surface())));
+}

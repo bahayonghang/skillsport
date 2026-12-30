@@ -15,6 +15,13 @@ use std::fmt;
 
 use gpui::{Fill, Hsla, Rgba};
 
+/// Polarity-safe channel clamp bounds and premultiplied base opacities shared
+/// by the scene blur rasterizer and the contrast gate.
+pub const LIGHT_GLASS_FLOOR: u8 = 0xB8;
+pub const DARK_GLASS_CEILING: u8 = 0x60;
+pub const LIGHT_GLASS_BASE_ALPHA: f32 = 0.42;
+pub const DARK_GLASS_BASE_ALPHA: f32 = 0.48;
+
 /// A colour plus its alpha, kept together so a fill and its alpha cannot
 /// drift apart. Built from `DESIGN.md` hex / `rgba(...)` values.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -505,11 +512,15 @@ impl Tokens {
 
     /// One light dimming pass, including when the panel itself is solid.
     pub fn scrim(&self) -> Tint {
-        Tint::rgba(0x000000, 0.12)
+        if self.is_dark() {
+            Tint::rgba(0x000000, 0.14)
+        } else {
+            Tint::rgba(0x000000, 0.08)
+        }
     }
 
-    /// Shared by dialogs and sheets. The neutral endpoints keep even muted
-    /// text readable over a white (dark mode) or black (light mode) page.
+    /// Fallback modal surface while blur is pending or unavailable, keeping
+    /// muted text readable even over unclamped black or white pixels.
     pub fn dialog_surface(&self) -> Tint {
         if self.is_opaque_chain() {
             self.flyout()
@@ -520,9 +531,43 @@ impl Tokens {
         }
     }
 
+    /// Translucent modal surface used once the polarity-clamped scene blur is ready.
+    pub fn dialog_glass_surface(&self) -> Tint {
+        if self.is_opaque_chain() {
+            self.flyout()
+        } else if self.is_dark() {
+            Tint::rgba(0x161616, 0.74)
+        } else {
+            Tint::rgba(0xFFFFFF, 0.76)
+        }
+    }
+
+    /// Translucent inset card surface inside modal dialogs so lists and detail
+    /// cards do not seal the glass shell. Opaque chains keep `card-bg`.
+    pub fn modal_card_surface(&self) -> Tint {
+        if self.is_opaque_chain() {
+            self.card_bg
+        } else if self.is_dark() {
+            Tint::rgba(0xFFFFFF, 0.05)
+        } else {
+            Tint::rgba(0xFFFFFF, 0.36)
+        }
+    }
+
+    /// Crisp 1 px modal perimeter hairline without outer drop shadows.
+    pub fn dialog_border(&self) -> Tint {
+        if self.is_opaque_chain() {
+            self.surface_hairline(self.window_bg)
+        } else if self.is_dark() {
+            Tint::rgba(0xFFFFFF, 0.16)
+        } else {
+            Tint::rgba(0x000000, 0.14)
+        }
+    }
+
     /// Reference composite for decorative outlines inside modal cards.
     pub fn dialog_ground(&self) -> Tint {
-        self.dialog_surface()
+        self.dialog_glass_surface()
             .over(self.scrim().over(self.window_bg))
     }
 
@@ -530,7 +575,7 @@ impl Tokens {
     /// Pre-composited onto [`Self::dialog_surface`] in opaque chains so
     /// `alpha == 1.0` holds everywhere in opaque mode.
     pub fn dialog_top_highlight(&self) -> Tint {
-        let alpha = if self.is_dark() { 0.14 } else { 0.72 };
+        let alpha = if self.is_dark() { 0.18 } else { 0.90 };
         let rim = Tint::rgba(0xFFFFFF, alpha);
         if self.is_opaque_chain() {
             rim.over(self.dialog_surface())

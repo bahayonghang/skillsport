@@ -8,7 +8,9 @@ mod support;
 use skillport_desktop::theme::contrast::{
     contrast_ratio, relative_luminance, NON_TEXT_MIN, TEXT_MIN,
 };
-use skillport_desktop::theme::tokens::{BallastTone, Role, Tint, Tokens};
+use skillport_desktop::theme::tokens::{
+    BallastTone, Role, Tint, Tokens, DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR,
+};
 use skillport_desktop::ui::{button_palette, ButtonVariant, GlyphIconButton};
 use support::design_md::{design_md, palette_tables, parse_color};
 
@@ -439,6 +441,100 @@ fn four_chains_pass_every_gate() {
 
             // Zero-count bucket tabs: a muted numeral without a pill, directly on
             // the dialog, on the hovered tab and on the selected tab.
+            for (tab_state, bg) in [
+                ("resting", dialog_bg),
+                ("hover", tokens.hover.over(dialog_bg)),
+                ("selected", tokens.accent_wash.over(dialog_bg)),
+            ] {
+                gate.check(
+                    "muted",
+                    tokens.muted,
+                    &format!("zero-count-tab/{tab_state}/{surface_label}"),
+                    bg,
+                    TEXT_MIN,
+                );
+            }
+        }
+
+        // Glass-ready modal surface paired with `modal_card_surface` over the
+        // polarity-safe blur clamp bounds guaranteed by `platform::scene::raster`.
+        let glass_bounds: [(&str, Tint); 3] = if chain.starts_with("dark/") {
+            let ceiling = u32::from_be_bytes([
+                0,
+                DARK_GLASS_CEILING,
+                DARK_GLASS_CEILING,
+                DARK_GLASS_CEILING,
+            ]);
+            [
+                ("glass-modal/black", Tint::solid(0x000000)),
+                ("glass-modal/ceiling", Tint::solid(ceiling)),
+                ("glass-modal/reference", window),
+            ]
+        } else {
+            let floor =
+                u32::from_be_bytes([0, LIGHT_GLASS_FLOOR, LIGHT_GLASS_FLOOR, LIGHT_GLASS_FLOOR]);
+            [
+                ("glass-modal/floor", Tint::solid(floor)),
+                ("glass-modal/white", Tint::solid(0xFFFFFF)),
+                ("glass-modal/reference", window),
+            ]
+        };
+        for (surface_label, background) in glass_bounds {
+            let dialog_bg = tokens
+                .dialog_glass_surface()
+                .over(tokens.scrim().over(background));
+            let list_bg = tokens.modal_card_surface().over(dialog_bg);
+            let list_label = format!("glass-card/{surface_label}");
+            for (label, bg) in [(surface_label, dialog_bg), (list_label.as_str(), list_bg)] {
+                for text_role in [
+                    Role::Ink,
+                    Role::Muted,
+                    Role::AccentText,
+                    Role::SecondaryText,
+                    Role::WarningText,
+                    Role::InfoText,
+                    Role::Danger,
+                ] {
+                    gate.check(text_role.name(), tokens.get(text_role), label, bg, TEXT_MIN);
+                }
+                for (text_role, wash_role) in [
+                    (Role::AccentText, Role::AccentWash),
+                    (Role::Ink, Role::AccentWash),
+                    (Role::Muted, Role::AccentWash),
+                    (Role::Ink, Role::TileBg),
+                    (Role::Muted, Role::TileBg),
+                    (Role::Ink, Role::Hover),
+                    (Role::Muted, Role::Hover),
+                    (Role::SecondaryText, Role::SecondaryWash),
+                    (Role::WarningText, Role::WarningWash),
+                    (Role::InfoText, Role::InfoWash),
+                    (Role::Danger, Role::DangerWash),
+                ] {
+                    let wash_bg = tokens.get(wash_role).over(bg);
+                    gate.check(
+                        text_role.name(),
+                        tokens.get(text_role),
+                        &format!("{}/{label}", wash_role.name()),
+                        wash_bg,
+                        TEXT_MIN,
+                    );
+                }
+                gate.check_buttons(&tokens, label, bg);
+                gate.check(
+                    "control-edge",
+                    tokens.control_edge,
+                    &format!("control/{label}"),
+                    bg,
+                    NON_TEXT_MIN,
+                );
+                gate.check(
+                    "accent",
+                    tokens.accent,
+                    &format!("focus-ring/{label}"),
+                    bg,
+                    NON_TEXT_MIN,
+                );
+            }
             for (tab_state, bg) in [
                 ("resting", dialog_bg),
                 ("hover", tokens.hover.over(dialog_bg)),

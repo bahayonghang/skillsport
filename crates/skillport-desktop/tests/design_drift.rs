@@ -163,6 +163,33 @@ fn opaque_leaves_every_surface_fully_opaque() {
         );
 
         assert!(
+            tokens.dialog_glass_surface().alpha() > 0.0
+                && tokens.dialog_glass_surface().alpha() < tokens.dialog_surface().alpha(),
+            "{name} Mica dialog_glass_surface must be more translucent than fallback: {}",
+            tokens.dialog_glass_surface()
+        );
+        assert_eq!(opaque.dialog_glass_surface(), opaque.flyout());
+
+        assert!(
+            tokens.modal_card_surface().alpha() > 0.0
+                && tokens.modal_card_surface().alpha() < tokens.card_bg.alpha(),
+            "{name} Mica modal_card_surface must be lighter than card_bg: {}",
+            tokens.modal_card_surface()
+        );
+        assert_eq!(opaque.modal_card_surface(), opaque.card_bg);
+
+        assert!(
+            tokens.dialog_border().alpha() > 0.0 && tokens.dialog_border().alpha() < 1.0,
+            "{name} Mica dialog_border must be translucent: {}",
+            tokens.dialog_border()
+        );
+        assert_eq!(
+            opaque.dialog_border().alpha(),
+            1.0,
+            "{name} opaque dialog_border"
+        );
+
+        assert!(
             tokens.dialog_top_highlight().alpha() > 0.0
                 && tokens.dialog_top_highlight().alpha() < 1.0,
             "{name} Mica dialog_top_highlight must be translucent: {}",

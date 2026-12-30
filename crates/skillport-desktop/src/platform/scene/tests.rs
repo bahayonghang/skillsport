@@ -171,18 +171,128 @@ fn only_workspace_and_parent_contribute_to_one_blurred_edge() {
         .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255));
     let row = &bytes[..400];
     assert!(
-        row[0] > 225 && row[396] < 40,
-        "distinct parent and workspace"
+        row[0] > 225 && row[396] == crate::theme::tokens::LIGHT_GLASS_FLOOR,
+        "distinct parent and clamped workspace: left={}, right={}",
+        row[0],
+        row[396]
     );
     let transition = row
         .as_chunks::<4>()
         .0
         .iter()
-        .filter(|p| (60..210).contains(&p[0]))
+        .filter(|p| (190..=236).contains(&p[0]))
         .count();
+    // Only the upper 27% (184..243) of the 26->243 Gaussian step survives the
+    // Light floor clamp, so a single 12 lp blur spans ~4-5 px (sharp: 0, 2x: >= 7).
     assert!(
-        (5..=7).contains(&transition),
-        "one 9 lp blur, not sharp, flat, or twice blurred: {transition}"
+        (3..=6).contains(&transition),
+        "one 12 lp blur, not sharp, flat, or twice blurred: {transition}"
     );
     assert_eq!(source.counts(), (1, 0, 0));
+}
+
+#[test]
+fn polarity_clamp_enforces_light_floor_and_dark_ceiling() {
+    use crate::theme::tokens::{DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR};
+    let source = source();
+    for (is_dark, left_hex, right_hex, base) in [
+        (false, 0x000000, 0xF3F3F3, Tokens::light().window_bg),
+        (true, 0xFFFFFF, 0x101010, Tokens::dark().window_bg),
+    ] {
+        let mut receive = source.request(60 + u32::from(is_dark), 1, area(), 1.);
+        source.bracket.set(2);
+        let mut scene = Scene::default();
+        scene.insert_primitive(edge(60 + u32::from(is_dark), 0));
+        let mut left = area();
+        left.size.width /= 2.;
+        let mut right = area();
+        right.origin.x += left.size.width;
+        right.size.width /= 2.;
+        scene.insert_primitive(rect(
+            left,
+            crate::theme::tokens::Tint::solid(left_hex).into(),
+        ));
+        scene.insert_primitive(rect(
+            right,
+            crate::theme::tokens::Tint::solid(right_hex).into(),
+        ));
+        scene.insert_primitive(edge(60 + u32::from(is_dark), 1));
+        scene.finish();
+        source.presented(&scene, true, 1.);
+        let image = receive
+            .try_recv()
+            .unwrap()
+            .unwrap()
+            .unwrap()
+            .render(base, Instant::now() + Duration::from_secs(2))
+            .unwrap();
+        let bytes = image.as_bytes(0).unwrap();
+        for p in bytes.as_chunks::<4>().0 {
+            if is_dark {
+                assert!(
+                    p[0] <= DARK_GLASS_CEILING
+                        && p[1] <= DARK_GLASS_CEILING
+                        && p[2] <= DARK_GLASS_CEILING,
+                    "dark pixel exceeded ceiling {DARK_GLASS_CEILING}: {p:?}"
+                );
+            } else {
+                assert!(
+                    p[0] >= LIGHT_GLASS_FLOOR
+                        && p[1] >= LIGHT_GLASS_FLOOR
+                        && p[2] >= LIGHT_GLASS_FLOOR,
+                    "light pixel fell below floor {LIGHT_GLASS_FLOOR}: {p:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn transparent_regions_preserve_mica_alpha_and_vibrancy() {
+    use crate::theme::tokens::{Tint, DARK_GLASS_BASE_ALPHA, LIGHT_GLASS_BASE_ALPHA};
+    let source = source();
+    for (gen, base, chip_hex, expected_alpha) in [
+        (
+            71,
+            Tokens::light().window_bg,
+            Tokens::dark().accent.rgb_hex(),
+            LIGHT_GLASS_BASE_ALPHA,
+        ),
+        (
+            72,
+            Tokens::dark().window_bg,
+            Tokens::light().accent.rgb_hex(),
+            DARK_GLASS_BASE_ALPHA,
+        ),
+    ] {
+        let mut receive = source.request(gen, 1, area(), 1.);
+        source.bracket.set(2);
+        let mut scene = Scene::default();
+        scene.insert_primitive(edge(gen, 0));
+        let mut chip = area();
+        chip.size.width = px(48.);
+        scene.insert_primitive(rect(chip, Tint::rgba(chip_hex, 0.50).into()));
+        scene.insert_primitive(edge(gen, 1));
+        scene.finish();
+        source.presented(&scene, true, 1.);
+        let image = receive
+            .try_recv()
+            .unwrap()
+            .unwrap()
+            .unwrap()
+            .render(base, Instant::now() + Duration::from_secs(2))
+            .unwrap();
+        let bytes = image.as_bytes(0).unwrap();
+        let far_right = &bytes[396..400];
+        let want = (expected_alpha * 255.0).round() as i32;
+        assert!(
+            (i32::from(far_right[3]) - want).abs() <= 2 && far_right[3] < 255,
+            "transparent region should preserve Mica alpha ~{want}, got {far_right:?}"
+        );
+        let tinted = &bytes[..4];
+        assert!(
+            tinted[1] > tinted[2] && tinted[1] > tinted[0],
+            "emerald tint should retain green dominance (BGRA): {tinted:?}"
+        );
+    }
 }

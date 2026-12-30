@@ -342,6 +342,7 @@ fn footer(modal: &OpenModal, cx: &mut Context<OverlayLayer>) -> Option<AnyElemen
 pub(crate) fn render_modal(
     modal: &OpenModal,
     is_top: bool,
+    glass_ready: bool,
     window: &mut Window,
     cx: &mut Context<OverlayLayer>,
 ) -> AnyElement {
@@ -398,7 +399,7 @@ pub(crate) fn render_modal(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .flex()
         .flex_col()
-        .border_color(tokens.border)
+        .border_color(tokens.dialog_border())
         .text_role(TextRole::Body)
         .text_color(tokens.ink);
     if is_top {
@@ -419,7 +420,11 @@ pub(crate) fn render_modal(
     let mut base = surface
         .relative()
         .overflow_hidden()
-        .bg(tokens.dialog_surface())
+        .bg(if is_top && glass_ready {
+            tokens.dialog_glass_surface()
+        } else {
+            tokens.dialog_surface()
+        })
         .w(dialog_w)
         .max_h(dialog_max_h)
         .border_1()

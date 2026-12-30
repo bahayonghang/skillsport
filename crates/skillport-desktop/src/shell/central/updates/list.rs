@@ -61,7 +61,7 @@ fn card(cx: &App) -> Div {
         .rounded(radius::WELL)
         .border_1()
         .border_color(tokens.surface_hairline(tokens.dialog_ground()))
-        .bg(tokens.card_bg)
+        .bg(tokens.modal_card_surface())
 }
 
 fn region(id: &'static str) -> Div {

@@ -73,6 +73,10 @@ pub(super) struct Glass {
 }
 
 impl Glass {
+    pub(super) fn is_ready(&self) -> bool {
+        self.active && self.image.is_some() && self.stats.get().failure.is_none()
+    }
+
     pub(super) fn stats(&self, window: &Window) -> GlassStats {
         #[cfg(windows)]
         if let Some(source) = crate::platform::scene::source(window) {
