@@ -3,7 +3,7 @@ use crate::shell::repository_tree::RepositoryTree;
 use crate::ui::skill_card::UNKNOWN_REPO_COLOR;
 use crate::ui::{
     semantic_icons, FacetBadgeTone, FacetLeading, FacetPanel, FacetRow, FacetSectionHeader,
-    FacetSectionTier, Glyph,
+    FacetSectionTier, KubaiIcon,
 };
 use crate::views::central::SMART;
 
@@ -73,7 +73,7 @@ impl CentralPage {
                 };
                 let mut entry = facet_row(
                     key,
-                    FacetLeading::Glyph(glyph),
+                    FacetLeading::Kubai(glyph),
                     t(label),
                     Some(self.results.counts.smart[index]),
                     active,
@@ -127,7 +127,7 @@ impl CentralPage {
                 let query = view.query.clone();
                 let mut entry = facet_row(
                     &view.id,
-                    FacetLeading::Glyph(Glyph::PanelsTopLeft),
+                    FacetLeading::Kubai(KubaiIcon::PanelsTopLeft),
                     view.name.clone().into(),
                     None,
                     current == query,
@@ -140,7 +140,7 @@ impl CentralPage {
                     this.apply(View::parse(&query), window, cx)
                 }));
                 if view.pinned {
-                    entry = entry.marker(Glyph::Pin, t(v::savedViewsPin));
+                    entry = entry.marker(semantic_icons::PIN, t(v::savedViewsPin));
                 }
                 items.push(entry.into_any_element());
             }
@@ -226,7 +226,7 @@ impl CentralPage {
                     .unwrap_or_default();
                 let mut entry = facet_row(
                     &id,
-                    FacetLeading::Glyph(Glyph::Tag),
+                    FacetLeading::Kubai(KubaiIcon::Tag),
                     tag.name.clone().into(),
                     Some(count),
                     active,
@@ -312,7 +312,7 @@ impl CentralPage {
                 (
                     "all",
                     t(c::allRepositories),
-                    FacetLeading::Glyph(Glyph::GitBranch),
+                    FacetLeading::Kubai(KubaiIcon::GitBranch),
                 ),
                 (
                     "unassigned",

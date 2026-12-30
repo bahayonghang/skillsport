@@ -31,58 +31,51 @@ macro_rules! define_shell_glyphs {
 
 define_shell_glyphs!([
     AppWindow,
-    ArrowUpDown,
     ArrowUpRight,
     Blocks,
     BrushCleaning,
     Cable,
-    ChartColumn,
-    ChevronsDownUp,
-    ChevronsLeftRight,
-    ChevronsUpDown,
     CircleAlert,
     CircleArrowUp,
     CircleCheck,
     CircleQuestionMark,
-    CloudDownload,
     CloudUpload,
     Download,
     FolderSearch,
     Gauge,
-    Gem,
     GitBranch,
-    House,
     Languages,
     Layers,
     Library,
-    PackageCheck,
     PanelsTopLeft,
     Pin,
-    PinOff,
-    ScrollText,
-    Server,
     Sparkles,
     Store,
     SunMoon,
-    Tag,
     Tags,
     Terminal,
     Type,
 ]);
 
-/// Locked semantic glyph map shared across the global sidebar, Central header,
-/// and Central Smart views (SkillPort 2.2 UI-01).
+impl From<IconName> for UiGlyph {
+    fn from(icon: IconName) -> Self {
+        Self::Lucide(Glyph::from(icon))
+    }
+}
+
+/// Locked semantic Kubai `line` icon map shared across the global sidebar,
+/// Central header, and Central Smart views (SkillPort 2.9 SK-02).
 pub mod semantic_icons {
-    use super::Glyph;
+    use super::KubaiIcon;
 
     // Central Smart views: strictly unique against fixed global sidebar routes.
-    pub const SMART_ALL_SKILLS: Glyph = Glyph::Library;
-    pub const SMART_UNCATEGORIZED: Glyph = Glyph::FolderSearch;
-    pub const SMART_UPDATES: Glyph = Glyph::CircleArrowUp;
-    pub const SMART_AI_REVIEW: Glyph = Glyph::Sparkles;
+    pub const SMART_ALL_SKILLS: KubaiIcon = KubaiIcon::Library;
+    pub const SMART_UNCATEGORIZED: KubaiIcon = KubaiIcon::FolderSearch;
+    pub const SMART_UPDATES: KubaiIcon = KubaiIcon::CircleArrowUp;
+    pub const SMART_AI_REVIEW: KubaiIcon = KubaiIcon::Sparkles;
 
-    /// Fixed Central Smart view glyphs in display order.
-    pub const CENTRAL_SMART_GLYPHS: [Glyph; 4] = [
+    /// Fixed Central Smart view icons in display order.
+    pub const CENTRAL_SMART_ICONS: [KubaiIcon; 4] = [
         SMART_ALL_SKILLS,
         SMART_UNCATEGORIZED,
         SMART_UPDATES,
@@ -90,16 +83,16 @@ pub mod semantic_icons {
     ];
 
     // Central header and sidebar controls.
-    pub const UPDATE_CENTER: Glyph = Glyph::PackageCheck;
-    pub const CHECK_UPDATES: Glyph = Glyph::CloudDownload;
-    pub const PROJECTS_SORT: Glyph = Glyph::ArrowUpDown;
-    pub const COLLAPSE_ALL_GROUPS: Glyph = Glyph::ChevronsDownUp;
-    pub const EXPAND_ALL_GROUPS: Glyph = Glyph::ChevronsUpDown;
-    pub const PIN: Glyph = Glyph::Pin;
-    pub const UNPIN: Glyph = Glyph::PinOff;
+    pub const UPDATE_CENTER: KubaiIcon = KubaiIcon::Package;
+    pub const CHECK_UPDATES: KubaiIcon = KubaiIcon::CloudDownload;
+    pub const PROJECTS_SORT: KubaiIcon = KubaiIcon::ArrowUpDown;
+    pub const COLLAPSE_ALL_GROUPS: KubaiIcon = KubaiIcon::ChevronsDownUp;
+    pub const EXPAND_ALL_GROUPS: KubaiIcon = KubaiIcon::ChevronsUpDown;
+    pub const PIN: KubaiIcon = KubaiIcon::Pin;
+    pub const UNPIN: KubaiIcon = KubaiIcon::PinOff;
 
-    /// Every control glyph declared in this semantic map.
-    pub const CONTROL_GLYPHS: [Glyph; 7] = [
+    /// Every control icon declared in this semantic map.
+    pub const CONTROL_ICONS: [KubaiIcon; 7] = [
         UPDATE_CENTER,
         CHECK_UPDATES,
         PROJECTS_SORT,
@@ -164,14 +157,14 @@ mod tests {
                 "{path} is not served"
             );
         }
-        for glyph in semantic_icons::CENTRAL_SMART_GLYPHS
+        for icon in semantic_icons::CENTRAL_SMART_ICONS
             .into_iter()
-            .chain(semantic_icons::CONTROL_GLYPHS)
+            .chain(semantic_icons::CONTROL_ICONS)
         {
-            let path = glyph.path();
+            let path = icon.path(KubaiVariant::Outline);
             assert!(
-                matches!(AppAssets.load(&path), Ok(Some(_))),
-                "semantic icon {path} is not served"
+                matches!(AppAssets.load(path), Ok(Some(_))),
+                "semantic kubai icon {path} is not served"
             );
         }
         let component = IconName::LayoutDashboard.path();
@@ -183,6 +176,53 @@ mod tests {
             AppAssets.load(Glyph::Anchor.path().as_ref()),
             Ok(Some(_))
         ));
+    }
+
+    #[test]
+    fn retired_shell_glyphs_are_removed_from_manifest_and_unserved_when_not_default() {
+        let retired = [
+            Glyph::ArrowUpDown,
+            Glyph::ChartColumn,
+            Glyph::ChevronsDownUp,
+            Glyph::ChevronsLeftRight,
+            Glyph::ChevronsUpDown,
+            Glyph::CloudDownload,
+            Glyph::Gem,
+            Glyph::House,
+            Glyph::PackageCheck,
+            Glyph::PinOff,
+            Glyph::ScrollText,
+            Glyph::Server,
+            Glyph::Tag,
+        ];
+        for glyph in retired {
+            assert!(
+                !SHELL_GLYPHS.contains(&glyph),
+                "retired glyph {glyph:?} must be removed from SHELL_GLYPHS"
+            );
+            let path = glyph.path();
+            let in_defaults = matches!(gpui_kit::assets::Assets.load(path.as_ref()), Ok(Some(_)));
+            if !in_defaults {
+                assert!(
+                    !matches!(AppAssets.load(path.as_ref()), Ok(Some(_))),
+                    "retired non-default glyph {path} must no longer be served"
+                );
+            }
+        }
+        // Keep the 6 Settings glyphs reserved for Worker 2B / #204.
+        for glyph in [
+            Glyph::AppWindow,
+            Glyph::Cable,
+            Glyph::Languages,
+            Glyph::PanelsTopLeft,
+            Glyph::SunMoon,
+            Glyph::Type,
+        ] {
+            assert!(
+                SHELL_GLYPHS.contains(&glyph),
+                "Settings glyph {glyph:?} must remain in SHELL_GLYPHS"
+            );
+        }
     }
 
     #[test]

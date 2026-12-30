@@ -753,6 +753,8 @@ fn selection_indicator_rail_slots_and_keyboard_activation(cx: &mut TestAppContex
         box_of(cx, "nav-central-indicator").size.width,
         token_size::SELECTION_BAR
     );
+    assert!(shown(cx, "nav-central-icon-line-duo"));
+    assert!(shown(cx, "nav-dashboard-icon-outline"));
     assert!(!shown(cx, "nav-dashboard-indicator"));
 
     click_on(cx, "nav-marketplace");
@@ -761,6 +763,8 @@ fn selection_indicator_rail_slots_and_keyboard_activation(cx: &mut TestAppContex
         box_of(cx, "nav-marketplace-indicator").size.width,
         token_size::SELECTION_BAR
     );
+    assert!(shown(cx, "nav-marketplace-icon-line-duo"));
+    assert!(shown(cx, "nav-central-icon-outline"));
     assert!(!shown(cx, "nav-central-indicator"));
 
     press(cx, "ctrl-b");

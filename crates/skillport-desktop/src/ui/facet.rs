@@ -31,7 +31,7 @@ use gpui::{
     Styled as _, Window,
 };
 
-use super::icon::{Glyph, Icon};
+use super::icon::{Glyph, Icon, KubaiIcon, KubaiVariant, UiGlyph};
 use super::platform_icon::PlatformIcon;
 use super::state;
 use super::tooltip::flat_tooltip;
@@ -77,7 +77,9 @@ impl FacetBadgeTone {
 /// Leading visual slot of a [`FacetRow`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FacetLeading {
-    /// Monochrome 16 px semantic glyph.
+    /// Monochrome 16 px Kubai `line` `Outline` icon.
+    Kubai(KubaiIcon),
+    /// Monochrome 16 px legacy semantic glyph (not-yet-migrated pages).
     Glyph(Glyph),
     /// Deterministic 8 px repository color dot matching skill card footers.
     RepoDot(usize),
@@ -100,7 +102,7 @@ pub struct FacetRow {
     leading: FacetLeading,
     count: Option<usize>,
     badge_tone: Option<FacetBadgeTone>,
-    marker: Option<(Glyph, SharedString)>,
+    marker: Option<(UiGlyph, SharedString)>,
     active: bool,
     overflow: Option<(SharedString, AnyElement)>,
     on_click: Option<Handler>,
@@ -152,8 +154,8 @@ impl FacetRow {
     }
 
     /// Small trailing indicator glyph (e.g. pinned repository or saved view).
-    pub fn marker(mut self, glyph: Glyph, meaning: impl Into<SharedString>) -> Self {
-        self.marker = Some((glyph, meaning.into()));
+    pub fn marker(mut self, glyph: impl Into<UiGlyph>, meaning: impl Into<SharedString>) -> Self {
+        self.marker = Some((glyph.into(), meaning.into()));
         self
     }
 
@@ -197,6 +199,19 @@ fn leading_slot(
         }
     }
     match leading {
+        FacetLeading::Kubai(icon) => {
+            let fg = if active {
+                tokens.accent_text
+            } else {
+                tokens.muted
+            };
+            slot.child(
+                Icon::new(icon.asset(KubaiVariant::Outline))
+                    .size(size::ICON)
+                    .text_color(fg),
+            )
+            .into_any_element()
+        }
         FacetLeading::Glyph(glyph) => {
             let fg = if active {
                 tokens.accent_text
