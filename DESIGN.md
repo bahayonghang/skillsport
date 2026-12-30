@@ -725,6 +725,9 @@ Opaque fallback — OLED Pure Black (`alpha == 1.0`):
 
 ## Known Gaps
 
+- **2.8 设置页、主侧边栏与按钮控件优化（SS-08，2026-12-29）**：维护者确认真机验证无问题，同意关闭 [#198](https://github.com/bahayonghang/skillsport/issues/198) 和父规格 [#190](https://github.com/bahayonghang/skillsport/issues/190)。自动化门禁已于 `6648fa4d`（合入 `dev` 提交 `b21fca2f`）通过全量 `just ci`（含 `style_guard`、`design_drift`、`contrast`、`settings_wide_layout`、`shell_settings`、`shell_sidebar` 与全 workspace clippy/测试）及 `design_catalog.py validate --root .`（`0 error(s), 1 warning(s)`，仅既有 `> 64 KB` 非阻断体积提示）。
+  - 维护者未随签收提供 125% / 150% DPI 逐格截图、系统构建号与 DWM 读回数值、Track A `UIAutomationClient` 快照、Track B 前景 Mica 像素采样或 PresentMon 60 s 空闲帧日志；上述未附带数值样本仍记为未记录，不据此回填或虚构真机遥测矩阵。
+
 - **2.5 技能详情与批量栏（SD-05，2026-12-28）**：维护者确认手动验证无问题，同意关闭 [#163](https://github.com/bahayonghang/skillsport/issues/163) 和父规格 [#158](https://github.com/bahayonghang/skillsport/issues/158)。[合并回归记录](https://github.com/bahayonghang/skillsport/issues/163#issuecomment-7956334330)覆盖整卡点击、内部控件隔离、详情顶栏安装、浮栏空白防穿透及末行留白。
   - [后续同窗磨砂复验](docs/specs/update-recovery-modal-glass/tickets.md)使用 `809655b9` 的 Windows 11 x64 Release，系统构建 26300。120 DPI 下亮暗 Mica 的 DWM 读回为 2，Mica Alt 为 4，纯色为 1；详情进入确认后退层，父窗恢复清晰。安装、管理、新增三层跨 120 和 144 DPI 后保留安装选项。当前弹窗取景规则替代早期仅以壁纸退场的预期。
   - 维护者未随签收提供原 2.5 视觉矩阵逐格的窗口尺寸、壁纸和 DWM 读数；上列实测仅代表实际采样组合，不据此填补历史矩阵。
