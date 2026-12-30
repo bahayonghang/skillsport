@@ -6,7 +6,9 @@ mod support;
 use std::collections::BTreeSet;
 
 use gpui::FontWeight;
-use skillport_desktop::theme::tokens::{radius, size, spacing, BallastTone, Role, Tint, Tokens};
+use skillport_desktop::theme::tokens::{
+    radius, size, spacing, BallastTone, MarkdownAlertTone, Role, Tint, Tokens,
+};
 use skillport_desktop::theme::typography::{TextRole, FONT_CHAINS};
 use support::design_md::{
     design_md, first_family, frontmatter, palette_table, parse_color, parse_px,
@@ -177,6 +179,58 @@ fn opaque_leaves_every_surface_fully_opaque() {
             tokens.modal_card_surface()
         );
         assert_eq!(opaque.modal_card_surface(), opaque.card_bg);
+
+        for (label, mica_tint, opaque_tint) in [
+            (
+                "markdown_table_surface",
+                tokens.markdown_table_surface(),
+                opaque.markdown_table_surface(),
+            ),
+            (
+                "markdown_table_head_surface",
+                tokens.markdown_table_head_surface(),
+                opaque.markdown_table_head_surface(),
+            ),
+            (
+                "markdown_code_surface",
+                tokens.markdown_code_surface(),
+                opaque.markdown_code_surface(),
+            ),
+            (
+                "markdown_inline_code_surface",
+                tokens.markdown_inline_code_surface(),
+                opaque.markdown_inline_code_surface(),
+            ),
+            (
+                "markdown_inline_code_border",
+                tokens.markdown_inline_code_border(),
+                opaque.markdown_inline_code_border(),
+            ),
+            (
+                "markdown_blockquote_surface",
+                tokens.markdown_blockquote_surface(),
+                opaque.markdown_blockquote_surface(),
+            ),
+        ] {
+            assert!(
+                mica_tint.alpha() > 0.0 && mica_tint.alpha() < 1.0,
+                "{name} Mica {label} must be translucent: {mica_tint}"
+            );
+            assert_eq!(opaque_tint.alpha(), 1.0, "{name} opaque {label}");
+        }
+        for tone in MarkdownAlertTone::ALL {
+            let mica_alert = tokens.markdown_alert_surface(tone);
+            let opaque_alert = opaque.markdown_alert_surface(tone);
+            assert!(
+                mica_alert.alpha() > 0.0 && mica_alert.alpha() < 1.0,
+                "{name} Mica markdown_alert_surface({tone:?}) must be translucent: {mica_alert}"
+            );
+            assert_eq!(
+                opaque_alert.alpha(),
+                1.0,
+                "{name} opaque markdown_alert_surface({tone:?})"
+            );
+        }
 
         assert!(
             tokens.dialog_border().alpha() > 0.0 && tokens.dialog_border().alpha() < 1.0,
@@ -423,6 +477,7 @@ fn size_tokens_match_the_frontmatter() {
         ("update-progress-row-h", size::UPDATE_PROGRESS_ROW_H),
         ("detail-dialog-w", size::DETAIL_DIALOG_W),
         ("detail-dialog-h", size::DETAIL_DIALOG_H),
+        ("detail-aside", size::DETAIL_ASIDE),
         ("bulk-dock-clearance", size::BULK_DOCK_CLEARANCE),
     ];
     let map = front.get("size").map();

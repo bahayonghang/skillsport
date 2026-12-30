@@ -29,9 +29,10 @@ impl Page {
             doc
         });
         Dialog::new(READ, title)
-            .closable()
+            .fixed_height()
             .dismiss_on_backdrop()
-            .width(size::DETAIL_W.min(w.viewport_size().width))
+            .width(size::DETAIL_DIALOG_W)
+            .max_height(size::DETAIL_DIALOG_H)
             .body(reader)
             .open(w, cx);
     }
@@ -129,9 +130,12 @@ impl Document {
 
 impl Render for Document {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tokens = theme::tokens(cx);
+        let hairline = tokens.surface_hairline(tokens.dialog_ground());
         let summary = div()
             .flex()
             .flex_col()
+            .flex_shrink_0()
             .gap(spacing::SM)
             .child(self.skill.project_name.clone())
             .children(self.skill.description.clone())
@@ -140,23 +144,41 @@ impl Render for Document {
                 self.skill.file_path.clone().into(),
                 path(self.skill.file_path.clone(), cx),
             ));
-        match &self.content {
-            Some(Ok(text)) => summary.child(
-                div()
-                    .h(size::LIST_ROW * 7.)
-                    .debug_selector(|| "vault-markdown".into())
-                    .child(self.reader.preview(text, cx)),
-            ),
-            Some(Err(e)) => summary.child(
-                EmptyState::new("vault-read-error", i18n::format_backend_error(e))
-                    .error(true)
-                    .action(
-                        Button::new("retry", t(keys::common::retry))
-                            .on_click(cx.listener(|p, _, _, cx| p.load(cx))),
-                    ),
-            ),
-            None => summary.child(ui::skeleton_rows("vault-read", 4, size::LIST_ROW)),
-        }
+        let content = match &self.content {
+            Some(Ok(text)) => ui::modal_reader_card("vault-reader-card", hairline, cx)
+                .child(
+                    div()
+                        .debug_selector(|| "vault-markdown".into())
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(self.reader.preview(text, cx)),
+                )
+                .into_any_element(),
+            Some(Err(e)) => div()
+                .debug_selector(|| "vault-read-error".into())
+                .child(
+                    EmptyState::new("vault-read-error", i18n::format_backend_error(e))
+                        .error(true)
+                        .action(
+                            div().debug_selector(|| "vault-read-retry".into()).child(
+                                Button::new("retry", t(keys::common::retry))
+                                    .on_click(cx.listener(|p, _, _, cx| p.load(cx))),
+                            ),
+                        ),
+                )
+                .into_any_element(),
+            None => ui::skeleton_rows("vault-read", 4, size::LIST_ROW).into_any_element(),
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .p(spacing::XL)
+            .gap(spacing::MD)
+            .child(summary)
+            .child(content)
     }
 }
 

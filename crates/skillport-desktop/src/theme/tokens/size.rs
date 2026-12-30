@@ -110,10 +110,11 @@ pub const STARTUP_MAX_W: Pixels = px(640.);
 /// Standalone `Route::Skill` reading width cap and non-central preview dialog width.
 pub const DETAIL_W: Pixels = px(980.);
 /// Centered Skill Detail modal logical width cap (4px grid, clamped to viewport).
-pub const DETAIL_DIALOG_W: Pixels = px(1120.);
+pub const DETAIL_DIALOG_W: Pixels = px(1320.);
 /// Centered Skill Detail modal logical height cap (4px grid, clamped to viewport).
-pub const DETAIL_DIALOG_H: Pixels = px(760.);
-pub const DETAIL_ASIDE: Pixels = px(304.);
+pub const DETAIL_DIALOG_H: Pixels = px(860.);
+/// Right inspector column width inside Skill Detail modals (4px grid).
+pub const DETAIL_ASIDE: Pixels = px(336.);
 pub const DETAIL_SPLIT: Pixels = px(800.);
 pub const DASHBOARD_SPLIT: Pixels = px(824.);
 pub const ACTIVITY_PLOT_H: Pixels = px(128.);

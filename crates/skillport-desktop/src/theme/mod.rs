@@ -12,6 +12,7 @@
 
 pub mod contrast;
 pub mod kit;
+pub mod markdown;
 pub mod motion;
 pub mod tokens;
 pub mod typography;

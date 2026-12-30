@@ -9,7 +9,7 @@ use skillport_desktop::theme::contrast::{
     contrast_ratio, relative_luminance, NON_TEXT_MIN, TEXT_MIN,
 };
 use skillport_desktop::theme::tokens::{
-    BallastTone, Role, Tint, Tokens, DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR,
+    BallastTone, MarkdownAlertTone, Role, Tint, Tokens, DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR,
 };
 use skillport_desktop::ui::{button_palette, ButtonVariant, GlyphIconButton};
 use support::design_md::{design_md, palette_tables, parse_color};
@@ -386,58 +386,86 @@ fn four_chains_pass_every_gate() {
             );
 
             // Update Center list surface and Skill Detail modal internal cards
-            // (`card-bg` over the dialog): all text roles, washes, interactive
-            // buttons, control edges, and focus rings stay AA-compliant.
-            let list_bg = tokens.card_bg.over(dialog_bg);
-            let list_label = format!("modal-card/{surface_label}");
-            for text_role in [
-                Role::Ink,
-                Role::Muted,
-                Role::AccentText,
-                Role::SecondaryText,
-                Role::WarningText,
-                Role::InfoText,
-                Role::Danger,
+            // (`card-bg` and `modal_card_surface` over fallback `dialog_surface`):
+            // all text roles, washes, interactive buttons, control edges, and
+            // focus rings stay AA-compliant.
+            for (list_prefix, list_bg, check_muted_washes) in [
+                ("modal-card", tokens.card_bg.over(dialog_bg), false),
+                (
+                    "fallback-modal-card",
+                    tokens.modal_card_surface().over(dialog_bg),
+                    true,
+                ),
             ] {
+                let list_label = format!("{list_prefix}/{surface_label}");
+                for text_role in [
+                    Role::Ink,
+                    Role::Muted,
+                    Role::AccentText,
+                    Role::SecondaryText,
+                    Role::WarningText,
+                    Role::InfoText,
+                    Role::Danger,
+                ] {
+                    gate.check(
+                        text_role.name(),
+                        tokens.get(text_role),
+                        &list_label,
+                        list_bg,
+                        TEXT_MIN,
+                    );
+                }
+                for (text_role, wash_role) in [
+                    (Role::AccentText, Role::AccentWash),
+                    (Role::SecondaryText, Role::SecondaryWash),
+                    (Role::WarningText, Role::WarningWash),
+                    (Role::InfoText, Role::InfoWash),
+                    (Role::Danger, Role::DangerWash),
+                ] {
+                    let wash_bg = tokens.get(wash_role).over(list_bg);
+                    gate.check(
+                        text_role.name(),
+                        tokens.get(text_role),
+                        &format!("{}/{list_label}", wash_role.name()),
+                        wash_bg,
+                        TEXT_MIN,
+                    );
+                }
+                if check_muted_washes {
+                    for (text_role, wash_role) in [
+                        (Role::Ink, Role::AccentWash),
+                        (Role::Muted, Role::AccentWash),
+                        (Role::Ink, Role::TileBg),
+                        (Role::Muted, Role::TileBg),
+                        (Role::Ink, Role::Hover),
+                        (Role::Muted, Role::Hover),
+                    ] {
+                        let wash_bg = tokens.get(wash_role).over(list_bg);
+                        gate.check(
+                            text_role.name(),
+                            tokens.get(text_role),
+                            &format!("{}/{list_label}", wash_role.name()),
+                            wash_bg,
+                            TEXT_MIN,
+                        );
+                    }
+                }
+                gate.check_buttons(&tokens, &list_label, list_bg);
                 gate.check(
-                    text_role.name(),
-                    tokens.get(text_role),
-                    &list_label,
+                    "control-edge",
+                    tokens.control_edge,
+                    &format!("control/{list_label}"),
                     list_bg,
-                    TEXT_MIN,
+                    NON_TEXT_MIN,
                 );
-            }
-            for (text_role, wash_role) in [
-                (Role::AccentText, Role::AccentWash),
-                (Role::SecondaryText, Role::SecondaryWash),
-                (Role::WarningText, Role::WarningWash),
-                (Role::InfoText, Role::InfoWash),
-                (Role::Danger, Role::DangerWash),
-            ] {
-                let wash_bg = tokens.get(wash_role).over(list_bg);
                 gate.check(
-                    text_role.name(),
-                    tokens.get(text_role),
-                    &format!("{}/{list_label}", wash_role.name()),
-                    wash_bg,
-                    TEXT_MIN,
+                    "accent",
+                    tokens.accent,
+                    &format!("focus-ring/{list_label}"),
+                    list_bg,
+                    NON_TEXT_MIN,
                 );
             }
-            gate.check_buttons(&tokens, &list_label, list_bg);
-            gate.check(
-                "control-edge",
-                tokens.control_edge,
-                &format!("control/{list_label}"),
-                list_bg,
-                NON_TEXT_MIN,
-            );
-            gate.check(
-                "accent",
-                tokens.accent,
-                &format!("focus-ring/{list_label}"),
-                list_bg,
-                NON_TEXT_MIN,
-            );
 
             // Zero-count bucket tabs: a muted numeral without a pill, directly on
             // the dialog, on the hovered tab and on the selected tab.
@@ -547,6 +575,98 @@ fn four_chains_pass_every_gate() {
                     bg,
                     TEXT_MIN,
                 );
+            }
+
+            // Markdown translucent surfaces layered on a single `modal_card_surface`
+            // inside the glass-ready modal, including lavender inline code over the
+            // table header and all five GitHub Alert tones.
+            let md_tbl = tokens.markdown_table_surface().over(list_bg);
+            let md_th = tokens.markdown_table_head_surface().over(md_tbl);
+            let md_code = tokens.markdown_code_surface().over(list_bg);
+            let md_bq = tokens.markdown_blockquote_surface().over(list_bg);
+            let md_th_inline_code = tokens.markdown_inline_code_surface().over(md_th);
+            let md_card_inline_code = tokens.markdown_inline_code_surface().over(list_bg);
+            for (bg_label, bg, roles) in [
+                (
+                    format!("md-table/{list_label}"),
+                    md_tbl,
+                    &[
+                        Role::Ink,
+                        Role::Muted,
+                        Role::AccentText,
+                        Role::SecondaryText,
+                        Role::Danger,
+                    ][..],
+                ),
+                (
+                    format!("md-table-head/{list_label}"),
+                    md_th,
+                    &[
+                        Role::Ink,
+                        Role::Muted,
+                        Role::AccentText,
+                        Role::SecondaryText,
+                    ][..],
+                ),
+                (
+                    format!("md-code/{list_label}"),
+                    md_code,
+                    &[
+                        Role::Ink,
+                        Role::Muted,
+                        Role::AccentText,
+                        Role::SecondaryText,
+                        Role::Danger,
+                    ][..],
+                ),
+                (
+                    format!("md-blockquote/{list_label}"),
+                    md_bq,
+                    &[
+                        Role::Ink,
+                        Role::Muted,
+                        Role::AccentText,
+                        Role::SecondaryText,
+                    ][..],
+                ),
+            ] {
+                for &role in roles {
+                    gate.check(role.name(), tokens.get(role), &bg_label, bg, TEXT_MIN);
+                }
+            }
+            gate.check(
+                "secondary-text",
+                tokens.secondary_text,
+                &format!("md-inline-code-in-head/{list_label}"),
+                md_th_inline_code,
+                TEXT_MIN,
+            );
+            gate.check(
+                "secondary-text",
+                tokens.secondary_text,
+                &format!("md-inline-code/{list_label}"),
+                md_card_inline_code,
+                TEXT_MIN,
+            );
+            for tone in MarkdownAlertTone::ALL {
+                let alert_bg = tokens.markdown_alert_surface(tone).over(list_bg);
+                let fg_role = match tone {
+                    MarkdownAlertTone::Info => Role::InfoText,
+                    MarkdownAlertTone::Accent => Role::AccentText,
+                    MarkdownAlertTone::Warning => Role::WarningText,
+                    MarkdownAlertTone::Danger => Role::Danger,
+                    MarkdownAlertTone::Secondary => Role::SecondaryText,
+                };
+                let alert_label = format!("md-alert-{tone:?}/{list_label}");
+                for role in [Role::Ink, Role::Muted, fg_role] {
+                    gate.check(
+                        role.name(),
+                        tokens.get(role),
+                        &alert_label,
+                        alert_bg,
+                        TEXT_MIN,
+                    );
+                }
             }
         }
 

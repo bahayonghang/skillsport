@@ -196,11 +196,13 @@ fn skill_detail_page_and_drawer_switch_between_preview_and_source(cx: &mut TestA
     );
     press(cx, "escape");
     shown(cx, "remove-installed-platform");
+    settle(cx, |cx| shell.central.read(cx).library().is_some());
     shown(cx, "detail-directory");
     assert!(cx.debug_bounds("detail-nested-file").is_none());
     let folder = cx.debug_bounds("detail-directory").unwrap().center();
     click(cx, folder.x, folder.y);
     shown(cx, "detail-nested-file");
+    let folder = cx.debug_bounds("detail-directory").unwrap().center();
     click(cx, folder.x, folder.y);
     redraw(cx);
     assert!(cx.debug_bounds("detail-nested-file").is_none());
@@ -444,7 +446,8 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     for (vw, vh, want_w, want_h) in [
         (760., 480., 728., 408.),
         (1024., 640., 992., 568.),
-        (1920., 1080., 1120., 760.),
+        (1280., 800., 1248., 728.),
+        (1920., 1080., 1320., 860.),
     ] {
         cx.simulate_resize(size(px(vw), px(vh)));
         redraw(cx);
@@ -534,11 +537,16 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
         cx.debug_bounds("detail-inspector").is_none(),
         "831x640 (clamped 799 < 800) must fold inspector into 4th Metadata tab"
     );
-    // Navigate to 4th tab (Metadata) and verify inspector renders there.
+    // Navigate to 4th tab (Metadata) and verify inspector renders there
+    // without a double-stacked modal_card_surface wrapper around it.
     let tabs = bounds(cx, "skill-tabs");
     click(cx, tabs.left() + px(24.), tabs.center().y);
     press(cx, "right right right");
     shown(cx, "detail-inspector");
+    assert!(
+        cx.debug_bounds("detail-reader-card").is_none(),
+        "folded Metadata tab must not wrap the inspector in an extra reader card"
+    );
 
     // Live resize across threshold to 832x640 -> clamped 800 >= 800 -> two columns!
     cx.simulate_resize(size(px(832.), px(640.)));
@@ -548,8 +556,9 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     let inspector_832 = bounds(cx, "detail-inspector");
     assert!(
         (inspector_832.size.width - token_size::DETAIL_ASIDE).abs() <= px(2.),
-        "832x640 (clamped 800) must show 304 px right inspector: {inspector_832:?}"
+        "832x640 (clamped 800) must show 336 px right inspector: {inspector_832:?}"
     );
+    assert_eq!(token_size::DETAIL_ASIDE, px(336.));
 
     // Live resize back below threshold to 831x640 -> folds back into 4th tab immediately.
     cx.simulate_resize(size(px(831.), px(640.)));
@@ -567,9 +576,21 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     let header_before = bounds(cx, "detail-modal-header");
     let inspector_rect = bounds(cx, "detail-inspector");
     let markdown_rect = bounds(cx, "skill-markdown");
-    let fm_before = bounds(cx, "skill-frontmatter").origin.y;
+    let platforms_before = bounds(cx, "detail-platforms").origin.y;
 
-    // Scroll right inspector down -> frontmatter moves up, header stays fixed.
+    // Inspector sections follow priority order: platforms < metadata < files < collections < projects < frontmatter.
+    let p_y = bounds(cx, "detail-platforms").origin.y;
+    let m_y = bounds(cx, "detail-metadata").origin.y;
+    let f_y = bounds(cx, "detail-files").origin.y;
+    let c_y = bounds(cx, "detail-collections").origin.y;
+    let pr_y = bounds(cx, "detail-projects").origin.y;
+    let fm_y = bounds(cx, "skill-frontmatter").origin.y;
+    assert!(
+        p_y < m_y && m_y < f_y && f_y < c_y && c_y < pr_y && pr_y < fm_y,
+        "unexpected inspector section order: platforms={p_y:?}, metadata={m_y:?}, files={f_y:?}, collections={c_y:?}, projects={pr_y:?}, frontmatter={fm_y:?}"
+    );
+
+    // Scroll right inspector down -> platforms moves up, header stays fixed.
     cx.simulate_event(ScrollEvent {
         position: inspector_rect.center(),
         delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-200.))),
@@ -577,14 +598,14 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     });
     redraw(cx);
     redraw(cx);
-    let fm_after_right = bounds(cx, "skill-frontmatter").origin.y;
+    let platforms_after_right = bounds(cx, "detail-platforms").origin.y;
     assert!(
-        fm_after_right < fm_before,
-        "right inspector must scroll independently: before={fm_before:?}, after={fm_after_right:?}"
+        platforms_after_right < platforms_before,
+        "right inspector must scroll independently: before={platforms_before:?}, after={platforms_after_right:?}"
     );
     assert_eq!(bounds(cx, "detail-modal-header"), header_before);
 
-    // Scroll left markdown reader -> frontmatter in right inspector does NOT move.
+    // Scroll left markdown reader -> right inspector does NOT move.
     let inner_quad_y = |cx: &mut VisualTestContext| {
         cx.update(|window, _| {
             let scale = window.scale_factor();
@@ -613,9 +634,9 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
     });
     redraw(cx);
     redraw(cx);
-    let fm_after_left = bounds(cx, "skill-frontmatter").origin.y;
+    let platforms_after_left = bounds(cx, "detail-platforms").origin.y;
     assert_eq!(
-        fm_after_left, fm_after_right,
+        platforms_after_left, platforms_after_right,
         "scrolling left reader must not scroll right inspector"
     );
     let before_y =
@@ -646,16 +667,31 @@ fn skill_detail_modal_clamps_merges_header_splits_on_clamped_width_and_scrolls_i
         "standalone Route::Skill must keep 980 px cap: {:?}",
         standalone_body.size.width
     );
+    // In Opaque chains `dialog_ground()` equals `flyout() == card_bg`, so the
+    // inner `preview_inline` code-block hairline matches `want_hairline` while
+    // outer standalone cards keep plain `tokens.border`.
+    let standalone_md = bounds(cx, "skill-markdown");
     let standalone_hairline_quads = cx.update(|window, _| {
+        let md_scaled = standalone_md.scale(window.scale_factor());
         window
             .painted_quads()
             .iter()
-            .filter(|q| q.border_color == want_hairline)
+            .filter(|q| q.border_color == want_hairline && !md_scaled.contains(&q.bounds.origin))
             .count()
     });
     assert_eq!(
         standalone_hairline_quads, 0,
-        "standalone Route::Skill must keep plain page borders instead of modal hairline"
+        "standalone Route::Skill cards must keep plain page borders instead of modal hairline"
+    );
+    let sp_y = bounds(cx, "detail-platforms").origin.y;
+    let sm_y = bounds(cx, "detail-metadata").origin.y;
+    let sf_y = bounds(cx, "detail-files").origin.y;
+    let sc_y = bounds(cx, "detail-collections").origin.y;
+    let spr_y = bounds(cx, "detail-projects").origin.y;
+    let sfm_y = bounds(cx, "skill-frontmatter").origin.y;
+    assert!(
+        sp_y < sm_y && sm_y < sf_y && sf_y < sc_y && sc_y < spr_y && spr_y < sfm_y,
+        "standalone Route::Skill must share inspector order"
     );
 }
 
@@ -2295,6 +2331,11 @@ fn skill_detail_modal_merged_header_fits_without_overlap_across_viewports_scales
                     "{label}: buttons vertically clipped outside header: install={install:?}, close={close:?}, header={header:?}"
                 );
                 assert!(
+                    title.top() >= header.top() - px(0.5)
+                        && subtitle.bottom() <= header.bottom() + px(0.5),
+                    "{label}: heading text vertically clipped outside header: title={title:?}, subtitle={subtitle:?}, header={header:?}"
+                );
+                assert!(
                     title.size.width >= px(40.) && subtitle.size.width >= px(40.),
                     "{label}: heading text squeezed too narrow: title={title:?}, subtitle={subtitle:?}"
                 );
@@ -2319,4 +2360,203 @@ fn skill_detail_modal_merged_header_fits_without_overlap_across_viewports_scales
     cx.update(|_, cx| theme::set_font_preference(FontPreference::default(), cx));
     press(cx, "escape");
     assert!(modal_ids(cx).is_empty());
+}
+
+#[gpui::test]
+fn skill_detail_frontmatter_collapses_dedups_renders_badges_and_handles_malformed_yaml(
+    cx: &mut TestAppContext,
+) {
+    let _lang = read_english_language();
+    cx.executor().allow_parking();
+    let root = app_data_root();
+    let core = CoreState::pending();
+    let base_dir = root.join("fm-fixtures");
+    let rich_file = base_dir.join("rich/SKILL.md");
+    let dup_file = base_dir.join("dup/SKILL.md");
+    let bad_file = base_dir.join("bad/SKILL.md");
+    std::fs::create_dir_all(rich_file.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(dup_file.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(bad_file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &rich_file,
+        "---\nname: Rich Skill\ndescription_zh: Rich desc\ntags:\n  - ops\n  - extra\nallowed-tools:\n  - Read\n  - Grep\ncategory: review\n---\n# Rich\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &dup_file,
+        "---\nname: Dup Skill\ndescription: Dup desc\n---\n# Dup\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &bad_file,
+        "---\nname: Bad Skill\nbroken: [unclosed\n---\n# Bad\n",
+    )
+    .unwrap();
+    let rich_str = rich_file.to_string_lossy().into_owned();
+    let dup_str = dup_file.to_string_lossy().into_owned();
+    let bad_str = bad_file.to_string_lossy().into_owned();
+    let state = cx
+        .foreground_executor()
+        .block_test(runtime::spawn(async move {
+            let state = test_support::app_state(test_support::mem_pool_single_conn().await);
+            for (id, name, desc, path) in [
+                ("fm-rich", "Rich Skill", "Rich desc", rich_str),
+                ("fm-dup", "Dup Skill", "Dup desc", dup_str),
+                ("fm-bad", "Bad Skill", "Bad desc", bad_str),
+            ] {
+                db::upsert_skill(
+                    &state.db,
+                    &db::Skill {
+                        id: id.into(),
+                        uid: format!("uid-{id}"),
+                        name: name.into(),
+                        file_path: path,
+                        description: Some(desc.into()),
+                        canonical_path: None,
+                        is_central: true,
+                        source: Some("manual".into()),
+                        content: None,
+                        scanned_at: "2026-12-30T00:00:00Z".into(),
+                        fs_created_at: None,
+                        fs_updated_at: None,
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            let tag = skillport_core::operations::central_metadata::create_skill_tag(
+                &state,
+                "ops".into(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            skillport_core::operations::central_metadata::assign_skill_tags(
+                &state,
+                vec!["fm-rich".into()],
+                vec![tag.id],
+            )
+            .await
+            .unwrap();
+            state
+        }))
+        .unwrap();
+    assert!(core.install(state));
+    let (h, cx) = mount_shell_with(
+        cx,
+        ShellOptions {
+            central_core: Some(core.clone()),
+            ..Default::default()
+        },
+    );
+    settle(cx, |cx| h.central.read(cx).library().is_some());
+    cx.update(|_, cx| {
+        DetailServices::install(
+            core,
+            h.platforms.clone(),
+            h.central.clone(),
+            h.target.clone(),
+            cx,
+        )
+    });
+
+    let read_a11y = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        let raw = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .unwrap_or_else(|| {
+                cx.simulate_accessibility_activation();
+                redraw(cx);
+                cx.update(|w, _| w.debug_a11y_tree_json())
+                    .expect("accessibility tree active")
+            });
+        support::ui::accessible_tree(&raw)
+    };
+    let find_expanded = |tree: &serde_json::Value, needle: &str| {
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|node| node["aria"]["label"].as_str() == Some(needle))
+            .and_then(|node| node["aria"]["expanded"].as_bool())
+    };
+    let has_label_containing = |tree: &serde_json::Value, needle: &str| {
+        tree["nodes"].as_object().unwrap().values().any(|node| {
+            node["aria"]["label"]
+                .as_str()
+                .is_some_and(|s| s.contains(needle))
+                || node["aria"]["value"]
+                    .as_str()
+                    .is_some_and(|s| s.contains(needle))
+        })
+    };
+
+    // 1. Rich skill: collapsed by default, dedups name/description/description_zh & shown tag "ops",
+    //    exposes expanded=false + item count, keeps remaining tag "extra" and allowed-tools as Badge pills.
+    cx.simulate_resize(size(px(1920.), px(1080.)));
+    redraw(cx);
+    cx.update(|w, cx| open_drawer(SkillKey::central("fm-rich"), w, cx));
+    shown(cx, "skill-frontmatter");
+    assert!(cx.debug_bounds("frontmatter-body").is_none());
+    let tree_collapsed = read_a11y(cx);
+    assert_eq!(
+        find_expanded(&tree_collapsed, "Expand frontmatter"),
+        Some(false)
+    );
+    assert!(
+        has_label_containing(&tree_collapsed, "3 item(s)"),
+        "expected remaining item count label for tags/allowed-tools/category"
+    );
+    let inspector_rect = bounds(cx, "detail-inspector");
+    cx.simulate_event(ScrollEvent {
+        position: inspector_rect.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-600.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    redraw(cx);
+    let toggle = bounds(cx, "frontmatter-toggle").center();
+    click(cx, toggle.x, toggle.y);
+    shown(cx, "frontmatter-body");
+    let tree_expanded = read_a11y(cx);
+    assert_eq!(
+        find_expanded(&tree_expanded, "Collapse frontmatter"),
+        Some(true)
+    );
+    assert!(cx.debug_bounds("frontmatter-field-name").is_none());
+    assert!(cx.debug_bounds("frontmatter-field-description").is_none());
+    assert!(cx
+        .debug_bounds("frontmatter-field-description_zh")
+        .is_none());
+    assert!(cx.debug_bounds("frontmatter-badge-ops").is_none());
+    assert!(cx.debug_bounds("frontmatter-badge-extra").is_some());
+    assert!(cx.debug_bounds("frontmatter-badge-Read").is_some());
+    assert!(cx.debug_bounds("frontmatter-badge-Grep").is_some());
+    assert!(cx.debug_bounds("frontmatter-field-category").is_some());
+    press(cx, "escape");
+    assert!(modal_ids(cx).is_empty());
+
+    // 2. Duplicate-only skill: Frontmatter card is hidden completely.
+    cx.update(|w, cx| open_drawer(SkillKey::central("fm-dup"), w, cx));
+    shown(cx, "skill-markdown");
+    assert!(cx.debug_bounds("skill-frontmatter").is_none());
+    press(cx, "escape");
+
+    // 3. Malformed YAML: card stays visible and expands to raw fallback block.
+    cx.update(|w, cx| open_drawer(SkillKey::central("fm-bad"), w, cx));
+    shown(cx, "skill-frontmatter");
+    assert!(cx.debug_bounds("frontmatter-body").is_none());
+    let inspector_rect = bounds(cx, "detail-inspector");
+    cx.simulate_event(ScrollEvent {
+        position: inspector_rect.center(),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-600.))),
+        ..Default::default()
+    });
+    redraw(cx);
+    redraw(cx);
+    let toggle = bounds(cx, "frontmatter-toggle").center();
+    click(cx, toggle.x, toggle.y);
+    shown(cx, "frontmatter-body");
+    press(cx, "escape");
 }

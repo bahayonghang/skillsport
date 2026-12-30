@@ -30,6 +30,8 @@ pub enum TextRole {
     Display,
     Section,
     Title,
+    /// Long-form Markdown reading prose (`14 px / 1.6`, UI font chain).
+    Prose,
     Body,
     Meta,
     /// Code, paths and IDs only; names and descriptions use the UI face.
@@ -37,10 +39,11 @@ pub enum TextRole {
 }
 
 impl TextRole {
-    pub const ALL: [TextRole; 6] = [
+    pub const ALL: [TextRole; 7] = [
         TextRole::Display,
         TextRole::Section,
         TextRole::Title,
+        TextRole::Prose,
         TextRole::Body,
         TextRole::Meta,
         TextRole::Code,
@@ -52,6 +55,7 @@ impl TextRole {
             TextRole::Display => "display",
             TextRole::Section => "section",
             TextRole::Title => "title",
+            TextRole::Prose => "prose",
             TextRole::Body => "body",
             TextRole::Meta => "meta",
             TextRole::Code => "code",
@@ -64,6 +68,7 @@ impl TextRole {
             TextRole::Display => 24.,
             TextRole::Section => 20.,
             TextRole::Title => 15.,
+            TextRole::Prose => 14.,
             TextRole::Body => 13.,
             TextRole::Meta | TextRole::Code => 12.,
         })
@@ -86,6 +91,7 @@ impl TextRole {
             TextRole::Display => 1.25,
             TextRole::Section => 1.3,
             TextRole::Title | TextRole::Meta => 1.4,
+            TextRole::Prose => 1.6,
             TextRole::Body => 1.45,
             TextRole::Code => 1.5,
         }
@@ -95,7 +101,7 @@ impl TextRole {
     pub fn weight(self) -> FontWeight {
         match self {
             TextRole::Display | TextRole::Section | TextRole::Title => SEMIBOLD,
-            TextRole::Body | TextRole::Meta | TextRole::Code => REGULAR,
+            TextRole::Prose | TextRole::Body | TextRole::Meta | TextRole::Code => REGULAR,
         }
     }
 
@@ -148,7 +154,7 @@ impl FontChains {
     fn slot(role: TextRole) -> Slot {
         match role {
             TextRole::Display | TextRole::Section => Slot::Display,
-            TextRole::Title | TextRole::Body | TextRole::Meta => Slot::Ui,
+            TextRole::Title | TextRole::Prose | TextRole::Body | TextRole::Meta => Slot::Ui,
             TextRole::Code => Slot::Code,
         }
     }
@@ -627,5 +633,25 @@ mod tests {
             );
             assert!(font.fallbacks.is_some(), "{role:?}");
         }
+    }
+
+    #[test]
+    fn prose_role_scales_and_uses_ui_chain_with_tnum() {
+        let small = FontScale::from_permille(800).unwrap();
+        let large = FontScale::from_permille(1500).unwrap();
+        assert_eq!(TextRole::Prose.name(), "prose");
+        assert_eq!(TextRole::Prose.size_at(small), px(11.2));
+        assert_eq!(TextRole::Prose.size_at(FontScale::DEFAULT), px(14.));
+        assert_eq!(TextRole::Prose.size_at(large), px(21.));
+        assert_eq!(TextRole::Prose.line_height(), 1.6);
+        assert_eq!(TextRole::Prose.weight(), REGULAR);
+        let font = TextRole::Prose.font();
+        assert_eq!(font.family, FontSet::preferred().ui.family);
+        assert!(font.features.tag_value_list().contains(&("tnum".into(), 1)));
+        let fallbacks = font.fallbacks.unwrap();
+        let list = fallbacks.fallback_list();
+        let yahei = list.iter().position(|f| f == "Microsoft YaHei UI");
+        let yu = list.iter().position(|f| f == "Yu Gothic UI");
+        assert!(yahei.is_some() && yahei < yu, "{list:?}");
     }
 }

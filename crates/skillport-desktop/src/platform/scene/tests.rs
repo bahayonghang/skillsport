@@ -180,15 +180,23 @@ fn only_workspace_and_parent_contribute_to_one_blurred_edge() {
         .as_chunks::<4>()
         .0
         .iter()
-        .filter(|p| (190..=236).contains(&p[0]))
+        .filter(|p| ((crate::theme::tokens::LIGHT_GLASS_FLOOR + 4)..=236).contains(&p[0]))
         .count();
-    // Only the upper 27% (184..243) of the 26->243 Gaussian step survives the
-    // Light floor clamp, so a single 12 lp blur spans ~4-5 px (sharp: 0, 2x: >= 7).
+    // Only the upper slice (212..236) of the Gaussian step survives the 0xD0
+    // Light floor clamp, so a single 12 lp blur spans a narrow edge (sharp: 0).
     assert!(
-        (3..=6).contains(&transition),
+        (2..=5).contains(&transition),
         "one 12 lp blur, not sharp, flat, or twice blurred: {transition}"
     );
     assert_eq!(source.counts(), (1, 0, 0));
+}
+
+#[test]
+fn polarity_clamp_constants_and_vibrancy_match_2_10_contract() {
+    use crate::theme::tokens::{DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR};
+    assert_eq!(LIGHT_GLASS_FLOOR, 0xD0);
+    assert_eq!(DARK_GLASS_CEILING, 0x68);
+    assert!((raster::GLASS_VIBRANCY - 1.30).abs() < f32::EPSILON);
 }
 
 #[test]

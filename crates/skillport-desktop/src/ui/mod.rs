@@ -60,7 +60,8 @@ pub use dialog::{
     DialogAction,
 };
 pub use document::{
-    body_editor, explanation_markdown, markdown_editor, DocumentReader, EditorState,
+    body_editor, explanation_markdown, markdown_editor, modal_reader_card, DocumentReader,
+    EditorState,
 };
 pub use empty::EmptyState;
 pub use external_link::ExternalLink;

@@ -154,9 +154,13 @@ fn a_skill_of_the_project_is_shown_and_nothing_can_be_changed(cx: &mut TestAppCo
     let document = std::fs::read_to_string(root.join("SKILL.md")).unwrap();
     let (h, cx) = fx.open(cx, Grid);
     tap(cx, format!("skill-card-name-{own}"));
-    for part in ["skill-markdown", "skill-frontmatter", "detail-file"] {
+    for part in ["skill-markdown", "detail-file"] {
         wait(cx, part);
     }
+    assert!(
+        !shown(cx, "skill-frontmatter"),
+        "frontmatter with only duplicate name/description must be hidden"
+    );
     assert_eq!(modal_ids(cx), ["skill-detail"]);
     let separator = std::path::MAIN_SEPARATOR;
     let path = format!(".claude{separator}skills{separator}own");
@@ -193,12 +197,17 @@ fn a_skill_of_the_project_is_shown_and_nothing_can_be_changed(cx: &mut TestAppCo
     press(cx, "right");
     wait(cx, "skill-source");
 
-    // Without room for the column its cards are a tab.
-    cx.simulate_resize(gpui::size(px(800.), px(700.)));
+    // Without room for the column its cards are a tab (3rd tab, no AI explanation)
+    // without a double-stacked modal_card_surface wrapper.
+    cx.simulate_resize(gpui::size(px(831.), px(640.)));
     gone(cx, "detail-inspector");
     press(cx, "right");
     wait(cx, "detail-inspector");
+    assert!(cx.debug_bounds("detail-reader-card").is_none());
     assert!(shown(cx, "project-preview-path") && shown(cx, "project-preview-files"));
+    cx.simulate_resize(gpui::size(px(832.), px(640.)));
+    redraw(cx);
+    assert!(shown(cx, "detail-inspector"));
     press(cx, "escape");
     assert_eq!(fx.gate.writes(), 0);
     assert_eq!(
@@ -425,4 +434,79 @@ fn fills(cx: &mut VisualTestContext) -> Vec<gpui::Hsla> {
         let solid = quads.iter().filter_map(|quad| quad.background.as_solid());
         solid.collect()
     })
+}
+
+#[gpui::test]
+fn project_preview_keeps_order_sizes_to_1320x860_and_collapses_frontmatter_with_tags_badges(
+    cx: &mut TestAppContext,
+) {
+    let fx = Fixture::new(cx, &[]);
+    let dir = fx.path(".claude/skills/meta");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        "---\nname: meta\ndescription: about meta\ntags:\n  - ops\n  - audit\nallowed-tools:\n  - Read\n  - Grep\ncategory: review\n---\n# Meta\n",
+    )
+    .unwrap();
+    fx.rescan(cx);
+    let own = fx.own_key(cx, ".claude/skills/meta");
+    let (_, cx) = fx.open(cx, Grid);
+    cx.simulate_resize(gpui::size(px(1920.), px(1080.)));
+    redraw(cx);
+    tap(cx, format!("skill-card-name-{own}"));
+    for part in [
+        "skill-markdown",
+        "skill-frontmatter",
+        "project-preview-files",
+    ] {
+        wait(cx, part);
+    }
+
+    let modal = bounds(cx, "modal-surface");
+    assert!(
+        (modal.size.width - px(1320.)).abs() <= px(1.)
+            && (modal.size.height - px(860.)).abs() <= px(1.),
+        "project preview modal must clamp to 1320x860 at 1920x1080: {modal:?}"
+    );
+    let place_y = bounds(cx, "project-preview-path").origin.y;
+    let plat_y = bounds(cx, "project-preview-platforms").origin.y;
+    let files_y = bounds(cx, "project-preview-files").origin.y;
+    let fm_y = bounds(cx, "skill-frontmatter").origin.y;
+    assert!(
+        place_y < plat_y && plat_y < files_y && files_y < fm_y,
+        "unexpected project preview order: place={place_y:?}, plat={plat_y:?}, files={files_y:?}, fm={fm_y:?}"
+    );
+
+    // Collapsed by default, exposes expanded=false -> true, keeps tags and renders arrays as badges.
+    let read_expanded = |cx: &mut VisualTestContext, label: &str| {
+        redraw(cx);
+        let raw = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .unwrap_or_else(|| {
+                cx.simulate_accessibility_activation();
+                redraw(cx);
+                cx.update(|w, _| w.debug_a11y_tree_json())
+                    .expect("accessibility tree active")
+            });
+        let tree = crate::support::ui::accessible_tree(&raw);
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|node| node["aria"]["label"].as_str() == Some(label))
+            .and_then(|node| node["aria"]["expanded"].as_bool())
+    };
+    assert!(!shown(cx, "frontmatter-body"));
+    assert_eq!(read_expanded(cx, "Expand frontmatter"), Some(false));
+    tap(cx, "frontmatter-toggle");
+    wait(cx, "frontmatter-body");
+    assert_eq!(read_expanded(cx, "Collapse frontmatter"), Some(true));
+    let fm_texts = in_dialog(cx, "Label");
+    assert!(
+        fm_texts.iter().any(|t| t == "ops") || cx.debug_bounds("frontmatter-badge-ops").is_some()
+    );
+    assert!(cx.debug_bounds("frontmatter-badge-Read").is_some());
+    assert!(cx.debug_bounds("frontmatter-badge-Grep").is_some());
+    assert!(cx.debug_bounds("frontmatter-field-name").is_none());
+    assert!(cx.debug_bounds("frontmatter-field-description").is_none());
 }

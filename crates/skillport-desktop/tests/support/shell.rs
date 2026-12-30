@@ -409,6 +409,7 @@ pub struct Harness {
     pub projects: Entity<ProjectsModel>,
     pub updates: Entity<AppUpdateModel>,
     pub central: Entity<CentralModel>,
+    pub obsidian: Entity<skillport_desktop::models::obsidian::ObsidianModel>,
     pub usage: Entity<UsageModel>,
     pub intents: Entity<ImportIntentModel>,
     pub startup: Entity<StartupModel>,
@@ -674,16 +675,17 @@ pub fn mount_shell_with(
             ))
         }))
     });
+    let obsidian = cx.new(|_| {
+        use skillport_desktop::models::obsidian::{CoreSource, ObsidianModel};
+        ObsidianModel::new(
+            options
+                .obsidian
+                .unwrap_or_else(|| Arc::new(CoreSource(settings_core.clone()))),
+        )
+    });
     let deps = ShellDeps {
         usage: usage.clone(),
-        obsidian: cx.new(|_| {
-            use skillport_desktop::models::obsidian::{CoreSource, ObsidianModel};
-            ObsidianModel::new(
-                options
-                    .obsidian
-                    .unwrap_or_else(|| Arc::new(CoreSource(settings_core.clone()))),
-            )
-        }),
+        obsidian: obsidian.clone(),
         rules,
         marketplace: cx.new(|_| {
             use skillport_desktop::models::marketplace::{CoreSource, MarketplaceModel};
@@ -767,6 +769,7 @@ pub fn mount_shell_with(
         projects,
         updates,
         central,
+        obsidian,
         usage,
         intents,
         startup,

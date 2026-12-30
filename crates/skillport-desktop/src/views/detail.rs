@@ -19,7 +19,7 @@ use crate::{
     },
     ui::{
         clamp_dialog_size, dialog_close_button, skeleton_rows, with_tooltip, Button, Dialog,
-        DocumentReader, EmptyState, Glyph, Icon, IconName, PageHeader, Segmented,
+        DocumentReader, EmptyState, Icon, IconName, KubaiIcon, PageHeader, Segmented,
     },
 };
 use gpui::{
@@ -89,6 +89,7 @@ pub struct SkillDetailView {
     model: Entity<SkillDetailModel>,
     drawer: bool,
     technical_open: bool,
+    frontmatter_open: bool,
     tab: usize,
     reader: DocumentReader,
     files: files::FileTree,
@@ -120,6 +121,7 @@ impl SkillDetailView {
                 model,
                 drawer,
                 technical_open: false,
+                frontmatter_open: false,
                 tab: 0,
                 reader: DocumentReader::default(),
                 files: files::FileTree::default(),
@@ -136,8 +138,8 @@ impl SkillDetailView {
         }
     }
 
-    pub(super) fn section(&self, title: SharedString, cx: &App) -> Div {
-        frame::section(title, self.card_border(cx), cx)
+    pub(super) fn section(&self, title: SharedString, icon: KubaiIcon, cx: &App) -> Div {
+        frame::section(title, icon, self.card_border(cx), cx)
     }
 
     fn header_install_action(&self, detail: &Detail, cx: &App) -> Option<AnyElement> {
@@ -168,7 +170,7 @@ impl SkillDetailView {
         let skill_id = skill.id.clone();
         let button = Button::new("detail-modal-install-btn", t(common::installToPlatform))
             .primary()
-            .leading(Icon::new(Glyph::Download).size(size::ICON))
+            .leading(Icon::new(KubaiIcon::Download).size(size::ICON))
             .disabled(disabled_tooltip.is_some())
             .on_click(move |_, _, cx| {
                 let Some(services) = cx.try_global::<DetailServices>().cloned() else {
@@ -234,12 +236,29 @@ impl SkillDetailView {
                 .debug_selector(|| "skill-markdown".into())
                 .flex()
                 .flex_col()
-                .child(self.reader.preview(&document.markdown, cx)),
+                .child(if self.drawer {
+                    self.reader
+                        .preview(&document.markdown, cx)
+                        .into_any_element()
+                } else {
+                    self.reader
+                        .preview_inline(&document.markdown, cx)
+                        .into_any_element()
+                }),
         };
         let aside = split.then(|| self.inspector(detail, cx));
-        frame::columns(controls, reader, aside, self.card_border(cx), cx)
+        frame::columns(
+            controls,
+            reader,
+            aside,
+            self.tab != METADATA_TAB,
+            self.card_border(cx),
+            cx,
+        )
     }
 }
+
+const METADATA_TAB: usize = 3;
 
 impl Render for SkillDetailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -341,14 +360,36 @@ impl Render for SkillDetailView {
 impl SkillDetailView {
     fn inspector(&mut self, detail: &Detail, cx: &mut Context<Self>) -> AnyElement {
         let border = self.card_border(cx);
+        let shown_tags: Vec<String> = detail.skill.tags.iter().map(|t| t.name.clone()).collect();
+        let dedup = frame::FrontmatterDedup {
+            title: &detail.skill.name,
+            subtitle: detail.skill.description.as_deref(),
+            shown_tags: &shown_tags,
+        };
+        let view = cx.entity();
+        let frontmatter = frame::frontmatter(
+            &detail.document,
+            &dedup,
+            self.frontmatter_open,
+            move |_, cx| {
+                view.update(cx, |this, cx| {
+                    this.frontmatter_open = !this.frontmatter_open;
+                    cx.notify();
+                });
+            },
+            border,
+            cx,
+        );
         let mut aside = frame::aside()
-            .children(frame::frontmatter(&detail.document, border, cx))
             .child(self.platforms(detail, cx))
-            .child(self.file_tree(detail, cx))
             .child(self.metadata(detail, cx))
+            .child(self.file_tree(detail, cx))
             .child(self.collections(detail, cx));
         if let Some(projects) = self.projects(detail, cx) {
             aside = aside.child(projects);
+        }
+        if let Some(frontmatter) = frontmatter {
+            aside = aside.child(frontmatter);
         }
         aside.into_any_element()
     }
