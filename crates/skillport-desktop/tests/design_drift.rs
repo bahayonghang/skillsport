@@ -477,6 +477,7 @@ fn size_tokens_match_the_frontmatter() {
         ("update-progress-row-h", size::UPDATE_PROGRESS_ROW_H),
         ("detail-dialog-w", size::DETAIL_DIALOG_W),
         ("detail-dialog-h", size::DETAIL_DIALOG_H),
+        ("detail-aside", size::DETAIL_ASIDE),
         ("bulk-dock-clearance", size::BULK_DOCK_CLEARANCE),
     ];
     let map = front.get("size").map();

@@ -195,7 +195,10 @@ impl SkillDetailView {
                 model.open_path(directory.clone(), window, cx)
             });
         });
-        let tree = self.section(t(strings::fileTreeTitle), cx).child(open);
+        let tree = self
+            .section(t(strings::fileTreeTitle), KubaiIcon::FolderOpen, cx)
+            .debug_selector(|| "detail-files".into())
+            .child(open);
         self.files.list(
             tree,
             &detail.files,

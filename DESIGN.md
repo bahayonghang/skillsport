@@ -136,8 +136,9 @@ size:
   update-action-bar-h: 64px
   update-inventory-row-h: 72px
   update-progress-row-h: 40px
-  detail-dialog-w: 1120px
-  detail-dialog-h: 760px
+  detail-dialog-w: 1320px
+  detail-dialog-h: 860px
+  detail-aside: 336px
   bulk-dock-clearance: 96px
 ---
 <!-- design-atlas: entry=style:native-glass; source=first-party; license=MIT -->

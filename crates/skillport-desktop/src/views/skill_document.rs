@@ -9,6 +9,8 @@ pub struct SkillDocument {
     pub markdown: String,
     pub yaml: String,
     pub fields: Map<String, Value>,
+    /// Fallback key (`description_zh` / `description_en`) promoted into `description`, if any.
+    pub description_source: Option<String>,
     pub malformed: bool,
 }
 
@@ -24,6 +26,7 @@ impl SkillDocument {
                 markdown: normalized,
                 yaml: String::new(),
                 fields: Map::new(),
+                description_source: None,
                 malformed: false,
             };
         };
@@ -42,18 +45,25 @@ impl SkillDocument {
                 text.truncate(text.trim_end().len());
             }
         }
+        let mut description_source = None;
         if fields
             .get("description")
             .and_then(Value::as_str)
             .is_none_or(str::is_empty)
         {
-            if let Some(description) = ["description_zh", "description_en"]
+            if let Some((source_key, description)) = ["description_zh", "description_en"]
                 .into_iter()
-                .filter_map(|key| fields.get(key).and_then(Value::as_str))
-                .find(|text| !text.is_empty())
-                .map(str::to_owned)
+                .filter_map(|key| {
+                    fields
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.is_empty())
+                        .map(|text| (key, text.to_owned()))
+                })
+                .next()
             {
                 fields.insert("description".into(), Value::String(description));
+                description_source = Some(source_key.to_owned());
             }
         }
         Self {
@@ -61,6 +71,7 @@ impl SkillDocument {
             markdown,
             yaml: yaml.to_owned(),
             fields,
+            description_source,
             malformed,
         }
     }
@@ -95,7 +106,25 @@ mod tests {
         assert_eq!(parsed.markdown, "# Intro");
         assert_eq!(parsed.fields["name"], "viewer");
         assert_eq!(parsed.fields["description"], "中\"文\"摘要");
+        assert_eq!(parsed.description_source.as_deref(), Some("description_zh"));
         assert!(parsed.yaml.contains("[bad"));
+    }
+
+    #[test]
+    fn skill_document_tracks_description_source_only_on_fallback() {
+        let explicit = super::SkillDocument::parse(
+            "---\nname: a\ndescription: explicit\ndescription_zh: zh\n---\n# A".to_owned(),
+        );
+        assert_eq!(explicit.description_source, None);
+
+        let fallback_en = super::SkillDocument::parse(
+            "---\nname: b\ndescription_en: english summary\n---\n# B".to_owned(),
+        );
+        assert_eq!(fallback_en.fields["description"], "english summary");
+        assert_eq!(
+            fallback_en.description_source.as_deref(),
+            Some("description_en")
+        );
     }
 
     #[test]

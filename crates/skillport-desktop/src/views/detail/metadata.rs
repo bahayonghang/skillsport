@@ -74,7 +74,9 @@ fn field(title: SharedString, text: impl Into<SharedString>, cx: &App) -> Div {
 impl SkillDetailView {
     pub(super) fn metadata(&self, detail: &Detail, cx: &mut Context<Self>) -> Div {
         let skill = &detail.skill;
-        let mut card = self.section(t(strings::metadata), cx);
+        let mut card = self
+            .section(t(strings::metadata), KubaiIcon::Info, cx)
+            .debug_selector(|| "detail-metadata".into());
         if let Some(services) = cx.try_global::<DetailServices>() {
             let model = services.central.clone();
             let target = services.target.read(cx).state().active().id.clone();
@@ -249,7 +251,7 @@ impl SkillDetailView {
 
     pub(super) fn collections(&self, detail: &Detail, cx: &App) -> Div {
         let mut card = self
-            .section(t(strings::collections), cx)
+            .section(t(strings::collections), KubaiIcon::Layers, cx)
             .debug_selector(|| "detail-collections".into());
         if detail.skill.is_central
             && cx
@@ -296,7 +298,7 @@ impl SkillDetailView {
 
     pub(super) fn projects(&self, detail: &Detail, cx: &App) -> Option<Div> {
         let card = self
-            .section(t(strings::projectsUsingSkill), cx)
+            .section(t(strings::projectsUsingSkill), KubaiIcon::FolderSearch, cx)
             .debug_selector(|| "detail-projects".into());
         Some(match detail.projects.as_ref()? {
             Err(error) => card.child(format_backend_error(error)),

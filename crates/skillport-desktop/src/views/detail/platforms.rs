@@ -28,7 +28,9 @@ impl SkillDetailView {
         let platforms = cx.global::<DetailServices>().platforms.read(cx);
         let agents = platforms.agents();
         let feedback = &self.model.read(cx).feedback;
-        let mut section = self.section(t(strings::installedPlatforms), cx);
+        let mut section = self
+            .section(t(strings::installedPlatforms), KubaiIcon::LayoutGrid, cx)
+            .debug_selector(|| "detail-platforms".into());
         let rows = installed_platforms(
             agents,
             &skill.installations,

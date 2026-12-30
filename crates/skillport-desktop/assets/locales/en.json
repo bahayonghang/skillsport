@@ -2720,6 +2720,8 @@
     "frontmatterItems": "{{count}} item(s)",
     "frontmatterAdditional": "Additional metadata",
     "frontmatterRawFallback": "This frontmatter could not be parsed reliably, so it is shown as raw YAML.",
+    "expandFrontmatter": "Expand frontmatter",
+    "collapseFrontmatter": "Collapse frontmatter",
     "copyCode": "Copy code",
     "copiedCode": "Copied",
     "alertNote": "Note",

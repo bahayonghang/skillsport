@@ -56,6 +56,7 @@ pub(crate) fn open_project_preview(
             preview,
             layout,
             skill,
+            frontmatter_open: false,
             tab: 0,
             reader: DocumentReader::default(),
             files: files::FileTree::default(),
@@ -82,6 +83,7 @@ struct ProjectPreview {
     /// The reading of the project that `skill` is from.
     layout: Arc<ProjectSkillLayout>,
     skill: ProjectInstalledSkill,
+    frontmatter_open: bool,
     tab: usize,
     reader: DocumentReader,
     files: files::FileTree,
@@ -194,7 +196,7 @@ impl ProjectPreview {
             ProjectLinkType::Symlink => switches::ownLink,
             ProjectLinkType::Copy => switches::own,
         });
-        frame::section(t(own::location), frame::border(cx), cx)
+        frame::section(t(own::location), KubaiIcon::Pin, frame::border(cx), cx)
             .debug_selector(|| "project-preview-path".into())
             .child(
                 line("project-preview-path", native(&location.path).into())
@@ -210,8 +212,13 @@ impl ProjectPreview {
     fn platforms(&self, cx: &App) -> Div {
         let members = &self.location(cx).members;
         let names: Vec<_> = members.iter().map(|m| m.display_name.as_str()).collect();
-        frame::section(t(own::platforms), frame::border(cx), cx)
-            .debug_selector(|| "project-preview-platforms".into())
+        frame::section(
+            t(own::platforms),
+            KubaiIcon::LayoutGrid,
+            frame::border(cx),
+            cx,
+        )
+        .debug_selector(|| "project-preview-platforms".into())
             .child(
                 div()
                     .id("project-preview-platforms")
@@ -226,8 +233,28 @@ impl ProjectPreview {
 
     fn inspector(&mut self, read: &Preview, cx: &mut Context<Self>) -> AnyElement {
         let border = frame::border(cx);
-        let header = read.document.as_ref().ok();
-        let header = header.and_then(|document| frame::frontmatter(document, border, cx));
+        let dedup = frame::FrontmatterDedup {
+            title: &self.skill.name,
+            subtitle: self.skill.description.as_deref(),
+            // ProjectPreview has no Metadata card, so keep all YAML tags.
+            shown_tags: &[],
+        };
+        let view = cx.entity();
+        let header = read.document.as_ref().ok().and_then(|document| {
+            frame::frontmatter(
+                document,
+                &dedup,
+                self.frontmatter_open,
+                move |_, cx| {
+                    view.update(cx, |this, cx| {
+                        this.frontmatter_open = !this.frontmatter_open;
+                        cx.notify();
+                    });
+                },
+                border,
+                cx,
+            )
+        });
         let row = |view: &mut Self, index: usize, cx: &mut Context<Self>| {
             let file = |row: &files::Row| {
                 line("project-preview-file", row.name.clone().into())
@@ -241,7 +268,7 @@ impl ProjectPreview {
             };
             view.files.row(index, |view| &mut view.files, file, cx)
         };
-        let card = frame::section(t(strings::fileTreeTitle), border, cx);
+        let card = frame::section(t(strings::fileTreeTitle), KubaiIcon::FolderOpen, border, cx);
         let tree = self.files.list(card, &read.files, row, cx);
         frame::aside()
             .child(self.place(cx))
@@ -276,7 +303,7 @@ impl ProjectPreview {
             self.document(read, window, cx)
         };
         let aside = split.then(|| self.inspector(read, cx));
-        frame::columns(tabs, reader, aside, frame::border(cx), cx)
+        frame::columns(tabs, reader, aside, self.tab != 2, frame::border(cx), cx)
     }
 }
 
