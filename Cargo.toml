@@ -67,6 +67,9 @@ gpui-kit = { version = "=1.1.0" }
 gpui-base = { version = "=1.1.0", default-features = false }
 gpui-component = { version = "=1.1.0", default-features = false }
 gpui-kit-assets = { version = "=1.1.0", default-features = false }
+# Kubai Icons (MIT, Rust 1.82+): static line icons (1.5 optical stroke)
+# rendered through GPUI's native alpha-mask SVG pipeline.
+kubai-icons = "=0.39.0"
 
 [profile.dev]
 debug = 0

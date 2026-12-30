@@ -729,5 +729,13 @@ pub mod usage;
 /// Cards") and spec D10.
 pub mod size;
 
+/// Alpha-mask colour encodings for `kubai-icons` rendered via GPUI's `svg()`
+/// alpha-mask pipeline (`usvg`/`svgtypes` splits `rgba(...)` alpha into
+/// opacity while GPUI multiplies rasterized alpha by `text_color`).
+pub const KUBAI_MASK_INK: &str = "#000000";
+pub const KUBAI_MASK_LIGHT: &str = "rgba(0,0,0,0.42)";
+pub const KUBAI_MASK_FILL: &str = "rgba(0,0,0,0.20)";
+pub const KUBAI_MASK_BADGE: &str = "#000000";
+
 #[cfg(test)]
 mod tests;

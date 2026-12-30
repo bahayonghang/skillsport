@@ -4261,6 +4261,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubai-icons"
+version = "0.39.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f7d9bd7ba026379a9b79a7f12fe4d8735597b7948dc18ab7fda97343429a1e5"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7098,6 +7109,7 @@ dependencies = [
  "gpui-kit-assets",
  "image",
  "interprocess",
+ "kubai-icons",
  "minisign-verify",
  "raw-window-handle",
  "reqwest",
