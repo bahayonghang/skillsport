@@ -17,7 +17,7 @@ use gpui::{
 use gpui_base::{A11yDisabledExt as _, Selectable};
 
 use super::external_link::apply_external_link_semantics;
-use super::icon::{Icon, IconName};
+use super::icon::{Icon, IconName, UiGlyph};
 use super::progress::Spinner;
 use super::state::{self, Preview};
 use super::tooltip::flat_tooltip;
@@ -266,7 +266,7 @@ impl Frame {
 pub struct Button {
     frame: Frame,
     label: SharedString,
-    icon: Option<IconName>,
+    icon: Option<UiGlyph>,
     leading: Option<gpui::AnyElement>,
     trailing: Option<IconName>,
     trailing_element: Option<gpui::AnyElement>,
@@ -322,8 +322,8 @@ impl Button {
         self.variant(ButtonVariant::ExternalLink)
     }
 
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(mut self, icon: impl Into<UiGlyph>) -> Self {
+        self.icon = Some(icon.into());
         self
     }
 
@@ -450,16 +450,24 @@ impl RenderOnce for Button {
 #[derive(IntoElement)]
 pub struct IconButton {
     frame: Frame,
-    icon: IconName,
+    icon: UiGlyph,
     label: SharedString,
 }
 
 impl IconButton {
-    pub fn new(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedString>) -> Self {
+    pub fn new(
+        id: impl Into<ElementId>,
+        icon: impl Into<UiGlyph>,
+        label: impl Into<SharedString>,
+    ) -> Self {
         let label = label.into();
         let mut frame = Frame::new(id.into(), ButtonVariant::Ghost);
         frame.accessible_name = label.clone();
-        Self { frame, icon, label }
+        Self {
+            frame,
+            icon: icon.into(),
+            label,
+        }
     }
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {

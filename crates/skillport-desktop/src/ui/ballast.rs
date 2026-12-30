@@ -13,7 +13,7 @@ use gpui::{
     Styled as _, Window,
 };
 
-use super::icon::Glyph;
+use super::icon::{Glyph, KubaiIcon, KubaiVariant};
 use super::progress::Spinner;
 use super::state;
 use super::tooltip::flat_tooltip;
@@ -30,7 +30,9 @@ pub enum BallastIndicator {
     Dot,
     /// Active background work spinner.
     Spinner,
-    /// Static monochrome status glyph.
+    /// Static Kubai `line` `Outline` status icon.
+    Kubai(KubaiIcon),
+    /// Static monochrome legacy status glyph.
     Glyph(Glyph),
 }
 
@@ -98,6 +100,12 @@ fn indicator_slot(indicator: BallastIndicator, fg: Tint, selector: Option<String
             .bg(fg)
             .into_any_element(),
         BallastIndicator::Spinner => Spinner::new().size(size::ICON).color(fg).into_any_element(),
+        BallastIndicator::Kubai(icon) => gpui::svg()
+            .path(icon.path(KubaiVariant::Outline))
+            .flex_shrink_0()
+            .size(size::ICON)
+            .text_color(fg)
+            .into_any_element(),
         BallastIndicator::Glyph(glyph) => gpui::svg()
             .path(glyph.path())
             .flex_shrink_0()

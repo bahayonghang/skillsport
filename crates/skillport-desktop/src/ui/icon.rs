@@ -1,120 +1,74 @@
-//! Icons. Pages name glyphs through `ui::IconName` (the gpui-component set
-//! the controls take) or `ui::Glyph` (the full Lucide catalog) and draw them
-//! with `ui::Icon`.
+//! Icons. Pages name glyphs through `ui::KubaiIcon` (the primary Kubai Icons
+//! `line` family), `ui::IconName` (the gpui-component set controls take), or
+//! transitional `ui::Glyph` (Lucide entries still used by not-yet-migrated
+//! pages) and draw them with `ui::Icon`.
 //!
-//! The app's asset source is [`AppAssets`]: the gpui-component default icons
-//! plus the explicit [`SHELL_GLYPHS`] manifest. A `Glyph` outside the manifest
-//! renders blank, so every glyph a view uses must be listed there (the test
-//! below loads each one).
+//! The app's asset source is [`AppAssets`]: Kubai `line` SVGs, explicit
+//! [`SHELL_GLYPHS`] manifest, platform brand assets, and gpui-component
+//! defaults. A glyph outside the served sets renders blank.
 
 use std::borrow::Cow;
 
 use gpui::{AssetSource, SharedString};
 
-use super::platform_icon;
+use super::{kubai_icon, platform_icon};
 
 pub use gpui_component::{Icon, IconName};
 pub use gpui_kit::assets::IconName as Glyph;
+pub use kubai_icon::{
+    kubai_mask_paint, settings_icon, KubaiAsset, KubaiIcon, KubaiVariant, UiGlyph,
+    KUBAI_STROKE_WIDTH, SETTINGS_ICONS,
+};
 
-gpui_kit::assets::icon_assets!(
-    ShellGlyphs,
-    [
-        AppWindow,
-        ArrowUpDown,
-        ArrowUpRight,
-        Blocks,
-        BrushCleaning,
-        Cable,
-        ChartColumn,
-        ChevronsDownUp,
-        ChevronsLeftRight,
-        ChevronsUpDown,
-        CircleAlert,
-        CircleArrowUp,
-        CircleCheck,
-        CircleQuestionMark,
-        CloudDownload,
-        CloudUpload,
-        Download,
-        FolderSearch,
-        Gauge,
-        Gem,
-        GitBranch,
-        House,
-        Languages,
-        Layers,
-        Library,
-        PackageCheck,
-        PanelsTopLeft,
-        Pin,
-        PinOff,
-        ScrollText,
-        Server,
-        Sparkles,
-        Store,
-        SunMoon,
-        Tag,
-        Tags,
-        Terminal,
-        Type,
-    ]
-);
+macro_rules! define_shell_glyphs {
+    ([$($name:ident),+ $(,)?]) => {
+        gpui_kit::assets::icon_assets!(ShellGlyphs, [$($name),+]);
 
-/// Glyphs served by [`AppAssets`] on top of the component defaults.
-pub const SHELL_GLYPHS: &[Glyph] = &[
-    Glyph::AppWindow,
-    Glyph::ArrowUpDown,
-    Glyph::ArrowUpRight,
-    Glyph::Blocks,
-    Glyph::BrushCleaning,
-    Glyph::Cable,
-    Glyph::ChartColumn,
-    Glyph::ChevronsDownUp,
-    Glyph::ChevronsLeftRight,
-    Glyph::ChevronsUpDown,
-    Glyph::CircleAlert,
-    Glyph::CircleArrowUp,
-    Glyph::CircleCheck,
-    Glyph::CircleQuestionMark,
-    Glyph::CloudDownload,
-    Glyph::CloudUpload,
-    Glyph::Download,
-    Glyph::FolderSearch,
-    Glyph::Gauge,
-    Glyph::Gem,
-    Glyph::GitBranch,
-    Glyph::House,
-    Glyph::Languages,
-    Glyph::Layers,
-    Glyph::Library,
-    Glyph::PackageCheck,
-    Glyph::PanelsTopLeft,
-    Glyph::Pin,
-    Glyph::PinOff,
-    Glyph::ScrollText,
-    Glyph::Server,
-    Glyph::Sparkles,
-    Glyph::Store,
-    Glyph::SunMoon,
-    Glyph::Tag,
-    Glyph::Tags,
-    Glyph::Terminal,
-    Glyph::Type,
-];
+        /// Glyphs served by [`AppAssets`] on top of Kubai icons and component defaults.
+        pub const SHELL_GLYPHS: &[Glyph] = &[$(Glyph::$name),+];
+    };
+}
 
-/// Locked semantic glyph map shared across the global sidebar, Central header,
-/// and Central Smart views (SkillPort 2.2 UI-01).
+define_shell_glyphs!([
+    ArrowUpRight,
+    Blocks,
+    BrushCleaning,
+    CircleAlert,
+    CircleArrowUp,
+    CircleCheck,
+    CircleQuestionMark,
+    CloudUpload,
+    Download,
+    FolderSearch,
+    Gauge,
+    GitBranch,
+    Layers,
+    Library,
+    Sparkles,
+    Store,
+    Tags,
+    Terminal,
+]);
+
+impl From<IconName> for UiGlyph {
+    fn from(icon: IconName) -> Self {
+        Self::Lucide(Glyph::from(icon))
+    }
+}
+
+/// Locked semantic Kubai `line` icon map shared across the global sidebar,
+/// Central header, and Central Smart views (spec 2.9 / v2.1.0, SK-02).
 pub mod semantic_icons {
-    use super::Glyph;
+    use super::KubaiIcon;
 
     // Central Smart views: strictly unique against fixed global sidebar routes.
-    pub const SMART_ALL_SKILLS: Glyph = Glyph::Library;
-    pub const SMART_UNCATEGORIZED: Glyph = Glyph::FolderSearch;
-    pub const SMART_UPDATES: Glyph = Glyph::CircleArrowUp;
-    pub const SMART_AI_REVIEW: Glyph = Glyph::Sparkles;
+    pub const SMART_ALL_SKILLS: KubaiIcon = KubaiIcon::Library;
+    pub const SMART_UNCATEGORIZED: KubaiIcon = KubaiIcon::FolderSearch;
+    pub const SMART_UPDATES: KubaiIcon = KubaiIcon::CircleArrowUp;
+    pub const SMART_AI_REVIEW: KubaiIcon = KubaiIcon::Sparkles;
 
-    /// Fixed Central Smart view glyphs in display order.
-    pub const CENTRAL_SMART_GLYPHS: [Glyph; 4] = [
+    /// Fixed Central Smart view icons in display order.
+    pub const CENTRAL_SMART_ICONS: [KubaiIcon; 4] = [
         SMART_ALL_SKILLS,
         SMART_UNCATEGORIZED,
         SMART_UPDATES,
@@ -122,16 +76,16 @@ pub mod semantic_icons {
     ];
 
     // Central header and sidebar controls.
-    pub const UPDATE_CENTER: Glyph = Glyph::PackageCheck;
-    pub const CHECK_UPDATES: Glyph = Glyph::CloudDownload;
-    pub const PROJECTS_SORT: Glyph = Glyph::ArrowUpDown;
-    pub const COLLAPSE_ALL_GROUPS: Glyph = Glyph::ChevronsDownUp;
-    pub const EXPAND_ALL_GROUPS: Glyph = Glyph::ChevronsUpDown;
-    pub const PIN: Glyph = Glyph::Pin;
-    pub const UNPIN: Glyph = Glyph::PinOff;
+    pub const UPDATE_CENTER: KubaiIcon = KubaiIcon::Package;
+    pub const CHECK_UPDATES: KubaiIcon = KubaiIcon::CloudDownload;
+    pub const PROJECTS_SORT: KubaiIcon = KubaiIcon::ArrowUpDown;
+    pub const COLLAPSE_ALL_GROUPS: KubaiIcon = KubaiIcon::ChevronsDownUp;
+    pub const EXPAND_ALL_GROUPS: KubaiIcon = KubaiIcon::ChevronsUpDown;
+    pub const PIN: KubaiIcon = KubaiIcon::Pin;
+    pub const UNPIN: KubaiIcon = KubaiIcon::PinOff;
 
-    /// Every control glyph declared in this semantic map.
-    pub const CONTROL_GLYPHS: [Glyph; 7] = [
+    /// Every control icon declared in this semantic map.
+    pub const CONTROL_ICONS: [KubaiIcon; 7] = [
         UPDATE_CENTER,
         CHECK_UPDATES,
         PROJECTS_SORT,
@@ -149,17 +103,28 @@ pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(bytes) = kubai_icon::load_asset(path) {
+            return Ok(Some(bytes));
+        }
+        if path.starts_with("kubai/") {
+            return Ok(None);
+        }
         if let Some(bytes) = ShellGlyphs.load(path)? {
             return Ok(Some(bytes));
         }
         if let Some(bytes) = platform_icon::load_asset(path) {
             return Ok(Some(bytes));
         }
-        gpui_kit::assets::Assets.load(path)
+        match gpui_kit::assets::Assets.load(path) {
+            Ok(bytes) => Ok(bytes),
+            Err(err) if err.to_string().starts_with("could not find asset at path ") => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        let mut paths = ShellGlyphs.list(path)?;
+        let mut paths = kubai_icon::list_assets(path);
+        paths.extend(ShellGlyphs.list(path)?);
         paths.extend(platform_icon::list_assets(path));
         paths.extend(gpui_kit::assets::Assets.list(path)?);
         Ok(paths)
@@ -168,10 +133,17 @@ impl AssetSource for AppAssets {
 
 #[cfg(test)]
 mod tests {
-    use gpui::AssetSource as _;
+    use std::collections::HashSet;
+    use std::sync::Arc;
 
-    use super::{semantic_icons, AppAssets, Glyph, IconName, SHELL_GLYPHS};
+    use gpui::{size, AssetSource as _, DevicePixels, SvgRenderer, SvgSize};
     use gpui_component::IconNamed as _;
+
+    use super::{
+        semantic_icons, AppAssets, Glyph, IconName, KubaiIcon, KubaiVariant, SETTINGS_ICONS,
+        SHELL_GLYPHS,
+    };
+    use crate::theme::tokens::KUBAI_MASK_LIGHT;
 
     #[test]
     fn every_manifest_glyph_and_component_icon_loads() {
@@ -182,14 +154,14 @@ mod tests {
                 "{path} is not served"
             );
         }
-        for glyph in semantic_icons::CENTRAL_SMART_GLYPHS
+        for icon in semantic_icons::CENTRAL_SMART_ICONS
             .into_iter()
-            .chain(semantic_icons::CONTROL_GLYPHS)
+            .chain(semantic_icons::CONTROL_ICONS)
         {
-            let path = glyph.path();
+            let path = icon.path(KubaiVariant::Outline);
             assert!(
-                matches!(AppAssets.load(&path), Ok(Some(_))),
-                "semantic icon {path} is not served"
+                matches!(AppAssets.load(path), Ok(Some(_))),
+                "semantic kubai icon {path} is not served"
             );
         }
         let component = IconName::LayoutDashboard.path();
@@ -201,6 +173,46 @@ mod tests {
             AppAssets.load(Glyph::Anchor.path().as_ref()),
             Ok(Some(_))
         ));
+    }
+
+    #[test]
+    fn retired_shell_glyphs_are_removed_from_manifest_and_unserved_when_not_default() {
+        let retired = [
+            Glyph::AppWindow,
+            Glyph::ArrowUpDown,
+            Glyph::Cable,
+            Glyph::ChartColumn,
+            Glyph::ChevronsDownUp,
+            Glyph::ChevronsLeftRight,
+            Glyph::ChevronsUpDown,
+            Glyph::CloudDownload,
+            Glyph::Gem,
+            Glyph::House,
+            Glyph::Languages,
+            Glyph::PackageCheck,
+            Glyph::PanelsTopLeft,
+            Glyph::Pin,
+            Glyph::PinOff,
+            Glyph::ScrollText,
+            Glyph::Server,
+            Glyph::SunMoon,
+            Glyph::Tag,
+            Glyph::Type,
+        ];
+        for glyph in retired {
+            assert!(
+                !SHELL_GLYPHS.contains(&glyph),
+                "retired glyph {glyph:?} must be removed from SHELL_GLYPHS"
+            );
+            let path = glyph.path();
+            let in_defaults = matches!(gpui_kit::assets::Assets.load(path.as_ref()), Ok(Some(_)));
+            if !in_defaults {
+                assert!(
+                    matches!(AppAssets.load(path.as_ref()), Ok(None)),
+                    "retired non-default glyph {path} must return Ok(None)"
+                );
+            }
+        }
     }
 
     #[test]
@@ -222,5 +234,172 @@ mod tests {
         assert!(listed
             .iter()
             .any(|p| p.as_ref() == "platforms/claude-code.svg"));
+    }
+
+    #[test]
+    fn kubai_outline_and_line_duo_paths_load_and_stay_distinct() {
+        let mut seen = HashSet::new();
+        for &icon in KubaiIcon::ALL {
+            for variant in [KubaiVariant::Outline, KubaiVariant::LineDuo] {
+                let path = icon.path(variant);
+                assert!(seen.insert(path), "duplicate kubai path {path}");
+                let bytes = AppAssets
+                    .load(path)
+                    .expect("load kubai svg")
+                    .unwrap_or_else(|| panic!("{path} is not served"));
+                let text = std::str::from_utf8(&bytes).expect("utf-8 svg");
+                assert!(text.contains("<svg"), "{path} missing <svg>");
+            }
+        }
+        assert!(matches!(
+            AppAssets.load("kubai/line/outline/does-not-exist.svg"),
+            Ok(None)
+        ));
+        let listed = AppAssets.list("kubai/line/").expect("list kubai assets");
+        assert_eq!(listed.len(), KubaiIcon::ALL.len() * 2);
+    }
+
+    #[test]
+    fn kubai_icons_rasterize_cleanly_and_line_duo_preserves_alpha_hierarchy() {
+        let renderer = SvgRenderer::new(Arc::new(AppAssets));
+        let global_sidebar = [
+            KubaiIcon::LayoutDashboard,
+            KubaiIcon::Blocks,
+            KubaiIcon::Layers,
+            KubaiIcon::Store,
+            KubaiIcon::Terminal,
+            KubaiIcon::Gem,
+            KubaiIcon::FileText,
+            KubaiIcon::ChartColumn,
+            KubaiIcon::Scroll,
+            KubaiIcon::Settings,
+        ];
+
+        let mut failures = Vec::new();
+        for &icon in KubaiIcon::ALL {
+            for variant in [KubaiVariant::Outline, KubaiVariant::LineDuo] {
+                let bytes = AppAssets
+                    .load(icon.path(variant))
+                    .expect("load")
+                    .expect("served");
+                let parsed = renderer
+                    .parse_svg(&bytes)
+                    .unwrap_or_else(|e| panic!("parse failed for {icon:?}/{variant:?}: {e}"));
+                let svg_text = std::str::from_utf8(&bytes).unwrap();
+                let has_light = svg_text.contains(KUBAI_MASK_LIGHT);
+                let has_fill = svg_text.contains(crate::theme::tokens::KUBAI_MASK_FILL);
+                for dim in [16, 18, 20, 24] {
+                    let img = renderer
+                        .render_parsed(
+                            &parsed,
+                            SvgSize::ExactSize(size(DevicePixels(dim), DevicePixels(dim))),
+                        )
+                        .unwrap_or_else(|e| {
+                            panic!("render failed for {icon:?}/{variant:?}@{dim}: {e}")
+                        });
+                    assert_eq!(img.size(0), size(DevicePixels(dim), DevicePixels(dim)));
+                    let pixels = img.as_bytes(0).expect("frame bytes");
+                    let max_alpha = pixels
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|bgra| bgra[3])
+                        .max()
+                        .unwrap_or(0);
+                    // At 16-20 px a 1.5/24 optical stroke is 1.0-1.25 px wide, so
+                    // centered sub-pixel lines can peak near 128 alpha after AA.
+                    let stroke_floor = if dim >= 24 { 235 } else { 120 };
+                    if max_alpha < stroke_floor {
+                        failures.push(format!(
+                            "{icon:?}/{variant:?}@{dim} max_alpha={max_alpha} (<{stroke_floor})"
+                        ));
+                    }
+                    if dim == 24 && variant == KubaiVariant::LineDuo {
+                        let outline_bytes = AppAssets
+                            .load(icon.path(KubaiVariant::Outline))
+                            .expect("load outline")
+                            .expect("outline served");
+                        let outline_parsed =
+                            renderer.parse_svg(&outline_bytes).expect("parse outline");
+                        let outline_img = renderer
+                            .render_parsed(
+                                &outline_parsed,
+                                SvgSize::ExactSize(size(DevicePixels(dim), DevicePixels(dim))),
+                            )
+                            .expect("render outline");
+                        let outline_pixels = outline_img.as_bytes(0).expect("outline frame bytes");
+                        let soft_light = pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .filter(|bgra| (80..=135).contains(&bgra[3]))
+                            .count();
+                        let soft_fill = pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .filter(|bgra| (35..=70).contains(&bgra[3]))
+                            .count();
+                        if has_light || global_sidebar.contains(&icon) {
+                            if soft_light == 0 && !(has_fill && soft_fill > 0) {
+                                failures.push(format!(
+                                    "{icon:?}/LineDuo@24 no soft fill (light={has_light}, fill={has_fill}, soft_light={soft_light}, soft_fill={soft_fill}, max_alpha={max_alpha})"
+                                ));
+                            }
+                            if pixels == outline_pixels {
+                                failures.push(format!(
+                                    "{icon:?}/LineDuo@24 rasterized identically to Outline"
+                                ));
+                            }
+                        }
+                        if has_fill && soft_fill == 0 && soft_light == 0 {
+                            failures.push(format!(
+                                "{icon:?}/LineDuo@24 missing fill alpha (soft_fill={soft_fill}, soft_light={soft_light})"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "kubai rasterization anomalies:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn settings_and_cross_region_kubai_icons_are_unique() {
+        let mut settings_seen = HashSet::new();
+        assert_eq!(SETTINGS_ICONS.len(), 14);
+        for &(id, icon) in SETTINGS_ICONS {
+            assert!(
+                settings_seen.insert(icon),
+                "duplicate Settings Kubai icon {icon:?} on {id}"
+            );
+            assert!(matches!(
+                AppAssets.load(icon.path(KubaiVariant::Outline)),
+                Ok(Some(_))
+            ));
+        }
+
+        let sidebar_and_smart = [
+            KubaiIcon::LayoutDashboard,
+            KubaiIcon::Blocks,
+            KubaiIcon::Layers,
+            KubaiIcon::Store,
+            KubaiIcon::Terminal,
+            KubaiIcon::Gem,
+            KubaiIcon::FileText,
+            KubaiIcon::ChartColumn,
+            KubaiIcon::Scroll,
+            KubaiIcon::Settings,
+            KubaiIcon::Library,
+            KubaiIcon::FolderSearch,
+            KubaiIcon::CircleArrowUp,
+            KubaiIcon::Sparkles,
+        ];
+        let unique: HashSet<_> = sidebar_and_smart.into_iter().collect();
+        assert_eq!(unique.len(), sidebar_and_smart.len());
     }
 }

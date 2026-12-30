@@ -2,6 +2,23 @@
 
 本文件记录该项目的重要变更。
 
+## 2.1.0 - 未发布（开发中）
+
+SkillPort 2.1.0 精修设置页统一居中中轴与双列配对，将全局壳层与设置页图标迁移至 Kubai Icons `line` 体系，在全平台分发配置中打入第三方许可声明，并完成工作区 `2.1.0` 版本升级。规格见 `docs/specs/2.9-settings-layout-kubai-icons-2.1/spec.md`；发布说明见 `release-notes/2.1.0.md`。
+
+### 新功能
+
+- 精确锁定接入 `kubai-icons = "=0.39.0"`（MIT），通过 alpha-mask 适配器（`theme::tokens::KUBAI_MASK_*`）在浅/深 × Mica/不透明四条主题链上保留 100% alpha 主描边与 42% alpha 装饰性 `LineDuo` 柔填，零额外纹理缓存且空闲零帧。
+- 在仓库根目录新增 `THIRD-PARTY-NOTICES.txt` 并接入 Windows 便携 ZIP、NSIS、MSI、macOS `cargo-packager.json`（`resources`）及 Linux `deb` / `appimage` / `rpm`（`/usr/share/doc/skill-port/THIRD-PARTY-NOTICES.txt`）分发配置。
+- 为设置页 14 个固定主卡、折叠卡与区段头（含 `Platforms`）分配唯一语义 Kubai `line` `Outline` 图标，`SettingRowCard` 子卡保持无图标。
+
+### 调整
+
+- 设置页 `PageHeader`（含内联搜索框）、三分区下划线 Tabs 栏与详情列统一收敛至居中 `1120 px` 外框（含左右各 `24 px` 页内边距，卡片内宽上限 `1072 px`），外层 `settings-detail` 滚动视口保持铺满画布右缘。
+- 将 `Window material` 拍平为标准 `SettingCard` 并与 `Text size` 等高配对（描述区与 `aria_description` 一体呈现说明、生效材质与强制不透明原因，兼容旧 `backdrop` / `backdrop-status` ID 别名并停止写回退役折叠键），`Fonts` 宽屏预览栏收紧至 `288 px`，`About` 保持 `2 + 2 + 1` 对称，`Scan Directories` 置于 `Central update check mode` 下方并独立占满 `1072 px` 内宽。
+- 全局主侧栏 10 个固定入口（常态 `Outline` / 选中态 `LineDuo`）、侧栏控制、Ballast、标题栏非系统窗口按钮与 Central Smart views / 页头 / Facet 高频操作（含固定仓库图钉标记）迁至 Kubai `line`（`1.5` 线宽），同步从 `ui::SHELL_GLYPHS` 退役 20 个零引用壳层及设置页旧 Lucide 条目（仅保留未迁移页面仍引用的 18 项）。
+- 通过 `just sync-version` 将工作区版本号从 `2.0.0` 升级至 `2.1.0`；`2.1.0` 继续保留 `-oled` token，暂不开放 `black` UI 选项。
+
 ## 2.0.0 - 未发布（开发中）
 
 SkillPort 2.0 用 GPUI（Zed 的 Rust 原生 UI 框架）重写桌面界面，并换用原生玻璃外观。目前在 `dev` 上开发；1.x 在 `release/1.x` 分支继续维护。计划见 `docs/specs/2.0-gpui/spec.md`。

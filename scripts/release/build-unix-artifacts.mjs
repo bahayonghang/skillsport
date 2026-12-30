@@ -138,6 +138,9 @@ function loadPackagerConfig(repoRoot, platform) {
   const resolveFiles = (files) =>
     files && Object.fromEntries(Object.entries(files).map(([source, dest]) => [resolve(source), dest]));
   const resolved = { ...config, licenseFile: resolve(config.licenseFile), icons: config.icons.map(resolve) };
+  if (config.resources) {
+    resolved.resources = config.resources.map(resolve);
+  }
   if (config.macos?.infoPlistPath) {
     resolved.macos = { ...config.macos, infoPlistPath: resolve(config.macos.infoPlistPath) };
   }

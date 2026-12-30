@@ -21,6 +21,7 @@ gpui-kit.workspace = true
 gpui-base.workspace = true
 gpui-component = { workspace = true, features = ["tree-sitter-markdown", "tree-sitter-yaml"] }
 gpui-kit-assets.workspace = true
+kubai-icons.workspace = true
 serde_json.workspace = true
 serde_norway.workspace = true
 tokio.workspace = true

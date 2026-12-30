@@ -100,20 +100,68 @@ fn wait_for(cx: &mut VisualTestContext, selector: &'static str) {
     panic!("missing {selector}");
 }
 
+fn assert_centered_1120_frame(
+    cx: &mut VisualTestContext,
+    card_selector: &'static str,
+    label: &str,
+) {
+    let page = bounds(cx, "settings-page");
+    let header = bounds(cx, "settings-header");
+    let tabs_bar = bounds(cx, "settings-tabs-bar");
+    let detail = bounds(cx, "settings-detail");
+    let column = bounds(cx, "settings-detail-column");
+    let search = bounds(cx, "settings-search");
+    let card = bounds(cx, card_selector);
+
+    assert!(
+        (detail.origin.x - page.origin.x).abs() <= px(1.)
+            && (detail.size.width - page.size.width).abs() <= px(1.),
+        "{label}: settings-detail scroll viewport must span full canvas width: detail={detail:?}, page={page:?}"
+    );
+    for (name, frame) in [
+        ("settings-header", header),
+        ("settings-tabs-bar", tabs_bar),
+        ("settings-detail-column", column),
+    ] {
+        assert!(
+            (frame.size.width - px(1120.)).abs() <= px(1.),
+            "{label}: {name} outer frame must cap at 1120 px, got {:?}",
+            frame.size.width
+        );
+        let expected_left = page.origin.x + (page.size.width - frame.size.width) / 2.;
+        assert!(
+            (frame.origin.x - expected_left).abs() <= px(2.),
+            "{label}: {name} must be centered horizontally: frame={frame:?}, page={page:?}"
+        );
+    }
+    assert!(
+        (card.size.width - px(1072.)).abs() <= px(1.),
+        "{label}: full-width card {card_selector} must be 1072 px wide: card={card:?}"
+    );
+    assert!(
+        (search.right() - card.right()).abs() <= px(2.),
+        "{label}: Search settings right edge must align with {card_selector} right edge (<= 2 px): search={search:?}, card={card:?}"
+    );
+}
+
 #[gpui::test]
-fn left_aligned_detail_container_and_header_tabs_adapt_across_viewports(cx: &mut TestAppContext) {
+fn centered_1120px_outer_frame_and_header_tabs_adapt_across_viewports(cx: &mut TestAppContext) {
     let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
 
-    // 760 px narrow viewport: no inner settings-rail, zero horizontal overflow, left-aligned.
+    // 760 px narrow viewport: no inner settings-rail, fills full width with zero side gutter.
     resize_and_settle(cx, 760., 800.);
     assert!(cx.debug_bounds("settings-rail").is_none());
     let detail = bounds(cx, "settings-detail");
     let column = bounds(cx, "settings-detail-column");
     assert!(
         (column.origin.x - detail.origin.x).abs() <= px(1.),
-        "narrow detail column must be left-aligned: col={column:?}, detail={detail:?}"
+        "narrow detail column must fill full width: col={column:?}, detail={detail:?}"
+    );
+    assert!(
+        (column.size.width - detail.size.width).abs() <= px(2.),
+        "narrow viewport should have zero wasted side gutter: col={column:?}, detail={detail:?}"
     );
     assert_within_x(column, detail, "narrow detail column");
     assert_within_x(bounds(cx, "setting-theme"), detail, "narrow theme card");
@@ -136,7 +184,17 @@ fn left_aligned_detail_container_and_header_tabs_adapt_across_viewports(cx: &mut
         "narrow tabs bar should wrap and grow beyond 44 px: tabs_bar={tabs_bar:?}"
     );
 
-    // 1280 px viewport: single-row header, left-aligned detail fills available width (< 1440 px).
+    // 1024 px viewport: fills available width (< 1120 px) with zero wasted side gutter.
+    resize_and_settle(cx, 1024., 800.);
+    let detail = bounds(cx, "settings-detail");
+    let column = bounds(cx, "settings-detail-column");
+    assert!(
+        (column.origin.x - detail.origin.x).abs() <= px(1.)
+            && (column.size.width - detail.size.width).abs() <= px(2.),
+        "1024 viewport should fill available width without side gutter: col={column:?}, detail={detail:?}"
+    );
+
+    // 1280 px viewport: single-row header, fills available width (< 1120 px with sidebar).
     resize_and_settle(cx, 1280., 800.);
     assert!(cx.debug_bounds("settings-rail").is_none());
     let search = bounds(cx, "settings-search");
@@ -151,64 +209,26 @@ fn left_aligned_detail_container_and_header_tabs_adapt_across_viewports(cx: &mut
     let column = bounds(cx, "settings-detail-column");
     assert!(
         (column.origin.x - detail.origin.x).abs() <= px(1.),
-        "1280 detail column must be left-aligned: col={column:?}, detail={detail:?}"
+        "1280 detail column must fill full width: col={column:?}, detail={detail:?}"
     );
     assert!(
         (column.size.width - detail.size.width).abs() <= px(2.),
         "1280 viewport should fill available detail width without dead space: col={column:?}, detail={detail:?}"
     );
 
-    // 1536 px viewport (1920 @ 125% scaling): fills available width (1304 px < 1440 px), left-aligned.
-    resize_and_settle(cx, 1536., 864.);
-    let detail = bounds(cx, "settings-detail");
-    let column = bounds(cx, "settings-detail-column");
-    assert!(
-        (column.origin.x - detail.origin.x).abs() <= px(1.),
-        "1536 detail column must be left-aligned: col={column:?}, detail={detail:?}"
-    );
-    assert!(
-        (column.size.width - detail.size.width).abs() <= px(2.),
-        "1536 viewport should use full detail width: col={column:?}, detail={detail:?}"
-    );
-
-    // 1920 px viewport: left-aligned from 24 px page padding, capped at 1440 px (no center gutter).
-    resize_and_settle(cx, 1920., 1080.);
-    assert!(cx.debug_bounds("settings-rail").is_none());
-    let detail = bounds(cx, "settings-detail");
-    let column = bounds(cx, "settings-detail-column");
-    let theme = bounds(cx, "setting-theme");
-    assert!(
-        (column.size.width - px(1440.)).abs() <= px(1.),
-        "1920 detail column should cap at 1440 px, got {:?}",
-        column.size.width
-    );
-    assert!(
-        (column.origin.x - detail.origin.x).abs() <= px(1.),
-        "1920 detail column must stay left-aligned (no center gutter): col={column:?}, detail={detail:?}"
-    );
-    assert!(
-        (theme.origin.x - (detail.origin.x + px(24.))).abs() <= px(2.),
-        "1920 cards must start at 24 px left padding: theme={theme:?}, detail={detail:?}"
-    );
-
-    // 2560 px ultrawide viewport: still left-aligned and capped at 1440 px.
-    resize_and_settle(cx, 2560., 1440.);
-    let detail = bounds(cx, "settings-detail");
-    let column = bounds(cx, "settings-detail-column");
-    let theme = bounds(cx, "setting-theme");
-    assert!(
-        (column.size.width - px(1440.)).abs() <= px(1.),
-        "2560 detail column should cap at 1440 px, got {:?}",
-        column.size.width
-    );
-    assert!(
-        (column.origin.x - detail.origin.x).abs() <= px(1.),
-        "2560 detail column must stay left-aligned: col={column:?}, detail={detail:?}"
-    );
-    assert!(
-        (theme.origin.x - (detail.origin.x + px(24.))).abs() <= px(2.),
-        "2560 cards must start at 24 px left padding: theme={theme:?}, detail={detail:?}"
-    );
+    // 1440 / 1536 / 1920 / 2560 px viewports: unified 1120 px centered outer frame
+    // (1072 px full-width card inner width, <= 2 px search/card right alignment,
+    // full-width settings-detail scroll viewport).
+    for (w, h, label) in [
+        (1440., 900., "1440x900"),
+        (1536., 864., "1536x864"),
+        (1920., 1080., "1920x1080"),
+        (2560., 1440., "2560x1440"),
+    ] {
+        resize_and_settle(cx, w, h);
+        assert!(cx.debug_bounds("settings-rail").is_none());
+        assert_centered_1120_frame(cx, "setting-appearance-typography", label);
+    }
 }
 
 #[gpui::test]
@@ -253,12 +273,21 @@ fn appearance_uses_two_column_grid_and_side_by_side_specimen_when_wide_and_folds
         "Text Size should sit left of Window Material: scale={scale:?}, material={material:?}"
     );
     assert!(
+        (scale.size.height - material.size.height).abs() <= px(2.),
+        "Text Size and flattened Window Material must match height when wide: scale={scale:?}, material={material:?}"
+    );
+    assert!(
+        cx.debug_bounds("setting-appearance-material-toggle")
+            .is_none(),
+        "Window Material must be flattened without a collapsible toggle"
+    );
+    assert!(
         specimen.origin.x >= family.right() - px(2.),
         "Specimen pane should sit beside font pickers when wide: family={family:?}, specimen={specimen:?}"
     );
     assert!(
-        (specimen.size.width - px(320.)).abs() <= px(4.),
-        "Wide live Specimen pane should be 320 px wide: specimen={specimen:?}"
+        specimen.size.width >= px(280.) && specimen.size.width <= px(300.),
+        "Wide live Specimen pane should be 280-300 px wide: specimen={specimen:?}"
     );
     assert!(
         specimen.origin.y < fallback.bottom(),
@@ -405,9 +434,16 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
     let detail = bounds(cx, "settings-detail");
     let mode = bounds(cx, "setting-central-update-check-mode");
     let scan = bounds(cx, "setting-scan-directories");
+    let wide_column = bounds(cx, "settings-detail-column");
     assert!(
-        (mode.origin.y - scan.origin.y).abs() <= px(2.) && mode.right() <= scan.origin.x + px(1.),
-        "Update check mode and Scan Directories should sit side-by-side when wide: mode={mode:?}, scan={scan:?}"
+        scan.origin.y >= mode.bottom() - px(1.),
+        "Scan Directories must sit below Central update check mode when wide: mode={mode:?}, scan={scan:?}"
+    );
+    assert!(
+        (mode.size.width - px(1072.)).abs() <= px(2.)
+            && (scan.size.width - px(1072.)).abs() <= px(2.)
+            && (scan.size.width - (wide_column.size.width - px(48.))).abs() <= px(2.),
+        "Central update check mode and Scan Directories must span full 1072 px inner width: mode={mode:?}, scan={scan:?}, col={wide_column:?}"
     );
     assert_within_x(mode, detail, "wide update mode");
     assert_within_x(scan, detail, "wide scan-directories");
@@ -549,7 +585,8 @@ fn three_merged_tabs_rebalance_on_wide_and_fold_cleanly_on_narrow(cx: &mut TestA
 
 #[gpui::test]
 fn font_scale_80_to_150_keeps_cards_and_controls_inside_bounds(cx: &mut TestAppContext) {
-    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
+    let _guard = GLOBAL_UI_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    let _reset = ResetFontScale;
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open_settings(&harness, cx);
 
@@ -593,8 +630,7 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
     // Wide (1920 px -> 2-column & side-by-side specimen) but short (520 px) so scrolling is needed.
     resize_and_settle(cx, 1920., 520.);
 
-    // Collapse both Appearance expanders, then switch to Connections & Integrations.
-    click_on(cx, "setting-appearance-material-toggle");
+    // Collapse Typography expander, then switch to Connections & Integrations.
     click_on(cx, "setting-appearance-typography-toggle");
     click_on(cx, TAB_CONNECTIONS);
     cx.run_until_parked();
@@ -625,7 +661,7 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
         "Wide search jump must scroll fallback into viewport: fallback={fallback:?}, detail={detail:?}"
     );
 
-    // Jump into collapsed Window Material expander inside the 2-column grid.
+    // Jump to flattened Window Material single card via legacy search query.
     click_on(cx, "settings-search");
     cx.simulate_input("mica alt");
     redraw(cx);
@@ -635,17 +671,23 @@ fn search_jump_opens_collapsed_expanders_and_centers_targets_in_wide_layout(
     }
     let page_highlight =
         cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted());
-    assert_eq!(page_highlight, Some("backdrop"));
+    assert_eq!(page_highlight, Some("appearance-material"));
     let detail = bounds(cx, "settings-detail");
-    let backdrop = bounds(cx, "setting-backdrop");
+    let material = bounds(cx, "setting-appearance-material");
     assert!(
-        detail.contains(&backdrop.center()),
-        "Wide search jump must open and center backdrop row: backdrop={backdrop:?}, detail={detail:?}"
+        detail.contains(&material.center()),
+        "Wide search jump must center/clamp flattened material card: material={material:?}, detail={detail:?}"
     );
 
-    // Highlight clears after HIGHLIGHT (1.8 s).
+    // Highlight lasts the full 1.8 s window and then clears.
     cx.executor()
-        .advance_clock(HIGHLIGHT + Duration::from_millis(50));
+        .advance_clock(HIGHLIGHT - Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted()),
+        Some("appearance-material")
+    );
+    cx.executor().advance_clock(Duration::from_millis(150));
     cx.run_until_parked();
     let page_highlight =
         cx.update(|_, cx| harness.view.read(cx).settings_page().read(cx).highlighted());
@@ -709,21 +751,24 @@ fn skills_platforms_wide_upper_pair_and_exact_switch_grid_breakpoints(cx: &mut T
     install_settings(&harness);
     open_settings(&harness, cx);
     click_on(cx, TAB_SKILLS);
+    // Resize taller before waiting so the full-width Scan Directories section
+    // never pushes the platform visibility switches off-screen before mount.
+    resize_and_settle(cx, 1280., 1100.);
     wait_for(cx, "visibility-trae");
 
     // Measure the exact sidebar + divider offset at a wide viewport so each
     // resize sets settings-page width to the exact breakpoint width.
-    resize_and_settle(cx, 1280., 1100.);
     let sidebar_offset = f32::from(bounds(cx, "settings-page").origin.x);
     let cases = [
-        (759., false, 1usize),
-        (760., false, 1usize),
-        (761., false, 2usize),
-        (1079., false, 2usize),
-        (1080., true, 3usize),
+        (759., 1usize),
+        (760., 1usize),
+        (761., 2usize),
+        (1079., 2usize),
+        (1080., 3usize),
+        (1120., 3usize),
     ];
 
-    for (detail_w, expected_wide_upper, expected_cols) in cases {
+    for (detail_w, expected_cols) in cases {
         resize_and_settle(cx, detail_w + sidebar_offset, 1100.);
         let page = bounds(cx, "settings-page");
         assert!(
@@ -735,18 +780,16 @@ fn skills_platforms_wide_upper_pair_and_exact_switch_grid_breakpoints(cx: &mut T
         let detail = bounds(cx, "settings-detail");
         let mode = bounds(cx, "setting-central-update-check-mode");
         let scan = bounds(cx, "setting-scan-directories");
-        if expected_wide_upper {
-            assert!(
-                (mode.origin.y - scan.origin.y).abs() <= px(2.)
-                    && mode.right() <= scan.origin.x + px(1.),
-                "at {detail_w} px update mode and scan directories must sit side-by-side: mode={mode:?}, scan={scan:?}"
-            );
-        } else {
-            assert!(
-                scan.origin.y >= mode.bottom() - px(1.),
-                "at {detail_w} px scan directories must fold under update mode: mode={mode:?}, scan={scan:?}"
-            );
-        }
+        let expected_inner_w = px(detail_w - 48.);
+        assert!(
+            scan.origin.y >= mode.bottom() - px(1.),
+            "at {detail_w} px scan directories must sit below update mode: mode={mode:?}, scan={scan:?}"
+        );
+        assert!(
+            (mode.size.width - expected_inner_w).abs() <= px(2.)
+                && (scan.size.width - expected_inner_w).abs() <= px(2.),
+            "at {detail_w} px update mode and scan directories must span full inner width {expected_inner_w:?}: mode={mode:?}, scan={scan:?}"
+        );
         assert_within_x(mode, detail, "update mode");
         assert_within_x(scan, detail, "scan directories");
 
@@ -902,13 +945,12 @@ fn full_viewport_responsive_matrix_zero_overflow_and_single_line_controls(cx: &m
             let column = bounds(cx, "settings-detail-column");
             assert_within_x(column, detail, &format!("tab1 column {label}"));
             if w >= 1440. {
+                assert_centered_1120_frame(cx, "setting-appearance-typography", &label);
+            } else {
                 assert!(
-                    (column.origin.x - detail.origin.x).abs() <= px(1.),
-                    "wide {label} must stay left-aligned with zero vacuum gutter: col={column:?}, detail={detail:?}"
-                );
-                assert!(
-                    column.size.width <= px(1440.5),
-                    "wide {label} must cap at 1440 px: col={column:?}"
+                    (column.origin.x - detail.origin.x).abs() <= px(1.)
+                        && (column.size.width - detail.size.width).abs() <= px(2.),
+                    "{label} must fill available width without side gutter: col={column:?}, detail={detail:?}"
                 );
             }
             for id in [
@@ -1134,4 +1176,172 @@ fn narrow_760px_max_320px_sidebar_150_percent_english_stacks_and_wraps_cleanly(
     }
 
     apply_font_scale(&harness, cx, 100);
+}
+
+#[gpui::test]
+fn narrow_760_sidebar_320_scale_150_wraps_material_and_zero_overflow(cx: &mut TestAppContext) {
+    let _guard = GLOBAL_UI_LOCK.write().unwrap_or_else(|e| e.into_inner());
+    let _reset = ResetFontScale;
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    open_settings(&harness, cx);
+    harness
+        .settings
+        .update(cx, |s, cx| s.set_sidebar_width(320, cx));
+    apply_font_scale(&harness, cx, 150);
+    resize_and_settle(cx, 760., 900.);
+
+    let detail = bounds(cx, "settings-detail");
+    let card = bounds(cx, "setting-appearance-material");
+    let control = bounds(cx, "setting-appearance-material-control");
+    assert!(
+        cx.debug_bounds("setting-appearance-material-toggle")
+            .is_none(),
+        "flattened material card must not have a toggle"
+    );
+    assert_within_x(card, detail, "760/320/150% material card");
+    assert_within_x(control, card, "760/320/150% material control");
+    assert!(
+        control.origin.y >= card.origin.y + px(40.),
+        "control must wrap below labels at 760px + 320px sidebar + 150% EN: card={card:?}, control={control:?}"
+    );
+    assert_single_line(cx, "settings-open-data-dir", "760/320/150%");
+    assert_single_line(cx, "settings-show-onboarding", "760/320/150%");
+}
+
+#[gpui::test]
+fn all_14_settings_sections_render_unique_kubai_icons_and_row_cards_stay_iconless(
+    cx: &mut TestAppContext,
+) {
+    use std::collections::HashSet;
+
+    use gpui::AssetSource as _;
+    use skillport_desktop::ui::{
+        settings_icon, AppAssets, Glyph, KubaiIcon, KubaiVariant, SETTINGS_ICONS, SHELL_GLYPHS,
+    };
+
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+
+    let _guard = GLOBAL_UI_LOCK.read().unwrap_or_else(|e| e.into_inner());
+    let (harness, cx) = mount_shell(cx, Platforms::default());
+    install_settings(&harness);
+    open_settings(&harness, cx);
+    resize_and_settle(cx, 1920., 1400.);
+
+    let legacy_tab_paths: HashSet<String> = [Glyph::Palette, Glyph::PanelsTopLeft, Glyph::Cable]
+        .into_iter()
+        .map(|g| g.path().to_string())
+        .collect();
+    let mut rendered_paths = HashSet::new();
+
+    let tab_entries: &[(&str, &[&str])] = &[
+        (
+            TAB_GENERAL,
+            &[
+                "theme",
+                "language",
+                "font-scale",
+                "appearance-material",
+                "appearance-typography",
+                "about",
+            ],
+        ),
+        (
+            TAB_SKILLS,
+            &[
+                "central-update-check-mode",
+                "scan-directories",
+                "platforms",
+                "custom-platforms",
+                "platform-visibility",
+            ],
+        ),
+        (
+            TAB_CONNECTIONS,
+            &["remote-targets", "github-pat", "ai-provider"],
+        ),
+    ];
+
+    let row_cards_by_tab: &[(&str, &[&str])] = &[
+        (
+            TAB_GENERAL,
+            &[
+                "about-version",
+                "about-data-dir",
+                "about-repository",
+                "about-updates",
+                "about-onboarding",
+            ],
+        ),
+        (
+            TAB_CONNECTIONS,
+            &["target-local", "target-wsl-ubuntu", "target-sync"],
+        ),
+    ];
+
+    for &(tab, ids) in tab_entries {
+        click_on(cx, tab);
+        if tab == TAB_SKILLS {
+            wait_for(cx, "setting-scan-add");
+            wait_for(cx, "visibility-cursor");
+        } else if tab == TAB_CONNECTIONS {
+            wait_for(cx, "setting-target-ssh");
+            wait_for(cx, "setting-ai-select");
+        }
+        for &id in ids {
+            let icon =
+                settings_icon(id).unwrap_or_else(|| panic!("missing SETTINGS_ICONS for {id}"));
+            let path = icon.path(KubaiVariant::Outline);
+            assert!(
+                matches!(AppAssets.load(path), Ok(Some(_))),
+                "AppAssets must serve {path} for setting-{id}"
+            );
+            assert!(
+                !legacy_tab_paths.contains(path),
+                "setting-{id} fell back to legacy tab glyph {path}"
+            );
+            assert!(
+                rendered_paths.insert(path),
+                "duplicate rendered Kubai icon path {path} on setting-{id}"
+            );
+            let selector = leak(format!("setting-{id}-icon:{path}"));
+            let icon_bounds = cx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("missing rendered icon selector {selector}"));
+            assert!(
+                icon_bounds.size.width >= px(16.) && icon_bounds.size.height >= px(16.),
+                "setting-{id} icon bounds too small: {icon_bounds:?}"
+            );
+            let host_bounds = bounds(cx, leak(format!("setting-{id}")));
+            assert_within_x(icon_bounds, host_bounds, selector);
+        }
+        if let Some((_, row_ids)) = row_cards_by_tab.iter().find(|&&(t, _)| t == tab) {
+            for &row_id in *row_ids {
+                for &kubai in KubaiIcon::ALL {
+                    let selector = leak(format!(
+                        "setting-{row_id}-icon:{}",
+                        kubai.path(KubaiVariant::Outline)
+                    ));
+                    assert!(
+                        cx.debug_bounds(selector).is_none(),
+                        "SettingRowCard {row_id} must stay iconless, found {selector}"
+                    );
+                }
+                for &glyph in SHELL_GLYPHS {
+                    let selector = leak(format!("setting-{row_id}-icon:{}", glyph.path()));
+                    assert!(
+                        cx.debug_bounds(selector).is_none(),
+                        "SettingRowCard {row_id} must stay iconless, found {selector}"
+                    );
+                }
+            }
+        }
+    }
+
+    assert_eq!(SETTINGS_ICONS.len(), 14);
+    assert_eq!(rendered_paths.len(), 14);
+    assert_eq!(
+        settings_icon("platforms"),
+        Some(KubaiIcon::LayoutGrid),
+        "Platforms section header must use KubaiIcon::LayoutGrid"
+    );
 }

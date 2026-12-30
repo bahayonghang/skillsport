@@ -27,6 +27,7 @@ mod glass;
 mod icon;
 mod input;
 mod kbd;
+mod kubai_icon;
 mod layer;
 mod menu;
 mod nav;
@@ -71,7 +72,10 @@ pub use feedback::{report_failure, ActionFeedback};
 pub use font_picker::{build_picker_rows, FontPicker, FontSelectHandler, PickerRow};
 pub(crate) use glass::workspace;
 pub use glass::{sensitive_content, GlassFailure, GlassStats};
-pub use icon::{semantic_icons, AppAssets, Glyph, Icon, IconName, SHELL_GLYPHS};
+pub use icon::{
+    kubai_mask_paint, semantic_icons, settings_icon, AppAssets, Glyph, Icon, IconName, KubaiAsset,
+    KubaiIcon, KubaiVariant, UiGlyph, KUBAI_STROKE_WIDTH, SETTINGS_ICONS, SHELL_GLYPHS,
+};
 pub use input::{input_state, search_input, InputEvent, InputState, TextInput};
 pub use kbd::Keycaps;
 pub use layer::{set_toast_bottom_offset, OverlayLayer, MAX_TOASTS};

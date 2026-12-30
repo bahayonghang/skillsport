@@ -10,7 +10,7 @@ use gpui::{
     Styled as _, Window,
 };
 
-use super::super::icon::{Glyph, Icon};
+use super::super::icon::{Glyph, Icon, UiGlyph};
 use super::super::state;
 use super::super::tooltip::flat_tooltip;
 use super::Handler;
@@ -257,7 +257,7 @@ impl RenderOnce for FacetTreeBranch {
 pub struct FacetHeaderButton {
     id: ElementId,
     automation_id: Option<SharedString>,
-    glyph: Glyph,
+    glyph: UiGlyph,
     label: SharedString,
     accessible_name: SharedString,
     tooltip: SharedString,
@@ -267,7 +267,7 @@ pub struct FacetHeaderButton {
 impl FacetHeaderButton {
     pub fn new(
         id: impl Into<ElementId>,
-        glyph: Glyph,
+        glyph: impl Into<UiGlyph>,
         label: impl Into<SharedString>,
         accessible_name: impl Into<SharedString>,
         tooltip: impl Into<SharedString>,
@@ -275,7 +275,7 @@ impl FacetHeaderButton {
         Self {
             id: id.into(),
             automation_id: None,
-            glyph,
+            glyph: glyph.into(),
             label: label.into(),
             accessible_name: accessible_name.into(),
             tooltip: tooltip.into(),
@@ -354,18 +354,22 @@ impl RenderOnce for FacetHeaderButton {
 pub struct FacetIconButton {
     id: ElementId,
     automation_id: Option<SharedString>,
-    glyph: Glyph,
+    glyph: UiGlyph,
     label: SharedString,
     active: bool,
     on_click: Option<Handler>,
 }
 
 impl FacetIconButton {
-    pub fn new(id: impl Into<ElementId>, glyph: Glyph, label: impl Into<SharedString>) -> Self {
+    pub fn new(
+        id: impl Into<ElementId>,
+        glyph: impl Into<UiGlyph>,
+        label: impl Into<SharedString>,
+    ) -> Self {
         Self {
             id: id.into(),
             automation_id: None,
-            glyph,
+            glyph: glyph.into(),
             label: label.into(),
             active: false,
             on_click: None,

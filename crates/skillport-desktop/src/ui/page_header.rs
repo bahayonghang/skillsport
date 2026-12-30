@@ -22,7 +22,7 @@ use gpui_base::{A11yDisabledExt as _, Selectable};
 
 use super::button::{button_palette, Button, ButtonPalette, ButtonVariant, IconButton};
 use super::external_link::apply_external_link_semantics;
-use super::icon::{Glyph, Icon, IconName};
+use super::icon::{Icon, IconName, UiGlyph};
 use super::menu::{Menu, MenuItem};
 use super::state;
 use super::tooltip::flat_tooltip;
@@ -107,16 +107,16 @@ impl PageHeader {
         shaped_width(text, TextRole::Body, window, cx)
     }
 
-    /// Square 32 px icon-only button builder using a Lucide [`Glyph`]
+    /// Square 32 px icon-only button builder using a [`UiGlyph`]
     /// (matching `ButtonVariant`, flat tooltip, accessible name, and focus ring).
     pub fn glyph_icon_button(
         id: impl Into<ElementId>,
-        glyph: Glyph,
+        glyph: impl Into<UiGlyph>,
         label: impl Into<SharedString>,
     ) -> GlyphIconButton {
         GlyphIconButton {
             id: id.into(),
-            glyph,
+            glyph: glyph.into(),
             label: label.into(),
             variant: ButtonVariant::Ghost,
             disabled: false,
@@ -126,11 +126,11 @@ impl PageHeader {
     }
 }
 
-/// Square 32 px icon-only button for Lucide [`Glyph`] actions in responsive headers.
+/// Square 32 px icon-only button for [`UiGlyph`] actions in responsive headers.
 #[derive(IntoElement)]
 pub struct GlyphIconButton {
     id: ElementId,
-    glyph: Glyph,
+    glyph: UiGlyph,
     label: SharedString,
     variant: ButtonVariant,
     disabled: bool,

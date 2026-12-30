@@ -13,7 +13,7 @@ use crate::i18n::{keys::sidebar as k, t, t_with};
 use crate::models::app_update::State as UpdateState;
 use crate::models::target::{Reachability, TargetState};
 use crate::theme::tokens::BallastTone;
-use crate::ui::{BallastIndicator, Glyph};
+use crate::ui::{BallastIndicator, KubaiIcon};
 use crate::updater::Progress;
 
 /// Click destination of the Zone 4 sidebar Ballast status bar.
@@ -112,7 +112,7 @@ pub fn resolve_ballast(input: BallastInput<'_>) -> BallastView {
             let detail = t_with(k::ballastVersion, &[("version", release.version.as_str())]);
             return make_view(
                 BallastTone::Accent,
-                BallastIndicator::Glyph(Glyph::Download),
+                BallastIndicator::Kubai(KubaiIcon::Download),
                 t(k::ballastUpdateAvailable),
                 detail,
                 BallastTarget::SettingsAnchor("about-updates"),
@@ -130,7 +130,7 @@ pub fn resolve_ballast(input: BallastInput<'_>) -> BallastView {
         UpdateState::HandedOff => {
             return make_view(
                 BallastTone::Accent,
-                BallastIndicator::Glyph(Glyph::PackageCheck),
+                BallastIndicator::Kubai(KubaiIcon::Package),
                 t(k::ballastInstallerLaunched),
                 t(k::ballastInstallerDetail),
                 BallastTarget::SettingsAnchor("about-updates"),
@@ -165,7 +165,7 @@ pub fn resolve_ballast(input: BallastInput<'_>) -> BallastView {
         Reachability::Unreachable(id) if id == &active.id => {
             return make_view(
                 BallastTone::Danger,
-                BallastIndicator::Glyph(Glyph::CircleAlert),
+                BallastIndicator::Kubai(KubaiIcon::CircleAlert),
                 t(k::ballastTargetUnreachable),
                 active_label,
                 BallastTarget::SettingsAnchor("remote-targets"),
@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(available.tone, BallastTone::Accent);
         assert_eq!(
             available.indicator,
-            BallastIndicator::Glyph(Glyph::Download)
+            BallastIndicator::Kubai(KubaiIcon::Download)
         );
         assert!(available.detail.contains("2.9.0"));
         assert_eq!(
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(handed_off.tone, BallastTone::Accent);
         assert_eq!(
             handed_off.indicator,
-            BallastIndicator::Glyph(Glyph::PackageCheck)
+            BallastIndicator::Kubai(KubaiIcon::Package)
         );
         assert_eq!(
             handed_off.target,
@@ -433,7 +433,7 @@ mod tests {
         assert_eq!(unreachable.tone, BallastTone::Danger);
         assert_eq!(
             unreachable.indicator,
-            BallastIndicator::Glyph(Glyph::CircleAlert)
+            BallastIndicator::Kubai(KubaiIcon::CircleAlert)
         );
         assert_eq!(unreachable.detail, "Test Lab");
         assert_eq!(

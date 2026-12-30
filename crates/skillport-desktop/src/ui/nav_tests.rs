@@ -91,6 +91,12 @@ fn nav_row_palette_enforces_semantic_restraint_and_four_chain_wcag_aa() {
 }
 
 #[test]
+fn nav_icon_variant_uses_outline_at_rest_and_line_duo_when_selected() {
+    assert_eq!(nav_icon_variant(false), KubaiVariant::Outline);
+    assert_eq!(nav_icon_variant(true), KubaiVariant::LineDuo);
+}
+
+#[test]
 fn rail_accessible_label_carries_count_without_crowding_expanded_mode() {
     let label = SharedString::from("Central Skills");
     assert_eq!(

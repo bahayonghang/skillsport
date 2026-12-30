@@ -1,8 +1,10 @@
-//! The Settings page (`#192`): a 56 px `PageHeader` with an inline live search
-//! field (stacking cleanly when narrow), a 44 px wrapping 3-tab `Segmented::tabs`
-//! strip (`General & Appearance`, `Skills & Platforms`, `Connections &
-//! Integrations`), and a left-aligned scrolling detail column capped at 1440 px
-//! (`>= 1080 px` enables balanced multi-column layouts).
+//! The Settings page (`#192`, `#202`): a 56 px `PageHeader` with an inline live
+//! search field (stacking cleanly when narrow), a 44 px wrapping 3-tab
+//! `Segmented::tabs` strip (`General & Appearance`, `Skills & Platforms`,
+//! `Connections & Integrations`), and a scrolling detail column sharing a
+//! unified centered `1120 px` outer frame (`1072 px` card inner width) inside a
+//! full-width scroll viewport (`>= 1080 px` enables balanced multi-column
+//! layouts).
 //!
 //! - Categories and searchable entries come from `views::settings` (with
 //!   section container ownership decoupled from collapsible expander ownership).
@@ -54,7 +56,7 @@ use crate::models::target::TargetModel;
 use crate::theme;
 use crate::theme::tokens::{settings as geo, spacing};
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use crate::ui::{search_input, Glyph, InputEvent, InputState, PageHeader, Segmented};
+use crate::ui::{search_input, InputEvent, InputState, PageHeader, Segmented};
 use crate::views::settings::{
     catalog::expander, centered_offset, detail_width, entry, is_wide_detail, search, Category, Hit,
 };
@@ -99,12 +101,14 @@ impl SettingsPageDeps {
     }
 }
 
-pub(crate) fn glyph(category: Category) -> Glyph {
-    match category {
-        Category::GeneralAppearance => Glyph::Palette,
-        Category::SkillsPlatforms => Glyph::PanelsTopLeft,
-        Category::ConnectionsIntegrations => Glyph::Cable,
-    }
+fn centered_frame(child: impl IntoElement) -> gpui::Div {
+    gpui::div()
+        .flex()
+        .flex_row()
+        .justify_center()
+        .w_full()
+        .min_w_0()
+        .child(child)
 }
 
 /// Whether `keystroke` should focus the Settings inline search box.
@@ -564,6 +568,8 @@ impl SettingsPage {
             .flex_shrink_0()
             .items_end()
             .w_full()
+            .max_w(geo::DETAIL_MAX_W)
+            .min_w_0()
             .min_h(geo::TABS_MIN_H)
             .px(spacing::PAGE)
             .child(
@@ -634,6 +640,7 @@ impl Render for SettingsPage {
             .flex_col()
             .w_full()
             .max_w(geo::DETAIL_MAX_W)
+            .min_w_0()
             .gap(geo::CARD_GAP)
             .px(spacing::PAGE)
             .pt(spacing::SM)
@@ -701,8 +708,19 @@ impl Render for SettingsPage {
                 .left_0()
                 .size_full(),
             )
-            .child(header)
-            .child(self.render_tabs(cx))
+            .child(
+                centered_frame(
+                    gpui::div()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .max_w(geo::DETAIL_MAX_W)
+                        .min_w_0()
+                        .child(header),
+                )
+                .flex_shrink_0(),
+            )
+            .child(centered_frame(self.render_tabs(cx)).flex_shrink_0())
             .child(
                 gpui::div()
                     .id("settings-detail")
@@ -713,7 +731,7 @@ impl Render for SettingsPage {
                     .w_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .child(column),
+                    .child(centered_frame(column)),
             )
             .child(
                 gpui::div()

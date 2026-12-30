@@ -19,8 +19,8 @@ use crate::theme;
 use crate::theme::tokens::{settings as geo, spacing};
 use crate::theme::typography::{FontScale, TextRole, TypographyExt as _};
 use crate::ui::{
-    Button, ButtonVariant, FontPicker, Glyph, Segmented, Select, SettingCard, SettingExpander,
-    SettingRow,
+    settings_icon, Button, ButtonVariant, FontPicker, Segmented, Select, SettingCard,
+    SettingExpander, SettingRow,
 };
 use crate::views::settings::catalog::expander;
 
@@ -83,6 +83,18 @@ pub fn material_status(backdrop: Backdrop, reason: Option<OpaqueReason>) -> Shar
     }
 }
 
+/// Combined description for the flattened Window material card: concise
+/// explanation followed by the active backdrop and forced-opaque reason.
+pub fn material_description(backdrop: Backdrop, reason: Option<OpaqueReason>) -> SharedString {
+    let desc = t(k::materialDesc);
+    let status = material_status(backdrop, reason);
+    let sep = match crate::i18n::language() {
+        Language::Zh => "",
+        Language::En => " ",
+    };
+    SharedString::from(format!("{desc}{sep}{status}"))
+}
+
 /// The scale steps plus a stored off-grid value (1.x `0.875`).
 pub fn scale_steps(current: FontScale) -> Vec<FontScale> {
     let mut steps: Vec<FontScale> = SCALE_STEPS
@@ -106,7 +118,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
 
     // Theme
     let mut theme = SettingCard::new("theme", t(k::themeTitle))
-        .icon(Glyph::SunMoon)
+        .icon(settings_icon("theme").expect("theme icon"))
         .description(t(k::themeDesc))
         .control(
             Segmented::new("settings-theme", t(k::themeTitle))
@@ -120,56 +132,32 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
         theme = theme.fill_height();
     }
 
-    // Window material
+    // Window material (flattened standard SettingCard, equal-height paired with Text size when wide)
     let options = backdrop_options(mica);
     let selected = options.iter().position(|o| *o == stored.backdrop);
-    let material_open = page.expander_open(expander::MATERIAL, cx);
-    let title = t(k::materialTitle);
     let model = appearance.clone();
     let choices = options.clone();
-    let material = SettingExpander::new(
-        expander::MATERIAL,
-        title.clone(),
-        page.toggle_label(&title, material_open),
-        material_open,
-    )
-    .icon(Glyph::AppWindow)
-    .description(t(k::materialDesc))
-    .summary(backdrop_label(
-        selected.map_or(BackdropPreference::Solid, |i| options[i]),
-    ))
-    .highlighted(page.is_highlighted(expander::MATERIAL))
-    .on_toggle(page.toggle_handler(expander::MATERIAL))
-    .row(
-        page.anchor(
-            "backdrop",
-            SettingRow::new("backdrop", t(k::materialChoice))
-                .description(t(k::materialChoiceDesc))
-                .control(
-                    Select::new("settings-backdrop", t(k::materialChoice))
-                        .options(options.iter().map(|o| backdrop_label(*o)))
-                        .selected(selected.or(Some(0)))
-                        .disabled(options.len() < 2)
-                        .on_change(move |index, _, cx| {
-                            let choice = choices[index];
-                            model.update(cx, |model, cx| model.set_backdrop(choice, cx));
-                        }),
-                    geo::CONTROL_SELECT_W,
-                )
-                .highlighted(page.is_highlighted("backdrop")),
-        ),
-    )
-    .row(
-        page.anchor(
-            "backdrop-status",
-            SettingRow::new("backdrop-status", t(k::materialStatus))
-                .description(material_status(
-                    resolved.material.backdrop,
-                    resolved.material.opaque_reason,
-                ))
-                .highlighted(page.is_highlighted("backdrop-status")),
-        ),
-    );
+    let mut material = SettingCard::new(expander::MATERIAL, t(k::materialTitle))
+        .icon(settings_icon(expander::MATERIAL).expect("appearance-material icon"))
+        .description(material_description(
+            resolved.material.backdrop,
+            resolved.material.opaque_reason,
+        ))
+        .control(
+            Select::new("settings-backdrop", t(k::materialChoice))
+                .options(options.iter().map(|o| backdrop_label(*o)))
+                .selected(selected.or(Some(0)))
+                .disabled(options.len() < 2)
+                .on_change(move |index, _, cx| {
+                    let choice = choices[index];
+                    model.update(cx, |model, cx| model.set_backdrop(choice, cx));
+                }),
+            geo::CONTROL_SELECT_W,
+        )
+        .highlighted(page.is_highlighted(expander::MATERIAL));
+    if wide {
+        material = material.fill_height();
+    }
 
     // Language (1.x offers the two languages; until one is chosen the system
     // language applies).
@@ -177,7 +165,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
     let languages = [Language::Zh, Language::En];
     let settings = page.settings.clone();
     let mut language_card = SettingCard::new("language", t(k::languageTitle))
-        .icon(Glyph::Languages)
+        .icon(settings_icon("language").expect("language icon"))
         .description(t(k::languageDesc))
         .control(
             Segmented::new("settings-language", t(k::languageTitle))
@@ -200,8 +188,8 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
     let steps = scale_steps(current);
     let settings = page.settings.clone();
     let chosen = steps.clone();
-    let scale = SettingCard::new("font-scale", t(k::scaleTitle))
-        .icon(Glyph::ALargeSmall)
+    let mut scale = SettingCard::new("font-scale", t(k::scaleTitle))
+        .icon(settings_icon("font-scale").expect("font-scale icon"))
         .description(t(k::scaleDesc))
         .control(
             Select::new("settings-font-scale", t(k::scaleTitle))
@@ -218,6 +206,9 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
             geo::CONTROL_SELECT_W,
         )
         .highlighted(page.is_highlighted("font-scale"));
+    if wide {
+        scale = scale.fill_height();
+    }
 
     // Fonts
     let typography_open = page.expander_open(expander::TYPOGRAPHY, cx);
@@ -228,7 +219,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
         page.toggle_label(&title, typography_open),
         typography_open,
     )
-    .icon(Glyph::Type)
+    .icon(settings_icon(expander::TYPOGRAPHY).expect("appearance-typography icon"))
     .description(t(k::typographyDesc))
     .highlighted(page.is_highlighted(expander::TYPOGRAPHY))
     .on_toggle(page.toggle_handler(expander::TYPOGRAPHY));
@@ -286,7 +277,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
             .child(card_pair(
                 page.anchor("font-scale", scale),
                 page.anchor(expander::MATERIAL, material),
-                false,
+                true,
             ))
             .child(page.anchor(expander::TYPOGRAPHY, typography))
             .into_any_element()]
@@ -511,6 +502,11 @@ mod tests {
             assert!(
                 text.len() > base.len() && text.starts_with(base.as_ref()),
                 "Opaque reason {reason:?} must append an explanation: {text:?}"
+            );
+            let combined = material_description(Backdrop::Opaque, Some(reason));
+            assert!(
+                combined.contains(text.as_ref()),
+                "Flattened material description must preserve {reason:?}: {combined:?}"
             );
         }
     }

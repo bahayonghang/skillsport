@@ -12,7 +12,7 @@ use crate::shell::layout::SidebarMode;
 use crate::shell::palette::{self, skill_docs, CommandPalette, PaletteAction, PaletteInput};
 use crate::shell::shortcuts_sheet::{self, SHEET_KEY};
 use crate::shell::title_bar::theme_toggle;
-use crate::ui::{IconName, OverlayLayer};
+use crate::ui::{IconName, KubaiIcon, OverlayLayer};
 
 /// A text field has keyboard focus (the `Input` key context is on the
 /// focus path), so a plain-character shortcut must type instead.
@@ -102,6 +102,11 @@ impl AppShell {
         let expanded =
             self.layout.mode(&prefs, window.viewport_size().width) == SidebarMode::Expanded;
         let (theme_icon, theme_label, next_theme) = theme_toggle(cx);
+        let theme_icon = match theme_icon {
+            KubaiIcon::Sun => IconName::Sun,
+            KubaiIcon::Moon => IconName::Moon,
+            other => unreachable!("theme_toggle only returns Sun or Moon, got {other:?}"),
+        };
         let (sidebar_label, sidebar_icon) = if expanded {
             (t(keys::sidebar::collapseSidebar), IconName::PanelLeftClose)
         } else {

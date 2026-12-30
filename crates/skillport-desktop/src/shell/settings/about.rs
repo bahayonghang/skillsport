@@ -14,7 +14,7 @@ use crate::shell::onboarding::ShowOnboarding;
 use crate::theme;
 use crate::theme::tokens::settings as geo;
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use crate::ui::{Button, ExternalLink, Glyph, SettingCard, SettingRow};
+use crate::ui::{settings_icon, Button, ExternalLink, SettingCard, SettingRow};
 use crate::views::settings::catalog::section;
 
 use keys::settingsPage::about as k;
@@ -40,7 +40,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
 
     let header = page.section_header(
         section::ABOUT,
-        Some(Glyph::Info),
+        Some(settings_icon(section::ABOUT).expect("about icon")),
         t(k::title),
         t(k::desc),
         cx,

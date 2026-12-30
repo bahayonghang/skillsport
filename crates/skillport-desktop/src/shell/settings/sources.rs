@@ -12,7 +12,7 @@ use crate::i18n::{
 use crate::models::settings_data::{Load, SkillSourcesModel, UpdateCheckMode};
 use crate::theme::tokens::settings as geo;
 use crate::ui::{
-    input_state, ActionFeedback, Button, Dialog, DialogAction, Glyph, InputState, Select,
+    input_state, settings_icon, ActionFeedback, Button, Dialog, DialogAction, InputState, Select,
     SettingCard, SettingRow, Switch,
 };
 use crate::views::settings::catalog::expander::SCAN_DIRECTORIES;
@@ -69,11 +69,10 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
     if let Some(error) = model.last_error() {
         body.push(issue(error, cx));
     }
-    let wide = page.is_wide();
     let ready = model.load().is_ready();
     let choices = update_mode_select("settings-update-mode", &sources, cx);
     let mode = SettingCard::new(MODE, t(k::centralUpdateCheckModeTitle))
-        .icon(Glyph::GitBranch)
+        .icon(settings_icon(MODE).expect("central-update-check-mode icon"))
         .description(t(match model.mode() {
             UpdateCheckMode::Regular => k::centralUpdateCheckModeRegularDesc,
             UpdateCheckMode::Sync => k::centralUpdateCheckModeSyncDesc,
@@ -173,12 +172,10 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
     }
     let mode_el = page.anchor(MODE, mode);
     let scan_el = page.anchor(SCAN_DIRECTORIES, section);
-    if wide {
-        body.push(card_pair(mode_el, scan_el, false));
-    } else {
-        body.push(mode_el);
-        body.push(scan_el);
-    }
+    // Keep Scan Directories full-width below Central update check mode so the
+    // single-row policy card never creates an empty pit beneath it on wide views.
+    body.push(mode_el);
+    body.push(scan_el);
     body
 }
 

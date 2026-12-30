@@ -11,7 +11,7 @@ use gpui::{
 use super::app_shell::AppShell;
 use super::ballast::{resolve_ballast, BallastInput, BallastTarget};
 use super::layout::{scroll_layout, SidebarMode, SidebarScrollLayout};
-use super::nav_entries::{automation_id, group_title, route_glyph, route_title};
+use super::nav_entries::{automation_id, group_title, route_icon, route_title};
 use super::route::{NavGroup, Route};
 use crate::i18n::{format_backend_error, keys, t, t_with};
 use crate::models::platforms::{PlatformModel, PlatformPhase};
@@ -22,7 +22,7 @@ use crate::theme;
 use crate::theme::tokens::{size, spacing, Tint};
 use crate::theme::typography::{TextRole, TypographyExt as _};
 use crate::ui::{
-    semantic_icons, BallastBar, Glyph, GroupLabel, IconName, MenuItem, NavIcon, NavRow,
+    semantic_icons, BallastBar, GroupLabel, IconName, KubaiIcon, MenuItem, NavIcon, NavRow,
     SectionHeader, Skeleton,
 };
 use crate::views::platform_targets::{monogram, sidebar_targets, PlatformTarget};
@@ -47,8 +47,8 @@ fn zone_divider(color: Tint) -> AnyElement {
         .into_any_element()
 }
 
-/// Locked bidirectional sort glyph for the Projects section trigger.
-pub(crate) fn projects_sort_glyph() -> Glyph {
+/// Locked bidirectional sort icon for the Projects section trigger.
+pub(crate) fn projects_sort_icon() -> KubaiIcon {
     semantic_icons::PROJECTS_SORT
 }
 
@@ -110,13 +110,16 @@ impl AppShell {
                 (self.history.current(), &route),
                 (Route::Vault(_), Route::Obsidian)
             );
-        let glyph = route_glyph(&route).unwrap_or_else(|| IconName::Folder.into());
+        let icon = match route_icon(&route) {
+            Some(icon) => NavIcon::Kubai(icon),
+            None => NavIcon::Glyph(IconName::Folder.into()),
+        };
         let shell = cx.entity();
         let target = route.clone();
         NavRow::new(
             SharedString::from(format!("nav-row-{}", route.slug())),
             route_title(&route),
-            NavIcon::Glyph(glyph),
+            icon,
         )
         .automation_id(automation_id(&route))
         .count(visible_inventory_count(count))
@@ -205,7 +208,7 @@ impl AppShell {
         let menu = SectionHeader::glyph_menu(
             "platforms-menu",
             "platforms-options",
-            IconName::Ellipsis.into(),
+            KubaiIcon::MoreHorizontal,
             label,
             vec![
                 MenuItem::new(
@@ -328,7 +331,7 @@ impl AppShell {
         let menu = SectionHeader::glyph_menu(
             "projects-menu",
             "projects-sort",
-            projects_sort_glyph(),
+            projects_sort_icon(),
             label,
             items,
         );
@@ -408,7 +411,7 @@ impl AppShell {
                     shell.update(cx, |shell, cx| shell.navigate(route.clone(), cx))
                 });
                 if project.pinned {
-                    row = row.marker(Glyph::Pin, pinned.clone());
+                    row = row.marker(semantic_icons::PIN, pinned.clone());
                 }
                 row.into_any_element()
             })
@@ -592,20 +595,19 @@ impl<T: gpui::Styled> SidebarStyle for T {}
 mod tests {
     use gpui::{AssetSource as _, SharedString};
 
-    use super::{projects_sort_glyph, visible_inventory_count};
-    use crate::ui::{nav_row_accessible_label, semantic_icons, AppAssets, Glyph, IconName};
+    use super::{projects_sort_icon, visible_inventory_count};
+    use crate::ui::{nav_row_accessible_label, semantic_icons, AppAssets, KubaiIcon, KubaiVariant};
 
     #[test]
-    fn projects_sort_and_platforms_options_glyphs_are_locked_and_served() {
-        assert_eq!(projects_sort_glyph(), semantic_icons::PROJECTS_SORT);
-        assert_eq!(projects_sort_glyph(), Glyph::ArrowUpDown);
+    fn projects_sort_and_platforms_options_icons_are_locked_and_served() {
+        assert_eq!(projects_sort_icon(), semantic_icons::PROJECTS_SORT);
+        assert_eq!(projects_sort_icon(), KubaiIcon::ArrowUpDown);
         assert!(matches!(
-            AppAssets.load(projects_sort_glyph().path().as_ref()),
+            AppAssets.load(projects_sort_icon().path(KubaiVariant::Outline)),
             Ok(Some(_))
         ));
-        let ellipsis: Glyph = IconName::Ellipsis.into();
         assert!(matches!(
-            AppAssets.load(ellipsis.path().as_ref()),
+            AppAssets.load(KubaiIcon::MoreHorizontal.path(KubaiVariant::Outline)),
             Ok(Some(_))
         ));
     }

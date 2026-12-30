@@ -45,6 +45,7 @@ export function buildNsisTemplateData({
   version,
   mainBinaryPath,
   binaries = {},
+  resources = {},
   licensePath,
   installerIconPath,
   installerHooksPath,
@@ -78,7 +79,7 @@ export function buildNsisTemplateData({
     out_file: "nsis-output.exe",
     resources_ancestors: [],
     resources_dirs: [],
-    resources: {},
+    resources,
     binaries,
     estimated_size: estimatedSizeKb,
     deep_link_protocols: identity.deepLinkSchemes,
@@ -110,7 +111,7 @@ function copyIncludes(fromDir, toDir) {
  * Writes `outputPath` and returns it.
  */
 export function buildNsisInstaller(
-  { identity, binary, extraBinaries = [], version, stagingRoot, outputPath },
+  { identity, binary, extraBinaries = [], extraResources = [], version, stagingRoot, outputPath },
   env = process.env,
 ) {
   const toolchain = resolveNsisToolchain(env);
@@ -126,6 +127,13 @@ export function buildNsisInstaller(
     const staged = path.join(staging, `${extra.name}.exe`);
     fs.copyFileSync(extra.path, staged);
     binaries[staged] = `${extra.name}.exe`;
+  }
+  const resources = {};
+  for (const resource of extraResources) {
+    const targetName = resource.name ?? path.basename(resource.path);
+    const staged = path.join(staging, targetName);
+    fs.copyFileSync(resource.path, staged);
+    resources[staged] = [targetName, targetName];
   }
 
   copyIncludes(path.join(NSIS_TEMPLATE_DIR, "includes"), staging);
@@ -145,6 +153,7 @@ export function buildNsisInstaller(
     version,
     mainBinaryPath,
     binaries,
+    resources,
     licensePath,
     installerIconPath: path.join(REPO_ROOT, identity.icon),
     installerHooksPath: NSIS_HOOKS_PATH,

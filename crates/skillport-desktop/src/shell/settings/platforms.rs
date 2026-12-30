@@ -10,8 +10,8 @@ use crate::models::{
 };
 use crate::theme::tokens::settings as geo;
 use crate::ui::{
-    input_state, search_input, ActionFeedback, Button, Dialog, DialogAction, InputEvent,
-    InputState, Select, SettingExpander, SettingRow, Switch,
+    input_state, search_input, settings_icon, ActionFeedback, Button, Dialog, DialogAction,
+    InputEvent, InputState, Select, SettingExpander, SettingRow, Switch,
 };
 use crate::views::settings::{
     catalog::{
@@ -58,7 +58,7 @@ pub(super) fn render(
 ) -> Vec<AnyElement> {
     let mut body = vec![page.section_header(
         PLATFORMS,
-        None,
+        Some(settings_icon(PLATFORMS).expect("platforms icon")),
         t(k::pages::platforms::title),
         t(k::pages::platforms::description),
         cx,
@@ -160,7 +160,7 @@ impl Host for Drawer {
         let index = usize::from(id == PLATFORM_VISIBILITY);
         let drawer = cx.weak_entity();
         SettingExpander::new(id, t(meta.title), t(meta.title), self.expanded[index])
-            .icon(super::glyph(meta.category))
+            .icon(settings_icon(id).expect("registered settings icon"))
             .on_toggle(move |open, _, cx| {
                 drawer
                     .update(cx, |panel, cx| {

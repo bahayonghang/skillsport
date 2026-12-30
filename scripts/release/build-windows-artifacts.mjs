@@ -29,6 +29,7 @@ import { loadIdentity, REPO_ROOT } from "./windows-identity.mjs";
 
 export const DEFAULT_BINARY = path.join(REPO_ROOT, "target", "release", "skillport.exe");
 export const DEFAULT_CLI_BINARY = path.join(REPO_ROOT, "target", "release", "skillport-cli.exe");
+export const DEFAULT_NOTICES_PATH = path.join(REPO_ROOT, "THIRD-PARTY-NOTICES.txt");
 export const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "target", "release", "bundle", "windows");
 const KINDS = ["nsis", "msi", "zip"];
 
@@ -71,12 +72,16 @@ export function buildWindowsArtifacts(options, env = process.env) {
   if (installers.length > 0 && !fs.existsSync(options.cliBinary)) {
     throw new Error(`${options.cliBinary} not found; run cargo build -p skillport-cli --release first`);
   }
+  if (!fs.existsSync(DEFAULT_NOTICES_PATH)) {
+    throw new Error(`${DEFAULT_NOTICES_PATH} not found; THIRD-PARTY-NOTICES.txt is required for distribution.`);
+  }
   const names = windowsReleaseAssetNames(version, identity.artifactPrefix);
   const stagingRoot = path.join(REPO_ROOT, "target", "release", "windows-packaging", identity.artifactPrefix);
   const common = {
     identity,
     binary: options.binary,
     extraBinaries: [{ name: "skillport-cli", path: options.cliBinary }],
+    extraResources: [{ name: "THIRD-PARTY-NOTICES.txt", path: DEFAULT_NOTICES_PATH }],
     version,
     stagingRoot,
   };
@@ -91,6 +96,7 @@ export function buildWindowsArtifacts(options, env = process.env) {
     built.zip = writePortableZip({
       binary: options.binary,
       mainBinaryName: identity.mainBinaryName,
+      noticesPath: DEFAULT_NOTICES_PATH,
       outputPath: path.join(options.out, names.zip),
     });
   }

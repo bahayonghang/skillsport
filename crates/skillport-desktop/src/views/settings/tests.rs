@@ -4,8 +4,8 @@ use skillport_core::services::settings::policy::is_settings_section_id;
 
 use super::catalog::{expander, section};
 use super::{
-    card_columns, centered_offset, control_wraps, detail_width, entries, entry, is_wide_detail,
-    platform_switch_columns, search, Category,
+    canonical_id, card_columns, centered_offset, control_wraps, detail_width, entries, entry,
+    is_wide_detail, platform_switch_columns, search, Category,
 };
 
 // ---- categories (6 -> 3 consolidation with 1.x/2.0 lossless mapping) -------
@@ -167,7 +167,15 @@ fn expander_ids_derive_from_entries_and_decouple_section_ownership_from_collapsi
         assert!(entry(legacy).is_some(), "{legacy}");
     }
     let general: Vec<_> = Category::GeneralAppearance.expanders().collect();
-    assert_eq!(general, [section::MATERIAL, section::TYPOGRAPHY]);
+    assert_eq!(general, [section::TYPOGRAPHY]);
+    assert!(
+        !expander::is_collapsible(section::MATERIAL)
+            && !active_expanders.contains(&section::MATERIAL),
+        "window material is flattened into a static SettingCard (#203)"
+    );
+    let material_entry = entry(section::MATERIAL).expect("appearance-material entry");
+    assert!(!material_entry.is_expander());
+    assert_eq!(material_entry.collapsible_owner(), None);
     assert!(
         !expander::is_collapsible(section::ABOUT) && !active_expanders.contains(&section::ABOUT),
         "about section must be non-collapsible after unwrapping (#193)"
@@ -217,10 +225,27 @@ fn expander_ids_derive_from_entries_and_decouple_section_ownership_from_collapsi
     assert_eq!(theme.collapsible_owner(), None);
     assert!(!expander::is_collapsible("theme"));
 
+    // Legacy material row IDs alias directly to the flattened single card.
+    assert_eq!(canonical_id("backdrop"), section::MATERIAL);
+    assert_eq!(canonical_id("backdrop-status"), section::MATERIAL);
+    assert_eq!(canonical_id("theme"), "theme");
+    assert!(
+        !entries()
+            .iter()
+            .any(|e| e.id == "backdrop" || e.id == "backdrop-status"),
+        "orphan backdrop/backdrop-status rows must be removed from ENTRIES"
+    );
+    let backdrop = entry("backdrop").expect("backdrop alias");
+    let backdrop_status = entry("backdrop-status").expect("backdrop-status alias");
+    assert_eq!(backdrop.id, section::MATERIAL);
+    assert_eq!(backdrop_status.id, section::MATERIAL);
+    assert_eq!(backdrop.section, None);
+    assert_eq!(backdrop.collapsible_owner(), None);
+
     // Child row inside a collapsible section reports both section & collapsible owner.
-    let backdrop = entry("backdrop").expect("backdrop entry");
-    assert_eq!(backdrop.section, Some(section::MATERIAL));
-    assert_eq!(backdrop.collapsible_owner(), Some(section::MATERIAL));
+    let font_family = entry("font-family").expect("font-family entry");
+    assert_eq!(font_family.section, Some(section::TYPOGRAPHY));
+    assert_eq!(font_family.collapsible_owner(), Some(section::TYPOGRAPHY));
 
     // Decoupled contract: a row pointing to a non-collapsible section still resolves
     // `owning_section()` for breadcrumbs, while `collapsible_owner()` returns `None`.
@@ -269,18 +294,30 @@ fn a_title_prefix_ranks_first_in_either_language() {
 }
 
 #[test]
-fn canonical_setting_keys_reach_rows_inside_expanders() {
-    let hits = search("mica_alt");
-    let backdrop = hits
-        .iter()
-        .find(|hit| hit.entry.id == "backdrop")
-        .expect("backdrop row");
-    assert_eq!(backdrop.entry.section, Some(section::MATERIAL));
-    assert_eq!(backdrop.entry.collapsible_owner(), Some(section::MATERIAL));
+fn canonical_setting_keys_reach_rows_and_flattened_material_card() {
+    for query in [
+        "mica_alt",
+        "mica alt",
+        "backdrop",
+        "backdrop-status",
+        "high contrast",
+        "transparency",
+        "window_material_v1",
+        "solid",
+    ] {
+        let found = ids(query);
+        assert!(
+            found.contains(&section::MATERIAL),
+            "query {query:?} must hit appearance-material, got {found:?}"
+        );
+    }
+    let hits = search("font_family");
     assert_eq!(ids("ui_language_v2"), ["language"]);
     assert_eq!(ids("font_scale_v1"), ["font-scale"]);
-    // Underscores and spaces are interchangeable.
-    assert!(ids("mica alt").contains(&"backdrop"));
+    assert!(
+        hits.iter().any(|h| h.entry.id == "font-family")
+            || ids("ui_font_v3").contains(&"font-family")
+    );
 }
 
 #[test]
@@ -328,8 +365,8 @@ fn a_matched_row_is_centred_and_the_offset_clamped() {
 }
 
 #[test]
-fn detail_width_and_breakpoints_match_1440_cap_and_mutually_exclusive_grid_bounds() {
-    // Explicit boundaries: 759, 760, 761, 1079, 1080, 1439, 1440, 2560 px.
+fn detail_width_and_breakpoints_match_1120_cap_and_mutually_exclusive_grid_bounds() {
+    // Explicit boundaries: 759, 760, 761, 1079, 1080, 1119, 1120, 1440, 2560 px.
     let cases = [
         // (page_width, expected_detail_w, expected_wide, expected_card_cols, expected_switch_cols)
         (759., 759., false, 1, 1),
@@ -337,15 +374,16 @@ fn detail_width_and_breakpoints_match_1440_cap_and_mutually_exclusive_grid_bound
         (761., 761., false, 1, 2),
         (1079., 1079., false, 1, 2),
         (1080., 1080., true, 2, 3),
-        (1439., 1439., true, 2, 3),
-        (1440., 1440., true, 2, 3),
-        (2560., 1440., true, 2, 3),
+        (1119., 1119., true, 2, 3),
+        (1120., 1120., true, 2, 3),
+        (1440., 1120., true, 2, 3),
+        (2560., 1120., true, 2, 3),
     ];
     for (page_w, expected_detail, expected_wide, expected_cards, expected_switches) in cases {
         let actual_detail = detail_width(page_w);
         assert_eq!(
             actual_detail, expected_detail,
-            "detail_width({page_w}) should not subtract removed inner rail and should cap at 1440"
+            "detail_width({page_w}) should use outer frame width capped at 1120"
         );
         assert_eq!(
             is_wide_detail(actual_detail),

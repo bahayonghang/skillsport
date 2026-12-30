@@ -4,18 +4,21 @@ import { describe, expect, it } from "../lib/test-helpers.mjs";
 const msiModule = await import("../../release/build-msi-installer.mjs");
 const templateModule = await import("../../release/bundler-template.mjs");
 const identityModule = await import("../../release/windows-identity.mjs");
-const { buildWixTemplateData, wixVersion, wixIdentifier, wixBinary, uuidV5, TAURI_UUID_NAMESPACE, licenseRtf, localeWxl, renderCleanupFragment, candleExtensions, WIX_TEMPLATE_DIR, CLEANUP_COMPONENT_ID, } = msiModule;
+const { buildWixTemplateData, wixVersion, wixIdentifier, wixBinary, wixResource, uuidV5, TAURI_UUID_NAMESPACE, licenseRtf, localeWxl, renderCleanupFragment, candleExtensions, WIX_TEMPLATE_DIR, CLEANUP_COMPONENT_ID, } = msiModule;
 const { renderWixTemplate } = templateModule;
 const { loadIdentity, RELEASE_IDENTITY_PATH, SMOKE_IDENTITY_PATH } = identityModule;
 const template = fs.readFileSync(path.join(WIX_TEMPLATE_DIR, "main.wxs"), "utf8");
 const release = loadIdentity(RELEASE_IDENTITY_PATH);
 const CLI_PATH = "C:\\stage\\bin\\skillport-cli.exe";
+const NOTICES_PATH = "C:\\stage\\THIRD-PARTY-NOTICES.txt";
 function wixData(identity) {
+    const notice = wixResource(identity, "THIRD-PARTY-NOTICES.txt", NOTICES_PATH);
     return buildWixTemplateData({
         identity,
         version: "2.0.0",
         mainBinaryPath: "C:\\stage\\skillport.exe",
         binaries: [wixBinary(identity, "skillport-cli", CLI_PATH)],
+        resources: [notice],
         iconPath: "C:\\stage\\icon.ico",
         licenseRtfPath: "C:\\stage\\LICENSE.rtf",
         componentRefs: [CLEANUP_COMPONENT_ID],
@@ -97,6 +100,14 @@ describe("release-identity MSI", () => {
         expect(rendered).toContain(`<File Id="Bin_skillport_cli" Source="${CLI_PATH}" KeyPath="yes"/>`);
         expect(rendered).toContain('<ComponentRef Id="skillport_cli"/>');
         expect(rendered).not.toContain("release-signature-verifier");
+    });
+    it("installs THIRD-PARTY-NOTICES.txt with a stable v5 GUID", () => {
+        const notice = wixResource(release, "THIRD-PARTY-NOTICES.txt", NOTICES_PATH);
+        expect(notice.id).toBe("Res_THIRD_PARTY_NOTICES_txt");
+        expect(notice.guid).toBe(uuidV5(TAURI_UUID_NAMESPACE, "com.bahayonghang.skillport.resource.THIRD-PARTY-NOTICES.txt"));
+        expect(rendered).toContain(`<Component Id="Res_THIRD_PARTY_NOTICES_txt" Guid="${notice.guid}" Win64="$(var.Win64)">`);
+        expect(rendered).toContain(`<File Id="File_Res_THIRD_PARTY_NOTICES_txt" Source="${NOTICES_PATH}" KeyPath="yes"/>`);
+        expect(rendered).toContain('<ComponentRef Id="Res_THIRD_PARTY_NOTICES_txt"/>');
     });
     it("drops WebView2 and references the legacy WebView2 data cleanup component", () => {
         expect(rendered).not.toContain("MicrosoftEdgeWebview2Setup");

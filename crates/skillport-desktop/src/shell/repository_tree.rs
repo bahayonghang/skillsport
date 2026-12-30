@@ -14,7 +14,7 @@ use crate::i18n::{
 };
 use crate::theme::tokens::spacing;
 use crate::ui::skill_card::{repo_color_index, UNKNOWN_REPO_COLOR};
-use crate::ui::{FacetLeading, FacetRow, FacetSectionTier, FacetTreeBranch, Glyph};
+use crate::ui::{semantic_icons, FacetLeading, FacetRow, FacetSectionTier, FacetTreeBranch};
 use crate::views::central::{Group, Title};
 
 pub(super) struct RepositoryTree<'a> {
@@ -165,7 +165,7 @@ impl RepositoryTree<'_> {
             )
             .full_label(full_label);
             if repo.pinned {
-                row = row.marker(Glyph::Pin, t(v::sidebarPinRepo));
+                row = row.marker(semantic_icons::PIN, t(v::sidebarPinRepo));
             }
             children.push(behave(repo, row).into_any_element());
         }

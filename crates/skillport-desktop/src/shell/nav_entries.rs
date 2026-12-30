@@ -6,21 +6,21 @@ use gpui::SharedString;
 
 use super::route::{NavGroup, Route};
 use crate::i18n::{keys, t};
-use crate::ui::{Glyph, IconName};
+use crate::ui::KubaiIcon;
 
-/// The icon of a fixed entry; `None` for routes that are not sidebar entries.
-pub fn route_glyph(route: &Route) -> Option<Glyph> {
+/// The Kubai `line` icon of a fixed entry; `None` for routes that are not sidebar entries.
+pub fn route_icon(route: &Route) -> Option<KubaiIcon> {
     Some(match route {
-        Route::Dashboard => IconName::LayoutDashboard.into(),
-        Route::Central => Glyph::Blocks,
-        Route::Collections => Glyph::Layers,
-        Route::Marketplace => Glyph::Store,
-        Route::SkillsCli => Glyph::Terminal,
-        Route::Obsidian | Route::Vault(_) => Glyph::Gem,
-        Route::Rules => IconName::FileText.into(),
-        Route::Usage => Glyph::ChartColumn,
-        Route::OperationLogs => Glyph::ScrollText,
-        Route::Settings => IconName::Settings.into(),
+        Route::Dashboard => KubaiIcon::LayoutDashboard,
+        Route::Central => KubaiIcon::Blocks,
+        Route::Collections => KubaiIcon::Layers,
+        Route::Marketplace => KubaiIcon::Store,
+        Route::SkillsCli => KubaiIcon::Terminal,
+        Route::Obsidian | Route::Vault(_) => KubaiIcon::Gem,
+        Route::Rules => KubaiIcon::FileText,
+        Route::Usage => KubaiIcon::ChartColumn,
+        Route::OperationLogs => KubaiIcon::Scroll,
+        Route::Settings => KubaiIcon::Settings,
         Route::Platform(_) | Route::Projects | Route::Project(_) | Route::Skill(_) => return None,
     })
 }
@@ -63,7 +63,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::ui::{semantic_icons, AppAssets, SHELL_GLYPHS};
+    use crate::ui::{semantic_icons, AppAssets, KubaiVariant};
     use gpui::AssetSource as _;
 
     fn entries() -> Vec<Route> {
@@ -76,26 +76,20 @@ mod tests {
 
     #[test]
     fn every_entry_has_its_own_served_icon() {
-        let glyphs: Vec<Glyph> = entries()
+        let icons: Vec<KubaiIcon> = entries()
             .iter()
-            .map(|route| route_glyph(route).expect("fixed entries have icons"))
+            .map(|route| route_icon(route).expect("fixed entries have kubai icons"))
             .collect();
-        let paths: HashSet<_> = glyphs.iter().map(|glyph| glyph.path()).collect();
-        assert_eq!(paths.len(), entries().len(), "icons are unique");
-        let defaults: HashSet<_> = [
-            IconName::LayoutDashboard,
-            IconName::FileText,
-            IconName::Settings,
-        ]
-        .into_iter()
-        .map(|icon| Glyph::from(icon).path())
-        .collect();
-        for glyph in glyphs {
-            let path = glyph.path();
-            assert!(
-                defaults.contains(&path) || SHELL_GLYPHS.iter().any(|g| g.path() == path),
-                "{path} is not served by AppAssets"
-            );
+        let unique: HashSet<_> = icons.iter().copied().collect();
+        assert_eq!(unique.len(), entries().len(), "kubai icons are unique");
+        for icon in icons {
+            for variant in [KubaiVariant::Outline, KubaiVariant::LineDuo] {
+                let path = icon.path(variant);
+                assert!(
+                    matches!(AppAssets.load(path), Ok(Some(_))),
+                    "{path} is not served by AppAssets"
+                );
+            }
         }
     }
 
@@ -107,35 +101,36 @@ mod tests {
 
     #[test]
     fn global_sidebar_and_central_smart_view_icons_are_unique_and_served() {
-        let mut all_paths = HashSet::new();
+        let mut all_icons = HashSet::new();
         let fixed_entries = entries();
         for route in &fixed_entries {
-            let path = route_glyph(route)
-                .expect("fixed global route has icon")
-                .path();
+            let icon = route_icon(route).expect("fixed global route has kubai icon");
+            for variant in [KubaiVariant::Outline, KubaiVariant::LineDuo] {
+                let path = icon.path(variant);
+                assert!(
+                    matches!(AppAssets.load(path), Ok(Some(_))),
+                    "global nav kubai icon {path} is not served"
+                );
+            }
             assert!(
-                matches!(AppAssets.load(path.as_ref()), Ok(Some(_))),
-                "global nav glyph {path} is not served"
-            );
-            assert!(
-                all_paths.insert(path.clone()),
-                "duplicate icon across global sidebar: {path}"
+                all_icons.insert(icon),
+                "duplicate icon across global sidebar: {icon:?}"
             );
         }
-        for glyph in semantic_icons::CENTRAL_SMART_GLYPHS {
-            let path = glyph.path();
+        for icon in semantic_icons::CENTRAL_SMART_ICONS {
+            let path = icon.path(KubaiVariant::Outline);
             assert!(
-                matches!(AppAssets.load(path.as_ref()), Ok(Some(_))),
-                "smart view glyph {path} is not served"
+                matches!(AppAssets.load(path), Ok(Some(_))),
+                "smart view kubai icon {path} is not served"
             );
             assert!(
-                all_paths.insert(path.clone()),
-                "cross-region icon collision between global sidebar and Central Smart views: {path}"
+                all_icons.insert(icon),
+                "cross-region icon collision between global sidebar and Central Smart views: {icon:?}"
             );
         }
         assert_eq!(
-            all_paths.len(),
-            fixed_entries.len() + semantic_icons::CENTRAL_SMART_GLYPHS.len()
+            all_icons.len(),
+            fixed_entries.len() + semantic_icons::CENTRAL_SMART_ICONS.len()
         );
     }
 }

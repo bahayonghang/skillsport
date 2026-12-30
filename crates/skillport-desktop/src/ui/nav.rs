@@ -14,8 +14,9 @@ use gpui::{
     Styled as _, Transformation, Window,
 };
 use gpui_base::Selectable;
+use gpui_component::IconNamed as _;
 
-use super::icon::{Glyph, Icon};
+use super::icon::{Glyph, Icon, KubaiIcon, KubaiVariant, UiGlyph};
 use super::menu::{Menu, MenuItem};
 use super::platform_icon::{
     resolve_asset as resolve_platform_asset, PlatformAssetKind, PlatformIcon,
@@ -32,12 +33,24 @@ type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// What a row shows in its 18 px icon slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NavIcon {
-    /// A unique line icon (fixed entries).
+    /// A unique Kubai `line` icon (fixed global entries: `Outline` at rest,
+    /// `LineDuo` when selected).
+    Kubai(KubaiIcon),
+    /// A legacy monochrome line icon (not-yet-migrated pages).
     Glyph(Glyph),
     /// A real platform brand icon (PNG or monochrome SVG).
     Platform(SharedString),
     /// Up to two letters on a `tile-bg` square (projects).
     Monogram(SharedString),
+}
+
+/// Active global navigation rows use `LineDuo`; resting rows stay `Outline`.
+pub const fn nav_icon_variant(selected: bool) -> KubaiVariant {
+    if selected {
+        KubaiVariant::LineDuo
+    } else {
+        KubaiVariant::Outline
+    }
 }
 
 /// One navigation entry.
@@ -48,7 +61,7 @@ pub struct NavRow {
     label: SharedString,
     icon: NavIcon,
     count: Option<usize>,
-    marker: Option<(Glyph, SharedString)>,
+    marker: Option<(UiGlyph, SharedString)>,
     pending: bool,
     selected: bool,
     rail: bool,
@@ -58,8 +71,8 @@ pub struct NavRow {
 impl NavRow {
     /// A small `muted` glyph before the count (a pinned project), with its
     /// meaning as the accessible description.
-    pub fn marker(mut self, glyph: Glyph, meaning: impl Into<SharedString>) -> Self {
-        self.marker = Some((glyph, meaning.into()));
+    pub fn marker(mut self, glyph: impl Into<UiGlyph>, meaning: impl Into<SharedString>) -> Self {
+        self.marker = Some((glyph.into(), meaning.into()));
         self
     }
 
@@ -179,6 +192,25 @@ fn icon_slot(
     cx: &App,
 ) -> AnyElement {
     let inner = match icon {
+        NavIcon::Kubai(icon) => {
+            let variant = nav_icon_variant(selected);
+            let mut svg = gpui::svg()
+                .path(icon.path(variant))
+                .flex_shrink_0()
+                .size(size::NAV_ICON)
+                .text_color(icon_fg);
+            if let Some(base) = selector.as_deref() {
+                let tag = match variant {
+                    KubaiVariant::Outline => format!("{base}-outline"),
+                    KubaiVariant::LineDuo => format!("{base}-line-duo"),
+                };
+                svg = svg.debug_selector(move || tag);
+            }
+            if !selected {
+                svg = svg.group_hover(group_name, move |style| style.text_color(icon_hover_fg));
+            }
+            svg.into_any_element()
+        }
         NavIcon::Glyph(glyph) => {
             let mut svg = gpui::svg()
                 .path(glyph.path())
@@ -397,12 +429,12 @@ impl RenderOnce for GroupLabel {
     }
 }
 
-/// 32 px ghost icon button triggered by any manifest [`Glyph`] inside a
+/// 32 px ghost icon button triggered by any [`UiGlyph`] inside a
 /// [`SectionHeader`] action [`Menu`].
 #[derive(IntoElement)]
 struct GlyphMenuTrigger {
     id: ElementId,
-    glyph: Glyph,
+    glyph: UiGlyph,
     label: SharedString,
     selected: bool,
 }
@@ -540,19 +572,19 @@ impl SectionHeader {
         self
     }
 
-    /// Build a flat section action menu triggered by a 32 px [`Glyph`] icon
+    /// Build a flat section action menu triggered by a 32 px [`UiGlyph`] icon
     /// button, keeping section controls visually cohesive with the header.
     pub fn glyph_menu(
         menu_id: impl Into<ElementId>,
         trigger_id: impl Into<ElementId>,
-        glyph: Glyph,
+        glyph: impl Into<UiGlyph>,
         label: impl Into<SharedString>,
         items: Vec<MenuItem>,
     ) -> AnyElement {
         let label = label.into();
         let trigger = GlyphMenuTrigger {
             id: trigger_id.into(),
-            glyph,
+            glyph: glyph.into(),
             label: label.clone(),
             selected: false,
         };

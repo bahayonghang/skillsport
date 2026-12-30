@@ -259,34 +259,24 @@ static ENTRIES: &[Entry] = &[
         Some(ap::themeDesc),
         &["theme", "theme_v2", "dark mode", "light mode"],
     ),
-    expander_card(
+    card(
         sec::MATERIAL,
         GeneralAppearance,
         ap::materialTitle,
         Some(ap::materialDesc),
-        &["backdrop"],
-    ),
-    row(
-        "backdrop",
-        GeneralAppearance,
-        sec::MATERIAL,
-        ap::materialChoice,
-        Some(ap::materialChoiceDesc),
         &[
             "backdrop",
+            "backdrop-status",
             "mica",
             "mica_alt",
             "solid",
             "window_material_v1",
+            "high contrast",
+            "transparency",
+            "材质",
+            "高对比度",
+            "透明",
         ],
-    ),
-    row(
-        "backdrop-status",
-        GeneralAppearance,
-        sec::MATERIAL,
-        ap::materialStatus,
-        None,
-        &["high contrast", "transparency"],
     ),
     card(
         "language",
@@ -552,13 +542,22 @@ static ENTRIES: &[Entry] = &[
     ),
 ];
 
+/// Normalize legacy material row IDs onto the flattened single card.
+pub fn canonical_id(id: &str) -> &str {
+    match id {
+        "backdrop" | "backdrop-status" => sec::MATERIAL,
+        other => other,
+    }
+}
+
 /// Every entry, in page order.
 pub fn entries() -> &'static [Entry] {
     ENTRIES
 }
 
-/// The entry with `id`.
+/// The entry with `id` (resolving legacy aliases via [`canonical_id`]).
 pub fn entry(id: &str) -> Option<&'static Entry> {
+    let id = canonical_id(id);
     ENTRIES.iter().find(|entry| entry.id == id)
 }
 

@@ -261,26 +261,26 @@ fn an_expander_header_toggles_its_rows_and_persists(cx: &mut TestAppContext) {
     let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
-    assert!(shown(cx, "setting-backdrop"), "expanders start open");
+    assert!(shown(cx, "setting-font-family"), "expanders start open");
 
-    click_on(cx, "setting-appearance-material-toggle");
-    assert!(!shown(cx, "setting-backdrop"));
+    click_on(cx, "setting-appearance-typography-toggle");
+    assert!(!shown(cx, "setting-font-family"));
     cx.run_until_parked();
     let saved = writes(&harness, COLLAPSED);
     assert_eq!(saved.len(), 1);
-    assert!(saved[0].contains("appearance-material"), "{saved:?}");
+    assert!(saved[0].contains("appearance-typography"), "{saved:?}");
 
     // Leaving to another tab and coming back keeps it closed.
     click_on(cx, TAB_CONNECTIONS);
     click_on(cx, TAB_GENERAL);
-    assert!(!shown(cx, "setting-backdrop"));
+    assert!(!shown(cx, "setting-font-family"));
 
-    click_on(cx, "setting-appearance-material-toggle");
-    assert!(shown(cx, "setting-backdrop"));
+    click_on(cx, "setting-appearance-typography-toggle");
+    assert!(shown(cx, "setting-font-family"));
     cx.run_until_parked();
     let saved = writes(&harness, COLLAPSED);
     assert_eq!(saved.len(), 1);
-    assert!(!saved[0].contains("appearance-material"), "{saved:?}");
+    assert!(!saved[0].contains("appearance-typography"), "{saved:?}");
 }
 
 #[gpui::test]
@@ -292,18 +292,28 @@ fn legacy_collapsed_section_keys_remain_compatible(cx: &mut TestAppContext) {
         ShellOptions {
             stored_settings: HashMap::from([(
                 COLLAPSED.into(),
-                r#"{"appearance-material":true,"legacy-obsolete-section":true}"#.into(),
+                r#"{"appearance-material":true,"appearance-typography":true,"legacy-obsolete-section":true}"#.into(),
             )]),
             ..ShellOptions::default()
         },
     );
     open(&harness, cx);
     assert!(!shown(cx, "settings-error"));
-    assert!(!shown(cx, "setting-backdrop"));
-    click_on(cx, "setting-appearance-material-toggle");
-    assert!(shown(cx, "setting-backdrop"));
+    assert!(
+        shown(cx, "setting-appearance-material")
+            && !shown(cx, "setting-appearance-material-toggle"),
+        "flattened material card stays visible even with legacy collapsed key"
+    );
+    assert!(!shown(cx, "setting-font-family"));
+    click_on(cx, "setting-appearance-typography-toggle");
+    assert!(shown(cx, "setting-font-family"));
     cx.run_until_parked();
     assert!(!shown(cx, "settings-error"));
+    let saved = writes(&harness, COLLAPSED);
+    assert!(
+        saved.iter().all(|v| !v.contains("appearance-material")),
+        "flattened appearance-material key must never be written back: {saved:?}"
+    );
 }
 
 fn install_settings(harness: &Harness) {
@@ -424,14 +434,14 @@ fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAp
     let _lang = lang_read();
     let (harness, cx) = mount_shell(cx, Platforms::default());
     open(&harness, cx);
-    click_on(cx, "setting-appearance-material-toggle");
+    click_on(cx, "setting-appearance-typography-toggle");
     click_on(cx, TAB_CONNECTIONS);
     cx.run_until_parked();
     harness.store.take();
 
     click_on(cx, "settings-search");
-    cx.simulate_input("mica alt");
-    assert!(shown(cx, "settings-result-backdrop"));
+    cx.simulate_input("fallback");
+    assert!(shown(cx, "settings-result-font-fallback"));
     assert!(
         !shown(cx, "setting-remote-targets"),
         "results replace the category"
@@ -439,25 +449,49 @@ fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAp
 
     press(cx, "enter");
     assert_eq!(category(&harness, cx), Category::GeneralAppearance);
-    assert_eq!(highlighted(&harness, cx), Some("backdrop"));
-    assert!(!shown(cx, "settings-result-backdrop"), "the query clears");
-    assert!(shown(cx, "setting-backdrop"), "the owning expander opened");
+    assert_eq!(highlighted(&harness, cx), Some("font-fallback"));
+    assert!(
+        !shown(cx, "settings-result-font-fallback"),
+        "the query clears"
+    );
+    assert!(
+        shown(cx, "setting-font-fallback"),
+        "the owning expander opened"
+    );
     cx.run_until_parked();
     let saved = writes(&harness, COLLAPSED);
     assert!(
         saved
             .last()
-            .is_some_and(|v| !v.contains("appearance-material")),
+            .is_some_and(|v| !v.contains("appearance-typography")),
         "{saved:?}"
     );
-    let row = bounds(cx, "setting-backdrop");
+    let row = bounds(cx, "setting-font-fallback");
     let detail = bounds(cx, "settings-detail");
     assert!(detail.contains(&row.center()), "{row:?} in {detail:?}");
 
     cx.executor()
-        .advance_clock(HIGHLIGHT + Duration::from_millis(50));
+        .advance_clock(HIGHLIGHT - Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(highlighted(&harness, cx), Some("font-fallback"));
+    cx.executor().advance_clock(Duration::from_millis(150));
     cx.run_until_parked();
     assert_eq!(highlighted(&harness, cx), None, "the highlight fades");
+
+    // Legacy IDs and material keywords all resolve to the flattened card.
+    for legacy in ["backdrop", "backdrop-status"] {
+        assert!(cx.update(|window, cx| {
+            harness
+                .view
+                .update(cx, |shell, cx| shell.open_settings(legacy, window, cx))
+        }));
+        redraw(cx);
+        assert_eq!(highlighted(&harness, cx), Some("appearance-material"));
+    }
+    cx.executor()
+        .advance_clock(HIGHLIGHT + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert_eq!(highlighted(&harness, cx), None);
 }
 
 #[gpui::test]
@@ -1089,7 +1123,7 @@ fn theme_and_material_apply_live(cx: &mut TestAppContext) {
         [("theme_v2", "light"), ("theme_v2", "dark")]
     );
 
-    click_on(cx, "setting-backdrop-control");
+    click_on(cx, "setting-appearance-material-control");
     press(cx, "down");
     press(cx, "enter");
     cx.run_until_parked();
@@ -1113,10 +1147,19 @@ fn without_mica_support_only_solid_is_offered(cx: &mut TestAppContext) {
         },
     );
     open(&harness, cx);
+    cx.simulate_accessibility_activation();
+    redraw(cx);
     assert!(!cx.update(|_, cx| harness.appearance.read(cx).mica_supported()));
     assert_eq!(appearance(cx).backdrop, Backdrop::Opaque);
+    let tree_json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("a11y tree active");
+    assert!(
+        tree_json.contains("22H2") || tree_json.contains("Mica needs Windows 11"),
+        "forced-opaque reason must render inside flattened Window material card description"
+    );
 
-    click_on(cx, "setting-backdrop-control");
+    click_on(cx, "setting-appearance-material-control");
     press(cx, "down");
     press(cx, "enter");
     cx.run_until_parked();
@@ -1141,11 +1184,9 @@ fn language_and_text_size_apply_live(cx: &mut TestAppContext) {
     );
     assert_eq!(writes(&harness, "ui_language_v2"), ["zh"]);
 
-    // A pointer-opened menu highlights its first option (80 %).
+    // Menu initial highlight starts on the current option (100%); one Down selects 110%.
     click_on(cx, "setting-font-scale-control");
-    for _ in 0..3 {
-        press(cx, "down");
-    }
+    press(cx, "down");
     press(cx, "enter");
     cx.run_until_parked();
     let applied = harness
@@ -2104,8 +2145,9 @@ fn about_section_is_unwrapped_never_persists_collapsed_state_and_tolerates_legac
     redraw(cx);
 
     assert!(!shown(cx, "settings-error"));
-    // Appearance material respects persisted collapsed state; About never collapses.
-    assert!(!shown(cx, "setting-backdrop"));
+    // Both About and flattened Window material ignore legacy collapsed flags.
+    assert!(shown(cx, "setting-appearance-material"));
+    assert!(!shown(cx, "setting-appearance-material-toggle"));
     assert!(shown(cx, "setting-about"));
     assert!(
         !shown(cx, "setting-about-toggle"),
@@ -2235,7 +2277,7 @@ fn section_headers_and_about_anchor_center_and_clamp_with_highlight_lifecycle(
     assert_eq!(highlighted(&harness, cx), Some("about"));
     assert_centered_or_clamped(cx, "setting-about", true);
 
-    // 3. Jump back to appearance-material expander header (upper half: centered or top-clamped).
+    // 3. Jump back to flattened appearance-material card (upper half: centered or top-clamped).
     assert!(cx.update(|window, cx| {
         harness.view.update(cx, |shell, cx| {
             shell.open_settings("appearance-material", window, cx)
@@ -3422,14 +3464,15 @@ fn keyboard_a11y_ballast_expanders_dialogs_external_links_and_all_settings_switc
     press(cx, "home");
     assert_eq!(category(&harness, cx), Category::GeneralAppearance);
 
-    tab_to(cx, "Window material");
-    let before = find_node(&read_tree(cx), "Window material, expanded");
+    tab_to(cx, "Material: Mica");
+    tab_to(cx, "Fonts");
+    let before = find_node(&read_tree(cx), "Fonts, expanded");
     assert_eq!(before["aria"]["expanded"], serde_json::json!(true));
     press(cx, "space");
-    let after_collapse = find_node(&read_tree(cx), "Window material, collapsed");
+    let after_collapse = find_node(&read_tree(cx), "Fonts, collapsed");
     assert_eq!(after_collapse["aria"]["expanded"], serde_json::json!(false));
     press(cx, "enter");
-    let after_expand = find_node(&read_tree(cx), "Window material, expanded");
+    let after_expand = find_node(&read_tree(cx), "Fonts, expanded");
     assert_eq!(after_expand["aria"]["expanded"], serde_json::json!(true));
 
     // 3. ExternalLink keyboard activation on Tab 1 (Open releases).

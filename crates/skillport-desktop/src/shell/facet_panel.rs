@@ -16,7 +16,7 @@ use gpui::{
 use crate::i18n::{keys::central::v2 as v, t, t_with};
 use crate::models::settings::SettingsModel;
 use crate::theme::tokens::size;
-use crate::ui::{FacetPanel, FacetSectionHeader, FacetSectionTier, IconButton, IconName};
+use crate::ui::{FacetPanel, FacetSectionHeader, FacetSectionTier, IconButton, KubaiIcon};
 
 pub struct FacetPanelState {
     settings: Entity<SettingsModel>,
@@ -53,9 +53,9 @@ impl FacetPanelState {
     /// `<scope>-facets-toggle`. `open` is what the page drew.
     pub fn toggle_button(this: &Entity<Self>, scope: &'static str, open: bool) -> Div {
         let (icon, label) = if open {
-            (IconName::PanelLeftClose, v::sidebarCollapse)
+            (KubaiIcon::PanelLeftClose, v::sidebarCollapse)
         } else {
-            (IconName::PanelLeftOpen, v::sidebarExpand)
+            (KubaiIcon::PanelLeftOpen, v::sidebarExpand)
         };
         let panel = this.clone();
         let id = SharedString::from(format!("{scope}-facets-toggle"));

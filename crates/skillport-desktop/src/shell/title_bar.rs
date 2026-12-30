@@ -26,7 +26,7 @@ use crate::models::target::TargetModel;
 use crate::theme;
 use crate::theme::tokens::{palette as geo, size, spacing, Mode};
 use crate::theme::typography::{TextRole, TypographyExt as _};
-use crate::ui::{Button, Icon, IconButton, IconName, Keycaps};
+use crate::ui::{Button, Icon, IconButton, IconName, Keycaps, KubaiIcon};
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -99,7 +99,7 @@ fn search_trigger(on_search: Handler, blocked: bool, cx: &App) -> impl IntoEleme
         .min_w_0()
         .overflow_hidden()
         .text_color(theme::tokens(cx).muted)
-        .child(Icon::new(IconName::Search).size(size::ICON))
+        .child(Icon::new(KubaiIcon::Search).size(size::ICON))
         .child(
             gpui::div()
                 .min_w_0()
@@ -158,15 +158,15 @@ fn drag_area(id: &'static str) -> gpui::Stateful<gpui::Div> {
 }
 
 /// The title button and command palette describe the same next theme.
-pub(super) fn theme_toggle(cx: &App) -> (IconName, gpui::SharedString, ThemePreference) {
+pub(super) fn theme_toggle(cx: &App) -> (KubaiIcon, gpui::SharedString, ThemePreference) {
     match cx.global::<theme::Appearance>().mode {
         Mode::Dark => (
-            IconName::Sun,
+            KubaiIcon::Sun,
             t(keys::sidebar::themeToggleLight),
             ThemePreference::Light,
         ),
         Mode::Light => (
-            IconName::Moon,
+            KubaiIcon::Moon,
             t(keys::sidebar::themeToggleDark),
             ThemePreference::Dark,
         ),
@@ -183,9 +183,9 @@ impl RenderOnce for TitleBar {
         };
         let (theme_icon, theme_label, next_theme) = theme_toggle(cx);
         let (toggle_icon, toggle_label) = if self.sidebar_expanded {
-            (IconName::PanelLeftClose, t(keys::sidebar::collapseSidebar))
+            (KubaiIcon::PanelLeftClose, t(keys::sidebar::collapseSidebar))
         } else {
-            (IconName::PanelLeftOpen, t(keys::sidebar::expandSidebar))
+            (KubaiIcon::PanelLeftOpen, t(keys::sidebar::expandSidebar))
         };
         let expanded = self.sidebar_expanded;
         let toggle = self.on_toggle_sidebar.map(|on_toggle| {
@@ -260,12 +260,12 @@ impl RenderOnce for TitleBar {
                 let hint = if window.viewport_size().width >= size::WINDOW_W {
                     Button::new("title-update", t(keys::settingsPage::about::updates))
                         .disabled(blocked)
-                        .icon(IconName::ArrowUp)
+                        .icon(KubaiIcon::ArrowUp)
                         .accessible_name(label)
                         .on_click(move |event, window, cx| on_click(event, window, cx))
                         .into_any_element()
                 } else {
-                    IconButton::new("title-update", IconName::Bell, label)
+                    IconButton::new("title-update", KubaiIcon::Bell, label)
                         .disabled(blocked)
                         .on_click(move |event, window, cx| on_click(event, window, cx))
                         .into_any_element()
