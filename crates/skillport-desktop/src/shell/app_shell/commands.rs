@@ -104,7 +104,8 @@ impl AppShell {
         let (theme_icon, theme_label, next_theme) = theme_toggle(cx);
         let theme_icon = match theme_icon {
             KubaiIcon::Sun => IconName::Sun,
-            _ => IconName::Moon,
+            KubaiIcon::Moon => IconName::Moon,
+            other => unreachable!("theme_toggle only returns Sun or Moon, got {other:?}"),
         };
         let (sidebar_label, sidebar_icon) = if expanded {
             (t(keys::sidebar::collapseSidebar), IconName::PanelLeftClose)

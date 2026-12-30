@@ -88,11 +88,11 @@ pub fn material_status(backdrop: Backdrop, reason: Option<OpaqueReason>) -> Shar
 pub fn material_description(backdrop: Backdrop, reason: Option<OpaqueReason>) -> SharedString {
     let desc = t(k::materialDesc);
     let status = material_status(backdrop, reason);
-    if desc.ends_with('。') {
-        SharedString::from(format!("{desc}{status}"))
-    } else {
-        SharedString::from(format!("{desc} {status}"))
-    }
+    let sep = match crate::i18n::language() {
+        Language::Zh => "",
+        Language::En => " ",
+    };
+    SharedString::from(format!("{desc}{sep}{status}"))
 }
 
 /// The scale steps plus a stored off-grid value (1.x `0.875`).

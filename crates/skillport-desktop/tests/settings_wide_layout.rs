@@ -100,7 +100,11 @@ fn wait_for(cx: &mut VisualTestContext, selector: &'static str) {
     panic!("missing {selector}");
 }
 
-fn assert_centered_1120_frame(cx: &mut VisualTestContext, card_selector: &'static str, label: &str) {
+fn assert_centered_1120_frame(
+    cx: &mut VisualTestContext,
+    card_selector: &'static str,
+    label: &str,
+) {
     let page = bounds(cx, "settings-page");
     let header = bounds(cx, "settings-header");
     let tabs_bar = bounds(cx, "settings-tabs-bar");
@@ -273,7 +277,8 @@ fn appearance_uses_two_column_grid_and_side_by_side_specimen_when_wide_and_folds
         "Text Size and flattened Window Material must match height when wide: scale={scale:?}, material={material:?}"
     );
     assert!(
-        cx.debug_bounds("setting-appearance-material-toggle").is_none(),
+        cx.debug_bounds("setting-appearance-material-toggle")
+            .is_none(),
         "Window Material must be flattened without a collapsible toggle"
     );
     assert!(
@@ -1189,7 +1194,8 @@ fn narrow_760_sidebar_320_scale_150_wraps_material_and_zero_overflow(cx: &mut Te
     let card = bounds(cx, "setting-appearance-material");
     let control = bounds(cx, "setting-appearance-material-control");
     assert!(
-        cx.debug_bounds("setting-appearance-material-toggle").is_none(),
+        cx.debug_bounds("setting-appearance-material-toggle")
+            .is_none(),
         "flattened material card must not have a toggle"
     );
     assert_within_x(card, detail, "760/320/150% material card");
@@ -1282,7 +1288,8 @@ fn all_14_settings_sections_render_unique_kubai_icons_and_row_cards_stay_iconles
             wait_for(cx, "setting-ai-select");
         }
         for &id in ids {
-            let icon = settings_icon(id).unwrap_or_else(|| panic!("missing SETTINGS_ICONS for {id}"));
+            let icon =
+                settings_icon(id).unwrap_or_else(|| panic!("missing SETTINGS_ICONS for {id}"));
             let path = icon.path(KubaiVariant::Outline);
             assert!(
                 matches!(AppAssets.load(path), Ok(Some(_))),

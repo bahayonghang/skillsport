@@ -59,7 +59,7 @@ impl LogsDensity {
 }
 
 /// Retired section ids tolerated when reading historical settings but never
-/// written back on save (flattened into static cards in SkillPort 2.9).
+/// written back on save (flattened into static cards in spec 2.9 / v2.1.0).
 const RETIRED_COLLAPSED_KEYS: &[&str] = &["appearance-material"];
 
 /// `settings_sections_collapsed_v2`: which Settings sections are collapsed.

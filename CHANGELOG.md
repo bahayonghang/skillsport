@@ -16,7 +16,7 @@ SkillPort 2.1.0 refines the Settings centered axis and card pairing, migrates th
 
 - Unified Settings `PageHeader` (with inline search), 3-section underline Tabs bar, and detail column under a centered `1120 px` outer frame (`24 px × 2` page padding, `1072 px` card inner width) while keeping the outer scroll viewport full-width to the window right edge.
 - Flattened `Window material` into a standard `SettingCard` equal-height paired with `Text size` (combining description, active material, and forced-opaque reason, plus `aria_description` and legacy `backdrop`/`backdrop-status` aliases), tightened the wide `Fonts` preview pane to `288 px`, preserved `About` `2 + 2 + 1` symmetry, and moved `Scan Directories` full-width (`1072 px`) below `Central update check mode`.
-- Migrated global sidebar fixed routes (`Outline` resting / `LineDuo` selected), sidebar controls, Ballast, non-OS TitleBar buttons, and Central Smart views / header / Facet controls to Kubai `line` (`1.5` stroke), retiring 19 zero-caller shell and Settings Lucide entries from `ui::SHELL_GLYPHS` (leaving 19 entries still used by not-yet-migrated pages).
+- Migrated global sidebar fixed routes (`Outline` resting / `LineDuo` selected), sidebar controls, Ballast, non-OS TitleBar buttons, and Central Smart views / header / Facet controls (including pinned repository markers) to Kubai `line` (`1.5` stroke), retiring 20 zero-caller shell and Settings Lucide entries from `ui::SHELL_GLYPHS` (leaving 18 entries still used by not-yet-migrated pages).
 - Bumped workspace version from `2.0.0` to `2.1.0` via `just sync-version`; OLED Pure Black (`-oled` tokens) remains retained in `2.1.0` without exposing the `black` UI option.
 
 ## 2.0.0 - 2026-12-16

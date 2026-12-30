@@ -16,7 +16,7 @@ SkillPort 2.1.0 精修设置页统一居中中轴与双列配对，将全局壳�
 
 - 设置页 `PageHeader`（含内联搜索框）、三分区下划线 Tabs 栏与详情列统一收敛至居中 `1120 px` 外框（含左右各 `24 px` 页内边距，卡片内宽上限 `1072 px`），外层 `settings-detail` 滚动视口保持铺满画布右缘。
 - 将 `Window material` 拍平为标准 `SettingCard` 并与 `Text size` 等高配对（描述区与 `aria_description` 一体呈现说明、生效材质与强制不透明原因，兼容旧 `backdrop` / `backdrop-status` ID 别名并停止写回退役折叠键），`Fonts` 宽屏预览栏收紧至 `288 px`，`About` 保持 `2 + 2 + 1` 对称，`Scan Directories` 置于 `Central update check mode` 下方并独立占满 `1072 px` 内宽。
-- 全局主侧栏 10 个固定入口（常态 `Outline` / 选中态 `LineDuo`）、侧栏控制、Ballast、标题栏非系统窗口按钮与 Central Smart views / 页头 / Facet 高频操作迁至 Kubai `line`（`1.5` 线宽），同步从 `ui::SHELL_GLYPHS` 退役 19 个零引用壳层及设置页旧 Lucide 条目（仅保留未迁移页面仍引用的 19 项）。
+- 全局主侧栏 10 个固定入口（常态 `Outline` / 选中态 `LineDuo`）、侧栏控制、Ballast、标题栏非系统窗口按钮与 Central Smart views / 页头 / Facet 高频操作（含固定仓库图钉标记）迁至 Kubai `line`（`1.5` 线宽），同步从 `ui::SHELL_GLYPHS` 退役 20 个零引用壳层及设置页旧 Lucide 条目（仅保留未迁移页面仍引用的 18 项）。
 - 通过 `just sync-version` 将工作区版本号从 `2.0.0` 升级至 `2.1.0`；`2.1.0` 继续保留 `-oled` token，暂不开放 `black` UI 选项。
 
 ## 2.0.0 - 未发布（开发中）

@@ -44,7 +44,6 @@ define_shell_glyphs!([
     GitBranch,
     Layers,
     Library,
-    Pin,
     Sparkles,
     Store,
     Tags,
@@ -58,7 +57,7 @@ impl From<IconName> for UiGlyph {
 }
 
 /// Locked semantic Kubai `line` icon map shared across the global sidebar,
-/// Central header, and Central Smart views (SkillPort 2.9 SK-02).
+/// Central header, and Central Smart views (spec 2.9 / v2.1.0, SK-02).
 pub mod semantic_icons {
     use super::KubaiIcon;
 
@@ -118,7 +117,8 @@ impl AssetSource for AppAssets {
         }
         match gpui_kit::assets::Assets.load(path) {
             Ok(bytes) => Ok(bytes),
-            Err(_) => Ok(None),
+            Err(err) if err.to_string().starts_with("could not find asset at path ") => Ok(None),
+            Err(err) => Err(err),
         }
     }
 
@@ -191,6 +191,7 @@ mod tests {
             Glyph::Languages,
             Glyph::PackageCheck,
             Glyph::PanelsTopLeft,
+            Glyph::Pin,
             Glyph::PinOff,
             Glyph::ScrollText,
             Glyph::Server,
@@ -298,7 +299,11 @@ mod tests {
                         });
                     assert_eq!(img.size(0), size(DevicePixels(dim), DevicePixels(dim)));
                     let pixels = img.as_bytes(0).expect("frame bytes");
-                    let max_alpha = pixels.chunks_exact(4).map(|bgra| bgra[3]).max().unwrap_or(0);
+                    let max_alpha = pixels
+                        .chunks_exact(4)
+                        .map(|bgra| bgra[3])
+                        .max()
+                        .unwrap_or(0);
                     // At 16-20 px a 1.5/24 optical stroke is 1.0-1.25 px wide, so
                     // centered sub-pixel lines can peak near 128 alpha after AA.
                     let stroke_floor = if dim >= 24 { 235 } else { 120 };
@@ -312,7 +317,8 @@ mod tests {
                             .load(icon.path(KubaiVariant::Outline))
                             .expect("load outline")
                             .expect("outline served");
-                        let outline_parsed = renderer.parse_svg(&outline_bytes).expect("parse outline");
+                        let outline_parsed =
+                            renderer.parse_svg(&outline_bytes).expect("parse outline");
                         let outline_img = renderer
                             .render_parsed(
                                 &outline_parsed,

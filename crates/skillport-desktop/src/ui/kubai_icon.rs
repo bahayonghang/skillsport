@@ -51,7 +51,7 @@ pub fn kubai_mask_paint() -> Paint {
 
 macro_rules! define_kubai_icons {
     ($( $variant:ident => ($slug:literal, $func:path) ),+ $(,)?) => {
-        /// Explicitly registered Kubai `line` icons used by SkillPort 2.9+.
+        /// Explicitly registered Kubai `line` icons used by SkillPort (spec 2.9 / v2.1.0+).
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum KubaiIcon {
             $( $variant, )+

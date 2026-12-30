@@ -450,8 +450,14 @@ fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAp
     press(cx, "enter");
     assert_eq!(category(&harness, cx), Category::GeneralAppearance);
     assert_eq!(highlighted(&harness, cx), Some("font-fallback"));
-    assert!(!shown(cx, "settings-result-font-fallback"), "the query clears");
-    assert!(shown(cx, "setting-font-fallback"), "the owning expander opened");
+    assert!(
+        !shown(cx, "settings-result-font-fallback"),
+        "the query clears"
+    );
+    assert!(
+        shown(cx, "setting-font-fallback"),
+        "the owning expander opened"
+    );
     cx.run_until_parked();
     let saved = writes(&harness, COLLAPSED);
     assert!(
@@ -482,7 +488,8 @@ fn search_jumps_into_a_collapsed_expander_and_highlights_the_row(cx: &mut TestAp
         redraw(cx);
         assert_eq!(highlighted(&harness, cx), Some("appearance-material"));
     }
-    cx.executor().advance_clock(HIGHLIGHT + Duration::from_millis(50));
+    cx.executor()
+        .advance_clock(HIGHLIGHT + Duration::from_millis(50));
     cx.run_until_parked();
     assert_eq!(highlighted(&harness, cx), None);
 }
