@@ -7,8 +7,8 @@ use crate::theme::{
     typography::{TextRole, TypographyExt as _},
 };
 use crate::ui::{
-    ring, Button, Dialog, DialogAction, Glyph, Icon, InputState, SettingExpander, SettingRow,
-    TextInput,
+    ring, settings_icon, Button, Dialog, DialogAction, Icon, InputState, KubaiIcon, KubaiVariant,
+    SettingExpander, SettingRow, TextInput,
 };
 use crate::views::settings::entry;
 use gpui::{
@@ -29,7 +29,7 @@ impl SettingsPage {
         let open = self.expander_open(id, cx);
         let title = t(meta.title);
         SettingExpander::new(id, title.clone(), self.toggle_label(&title, open), open)
-            .icon(super::glyph(meta.category))
+            .icon(settings_icon(id).expect("registered settings icon"))
             .description(t(meta.description.expect("section description")))
             .highlighted(self.is_highlighted(id))
             .on_toggle(self.toggle_handler(id))
@@ -45,7 +45,7 @@ impl SettingsPage {
     pub(super) fn section_header(
         &self,
         id: &'static str,
-        icon: Option<Glyph>,
+        icon: Option<KubaiIcon>,
         title: SharedString,
         description: SharedString,
         cx: &App,
@@ -66,7 +66,10 @@ impl SettingsPage {
             .py(spacing::XS)
             .rounded(radius::CARD)
             .children(icon.map(|glyph| {
+                let icon_selector =
+                    format!("setting-{id}-icon:{}", glyph.path(KubaiVariant::Outline));
                 gpui::div()
+                    .debug_selector(move || icon_selector)
                     .flex_shrink_0()
                     .text_color(tokens.ink)
                     .child(Icon::new(glyph).size(geo::CARD_ICON))

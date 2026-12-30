@@ -328,8 +328,8 @@ fn a_matched_row_is_centred_and_the_offset_clamped() {
 }
 
 #[test]
-fn detail_width_and_breakpoints_match_1440_cap_and_mutually_exclusive_grid_bounds() {
-    // Explicit boundaries: 759, 760, 761, 1079, 1080, 1439, 1440, 2560 px.
+fn detail_width_and_breakpoints_match_1120_cap_and_mutually_exclusive_grid_bounds() {
+    // Explicit boundaries: 759, 760, 761, 1079, 1080, 1119, 1120, 1440, 2560 px.
     let cases = [
         // (page_width, expected_detail_w, expected_wide, expected_card_cols, expected_switch_cols)
         (759., 759., false, 1, 1),
@@ -337,15 +337,16 @@ fn detail_width_and_breakpoints_match_1440_cap_and_mutually_exclusive_grid_bound
         (761., 761., false, 1, 2),
         (1079., 1079., false, 1, 2),
         (1080., 1080., true, 2, 3),
-        (1439., 1439., true, 2, 3),
-        (1440., 1440., true, 2, 3),
-        (2560., 1440., true, 2, 3),
+        (1119., 1119., true, 2, 3),
+        (1120., 1120., true, 2, 3),
+        (1440., 1120., true, 2, 3),
+        (2560., 1120., true, 2, 3),
     ];
     for (page_w, expected_detail, expected_wide, expected_cards, expected_switches) in cases {
         let actual_detail = detail_width(page_w);
         assert_eq!(
             actual_detail, expected_detail,
-            "detail_width({page_w}) should not subtract removed inner rail and should cap at 1440"
+            "detail_width({page_w}) should use outer frame width capped at 1120"
         );
         assert_eq!(
             is_wide_detail(actual_detail),

@@ -7,7 +7,8 @@ use crate::theme::tokens::settings as tokens;
 pub const LABEL_MIN_W: f32 = 120.;
 /// Gap between the label stack and the trailing control.
 pub const CONTROL_GAP: f32 = 16.;
-/// Maximum left-aligned detail column width on wide viewports (`1440 px`).
+/// Maximum centered outer frame width on wide viewports (`1120 px`,
+/// including `24 px × 2` page padding for `1072 px` card inner width).
 pub const DETAIL_MAX_W: f32 = tokens::DETAIL_MAX_W_PX;
 /// Detail width at or above which 2-column / side-by-side layouts activate.
 pub const WIDE_DETAIL_W: f32 = tokens::WIDE_DETAIL_PX;
@@ -15,8 +16,8 @@ pub const WIDE_DETAIL_W: f32 = tokens::WIDE_DETAIL_PX;
 /// strictly above (`761..1079 px`) switches move to 2 columns; `>= 1080 px` uses 3.
 pub const SWITCH_SINGLE_MAX_W: f32 = tokens::SWITCH_MEDIUM_PX;
 
-/// Effective left-aligned detail column width (no secondary inner rail,
-/// capped at [`DETAIL_MAX_W`]).
+/// Effective outer frame width used for breakpoint calculation (capped at
+/// [`DETAIL_MAX_W`]).
 pub fn detail_width(page_width: f32) -> f32 {
     page_width.clamp(0., DETAIL_MAX_W)
 }

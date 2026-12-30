@@ -1,8 +1,9 @@
 //! Settings page geometry. Sources: `DESIGN.md` "Layout" (top 3-section tabs,
 //! inline search, 64 px setting cards) and `desktop-shell-settings.md` §3
 //! (16 / 12 px card padding, 18 px leading icon, 56 px child indent, 48 px
-//! child rows). Detail column flows left-aligned from 24 px page padding up to
-//! 1440 px max width (`#192`) with 2-column / side-by-side breakpoints at
+//! child rows). Header, tabs, and detail column share a centered 1120 px outer
+//! frame (1072 px card inner width after 24 px × 2 page padding) inside a
+//! full-width scroll viewport, with 2-column / side-by-side breakpoints at
 //! 1080 px and mutually exclusive platform switch breakpoints (`<= 760` 1 col,
 //! `761..1079` 2 cols, `>= 1080` 3 cols).
 
@@ -10,7 +11,7 @@ use gpui::{px, Pixels};
 
 /// Plain logical-pixel breakpoints shared with `views::settings::layout`.
 pub const SWITCH_MEDIUM_PX: f32 = 760.;
-pub const DETAIL_MAX_W_PX: f32 = 1440.;
+pub const DETAIL_MAX_W_PX: f32 = 1120.;
 pub const WIDE_DETAIL_PX: f32 = 1080.;
 
 /// Inline search box width bounds inside the Settings `PageHeader`.
@@ -19,7 +20,7 @@ pub const SEARCH_DEFAULT_W: Pixels = px(280.);
 pub const SEARCH_MAX_W: Pixels = px(320.);
 /// Minimum height of the top 3-section underline tabs bar (grows when wrapped).
 pub const TABS_MIN_H: Pixels = px(44.);
-/// Detail column max width on wide viewports (left-aligned inside the scroll pane).
+/// Unified outer frame max width on wide viewports (including `24 px × 2` page padding).
 pub const DETAIL_MAX_W: Pixels = px(DETAIL_MAX_W_PX);
 /// Detail width at or above which balanced multi-column layouts activate.
 pub const WIDE_DETAIL: Pixels = px(WIDE_DETAIL_PX);

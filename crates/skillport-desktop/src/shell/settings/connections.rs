@@ -6,7 +6,7 @@ use crate::i18n::{
 };
 use crate::models::settings_data::{Load, RemoteTargetsModel, TargetTest};
 use crate::theme::tokens::{settings as geo, spacing};
-use crate::ui::{Button, Glyph, SettingCard, SettingRow, StatusChip, Tone};
+use crate::ui::{settings_icon, Button, SettingCard, SettingRow, StatusChip, Tone};
 use crate::views::settings::{
     catalog::section::REMOTE_TARGETS,
     targets::{credential_status, ssh_address},
@@ -65,7 +65,7 @@ pub(super) fn render(page: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec
     let wide = page.is_wide();
     rows.push(page.section_header(
         REMOTE_TARGETS,
-        Some(Glyph::Cable),
+        Some(settings_icon(REMOTE_TARGETS).expect("remote-targets icon")),
         t(k::title),
         t(k::description),
         cx,

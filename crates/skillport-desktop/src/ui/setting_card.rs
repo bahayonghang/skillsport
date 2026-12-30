@@ -22,7 +22,9 @@ use gpui::{
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
 };
 
-use super::icon::{Glyph, Icon};
+use gpui_component::IconNamed as _;
+
+use super::icon::{Glyph, Icon, UiGlyph};
 use super::state;
 use crate::theme;
 use crate::theme::tokens::{radius, settings as geo, size, spacing, Tokens};
@@ -99,7 +101,7 @@ fn label_stack(
 /// with the control wrapped under the labels when it would squeeze them.
 fn content(
     id: &str,
-    icon: Option<Glyph>,
+    icon: Option<UiGlyph>,
     title: SharedString,
     description: Option<SharedString>,
     control: Option<(AnyElement, Pixels)>,
@@ -121,7 +123,9 @@ fn content(
             control_wraps(f32::from(width), f32::from(leading), effective_control_w)
         });
     let icon = icon.map(|glyph| {
+        let icon_selector = format!("{}-icon:{}", selector(id), glyph.path());
         gpui::div()
+            .debug_selector(move || icon_selector)
             .flex_shrink_0()
             .text_color(tokens.ink)
             .child(Icon::new(glyph).size(geo::CARD_ICON))
@@ -164,7 +168,7 @@ fn content(
 #[derive(IntoElement)]
 pub struct SettingCard {
     id: SharedString,
-    icon: Option<Glyph>,
+    icon: Option<UiGlyph>,
     title: SharedString,
     description: Option<SharedString>,
     control: Option<AnyElement>,
@@ -188,8 +192,8 @@ impl SettingCard {
         }
     }
 
-    pub fn icon(mut self, glyph: Glyph) -> Self {
-        self.icon = Some(glyph);
+    pub fn icon(mut self, glyph: impl Into<UiGlyph>) -> Self {
+        self.icon = Some(glyph.into());
         self
     }
 
@@ -460,7 +464,7 @@ impl RenderOnce for SettingRowCard {
 #[derive(IntoElement)]
 pub struct SettingExpander {
     id: SharedString,
-    icon: Option<Glyph>,
+    icon: Option<UiGlyph>,
     title: SharedString,
     description: Option<SharedString>,
     summary: Option<SharedString>,
@@ -493,8 +497,8 @@ impl SettingExpander {
         }
     }
 
-    pub fn icon(mut self, glyph: Glyph) -> Self {
-        self.icon = Some(glyph);
+    pub fn icon(mut self, glyph: impl Into<UiGlyph>) -> Self {
+        self.icon = Some(glyph.into());
         self
     }
 
@@ -546,7 +550,8 @@ impl RenderOnce for SettingExpander {
             } else {
                 0.0
             }));
-        let toggle_selector = format!("{}-toggle", selector(&self.id));
+        let card_selector = selector(&self.id);
+        let toggle_selector = format!("{card_selector}-toggle");
         let open = self.open;
         let mut header = gpui::div()
             .id(toggle_id)
@@ -565,7 +570,9 @@ impl RenderOnce for SettingExpander {
             .hover(move |style| style.bg(tokens.hover))
             .active(move |style| style.bg(tokens.pressed))
             .children(self.icon.map(|glyph| {
+                let icon_selector = format!("{card_selector}-icon:{}", glyph.path());
                 gpui::div()
+                    .debug_selector(move || icon_selector)
                     .flex_shrink_0()
                     .text_color(tokens.ink)
                     .child(Icon::new(glyph).size(geo::CARD_ICON))

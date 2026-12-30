@@ -19,8 +19,8 @@ use crate::theme;
 use crate::theme::tokens::{settings as geo, spacing};
 use crate::theme::typography::{FontScale, TextRole, TypographyExt as _};
 use crate::ui::{
-    Button, ButtonVariant, FontPicker, Glyph, Segmented, Select, SettingCard, SettingExpander,
-    SettingRow,
+    settings_icon, Button, ButtonVariant, FontPicker, Segmented, Select, SettingCard,
+    SettingExpander, SettingRow,
 };
 use crate::views::settings::catalog::expander;
 
@@ -106,7 +106,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
 
     // Theme
     let mut theme = SettingCard::new("theme", t(k::themeTitle))
-        .icon(Glyph::SunMoon)
+        .icon(settings_icon("theme").expect("theme icon"))
         .description(t(k::themeDesc))
         .control(
             Segmented::new("settings-theme", t(k::themeTitle))
@@ -133,7 +133,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
         page.toggle_label(&title, material_open),
         material_open,
     )
-    .icon(Glyph::AppWindow)
+    .icon(settings_icon(expander::MATERIAL).expect("appearance-material icon"))
     .description(t(k::materialDesc))
     .summary(backdrop_label(
         selected.map_or(BackdropPreference::Solid, |i| options[i]),
@@ -177,7 +177,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
     let languages = [Language::Zh, Language::En];
     let settings = page.settings.clone();
     let mut language_card = SettingCard::new("language", t(k::languageTitle))
-        .icon(Glyph::Languages)
+        .icon(settings_icon("language").expect("language icon"))
         .description(t(k::languageDesc))
         .control(
             Segmented::new("settings-language", t(k::languageTitle))
@@ -201,7 +201,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
     let settings = page.settings.clone();
     let chosen = steps.clone();
     let scale = SettingCard::new("font-scale", t(k::scaleTitle))
-        .icon(Glyph::ALargeSmall)
+        .icon(settings_icon("font-scale").expect("font-scale icon"))
         .description(t(k::scaleDesc))
         .control(
             Select::new("settings-font-scale", t(k::scaleTitle))
@@ -228,7 +228,7 @@ pub(super) fn render(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) ->
         page.toggle_label(&title, typography_open),
         typography_open,
     )
-    .icon(Glyph::Type)
+    .icon(settings_icon(expander::TYPOGRAPHY).expect("appearance-typography icon"))
     .description(t(k::typographyDesc))
     .highlighted(page.is_highlighted(expander::TYPOGRAPHY))
     .on_toggle(page.toggle_handler(expander::TYPOGRAPHY));
