@@ -194,6 +194,7 @@ fn retryable_for_code(code: &str) -> bool {
             | "skills_cli.update_stale"
             | "skills_cli.update_rate_limited"
             | "skills_cli.update_recovery_required"
+            | "skill_audit.lock_busy"
             | "usage.remote_transport"
     )
 }

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::optimize_types::RepairableCentralPreview;
+
 pub const AUDIT_SCHEMA_VERSION: u32 = 2;
 pub const TOKEN_METHODOLOGY: &str = "static_estimate_cjk_1_1_other_3_8_ceil";
 
@@ -32,12 +34,50 @@ pub enum SkillAuditError {
     LocalOnly,
     #[error("Invalid unused threshold days: {0} (expected 30, 60, or 90)")]
     InvalidUnusedDays(u32),
+    #[error("Another local skill operation is running")]
+    LockBusy,
+    #[error("Skill archive not found: {0}")]
+    ArchiveNotFound(String),
+    #[error("Invalid skill archive identifier: {0}")]
+    InvalidArchiveId(String),
+    #[error("Invalid or corrupted skill archive manifest: {0}")]
+    InvalidArchiveManifest(String),
+    #[error("Restore destination already exists: {0}")]
+    DestinationExists(String),
+    #[error("Unsafe target path outside allowed skill or archive root: {0}")]
+    UnsafePath(String),
+    #[error("Failed to move archive to system trash: {0}")]
+    TrashFailed(String),
     #[error("Database query failed: {0}")]
     Db(#[from] sqlx::Error),
+    #[error("JSON serialization failed: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("Audit task execution failed: {0}")]
     TaskJoin(String),
     #[error("I/O error during skill audit: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl SkillAuditError {
+    pub const fn ipc_code(&self) -> &'static str {
+        match self {
+            Self::LocalOnly => "skill_audit.local_only",
+            Self::InvalidUnusedDays(_) => "skill_audit.invalid_unused_days",
+            Self::LockBusy => "skill_audit.lock_busy",
+            Self::ArchiveNotFound(_) => "skill_audit.archive_not_found",
+            Self::InvalidArchiveId(_) => "skill_audit.invalid_archive_id",
+            Self::InvalidArchiveManifest(_) => "skill_audit.invalid_archive_manifest",
+            Self::DestinationExists(_) => "skill_audit.destination_exists",
+            Self::UnsafePath(_) => "skill_audit.unsafe_path",
+            Self::TrashFailed(_) => "skill_audit.trash_failed",
+            Self::Db(_) => "skill_audit.db",
+            Self::Json(_) | Self::TaskJoin(_) | Self::Io(_) => "skill_audit.io",
+        }
+    }
+
+    pub const fn retryable(&self) -> bool {
+        matches!(self, Self::LockBusy)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -189,6 +229,8 @@ pub struct AuditSkillItem {
     pub is_platform_leftover: bool,
     pub has_pending_recovery: bool,
     pub repairable_central_uid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repairable_central_preview: Option<RepairableCentralPreview>,
     pub visibility: SkillVisibility,
     pub visibility_source: String,
     pub shadowed_by: Option<String>,
@@ -249,7 +291,7 @@ pub struct AuditGlobalInstruction {
     pub heavy_instruction: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditSummary {
     pub scanned_roots: usize,

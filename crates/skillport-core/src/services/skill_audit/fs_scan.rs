@@ -11,6 +11,7 @@ use super::disk::{
 use super::host_config::{
     load_host_overrides, normalize_identity, normalize_path_key, HostOverrides,
 };
+use super::optimize_types::RepairableCentralPreview;
 use super::roots::{build_agent_scan_specs, build_project_scan_specs, AgentScanSpec};
 use super::skill_doc::{inspect_skill_md, scan_global_instructions};
 use super::types::{
@@ -257,6 +258,7 @@ fn build_unreadable_item(
         is_platform_leftover: false,
         has_pending_recovery: false,
         repairable_central_uid: None,
+        repairable_central_preview: None,
         visibility: SkillVisibility::Automatic,
         visibility_source: "unreadable".to_string(),
         shadowed_by: None,
@@ -354,6 +356,7 @@ fn inspect_skill_entry(
             symlink_target,
             obs_row_id,
             central_index,
+            host_overrides,
             db_ctx,
         );
     }
@@ -472,6 +475,7 @@ fn inspect_skill_entry(
         is_platform_leftover,
         has_pending_recovery: has_pending,
         repairable_central_uid: None,
+        repairable_central_preview: None,
         visibility: parsed_doc.visibility,
         visibility_source: parsed_doc.visibility_source,
         shadowed_by: None,
@@ -512,16 +516,38 @@ fn build_broken_link_item(
     symlink_target: Option<String>,
     obs_row_id: Option<String>,
     central_index: &CentralIndex,
+    host_overrides: &HostOverrides,
     db_ctx: &DbAuditContext,
 ) -> AuditSkillItem {
-    let mut repairable_uid = symlink_target
+    let matched_central = symlink_target
         .as_deref()
         .and_then(|t| Path::new(t).file_name())
         .and_then(|n| central_index.unique_match(&n.to_string_lossy()))
-        .map(|c| c.uid.clone());
-    if repairable_uid.is_none() {
-        repairable_uid = central_index.unique_match(slug).map(|c| c.uid.clone());
-    }
+        .or_else(|| central_index.unique_match(slug));
+    let repairable_uid = matched_central.map(|c| c.uid.clone());
+    let repairable_preview = matched_central.map(|central_entry| {
+        let mut scratch_warnings = Vec::new();
+        let doc = inspect_skill_md(
+            &central_entry.dir,
+            entry_path,
+            slug,
+            &spec.agent_id,
+            &central_entry.physical_key,
+            host_overrides,
+            &mut scratch_warnings,
+        );
+        RepairableCentralPreview {
+            normalized_name: normalize_identity(&doc.name),
+            name: doc.name,
+            description_text: doc.description_text,
+            visibility: doc.visibility,
+            raw_catalog_tokens: doc.raw_catalog_tokens,
+            effective_catalog_tokens: doc.effective_catalog_tokens,
+            estimated_catalog_bytes: doc.estimated_catalog_bytes,
+            body_tokens: doc.body_tokens,
+            physical_key: central_entry.physical_key.clone(),
+        }
+    });
     let has_pending = db_ctx.has_pending_recovery(slug, repairable_uid.as_deref());
     let (ownership, writable, block_reason) = resolve_ownership_and_writability(
         spec.is_project,
@@ -566,6 +592,7 @@ fn build_broken_link_item(
         is_platform_leftover: false,
         has_pending_recovery: has_pending,
         repairable_central_uid: repairable_uid,
+        repairable_central_preview: repairable_preview,
         visibility: SkillVisibility::Automatic,
         visibility_source: "broken".to_string(),
         shadowed_by: None,
