@@ -312,20 +312,25 @@ fn footer(modal: &OpenModal, cx: &mut Context<OverlayLayer>) -> Option<AnyElemen
     }
     let buttons = dialog.actions.iter().map(|action| {
         let key = dialog.key.clone();
+        let action_sel = action.id.clone();
         let action = action.clone();
         let layer = cx.entity();
-        Button::new(ElementId::Name(action.id.clone()), action.label.clone())
-            .variant(action.variant)
-            .disabled(dialog.locked.as_ref().is_some_and(|lock| lock.get()))
-            .on_click(move |_, window, cx| {
-                if !layer.read(cx).accepts(instance) {
-                    return;
-                }
-                if action.closes {
-                    close_dialog(&key, window, cx);
-                }
-                (action.on_click)(window, cx);
-            })
+        gpui::div()
+            .debug_selector(move || action_sel.to_string())
+            .child(
+                Button::new(ElementId::Name(action.id.clone()), action.label.clone())
+                    .variant(action.variant)
+                    .disabled(dialog.locked.as_ref().is_some_and(|lock| lock.get()))
+                    .on_click(move |_, window, cx| {
+                        if !layer.read(cx).accepts(instance) {
+                            return;
+                        }
+                        if action.closes {
+                            close_dialog(&key, window, cx);
+                        }
+                        (action.on_click)(window, cx);
+                    }),
+            )
     });
     Some(
         gpui::div()

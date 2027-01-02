@@ -6,11 +6,15 @@
 //! Clean extension hooks (`toast_bottom_offset`, `header_secondary_actions`,
 //! `inspector_actions`) are reserved for Wave 3 (SA-05).
 
+mod archive_dialog;
 mod columns;
+mod export;
 mod filters;
 mod inspector;
 mod kpi;
 mod page;
+mod review_dialog;
+mod staging_dock;
 mod table;
 
 use std::sync::Arc;
@@ -18,7 +22,7 @@ use std::sync::Arc;
 use gpui::{
     div, AnyElement, App, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Point, Role, ScrollHandle, ScrollStrategy, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window,
+    StatefulInteractiveElement as _, Styled as _, Task, Window,
 };
 use skillport_core::services::skill_audit::{
     AuditIssueKind, AuditSkillItem, SkillAuditReport, SkillVisibility,
@@ -63,6 +67,11 @@ pub(super) struct Page {
     pub(super) fixed: ui::FixedRows,
     pub(super) list_focus: FocusHandle,
     pub(super) close_inspector_focus: FocusHandle,
+    pub(super) review_trigger_focus: FocusHandle,
+    pub(super) archive_trigger_focus: FocusHandle,
+    pub(super) dock_measured: Pixels,
+    pub(super) copied_prompt_key: Option<String>,
+    pub(super) exporting: Option<Task<()>>,
 }
 
 pub(super) fn stack() -> Div {
@@ -187,15 +196,20 @@ impl Page {
             cx.notify();
         })
         .detach();
-        cx.observe(&model, |page, model, cx| {
+        cx.observe_in(&model, window, |page, model, window, cx| {
             let next = model.read(cx).report().cloned();
             let changed = match (&page.snapshot, &next) {
                 (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
                 (None, None) => false,
                 _ => true,
             };
+            if model.read(cx).staged_count() == 0 {
+                page.dock_measured = Pixels::ZERO;
+            }
+            page.sync_toast_offset(window, cx);
             if changed {
                 page.snapshot = next;
+                page.copied_prompt_key = None;
                 page.sync_filters_to_snapshot();
                 page.reproject(cx);
             } else {
@@ -229,28 +243,39 @@ impl Page {
             fixed: ui::FixedRows::new(size::LIST_ROW),
             list_focus: cx.focus_handle().tab_stop(true),
             close_inspector_focus: cx.focus_handle().tab_stop(true),
+            review_trigger_focus: cx.focus_handle().tab_stop(true),
+            archive_trigger_focus: cx.focus_handle().tab_stop(true),
+            dock_measured: Pixels::ZERO,
+            copied_prompt_key: None,
+            exporting: None,
         };
         page.sync_target(cx);
         page
     }
 
-    /// Wave 3 (SA-05) hook: returns the active StagingDock clearance so toasts lift above it.
-    pub(super) fn toast_bottom_offset(&self, _cx: &App) -> Pixels {
-        Pixels::ZERO
-    }
-
-    /// Wave 3 (SA-05) hook: secondary header actions (Archive drawer / Export snapshot).
-    pub(super) fn header_secondary_actions(&self, _cx: &Context<Self>) -> Vec<AnyElement> {
-        Vec::new()
-    }
-
-    /// Wave 3 (SA-05) hook: inspector footer actions (Copy prompt / Stage action).
-    pub(super) fn inspector_actions(
+    /// Secondary header actions (Archive History drawer & Export Report menu).
+    pub(super) fn header_secondary_actions(
         &self,
-        _item: &AuditSkillItem,
-        _cx: &Context<Self>,
-    ) -> Option<Div> {
-        None
+        local: bool,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        if !local {
+            return Vec::new();
+        }
+        let archives_btn = div()
+            .debug_selector(|| "audit-open-archives".into())
+            .child(
+                ui::Button::new("audit-open-archives-btn", t(k::archive::button))
+                    .ghost()
+                    .icon(ui::IconName::FolderOpen)
+                    .track_focus(&self.archive_trigger_focus)
+                    .on_click(cx.listener(|page, _, window, cx| {
+                        page.archive_trigger_focus.focus(window, cx);
+                        archive_dialog::open_archive_dialog(page.model.clone(), window, cx);
+                    })),
+            )
+            .into_any_element();
+        vec![archives_btn, self.export_menu(cx)]
     }
 
     pub(super) fn layout(&mut self, visible: bool, width: Pixels, cx: &mut Context<Self>) {
@@ -289,6 +314,9 @@ impl Page {
             self.narrow_inspector_open = false;
             self.saved_page_scroll = None;
             self.saved_list_row = None;
+            self.dock_measured = Pixels::ZERO;
+            self.copied_prompt_key = None;
+            self.exporting = None;
         }
         cx.notify();
     }
@@ -373,6 +401,7 @@ impl Page {
         self.active_row = Some(row_idx);
         if self.selected_key.as_deref() != Some(key.as_str()) {
             self.selected_key = Some(key);
+            self.copied_prompt_key = None;
             self.inspector_scroll = ScrollHandle::new();
         }
         if open_narrow && !self.split() {

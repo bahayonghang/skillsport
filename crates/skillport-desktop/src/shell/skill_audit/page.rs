@@ -38,7 +38,7 @@ impl Page {
             t(k::neverScanned)
         };
         let mut header = PageHeader::new("audit-header", t(k::title)).subtitle(subtitle);
-        for secondary in self.header_secondary_actions(cx) {
+        for secondary in self.header_secondary_actions(local, cx) {
             header = header.action(secondary);
         }
         if local {
@@ -188,6 +188,7 @@ impl Page {
             main.child(list).children(aside)
         };
 
+        let clearance = self.dock_clearance(cx);
         stack()
             .min_h_full()
             .flex_shrink_0()
@@ -198,6 +199,7 @@ impl Page {
             .children(self.warnings_strip(&report, cx))
             .child(self.global_instructions_bar(&report, cx))
             .child(main)
+            .children((clearance > gpui::Pixels::ZERO).then(|| div().h(clearance).flex_shrink_0()))
     }
 }
 
@@ -216,6 +218,7 @@ impl Render for Page {
                 LoadState::Ready(report) => self.ready_view(report, window, cx),
             }
         };
+        let dock = self.staging_dock(cx);
 
         stack()
             .size_full()
@@ -225,15 +228,24 @@ impl Render for Page {
             .child(self.header(local, cx))
             .child(
                 div()
-                    .id("audit-scroll")
-                    .debug_selector(|| "audit-scroll".into())
+                    .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.page_scroll)
-                    .child(body),
+                    .child(
+                        div()
+                            .id("audit-scroll")
+                            .debug_selector(|| "audit-scroll".into())
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.page_scroll)
+                            .child(body),
+                    )
+                    .children(dock),
             )
     }
 }

@@ -352,6 +352,19 @@
     "resource": {
       "not_found": "The requested resource was not found."
     },
+    "skill_audit": {
+      "archive_not_found": "The requested skill archive was not found.",
+      "db": "The skill audit database query failed.",
+      "destination_exists": "The original skill path already exists and cannot be overwritten.",
+      "invalid_archive_id": "The skill archive identifier is invalid.",
+      "invalid_archive_manifest": "The skill archive manifest is invalid or corrupted.",
+      "invalid_unused_days": "The unused days threshold must be 30, 60, or 90.",
+      "io": "The skill audit file operation failed.",
+      "local_only": "Skill audit is available for the Local target only.",
+      "lock_busy": "Another local skill operation is running. Try again.",
+      "trash_failed": "The skill archive could not be moved to the system trash.",
+      "unsafe_path": "The target path is outside the allowed skill or archive directory."
+    },
     "local_archive": {
       "archive_not_found": "The selected ZIP archive was not found.",
       "archive_read_failed": "The selected ZIP archive could not be read.",
@@ -3992,7 +4005,10 @@
       "budgetOverview": "Static budget & notices",
       "budgetClean": "Within 8 KB",
       "budgetTruncation": "{{count}} > 8 KB risk",
-      "budgetSub": "{{mounts}} mounts · {{warnings}} warnings"
+      "budgetSub": "{{mounts}} mounts · {{warnings}} warnings",
+      "stagedDeltaTitle": "Staged net delta",
+      "stagedDeltaValue": "{{disk}} · {{tokens}} tok",
+      "stagedDeltaSub": "{{count}} staged · -{{removed}} / +{{archived}} archive"
     },
     "scope": {
       "allAgents": "All Agents ({{count}})",
@@ -4109,6 +4125,116 @@
       "heavyDisk": "Heavy Disk",
       "duplicateOrShadow": "Duplicate / Shadow",
       "brokenOrLeftover": "Broken / Leftover"
+    },
+    "writeBlock": {
+      "readOnlyPlugin": "Read-only plugin",
+      "skillsCliManaged": "Managed by Skills CLI .skill-lock.json",
+      "parentAlias": "Exposed via parent-directory symlink alias",
+      "pendingRecovery": "Has a pending Central recovery operation",
+      "projectReadonly": "Project skills are read-only in Skill Audit",
+      "unreadableEntry": "Entry is unreadable",
+      "unknown": "Ownership unknown (read-only)"
+    },
+    "staging": {
+      "selectAll": "Select all visible writable mounts",
+      "selectRow": "Stage {{name}} for optimization",
+      "disabledRow": "{{name}} cannot be modified: {{reason}}",
+      "disabledToast": "Skipped read-only item: {{reason}}",
+      "stageAction": "Stage for optimization",
+      "unstageAction": "Remove from staging",
+      "dedupAction": "Stage as deduplicate to link",
+      "dedupActive": "Action: Deduplicate to link",
+      "defaultAction": "Use recommended action"
+    },
+    "dock": {
+      "ariaLabel": "Staged optimization actions",
+      "stagedCount": "{{count}} mounts staged",
+      "stagedWithOutside": "{{count}} mounts staged ({{outside}} outside current filter)",
+      "sharedAgents": "Shared: {{agents}}",
+      "diskSummary": "Removed {{removed}} · Archive +{{archived}} · Net {{net}}",
+      "catalogSummary": "Catalog (est.): {{agents}}",
+      "catalogUnchanged": "Catalog (est.): 0",
+      "reviewAndExecute": "Review & Execute",
+      "clear": "Clear"
+    },
+    "actions": {
+      "repairTitle": "1. Repair broken link to Central",
+      "unlinkTitle": "2. Unlink Central-backed copy / link",
+      "archiveTitle": "3. Archive first, then remove",
+      "dedupTitle": "4. Deduplicate copy to link",
+      "cleanTitle": "5. Clean payload-free broken link",
+      "repairShort": "Repair broken link",
+      "unlinkShort": "Unlink (keep Central)",
+      "archiveShort": "Archive & remove",
+      "dedupShort": "Deduplicate to link",
+      "cleanShort": "Clean broken link",
+      "repairNote": "Reconnects slot to matching Central skill; rolls back on failure.",
+      "unlinkNote": "Removes platform mount only; Central skill remains intact.",
+      "archiveNote": "Copies full directory to Skill Archive with SHA-256 manifest before removal.",
+      "dedupNote": "Replaces copy with link via atomic same-directory rename rollback.",
+      "cleanNote": "Removes link slot only; any existing target directory files are never deleted."
+    },
+    "review": {
+      "title": "Review & Execute Optimization",
+      "summaryTitle": "Simulated net impact (verified under lock)",
+      "removedBytes": "Removed mounts",
+      "archiveAdded": "Archive added",
+      "netPhysical": "Net physical disk",
+      "agentCatalogTitle": "Per-agent always-on catalog delta (static est.)",
+      "agentDeltaRow": "~{{before}} -> ~{{after}} ({{delta}} tok)",
+      "truncationCleared": "8 KB risk cleared",
+      "truncationAdded": "Triggers > 8 KB risk",
+      "affectedAgentsLabel": "Affected agents: {{agents}}",
+      "blockedTitle": "Blocked items ({{count}})",
+      "switchToDedup": "Switch to link",
+      "switchToUnlink": "Switch to unlink",
+      "confirm": "Confirm & Execute ({{count}})",
+      "executing": "Executing under lock...",
+      "resultTitle": "Execution Results",
+      "resultCounts": "{{succeeded}} succeeded · {{drifted}} skipped (drift) · {{blocked}} blocked · {{failed}} failed",
+      "driftNotice": "External content or link drift was detected under lock (TOCTOU guard). Drifted items were skipped without overwriting; you can retry individual items below.",
+      "statusSucceeded": "Succeeded",
+      "statusDrifted": "Skipped (drift)",
+      "statusBlocked": "Blocked",
+      "statusFailed": "Failed",
+      "archiveCreated": "Archived: {{id}}",
+      "retryItem": "Retry",
+      "close": "Close",
+      "execFailed": "Batch execution failed: {{error}}"
+    },
+    "archive": {
+      "button": "Archive History",
+      "title": "Skill Archive History",
+      "subtitle": "Backups stored in app data archive/skills with SHA-256 manifests.",
+      "emptyTitle": "No skill archives yet",
+      "emptyDescription": "Non-Central or modified skill copies archived during optimization will appear here for one-click restore.",
+      "loadFailed": "Failed to load archive records",
+      "restore": "Restore",
+      "trash": "Move to Trash",
+      "restoredToast": "Restored {{name}} to original path",
+      "trashedToast": "Moved archive {{name}} to system trash",
+      "trashConfirmTitle": "Move archive to system trash?",
+      "trashConfirmBody": "This removes archive {{name}} from Skill Archive History and sends it to the system trash.",
+      "trashConfirmAction": "Move to Trash",
+      "originalPath": "Original path",
+      "archivedAt": "Archived {{time}}",
+      "missingPayload": "Payload missing"
+    },
+    "prompt": {
+      "copyButton": "Copy Optimization Prompt",
+      "copiedButton": "Copied Prompt",
+      "copiedToast": "Optimization prompt copied to clipboard",
+      "actionsTitle": "Actions & optimization"
+    },
+    "export": {
+      "button": "Export Report",
+      "menuLabel": "Export Skill Audit report",
+      "jsonItem": "JSON Snapshot (.json)",
+      "jsonDesc": "Versioned schema compatible with archive_and_diff.py compare",
+      "markdownItem": "Markdown Report (.md)",
+      "markdownDesc": "Human-readable summary, per-agent table, and flagged skills",
+      "savedToast": "Audit report exported successfully",
+      "failedToast": "Failed to export audit report"
     }
   }
 }

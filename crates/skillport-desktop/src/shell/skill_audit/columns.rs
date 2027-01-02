@@ -2,7 +2,9 @@
 //! tooltip composition for the Skill Audit virtualized table (SA-04).
 
 use gpui::{div, Div, Pixels, SharedString, Styled as _};
-use skillport_core::services::skill_audit::AuditSkillItem;
+use skillport_core::services::skill_audit::{
+    AuditLinkType, AuditSkillItem, BrokenLinkKind, SkillOwnership,
+};
 
 use super::{token_est_label, visibility_label};
 use crate::{
@@ -20,6 +22,7 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Col {
+    Select,
     Name,
     Visibility,
     Mount,
@@ -41,6 +44,15 @@ pub(super) struct ColSpec {
 }
 
 pub(super) const COLUMNS: &[ColSpec] = &[
+    ColSpec {
+        id: Col::Select,
+        tag: "select",
+        title: k::staging::selectAll,
+        width: geo::CHECK_W,
+        fills: false,
+        end: false,
+        sort: None,
+    },
     ColSpec {
         id: Col::Name,
         tag: "name",
@@ -186,11 +198,47 @@ pub(super) fn cell_frame(spec: &ColSpec, scale: FontScale) -> Div {
     }
 }
 
+/// Localized non-writable reason for tooltips and accessible names.
+pub(super) fn write_block_reason_label(item: &AuditSkillItem) -> SharedString {
+    if item.link_type == AuditLinkType::UnreadableEntry
+        || item.broken_link_kind == Some(BrokenLinkKind::UnreadableEntry)
+    {
+        return t(k::writeBlock::unreadableEntry);
+    }
+    if item.is_project {
+        return t(k::writeBlock::projectReadonly);
+    }
+    if item.ownership == SkillOwnership::ReadOnlyPlugin {
+        return t(k::writeBlock::readOnlyPlugin);
+    }
+    if item.ownership == SkillOwnership::ParentAlias || item.link_type == AuditLinkType::Alias {
+        return t(k::writeBlock::parentAlias);
+    }
+    if item.ownership == SkillOwnership::SkillsCliManaged {
+        return t(k::writeBlock::skillsCliManaged);
+    }
+    if item.has_pending_recovery {
+        return t(k::writeBlock::pendingRecovery);
+    }
+    if let Some(reason) = item.write_block_reason.as_deref() {
+        return match reason {
+            "read_only_plugin" => t(k::writeBlock::readOnlyPlugin),
+            "skills_cli_managed" => t(k::writeBlock::skillsCliManaged),
+            "parent_alias" => t(k::writeBlock::parentAlias),
+            "pending_recovery" => t(k::writeBlock::pendingRecovery),
+            "project_readonly" => t(k::writeBlock::projectReadonly),
+            "unreadable_entry" => t(k::writeBlock::unreadableEntry),
+            other => other.to_owned().into(),
+        };
+    }
+    t(k::writeBlock::unknown)
+}
+
 pub(super) fn row_tooltip(item: &AuditSkillItem, shown: &[Col]) -> SharedString {
     let mut lines = vec![format!("{} ({})", item.name, item.agent_label)];
     let mut collapsed = Vec::new();
     for spec in COLUMNS {
-        if spec.id == Col::Name || shown.contains(&spec.id) {
+        if matches!(spec.id, Col::Select | Col::Name) || shown.contains(&spec.id) {
             continue;
         }
         let title = t(spec.title);
@@ -203,7 +251,7 @@ pub(super) fn row_tooltip(item: &AuditSkillItem, shown: &[Col]) -> SharedString 
                 .unwrap_or_else(|| t(k::unused::unavailable)),
             Col::Unused => unused_label(item),
             Col::Issues => item.issues.len().to_string().into(),
-            Col::Name | Col::Catalog | Col::Disk => continue,
+            Col::Select | Col::Name | Col::Catalog | Col::Disk => continue,
         };
         collapsed.push(format!("{title}: {val}"));
     }

@@ -4,29 +4,33 @@
 //! largest files.
 
 use gpui::{
-    div, App, Context, Div, InteractiveElement as _, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _,
+    div, App, ClipboardItem, Context, Div, InteractiveElement as _, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _,
 };
-use skillport_core::services::skill_audit::{AuditSkillItem, SkillOwnership, UsageCoverage};
+use skillport_core::services::skill_audit::{
+    AuditOptimizationAction, AuditSkillItem, SkillOwnership, UsageCoverage,
+};
 
 use super::{
     card,
-    columns::{mount_badge_label, mount_badge_tone},
+    columns::{mount_badge_label, mount_badge_tone, write_block_reason_label},
     issue_name, issue_tone, muted, row, spoken, stack, token_est_label, visibility_label,
     visibility_tone, Page,
 };
 use crate::{
     i18n::{keys::skillAudit as k, t, t_with},
+    models::skill_audit::{can_deduplicate_to_symlink, is_item_writable},
     theme::{
         self,
         tokens::{radius, skill_audit as geo, spacing},
         typography::{TextRole, TypographyExt as _},
     },
-    ui::{Badge, Button, IconName, Skeleton, StatusChip, Tone},
+    ui::{self, Badge, Button, IconName, KubaiIcon, Skeleton, StatusChip, Toast, Tone},
     views::skill_audit::{
         compare_issue_priority,
         format::{format_bytes, format_count},
         primary_mount_badge,
+        prompt::{build_optimization_prompt, is_prompt_eligible},
     },
 };
 
@@ -150,12 +154,12 @@ impl Page {
         let body = stack()
             .gap(spacing::LG)
             .child(title_block)
+            .children(self.inspector_actions(item, cx))
             .child(self.inspector_tiers(item, cx))
             .child(self.inspector_visibility(item, cx))
             .child(self.inspector_mounts(item, cx))
             .child(self.inspector_issues(item, cx))
-            .child(self.inspector_top_files(item, cx))
-            .children(self.inspector_actions(item, cx));
+            .child(self.inspector_top_files(item, cx));
 
         let scroll = div()
             .id("audit-inspector-scroll")
@@ -431,5 +435,132 @@ impl Page {
                         ),
                 )
         }))
+    }
+
+    pub(super) fn inspector_actions(
+        &self,
+        item: &AuditSkillItem,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let tokens = theme::tokens(cx);
+        let model = self.model.read(cx);
+        let writable = is_item_writable(item);
+        let staged = model.is_mount_staged(&item.mount_key);
+        let is_dedup_override = model.staged_requested_action(&item.mount_key)
+            == Some(AuditOptimizationAction::DeduplicateToSymlink);
+        let can_dedup = can_deduplicate_to_symlink(item);
+        let show_prompt = is_prompt_eligible(item);
+
+        let mk_stage = item.mount_key.clone();
+        let dk_stage = item.display_key.clone();
+        let stage_el = if writable {
+            let label = t(if staged {
+                k::staging::unstageAction
+            } else {
+                k::staging::stageAction
+            });
+            let mut btn = Button::new("audit-inspector-stage-btn", label)
+                .icon(if staged {
+                    IconName::Minus
+                } else {
+                    IconName::Plus
+                })
+                .on_click(cx.listener(move |page, _, window, cx| {
+                    page.model.update(cx, |m, cx| {
+                        m.toggle_stage_mount(&mk_stage, Some(dk_stage.clone()), cx)
+                    });
+                    page.sync_toast_offset(window, cx);
+                }));
+            if !staged {
+                btn = btn.primary();
+            }
+            div()
+                .debug_selector(|| "audit-inspector-stage".into())
+                .child(btn)
+        } else {
+            let reason = write_block_reason_label(item);
+            let aria = t_with(
+                k::staging::disabledRow,
+                &[("name", item.name.as_str()), ("reason", reason.as_ref())],
+            );
+            let btn = Button::new("audit-inspector-stage-btn", t(k::staging::stageAction))
+                .disabled(true)
+                .accessible_name(aria);
+            div()
+                .debug_selector(|| "audit-inspector-stage".into())
+                .child(ui::with_tooltip("audit-inspector-stage-tip", reason, btn))
+        };
+
+        let dedup_el = can_dedup.then(|| {
+            let mk_dedup = item.mount_key.clone();
+            let next_action = if is_dedup_override {
+                None
+            } else {
+                Some(AuditOptimizationAction::DeduplicateToSymlink)
+            };
+            let label = t(if is_dedup_override {
+                k::staging::defaultAction
+            } else {
+                k::staging::dedupAction
+            });
+            div()
+                .debug_selector(|| "audit-inspector-dedup".into())
+                .child(
+                    Button::new("audit-inspector-dedup-btn", label)
+                        .ghost()
+                        .on_click(cx.listener(move |page, _, window, cx| {
+                            page.model
+                                .update(cx, |m, cx| m.set_mount_action(&mk_dedup, next_action, cx));
+                            page.sync_toast_offset(window, cx);
+                        })),
+                )
+        });
+
+        let prompt_el = show_prompt.then(|| {
+            let copied = self.copied_prompt_key.as_deref() == Some(item.display_key.as_str());
+            let item_clone = item.clone();
+            let label = t(if copied {
+                k::prompt::copiedButton
+            } else {
+                k::prompt::copyButton
+            });
+            let glyph = if copied {
+                KubaiIcon::Check
+            } else {
+                KubaiIcon::Copy
+            };
+            div()
+                .debug_selector(|| "audit-inspector-copy-prompt".into())
+                .child(
+                    Button::new("audit-inspector-copy-prompt-btn", label)
+                        .icon(glyph)
+                        .on_click(cx.listener(move |page, _, window, cx| {
+                            let home = skillport_core::paths::resolve_home_dir();
+                            let prompt = build_optimization_prompt(&item_clone, Some(&home));
+                            cx.write_to_clipboard(ClipboardItem::new_string(prompt));
+                            page.copied_prompt_key = Some(item_clone.display_key.clone());
+                            Toast::success(t(k::prompt::copiedToast)).push(window, cx);
+                            cx.notify();
+                        })),
+                )
+        });
+
+        Some(
+            stack()
+                .debug_selector(|| "audit-inspector-actions".into())
+                .pt(spacing::SM)
+                .border_t_1()
+                .border_color(tokens.divider)
+                .gap(spacing::SM)
+                .child(section_heading(t(k::prompt::actionsTitle), cx))
+                .child(
+                    row()
+                        .flex_wrap()
+                        .gap(spacing::SM)
+                        .child(stage_el)
+                        .children(dedup_el)
+                        .children(prompt_el),
+                ),
+        )
     }
 }

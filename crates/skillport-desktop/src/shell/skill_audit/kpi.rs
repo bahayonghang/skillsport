@@ -18,7 +18,10 @@ use crate::{
     },
     ui::Skeleton,
     views::skill_audit::{
-        format::{format_bytes, format_count},
+        format::{
+            format_bytes, format_count, format_signed_bytes, format_signed_count,
+            total_catalog_delta,
+        },
         project_kpi,
     },
 };
@@ -157,34 +160,78 @@ impl Page {
             cx,
         ));
 
-        // Segment 4: Static budget & scan notices (honest read-only count; SA-05 extends with staged summary)
-        let budget_val = if kpi.truncation_risk_agents > 0 {
-            t_with(
-                k::kpi::budgetTruncation,
-                &[("count", &kpi.truncation_risk_agents.to_string())],
-            )
+        // Segment 4: Live staged net physical & catalog delta when mounts are staged;
+        // otherwise read-only static budget & scan notices summary.
+        let model = self.model.read(cx);
+        let staged_count = model.staged_count();
+        let (budget_label, budget_val, budget_color, budget_sub) = if staged_count > 0 {
+            if let Some(plan) = model.staged_plan() {
+                let catalog_delta = total_catalog_delta(plan);
+                let val = t_with(
+                    k::kpi::stagedDeltaValue,
+                    &[
+                        (
+                            "disk",
+                            &format_signed_bytes(plan.net_physical_disk_delta_bytes),
+                        ),
+                        ("tokens", &format_signed_count(catalog_delta)),
+                    ],
+                );
+                let color = if catalog_delta > 0 {
+                    tokens.warning_text
+                } else {
+                    tokens.accent_text
+                };
+                let sub = t_with(
+                    k::kpi::stagedDeltaSub,
+                    &[
+                        ("count", &staged_count.to_string()),
+                        ("removed", &format_bytes(plan.removed_mount_bytes)),
+                        ("archived", &format_bytes(plan.archive_added_bytes)),
+                    ],
+                );
+                (t(k::kpi::stagedDeltaTitle), val, color, sub)
+            } else {
+                let val = t(k::kpi::budgetClean);
+                let sub = t_with(
+                    k::kpi::budgetSub,
+                    &[
+                        ("mounts", &format_count(kpi.unique_mounts as i64)),
+                        ("warnings", &format_count(kpi.warnings_count as i64)),
+                    ],
+                );
+                (t(k::kpi::budgetOverview), val, tokens.accent_text, sub)
+            }
         } else {
-            t(k::kpi::budgetClean)
+            let val = if kpi.truncation_risk_agents > 0 {
+                t_with(
+                    k::kpi::budgetTruncation,
+                    &[("count", &kpi.truncation_risk_agents.to_string())],
+                )
+            } else {
+                t(k::kpi::budgetClean)
+            };
+            let color = if kpi.truncation_risk_agents > 0 {
+                tokens.danger
+            } else {
+                tokens.accent_text
+            };
+            let sub = t_with(
+                k::kpi::budgetSub,
+                &[
+                    ("mounts", &format_count(kpi.unique_mounts as i64)),
+                    ("warnings", &format_count(kpi.warnings_count as i64)),
+                ],
+            );
+            (t(k::kpi::budgetOverview), val, color, sub)
         };
-        let budget_color = if kpi.truncation_risk_agents > 0 {
-            tokens.danger
-        } else {
-            tokens.accent_text
-        };
-        let budget_sub = t_with(
-            k::kpi::budgetSub,
-            &[
-                ("mounts", &format_count(kpi.unique_mounts as i64)),
-                ("warnings", &format_count(kpi.warnings_count as i64)),
-            ],
-        );
         let budget_seg = stack()
             .debug_selector(|| "audit-kpi-budget".into())
             .flex_1()
             .min_w_0()
             .p(spacing::MD)
             .gap(spacing::XS)
-            .child(muted(t(k::kpi::budgetOverview), cx))
+            .child(muted(budget_label, cx))
             .child(
                 spoken("audit-kpi-budget-val", Role::Label, budget_val)
                     .text_role(TextRole::Display)

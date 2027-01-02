@@ -21,6 +21,8 @@ pub const ARROW: Pixels = px(12.);
 pub const LIST_MIN_ROWS: f32 = 5.;
 
 // Table column text widths at 100% scale (cell horizontal padding is added on top).
+/// Leading selection checkbox column width.
+pub const CHECK_W: Pixels = px(28.);
 /// Minimum width of the filling Skill Name column before spare columns collapse.
 pub const SKILL_MIN_W: Pixels = px(188.);
 /// Five-state visibility badge/text column.
@@ -55,3 +57,9 @@ pub const FILTER_SKELETON_H: Pixels = px(28.);
 pub const FILE_BAR_H: Pixels = px(6.);
 pub const FILE_BAR_MIN_W: Pixels = px(2.);
 pub const INSPECTOR_SKELETON_H: Pixels = px(180.);
+
+/// Centered frosted Review & Execute and Archive History dialog dimensions (4px grid).
+pub const REVIEW_DIALOG_W: Pixels = px(780.);
+pub const REVIEW_DIALOG_H: Pixels = px(680.);
+pub const ARCHIVE_DIALOG_W: Pixels = px(760.);
+pub const ARCHIVE_DIALOG_H: Pixels = px(600.);

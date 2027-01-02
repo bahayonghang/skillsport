@@ -7,10 +7,13 @@ use skillport_core::services::skill_audit::{
     SkillOwnership, SkillVisibility, UsageCoverage, AUDIT_SCHEMA_VERSION, TOKEN_METHODOLOGY,
 };
 
+use super::export::{format_report_markdown, format_snapshot_json, redact_home_path};
 use super::format::{
-    classify_unused, format_bytes, format_timestamp, global_instructions_totals, UnusedDisplay,
+    classify_unused, format_bytes, format_signed_bytes, format_signed_count, format_timestamp,
+    global_instructions_totals, UnusedDisplay,
 };
 use super::layout::{aside_w, content_w, fit_columns, is_split, list_w, row_h};
+use super::prompt::{build_optimization_prompt, is_prompt_eligible};
 use super::{
     inline_row_badges, issue_count_for, primary_mount_badge, project_kpi, project_skills,
     AuditFilter, AuditSort, MountBadge, Order,
@@ -307,4 +310,102 @@ fn kpi_and_badges_and_formatters_stay_honest_and_free_of_em_dash() {
     let ts = format_timestamp(i64::MIN);
     assert_eq!(ts, "--");
     assert!(!ts.contains('\u{2014}'));
+    assert_eq!(format_signed_count(180), "+180");
+    assert_eq!(format_signed_count(-320), "-320");
+    assert_eq!(format_signed_count(0), "0");
+    assert_eq!(format_signed_bytes(1024), "+1.0 KB");
+    assert_eq!(format_signed_bytes(-2048), "-2.0 KB");
+    assert_eq!(format_signed_bytes(0), "0 B");
+}
+
+#[test]
+fn prompt_and_versioned_exports_redact_home_and_forbid_em_dash() {
+    let mut heavy = sample_item(
+        "claude-code",
+        "bloated-skill",
+        240,
+        4_500,
+        2_097_152,
+        Some(12),
+        vec![AuditIssueKind::HeavyCatalog, AuditIssueKind::HeavyBody],
+    );
+    heavy.body_lines = 620;
+    assert!(is_prompt_eligible(&heavy));
+    let prompt = build_optimization_prompt(&heavy, Some(std::path::Path::new("C:/fixture")));
+    assert!(prompt.contains("skillport-audit"));
+    assert!(prompt.contains("bloated-skill"));
+    assert!(prompt.contains("~/claude-code/skills/bloated-skill"));
+    assert!(!prompt.contains("C:/fixture/"));
+    assert!(!prompt.contains('\u{2014}'));
+
+    assert_eq!(
+        redact_home_path(
+            "C:\\fixture\\.claude\\skills\\demo",
+            Some(std::path::Path::new("C:/fixture"))
+        ),
+        "~/.claude/skills/demo"
+    );
+
+    let report = SkillAuditReport {
+        schema_version: AUDIT_SCHEMA_VERSION,
+        generated_at_ms: 1_760_000_000_000,
+        unused_threshold_days: 30,
+        include_projects: false,
+        token_methodology: TOKEN_METHODOLOGY.into(),
+        summary: AuditSummary {
+            scanned_roots: 1,
+            active_agents: 1,
+            total_skill_instances: 1,
+            unique_mounts: 1,
+            unique_physical_skills: 1,
+            total_physical_disk_bytes: 2_097_152,
+            max_agent_catalog_tokens_estimate: 240,
+            max_agent_id: Some("claude-code".into()),
+            skills_with_issues: 1,
+            optimizable_mounts: 1,
+            automatic_count: 1,
+            name_only_count: 0,
+            manual_or_conditional_count: 0,
+            disabled_count: 0,
+            issue_counts: BTreeMap::new(),
+        },
+        agents: vec![AuditAgentSummary {
+            agent_id: "claude-code".into(),
+            display_name: "Claude Code".into(),
+            roots: vec!["C:/fixture/claude-code/skills".into()],
+            collision_policy: CollisionPolicy::KeepAll,
+            skill_count: 1,
+            automatic_count: 1,
+            name_only_count: 0,
+            manual_or_conditional_count: 0,
+            disabled_count: 0,
+            catalog_tokens_estimate: 240,
+            estimated_catalog_bytes: 960,
+            host_catalog_byte_limit: Some(8_000),
+            included_count: Some(1),
+            host_truncation_risk: false,
+            budget_tier: BudgetTier::Ok,
+            body_tokens_sum_estimate: 4_500,
+            logical_disk_bytes: 2_097_152,
+            usage_coverage: UsageCoverage::Available,
+        }],
+        skills: vec![heavy],
+        global_instructions: Vec::new(),
+        warnings: Vec::new(),
+    };
+
+    let json = format_snapshot_json(&report, Some(std::path::Path::new("C:/fixture"))).unwrap();
+    let val: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(val["schema_version"], 2);
+    assert!(val["generated_at_utc"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(val["summary"]["total_physical_disk_bytes"], 2_097_152);
+    assert_eq!(
+        val["skills"][0]["instance_key"],
+        "claude-code::~/claude-code/skills/bloated-skill"
+    );
+
+    let md = format_report_markdown(&report, Some(std::path::Path::new("C:/fixture")));
+    assert!(md.contains("bloated-skill"));
+    assert!(md.contains("~/claude-code/skills/bloated-skill"));
+    assert!(!md.contains('\u{2014}'));
 }

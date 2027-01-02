@@ -19,6 +19,8 @@ pub use gpui_component::VirtualListScrollHandle;
 /// Row sizes for a list whose rows all share one height.
 pub struct FixedRows {
     height: Pixels,
+    count: usize,
+    clearance: Pixels,
     sizes: Rc<Vec<Size<Pixels>>>,
 }
 
@@ -26,6 +28,8 @@ impl FixedRows {
     pub fn new(height: Pixels) -> Self {
         Self {
             height,
+            count: 0,
+            clearance: Pixels::ZERO,
             sizes: Rc::new(Vec::new()),
         }
     }
@@ -36,8 +40,25 @@ impl FixedRows {
 
     /// Sizes for `count` rows; the same `Rc` while the count is unchanged.
     pub fn sizes(&mut self, count: usize) -> Rc<Vec<Size<Pixels>>> {
-        if self.sizes.len() != count {
-            self.sizes = Rc::new(vec![size(Pixels::ZERO, self.height); count]);
+        self.sizes_with_clearance(count, Pixels::ZERO)
+    }
+
+    /// Sizes for `count` rows plus an optional trailing spacer of `clearance`
+    /// height (e.g. to clear a floating bottom dock).
+    pub fn sizes_with_clearance(
+        &mut self,
+        count: usize,
+        clearance: Pixels,
+    ) -> Rc<Vec<Size<Pixels>>> {
+        let effective = if count == 0 { Pixels::ZERO } else { clearance };
+        if self.count != count || self.clearance != effective {
+            self.count = count;
+            self.clearance = effective;
+            let mut rows = vec![size(Pixels::ZERO, self.height); count];
+            if effective > Pixels::ZERO {
+                rows.push(size(Pixels::ZERO, effective));
+            }
+            self.sizes = Rc::new(rows);
         }
         self.sizes.clone()
     }

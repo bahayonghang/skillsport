@@ -1,8 +1,10 @@
 //! Pure Skill Audit view projections, filtering, sorting, KPI aggregation,
 //! and badge classification. Zero GPUI state, zero I/O.
 
+pub mod export;
 pub mod format;
 pub mod layout;
+pub mod prompt;
 
 #[cfg(test)]
 mod tests;

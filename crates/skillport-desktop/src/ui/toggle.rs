@@ -8,11 +8,13 @@
 use std::rc::Rc;
 
 use gpui::{
-    accesskit::Toggled, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window,
+    accesskit::Toggled, App, ClickEvent, ElementId, FocusHandle, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window,
 };
 use gpui_base::A11yDisabledExt as _;
+
+use super::button::ClickHandler;
 
 use super::icon::{Icon, IconName};
 use super::state::{self, Preview};
@@ -39,9 +41,12 @@ struct Toggle {
     accessible_name: Option<SharedString>,
     disabled: bool,
     keep_focusable: bool,
+    tab_stop: bool,
+    stop_propagation: bool,
     preview: Preview,
     focus: Option<FocusHandle>,
     on_change: Option<ToggleHandler>,
+    on_click_event: Option<ClickHandler>,
 }
 
 impl Toggle {
@@ -54,9 +59,12 @@ impl Toggle {
             accessible_name: None,
             disabled: false,
             keep_focusable: false,
+            tab_stop: true,
+            stop_propagation: false,
             preview: Preview::Live,
             focus: None,
             on_change: None,
+            on_click_event: None,
         }
     }
 
@@ -120,22 +128,41 @@ impl Toggle {
             row = row.shadow(state::ring(tokens.accent));
         }
         if focusable {
-            row = row.track_focus(&focus.clone().tab_stop(true));
+            row = row.track_focus(&focus.clone().tab_stop(self.tab_stop));
+        }
+        if self.stop_propagation {
+            row = row
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         }
         if !self.disabled {
-            if let Some(on_change) = self.on_change {
+            if let Some(on_click_event) = self.on_click_event {
+                let isolate = self.stop_propagation;
+                row = row.on_click(move |event, window, cx| {
+                    if isolate {
+                        cx.stop_propagation();
+                    }
+                    on_click_event(event, window, cx);
+                });
+            } else if let Some(on_change) = self.on_change {
                 let checked = self.checked;
+                let isolate = self.stop_propagation;
                 // A selected radio stays selected when activated again.
                 let next = match self.kind {
                     Kind::Radio => true,
                     Kind::Checkbox | Kind::Switch => !checked,
                 };
                 row = row.on_click(move |_, window, cx| {
+                    if isolate {
+                        cx.stop_propagation();
+                    }
                     if next != checked {
                         on_change(next, window, cx);
                     }
                 });
             }
+        } else if self.stop_propagation {
+            row = row.on_click(|_, _, cx| cx.stop_propagation());
         }
         row.a11y_disabled(self.disabled)
     }
@@ -300,11 +327,31 @@ macro_rules! toggle_builder {
                 self
             }
 
+            pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+                self.0.tab_stop = tab_stop;
+                self
+            }
+
+            /// Prevent pointer events on this control from bubbling to a parent row.
+            pub fn stop_propagation(mut self) -> Self {
+                self.0.stop_propagation = true;
+                self
+            }
+
             pub fn on_change(
                 mut self,
                 handler: impl Fn(bool, &mut Window, &mut App) + 'static,
             ) -> Self {
                 self.0.on_change = Some(Rc::new(handler));
+                self
+            }
+
+            /// Click handler that preserves `ClickEvent` modifiers (e.g. `Shift+Click`).
+            pub fn on_click_event(
+                mut self,
+                handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+            ) -> Self {
+                self.0.on_click_event = Some(Rc::new(handler));
                 self
             }
 

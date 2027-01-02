@@ -352,6 +352,19 @@
     "resource": {
       "not_found": "未找到请求的内容。"
     },
+    "skill_audit": {
+      "archive_not_found": "未找到请求的技能归档记录。",
+      "db": "技能体检数据库查询失败。",
+      "destination_exists": "原技能路径已存在，为防覆盖已拒绝恢复。",
+      "invalid_archive_id": "技能归档标识无效。",
+      "invalid_archive_manifest": "技能归档清单无效或已损坏。",
+      "invalid_unused_days": "闲置天数阈值必须为 30、60 或 90。",
+      "io": "技能体检文件操作失败。",
+      "local_only": "技能体检仅支持 Local 目标。",
+      "lock_busy": "另一项本机技能操作正在运行，请稍后重试。",
+      "trash_failed": "无法将该技能归档移入系统回收站。",
+      "unsafe_path": "目标路径位于允许的技能或归档目录之外。"
+    },
     "local_archive": {
       "archive_not_found": "未找到所选 ZIP 压缩包。",
       "archive_read_failed": "无法读取所选 ZIP 压缩包。",
@@ -3992,7 +4005,10 @@
       "budgetOverview": "静态预算与提示",
       "budgetClean": "均在 8 KB 内",
       "budgetTruncation": "{{count}} 个 > 8 KB 风险",
-      "budgetSub": "{{mounts}} 处挂载 · {{warnings}} 条警告"
+      "budgetSub": "{{mounts}} 处挂载 · {{warnings}} 条警告",
+      "stagedDeltaTitle": "当前暂存净变化",
+      "stagedDeltaValue": "{{disk}} · {{tokens}} Token",
+      "stagedDeltaSub": "已选 {{count}} 处 · 移除 {{removed}} / 归档 +{{archived}}"
     },
     "scope": {
       "allAgents": "全部 Agent（{{count}}）",
@@ -4109,6 +4125,116 @@
       "heavyDisk": "磁盘过大",
       "duplicateOrShadow": "多副本 / 遮蔽",
       "brokenOrLeftover": "断链 / 残留"
+    },
+    "writeBlock": {
+      "readOnlyPlugin": "只读插件目录，禁止修改",
+      "skillsCliManaged": "由 Skills CLI .skill-lock.json 托管，禁止修改",
+      "parentAlias": "父目录软链接别名（Alias），禁止修改",
+      "pendingRecovery": "存在待恢复锁冲突，请先在操作日志处理",
+      "projectReadonly": "项目级技能在体检页仅只读展示",
+      "unreadableEntry": "目录项不可读，拒绝写入",
+      "unknown": "归属不明，拒绝写入"
+    },
+    "staging": {
+      "selectAll": "全选当前可见可写挂载",
+      "selectRow": "暂存待优化项 {{name}}",
+      "disabledRow": "{{name}} 不可修改：{{reason}}",
+      "disabledToast": "已跳过只读项：{{reason}}",
+      "stageAction": "加入暂存优化清单",
+      "unstageAction": "移出暂存清单",
+      "dedupAction": "以去重转为链接方式暂存",
+      "dedupActive": "当前动作：去重转为链接",
+      "defaultAction": "恢复默认推荐动作"
+    },
+    "dock": {
+      "ariaLabel": "已暂存的优化操作栏",
+      "stagedCount": "已选 {{count}} 处挂载",
+      "stagedWithOutside": "已选 {{count}} 处挂载（含 {{outside}} 处在当前筛选外）",
+      "sharedAgents": "受影响共享 Agent：{{agents}}",
+      "diskSummary": "移除挂载 {{removed}} · 归档新增 +{{archived}} · 净物理变化 {{net}}",
+      "catalogSummary": "常驻估算净变化：{{agents}}",
+      "catalogUnchanged": "常驻估算净变化：0",
+      "reviewAndExecute": "审阅并执行",
+      "clear": "清空选择"
+    },
+    "actions": {
+      "repairTitle": "1. 修复断链并重连至 Central",
+      "unlinkTitle": "2. 直接解绑（保留 Central 母本）",
+      "archiveTitle": "3. 先归档备份再移除",
+      "dedupTitle": "4. 去重转为指向 Central 链接",
+      "cleanTitle": "5. 清理无载荷失效断链",
+      "repairShort": "修复断链",
+      "unlinkShort": "直接解绑",
+      "archiveShort": "先归档再移除",
+      "dedupShort": "去重转为链接",
+      "cleanShort": "清理失效断链",
+      "repairNote": "原地重连至匹配的 Central 母本，失败自动回滚。",
+      "unlinkNote": "仅解绑平台挂载，Central 母本完整保留。",
+      "archiveNote": "先完整归档并核验 SHA-256 清单，再移除原挂载。",
+      "dedupNote": "通过同目录临时重命名原子切换为链接，失败自动回滚。",
+      "cleanNote": "仅移除链接槽位本身，绝不删除现存目标目录中的文件。"
+    },
+    "review": {
+      "title": "审阅并执行安全优化",
+      "summaryTitle": "模拟净变化预演（执行前锁内全量复验）",
+      "removedBytes": "移除挂载字节",
+      "archiveAdded": "归档新增字节",
+      "netPhysical": "净物理磁盘变化",
+      "agentCatalogTitle": "各 Agent 每轮常驻 Token 净变化（静态估算）",
+      "agentDeltaRow": "约 {{before}} -> 约 {{after}}（{{delta}} Token）",
+      "truncationCleared": "解除 8 KB 截断风险",
+      "truncationAdded": "将触发 > 8 KB 截断风险",
+      "affectedAgentsLabel": "受影响 Agents：{{agents}}",
+      "blockedTitle": "已拦截不可写项（{{count}}）",
+      "switchToDedup": "改为去重转链接",
+      "switchToUnlink": "改为直接解绑",
+      "confirm": "确认并执行（{{count}}）",
+      "executing": "正在锁内安全执行...",
+      "resultTitle": "执行结果汇总",
+      "resultCounts": "成功 {{succeeded}} · 漂移跳过 {{drifted}} · 拦截 {{blocked}} · 失败 {{failed}}",
+      "driftNotice": "执行前在锁内检测到外部内容或链接漂移（TOCTOU 防护），已跳过受影响项且未静默覆盖；可在下方单项重试。",
+      "statusSucceeded": "已成功",
+      "statusDrifted": "已跳过（内容漂移）",
+      "statusBlocked": "已拦截",
+      "statusFailed": "失败",
+      "archiveCreated": "已归档：{{id}}",
+      "retryItem": "单项重试",
+      "close": "关闭",
+      "execFailed": "批量执行失败：{{error}}"
+    },
+    "archive": {
+      "button": "归档记录",
+      "title": "技能归档记录",
+      "subtitle": "存储在应用数据目录 archive/skills 中的可恢复安全归档。",
+      "emptyTitle": "暂无归档记录",
+      "emptyDescription": "执行先归档再移除后，备份条目会显示在此处，支持一键恢复或确认移入回收站。",
+      "loadFailed": "读取归档记录失败",
+      "restore": "一键恢复",
+      "trash": "移入回收站",
+      "restoredToast": "已将 {{name}} 恢复至原路径",
+      "trashedToast": "已将归档 {{name}} 移入系统回收站",
+      "trashConfirmTitle": "确认移入系统回收站？",
+      "trashConfirmBody": "将从归档记录中移除 {{name}} 并移入系统回收站。",
+      "trashConfirmAction": "确认移入回收站",
+      "originalPath": "原始路径",
+      "archivedAt": "归档于 {{time}}",
+      "missingPayload": "归档载荷缺失"
+    },
+    "prompt": {
+      "copyButton": "复制优化提示词",
+      "copiedButton": "已复制提示词",
+      "copiedToast": "优化提示词已复制到剪贴板",
+      "actionsTitle": "操作与瘦身协同"
+    },
+    "export": {
+      "button": "导出报告",
+      "menuLabel": "导出技能体检报告",
+      "jsonItem": "导出 JSON 快照 (.json)",
+      "jsonDesc": "版本化结构，兼容 archive_and_diff.py compare 前后对比",
+      "markdownItem": "导出 Markdown 报告 (.md)",
+      "markdownDesc": "含汇总指标、各 Agent 表格与问题清单的可读报告",
+      "savedToast": "体检报告导出成功",
+      "failedToast": "导出体检报告失败"
     }
   }
 }

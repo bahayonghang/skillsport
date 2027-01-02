@@ -15,10 +15,12 @@ use gpui::{
 };
 use skillport_core::ipc_error::IpcError;
 use skillport_core::services::skill_audit::{
-    AuditAgentSummary, AuditFileEntry, AuditGlobalInstruction, AuditIssueKind, AuditLinkType,
-    AuditOptions, AuditSkillItem, AuditSourceKind, AuditSummary, AuditWarning, BudgetTier,
-    CollisionPolicy, SkillAuditReport, SkillOwnership, SkillVisibility, UsageCoverage,
-    AUDIT_SCHEMA_VERSION, HOST_CATALOG_BYTE_LIMIT, TOKEN_METHODOLOGY,
+    simulate_batch_plan, AuditAgentSummary, AuditBatchPlan, AuditBatchResult, AuditBatchSelection,
+    AuditFileEntry, AuditGlobalInstruction, AuditIssueKind, AuditLinkType, AuditOptions,
+    AuditSkillItem, AuditSourceKind, AuditSummary, AuditWarning, BudgetTier, CollisionPolicy,
+    SkillArchiveRecord, SkillArchiveRestoreResult, SkillAuditReport, SkillOwnership,
+    SkillVisibility, UsageCoverage, AUDIT_SCHEMA_VERSION, HOST_CATALOG_BYTE_LIMIT,
+    TOKEN_METHODOLOGY,
 };
 use skillport_core::targets::{TargetKind, TargetSummary};
 use skillport_desktop::models::core_future::CoreFuture;
@@ -388,6 +390,45 @@ impl SkillAuditSource for FakeAuditSource {
                 Ok(sample_report(&options))
             }
         })
+    }
+
+    fn simulate(
+        &self,
+        report: SkillAuditReport,
+        selections: Vec<AuditBatchSelection>,
+    ) -> CoreFuture<AuditBatchPlan> {
+        Box::pin(async move { Ok(simulate_batch_plan(&report, &selections)) })
+    }
+
+    fn execute(&self, _plan: AuditBatchPlan) -> CoreFuture<AuditBatchResult> {
+        Box::pin(async move {
+            Ok(AuditBatchResult {
+                items: Vec::new(),
+                succeeded_count: 0,
+                skipped_drift_count: 0,
+                blocked_count: 0,
+                failed_count: 0,
+            })
+        })
+    }
+
+    fn list_archives(&self) -> CoreFuture<Vec<SkillArchiveRecord>> {
+        Box::pin(async move { Ok(Vec::new()) })
+    }
+
+    fn restore_archive(&self, archive_id: String) -> CoreFuture<SkillArchiveRestoreResult> {
+        Box::pin(async move {
+            Ok(SkillArchiveRestoreResult {
+                archive_id,
+                restored_path: String::new(),
+                content_sha256: String::new(),
+                byte_size: 0,
+            })
+        })
+    }
+
+    fn trash_archive(&self, _archive_id: String) -> CoreFuture<()> {
+        Box::pin(async move { Ok(()) })
     }
 }
 
