@@ -1,6 +1,6 @@
 # Audit Thresholds & Measurement Contract
 
-本参考文档定义 `skillport-audit` 与 SkillPort 2.11 桌面端共用的确定性口径、四态可见性规则、宿主 8 KB 截断预警与 6 类诊断规则。
+本参考文档定义 `skillport-audit` 与 SkillPort 2.11 桌面端共用的确定性口径、五态可见性规则、宿主 8 KB 截断预警与 6 类诊断规则。
 
 ## 1. 三层静态口径（与 SkillPort `enrichment.rs` 对齐）
 

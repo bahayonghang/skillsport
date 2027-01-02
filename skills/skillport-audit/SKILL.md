@@ -36,18 +36,22 @@ description: >-
 将下面命令中的 `<skill-dir>` 替换为本 Skill 实际加载目录；Windows 若无 `python3` 可使用 `python` 或 `py -3`。
 
 1. **Step 1 — 确定性只读扫描与基线快照**
-   - 若环境已安装 `skillport-cli` 且支持 `audit` 子命令，可优先运行 `skillport-cli --json audit --output "<baseline.json>"` 获取带 SQLite Usage 历史与 Central 状态的权威快照；否则直接运行内置零依赖跨平台脚本生成基线快照与 Markdown 体检报告:
+   - 若环境已安装 `skillport-cli` 且支持 `audit` 子命令，可优先运行零副作用只读命令获取带 SQLite Usage 历史与 Central 状态的权威快照（数据库不存在时自动降级为只读扫描且不建目录/DB，非致命宿主配置或插件读取异常会透传至顶层 `warnings`）:
+     ```bash
+     skillport-cli --json audit [--data-dir "<path>"] [--agent "<id>"] [--source all|user|plugin] [--issue stale|heavy-catalog|heavy-body|heavy-disk|duplicate|broken] [--unused-days 30|60|90] [--include-projects] [--no-redact-home] --output "<baseline.json>"
+     ```
+     其中 `--agent` 与 `--issue` 均可重复传入。否则直接运行内置零依赖跨平台脚本生成基线快照与 Markdown 体检报告:
      ```bash
      python "<skill-dir>/scripts/audit_skills.py" --format markdown --json-out "<baseline.json>"
      ```
-   - **同源对比要求**: 同一轮清理的清理前（`<baseline.json>`）与清理后（`<after.json>`）必须使用**同一后端**（均为 `skillport-cli audit --output` 或均为 `audit_skills.py --json-out`）生成，避免跨源字段差异导致虚假对比。
-   - 如需一并检查项目级技能或只读探测已配置的 MCP 列表，分别追加 `--project <path>` 与 `--check-mcp`（只运行各 CLI 的只读 `mcp list`，不可用时如实标 `unavailable`，绝不猜测或启动未验证服务）。
+   - **同源对比要求**: 同一轮清理的清理前（`<baseline.json>`）与清理后（`<after.json>`）必须使用**同一后端**（均为 `skillport-cli --json audit --output` 或均为 `audit_skills.py --json-out`）生成，避免跨源字段差异导致虚假对比。
+   - 如需一并检查项目级技能或只读探测已配置的 MCP 列表，在 `skillport-cli audit` 追加 `--include-projects`，或在 `audit_skills.py` 追加 `--project <path>` 与 `--check-mcp`（只运行各 CLI 的只读 `mcp list`，不可用时如实标 `unavailable`，绝不猜测或启动未验证服务）。
    - 核对脚本输出的实际扫描路径，绝不猜测不存在的目录。
 
 2. **Step 2 — 诊断归类与输出体检报告**
    - 按 [诊断规则与阈值](references/audit-thresholds.md) 向用户呈现真实数据:
      - **物理磁盘总占用**（已对多条 `symlink` 与 Universal `~/.agents/skills` 去重，不重复计数）
-     - **按 Agent 聚合的每轮常驻 Catalog Tokens**（标出超 `2,000` 估算 Tokens 的高负载 Agent）
+     - **按 Agent 聚合的每轮常驻 Catalog Tokens 与四组可见性计数**（`automatic`、`name_only`、`manual_or_conditional`、`disabled`，严格按 `disabled_by_host > manual_only > conditional > name_only > automatic` 裁决；标出超 `2,000` 估算 Tokens 或 `> 8,000 B` 截断风险的高负载 Agent）
      - **6 类可追溯问题清单**: 长期闲置（若无调用日志源必须标「未接入统计」，禁止误判）、常驻描述过长（> 120 Tokens / > 400 字符）、`SKILL.md` 正文臃肿（> 500 行或 > 3,500 Tokens）、目录物理占用过大（> 1 MiB）、多副本重复 `copy` 或同名遮蔽冲突、断链/缺少或损坏 `SKILL.md`
      - **全局指令文件体量**（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 等）与可选 MCP 清单
 

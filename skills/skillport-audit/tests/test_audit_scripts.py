@@ -129,6 +129,94 @@ class AuditScriptsTests(unittest.TestCase):
             self.assertEqual(agents["codex"]["automatic_count"], 12)
             self.assertEqual(agents["codex"]["manual_or_conditional_count"], 1)
 
+    def test_visibility_precedence_and_four_group_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            claude = home / ".claude" / "skills"
+            claude.mkdir(parents=True)
+
+            long_desc = "token " * 150
+            # 1. ManualOnly must beat NameOnly (TKR-06: DisabledByHost > ManualOnly > Conditional > NameOnly > Automatic)
+            write_skill(
+                claude,
+                "manual-beats-name-only",
+                f"---\nname: Manual Beats Name Only\ndescription: {long_desc}\ndisable-model-invocation: true\n---\n# Body\n",
+            )
+            # 2. Conditional (paths) must beat NameOnly
+            write_skill(
+                claude,
+                "cond-beats-name-only",
+                f"---\nname: Cond Beats Name Only\ndescription: {long_desc}\npaths:\n  - src/**\n---\n# Body\n",
+            )
+            # 3. DisabledByHost (host off) must beat ManualOnly
+            write_skill(
+                claude,
+                "off-beats-manual",
+                f"---\nname: Off Beats Manual\ndescription: {long_desc}\ndisable-model-invocation: true\n---\n# Body\n",
+            )
+            # 4. DisabledByHost (frontmatter enabled: false) must beat ManualOnly
+            write_skill(
+                claude,
+                "disabled-fm-beats-manual",
+                f"---\nname: Disabled FM Beats Manual\ndescription: {long_desc}\ndisable-model-invocation: true\nenabled: false\n---\n# Body\n",
+            )
+            # 5. Pure NameOnly
+            write_skill(
+                claude,
+                "pure-name-only",
+                f"---\nname: Pure Name Only\ndescription: {long_desc}\n---\n# Body\n",
+            )
+            # 6. Pure Automatic
+            write_skill(
+                claude,
+                "pure-auto",
+                "---\nname: Pure Auto\ndescription: short description\n---\n# Body\n",
+            )
+
+            (home / ".claude" / "settings.json").write_text(
+                json.dumps(
+                    {
+                        "skillOverrides": {
+                            "manual-beats-name-only": "name-only",
+                            "cond-beats-name-only": "name-only",
+                            "off-beats-manual": "off",
+                            "pure-name-only": "name-only",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            report = audit_skills.audit_environment(
+                home=home,
+                extra_roots=[],
+                projects=[],
+                check_mcp=False,
+                redact=True,
+            )
+
+            items = {(i["agent_id"], i["slug"]): i for i in report["skills"]}
+            self.assertEqual(items[("claude-code", "manual-beats-name-only")]["visibility"], "manual_only")
+            self.assertEqual(items[("claude-code", "manual-beats-name-only")]["effective_catalog_tokens"], 0)
+            self.assertEqual(items[("claude-code", "cond-beats-name-only")]["visibility"], "conditional")
+            self.assertEqual(items[("claude-code", "cond-beats-name-only")]["effective_catalog_tokens"], 0)
+            self.assertEqual(items[("claude-code", "off-beats-manual")]["visibility"], "disabled_by_host")
+            self.assertEqual(items[("claude-code", "disabled-fm-beats-manual")]["visibility"], "disabled_by_host")
+            self.assertEqual(items[("claude-code", "pure-name-only")]["visibility"], "name_only")
+            self.assertEqual(items[("claude-code", "pure-auto")]["visibility"], "automatic")
+
+            claude_agent = {a["agent_id"]: a for a in report["agents"]}["claude-code"]
+            self.assertEqual(claude_agent["automatic_count"], 1)
+            self.assertEqual(claude_agent["name_only_count"], 1)
+            self.assertEqual(claude_agent["manual_or_conditional_count"], 2)
+            self.assertEqual(claude_agent["disabled_count"], 2)
+
+            summary = report["summary"]
+            self.assertEqual(summary["automatic_count"], 1)
+            self.assertEqual(summary["name_only_count"], 1)
+            self.assertEqual(summary["manual_or_conditional_count"], 2)
+            self.assertEqual(summary["disabled_count"], 2)
+
     def test_audit_detects_issues_duplicates_shadows_and_deduplicates_physical_disk(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

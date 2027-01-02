@@ -252,6 +252,15 @@ def load_host_overrides(home: Path, warnings: list[str]) -> dict[str, Any]:
     }
 
 
+VISIBILITY_PRECEDENCE: dict[str, int] = {
+    "automatic": 0,
+    "name_only": 1,
+    "conditional": 2,
+    "manual_only": 3,
+    "disabled_by_host": 4,
+}
+
+
 def resolve_visibility(
     agent_id: str,
     slug: str,
@@ -262,40 +271,54 @@ def resolve_visibility(
     frontmatter_raw: str,
     host_overrides: dict[str, Any],
 ) -> tuple[str, str]:
-    """Return (visibility, source_reason) for a skill under a given agent."""
-    # Host-level explicit overrides take highest precedence for their agent
+    """Return (visibility, source_reason) by highest precedence:
+    disabled_by_host > manual_only > conditional > name_only > automatic.
+    """
+    candidates: list[tuple[str, str]] = []
+
     if agent_id == "claude-code":
         ov_map = host_overrides.get("claude_overrides", {})
         ov = ov_map.get(normalize_identity(slug)) or ov_map.get(normalize_identity(skill_name))
         if ov == "off":
-            return "disabled_by_host", "claude:settings.skillOverrides=off"
-        if ov == "name-only":
-            return "name_only", "claude:settings.skillOverrides=name-only"
-        if ov == "user-invocable-only":
-            return "manual_only", "claude:settings.skillOverrides=user-invocable-only"
+            candidates.append(("disabled_by_host", "claude:settings.skillOverrides=off"))
+        elif ov == "user-invocable-only":
+            candidates.append(("manual_only", "claude:settings.skillOverrides=user-invocable-only"))
+        elif ov == "name-only":
+            candidates.append(("name_only", "claude:settings.skillOverrides=name-only"))
 
     if agent_id == "codex":
         disabled_paths = host_overrides.get("codex_disabled_paths", set())
         disabled_names = host_overrides.get("codex_disabled_names", set())
-        if (physical_key and physical_key in disabled_paths) or normalize_identity(slug) in disabled_names or normalize_identity(skill_name) in disabled_names:
-            return "disabled_by_host", "codex:config.toml:enabled=false"
+        if (
+            (physical_key and physical_key in disabled_paths)
+            or normalize_identity(slug) in disabled_names
+            or normalize_identity(skill_name) in disabled_names
+        ):
+            candidates.append(("disabled_by_host", "codex:config.toml:enabled=false"))
         implicit = read_codex_openai_yaml_implicit(resolved_dir)
         if implicit is False:
-            return "manual_only", "codex:agents/openai.yaml:allow_implicit_invocation=false"
+            candidates.append(("manual_only", "codex:agents/openai.yaml:allow_implicit_invocation=false"))
 
     # Generic frontmatter flags
-    if parse_bool_flag(fields.get("disable-model-invocation")) is True or parse_bool_flag(fields.get("disableModelInvocation")) is True:
-        return "manual_only", "frontmatter:disable-model-invocation"
     if parse_bool_flag(fields.get("enabled")) is False:
-        return "disabled_by_host", "frontmatter:enabled=false"
+        candidates.append(("disabled_by_host", "frontmatter:enabled=false"))
+    if (
+        parse_bool_flag(fields.get("disable-model-invocation")) is True
+        or parse_bool_flag(fields.get("disableModelInvocation")) is True
+    ):
+        candidates.append(("manual_only", "frontmatter:disable-model-invocation"))
     if parse_bool_flag(fields.get("hide")) is True:
-        return "manual_only", "frontmatter:hide=true"
-    if agent_id == "opencode" and re.search(r'["\']?opencode/autoinvoke["\']?\s*:\s*false\b', frontmatter_raw, re.IGNORECASE):
-        return "manual_only", "frontmatter:metadata.opencode/autoinvoke=false"
+        candidates.append(("manual_only", "frontmatter:hide=true"))
+    if agent_id == "opencode" and re.search(
+        r'["\']?opencode/autoinvoke["\']?\s*:\s*false\b', frontmatter_raw, re.IGNORECASE
+    ):
+        candidates.append(("manual_only", "frontmatter:metadata.opencode/autoinvoke=false"))
     if fields.get("paths", "").strip() not in ("", "[]"):
-        return "conditional", "frontmatter:paths"
+        candidates.append(("conditional", "frontmatter:paths"))
 
-    return "automatic", "default"
+    if not candidates:
+        return "automatic", "default"
+    return max(candidates, key=lambda item: VISIBILITY_PRECEDENCE[item[0]])
 
 
 def redact_path(path_str: str, home_dir: Path, redact: bool) -> str:
@@ -893,11 +916,27 @@ def audit_environment(
         apply_agent_collisions(agent_items, profile["collision"])
         skills.extend(agent_items)
 
-        auto_count = sum(1 for x in agent_items if x["visibility"] == "automatic" and x["shadowed_by"] is None and x["link_type"] != "broken_symlink")
+        auto_count = sum(
+            1
+            for x in agent_items
+            if x["visibility"] == "automatic" and x["shadowed_by"] is None and x["link_type"] != "broken_symlink"
+        )
+        name_only_count = sum(
+            1
+            for x in agent_items
+            if x["visibility"] == "name_only" and x["shadowed_by"] is None and x["link_type"] != "broken_symlink"
+        )
         manual_or_other = sum(
             1
             for x in agent_items
-            if x["visibility"] in ("manual_only", "conditional", "disabled_by_host") and x["link_type"] != "broken_symlink"
+            if x["visibility"] in ("manual_only", "conditional")
+            and x["shadowed_by"] is None
+            and x["link_type"] != "broken_symlink"
+        )
+        disabled_count = sum(
+            1
+            for x in agent_items
+            if x["visibility"] == "disabled_by_host" and x["shadowed_by"] is None and x["link_type"] != "broken_symlink"
         )
         cat_tokens = sum(x["effective_catalog_tokens"] for x in agent_items)
         cat_bytes = sum(x["estimated_catalog_bytes"] for x in agent_items)
@@ -920,7 +959,9 @@ def audit_environment(
                 "paths": active_root_paths,
                 "skill_count": len(agent_items),
                 "automatic_count": auto_count,
+                "name_only_count": name_only_count,
                 "manual_or_conditional_count": manual_or_other,
+                "disabled_count": disabled_count,
                 "catalog_tokens_estimate": cat_tokens,
                 "estimated_catalog_bytes": cat_bytes,
                 "host_catalog_byte_limit": byte_limit,
@@ -1015,6 +1056,10 @@ def audit_environment(
             "total_physical_disk_bytes": total_physical_disk_bytes,
             "max_agent_catalog_tokens_estimate": max_agent_catalog,
             "skills_with_issues": sum(1 for item in serializable_skills if item["issues"]),
+            "automatic_count": sum(a["automatic_count"] for a in agent_summaries),
+            "name_only_count": sum(a["name_only_count"] for a in agent_summaries),
+            "manual_or_conditional_count": sum(a["manual_or_conditional_count"] for a in agent_summaries),
+            "disabled_count": sum(a["disabled_count"] for a in agent_summaries),
             "issue_counts": issue_counts,
         },
         "agents": sorted(agent_summaries, key=lambda x: (-x["catalog_tokens_estimate"], x["agent_id"])),
@@ -1048,13 +1093,13 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## Agent Summary (Merged Roots + Visibility-Aware Catalog Budget)",
         "",
-        "| Agent | Auto / Manual | Always-On Catalog (est.) | Catalog Bytes | Budget Tier | On-Demand Body Sum (est.) | Usage History |",
+        "| Agent | Auto / NameOnly / Manual / Disabled | Always-On Catalog (est.) | Catalog Bytes | Budget Tier | On-Demand Body Sum (est.) | Usage History |",
         "| --- | --- | ---: | ---: | --- | ---: | --- |",
     ]
     for ag in report["agents"]:
         risk = " (8KB truncation risk)" if ag["host_truncation_risk"] else ""
         lines.append(
-            f"| {ag['display_name']} | {ag['automatic_count']} auto · {ag['manual_or_conditional_count']} manual/cond | ~{ag['catalog_tokens_estimate']:,} | {format_bytes(ag['estimated_catalog_bytes'])}{risk} | {ag['budget_tier']} | ~{ag['body_tokens_sum_estimate']:,} | {ag['usage_coverage']} |"
+            f"| {ag['display_name']} | {ag['automatic_count']} auto · {ag['name_only_count']} name-only · {ag['manual_or_conditional_count']} manual/cond · {ag['disabled_count']} disabled | ~{ag['catalog_tokens_estimate']:,} | {format_bytes(ag['estimated_catalog_bytes'])}{risk} | {ag['budget_tier']} | ~{ag['body_tokens_sum_estimate']:,} | {ag['usage_coverage']} |"
         )
 
     flagged = [item for item in report["skills"] if item["issues"]]

@@ -3,17 +3,19 @@
 //!
 //! The `skillport-cli` binary in this crate calls [`run`].
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use serde_json::Value;
-use std::path::PathBuf;
 
 use skillport_core::cli_api::{
     CliApiError, CliContext, NoteInput, ProjectInstallRequest, SkillImportRequest,
     SkillImportSource, TagAddRequest,
 };
+
+mod audit;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum Language {
@@ -32,12 +34,17 @@ struct Cli {
     json: bool,
     #[arg(long, global = true, value_enum, default_value_t = Language::En)]
     lang: Language,
+    /// Isolated app data directory override (falls back to SKILLPORT_DATA_DIR).
+    #[arg(long = "data-dir", global = true, value_name = "PATH")]
+    data_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: TopCommand,
 }
 
 #[derive(Debug, Subcommand)]
 enum TopCommand {
+    /// Read-only multi-agent skill audit and versioned snapshot export.
+    Audit(audit::AuditArgs),
     Skills {
         #[command(subcommand)]
         command: SkillsCommand,
@@ -299,6 +306,18 @@ struct CommandOutput {
     data: Value,
     partial: bool,
     action: &'static str,
+    warnings: Vec<String>,
+}
+
+impl CommandOutput {
+    fn ok(data: Value, action: &'static str) -> Self {
+        Self {
+            data,
+            partial: false,
+            action,
+            warnings: Vec::new(),
+        }
+    }
 }
 
 /// Parse the process arguments, run one command and return its exit code.
@@ -318,30 +337,51 @@ pub async fn run() -> ExitCode {
 }
 
 async fn execute(cli: &Cli) -> Result<CommandOutput, CliApiError> {
+    if let TopCommand::Audit(args) = &cli.command {
+        let (snapshot, warnings) = audit::execute_audit(cli.data_dir.as_deref(), args).await?;
+        return Ok(CommandOutput {
+            data: to_value(snapshot)?,
+            partial: false,
+            action: "audit",
+            warnings,
+        });
+    }
+
+    if let Some(dir) = cli.data_dir.as_ref() {
+        if dir.as_os_str().is_empty() {
+            return Err(CliApiError::InvalidInput(
+                "--data-dir must not be empty".to_string(),
+            ));
+        }
+        skillport_core::paths::set_app_data_dir_override(dir.clone())
+            .map_err(|error| CliApiError::Internal(error.to_string()))?;
+    } else if let Some(dir) = std::env::var_os("SKILLPORT_DATA_DIR").filter(|v| !v.is_empty()) {
+        skillport_core::paths::set_app_data_dir_override(PathBuf::from(dir))
+            .map_err(|error| CliApiError::Internal(error.to_string()))?;
+    }
+
     let context = CliContext::open_default().await?;
     match &cli.command {
+        TopCommand::Audit(_) => unreachable!("audit dispatches before CliContext::open_default"),
         TopCommand::Agents { command } => match command {
-            AgentsCommand::List => Ok(CommandOutput {
-                data: to_value(context.list_agents().await?)?,
-                partial: false,
-                action: "agents_list",
-            }),
+            AgentsCommand::List => Ok(CommandOutput::ok(
+                to_value(context.list_agents().await?)?,
+                "agents_list",
+            )),
         },
         TopCommand::Projects { command } => match command {
-            ProjectsCommand::List => Ok(CommandOutput {
-                data: to_value(context.list_projects().await?)?,
-                partial: false,
-                action: "projects_list",
-            }),
-            ProjectsCommand::Skills { project } => Ok(CommandOutput {
-                data: to_value(
+            ProjectsCommand::List => Ok(CommandOutput::ok(
+                to_value(context.list_projects().await?)?,
+                "projects_list",
+            )),
+            ProjectsCommand::Skills { project } => Ok(CommandOutput::ok(
+                to_value(
                     context
                         .list_project_skills(project, &current_dir()?)
                         .await?,
                 )?,
-                partial: false,
-                action: "project_skills",
-            }),
+                "project_skills",
+            )),
             ProjectsCommand::Add { path, dry_run } => {
                 let output = context
                     .add_project(path.as_deref(), &current_dir()?, *dry_run)
@@ -386,11 +426,10 @@ async fn execute(cli: &Cli) -> Result<CommandOutput, CliApiError> {
             }
         },
         TopCommand::Tags { command } => match command {
-            TagsCommand::List => Ok(CommandOutput {
-                data: to_value(context.list_tags().await?)?,
-                partial: false,
-                action: "tags_list",
-            }),
+            TagsCommand::List => Ok(CommandOutput::ok(
+                to_value(context.list_tags().await?)?,
+                "tags_list",
+            )),
             TagsCommand::Create(args) => {
                 let output = context
                     .create_tag(
@@ -425,11 +464,10 @@ async fn execute(cli: &Cli) -> Result<CommandOutput, CliApiError> {
             }
         },
         TopCommand::Notes { command } => match command {
-            NotesCommand::Get { reference } => Ok(CommandOutput {
-                data: to_value(context.get_note(reference, language_code(cli.lang)).await?)?,
-                partial: false,
-                action: "notes_get",
-            }),
+            NotesCommand::Get { reference } => Ok(CommandOutput::ok(
+                to_value(context.get_note(reference, language_code(cli.lang)).await?)?,
+                "notes_get",
+            )),
             NotesCommand::Set(args) => {
                 let input = match (&args.text, &args.file) {
                     (Some(text), None) => NoteInput::Text(text.clone()),
@@ -458,29 +496,26 @@ async fn execute(cli: &Cli) -> Result<CommandOutput, CliApiError> {
                 tags,
                 agent,
                 source,
-            } => Ok(CommandOutput {
-                data: to_value(
+            } => Ok(CommandOutput::ok(
+                to_value(
                     context
                         .list_skills_filtered(tags, agent.as_deref(), source.as_deref())
                         .await?,
                 )?,
-                partial: false,
-                action: "list",
-            }),
-            SkillsCommand::Show { reference } => Ok(CommandOutput {
-                data: to_value(
+                "list",
+            )),
+            SkillsCommand::Show { reference } => Ok(CommandOutput::ok(
+                to_value(
                     context
                         .show_skill(reference, language_code(cli.lang))
                         .await?,
                 )?,
-                partial: false,
-                action: "show",
-            }),
-            SkillsCommand::Search { query, limit } => Ok(CommandOutput {
-                data: to_value(context.search_skills(query.clone(), *limit).await?)?,
-                partial: false,
-                action: "search",
-            }),
+                "show",
+            )),
+            SkillsCommand::Search { query, limit } => Ok(CommandOutput::ok(
+                to_value(context.search_skills(query.clone(), *limit).await?)?,
+                "search",
+            )),
             SkillsCommand::Install(args) => {
                 let result = context
                     .install_skill(
@@ -497,6 +532,7 @@ async fn execute(cli: &Cli) -> Result<CommandOutput, CliApiError> {
                     data: to_value(result)?,
                     partial,
                     action: "install",
+                    warnings: Vec::new(),
                 })
             }
             SkillsCommand::Import(args) => {
@@ -543,6 +579,7 @@ async fn execute(cli: &Cli) -> Result<CommandOutput, CliApiError> {
                     data: to_value(result)?,
                     partial,
                     action: if args.dry_run { "sync_preview" } else { "sync" },
+                    warnings: Vec::new(),
                 })
             }
             SkillsCommand::Unlink(args) => {
@@ -585,6 +622,7 @@ fn partial_mutation_output(
         data: to_value(output)?,
         partial,
         action: if dry_run { "mutation_preview" } else { action },
+        warnings: Vec::new(),
     })
 }
 
@@ -602,7 +640,7 @@ fn render_success(cli: &Cli, output: &CommandOutput) {
             schema_version: 1,
             ok: true,
             data: output.data.clone(),
-            warnings: Vec::new(),
+            warnings: output.warnings.clone(),
         };
         println!("{}", serde_json::to_string(&envelope).unwrap());
         return;
@@ -611,6 +649,15 @@ fn render_success(cli: &Cli, output: &CommandOutput) {
     let label = success_label(cli.lang, output.action);
     println!("{label}");
     println!("{}", serde_json::to_string_pretty(&output.data).unwrap());
+    for warning in &output.warnings {
+        eprintln!(
+            "{}: {warning}",
+            match cli.lang {
+                Language::En => "Warning",
+                Language::Zh => "警告",
+            }
+        );
+    }
     if output.partial {
         eprintln!(
             "{}",
@@ -624,6 +671,7 @@ fn render_success(cli: &Cli, output: &CommandOutput) {
 
 fn success_label(lang: Language, action: &str) -> &'static str {
     match (lang, action) {
+        (Language::Zh, "audit") => "技能体检结果",
         (Language::Zh, "list") => "中央技能",
         (Language::Zh, "show") => "技能详情",
         (Language::Zh, "search") => "搜索结果",
@@ -645,6 +693,7 @@ fn success_label(lang: Language, action: &str) -> &'static str {
         (Language::Zh, "import") => "导入结果",
         (Language::Zh, "mutation_preview") => "变更预览（未写入）",
         (Language::Zh, _) => "同步结果",
+        (Language::En, "audit") => "Skill audit result",
         (Language::En, "list") => "Central skills",
         (Language::En, "show") => "Skill details",
         (Language::En, "search") => "Search results",
