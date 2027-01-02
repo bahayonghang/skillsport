@@ -54,6 +54,7 @@ fn sample_item(
         is_platform_leftover: false,
         has_pending_recovery: false,
         repairable_central_uid: None,
+        repairable_central_preview: None,
         visibility: SkillVisibility::Automatic,
         visibility_source: "frontmatter".into(),
         shadowed_by: None,

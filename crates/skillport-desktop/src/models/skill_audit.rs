@@ -11,11 +11,8 @@ use std::sync::Arc;
 
 use gpui::{App, Context, Entity, Task};
 use skillport_core::{
-    ipc_error::IpcError,
-    services::skill_audit::{
-        run_local_skill_audit, AuditEnvironmentConfig, AuditOptions, SkillAuditError,
-        SkillAuditReport, DEFAULT_UNUSED_THRESHOLD_DAYS,
-    },
+    operations::skill_audit::skill_audit_scan,
+    services::skill_audit::{AuditOptions, SkillAuditReport, DEFAULT_UNUSED_THRESHOLD_DAYS},
     targets::TargetKind,
     AppState,
 };
@@ -48,41 +45,10 @@ impl SkillAuditSource for LiveSkillAuditSource {
         Box::pin(AppState::for_target("local", async move {
             let state = core.get().await.map_err(state_error)?;
             check_target(&state, "local").await?;
-            let pool = state.active_db().await.map_err(state_error)?;
-            let report =
-                run_local_skill_audit(Some(&pool), AuditEnvironmentConfig::from_process(), options)
-                    .await
-                    .map_err(map_audit_error)?;
+            let report = skill_audit_scan(&state, options).await?;
             check_target(&state, "local").await?;
             Ok(report)
         }))
-    }
-}
-
-fn map_audit_error(err: SkillAuditError) -> IpcError {
-    match err {
-        SkillAuditError::LocalOnly => IpcError::new(
-            "target.local_only",
-            "Skill Audit is only available on the Local target.",
-            false,
-        ),
-        SkillAuditError::InvalidUnusedDays(_) => IpcError::new(
-            "input.invalid",
-            "Invalid unused threshold days (expected 30, 60, or 90).",
-            false,
-        ),
-        other => {
-            tracing::warn!(
-                code = "skill_audit_scan_failed",
-                error = %other,
-                "Local skill audit failed"
-            );
-            IpcError::new(
-                "internal.unexpected",
-                "The operation failed. See runtime logs for details.",
-                true,
-            )
-        }
     }
 }
 
