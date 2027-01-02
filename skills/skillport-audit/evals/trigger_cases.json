@@ -1,0 +1,174 @@
+{
+  "recommended_threshold": 0.5,
+  "description_required_concepts": [
+    "skill_scope",
+    "audit_action",
+    "cost_metrics",
+    "hygiene_target"
+  ],
+  "positive_concepts": {
+    "skill_scope": [
+      "skill",
+      "skills",
+      "SKILL.md",
+      "技能",
+      "技能库",
+      "agent skills",
+      "claude skills",
+      "codex skills",
+      "agents/skills"
+    ],
+    "audit_action": [
+      "audit",
+      "check",
+      "inspect",
+      "clean",
+      "cleanup",
+      "hygiene",
+      "slim",
+      "deduplicate",
+      "optimize",
+      "检查",
+      "体检",
+      "盘点",
+      "清理",
+      "大扫除",
+      "瘦身",
+      "去重",
+      "优化",
+      "对比"
+    ],
+    "cost_metrics": [
+      "token",
+      "tokens",
+      "context",
+      "disk",
+      "space",
+      "size",
+      "footprint",
+      "overhead",
+      "占用空间",
+      "空间",
+      "体积",
+      "上下文",
+      "常驻",
+      "开销",
+      "消耗"
+    ],
+    "hygiene_target": [
+      "unused",
+      "stale",
+      "duplicate",
+      "duplicates",
+      "shadowing",
+      "broken symlink",
+      "bloated",
+      "description",
+      "闲置",
+      "重复",
+      "冗余",
+      "遮蔽",
+      "断链",
+      "臃肿",
+      "描述过长",
+      "全局指令"
+    ]
+  },
+  "negative_patterns": [
+    "install a skill into this project",
+    "tag skills",
+    "write a skill note",
+    "安装到当前项目",
+    "打标签",
+    "写技能说明",
+    "ablation eval",
+    "盲评消融",
+    "代码化规则",
+    "hooks broken",
+    "permission deny",
+    "publish to github release",
+    "发布到 github",
+    "how much context is left",
+    "当前对话还剩多少上下文",
+    "fix unit test",
+    "git commit"
+  ],
+  "should_trigger": [
+    {
+      "family": "zh-full-sweep",
+      "text": "帮我检查所有 agent 安装的 skills 占用多少空间、每轮常驻消耗多少 Token"
+    },
+    {
+      "family": "zh-cleanup",
+      "text": "给我的 AI 技能库做一次大扫除，找出长期闲置和重复的 skills，先备份再清理"
+    },
+    {
+      "family": "zh-bloat",
+      "text": "盘点本机 skills 体积，看看哪些 SKILL.md 描述过长或者正文臃肿导致上下文开销高"
+    },
+    {
+      "family": "zh-shadow-dup",
+      "text": "检查 Claude Code、Codex 和 Universal skills 里的重复副本、同名遮蔽和断链"
+    },
+    {
+      "family": "zh-compare",
+      "text": "清理多余技能后帮我对比一下 skills 占用空间和常驻 Token 的前后变化"
+    },
+    {
+      "family": "en-audit",
+      "text": "Audit my installed agent skills for disk footprint and always-on token overhead"
+    },
+    {
+      "family": "en-cleanup",
+      "text": "Clean up unused and duplicate skills across Claude Code and Codex with backup first"
+    },
+    {
+      "family": "en-slim",
+      "text": "Check which SKILL.md descriptions are bloated and optimize my skills context overhead"
+    }
+  ],
+  "should_not_trigger": [
+    {
+      "family": "unrelated-coding",
+      "text": "Please fix unit test failures in the Rust parser"
+    },
+    {
+      "family": "unrelated-git",
+      "text": "Help me split staged files and create a git commit"
+    },
+    {
+      "family": "unrelated-translate",
+      "text": "把这段产品介绍翻译成更自然的英文"
+    },
+    {
+      "family": "live-context-en",
+      "text": "How much context is left in this conversation right now?"
+    },
+    {
+      "family": "live-context-zh",
+      "text": "查看当前对话还剩多少上下文窗口余额"
+    }
+  ],
+  "near_neighbor": [
+    {
+      "family": "skillport-install",
+      "text": "用 SkillPort 把一个已有技能安装到当前项目并打标签"
+    },
+    {
+      "family": "skillport-note",
+      "text": "Please install a skill into this project and write a skill note via skillport-cli"
+    },
+    {
+      "family": "no-prose-ablation",
+      "text": "对仓库里的 AGENTS.md 和规则做盲评消融并把可检查的条款代码化规则"
+    },
+    {
+      "family": "health-security",
+      "text": "Audit my Claude permission deny list and check why my hooks broken"
+    },
+    {
+      "family": "qiaomu-publish",
+      "text": "把这个新创建的 skill 打包并发布到 GitHub Release"
+    }
+  ]
+}

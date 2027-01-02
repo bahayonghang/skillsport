@@ -1,0 +1,57 @@
+{
+  "name": "skillport-audit",
+  "version": "1.0.0",
+  "owner": "SkillPort",
+  "updated_at": "2027-01-01",
+  "status": "active",
+  "maturity_tier": "production",
+  "lifecycle_stage": "production",
+  "context_budget_tier": "production",
+  "review_cadence": "quarterly",
+  "upstream_inspiration": "https://github.com/affaan-m/ecc/tree/main/skills/context-budget; https://github.com/khendzel/skills-janitor/tree/main/skills/janitor-value; https://github.com/softaworks/agent-toolkit/tree/main/skills/skill-judge",
+  "target_platforms": [
+    "openai",
+    "claude",
+    "generic",
+    "agent-skills-compatible",
+    "vscode"
+  ],
+  "intent": {
+    "job_to_be_done": "Audit installed AI coding agent skills across platforms for disk footprint, three-tier static token overhead, duplicates, shadowing, broken links, global instructions, and optional read-only MCP status, then execute backup-first cleanup and measured before/after comparison.",
+    "target_users": [
+      "Multi-agent power users",
+      "SkillPort desktop and CLI maintainers"
+    ],
+    "inputs": [
+      "Local agent skill directories (~/.claude/skills, ~/.codex/skills, ~/.gemini/skills, ~/.agents/skills, etc.)",
+      "Optional project directory (--project)",
+      "Optional read-only MCP CLI probes (--check-mcp)",
+      "Optional skillport-cli --json output"
+    ],
+    "outputs": [
+      "Structured JSON audit snapshot",
+      "Human-readable Markdown audit and issue report",
+      "Backup-first archive directory with manifest.json",
+      "Measured before/after optimization comparison report"
+    ],
+    "exclusions": [
+      "Routine SkillPort skill install, sync, tag, or note operations (use skillport)",
+      "Live session remaining context checks (use harness native /status or /context)",
+      "Repository-wide prose-to-code enforcement or blinded three-arm ablation (use no-prose)",
+      "Agent permission deny-list, hook, or codebase maintainability audits (use health)",
+      "Silent deletion without archive or Central backing"
+    ]
+  },
+  "release_gates": [
+    "prior_art_research",
+    "creation_handoff",
+    "root_entrypoint_isolation",
+    "validate_skill",
+    "version_report_consistency",
+    "context_budget_validation",
+    "export_skill_ir",
+    "trigger_eval",
+    "unit_tests",
+    "secret_scan"
+  ]
+}
