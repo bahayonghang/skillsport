@@ -239,6 +239,13 @@ macro_rules! __skillport_runtime_commands {
             skills_cli_verify_update_baseline => (commands::skills_cli::skills_cli_verify_update_baseline, operation(SkillsCli, Filesystem, StartedThenTerminal)),
             skills_cli_apply_updates => (commands::skills_cli::skills_cli_apply_updates, operation(SkillsCli, Filesystem, StartedThenTerminal)),
             skills_cli_retry_update_recovery => (commands::skills_cli::skills_cli_retry_update_recovery, operation(SkillsCli, Recovery, StartedThenTerminal)),
+            skill_audit_scan => (commands::skill_audit::skill_audit_scan, runtime_only(ReadOnly)),
+            skill_audit_simulate => (commands::skill_audit::skill_audit_simulate, runtime_only(Preview)),
+            skill_audit_execute => (commands::skill_audit::skill_audit_execute, operation(SkillAudit, Filesystem, StartedThenTerminal)),
+            skill_audit_list_archives => (commands::skill_audit::skill_audit_list_archives, runtime_only(ReadOnly)),
+            skill_audit_restore_archive => (commands::skill_audit::skill_audit_restore_archive, operation(SkillAudit, Recovery, StartedThenTerminal)),
+            skill_audit_trash_archive => (commands::skill_audit::skill_audit_trash_archive, operation(SkillAudit, Filesystem, StartedThenTerminal)),
+            skill_audit_write_export => (commands::skill_audit::skill_audit_write_export, operation(SkillAudit, Filesystem, StartedThenTerminal)),
         }
     };
 }
@@ -373,6 +380,13 @@ macro_rules! __skillport_generated_commands {
             skills_cli_verify_update_baseline => commands::skills_cli::skills_cli_verify_update_baseline,
             skills_cli_apply_updates => commands::skills_cli::skills_cli_apply_updates,
             skills_cli_retry_update_recovery => commands::skills_cli::skills_cli_retry_update_recovery,
+            skill_audit_scan => commands::skill_audit::skill_audit_scan,
+            skill_audit_simulate => commands::skill_audit::skill_audit_simulate,
+            skill_audit_execute => commands::skill_audit::skill_audit_execute,
+            skill_audit_list_archives => commands::skill_audit::skill_audit_list_archives,
+            skill_audit_restore_archive => commands::skill_audit::skill_audit_restore_archive,
+            skill_audit_trash_archive => commands::skill_audit::skill_audit_trash_archive,
+            skill_audit_write_export => commands::skill_audit::skill_audit_write_export,
         }
     };
 }
@@ -508,11 +522,34 @@ mod tests {
         for command in [
             "skills_cli_preview_source",
             "skills_cli_preview_remove_global",
+            "skill_audit_simulate",
         ] {
             assert!(matches!(
                 command_policy(command).unwrap().policy,
                 CommandLogPolicy::RuntimeOnly(RuntimeOnlyReason::Preview)
             ));
+        }
+        for command in ["skill_audit_scan", "skill_audit_list_archives"] {
+            assert!(matches!(
+                command_policy(command).unwrap().policy,
+                CommandLogPolicy::RuntimeOnly(RuntimeOnlyReason::ReadOnly)
+            ));
+        }
+        for command in [
+            "skill_audit_execute",
+            "skill_audit_restore_archive",
+            "skill_audit_trash_archive",
+            "skill_audit_write_export",
+        ] {
+            let CommandLogPolicy::Operation(definition) = command_policy(command).unwrap().policy
+            else {
+                panic!("{command} must be an auditable operation");
+            };
+            assert_eq!(definition.category(), OperationCategory::SkillAudit);
+            assert_eq!(
+                definition.lifecycle(),
+                OperationLifecycle::StartedThenTerminal
+            );
         }
     }
 }

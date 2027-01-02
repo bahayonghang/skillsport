@@ -411,6 +411,7 @@ pub struct Harness {
     pub central: Entity<CentralModel>,
     pub obsidian: Entity<skillport_desktop::models::obsidian::ObsidianModel>,
     pub usage: Entity<UsageModel>,
+    pub skill_audit: Entity<skillport_desktop::models::skill_audit::SkillAuditModel>,
     pub intents: Entity<ImportIntentModel>,
     pub startup: Entity<StartupModel>,
     pub data_watch: Entity<DataWatchModel>,
@@ -441,6 +442,7 @@ impl UpdateSource for Updates {
 /// What [`mount_shell_with`] varies.
 pub struct ShellOptions {
     pub usage: Option<Arc<dyn skillport_desktop::models::usage::Source>>,
+    pub skill_audit: Option<Arc<dyn skillport_desktop::models::skill_audit::SkillAuditSource>>,
     pub obsidian: Option<Arc<dyn skillport_desktop::models::obsidian::Source>>,
     pub rules: Option<Arc<dyn skillport_desktop::models::rules::Source>>,
     pub marketplace: Option<Arc<dyn skillport_desktop::models::marketplace::Source>>,
@@ -503,6 +505,7 @@ impl Default for ShellOptions {
             central_open: None,
             dashboard: None,
             usage: None,
+            skill_audit: None,
             obsidian: None,
             rules: None,
             marketplace: None,
@@ -675,6 +678,14 @@ pub fn mount_shell_with(
             ))
         }))
     });
+    let skill_audit = cx.new(|_| {
+        use skillport_desktop::models::skill_audit::{LiveSkillAuditSource, SkillAuditModel};
+        SkillAuditModel::new(options.skill_audit.unwrap_or_else(|| {
+            Arc::new(LiveSkillAuditSource(
+                skillport_desktop::core_state::CoreState::pending(),
+            ))
+        }))
+    });
     let obsidian = cx.new(|_| {
         use skillport_desktop::models::obsidian::{CoreSource, ObsidianModel};
         ObsidianModel::new(
@@ -685,6 +696,7 @@ pub fn mount_shell_with(
     });
     let deps = ShellDeps {
         usage: usage.clone(),
+        skill_audit: skill_audit.clone(),
         obsidian: obsidian.clone(),
         rules,
         marketplace: cx.new(|_| {
@@ -771,6 +783,7 @@ pub fn mount_shell_with(
         central,
         obsidian,
         usage,
+        skill_audit,
         intents,
         startup,
         data_watch,

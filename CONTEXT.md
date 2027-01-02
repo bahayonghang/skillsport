@@ -67,6 +67,27 @@ SkillPort 支持的目标工具或平台，例如 Claude Code、Codex CLI、Curs
 
 Platform 中仍存在、但对应 Central Skill 已不存在的可写 Skill 副本。它是清理候选项；清理时只删除 Platform 侧副本，不删除 Central Skills。
 
+### Skill Audit（技能体检）
+
+Local 目标下对全局已启用/已检测 Agents（含 Universal Agents 共享目录，及可选的已登记项目只读汇总）已安装 Skills 与全局指令文件的跨平台诊断与优化视图。它汇总磁盘空间占用、三层静态 Token 预算、冗余副本、同名遮蔽冲突、长期闲置与断链/残留状态，并复用 Usage 调用事实与 Central/Archive 安全边界执行可逆优化，不输出无实证支撑的主观健康评分。
+
+### 三层静态 Token 与空间口径（Catalog / Body / Disk）
+
+Skill Audit 区分三项独立、可验证的开销指标（均明确标注为静态估算，绝不冒充模型实际账单 Token）：
+
+- **Catalog Tokens（常驻上下文开销）**：单个技能 `SKILL.md` YAML frontmatter 中 `name` 与 `description` 的静态 Token 估算，代表每轮会话常驻系统提示词的基线开销；按各读取该技能的 Agent 合并自身专属根与 Universal 共享根做 canonical 去重及碰撞裁决后分别聚合，被遮蔽项不计入常驻预算。
+- **Visibility（五态可见性）**：区分 `Automatic`（完整描述常驻注入）、`NameOnly`（仅名称常驻）、`ManualOnly`（显式禁止隐式调用，如 `disable-model-invocation: true` 或宿主配置禁用）、`Conditional`（带 `paths` 条件挂载）与 `DisabledByHost`（宿主配置关闭），多规则同命中按 `DisabledByHost > ManualOnly > Conditional > NameOnly > Automatic` 裁决。仅 `Automatic` 与 `NameOnly` 计入每轮常驻 Catalog Tokens，其余常驻开销为 `0`。
+- **Body Tokens（触发正文体量）**：单个技能去除 YAML frontmatter 后的 `SKILL.md` 正文静态 Token 估算与正文行数，代表技能被触发后按需读入上下文的体量。
+- **Disk Footprint（目录磁盘占用）**：技能目录实际文件总字节数；区分三类稳定标识——逻辑展示键（`display_key`）、实际挂载位置键（`mount_key`，多 Agent 共用 Universal `~/.agents/skills/<slug>` 时归并到同一挂载键并展示全部受影响 Agent）与物理内容键（`physical_key`，多条 symlink / Windows Junction、父目录软链形成的 `Alias` 与 Universal 共享目录按规范真实路径去重，只计 1 份物理大小）。
+
+### Skill Archive（技能归档）
+
+位于 `<app_data_dir>/archive/skills/` 的本地可逆备份目录（随 `--data-dir` / `SKILLPORT_DATA_DIR` 自动隔离）。当 Skill Audit 移除任何非 Central 托管的实体目录（包括非 Central 独立副本、与 Central 内容存在差异的平台副本以及仍保留实体文件的 Platform leftover）时，必须先完整归档并写入记录原路径、原 Agent、`link_type` 与时间戳的 `manifest.json`，再解除目标挂载，支持应用内一键恢复或移入系统回收站。Central 已托管且与母本内容一致的平台副本直接执行解绑，保留 Central 母本，不重复归档；无有效载荷的断链槽位确认后走断链清理。
+
+### Staging Dock（暂存优化栏）
+
+Skill Audit 页底部的悬浮批量操作栏。勾选待清理、归档或去重收敛（copy → symlink）的条目后，实时累计「已选数量、预计释放物理磁盘空间与预计减少每轮常驻 Tokens」，经居中毛玻璃确认弹窗逐项核对变更与备份计划后才执行写入。
+
 ### 可管理技能
 
 Platform 中 SkillPort 可以卸载或中转的技能。与之相对的是只读技能，主要来自平台自己的插件，只能查看。两者互斥，合起来是该 Platform 的全部技能。

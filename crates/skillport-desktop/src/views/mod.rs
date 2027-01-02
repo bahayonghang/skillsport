@@ -12,6 +12,7 @@ pub mod platform_targets;
 pub mod project_order;
 pub mod projects;
 pub mod settings;
+pub mod skill_audit;
 pub mod skill_document;
 pub mod skill_installations;
 pub mod skills_cli;

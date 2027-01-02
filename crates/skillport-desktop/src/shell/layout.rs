@@ -162,11 +162,11 @@ pub fn scroll_layout(
     }) + spacing::GROUP_GAP * (NavGroup::ALL.len().saturating_sub(1) as f32);
     // Zone 2 top padding (SM) + groups + Zone 2 bottom padding (MD) + 1 px Zone 2/3 divider.
     let zone2_h = spacing::SM + groups_h + spacing::MD + size::HAIRLINE;
-    // Reserve at least one section header + two rows (with XS intra-gaps) plus
-    // Zone 3 top (MD) and bottom (SM) padding before staying split; below that,
-    // collapse into combined scrolling so Zone 3 is never squished and Zone 2
-    // never pushes Ballast or Settings.
-    let min_zone3_h = spacing::MD + spacing::SM + size::NAV_ROW * 3.0 + spacing::XS * 2.0;
+    // Reserve at least one section header + one visible row (with XS intra-gap)
+    // plus Zone 3 top (MD) and bottom (SM) padding before staying split; below
+    // that, collapse into combined scrolling so Zone 3 is never squished and
+    // Zone 2 never pushes Ballast or Settings.
+    let min_zone3_h = spacing::MD + spacing::SM + size::NAV_ROW * 2.0 + spacing::XS;
 
     if available >= zone2_h + min_zone3_h {
         SidebarScrollLayout::SplitZones

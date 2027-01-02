@@ -153,13 +153,33 @@ pub struct BulkDockFrame {
 }
 
 impl BulkDockFrame {
+    /// Standalone Layer 4 floating dock frame for pages that own a custom
+    /// selection model (such as Skill Audit's `mount_key` Staging Dock) rather
+    /// than a `CardList`-backed [`BulkDock`].
+    pub fn standalone(scope: &'static str, label: impl Into<SharedString>, clear: Button) -> Self {
+        Self {
+            scope,
+            label: label.into(),
+            measure: gpui::Empty.into_any_element(),
+            items: Vec::new(),
+            clear,
+        }
+    }
+
+    /// Attach an invisible layout-measurement overlay (e.g. a `canvas`) so the
+    /// hosting page can track the dock's rendered height for clearance & toast lift.
+    pub fn measure(mut self, measure: impl IntoElement) -> Self {
+        self.measure = measure.into_any_element();
+        self
+    }
+
     /// The selected-count pill, followed by a divider.
     pub fn count(mut self, text: impl Into<SharedString>) -> Self {
         self.items.push(Item::Count(text.into()));
         self.divider()
     }
 
-    fn divider(mut self) -> Self {
+    pub fn divider(mut self) -> Self {
         self.items.push(Item::Divider);
         self
     }
@@ -203,6 +223,8 @@ impl RenderOnce for BulkDockFrame {
                 .flex_shrink_0(),
             Item::Action(slot, control) => div()
                 .flex_shrink_0()
+                .min_w_0()
+                .max_w_full()
                 .debug_selector(move || format!("{scope}-bulk-{slot}"))
                 .child(control),
         });

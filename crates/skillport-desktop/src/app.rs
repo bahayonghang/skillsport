@@ -242,6 +242,10 @@ fn open_main_window(
             ObsidianModel::new(Arc::new(CoreSource(core.clone())))
         });
         let rules = cx.new(|_| crate::models::rules::RulesModel::new(Arc::new(core.clone())));
+        let skill_audit = cx.new(|_| {
+            use crate::models::skill_audit::{LiveSkillAuditSource, SkillAuditModel};
+            SkillAuditModel::new(Arc::new(LiveSkillAuditSource(core.clone())))
+        });
         let settings =
             SettingsPageDeps::production(core, models.platforms.clone(), models.target.clone(), cx);
         let deps = ShellDeps {
@@ -249,6 +253,7 @@ fn open_main_window(
             rules,
             marketplace: models.marketplace,
             usage: models.usage,
+            skill_audit,
             skills_cli: models.skills_cli,
             dashboard,
             central: models.central,

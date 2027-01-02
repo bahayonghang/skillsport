@@ -489,3 +489,116 @@ fn parser_requires_explicit_sync_scope() {
     ]);
     assert!(parsed.is_ok());
 }
+
+#[test]
+fn parser_accepts_audit_flags_and_rejects_invalid_values() {
+    let defaults = Cli::try_parse_from(["skillport-cli", "audit"]).unwrap();
+    assert!(defaults.data_dir.is_none());
+    match defaults.command {
+        TopCommand::Audit(args) => {
+            assert!(args.agents.is_empty());
+            assert_eq!(args.source, audit::AuditSourceFilter::All);
+            assert!(args.issues.is_empty());
+            assert_eq!(args.unused_days, 30);
+            assert!(!args.include_projects);
+            assert!(args.output.is_none());
+            assert!(!args.no_redact_home);
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    let full = Cli::try_parse_from([
+        "skillport-cli",
+        "--json",
+        "audit",
+        "--data-dir",
+        "isolated-data",
+        "--agent",
+        "codex",
+        "--agent",
+        "claude-code",
+        "--source",
+        "plugin",
+        "--issue",
+        "stale",
+        "--issue",
+        "heavy-disk",
+        "--unused-days",
+        "60",
+        "--include-projects",
+        "--output",
+        "snap.json",
+        "--no-redact-home",
+    ])
+    .unwrap();
+    assert!(full.json);
+    assert_eq!(full.data_dir, Some(PathBuf::from("isolated-data")));
+    match full.command {
+        TopCommand::Audit(args) => {
+            assert_eq!(args.agents, ["codex", "claude-code"]);
+            assert_eq!(args.source, audit::AuditSourceFilter::Plugin);
+            assert_eq!(
+                args.issues,
+                [
+                    audit::AuditIssueFilter::Stale,
+                    audit::AuditIssueFilter::HeavyDisk
+                ]
+            );
+            assert_eq!(args.unused_days, 60);
+            assert!(args.include_projects);
+            assert_eq!(args.output, Some(PathBuf::from("snap.json")));
+            assert!(args.no_redact_home);
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    assert!(Cli::try_parse_from(["skillport-cli", "audit", "--unused-days", "45"]).is_err());
+    assert!(Cli::try_parse_from(["skillport-cli", "audit", "--source", "bogus"]).is_err());
+    assert!(Cli::try_parse_from(["skillport-cli", "audit", "--issue", "bogus"]).is_err());
+}
+
+#[test]
+fn success_envelope_carries_warnings_and_audit_labels_are_distinct() {
+    let output = CommandOutput {
+        data: json!({ "schema_version": 2 }),
+        partial: false,
+        action: "audit",
+        warnings: vec!["[.claude/settings.json] (config_parse_failed) malformed".to_string()],
+    };
+    let encoded = serde_json::to_value(SuccessEnvelope {
+        schema_version: 1,
+        ok: true,
+        data: output.data,
+        warnings: output.warnings,
+    })
+    .unwrap();
+    assert_eq!(
+        encoded["warnings"],
+        json!(["[.claude/settings.json] (config_parse_failed) malformed"])
+    );
+    assert_eq!(success_label(Language::En, "audit"), "Skill audit result");
+    assert_eq!(success_label(Language::Zh, "audit"), "技能体检结果");
+    assert_ne!(
+        success_label(Language::En, "audit"),
+        success_label(Language::En, "list")
+    );
+    assert_ne!(
+        success_label(Language::Zh, "audit"),
+        success_label(Language::Zh, "list")
+    );
+    assert_ne!(
+        success_label(Language::En, "audit"),
+        success_label(Language::En, "sync")
+    );
+}
+
+#[test]
+fn audit_utc_timestamp_formatting_matches_chrono() {
+    for ms in [0_i64, 1_709_164_800_000_i64, 1_798_866_807_123_i64] {
+        let expected = chrono::DateTime::from_timestamp_millis(ms)
+            .unwrap()
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string();
+        assert_eq!(audit::format_utc_rfc3339(ms), expected);
+    }
+}

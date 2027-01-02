@@ -32,6 +32,7 @@ pub mod rules;
 pub mod saved_views;
 pub mod scanner;
 pub mod settings;
+pub mod skill_audit;
 pub mod skill_update_inventory;
 pub mod skills;
 pub mod skills_cli;

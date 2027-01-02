@@ -3024,7 +3024,7 @@ fn cross_window_sole_3px_accent_bar_on_settings_direct_and_via_ballast(cx: &mut 
             ..ShellOptions::default()
         },
     );
-    let all_indicators: [(&str, &str); 15] = [
+    let all_indicators: [(&str, &str); 16] = [
         ("nav-dashboard", "nav-dashboard-indicator"),
         ("nav-central", "nav-central-indicator"),
         ("nav-collections", "nav-collections-indicator"),
@@ -3033,6 +3033,7 @@ fn cross_window_sole_3px_accent_bar_on_settings_direct_and_via_ballast(cx: &mut 
         ("nav-obsidian", "nav-obsidian-indicator"),
         ("nav-rules", "nav-rules-indicator"),
         ("nav-usage", "nav-usage-indicator"),
+        ("nav-skill-audit", "nav-skill-audit-indicator"),
         ("nav-logs", "nav-logs-indicator"),
         ("nav-settings", "nav-settings-indicator"),
         (

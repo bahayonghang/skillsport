@@ -133,11 +133,12 @@ fn retain_drops_missing_routes_and_falls_back() {
 }
 
 #[test]
-fn nav_groups_list_nine_unique_entries() {
+fn nav_groups_list_ten_unique_entries() {
     let routes: Vec<&Route> = NavGroup::ALL.iter().flat_map(|g| g.routes()).collect();
-    assert_eq!(routes.len(), 9);
+    assert_eq!(routes.len(), 10);
+    assert!(routes.contains(&&Route::SkillAudit));
     let mut slugs: Vec<&str> = routes.iter().map(|r| r.slug()).collect();
     slugs.sort_unstable();
     slugs.dedup();
-    assert_eq!(slugs.len(), 9);
+    assert_eq!(slugs.len(), 10);
 }

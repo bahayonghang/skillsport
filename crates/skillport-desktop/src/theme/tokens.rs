@@ -768,6 +768,8 @@ pub mod dashboard;
 pub mod palette;
 /// Settings page geometry (`DESIGN.md` "Layout"; W2-17).
 pub mod settings;
+/// Skill Audit workbench geometry (SkillPort 2.11).
+pub mod skill_audit;
 /// Smooth-scroll container and overlay scrollbar geometry.
 pub mod smooth_scroll;
 /// Skill usage page geometry.

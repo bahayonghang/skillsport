@@ -33,6 +33,7 @@ pub(super) fn presentation(page: ListPage, cx: &App) -> Presentation {
 /// The page views the shell keeps alive.
 pub struct Pages {
     pub(super) usage: Entity<super::usage::Page>,
+    skill_audit: Entity<super::skill_audit::Page>,
     logs: super::logs::Slot,
     obsidian: super::obsidian::Slot,
     rules: super::rules::Slot,
@@ -57,6 +58,7 @@ impl Pages {
         intents: Entity<crate::models::import_intent::ImportIntentModel>,
         projects: super::projects::Slot,
         usage: Entity<crate::models::usage::UsageModel>,
+        skill_audit: Entity<crate::models::skill_audit::SkillAuditModel>,
         obsidian: super::obsidian::Slot,
         rules: Entity<crate::models::rules::RulesModel>,
         skills_cli: Entity<crate::models::skills_cli::SkillsCliModel>,
@@ -97,6 +99,8 @@ impl Pages {
             }),
             projects,
             usage: cx.new(|cx| super::usage::Page::new(usage, target.clone(), window, cx)),
+            skill_audit: cx
+                .new(|cx| super::skill_audit::Page::new(skill_audit, target.clone(), window, cx)),
             logs: super::logs::Slot::new(core.clone(), target.clone()),
             obsidian,
             rules: super::rules::Slot::new(rules, target.clone()),
@@ -159,6 +163,9 @@ impl Pages {
         self.usage.update(cx, |page, cx| {
             page.layout(matches!(route, Route::Usage), content_width, cx)
         });
+        self.skill_audit.update(cx, |page, cx| {
+            page.layout(matches!(route, Route::SkillAudit), content_width, cx)
+        });
         let visible = matches!(route, Route::Dashboard);
         self.dashboard
             .update(cx, |page, cx| page.layout(visible, content_width, cx));
@@ -166,6 +173,7 @@ impl Pages {
             Route::Central => self.central.read(cx).toast_bottom_offset(cx),
             Route::Platform(id) => self.platform.toast_bottom_offset(id, cx),
             Route::Project(id) => self.projects.toast_bottom_offset(id, cx),
+            Route::SkillAudit => self.skill_audit.read(cx).toast_bottom_offset(cx),
             _ => gpui::Pixels::ZERO,
         };
         crate::ui::set_toast_bottom_offset(dock_offset, window, cx);
@@ -179,6 +187,7 @@ impl Pages {
         }
         match route {
             Route::Usage => self.usage.clone().into_any_element(),
+            Route::SkillAudit => self.skill_audit.clone().into_any_element(),
             Route::Collections => self.collections.clone().into_any_element(),
             Route::Projects | Route::Project(_) => self.projects.render(route, window, cx),
             Route::Platform(id) => self.platform.render(id, window, cx),

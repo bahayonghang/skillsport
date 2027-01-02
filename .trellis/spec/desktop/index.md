@@ -20,5 +20,6 @@
 - [Rules](rules.md) 管理本机规则、草稿、工具接管与恢复。
 - [Obsidian](obsidian.md) 规定 Local Vault、来源校验和导入边界。
 - [技能使用](usage.md) 规定目标、排名、热力图与解除链接。
+- [技能体检（Skill Audit）](skill-audit.md) 规定 Local 边界、五态可见性展示、暂存净变化、5 组审阅弹窗与归档恢复。
 - [操作日志与诊断](operation-logs.md) 规定日志查询、关联、导出、清理和目标恢复。
 - [设置和外观](settings-structure.md) 规定分类、搜索、偏好、字体与材质。

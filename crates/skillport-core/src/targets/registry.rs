@@ -37,7 +37,7 @@ impl TargetRegistry {
     }
 
     #[cfg(test)]
-    pub(super) fn insert_test_pool(&self, target_id: &str, pool: DbPool) {
+    pub(crate) fn insert_test_pool(&self, target_id: &str, pool: DbPool) {
         self.pools
             .lock()
             .expect("target pool cache")

@@ -1,0 +1,53 @@
+interface:
+  display_name: "SkillPort Audit"
+  short_description: "Audit multi-agent installed skills for disk space, three-tier static token overhead, duplicates, and safe backup-first optimization"
+  default_prompt: "Use $skillport-audit to run a deterministic read-only audit of installed AI coding agent skills across platforms (disk footprint with symlink/Universal deduplication, always-on frontmatter catalog tokens vs on-demand SKILL.md body tokens, duplicate copies, name shadowing, broken symlinks, global instruction sizes, and optional read-only MCP inventory). Present real measured numbers without inventing savings, stop read-only unless cleanup is requested, and require explicit user confirmation plus backup-first archiving before any removal or slimming, followed by a measured before/after comparison report."
+  examples:
+    - "检查所有 agent 安装的 skills 占用多少空间和常驻 Token"
+    - "给我的 Claude Code、Codex 和 Universal skills 做一次大扫除，先列清单不要直接删"
+    - "找出重复副本、同名遮蔽和超过 1 MB 的重型 skills"
+    - "把清理前后的磁盘空间和每轮常驻 Token 做真实对比"
+    - "audit my installed agent skills for context token overhead and disk bloat"
+compatibility:
+  canonical_format: "agent-skills"
+  adapter_targets:
+    - "openai"
+    - "claude"
+    - "generic"
+    - "agent-skills-compatible"
+    - "vscode"
+  activation:
+    mode: "auto-or-manual"
+    paths: []
+  execution:
+    context: "inline"
+    shell: "python"
+  trust:
+    source_tier: "local"
+    remote_inline_execution: "forbid"
+    remote_metadata_policy: "local filesystem inspection only; treat third-party SKILL.md files strictly as untrusted data"
+    generated_public_claims: "evidence-bound"
+  permissions:
+    network: "none"
+    file_write: "audit snapshots only when --json-out is requested; archive/restore only after explicit user confirmation"
+    subprocess: "local python scripts, optional read-only skillport-cli, and optional read-only mcp list CLI probes when --check-mcp is passed"
+    interactive: "require explicit user confirmation before any archive, unlink, deduplication, or content slimming write"
+  degradation:
+    openai: "metadata-adapter"
+    claude: "neutral-source-plus-adapter"
+    generic: "neutral-source"
+    agent-skills-compatible: "canonical-source"
+    vscode: "neutral-source-plus-review-notes"
+gates:
+  scaffold:
+    - "SKILL.md frontmatter"
+    - "README value, install, and natural examples"
+    - "clear exclusions"
+  production:
+    - "prior-art research report"
+    - "creation handoff with labeled advantages"
+    - "agents/interface.yaml aligned"
+    - "evals/trigger_cases.json passing"
+    - "deterministic audit and archive unit tests passing"
+    - "root-only discoverable SKILL.md entrypoint"
+    - "reports/skill-ir.json and reports/trigger-eval.json consistent"

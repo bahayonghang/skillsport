@@ -19,6 +19,7 @@ pub enum Route {
     Vault(SharedString),
     Rules,
     Usage,
+    SkillAudit,
     OperationLogs,
     Settings,
     /// `platform/:agentId` (the Universal group uses `universal-agents`).
@@ -45,7 +46,12 @@ impl NavGroup {
         match self {
             Self::Library => &[Route::Dashboard, Route::Central, Route::Collections],
             Self::Sources => &[Route::Marketplace, Route::SkillsCli, Route::Obsidian],
-            Self::Insights => &[Route::Rules, Route::Usage, Route::OperationLogs],
+            Self::Insights => &[
+                Route::Rules,
+                Route::Usage,
+                Route::SkillAudit,
+                Route::OperationLogs,
+            ],
         }
     }
 }
@@ -80,6 +86,7 @@ impl Route {
             Self::Obsidian | Self::Vault(_) => "obsidian",
             Self::Rules => "rules",
             Self::Usage => "usage",
+            Self::SkillAudit => "skill-audit",
             Self::OperationLogs => "logs",
             Self::Settings => "settings",
             Self::Platform(_) => "platform",

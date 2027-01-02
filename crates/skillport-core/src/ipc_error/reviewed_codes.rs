@@ -172,6 +172,17 @@ pub const REVIEWED_IPC_ERROR_CODES: &[&str] = &[
     "skills_cli.update_stale",
     "skills_cli.update_topology_conflict",
     "skills_cli.update_unsupported",
+    "skill_audit.archive_not_found",
+    "skill_audit.db",
+    "skill_audit.destination_exists",
+    "skill_audit.invalid_archive_id",
+    "skill_audit.invalid_archive_manifest",
+    "skill_audit.invalid_unused_days",
+    "skill_audit.io",
+    "skill_audit.local_only",
+    "skill_audit.lock_busy",
+    "skill_audit.trash_failed",
+    "skill_audit.unsafe_path",
     "startup.rebuild_unavailable",
     "storage.unavailable",
     "usage.remote_permission",
@@ -258,6 +269,27 @@ pub(super) fn direct_public_message(code: &str) -> Option<&'static str> {
         "resource.conflict" => Some("The requested resource conflicts with existing data."),
         "resource.not_found" => Some("The requested resource was not found."),
         "runtime.desktop_required" => Some("This operation requires the Tauri desktop runtime."),
+        "skill_audit.archive_not_found" => Some("The requested skill archive was not found."),
+        "skill_audit.db" => Some("The skill audit database query failed."),
+        "skill_audit.destination_exists" => {
+            Some("The original skill path already exists and cannot be overwritten.")
+        }
+        "skill_audit.invalid_archive_id" => Some("The skill archive identifier is invalid."),
+        "skill_audit.invalid_archive_manifest" => {
+            Some("The skill archive manifest is invalid or corrupted.")
+        }
+        "skill_audit.invalid_unused_days" => {
+            Some("The unused days threshold must be 30, 60, or 90.")
+        }
+        "skill_audit.io" => Some("The skill audit file operation failed."),
+        "skill_audit.local_only" => Some("Skill audit is available for the Local target only."),
+        "skill_audit.lock_busy" => Some("Another local skill operation is running. Try again."),
+        "skill_audit.trash_failed" => {
+            Some("The skill archive could not be moved to the system trash.")
+        }
+        "skill_audit.unsafe_path" => {
+            Some("The target path is outside the allowed skill or archive directory.")
+        }
         "storage.unavailable" => Some("Storage is unavailable."),
         "usage.remote_permission" => Some("Remote usage refresh failed because access was denied."),
         "usage.remote_protocol" => {

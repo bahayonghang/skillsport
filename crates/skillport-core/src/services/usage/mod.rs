@@ -24,7 +24,7 @@ pub mod refresh_page;
 mod scan_flight;
 mod unused;
 
-pub use enrichment::UsageSkillMatchStatus;
+pub use enrichment::{estimate_static_tokens, UsageSkillMatchStatus};
 pub use error::{UsageError, UsageRemoteKind};
 pub use file_cache::ProviderFileCache;
 pub use notify::refresh_local_and_notify;

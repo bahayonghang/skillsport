@@ -21,6 +21,7 @@ pub enum OperationCategory {
     PortableState,
     Usage,
     SkillsCli,
+    SkillAudit,
 }
 
 impl OperationCategory {
@@ -45,6 +46,7 @@ impl OperationCategory {
             Self::PortableState => "portable_state",
             Self::Usage => "usage",
             Self::SkillsCli => "skills_cli",
+            Self::SkillAudit => "skill_audit",
         }
     }
 }

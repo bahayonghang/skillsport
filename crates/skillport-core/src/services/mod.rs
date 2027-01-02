@@ -32,6 +32,7 @@ pub mod saved_views;
 pub mod scanner;
 pub mod serde_helpers;
 pub mod settings;
+pub mod skill_audit;
 pub mod skills_cli;
 pub mod startup;
 pub mod tag_groups;
