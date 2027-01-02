@@ -223,6 +223,8 @@ impl RenderOnce for BulkDockFrame {
                 .flex_shrink_0(),
             Item::Action(slot, control) => div()
                 .flex_shrink_0()
+                .min_w_0()
+                .max_w_full()
                 .debug_selector(move || format!("{scope}-bulk-{slot}"))
                 .child(control),
         });

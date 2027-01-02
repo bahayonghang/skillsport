@@ -8,7 +8,7 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
 |---|---|---|
 | `crates/skillport-desktop/` | 2.1 Rust + GPUI desktop (`skillport` binary), Kubai Icons adapter (`ui/kubai_icon.rs`), and bundled locales/catalog assets | [Desktop routes](#desktop-routes), `assets/locales/`, `assets/marketplace.json`, `THIRD-PARTY-NOTICES.txt`, [desktop contracts](.trellis/spec/desktop/index.md) |
 | `crates/skillport-core/` | UI-free Rust domain core (no `tauri*`/`gpui*` deps) | `operations/`, `services/`, `db/`, `cli_api/`, `paths.rs`, `events.rs` (`CoreEvent`, `EventSink`), `examples/perf_fixture/` (5k / 10k perf fixture generator, W0-07) |
-| `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `tests/cli_api_e2e.rs` |
+| `crates/skillport-cli/` | `skillport-cli` binary over `skillport-core` | `src/lib.rs`, `src/audit.rs`, `tests/cli_api_e2e.rs` |
 | `crates/skillport-release-verifier/` | Standalone updater signature verifier | `src/main.rs` |
 | `packaging/` | Shared icons (`packaging/icons/`), vendored Windows NSIS/WiX templates & identities, macOS/Linux cargo-packager configs | `icons/`, `windows/skillport.json`, `macos/cargo-packager.json`, `linux/cargo-packager.json` |
 | `scripts/` | Version, CI, docs, GPUI build, perf, release helpers, and Node 26 contract tests | `check/run-ci.mjs`, `check/sync-version.mjs`, `build/gpui.mjs`, `perf/windows_check.py`, `release/`, `tests/` |
@@ -28,6 +28,12 @@ Use this file for navigation. It is not a replacement for behavior rules in `AGE
   `AppState::run_on_active_target`. Golden rows: `operation_runner/golden_tests.rs`.
 - `crates/skillport-core/src/services/installation/` owns Centralization and install/uninstall transport.
 - `crates/skillport-core/src/services/rules/` owns Local rule files, import backups, file symlinks, and recovery.
+- `crates/skillport-core/src/services/skill_audit/` and `crates/skillport-core/src/operations/skill_audit.rs` own
+  Local-only multi-agent Skill Audit scanning (three-key separation, five-state visibility precedence, ordered
+  multi-root collision, Claude/Codex 8 KB budget, body-only 500-line rule, Agent ↔ Usage `source` mapping),
+  `simulate_batch_plan`, TOCTOU-verified batch execution under `CentralMutationLock`, and two-layer Skill Archive
+  (`archive/skills/`). Registered in `ipc_registry.rs`; companion optimization skill lives in `skills/skillport-audit/`.
+  See [Backend Skill Audit contract](.trellis/spec/backend/skill-audit.md).
 - `crates/skillport-core/src/db/` owns SQLite schema and repositories; read the backend spec index before
   changing migrations or persistence.
 - `crates/skillport-core/src/paths.rs` is the path-policy source for Central, Universal Agents, database, and
@@ -48,14 +54,14 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Navigation | `shell/{app_shell,pages,route,title_bar,sidebar,ballast,layout,nav_entries,target_switcher}.rs`, `models/target.rs` |
 | Search and shortcuts | `shell/{palette,search,shortcuts,shortcuts_sheet}.rs`, `PaletteAction`, `--perf-search` |
 | Settings | `shell/settings/` (`search_results.rs` for cross-tab live search), `views/settings/`, `models/{settings,settings_data}.rs`, `ui/setting_card.rs` |
-| Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/controls,tokens/ballast,tokens/markdown,tokens/size,typography,markdown,kit,motion}.rs` |
+| Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/controls,tokens/ballast,tokens/markdown,tokens/size,tokens/skill_audit,typography,markdown,kit,motion}.rs` |
 | Shared controls | `ui/{button,external_link,ballast,nav,page_header,dialog,choice,segmented,semantic_icons}.rs` (`external_link.rs` isolates the sole allowed `.cursor_pointer()` boundary; `ballast.rs` renders the Zone 4 sidebar status bar), `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `ui/virtual_list.rs` (fixed-row list; `ListRow` makes rows as wide as the list), `gallery/` (debug `--gallery`) |
 | Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` + `list/rows.rs` (virtual `CardList`, body clicks, selection and keyboard; row drawing), `columns.rs` (List columns a scenario declares), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs`, `tests/ui_skill_card/` |
 | Central | `shell/central/` toolbar, facets, bulk dock actions (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `shell/app_shell/perf_run.rs`, `--perf-report`, `--perf-page`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
-| Crate tests | `tests/support/shell.rs`, `tests/shell_*.rs`, `tests/ui_*.rs`, `tests/{style_guard,design_drift,contrast,settings_wide_layout,central_page,central_facets,central_updates,shortcuts_keymap}.rs` |
+| Crate tests | `tests/support/shell.rs`, `tests/shell_*.rs`, `tests/ui_*.rs`, `tests/{style_guard,design_drift,contrast,settings_wide_layout,central_page,central_facets,central_updates,shortcuts_keymap,skill_audit_page,skill_audit_staging,skill_audit_scaled}.rs` |
 
 - GPUI starts at Dashboard. See `crates/skillport-desktop/src/shell/route.rs` for
   startup and scripted Central scenarios, `shell/dashboard/` for the panels,
@@ -86,6 +92,21 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   See `tests/usage_{page,page_scaled,table_scaled,core}.rs` and `tests/usage_page/`
   for mounted interactions and isolated linker checks, and the
   [Usage contract](.trellis/spec/desktop/usage.md).
+- GPUI Skill Audit starts in `crates/skillport-desktop/src/shell/skill_audit/mod.rs`.
+  `shell/skill_audit/` splits page states (`page.rs`), the 4-segment flat KPI strip (`kpi.rs`),
+  Agent scope bar with `> 8 KB` truncation badge, 6-issue filters and global instructions (`filters.rs`),
+  aligned virtualized table and responsive column collapse (`table.rs`, `columns.rs`), right-hand
+  inspector (`inspector.rs`), Layer 4 floating `StagingDock` via `ui::BulkDockFrame::standalone`
+  (`staging_dock.rs`), 5-group frosted review modal (`review_dialog.rs`), Archive History modal
+  (`archive_dialog.rs`), and report export (`export.rs`).
+  `models/skill_audit.rs` and `models/skill_audit/{archives,source,staging}.rs` own Local-only
+  gating, generation-stamped scans, `mount_key` staging with auto `reconcile`, `simulate_batch_plan`
+  net deltas, lock-protected execution/retry, and archives. Pure filtering, sorting, formatting,
+  layout math (`940 px` split), prompt generation, and snapshot export live in `views/skill_audit/`,
+  with geometry tokens in `theme/tokens/skill_audit.rs`.
+  Mounted regressions live in `tests/skill_audit_{page,staging,scaled}.rs` (plus `tests/contrast.rs`
+  and `tests/design_drift.rs`). See the [Skill Audit contract](.trellis/spec/desktop/skill-audit.md)
+  and [Backend Skill Audit contract](.trellis/spec/backend/skill-audit.md).
 - GPUI Skills CLI lives in `crates/skillport-desktop/src/{shell,models,views}/skills_cli.rs`
   and the matching subdirectories. See [Local-only behavior](.trellis/spec/desktop/skills-cli.md)
   and `crates/skillport-desktop/tests/skills_cli_page.rs`.
@@ -267,6 +288,7 @@ children with `ui::sensitive_content` before paint, never by redacting a capture
 | Other former panels | `shell/projects/{install,install_many}.rs`, `shell/rules/review.rs` (also confirmations), `shell/skills_cli/surface.rs`, `shell/settings/platforms.rs` (manager and editor) | `projects_page`, `rules_page`, `skills_cli_page`, `shell_settings` |
 | Remaining shell dialogs | `shell/{onboarding,palette,collections/batch,collections/editor,collections/picker,logs/detail,logs/toolbar,projects/batch,projects/locations,projects/manage,projects/removal,usage/unused}.rs` | `shell_startup`, `shell_palette`, `collections_page`, `logs_page`, `projects_page`, `usage_page` |
 | Settings and secrets | `shell/settings/{integrations,shared,sources,sync,target_form}.rs` | `shell_settings`, `ui_text_input` |
+| Skill Audit | `shell/skill_audit/{review_dialog,archive_dialog}.rs` | `skill_audit_staging` |
 | Gallery without the shell | `gallery/mod.rs` (`--gallery-page=3`, `--gallery-open=dialog` or `--gallery-open=details`) | `ui_overlay` and the isolated debug Gallery |
 
 Menus, selects, the font picker, tooltips, toasts and the bulk dock are nonmodal.

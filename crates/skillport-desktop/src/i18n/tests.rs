@@ -234,11 +234,19 @@ fn skill_audit_locales_exist_and_forbid_em_dash() {
         catalog.t(Zh, crate::i18n::keys::nav::skillAudit),
         "技能体检"
     );
-    let mut count = 0usize;
+    let mut audit_count = 0usize;
+    let mut backend_audit_error_count = 0usize;
     for (path, en, zh) in catalog.entries() {
-        if path == "nav.skillAudit" || path.starts_with("skillAudit.") {
-            count += 1;
+        let is_skill_audit = path == "nav.skillAudit" || path.starts_with("skillAudit.");
+        let is_backend_audit_error = path.starts_with("backendErrors.skill_audit.");
+        let is_any_backend_error = path.starts_with("backendErrors.");
+        if is_skill_audit || is_any_backend_error {
             let zh = zh.unwrap_or_else(|| panic!("missing zh translation for {path}"));
+            assert_eq!(
+                placeholders(en),
+                placeholders(zh),
+                "placeholder drift in {path}"
+            );
             assert!(
                 !en.contains('\u{2014}'),
                 "U+2014 em-dash forbidden in en locale key {path}: {en:?}"
@@ -248,9 +256,19 @@ fn skill_audit_locales_exist_and_forbid_em_dash() {
                 "U+2014 em-dash forbidden in zh locale key {path}: {zh:?}"
             );
         }
+        if is_skill_audit {
+            audit_count += 1;
+        }
+        if is_backend_audit_error {
+            backend_audit_error_count += 1;
+        }
     }
     assert!(
-        count > 30,
-        "expected full skillAudit locale set, got {count}"
+        audit_count > 30,
+        "expected full skillAudit locale set, got {audit_count}"
+    );
+    assert!(
+        backend_audit_error_count >= 11,
+        "expected all backendErrors.skill_audit.* keys, got {backend_audit_error_count}"
     );
 }

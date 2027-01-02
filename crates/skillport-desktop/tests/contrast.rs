@@ -11,7 +11,7 @@ use skillport_desktop::theme::contrast::{
 use skillport_desktop::theme::tokens::{
     BallastTone, MarkdownAlertTone, Role, Tint, Tokens, DARK_GLASS_CEILING, LIGHT_GLASS_FLOOR,
 };
-use skillport_desktop::ui::{button_palette, ButtonVariant, GlyphIconButton};
+use skillport_desktop::ui::{button_palette, ButtonVariant, GlyphIconButton, Tone};
 use support::design_md::{design_md, palette_tables, parse_color};
 
 fn chains() -> [(&'static str, Tokens); 4] {
@@ -943,5 +943,317 @@ fn chains_reproduce_the_measured_design_md_tables() {
         mismatches.is_empty(),
         "contrast table drift:\n{}",
         mismatches.join("\n")
+    );
+}
+
+/// Four-chain contrast gate for Skill Audit surfaces, chips, StagingDock,
+/// proportional file-size bars, and frosted Review / Archive modals (`TKR-16`),
+/// explicitly preserving `ButtonVariant` transparent-button (`Tint::TRANSPARENT`)
+/// and shared modal `scrim()` exceptions.
+#[test]
+fn skill_audit_four_chains_pass_contrast_gates() {
+    let mut failures = Vec::new();
+    let mut checked = 0;
+
+    for (chain, tokens) in chains() {
+        let mut gate = Gate {
+            chain,
+            failures: Vec::new(),
+            checked: 0,
+        };
+        let window = tokens.window_bg;
+        let content_ground = ground(&tokens, Role::ContentBg);
+        let card_ground = ground(&tokens, Role::CardBg);
+
+        // 1. Segmented KPI strip (`card-bg` over `window-bg`):
+        // display metrics (`ink`), labels/subtitles (`muted`), clean/negative delta
+        // (`accent-text`), positive staged delta (`warning-text`), `> 8 KB` danger (`danger`).
+        for role in [
+            Role::Ink,
+            Role::Muted,
+            Role::AccentText,
+            Role::WarningText,
+            Role::Danger,
+        ] {
+            gate.check(
+                role.name(),
+                tokens.get(role),
+                "audit-kpi",
+                card_ground,
+                TEXT_MIN,
+            );
+        }
+
+        // 2. Agent scope strip pills & `> 8 KB` truncation chip + warnings strip on `content-bg`.
+        gate.check_buttons(&tokens, "audit-agent-strip", content_ground);
+        gate.check(
+            "danger-dot",
+            tokens.danger,
+            "audit-agent-strip",
+            content_ground,
+            NON_TEXT_MIN,
+        );
+        gate.check(
+            "warning-dot",
+            tokens.warning_text,
+            "audit-agent-strip",
+            content_ground,
+            NON_TEXT_MIN,
+        );
+        let (danger_wash, danger_fg) = Tone::Danger.colors(&tokens);
+        gate.check(
+            "truncation-chip-fg",
+            danger_fg,
+            "audit-truncation-chip/content-bg",
+            danger_wash.over(content_ground),
+            TEXT_MIN,
+        );
+        let (warn_wash, warn_fg) = Tone::Warning.colors(&tokens);
+        gate.check(
+            "warnings-strip-fg",
+            warn_fg,
+            "audit-warnings-strip/content-bg",
+            warn_wash.over(content_ground),
+            TEXT_MIN,
+        );
+
+        // 3. Table rows (resting, hovered, selected) & visibility/mount/issue badges on `card-bg`.
+        let row_hover = tokens.hover.over(card_ground);
+        let row_selected = tokens.accent_wash.over(card_ground);
+        for (state_label, bg) in [
+            ("audit-row/rest", card_ground),
+            ("audit-row/hover", row_hover),
+            ("audit-row/selected", row_selected),
+        ] {
+            for role in [
+                Role::Ink,
+                Role::Muted,
+                Role::AccentText,
+                Role::WarningText,
+                Role::Danger,
+            ] {
+                gate.check(role.name(), tokens.get(role), state_label, bg, TEXT_MIN);
+            }
+            gate.check(
+                "control-edge",
+                tokens.control_edge,
+                state_label,
+                bg,
+                NON_TEXT_MIN,
+            );
+            gate.check("focus-ring", tokens.accent, state_label, bg, NON_TEXT_MIN);
+        }
+        for tone in [
+            Tone::Success,
+            Tone::Info,
+            Tone::Secondary,
+            Tone::Warning,
+            Tone::Danger,
+            Tone::Neutral,
+        ] {
+            let (wash, fg) = tone.colors(&tokens);
+            let label = format!("audit-chip-{tone:?}/card-bg");
+            gate.check("chip-fg", fg, &label, wash.over(card_ground), TEXT_MIN);
+        }
+
+        // 4. Inspector Top-5 proportional bar track (`pressed.over(chart_canvas)`) + `accent` fill.
+        let file_bar_track = tokens.pressed.over(tokens.chart_canvas());
+        assert!(
+            file_bar_track.is_opaque(),
+            "{chain}: file bar track must stay alpha == 1.0, got {file_bar_track}"
+        );
+        gate.check(
+            "file-bar-accent",
+            tokens.accent,
+            "audit-file-bar-track",
+            file_bar_track,
+            NON_TEXT_MIN,
+        );
+
+        // 5. Layer 4 StagingDock (`BulkDockFrame::standalone`): `notice_surface` over arbitrary
+        // scrolling content, `flyout_accent_pill`, shared-agents info badge, positive `+N` warning
+        // delta, and all button variants (preserving `Tint::TRANSPARENT` Ghost buttons).
+        let pill_bg = tokens.flyout_accent_pill();
+        assert!(
+            pill_bg.is_opaque(),
+            "{chain}: audit StagingDock pill must be alpha == 1.0, got {pill_bg}"
+        );
+        gate.check(
+            "accent-text",
+            tokens.accent_text,
+            "audit-staging-dock/pill",
+            pill_bg,
+            TEXT_MIN,
+        );
+        for (under_name, under) in [
+            ("black", Tint::solid(0x000000)),
+            ("white", Tint::solid(0xFFFFFF)),
+            ("window", window),
+        ] {
+            let dock_bg = tokens.notice_surface().over(under);
+            let dock_label = format!("audit-staging-dock/{under_name}");
+            for role in [Role::Ink, Role::Muted, Role::AccentText, Role::WarningText] {
+                gate.check(
+                    role.name(),
+                    tokens.get(role),
+                    &dock_label,
+                    dock_bg,
+                    TEXT_MIN,
+                );
+            }
+            let (info_wash, info_fg) = Tone::Info.colors(&tokens);
+            gate.check(
+                "shared-badge-fg",
+                info_fg,
+                &format!("audit-staging-dock-shared/{under_name}"),
+                info_wash.over(dock_bg),
+                TEXT_MIN,
+            );
+            gate.check(
+                "control-edge",
+                tokens.control_edge,
+                &dock_label,
+                dock_bg,
+                NON_TEXT_MIN,
+            );
+            gate.check(
+                "focus-ring",
+                tokens.accent,
+                &dock_label,
+                dock_bg,
+                NON_TEXT_MIN,
+            );
+            gate.check_buttons(&tokens, &dock_label, dock_bg);
+        }
+
+        // 6. 5-group Review & Execute modal and Archive History dialog across both
+        // `dialog_surface` fallback extrema and polarity-clamped `dialog_glass_surface`
+        // paired with `modal_card_surface` + `surface_hairline(dialog_ground())`.
+        let fallback_grounds = [
+            ("audit-modal-fallback/black", Tint::solid(0x000000)),
+            ("audit-modal-fallback/white", Tint::solid(0xFFFFFF)),
+            ("audit-modal-fallback/reference", window),
+        ];
+        for (label, under) in fallback_grounds {
+            let dialog_bg = tokens.dialog_surface().over(tokens.scrim().over(under));
+            let card_bg = tokens.modal_card_surface().over(dialog_bg);
+            for (surface_name, bg) in [(label, dialog_bg), (&format!("{label}/card"), card_bg)] {
+                for role in [
+                    Role::Ink,
+                    Role::Muted,
+                    Role::AccentText,
+                    Role::WarningText,
+                    Role::Danger,
+                    Role::InfoText,
+                    Role::SecondaryText,
+                ] {
+                    gate.check(role.name(), tokens.get(role), surface_name, bg, TEXT_MIN);
+                }
+                for tone in [
+                    Tone::Success,
+                    Tone::Warning,
+                    Tone::Danger,
+                    Tone::Info,
+                    Tone::Secondary,
+                ] {
+                    let (wash, fg) = tone.colors(&tokens);
+                    gate.check(
+                        "modal-chip-fg",
+                        fg,
+                        &format!("{surface_name}/chip-{tone:?}"),
+                        wash.over(bg),
+                        TEXT_MIN,
+                    );
+                }
+                gate.check_buttons(&tokens, surface_name, bg);
+                gate.check(
+                    "control-edge",
+                    tokens.control_edge,
+                    surface_name,
+                    bg,
+                    NON_TEXT_MIN,
+                );
+                gate.check("focus-ring", tokens.accent, surface_name, bg, NON_TEXT_MIN);
+            }
+        }
+
+        let glass_bounds: [(&str, Tint); 3] = if chain.starts_with("dark/") {
+            let ceiling = u32::from_be_bytes([
+                0,
+                DARK_GLASS_CEILING,
+                DARK_GLASS_CEILING,
+                DARK_GLASS_CEILING,
+            ]);
+            [
+                ("audit-modal-glass/black", Tint::solid(0x000000)),
+                ("audit-modal-glass/ceiling", Tint::solid(ceiling)),
+                ("audit-modal-glass/reference", window),
+            ]
+        } else {
+            let floor =
+                u32::from_be_bytes([0, LIGHT_GLASS_FLOOR, LIGHT_GLASS_FLOOR, LIGHT_GLASS_FLOOR]);
+            [
+                ("audit-modal-glass/floor", Tint::solid(floor)),
+                ("audit-modal-glass/white", Tint::solid(0xFFFFFF)),
+                ("audit-modal-glass/reference", window),
+            ]
+        };
+        for (label, under) in glass_bounds {
+            let dialog_bg = tokens
+                .dialog_glass_surface()
+                .over(tokens.scrim().over(under));
+            let card_bg = tokens.modal_card_surface().over(dialog_bg);
+            for (surface_name, bg) in [(label, dialog_bg), (&format!("{label}/card"), card_bg)] {
+                for role in [
+                    Role::Ink,
+                    Role::Muted,
+                    Role::AccentText,
+                    Role::WarningText,
+                    Role::Danger,
+                    Role::InfoText,
+                    Role::SecondaryText,
+                ] {
+                    gate.check(role.name(), tokens.get(role), surface_name, bg, TEXT_MIN);
+                }
+                for tone in [
+                    Tone::Success,
+                    Tone::Warning,
+                    Tone::Danger,
+                    Tone::Info,
+                    Tone::Secondary,
+                ] {
+                    let (wash, fg) = tone.colors(&tokens);
+                    gate.check(
+                        "modal-chip-fg",
+                        fg,
+                        &format!("{surface_name}/chip-{tone:?}"),
+                        wash.over(bg),
+                        TEXT_MIN,
+                    );
+                }
+                gate.check_buttons(&tokens, surface_name, bg);
+                gate.check(
+                    "control-edge",
+                    tokens.control_edge,
+                    surface_name,
+                    bg,
+                    NON_TEXT_MIN,
+                );
+                gate.check("focus-ring", tokens.accent, surface_name, bg, NON_TEXT_MIN);
+            }
+        }
+
+        checked += gate.checked;
+        failures.extend(gate.failures);
+    }
+
+    assert!(
+        checked > 200,
+        "Skill Audit contrast gate ran only {checked} checks"
+    );
+    assert!(
+        failures.is_empty(),
+        "Skill Audit contrast failures:\n{}",
+        failures.join("\n")
     );
 }

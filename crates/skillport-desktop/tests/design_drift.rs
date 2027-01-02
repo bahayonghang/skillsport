@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 
 use gpui::FontWeight;
 use skillport_desktop::theme::tokens::{
-    radius, size, spacing, BallastTone, MarkdownAlertTone, Role, Tint, Tokens,
+    radius, size, skill_audit as audit_geo, spacing, BallastTone, MarkdownAlertTone, Role, Tint,
+    Tokens,
 };
 use skillport_desktop::theme::typography::{TextRole, FONT_CHAINS};
 use support::design_md::{
@@ -493,6 +494,124 @@ fn size_tokens_match_the_frontmatter() {
             f32::from(value) % 4.0,
             0.0,
             "size.{key} ({value:?}) drifted off the 4px grid"
+        );
+    }
+}
+
+/// Scoped opaque `alpha == 1.0` contract for Skill Audit's solid data surfaces,
+/// proportional file bar track/fill, StagingDock, and opaque Review / Archive
+/// modals, while explicitly preserving the shared `scrim()` (`0 < alpha < 1`)
+/// exception (`TKR-16`).
+#[test]
+fn skill_audit_opaque_surfaces_are_solid_preserving_scrim_exception() {
+    for (name, mica) in [("light", Tokens::light()), ("dark", Tokens::dark())] {
+        let opaque = mica.opaque();
+
+        // 1. Segmented KPI strip & table/inspector data surfaces in opaque chains.
+        for (label, tint) in [
+            ("kpi/card_bg", opaque.card_bg),
+            ("kpi/border", opaque.border),
+            ("kpi/divider", opaque.divider),
+            ("table/hover", opaque.hover),
+            ("table/selected_wash", opaque.accent_wash),
+            ("chip/warning_wash", opaque.warning_wash),
+            ("chip/danger_wash", opaque.danger_wash),
+            ("chip/info_wash", opaque.info_wash),
+            ("chip/secondary_wash", opaque.secondary_wash),
+        ] {
+            assert_eq!(
+                tint.alpha(),
+                1.0,
+                "{name} opaque Skill Audit {label} must stay alpha == 1.0, got {tint}"
+            );
+        }
+
+        // 2. Inspector Top-5 proportional bar track (`pressed.over(chart_canvas)`) & `accent` fill:
+        // solid in BOTH Mica and opaque chains so wallpaper never bleeds through data bars.
+        for (chain_name, chain) in [("mica", mica), ("opaque", opaque)] {
+            let track = chain.pressed.over(chain.chart_canvas());
+            assert_eq!(
+                track.alpha(),
+                1.0,
+                "{name}/{chain_name} Skill Audit file bar track must be alpha == 1.0, got {track}"
+            );
+            assert_eq!(
+                chain.accent.alpha(),
+                1.0,
+                "{name}/{chain_name} Skill Audit file bar fill must be alpha == 1.0"
+            );
+        }
+
+        // 3. Layer 4 StagingDock (`BulkDockFrame::standalone`): solid in opaque chains;
+        // `flyout_accent_pill()` stays alpha == 1.0 across all four chains.
+        assert_eq!(
+            mica.flyout_accent_pill().alpha(),
+            1.0,
+            "{name} Mica StagingDock count pill must be alpha == 1.0"
+        );
+        for (label, tint) in [
+            ("staging_dock/notice_surface", opaque.notice_surface()),
+            ("staging_dock/popup_edge", opaque.popup_edge()),
+            (
+                "staging_dock/dialog_top_highlight",
+                opaque.dialog_top_highlight(),
+            ),
+            (
+                "staging_dock/flyout_accent_pill",
+                opaque.flyout_accent_pill(),
+            ),
+        ] {
+            assert_eq!(
+                tint.alpha(),
+                1.0,
+                "{name} opaque {label} must be alpha == 1.0, got {tint}"
+            );
+        }
+
+        // 4. Opaque 5-group Review & Execute and Archive History dialog surfaces.
+        for (label, tint) in [
+            ("dialog/dialog_surface", opaque.dialog_surface()),
+            ("dialog/dialog_glass_surface", opaque.dialog_glass_surface()),
+            ("dialog/modal_card_surface", opaque.modal_card_surface()),
+            ("dialog/dialog_border", opaque.dialog_border()),
+            ("dialog/dialog_top_highlight", opaque.dialog_top_highlight()),
+            (
+                "dialog/modal_card_hairline",
+                opaque.surface_hairline(opaque.dialog_ground()),
+            ),
+        ] {
+            assert_eq!(
+                tint.alpha(),
+                1.0,
+                "{name} opaque Skill Audit {label} must be alpha == 1.0, got {tint}"
+            );
+        }
+
+        // 5. Explicitly preserve the shared modal `scrim()` translucent exception in both chains.
+        for (chain_name, chain) in [("mica", mica), ("opaque", opaque)] {
+            let alpha = chain.scrim().alpha();
+            assert!(
+                alpha > 0.0 && alpha < 1.0,
+                "{name}/{chain_name}: shared scrim() exception must remain translucent (0 < alpha < 1), got {alpha}"
+            );
+        }
+    }
+
+    // Skill Audit modal & layout dimensions follow the 4 px grid.
+    for (name, value) in [
+        ("SPLIT_MIN_W", audit_geo::SPLIT_MIN_W),
+        ("ASIDE_MIN_W", audit_geo::ASIDE_MIN_W),
+        ("ASIDE_MAX_W", audit_geo::ASIDE_MAX_W),
+        ("HEAD_H", audit_geo::HEAD_H),
+        ("REVIEW_DIALOG_W", audit_geo::REVIEW_DIALOG_W),
+        ("REVIEW_DIALOG_H", audit_geo::REVIEW_DIALOG_H),
+        ("ARCHIVE_DIALOG_W", audit_geo::ARCHIVE_DIALOG_W),
+        ("ARCHIVE_DIALOG_H", audit_geo::ARCHIVE_DIALOG_H),
+    ] {
+        assert_eq!(
+            f32::from(value) % 4.0,
+            0.0,
+            "skill_audit.{name} ({value:?}) drifted off the 4px grid"
         );
     }
 }

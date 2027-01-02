@@ -397,7 +397,9 @@ impl Page {
             .children(cells);
 
         if is_selected {
-            line = line.bg(tokens.selection);
+            // Use `accent_wash` rather than `selection` inside `card_bg` so dark
+            // Mica `muted` cells remain >= 4.5:1 (`tests/contrast.rs`).
+            line = line.bg(tokens.accent_wash);
         }
         if is_active {
             line = line.aria_active_descendant();

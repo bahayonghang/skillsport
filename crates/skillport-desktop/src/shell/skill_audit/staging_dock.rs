@@ -184,19 +184,25 @@ impl Page {
             );
         }
 
-        let delta_block = stack().gap_0().child(muted(disk_text, cx)).child(
-            div()
-                .text_role(TextRole::Meta)
-                .semibold()
-                .text_color(if has_positive_catalog {
-                    tokens.warning_text
-                } else {
-                    tokens.ink
-                })
-                .child(catalog_text),
-        );
+        let delta_block = stack()
+            .max_w_full()
+            .gap_0()
+            .child(muted(disk_text, cx).max_w_full())
+            .child(
+                div()
+                    .max_w_full()
+                    .text_role(TextRole::Meta)
+                    .semibold()
+                    .text_color(if has_positive_catalog {
+                        tokens.warning_text
+                    } else {
+                        tokens.ink
+                    })
+                    .child(catalog_text),
+            );
         let deltas_el = row()
             .id("audit-bulk-deltas-value")
+            .max_w_full()
             .role(Role::Label)
             .aria_value(combined_deltas)
             .child(delta_block);

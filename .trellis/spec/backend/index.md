@@ -47,3 +47,4 @@ in force for GPUI and the CLI.
 - [Update Inventory Retry and Relocation Contract](./update-inventory-retry.md)
 - [Operation Observability And Correlation Contract](./operation-observability.md)
 - [Portable Bundle v2 Contract](./portable-bundle.md)
+- [Local Skill Audit, Archive & Optimization Contract](./skill-audit.md)

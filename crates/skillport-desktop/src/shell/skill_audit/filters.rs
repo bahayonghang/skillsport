@@ -148,6 +148,7 @@ impl Page {
             });
 
             row()
+                .flex_wrap()
                 .gap(spacing::XS)
                 .child(div().debug_selector(move || selector.clone()).child(btn))
                 .children(truncation)
