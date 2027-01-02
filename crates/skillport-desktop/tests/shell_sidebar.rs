@@ -77,7 +77,7 @@ fn route(harness: &Harness, cx: &mut VisualTestContext) -> Route {
     harness.view.read_with(cx, |shell, _| shell.route().clone())
 }
 
-const FIXED: [&str; 10] = [
+const FIXED: [&str; 11] = [
     "nav-dashboard",
     "nav-central",
     "nav-collections",
@@ -86,6 +86,7 @@ const FIXED: [&str; 10] = [
     "nav-obsidian",
     "nav-rules",
     "nav-usage",
+    "nav-skill-audit",
     "nav-logs",
     "nav-settings",
 ];
@@ -93,6 +94,8 @@ const FIXED: [&str; 10] = [
 #[gpui::test]
 fn expanded_sidebar_shows_every_entry_platform_and_project(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
+    cx.simulate_resize(size(px(WIDE.0), px(900.)));
+    redraw(cx);
     assert_eq!(width(cx, "sidebar"), px(232.));
     for entry in FIXED {
         assert!(shown(cx, entry), "{entry}");
@@ -341,6 +344,8 @@ fn a_rescanning_project_keeps_its_row(cx: &mut TestAppContext) {
 #[gpui::test]
 fn selection_follows_clicks_and_alt_arrows_walk_the_history(cx: &mut TestAppContext) {
     let (harness, cx) = mount_shell(cx, Platforms::default());
+    cx.simulate_resize(size(px(WIDE.0), px(900.)));
+    redraw(cx);
     assert_eq!(route(&harness, cx), Route::Central);
     click_on(cx, "nav-marketplace");
     assert_eq!(route(&harness, cx), Route::Marketplace);
@@ -1138,7 +1143,9 @@ fn ballast_routes_unreachable_target_to_settings(cx: &mut TestAppContext) {
 #[gpui::test]
 fn main_sidebar_renders_exactly_one_3px_accent_bar_and_never_on_ballast(cx: &mut TestAppContext) {
     let (_harness, cx) = mount_shell(cx, Platforms::default());
-    let all_entries: [(&str, &str); 15] = [
+    cx.simulate_resize(size(px(WIDE.0), px(900.)));
+    redraw(cx);
+    let all_entries: [(&str, &str); 16] = [
         ("nav-dashboard", "nav-dashboard-indicator"),
         ("nav-central", "nav-central-indicator"),
         ("nav-collections", "nav-collections-indicator"),
@@ -1147,6 +1154,7 @@ fn main_sidebar_renders_exactly_one_3px_accent_bar_and_never_on_ballast(cx: &mut
         ("nav-obsidian", "nav-obsidian-indicator"),
         ("nav-rules", "nav-rules-indicator"),
         ("nav-usage", "nav-usage-indicator"),
+        ("nav-skill-audit", "nav-skill-audit-indicator"),
         ("nav-logs", "nav-logs-indicator"),
         ("nav-settings", "nav-settings-indicator"),
         (

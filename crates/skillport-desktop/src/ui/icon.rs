@@ -271,6 +271,7 @@ mod tests {
             KubaiIcon::Gem,
             KubaiIcon::FileText,
             KubaiIcon::ChartColumn,
+            KubaiIcon::Stethoscope,
             KubaiIcon::Scroll,
             KubaiIcon::Settings,
         ];
@@ -392,6 +393,7 @@ mod tests {
             KubaiIcon::Gem,
             KubaiIcon::FileText,
             KubaiIcon::ChartColumn,
+            KubaiIcon::Stethoscope,
             KubaiIcon::Scroll,
             KubaiIcon::Settings,
             KubaiIcon::Library,

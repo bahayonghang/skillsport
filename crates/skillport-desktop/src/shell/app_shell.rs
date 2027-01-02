@@ -84,6 +84,7 @@ pub fn bind_keys(cx: &mut App) {
 /// the theme toggle) are the installed globals.
 pub struct ShellDeps {
     pub usage: Entity<crate::models::usage::UsageModel>,
+    pub skill_audit: Entity<crate::models::skill_audit::SkillAuditModel>,
     pub obsidian: Entity<crate::models::obsidian::ObsidianModel>,
     pub rules: Entity<crate::models::rules::RulesModel>,
     pub marketplace: Entity<crate::models::marketplace::MarketplaceModel>,
@@ -180,6 +181,7 @@ impl AppShell {
                 deps.central.clone(),
             ),
             deps.usage,
+            deps.skill_audit,
             super::obsidian::Slot::new(
                 cx.weak_entity(),
                 deps.obsidian,

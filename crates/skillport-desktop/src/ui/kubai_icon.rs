@@ -85,8 +85,20 @@ macro_rules! define_kubai_icons {
                 let icon = match self {
                     $( Self::$variant => $func(), )+
                 };
-                icon.look(variant.to_kubai(), KUBAI_STROKE_WIDTH)
-                    .svg(&kubai_mask_paint())
+                let paint = kubai_mask_paint();
+                let svg = icon.look(variant.to_kubai(), KUBAI_STROKE_WIDTH).svg(&paint);
+                if variant == KubaiVariant::LineDuo
+                    && !svg.contains(KUBAI_MASK_LIGHT)
+                    && !svg.contains(KUBAI_MASK_FILL)
+                {
+                    let tint = icon
+                        .look(Variant::SolidTint, KUBAI_STROKE_WIDTH)
+                        .svg(&paint);
+                    if tint.contains(KUBAI_MASK_FILL) || tint.contains(KUBAI_MASK_LIGHT) {
+                        return tint;
+                    }
+                }
+                svg
             }
 
             /// Pair this icon with an explicit variant for `Icon::new(...)`.
@@ -119,7 +131,7 @@ macro_rules! define_kubai_icons {
 }
 
 define_kubai_icons! {
-    // Global sidebar fixed entries (10)
+    // Global sidebar fixed entries (11)
     LayoutDashboard => ("layout-dashboard", line::layout_dashboard),
     Blocks => ("blocks", line::blocks),
     Layers => ("layers", line::layers),
@@ -128,6 +140,7 @@ define_kubai_icons! {
     Gem => ("gem", line::gem),
     FileText => ("file-text", line::file_text),
     ChartColumn => ("chart-column", line::chart_column_increasing),
+    Stethoscope => ("stethoscope", line::stethoscope),
     Scroll => ("scroll", line::scroll),
     Settings => ("settings", line::settings),
     // Central Smart views (4)
