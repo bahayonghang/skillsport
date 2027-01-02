@@ -49,12 +49,13 @@ impl RenderOnce for Spinner {
     }
 }
 
-/// Determinate progress, `value` in `0.0..=1.0`. 4 px track, `accent` fill.
+/// Determinate progress, `value` in `0.0..=1.0`. Defaults to a 4 px track, `accent` fill.
 #[derive(IntoElement)]
 pub struct ProgressBar {
     id: ElementId,
     value: f32,
     label: SharedString,
+    height: Pixels,
 }
 
 impl ProgressBar {
@@ -64,7 +65,14 @@ impl ProgressBar {
             id: id.into(),
             value: value.clamp(0.0, 1.0),
             label: label.into(),
+            height: size::PROGRESS_H,
         }
+    }
+
+    /// Override the track height with a theme size token (e.g. `size::PROGRESS_HERO_H`).
+    pub fn height(mut self, height: Pixels) -> Self {
+        self.height = height;
+        self
     }
 }
 
@@ -79,7 +87,7 @@ impl RenderOnce for ProgressBar {
             .aria_min_numeric_value(0.0)
             .aria_max_numeric_value(100.0)
             .w_full()
-            .h(size::PROGRESS_H)
+            .h(self.height)
             .rounded(radius::PILL)
             .bg(tokens.pressed)
             .overflow_hidden()

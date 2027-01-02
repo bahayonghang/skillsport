@@ -257,16 +257,22 @@ impl Center {
             cx,
         ));
         if !preview.auto_removed_agent_ids.is_empty() {
+            let names: Vec<String> = preview
+                .auto_removed_agent_ids
+                .iter()
+                .map(|agent_id| self.agent_label(agent_id, cx).to_string())
+                .collect();
             body = body.child(note(
                 t_with(
                     c::repositorySyncAutoRemovedLinks,
-                    &[("platforms", &preview.auto_removed_agent_ids.join(", "))],
+                    &[("platforms", &names.join(", "))],
                 ),
                 cx,
             ))
         }
         for (i, copy) in preview.copy_installations.iter().enumerate() {
             let agent = copy.agent_id.clone();
+            let agent_name = self.agent_label(&agent, cx);
             let on = d.copies.get(id).is_some_and(|s| s.copies.contains(&agent));
             let key = id.to_string();
             let this = cx.weak_entity();
@@ -274,7 +280,7 @@ impl Center {
                 ui::Checkbox::new(("remove-copy", i), on)
                     .label(t_with(
                         c::remoteMissingCopyLabel,
-                        &[("skill", id), ("platform", &agent)],
+                        &[("skill", id), ("platform", &agent_name)],
                     ))
                     .on_change(move |_, _, cx| {
                         this.update(cx, |m, cx| {

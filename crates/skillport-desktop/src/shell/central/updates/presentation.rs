@@ -125,8 +125,10 @@ impl Phase {
                     size::UPDATE_DIALOG_COMPACT_H
                 }
             }
-            Self::Waiting(Pending::Check | Pending::Write) => size::UPDATE_DIALOG_MAX_H,
-            Self::Check | Self::Summary | Self::Unavailable => size::UPDATE_DIALOG_COMPACT_H,
+            Self::Waiting(Pending::Check) => size::UPDATE_DIALOG_MAX_H,
+            Self::Waiting(Pending::Write) | Self::Check | Self::Summary | Self::Unavailable => {
+                size::UPDATE_DIALOG_COMPACT_H
+            }
         }
     }
 

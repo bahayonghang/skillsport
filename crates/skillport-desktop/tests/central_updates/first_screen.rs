@@ -56,7 +56,7 @@ pub(super) fn check_opening_list(cx: &mut VisualTestContext, h: &Harness, pool: 
     tap(cx, "apply-decisions");
     let held = Held::new(pool);
     tap(cx, "approve-decisions");
-    assert_frame(cx, Workbench, "writing from the compact list");
+    assert_frame(cx, Compact, "writing from the compact list");
     answer(
         cx,
         h,

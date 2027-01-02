@@ -566,7 +566,7 @@ fn confirmations_and_results_have_their_frame(
         let held = Held::new(pool);
         tap(cx, "confirm-update");
         wait(cx, "update-stop");
-        assert_frame(cx, Workbench, "write progress");
+        assert_frame(cx, Compact, "write progress");
         answer(
             cx,
             h,
@@ -589,9 +589,21 @@ fn confirmations_and_results_have_their_frame(
         open(cx, h, pool, updates(rows));
         tap(cx, "apply-decisions");
         wait(cx, "approve-decisions");
+        assert!(
+            cx.debug_bounds("update-approval-body").is_some()
+                && cx.debug_bounds("approval-review-list").is_some()
+                && cx.debug_bounds("apply-review-0").is_some(),
+            "non-destructive approval ({rows} updates) must render summary + review list"
+        );
         let held = Held::new(pool);
         tap(cx, "approve-decisions");
-        assert_frame(cx, Workbench, "apply progress");
+        wait(cx, "update-progress-hero");
+        assert!(
+            cx.debug_bounds("update-progress-metrics").is_some()
+                && cx.debug_bounds("update-progress-activity").is_some(),
+            "write progress must render structured hero, metrics, and activity cards"
+        );
+        assert_frame(cx, Compact, "apply progress");
         answer(
             cx,
             h,

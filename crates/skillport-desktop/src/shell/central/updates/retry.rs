@@ -1,5 +1,6 @@
 //! 只有报告里的不透明引用可发起重试。清单选择和错误展示文本不参与授权。
 use super::*;
+use crate::ui::KubaiIcon;
 use skillport_core::services::central_updates::inventory::{
     RecoveryAction, RetryWrites, UpdateCenterJobKind as Kind,
 };
@@ -81,6 +82,8 @@ impl Center {
                 .debug_selector(move || format!("retry-write-{index}"))
                 .child(
                     Button::new(("retry-write", index), t(label))
+                        .accent_soft()
+                        .icon(KubaiIcon::RotateCw)
                         .disabled(!self.retry_ready(cx))
                         .on_click(cx.listener(move |m, _, w, cx| m.retry_one(id, w, cx))),
                 ),
@@ -228,6 +231,8 @@ impl Center {
             return Some(tagged(
                 "retry-mirror",
                 Button::new("retry-mirror", t(u::retryMirror))
+                    .warning_soft()
+                    .icon(KubaiIcon::RotateCw)
                     .disabled(!self.retry_ready(cx))
                     .on_click(cx.listener(|m, _, w, cx| {
                         if m.retry_ready(cx) {
@@ -251,6 +256,8 @@ impl Center {
                 "retry-selected",
                 count(u::retrySelected, self.retry.selected.len()),
             )
+            .accent_soft()
+            .icon(KubaiIcon::RotateCw)
             .disabled(self.retry.selected.is_empty() || !self.retry_ready(cx))
             .on_click(cx.listener(|m, _, w, cx| m.retry_selected(w, cx))),
         ))

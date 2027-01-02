@@ -150,6 +150,7 @@ impl CentralPage {
                 cx.notify();
             })
             .detach();
+            cx.observe(&self.platforms, |_, _, cx| cx.notify()).detach();
             cx.observe_in(&self.target, w, |this, target, w, cx| {
                 if target.read(cx).state().active().id != this.library.target {
                     this.session.close();
@@ -216,6 +217,7 @@ impl CentralPage {
                 tab_focus,
                 check_mode_focus,
                 central: self.central.clone(),
+                platforms: self.platforms.clone(),
                 page,
                 library,
                 opener,

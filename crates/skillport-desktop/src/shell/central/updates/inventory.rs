@@ -1,75 +1,20 @@
+mod failures;
+
+use super::identity;
 use super::*;
-use crate::views::central::updates::{chips_for_row, format_last_refreshed, match_failures};
+use crate::ui::KubaiIcon;
+use crate::views::central::updates::{
+    chips_for_row, format_last_refreshed, match_failures, Choice,
+};
+use failures::failure_message;
+pub(super) use failures::FailureRows;
 use skillport_core::services::central_updates::inventory::{
-    FailedRepository, SkillRefreshScopeKind as Kind, WriteReference,
+    SkillRefreshScopeKind as Kind, WriteReference,
 };
 
 pub(super) fn toggle(set: &mut HashSet<String>, id: &str) {
     if !set.remove(id) {
         set.insert(id.into());
-    }
-}
-fn failure_message(f: &FailedRepository) -> SharedString {
-    use u::failed::diagnosticReasons as d;
-    match (f.error_code.as_deref(), f.diagnostic_category.as_deref()) {
-        (Some("github_import.transport_failed"), Some("github_import.archive_timeout")) => {
-            t(d::archiveTimeout)
-        }
-        (Some("github_import.transport_failed"), Some("github_import.archive_response_body")) => {
-            t(d::archiveResponseBody)
-        }
-        (Some(code), _) => i18n::format_backend_error(&skillport_core::ipc_error::IpcError::from(
-            format!("{code}:"),
-        )),
-        _ => t(keys::shell::operationFailed),
-    }
-}
-
-/// 失败原因与下一步都要完整换行。按清单和排版缓存，滚动时不重新测量。
-pub(super) struct FailureRows {
-    measure: list::Measure,
-    sizes: list::Sizes,
-    min_height: Pixels,
-}
-
-impl FailureRows {
-    fn layout<'a>(
-        cached: &'a mut Option<Self>,
-        failures: &[FailedRepository],
-        window: &mut Window,
-        cx: &mut Context<Center>,
-    ) -> &'a Self {
-        let layout = list::Measure::new(window);
-        if cached
-            .as_ref()
-            .is_some_and(|rows| !rows.measure.same_as(&layout))
-        {
-            *cached = None;
-        }
-        cached.get_or_insert_with(|| {
-            let mut measured = HashMap::new();
-            let mut min_height = size::UPDATE_LIST_MIN_H;
-            let mut measure = |message: &SharedString| {
-                let height = layout.height(note(message.clone(), cx), window, cx);
-                size::UPDATE_INVENTORY_ROW_H
-                    .max(size::CONTROL_H + spacing::XS + height + spacing::SM)
-            };
-            let sizes = failures
-                .iter()
-                .map(|failure| {
-                    let height = *measured
-                        .entry(failure_message(failure))
-                        .or_insert_with_key(&mut measure);
-                    min_height = min_height.max(height + spacing::SM + size::HAIRLINE * 2.);
-                    gpui::size(Pixels::ZERO, height)
-                })
-                .collect();
-            Self {
-                measure: layout,
-                sizes: Rc::new(sizes),
-                min_height,
-            }
-        })
     }
 }
 
@@ -216,7 +161,15 @@ impl Center {
             return stack()
                 .debug_selector(|| "update-toolbar".into())
                 .gap(spacing::XS)
-                .child(line().child(t(u::scopePlatform)).child(agent.clone()));
+                .child(
+                    line()
+                        .child(t(u::scopePlatform))
+                        .child(identity::platform_pill(
+                            agent,
+                            self.agent_label(agent, cx),
+                            cx,
+                        )),
+                );
         }
         if review.repository {
             return stack()
@@ -295,6 +248,8 @@ impl Center {
             .child(tagged(
                 "refresh-inventory",
                 Button::new("refresh-inventory", t(u::refreshButton))
+                    .accent_soft()
+                    .icon(KubaiIcon::RotateCw)
                     .disabled(locked)
                     .on_click(cx.listener(|m, _, w, cx| m.run(Command::Refresh, w, cx))),
             ));
@@ -334,26 +289,31 @@ impl Center {
                         true,
                     ),
                 ] {
-                    tools = tools.child(tagged(
-                        id,
-                        Button::new(id, t(label))
-                            .disabled(self.is_locked() || (delete && r.previews.is_empty()))
-                            .on_click(cx.listener(move |m, _, _, cx| {
-                                if m.is_locked() {
-                                    return;
-                                }
-                                if let (Some(r), Some(d)) = (&m.review, &mut m.draft) {
-                                    d.select_missing(r, delete);
-                                }
-                                cx.notify();
-                            })),
-                    ));
+                    let btn = Button::new(id, t(label))
+                        .disabled(self.is_locked() || (delete && r.previews.is_empty()))
+                        .on_click(cx.listener(move |m, _, _, cx| {
+                            if m.is_locked() {
+                                return;
+                            }
+                            if let (Some(r), Some(d)) = (&m.review, &mut m.draft) {
+                                d.select_missing(r, delete);
+                            }
+                            cx.notify();
+                        }));
+                    let btn = if delete {
+                        btn.danger_soft().icon(KubaiIcon::Trash)
+                    } else {
+                        btn.ghost()
+                    };
+                    tools = tools.child(tagged(id, btn));
                 }
                 Some(tools)
             }
             Tab::Failed => r.retry(None).map(|(ids, mode)| {
                 line().flex_wrap().child(
                     Button::new("retry-all", count(u::failed::retryAll, ids.len()))
+                        .accent_soft()
+                        .icon(KubaiIcon::RotateCw)
                         .disabled(self.is_locked())
                         .on_click(cx.listener(move |m, _, w, cx| {
                             m.run(Command::Retry(ids.clone(), mode), w, cx)
@@ -365,10 +325,16 @@ impl Center {
                     .flex_wrap()
                     .justify_between()
                     .w_full()
-                    .child(note(t(u::unsupportedDescription), cx).min_w_0())
+                    .child(
+                        note(t(u::unsupportedDescription), cx)
+                            .flex_1()
+                            .min_w(size::UPDATE_TOOLBAR_SELECT_MIN_W),
+                    )
                     .child(tagged(
                         "preview-reset",
                         Button::new("preview-reset", t(u::resetUnknownSource))
+                            .warning_soft()
+                            .icon(KubaiIcon::TriangleAlert)
                             .disabled(self.is_locked())
                             .on_click(
                                 cx.listener(|m, _, w, cx| m.run(Command::PreviewReset, w, cx)),
@@ -413,7 +379,7 @@ impl Center {
                 return BodyFrame::scrollable(self.edit(i, review, d, cx));
             }
             if self.pane != Pane::List {
-                return BodyFrame::scrollable(self.approval(review, d, cx));
+                return self.approval_frame(review, d, cx);
             }
             top.push(self.tools(review, cx).into_any_element());
             top.push(self.tabs(review, window, cx).into_any_element());
@@ -547,6 +513,15 @@ impl Center {
             let selector = format!("addition-{}", item.skill_id);
             let label = super::edit::choice_label(choice, self.tab == Tab::Skipped);
             let chips = chips_for_row(review, self.tab, i, repo_lookup);
+            let edit_btn = Button::new(("edit-add", i), t(label))
+                .disabled(self.is_locked())
+                .trailing_icon(IconName::ChevronRight)
+                .on_click(cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx)));
+            let edit_btn = match choice {
+                Choice::Import | Choice::Rename(_) | Choice::Reshow => edit_btn.accent_soft(),
+                Choice::DeleteConflict => edit_btn.danger_soft(),
+                Choice::Skip | Choice::Pending => edit_btn.ghost(),
+            };
             row = row
                 .child(
                     line()
@@ -557,19 +532,13 @@ impl Center {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
+                                .semibold()
                                 .child(item.skill_name.clone()),
                         )
                         .child(
                             div()
                                 .debug_selector(move || format!("edit-addition-{i}"))
-                                .child(
-                                    Button::new(("edit-add", i), t(label))
-                                        .disabled(self.is_locked())
-                                        .trailing_icon(IconName::ChevronRight)
-                                        .on_click(
-                                            cx.listener(move |m, _, w, cx| m.edit_row(i, w, cx)),
-                                        ),
-                                ),
+                                .child(edit_btn),
                         ),
                 )
                 .child(chips::meta_chip_strip(i, &chips, cx));
@@ -593,12 +562,35 @@ impl Center {
                     .truncate()
                     .debug_selector(move || format!("update-row-{i}-preview-unavailable"))
             };
+            let toggle_btn = Button::new(("missing", i), label)
+                .disabled(self.is_locked() || !available)
+                .on_click(cx.listener(move |m, _, _, cx| {
+                    if m.is_locked() {
+                        return;
+                    }
+                    if let Some(d) = &mut m.draft {
+                        toggle(&mut d.delete, &id);
+                    }
+                    cx.notify()
+                }));
+            let toggle_btn = if selected {
+                toggle_btn.danger_soft()
+            } else {
+                toggle_btn
+            };
             row = row
                 .child(
                     line()
                         .justify_between()
                         .debug_selector(move || selector.clone())
-                        .child(div().flex_1().min_w_0().truncate().child(id.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .semibold()
+                                .child(self.skill_label(&current.state.skill_id)),
+                        )
                         .child(
                             div()
                                 .debug_selector(move || format!("update-missing-detail-{i}"))
@@ -615,19 +607,7 @@ impl Center {
                         .child(
                             div()
                                 .debug_selector(move || format!("update-missing-toggle-{i}"))
-                                .child(
-                                    Button::new(("missing", i), label)
-                                        .disabled(self.is_locked() || !available)
-                                        .on_click(cx.listener(move |m, _, _, cx| {
-                                            if m.is_locked() {
-                                                return;
-                                            }
-                                            if let Some(d) = &mut m.draft {
-                                                toggle(&mut d.delete, &id);
-                                            }
-                                            cx.notify()
-                                        })),
-                                ),
+                                .child(toggle_btn),
                         ),
                 )
                 .child(second_line);
@@ -638,6 +618,7 @@ impl Center {
                 div()
                     .flex_1()
                     .truncate()
+                    .semibold()
                     .child(failure.repository_id.clone()),
             );
             if failure.error_code.as_deref() == Some("github_import.configured_token_failed") {
@@ -660,6 +641,8 @@ impl Center {
                                     u::failed::retry
                                 }),
                             )
+                            .accent_soft()
+                            .icon(KubaiIcon::RotateCw)
                             .disabled(self.is_locked())
                             .on_click(cx.listener(
                                 move |m, _, w, cx| m.run(Command::Retry(ids.clone(), mode), w, cx),
@@ -677,7 +660,7 @@ impl Center {
         if self.tab == Tab::Orphans {
             let item = &review.data.orphans[i];
             row = row
-                .child(item.skill_id.clone())
+                .child(div().semibold().truncate().child(item.skill_id.clone()))
                 .child(note(item.broken_path.clone(), cx).truncate());
         }
         if self.tab == Tab::Updates {
@@ -687,7 +670,7 @@ impl Center {
             let view = cx.weak_entity();
             let check = ui::Checkbox::new(("update-skill", i), d.updates.contains(&id))
                 .disabled(self.is_locked())
-                .label(id.clone())
+                .label(self.skill_label(&id))
                 .on_change(move |on, _, cx| {
                     view.update(cx, |m, cx| {
                         if m.is_locked() {
@@ -755,8 +738,10 @@ impl Center {
             row = row
                 .child(
                     div()
+                        .semibold()
+                        .truncate()
                         .debug_selector(move || format!("update-unsupported-{id}"))
-                        .child(skill.skill_id.clone()),
+                        .child(self.skill_label(&skill.skill_id)),
                 )
                 .child(note(t(key), cx));
         }

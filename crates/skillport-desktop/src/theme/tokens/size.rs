@@ -49,6 +49,8 @@ pub const FOCUS_RING: Pixels = px(2.);
 pub const SELECTION_BAR: Pixels = px(3.);
 pub const SPINNER: Pixels = px(16.);
 pub const PROGRESS_H: Pixels = px(4.);
+/// Prominent 6 px progress bar track used inside Update Center execution hero cards.
+pub const PROGRESS_HERO_H: Pixels = px(6.);
 /// Dialog body width (WinUI ContentDialog sits between 320 and 548).
 pub const DIALOG_W: Pixels = px(440.);
 pub const IMPORT_DIALOG_W: Pixels = px(600.);
@@ -65,10 +67,16 @@ pub const DIALOG_VIEWPORT_MARGIN: Pixels = px(32.);
 pub const DIALOG_HEADER_H: Pixels = px(52.);
 /// Wide centered modal width for Update Center (1.x `sm:max-w-5xl`, clamped to viewport).
 pub const UPDATE_DIALOG_W: Pixels = px(1024.);
-/// Update Center height for forms, summaries and short opening lists (clamped to viewport).
+/// Update Center height for forms, write progress, summaries and short opening lists (clamped to viewport).
 pub const UPDATE_DIALOG_COMPACT_H: Pixels = px(480.);
-/// Update Center height for checks, writes and opening lists with four or more rows.
+/// Update Center height for checks, rechecks and opening lists with four or more rows.
 pub const UPDATE_DIALOG_MAX_H: Pixels = px(760.);
+/// Max width of the centered confirmation card inside `Pane::Clear`.
+pub const UPDATE_CLEAR_CARD_MAX_W: Pixels = px(520.);
+/// Minimum width of each metric cell inside Update Center segmented strips.
+pub const UPDATE_METRIC_CELL_MIN_W: Pixels = px(108.);
+/// Compact icon size inside Update Center activity feed rows.
+pub const UPDATE_ACTIVITY_ICON: Pixels = px(12.);
 /// Fixed bottom action bar height for Update Center (16 px padding around 32 px controls).
 pub const UPDATE_ACTION_BAR_H: Pixels = px(64.);
 /// Fixed row height for Update Center inventory rows (4px grid; skill line + metadata line).

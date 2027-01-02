@@ -52,7 +52,7 @@ impl Render for Center {
         let frame = match self.phase {
             Phase::Waiting(_) => self
                 .checking_frame(cx)
-                .unwrap_or_else(|| BodyFrame::scrollable(self.progress(cx))),
+                .unwrap_or_else(|| self.progress_frame(cx)),
             Phase::Reset(_) => BodyFrame::scrollable(self.reset_form(cx)),
             Phase::Check => BodyFrame::scrollable(self.check_form(window, cx)),
             Phase::Unavailable if !self.readback_pending() => BodyFrame::scrollable(tagged(

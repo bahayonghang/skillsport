@@ -30,6 +30,7 @@ mod edit;
 mod footer;
 mod frame;
 mod holders;
+mod identity;
 mod inventory;
 mod list;
 mod open;
@@ -124,6 +125,7 @@ struct Center {
     tab_focus: HashMap<Tab, FocusHandle>,
     check_mode_focus: [FocusHandle; 2],
     central: Entity<CentralModel>,
+    platforms: Entity<PlatformModel>,
     page: WeakEntity<CentralPage>,
     library: Arc<Library>,
     opener: Opener,
@@ -508,5 +510,11 @@ impl Center {
         self.opener
             .describe(&self.scope, |id| self.repo_label(Some(id)).to_string())
             .full_text()
+    }
+    pub(super) fn agent_label(&self, agent_id: &str, cx: &App) -> SharedString {
+        identity::agent_display_name(&self.platforms, agent_id, cx)
+    }
+    pub(super) fn skill_label(&self, skill_id: &str) -> SharedString {
+        identity::skill_display_name(&self.library, skill_id)
     }
 }

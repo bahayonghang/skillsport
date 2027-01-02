@@ -1,4 +1,7 @@
+use super::identity;
 use super::*;
+use crate::theme::tokens::radius;
+use crate::ui::{Badge, Icon, KubaiIcon, Spinner, StatusChip, Tone};
 use crate::views::central::updates::{failure_action, failure_message};
 use skillport_core::services::central_updates::inventory::{
     SkillUpdateApplyFailure, UpdateCenterJobKind, UpdateCenterJobStatus,
@@ -8,9 +11,9 @@ use skillport_core::services::central_updates::inventory::{
 };
 use u::progress as labels;
 
-fn details(d: &UpdateCenterJobProgressPayload, cx: &App) -> Div {
+fn phase_label(phase: Phase) -> SharedString {
     use labels::phase as p;
-    let name = t(match d.phase {
+    t(match phase {
         Phase::Preparing => p::preparing,
         Phase::KeepMissing => p::keep_missing,
         Phase::DeleteMissing => p::delete_missing,
@@ -25,28 +28,19 @@ fn details(d: &UpdateCenterJobProgressPayload, cx: &App) -> Div {
         Phase::RemovingDuplicates => p::removing_duplicates,
         Phase::RemovingLeftovers => p::removing_leftovers,
         Phase::PruningInventory => p::pruning_inventory,
-    });
-    let heading = if d.step_index == 0 || d.step_total == 0 {
-        name
-    } else {
-        t_with(
-            labels::stepHeadline,
-            &[
-                ("step", &d.step_index.to_string()),
-                ("totalSteps", &d.step_total.to_string()),
-                ("phase", &name),
-            ],
-        )
-    };
-    let mut body = stack().child(heading).children(d.current_item.clone());
+    })
+}
+
+fn sub_detail_text(d: &UpdateCenterJobProgressPayload) -> Option<SharedString> {
+    let mut parts = Vec::new();
     if let (Some(i), Some(n)) = (d.batch_index, d.batch_total) {
-        body = body.child(note(
+        parts.push(
             t_with(
                 labels::batchCount,
                 &[("current", &i.to_string()), ("total", &n.to_string())],
-            ),
-            cx,
-        ));
+            )
+            .to_string(),
+        );
     }
     if let Some(n) = d.sub_total {
         let label = match d.phase {
@@ -54,7 +48,7 @@ fn details(d: &UpdateCenterJobProgressPayload, cx: &App) -> Div {
             Phase::RefreshingCopies => labels::subCopies,
             _ => labels::subFiles,
         };
-        body = body.child(note(
+        parts.push(
             t_with(
                 label,
                 &[
@@ -64,53 +58,313 @@ fn details(d: &UpdateCenterJobProgressPayload, cx: &App) -> Div {
                     ),
                     ("total", &n.to_string()),
                 ],
-            ),
-            cx,
-        ));
+            )
+            .to_string(),
+        );
     }
-    body.child(
-        line()
-            .child(count(labels::succeeded, d.succeeded))
-            .child(count(labels::skipped, d.skipped))
-            .child(count(labels::failed, d.failed)),
-    )
+    (!parts.is_empty()).then(|| parts.join(" · ").into())
 }
 
 impl Center {
-    pub(super) fn progress(&self, cx: &Context<Self>) -> Div {
-        let body = stack().child(self.scope_label());
+    pub(super) fn progress_frame(&self, cx: &Context<Self>) -> BodyFrame {
         use crate::models::central::progress::{Family, Status};
+        let tokens = theme::tokens(cx);
         let task = self.central.read(cx).tasks().job(Family::Update);
         if !task.status.active() {
-            return body.child(t(u::refreshing));
+            let loading_card = identity::modal_card(cx)
+                .max_w(size::EMPTY_MAX_W)
+                .p(spacing::XL)
+                .gap(spacing::SM)
+                .items_center()
+                .child(Spinner::new())
+                .child(
+                    div()
+                        .text_role(TextRole::Title)
+                        .text_color(tokens.ink)
+                        .child(t(u::refreshing)),
+                )
+                .child(note(self.scope_label(), cx));
+            return BodyFrame {
+                top: Vec::new(),
+                middle: div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .items_center()
+                    .justify_center()
+                    .px(spacing::XL)
+                    .child(loading_card)
+                    .into_any_element(),
+            };
         }
-        let mut body = body;
-        if task.status == Status::Cancelling {
-            body = body.child(t(u::progress::cancelling));
+
+        let cancelling = task.status == Status::Cancelling;
+        let phase_text = task
+            .update
+            .as_ref()
+            .map(|d| phase_label(d.phase))
+            .unwrap_or_else(|| t(u::applyingChanges));
+        let step_badge = task.update.as_ref().and_then(|d| {
+            (d.step_index > 0 && d.step_total > 0).then(|| {
+                Badge::new(t_with(
+                    labels::stepBadge,
+                    &[
+                        ("step", &d.step_index.to_string()),
+                        ("totalSteps", &d.step_total.to_string()),
+                    ],
+                ))
+                .tone(Tone::Info)
+            })
+        });
+
+        let mut header_badges = line().flex_shrink_0().gap(spacing::XS);
+        if cancelling {
+            header_badges =
+                header_badges.child(StatusChip::new(Tone::Warning, t(u::progress::cancelling)));
         }
-        if let Some(d) = &task.update {
-            body = body.child(details(d, cx))
-        } else {
-            body = body.child(t(u::applyingChanges))
+        if let Some(badge) = step_badge {
+            header_badges = header_badges.child(badge);
         }
-        if task.total > 0 {
-            let label = t_with(
+
+        let mut hero = identity::modal_card(cx)
+            .debug_selector(|| "update-progress-hero".into())
+            .child(
+                line()
+                    .justify_between()
+                    .flex_wrap()
+                    .w_full()
+                    .child(
+                        line()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(spacing::SM)
+                            .child(Spinner::new().color(if cancelling {
+                                tokens.warning_text
+                            } else {
+                                tokens.accent
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_role(TextRole::Title)
+                                    .text_color(tokens.ink)
+                                    .child(phase_text),
+                            ),
+                    )
+                    .child(header_badges),
+            )
+            .child(note(self.scope_label(), cx).truncate());
+
+        let percent_label = (task.total > 0).then(|| {
+            t_with(
                 u::progress::countPercent,
                 &[
                     ("completed", &task.completed.to_string()),
                     ("total", &task.total.to_string()),
                     ("percent", &(task.ratio() * 100.).round().to_string()),
                 ],
+            )
+        });
+        if let Some(label) = &percent_label {
+            hero = hero.child(
+                ui::ProgressBar::new("update-progress", task.ratio(), label.clone())
+                    .height(size::PROGRESS_HERO_H),
             );
-            body = body
-                .child(ui::ProgressBar::new(
-                    "update-progress",
-                    task.ratio(),
-                    label.clone(),
-                ))
-                .child(label);
         }
-        body
+
+        let current_item = task
+            .update
+            .as_ref()
+            .and_then(|d| d.current_item.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|id| self.skill_label(id));
+        let sub_detail = task.update.as_ref().and_then(sub_detail_text);
+        if current_item.is_some() || sub_detail.is_some() || percent_label.is_some() {
+            let mut left = line().flex_1().min_w_0().overflow_hidden().gap(spacing::SM);
+            if let Some(item) = current_item {
+                left = left
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_role(TextRole::Meta)
+                            .text_color(tokens.muted)
+                            .child(t(labels::currentItemLabel)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .px(spacing::SM)
+                            .rounded(radius::CHECK)
+                            .bg(tokens.tile_surface(tokens.tile_bg))
+                            .border_1()
+                            .border_color(tokens.surface_hairline(tokens.dialog_ground()))
+                            .text_role(TextRole::Meta)
+                            .semibold()
+                            .text_color(tokens.ink)
+                            .child(item),
+                    );
+            }
+            if let Some(detail) = sub_detail {
+                left = left.child(note(detail, cx).truncate());
+            }
+            let mut status_row = line().justify_between().w_full().child(left);
+            if let Some(label) = percent_label {
+                status_row = status_row.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_role(TextRole::Meta)
+                        .semibold()
+                        .text_color(tokens.ink)
+                        .child(label),
+                );
+            }
+            hero = hero.child(status_row);
+        }
+
+        let (succeeded, skipped, failed) = match &task.update {
+            Some(d) => (d.succeeded, d.skipped, d.failed),
+            None => (task.succeeded, task.skipped, task.failed),
+        };
+        let metrics = identity::modal_card(cx)
+            .debug_selector(|| "update-progress-metrics".into())
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .w_full()
+                    .gap(spacing::MD)
+                    .child(identity::metric_cell(
+                        t(labels::succeededLabel),
+                        succeeded,
+                        KubaiIcon::CircleCheck,
+                        tokens.accent_text,
+                        false,
+                        cx,
+                    ))
+                    .child(identity::metric_cell(
+                        t(labels::skippedLabel),
+                        skipped,
+                        KubaiIcon::Info,
+                        tokens.warning_text,
+                        true,
+                        cx,
+                    ))
+                    .child(identity::metric_cell(
+                        t(labels::failedLabel),
+                        failed,
+                        KubaiIcon::CircleX,
+                        tokens.danger,
+                        true,
+                        cx,
+                    )),
+            );
+
+        let activity_list = if task.activity.is_empty() {
+            div().child(note(t(labels::activityEmpty), cx))
+        } else {
+            let mut rows = div().flex().flex_col().w_full().gap(spacing::XS);
+            for (idx, entry) in task.activity.iter().rev().enumerate() {
+                let is_current = idx == 0;
+                let phase_name = phase_label(entry.phase);
+                let title = entry
+                    .item
+                    .as_deref()
+                    .map(|id| self.skill_label(id))
+                    .unwrap_or_else(|| phase_name.clone());
+                let trailing = if is_current {
+                    phase_name
+                } else {
+                    t(labels::activityProcessed)
+                };
+                let leading: gpui::AnyElement = if is_current {
+                    Spinner::new()
+                        .size(size::UPDATE_ACTIVITY_ICON)
+                        .color(if cancelling {
+                            tokens.warning_text
+                        } else {
+                            tokens.accent
+                        })
+                        .into_any_element()
+                } else {
+                    Icon::new(KubaiIcon::CircleCheck)
+                        .size(size::UPDATE_ACTIVITY_ICON)
+                        .text_color(tokens.muted)
+                        .into_any_element()
+                };
+                let row = line()
+                    .justify_between()
+                    .w_full()
+                    .py(spacing::XS)
+                    .when(idx > 0, |el| el.border_t_1().border_color(tokens.divider))
+                    .child(
+                        line()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(spacing::SM)
+                            .child(div().flex_shrink_0().child(leading))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_role(TextRole::Meta)
+                                    .when(is_current, |el| el.semibold())
+                                    .text_color(if is_current { tokens.ink } else { tokens.muted })
+                                    .child(title),
+                            ),
+                    )
+                    .child(note(trailing, cx).flex_shrink_0());
+                rows = rows.child(row);
+            }
+            rows
+        };
+
+        let activity_card = div()
+            .debug_selector(|| "update-progress-activity".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(size::UPDATE_LIST_MIN_H)
+            .w_full()
+            .px(spacing::XL)
+            .pb(spacing::SM)
+            .child(
+                identity::modal_card(cx)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_role(TextRole::Meta)
+                            .semibold()
+                            .text_color(tokens.muted)
+                            .child(t(labels::activityHeading)),
+                    )
+                    .child(
+                        div()
+                            .id("update-activity-scroll")
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .child(activity_list),
+                    ),
+            );
+
+        BodyFrame {
+            top: vec![hero.into_any_element(), metrics.into_any_element()],
+            middle: activity_card.into_any_element(),
+        }
     }
 
     pub(super) fn open_result(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -156,25 +410,60 @@ impl Center {
         let Some(r) = &self.report else {
             return stack();
         };
+        let tokens = theme::tokens(cx);
         let hidden = !self.is_locked()
             && self
                 .review
                 .as_ref()
                 .is_some_and(|review| self.result_view.hidden.as_ptr() == Arc::as_ptr(review));
+        let mut summary_state = r.summary();
+        summary_state.failed = summary_state.failed.saturating_sub(self.retry.earlier);
+        let (wash, fg, icon) = match summary_state.status() {
+            UpdateCenterJobStatus::Cancelled | UpdateCenterJobStatus::Partial => (
+                tokens.warning_wash,
+                tokens.warning_text,
+                KubaiIcon::TriangleAlert,
+            ),
+            UpdateCenterJobStatus::Failed => {
+                (tokens.danger_wash, tokens.danger, KubaiIcon::CircleX)
+            }
+            _ => (
+                tokens.accent_wash,
+                tokens.accent_text,
+                KubaiIcon::CircleCheck,
+            ),
+        };
         let mut strip = line().w_full().flex_wrap().justify_between();
         if !hidden {
             let message = result_message(r, self.retry.earlier);
-            strip = strip.child(
-                div()
-                    .id("update-write-summary")
-                    .debug_selector(|| "update-result".into())
-                    .role(Role::Label)
-                    .aria_value(message.clone())
-                    .text_role(TextRole::Body)
-                    .min_w_0()
-                    .max_w_full()
-                    .child(message),
-            );
+            strip = strip
+                .px(spacing::MD)
+                .py(spacing::SM)
+                .rounded(radius::WELL)
+                .bg(wash)
+                .border_1()
+                .border_color(tokens.surface_hairline(tokens.dialog_ground()))
+                .child(
+                    line()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(spacing::SM)
+                        .child(Icon::new(icon).size(size::ICON).text_color(fg))
+                        .child(
+                            div()
+                                .id("update-write-summary")
+                                .debug_selector(|| "update-result".into())
+                                .role(Role::Label)
+                                .aria_value(message.clone())
+                                .text_role(TextRole::Body)
+                                .semibold()
+                                .text_color(fg)
+                                .flex_1()
+                                .min_w_0()
+                                .max_w_full()
+                                .child(message),
+                        ),
+                );
         }
 
         let mut actions = line().flex_wrap().children(self.retry_batch(r, cx));

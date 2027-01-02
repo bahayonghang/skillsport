@@ -4,6 +4,7 @@
 //! is left on Apply's row and truncates, so Apply never leaves the bar.
 
 use super::*;
+use crate::ui::KubaiIcon;
 use crate::views::central::updates::{decision_count, mirror_request, selection_summary};
 use gpui::Role;
 
@@ -43,6 +44,8 @@ impl Center {
             actions.push(tagged(
                 "force-update",
                 Button::new("force-update", count(u::forceUpdateSelected, n))
+                    .warning_soft()
+                    .icon(KubaiIcon::TriangleAlert)
                     .disabled(locked || n == 0)
                     .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Force, w, cx))),
             ));
@@ -51,6 +54,8 @@ impl Center {
             actions.push(tagged(
                 "force-mirror",
                 Button::new("force-mirror", t(u::forceMirrorRepositories))
+                    .warning_soft()
+                    .icon(KubaiIcon::TriangleAlert)
                     .disabled(locked)
                     .on_click(cx.listener(|m, _, w, cx| m.run(Command::PreviewMirror, w, cx))),
             ));
@@ -59,6 +64,8 @@ impl Center {
             actions.push(tagged(
                 "clear-inventory",
                 Button::new("clear-inventory", t(u::clearInventory))
+                    .danger_ghost()
+                    .icon(KubaiIcon::Trash)
                     .disabled(locked)
                     .on_click(cx.listener(|m, _, w, cx| m.show_pane(Pane::Clear, w, cx))),
             ));

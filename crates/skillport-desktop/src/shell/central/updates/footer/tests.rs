@@ -118,7 +118,7 @@ fn frame_follows_the_phase_and_the_opening_list() {
         for state in [check, loaded, idle] {
             for (pending, expected) in [
                 (Pending::Check, WORKBENCH),
-                (Pending::Write, WORKBENCH),
+                (Pending::Write, COMPACT),
                 (Pending::Preview, last),
             ] {
                 let phase = Runtime {

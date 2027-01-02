@@ -111,9 +111,10 @@ impl Center {
         }
         for (i, agent) in form.agents.iter().cloned().enumerate() {
             let view = cx.weak_entity();
+            let agent_name = super::identity::agent_display_name(&self.platforms, &agent, cx);
             body = body.child(
                 ui::Checkbox::new(("reset-agent", i), form.selected.contains(&agent))
-                    .label(agent.clone())
+                    .label(agent_name)
                     .on_change(move |_, _, cx| {
                         view.update(cx, |m, cx| {
                             if let Some(form) = &mut m.reset {

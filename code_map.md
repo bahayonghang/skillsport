@@ -57,7 +57,7 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
 | Appearance | `models/appearance.rs`, `platform/{dwm,material}.rs`, `theme/{tokens,tokens/controls,tokens/ballast,tokens/markdown,tokens/size,tokens/skill_audit,typography,markdown,kit,motion}.rs` |
 | Shared controls | `ui/{button,external_link,ballast,nav,page_header,dialog,choice,segmented,semantic_icons}.rs` (`external_link.rs` isolates the sole allowed `.cursor_pointer()` boundary; `ballast.rs` renders the Zone 4 sidebar status bar), `ui/facet/` (`panel.rs`: shared facet panel frame, wired by `shell/facet_panel.rs`), `ui/bulk_dock.rs` (shared floating bulk dock), `ui/virtual_list.rs` (fixed-row list; `ListRow` makes rows as wide as the list), `gallery/` (debug `--gallery`) |
 | Skill cards | `ui/skill_card/`: `card.rs` (`SkillCard`), `list.rs` + `list/rows.rs` (virtual `CardList`, body clicks, selection and keyboard; row drawing), `columns.rs` (List columns a scenario declares), `controls.rs` (embedded controls and pointer isolation), `render.rs` / `render_grid.rs` (List / Grid); `tests/{ui_skill_card,obsidian_page}.rs`, `tests/ui_skill_card/` |
-| Central | `shell/central/` toolbar, facets, bulk dock actions (`bulk_dock.rs`) and updates workbench (`updates/{presentation,footer,chips,inventory,tabs,check_form,checking,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
+| Central | `shell/central/` toolbar, facets, bulk dock actions (`bulk_dock.rs`) and updates workbench (`updates/{presentation,frame,identity,approval,approval/rows,footer,chips,inventory,tabs,check_form,checking,cleanup,background,reset,progress}.rs`), `views/central/` query/grouping/updates (`updates/{scope,meta,selection,time}.rs`), `models/central/` library and jobs |
 | Collections | `shell/collections/` navigation, pickers, batch install and JSON, `models/collections.rs` |
 | Performance | `perf.rs`, `perf/`, `shell/app_shell/perf_run.rs`, `--perf-report`, `--perf-page`, `--perf-cards` |
 | Crate root | `build.rs` for typed locale keys, `build-support/windows_resources.rs` for VERSIONINFO and icons |
@@ -156,12 +156,20 @@ The desktop package produces the `skillport` binary (`skillport.exe` on Windows)
   `Center::transition` in `updates.rs` publishes the same `Phase`
   (`updates/presentation.rs`) for the body, footer and height on Platform scan,
   command start or completion, queued review and reset cancellation. Loads and
-  previews retain the previous height cap. Running checks, rechecks and writes
-  use the workbench. Each new list measures the tab opened first (including a
-  retained tab or Platform scan); four items select the workbench. A failed
-  check restores the retained list's cap. Tab, selection and sub-pane changes
-  never resize it. See `tests/central_updates/first_screen.rs` for scrolling,
-  text scaling, diagnostics and viewport constraints.
+  previews retain the previous height cap. Running checks and rechecks use the
+  workbench (760 px), while running writes use the compact frame (480 px) with
+  a hero progress card, 3-column segmented counter strip, and live observed
+  activity feed (`models/central/progress.rs`). Approval panes (`updates/approval.rs`,
+  `updates/approval/rows.rs`) combine a decision summary card + segmented metric
+  strip with a full virtualized review list across all planned decisions (and a
+  centered confirmation card for `Pane::Clear`). Cleanup rows (`updates/cleanup.rs`,
+  `updates/identity.rs`) display semibold skill names, `PlatformIcon` + resolved
+  `PlatformModel` display-name pills, and quiet path summaries. Each new list
+  measures the tab opened first (including a retained tab or Platform scan);
+  four items select the workbench. A failed check restores the retained list's
+  cap. Tab, selection and sub-pane changes never resize it. See
+  `tests/central_updates/first_screen.rs` for scrolling, text scaling,
+  diagnostics and viewport constraints.
   `updates/background.rs` owns check notifications, the one-shot opening for
   the original target (`Background::open`), and write invalidation. `Origin`
   distinguishes direct checks, matching first loads, and ordinary readbacks for

@@ -4,9 +4,19 @@ use skillport_core::events::CoreEvent;
 use skillport_core::services::ai_tagging::AiTagProgressStatus;
 use skillport_core::services::central_skills::{ClearCentralPhase, ClearCentralProgressStatus};
 use skillport_core::services::central_updates::inventory::{
-    UpdateCenterJobProgressPayload, UpdateCenterJobStatus,
+    UpdateCenterJobPhase, UpdateCenterJobProgressPayload, UpdateCenterJobStatus,
 };
 use skillport_core::services::portable_bundle::{PortableBundleJobStatus, PortableBundlePhase};
+
+const MAX_UPDATE_ACTIVITY: usize = 50;
+
+/// One observed step/item transition emitted by the active write job.
+/// Records only verified progress payloads (never fabricates per-item outcomes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateActivityEntry {
+    pub phase: UpdateCenterJobPhase,
+    pub item: Option<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
@@ -50,6 +60,9 @@ impl Status {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Job {
     pub update: Option<UpdateCenterJobProgressPayload>,
+    /// Observed `(phase, current_item)` transitions for the active update job,
+    /// newest last; cleared on `begin_update` and frozen once settled.
+    pub activity: Vec<UpdateActivityEntry>,
     pub(super) id: String,
     pub status: Status,
     pub completed: usize,
@@ -83,6 +96,25 @@ impl Job {
             return;
         }
         *self = next;
+    }
+
+    fn record_update_activity(&mut self, payload: &UpdateCenterJobProgressPayload) {
+        let entry = UpdateActivityEntry {
+            phase: payload.phase,
+            item: payload
+                .current_item
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+        };
+        if self.activity.last() == Some(&entry) {
+            return;
+        }
+        if self.activity.len() >= MAX_UPDATE_ACTIVITY {
+            self.activity.remove(0);
+        }
+        self.activity.push(entry);
     }
 }
 
@@ -358,23 +390,27 @@ impl Progress {
                 }
             }
             CoreEvent::UpdateCenterJobProgress(p) if self.updates.id == p.job_id => {
+                if !self.updates.status.active() {
+                    return;
+                }
+                let activity = std::mem::take(&mut self.updates.activity);
                 let status = Status::from(p.status);
-                self.updates.merge(
-                    Job {
-                        id: p.job_id.clone(),
-                        status,
-                        completed: p.completed,
-                        total: p.total,
-                        succeeded: p.succeeded,
-                        failed: p.failed,
-                        skipped: p.skipped,
-                        // The core tracker validates the short logical item
-                        // label before emitting. Keep it for the active sheet.
-                        update: Some(p.clone()),
-                        ..Default::default()
-                    },
-                    false,
-                );
+                let mut next = Job {
+                    id: p.job_id.clone(),
+                    status,
+                    completed: p.completed,
+                    total: p.total,
+                    succeeded: p.succeeded,
+                    failed: p.failed,
+                    skipped: p.skipped,
+                    // The core tracker validates the short logical item
+                    // label before emitting. Keep it for the active sheet.
+                    update: Some(p.clone()),
+                    activity,
+                    ..Default::default()
+                };
+                next.record_update_activity(p);
+                self.updates.merge(next, false);
             }
             // The desktop allocates these ids before spawning. Late starts
             // from another target cannot resurrect a retired request.
@@ -541,12 +577,21 @@ mod tests {
         let details = p.job(Family::Update).update.as_ref().unwrap();
         assert_eq!(details.current_item.as_deref(), Some("example-skill"));
         assert_eq!(details.sub_completed, Some(5));
+        assert_eq!(p.job(Family::Update).activity.len(), 1);
+        assert_eq!(
+            p.job(Family::Update).activity[0].item.as_deref(),
+            Some("example-skill")
+        );
+        // Duplicate payload does not duplicate the activity trail.
+        p.receive(&event("apply"));
+        assert_eq!(p.job(Family::Update).activity.len(), 1);
         assert_eq!(p.cancel(Family::Update).as_deref(), Some("apply"));
         p.receive(&event("apply"));
         assert_eq!(p.job(Family::Update).status, Status::Cancelling);
         p.finish_update("apply", Status::Cancelled);
         p.receive(&event("apply"));
         assert_eq!(p.job(Family::Update).status, Status::Cancelled);
+        assert_eq!(p.job(Family::Update).activity.len(), 1);
         p.begin_update("late");
         p.receive(&event("late"));
         p.settle_write(

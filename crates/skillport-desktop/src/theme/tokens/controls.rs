@@ -92,4 +92,36 @@ impl Tokens {
             wash
         }
     }
+
+    /// Derived `(bg, hover, active, border)` for a soft tinted semantic button
+    /// (`AccentSoft` / `WarningSoft` / `DangerSoft`).
+    ///
+    /// Keeps every interactive state within the already AA-verified semantic
+    /// wash ceiling (`raw_wash`) so foreground text stays `>= 4.5:1` even on
+    /// worst-case modal surfaces (`modal/black`, `modal/white`, glass clamp),
+    /// while pre-compositing onto `card_bg` in opaque chains (`alpha == 1.0`).
+    pub fn soft_button_surfaces(&self, raw_wash: Tint, fg: Tint) -> (Tint, Tint, Tint, Tint) {
+        let base_alpha = raw_wash.alpha();
+        let (rest_a, hover_a, active_a) = if self.is_dark() {
+            // Dark mode: hover lifts up to the verified wash ceiling; press
+            // steps slightly down like native Windows 11 dark controls.
+            (base_alpha * 0.72, base_alpha, base_alpha * 0.52)
+        } else {
+            // Light mode: rest -> hover -> press deepens smoothly up to the
+            // verified wash ceiling so fg contrast never drops below 4.5:1.
+            (base_alpha * 0.62, base_alpha * 0.84, base_alpha)
+        };
+        let resolve = |tint: Tint| {
+            if self.is_opaque_chain() {
+                tint.over(self.card_bg)
+            } else {
+                tint
+            }
+        };
+        let bg = resolve(raw_wash.with_alpha(rest_a));
+        let hover = resolve(raw_wash.with_alpha(hover_a));
+        let active = resolve(raw_wash.with_alpha(active_a));
+        let border = resolve(fg.with_alpha(0.24));
+        (bg, hover, active, border)
+    }
 }

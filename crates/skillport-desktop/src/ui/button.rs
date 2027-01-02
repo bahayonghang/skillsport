@@ -1,5 +1,5 @@
 //! Button (`Primary` / `Secondary` / `Ghost` / `Destructive` / `DangerGhost` /
-//! `ExternalLink`) and `IconButton`.
+//! `ExternalLink` / `AccentSoft` / `WarningSoft` / `DangerSoft`) and `IconButton`.
 //!
 //! Self-drawn on a focusable `div`: `Enter` / `Space` activate through GPUI's
 //! keyboard click, the 2 px inset ring shows only for keyboard focus, and a
@@ -46,16 +46,29 @@ pub enum ButtonVariant {
     /// Transparent until hovered (`accent-text` + external-link glyph +
     /// `Role::Link` + sole allowed pointer cursor); actions opening a browser URL.
     ExternalLink,
+    /// Soft emerald-tinted action (`accent-wash` + `accent-text` + subtle
+    /// hairline); positive refresh / recovery actions without competing with
+    /// the view's single solid `Primary` CTA.
+    AccentSoft,
+    /// Soft amber-tinted action (`warning-wash` + `warning-text` + subtle
+    /// hairline); cautionary overwrite / reset triggers.
+    WarningSoft,
+    /// Soft crimson-tinted action (`danger-wash` + `danger` + subtle hairline);
+    /// destructive bulk shortcuts, job stop controls, and armed deletion triggers.
+    DangerSoft,
 }
 
 impl ButtonVariant {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Primary,
         Self::Secondary,
         Self::Ghost,
         Self::Destructive,
         Self::DangerGhost,
         Self::ExternalLink,
+        Self::AccentSoft,
+        Self::WarningSoft,
+        Self::DangerSoft,
     ];
 }
 
@@ -90,6 +103,26 @@ pub fn button_palette(variant: ButtonVariant, tokens: &Tokens) -> ButtonPalette 
         disabled_edge: Some(tokens.control_disabled_border()),
         ring: tokens.on_accent,
         spinner: tokens.on_accent,
+    };
+    let soft = |raw_wash: Tint, fg: Tint| {
+        let (bg, hover, active, border) = tokens.soft_button_surfaces(raw_wash, fg);
+        ButtonPalette {
+            bg,
+            hover,
+            active,
+            fg,
+            edge: Some(border),
+            disabled_bg: tokens.control_disabled(),
+            disabled_fg: tokens.muted,
+            disabled_edge: Some(tokens.control_disabled_border()),
+            ring: tokens.accent,
+            spinner: fg,
+        }
+    };
+    let raw_mode = if tokens.is_dark() {
+        Tokens::dark()
+    } else {
+        Tokens::light()
     };
     match variant {
         ButtonVariant::Primary => filled(tokens.accent),
@@ -142,6 +175,9 @@ pub fn button_palette(variant: ButtonVariant, tokens: &Tokens) -> ButtonPalette 
             ring: tokens.accent,
             spinner: tokens.accent_text,
         },
+        ButtonVariant::AccentSoft => soft(raw_mode.accent_wash, tokens.accent_text),
+        ButtonVariant::WarningSoft => soft(raw_mode.warning_wash, tokens.warning_text),
+        ButtonVariant::DangerSoft => soft(raw_mode.danger_wash, tokens.danger),
     }
 }
 
@@ -320,6 +356,18 @@ impl Button {
 
     pub fn external_link(self) -> Self {
         self.variant(ButtonVariant::ExternalLink)
+    }
+
+    pub fn accent_soft(self) -> Self {
+        self.variant(ButtonVariant::AccentSoft)
+    }
+
+    pub fn warning_soft(self) -> Self {
+        self.variant(ButtonVariant::WarningSoft)
+    }
+
+    pub fn danger_soft(self) -> Self {
+        self.variant(ButtonVariant::DangerSoft)
     }
 
     pub fn icon(mut self, icon: impl Into<UiGlyph>) -> Self {

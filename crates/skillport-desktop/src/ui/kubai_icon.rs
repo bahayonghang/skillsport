@@ -189,6 +189,13 @@ define_kubai_icons! {
     Lightbulb => ("lightbulb", line::lightbulb),
     TriangleAlert => ("triangle-alert", line::triangle_alert),
     OctagonAlert => ("octagon-alert", line::octagon_alert),
+    // Update Center semantic action & status glyphs
+    Trash => ("trash", line::trash),
+    BrushCleaning => ("brush-cleaning", line::brush_cleaning),
+    RotateCw => ("rotate-cw", line::rotate_cw),
+    Square => ("square", line::square),
+    CircleCheck => ("circle-check", line::circle_check),
+    CircleX => ("circle-x", line::circle_x),
 }
 
 impl IconNamed for KubaiIcon {

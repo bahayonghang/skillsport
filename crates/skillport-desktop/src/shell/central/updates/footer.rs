@@ -7,6 +7,7 @@ mod inventory;
 
 use super::*;
 use crate::models::central::progress::{Family, Status};
+use crate::ui::KubaiIcon;
 use skillport_core::services::central_updates::inventory::SkillRefreshScopeKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +175,7 @@ impl Center {
                     u::selectAll
                 }),
             )
+            .ghost()
             .disabled(self.is_locked())
             .on_click(cx.listener(move |m, _, _, cx| {
                 if m.is_locked() {
@@ -202,16 +204,23 @@ impl Center {
         } else {
             u::cancelExecution
         });
-        let right = line().child(tagged(
+        let left = div()
+            .flex_1()
+            .min_w_0()
+            .child(note(t(u::progress::lockedHint), cx));
+        let right = line().flex_shrink_0().child(tagged(
             "update-stop",
             Button::new("update-stop", label)
+                .danger_soft()
+                .icon(KubaiIcon::Square)
+                .loading(status == Status::Cancelling)
                 .disabled(status != Status::Running)
                 .on_click(cx.listener(|m, _, _, cx| {
                     m.central
                         .update(cx, |model, cx| model.cancel_job(Family::Update, cx))
                 })),
         ));
-        action_bar_shell(None, right, cx)
+        action_bar_shell(Some(left), right, cx)
     }
 
     fn checking_footer(&self, cx: &Context<Self>) -> gpui::AnyElement {
