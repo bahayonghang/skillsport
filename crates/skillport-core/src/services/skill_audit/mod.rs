@@ -2,19 +2,33 @@
 //! visibility precedence, deterministic three-tier static budget & 8 KB
 //! truncation cliff, and strict Agent <-> Usage source attribution.
 
+pub mod archive;
 pub mod disk;
 pub mod fs_scan;
 pub mod host_config;
+pub mod optimize;
+mod optimize_actions;
+mod optimize_db;
+pub mod optimize_types;
 pub mod parser;
 pub mod roots;
+pub mod simulate;
 pub mod skill_doc;
 pub mod types;
 pub mod usage_map;
 
 #[cfg(test)]
+mod archive_tests;
+#[cfg(test)]
+mod optimize_tests;
+#[cfg(test)]
 mod tests;
 
+pub use archive::{list_archives, restore_archive, trash_archive};
 pub use disk::compute_directory_content_sha256;
+pub use optimize::execute_batch_plan;
+pub use optimize_types::*;
+pub use simulate::{simulate_batch_plan, simulate_batch_plan_for_mounts};
 pub use types::*;
 pub use usage_map::usage_source_for_agent;
 

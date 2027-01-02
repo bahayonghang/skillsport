@@ -228,6 +228,7 @@ pub(crate) struct CentralSkillEntry {
 pub(crate) struct CentralIndex {
     central_root_key: Option<String>,
     by_norm_key: HashMap<String, CentralSkillEntry>,
+    by_uid: HashMap<String, CentralSkillEntry>,
     by_physical_key: HashMap<String, String>,
     hash_cache: HashMap<PathBuf, Option<String>>,
 }
@@ -244,6 +245,7 @@ impl CentralIndex {
             });
 
         let mut candidates: HashMap<String, Vec<CentralSkillEntry>> = HashMap::new();
+        let mut by_uid: HashMap<String, CentralSkillEntry> = HashMap::new();
         let mut by_physical_key = HashMap::new();
 
         if let Ok(entries) = std::fs::read_dir(central_root) {
@@ -270,6 +272,7 @@ impl CentralIndex {
                     dir: canon,
                     physical_key: phys_key,
                 };
+                by_uid.insert(uid.clone(), entry.clone());
                 candidates.entry(norm_slug).or_default().push(entry.clone());
                 if let Ok(raw) = std::fs::read_to_string(&skill_md) {
                     let (fm, _) = split_frontmatter_and_body(&raw);
@@ -297,6 +300,7 @@ impl CentralIndex {
         Self {
             central_root_key,
             by_norm_key,
+            by_uid,
             by_physical_key,
             hash_cache: HashMap::new(),
         }
@@ -310,6 +314,10 @@ impl CentralIndex {
 
     pub(crate) fn unique_match(&self, key: &str) -> Option<&CentralSkillEntry> {
         self.by_norm_key.get(&normalize_identity(key))
+    }
+
+    pub(crate) fn by_uid(&self, uid: &str) -> Option<&CentralSkillEntry> {
+        self.by_uid.get(uid).or_else(|| self.unique_match(uid))
     }
 
     pub(crate) fn uid_by_physical(&self, physical_key: &str) -> Option<&str> {
