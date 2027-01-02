@@ -222,3 +222,35 @@ fn switching_the_language_rerenders_text_and_notifies_observers(cx: &mut gpui::T
     assert_eq!(notified.get(), 2);
     assert_eq!(t(crate::i18n::keys::central::toolbarMore), "More");
 }
+
+#[test]
+fn skill_audit_locales_exist_and_forbid_em_dash() {
+    let catalog = catalog();
+    assert_eq!(
+        catalog.t(En, crate::i18n::keys::nav::skillAudit),
+        "Skill Audit"
+    );
+    assert_eq!(
+        catalog.t(Zh, crate::i18n::keys::nav::skillAudit),
+        "技能体检"
+    );
+    let mut count = 0usize;
+    for (path, en, zh) in catalog.entries() {
+        if path == "nav.skillAudit" || path.starts_with("skillAudit.") {
+            count += 1;
+            let zh = zh.unwrap_or_else(|| panic!("missing zh translation for {path}"));
+            assert!(
+                !en.contains('\u{2014}'),
+                "U+2014 em-dash forbidden in en locale key {path}: {en:?}"
+            );
+            assert!(
+                !zh.contains('\u{2014}'),
+                "U+2014 em-dash forbidden in zh locale key {path}: {zh:?}"
+            );
+        }
+    }
+    assert!(
+        count > 30,
+        "expected full skillAudit locale set, got {count}"
+    );
+}

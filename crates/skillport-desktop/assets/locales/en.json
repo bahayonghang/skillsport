@@ -3951,5 +3951,164 @@
       "onboardingDesc": "Walk through the four basics of SkillPort again.",
       "onboardingAction": "Show again"
     }
+  },
+  "nav": {
+    "skillAudit": "Skill Audit"
+  },
+  "skillAudit": {
+    "title": "Skill Audit",
+    "reaudit": "Re-audit",
+    "scanning": "Auditing local skills...",
+    "lastScanned": "Last audit: {{time}}",
+    "neverScanned": "Not audited yet",
+    "staticEstimateBadge": "Static estimate",
+    "staticEstimateNote": "Token counts are static estimates (CJK 1:1, other 3.8:1), not live billed tokens.",
+    "tokenEstimateShort": "~{{count}} tok (est.)",
+    "tokenCompact": "~{{count}}",
+    "localOnly": {
+      "title": "Skill Audit is only available on the Local target",
+      "description": "Switch back to the Local target to inspect local agent skill footprints, visibility, and diagnostics.",
+      "switchToLocal": "Switch to Local"
+    },
+    "error": {
+      "title": "Skill Audit failed",
+      "retry": "Retry"
+    },
+    "empty": {
+      "title": "No installed skills found",
+      "description": "Install or link skills into a supported Local agent to audit catalog tokens, body size, and disk usage.",
+      "filteredTitle": "No matching skills",
+      "filteredDescription": "Adjust the agent scope, issue filter, or search query to see more skills."
+    },
+    "kpi": {
+      "physicalDisk": "Physical disk (deduplicated)",
+      "physicalDirs": "{{count}} unique physical dirs",
+      "peakCatalog": "Peak agent always-on catalog",
+      "peakCatalogSub": "{{agent}} · tok (static est.)",
+      "noAgents": "No active agents",
+      "visibilitySummary": "Auto {{auto}} · Name {{name}} · Manual/Cond {{manual}} · Disabled {{disabled}}",
+      "flaggedSkills": "Flagged skills",
+      "optimizableMounts": "{{count}} optimizable mounts",
+      "budgetOverview": "Static budget & notices",
+      "budgetClean": "Within 8 KB",
+      "budgetTruncation": "{{count}} > 8 KB risk",
+      "budgetSub": "{{mounts}} mounts · {{warnings}} warnings"
+    },
+    "scope": {
+      "allAgents": "All Agents ({{count}})",
+      "agentPill": "{{name}} · ~{{tokens}} tok (est.)",
+      "truncationBadge": "> 8 KB",
+      "truncationTooltip": "Estimated catalog {{bytes}} exceeds {{limit}} limit ({{included}} skills fit before truncation)."
+    },
+    "filters": {
+      "allIssues": "All ({{count}})",
+      "stale": "Stale ({{count}})",
+      "heavyCatalog": "Heavy Catalog ({{count}})",
+      "heavyBody": "Heavy Body ({{count}})",
+      "heavyDisk": "Heavy Disk ({{count}})",
+      "duplicateOrShadow": "Duplicate / Shadow ({{count}})",
+      "brokenOrLeftover": "Broken / Leftover ({{count}})",
+      "unusedDaysLabel": "Unused window",
+      "days30": "30d",
+      "days60": "60d",
+      "days90": "90d",
+      "includeProjects": "Include registered projects (read-only)",
+      "searchPlaceholder": "Filter skills by name, slug, or path...",
+      "showingCount": "Showing {{count}} of {{total}}"
+    },
+    "instructions": {
+      "summary": "Global instructions · {{count}} files · {{bytes}} · ~{{tokens}} tok (est.)",
+      "none": "No global instruction files detected",
+      "heavy": "Heavy",
+      "lines": "{{count}} lines",
+      "expand": "Expand global instructions",
+      "collapse": "Collapse global instructions"
+    },
+    "warnings": {
+      "banner": "{{count}} non-fatal scan notice(s): {{detail}}"
+    },
+    "columns": {
+      "skill": "Skill",
+      "visibility": "Visibility",
+      "mount": "Link / Mount",
+      "catalog": "Catalog (est.)",
+      "body": "Body (est.)",
+      "disk": "Disk",
+      "unused": "Unused",
+      "issues": "Issues"
+    },
+    "visibility": {
+      "automatic": "Auto",
+      "nameOnly": "NameOnly",
+      "conditional": "Cond",
+      "manualOnly": "Manual",
+      "disabledByHost": "Disabled"
+    },
+    "mount": {
+      "symlink": "Symlink",
+      "copy": "Copy",
+      "alias": "Alias",
+      "broken": "Broken",
+      "unreadable": "Unreadable",
+      "shadowed": "Shadowed",
+      "shared": "Shared · {{count}}",
+      "project": "Project"
+    },
+    "unused": {
+      "days": "{{count}}d",
+      "never": "Never",
+      "unavailable": "N/A",
+      "ambiguous": "Ambiguous"
+    },
+    "inspector": {
+      "title": "Skill Inspector",
+      "backToList": "Back to list",
+      "selectPrompt": "Select a skill row to inspect its three-tier footprint, visibility source, mounts, and diagnostics.",
+      "tiersTitle": "Three-tier breakdown (static estimate)",
+      "effectiveCatalog": "Effective catalog",
+      "rawCatalog": "Raw frontmatter",
+      "bodyLabel": "Triggered body",
+      "bodyValue": "~{{tokens}} tok (est.) · {{lines}} lines",
+      "diskLabel": "Directory disk",
+      "diskValue": "{{bytes}} · {{files}} files",
+      "diskTruncated": "Walk cap reached; total may be larger.",
+      "visibilityTitle": "Visibility & ownership",
+      "visibilityState": "State",
+      "visibilitySource": "Source",
+      "ownership": "Ownership",
+      "readOnlyReason": "Write guard",
+      "usageCoverage": "Usage source",
+      "usageAvailable": "Available ({{calls}} calls)",
+      "usageUnavailable": "Unavailable (exempt from stale)",
+      "usageAmbiguous": "Ambiguous (exempt from stale)",
+      "mountsTitle": "Mounts & shadowing",
+      "affectedAgents": "Mounted / shared agents",
+      "mountPath": "Mount path",
+      "physicalPath": "Physical path",
+      "symlinkTarget": "Link target",
+      "shadowedBy": "Shadowed by",
+      "shadows": "Shadows lower-priority",
+      "repairableCentral": "Repairable via Central",
+      "issuesTitle": "Diagnostics",
+      "noIssues": "No diagnostic issues triggered.",
+      "topFilesTitle": "Top 5 largest files",
+      "noTopFiles": "No files recorded."
+    },
+    "ownership": {
+      "managedCentral": "Central managed",
+      "managedLocal": "Local copy",
+      "skillsCliManaged": "Skills CLI lock (read-only)",
+      "readOnlyPlugin": "Read-only plugin",
+      "parentAlias": "Parent directory alias (read-only)",
+      "unknown": "Unknown ownership (read-only)"
+    },
+    "issueNames": {
+      "stale": "Stale",
+      "heavyCatalog": "Heavy Catalog",
+      "heavyBody": "Heavy Body",
+      "heavyDisk": "Heavy Disk",
+      "duplicateOrShadow": "Duplicate / Shadow",
+      "brokenOrLeftover": "Broken / Leftover"
+    }
   }
 }

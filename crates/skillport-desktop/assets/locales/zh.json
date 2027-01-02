@@ -3951,5 +3951,164 @@
       "onboardingDesc": "再看一遍 SkillPort 的四个基本概念。",
       "onboardingAction": "再次查看"
     }
+  },
+  "nav": {
+    "skillAudit": "技能体检"
+  },
+  "skillAudit": {
+    "title": "技能体检",
+    "reaudit": "重新体检",
+    "scanning": "正在体检本机技能...",
+    "lastScanned": "上次体检：{{time}}",
+    "neverScanned": "尚未体检",
+    "staticEstimateBadge": "静态估算",
+    "staticEstimateNote": "Token 数为静态估算（CJK 1:1，其他 3.8:1），非实时账单消耗。",
+    "tokenEstimateShort": "约 {{count}} Token（静态估算）",
+    "tokenCompact": "~{{count}}",
+    "localOnly": {
+      "title": "技能体检仅支持 Local 目标",
+      "description": "请切回 Local 目标以体检本机各 Agent 技能体量、可见性与诊断问题。",
+      "switchToLocal": "切换回 Local"
+    },
+    "error": {
+      "title": "技能体检失败",
+      "retry": "重试"
+    },
+    "empty": {
+      "title": "未发现已安装技能",
+      "description": "在受支持的本机 Agent 中安装或链接技能后，即可查看常驻估算、正文体量与磁盘占用。",
+      "filteredTitle": "没有匹配的技能",
+      "filteredDescription": "调整 Agent 作用域、问题筛选或搜索关键词以查看更多技能。"
+    },
+    "kpi": {
+      "physicalDisk": "物理磁盘占用（去重）",
+      "physicalDirs": "{{count}} 个唯一物理目录",
+      "peakCatalog": "最高负载 Agent 每轮常驻",
+      "peakCatalogSub": "{{agent}} · Token（静态估算）",
+      "noAgents": "暂无活跃 Agent",
+      "visibilitySummary": "自动 {{auto}} · 仅名 {{name}} · 手动/条件 {{manual}} · 禁用 {{disabled}}",
+      "flaggedSkills": "问题技能",
+      "optimizableMounts": "{{count}} 处可优化挂载",
+      "budgetOverview": "静态预算与提示",
+      "budgetClean": "均在 8 KB 内",
+      "budgetTruncation": "{{count}} 个 > 8 KB 风险",
+      "budgetSub": "{{mounts}} 处挂载 · {{warnings}} 条警告"
+    },
+    "scope": {
+      "allAgents": "全部 Agent（{{count}}）",
+      "agentPill": "{{name}} · 约 {{tokens}} Token",
+      "truncationBadge": "> 8 KB 截断风险",
+      "truncationTooltip": "估算常驻清单 {{bytes}} 超过 {{limit}} 上限（截断前可完整纳入 {{included}} 个技能）。"
+    },
+    "filters": {
+      "allIssues": "全部（{{count}}）",
+      "stale": "长期闲置（{{count}}）",
+      "heavyCatalog": "常驻描述过长（{{count}}）",
+      "heavyBody": "正文臃肿（{{count}}）",
+      "heavyDisk": "磁盘过大（{{count}}）",
+      "duplicateOrShadow": "多副本 / 遮蔽（{{count}}）",
+      "brokenOrLeftover": "断链 / 残留（{{count}}）",
+      "unusedDaysLabel": "闲置阈值",
+      "days30": "30 天",
+      "days60": "60 天",
+      "days90": "90 天",
+      "includeProjects": "包含已登记项目（只读）",
+      "searchPlaceholder": "按技能名、slug 或路径筛选...",
+      "showingCount": "显示 {{count}} / {{total}} 项"
+    },
+    "instructions": {
+      "summary": "全局指令文件 · {{count}} 个 · {{bytes}} · 约 {{tokens}} Token（静态估算）",
+      "none": "未检测到全局指令文件",
+      "heavy": "体量偏大",
+      "lines": "{{count}} 行",
+      "expand": "展开全局指令摘要",
+      "collapse": "收起全局指令摘要"
+    },
+    "warnings": {
+      "banner": "扫描发现 {{count}} 条非致命提示：{{detail}}"
+    },
+    "columns": {
+      "skill": "技能",
+      "visibility": "可见性",
+      "mount": "挂载方式",
+      "catalog": "常驻（估算）",
+      "body": "正文（估算）",
+      "disk": "磁盘",
+      "unused": "闲置",
+      "issues": "问题"
+    },
+    "visibility": {
+      "automatic": "自动",
+      "nameOnly": "NameOnly",
+      "conditional": "条件",
+      "manualOnly": "Manual",
+      "disabledByHost": "禁用"
+    },
+    "mount": {
+      "symlink": "链接",
+      "copy": "副本",
+      "alias": "Alias",
+      "broken": "断链",
+      "unreadable": "不可读",
+      "shadowed": "被遮蔽",
+      "shared": "共享 · {{count}}",
+      "project": "项目"
+    },
+    "unused": {
+      "days": "{{count}} 天",
+      "never": "从未调用",
+      "unavailable": "无日志",
+      "ambiguous": "归属歧义"
+    },
+    "inspector": {
+      "title": "技能检查器",
+      "backToList": "返回列表",
+      "selectPrompt": "选择左侧技能以查看三层体量拆解、可见性来源、挂载关系与诊断详情。",
+      "tiersTitle": "三层体量拆解（静态估算）",
+      "effectiveCatalog": "每轮常驻 Catalog",
+      "rawCatalog": "原始 Frontmatter",
+      "bodyLabel": "触发正文 Body",
+      "bodyValue": "约 {{tokens}} Token（静态估算） · {{lines}} 行",
+      "diskLabel": "目录磁盘占用",
+      "diskValue": "{{bytes}} · {{files}} 个文件",
+      "diskTruncated": "已达遍历上限，实际体积可能更大。",
+      "visibilityTitle": "可见性与归属",
+      "visibilityState": "五态可见性",
+      "visibilitySource": "判定来源",
+      "ownership": "所有权",
+      "readOnlyReason": "只读保护",
+      "usageCoverage": "调用日志覆盖",
+      "usageAvailable": "可用（{{calls}} 次调用）",
+      "usageUnavailable": "无日志源（豁免闲置判定）",
+      "usageAmbiguous": "归属歧义（豁免闲置判定）",
+      "mountsTitle": "挂载与遮蔽关系",
+      "affectedAgents": "全部挂载 / 受影响 Agent",
+      "mountPath": "挂载路径",
+      "physicalPath": "物理路径",
+      "symlinkTarget": "链接指向",
+      "shadowedBy": "被此路径遮蔽",
+      "shadows": "遮蔽以下路径",
+      "repairableCentral": "可重连至 Central 母本",
+      "issuesTitle": "诊断详情",
+      "noIssues": "未触发任何诊断问题。",
+      "topFilesTitle": "Top 5 大文件",
+      "noTopFiles": "暂无文件明细。"
+    },
+    "ownership": {
+      "managedCentral": "Central 托管",
+      "managedLocal": "本地独立副本",
+      "skillsCliManaged": "Skills CLI 锁定（只读）",
+      "readOnlyPlugin": "只读插件",
+      "parentAlias": "父目录别名（只读）",
+      "unknown": "归属不明（只读）"
+    },
+    "issueNames": {
+      "stale": "长期闲置",
+      "heavyCatalog": "常驻描述过长",
+      "heavyBody": "正文臃肿",
+      "heavyDisk": "磁盘过大",
+      "duplicateOrShadow": "多副本 / 遮蔽",
+      "brokenOrLeftover": "断链 / 残留"
+    }
   }
 }
