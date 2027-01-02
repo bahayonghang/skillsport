@@ -332,4 +332,21 @@ impl CentralIndex {
         self.hash_cache.insert(dir.to_path_buf(), computed.clone());
         computed
     }
+
+    pub(crate) fn register_central_entry(&mut self, uid: String, dir: PathBuf) {
+        let canon = std::fs::canonicalize(&dir).unwrap_or(dir);
+        let phys_key = normalize_path_key(&canon);
+        let slug_key = canon
+            .file_name()
+            .map(|n| normalize_identity(&n.to_string_lossy()))
+            .unwrap_or_else(|| normalize_identity(&uid));
+        self.by_physical_key.insert(phys_key.clone(), uid.clone());
+        let entry = CentralSkillEntry {
+            uid: uid.clone(),
+            dir: canon,
+            physical_key: phys_key,
+        };
+        self.by_uid.insert(uid, entry.clone());
+        self.by_norm_key.insert(slug_key, entry);
+    }
 }

@@ -15,8 +15,8 @@ use super::format::{
 use super::layout::{aside_w, content_w, fit_columns, is_split, list_w, row_h};
 use super::prompt::{build_optimization_prompt, is_prompt_eligible};
 use super::{
-    inline_row_badges, issue_count_for, primary_mount_badge, project_kpi, project_skills,
-    AuditFilter, AuditSort, MountBadge, Order,
+    inline_row_badges, issue_count_for, primary_mount_badge, project_kpi, project_kpi_for_scope,
+    project_skills, AuditFilter, AuditSort, MountBadge, Order,
 };
 use crate::theme::typography::FontScale;
 
@@ -282,6 +282,7 @@ fn kpi_and_badges_and_formatters_stay_honest_and_free_of_em_dash() {
     };
 
     let kpi = project_kpi(&report);
+    assert!(!kpi.scoped_to_agent);
     assert_eq!(kpi.peak_agent_label.as_deref(), Some("Claude Code"));
     assert_eq!(kpi.truncation_risk_agents, 1);
     assert_eq!(kpi.warnings_count, 1);
@@ -291,6 +292,18 @@ fn kpi_and_badges_and_formatters_stay_honest_and_free_of_em_dash() {
             kpi.name_only_count,
             kpi.manual_or_conditional_count,
             kpi.disabled_count
+        ),
+        (3, 1, 2, 1)
+    );
+    let scoped_kpi = project_kpi_for_scope(&report, Some("claude-code"));
+    assert!(scoped_kpi.scoped_to_agent);
+    assert_eq!(scoped_kpi.peak_catalog_tokens, 5_100);
+    assert_eq!(
+        (
+            scoped_kpi.automatic_count,
+            scoped_kpi.name_only_count,
+            scoped_kpi.manual_or_conditional_count,
+            scoped_kpi.disabled_count
         ),
         (3, 1, 2, 1)
     );
@@ -330,12 +343,18 @@ fn prompt_and_versioned_exports_redact_home_and_forbid_em_dash() {
         vec![AuditIssueKind::HeavyCatalog, AuditIssueKind::HeavyBody],
     );
     heavy.body_lines = 620;
+    heavy.issue_details =
+        vec!["Shadowed by `C:/fixture/.gemini/config/skills/bloated-skill` (FirstWins)".into()];
     assert!(is_prompt_eligible(&heavy));
     let prompt = build_optimization_prompt(&heavy, Some(std::path::Path::new("C:/fixture")));
     assert!(prompt.contains("skillport-audit"));
     assert!(prompt.contains("bloated-skill"));
     assert!(prompt.contains("~/claude-code/skills/bloated-skill"));
-    assert!(!prompt.contains("C:/fixture/"));
+    assert!(prompt.contains("~/.gemini/config/skills/bloated-skill"));
+    assert!(
+        !prompt.contains("C:/fixture"),
+        "home dir leaked in prompt: {prompt}"
+    );
     assert!(!prompt.contains('\u{2014}'));
 
     assert_eq!(
@@ -391,10 +410,18 @@ fn prompt_and_versioned_exports_redact_home_and_forbid_em_dash() {
         }],
         skills: vec![heavy],
         global_instructions: Vec::new(),
-        warnings: Vec::new(),
+        warnings: vec![AuditWarning {
+            source: "C:/fixture/.claude/skills".into(),
+            code: "root_read_failed".into(),
+            message: "Failed to read C:/fixture/.claude/skills: denied".into(),
+        }],
     };
 
     let json = format_snapshot_json(&report, Some(std::path::Path::new("C:/fixture"))).unwrap();
+    assert!(
+        !json.contains("C:/fixture"),
+        "home dir leaked in JSON snapshot: {json}"
+    );
     let val: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(val["schema_version"], 2);
     assert!(val["generated_at_utc"].as_str().unwrap().ends_with('Z'));
@@ -403,9 +430,18 @@ fn prompt_and_versioned_exports_redact_home_and_forbid_em_dash() {
         val["skills"][0]["instance_key"],
         "claude-code::~/claude-code/skills/bloated-skill"
     );
+    assert!(val["skills"][0]["issue_details"][0]
+        .as_str()
+        .unwrap()
+        .contains("~/.gemini/config/skills/bloated-skill"));
+    assert!(val["warnings"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("~/.claude/skills"));
 
     let md = format_report_markdown(&report, Some(std::path::Path::new("C:/fixture")));
     assert!(md.contains("bloated-skill"));
     assert!(md.contains("~/claude-code/skills/bloated-skill"));
+    assert!(!md.contains("C:/fixture"), "home dir leaked in md: {md}");
     assert!(!md.contains('\u{2014}'));
 }

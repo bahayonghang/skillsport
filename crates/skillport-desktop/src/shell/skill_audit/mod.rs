@@ -14,6 +14,7 @@ mod inspector;
 mod kpi;
 mod page;
 mod review_dialog;
+mod review_reasons;
 mod staging_dock;
 mod table;
 

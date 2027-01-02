@@ -5,8 +5,21 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use thiserror::Error;
 
 use super::types::AuditWarning;
+
+#[derive(Debug, Error)]
+enum TomlParseError {
+    #[error("Invalid TOML string literal: {0}")]
+    InvalidStringLiteral(String),
+    #[error("Malformed TOML array table header at line {0}")]
+    MalformedArrayTableHeader(usize),
+    #[error("Malformed TOML table header at line {0}")]
+    MalformedTableHeader(usize),
+    #[error("Expected `key = value` in TOML at line {0}")]
+    ExpectedKeyValue(usize),
+}
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct HostOverrides {
@@ -150,11 +163,11 @@ fn load_codex_config(home: &Path, out: &mut HostOverrides, warnings: &mut Vec<Au
             return;
         }
     };
-    if let Err(msg) = parse_codex_config_toml(&content, home, out) {
+    if let Err(err) = parse_codex_config_toml(&content, home, out) {
         warnings.push(AuditWarning {
             source: ".codex/config.toml".to_string(),
             code: "config_parse_failed".to_string(),
-            message: msg,
+            message: err.to_string(),
         });
     }
 }
@@ -218,7 +231,7 @@ fn strip_toml_comment(line: &str) -> &str {
     line
 }
 
-fn parse_toml_string(raw: &str) -> Result<String, String> {
+fn parse_toml_string(raw: &str) -> Result<String, TomlParseError> {
     let trimmed = raw.trim();
     if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
         return Ok(inner.replace(r#"\""#, "\"").replace(r"\\", r"\"));
@@ -229,7 +242,7 @@ fn parse_toml_string(raw: &str) -> Result<String, String> {
     {
         return Ok(inner.to_string());
     }
-    Err(format!("Invalid TOML string literal: {trimmed}"))
+    Err(TomlParseError::InvalidStringLiteral(trimmed.to_string()))
 }
 
 fn parse_toml_key_segment(raw: &str) -> String {
@@ -241,7 +254,7 @@ fn parse_codex_config_toml(
     content: &str,
     home: &Path,
     out: &mut HostOverrides,
-) -> Result<(), String> {
+) -> Result<(), TomlParseError> {
     let mut section = TomlSection::Root;
     let mut pending_skill = PendingSkillCfg::default();
 
@@ -253,9 +266,7 @@ fn parse_codex_config_toml(
         }
         if line.starts_with("[[") {
             if !line.ends_with("]]") {
-                return Err(format!(
-                    "Malformed TOML array table header at line {line_no}"
-                ));
+                return Err(TomlParseError::MalformedArrayTableHeader(line_no));
             }
             flush_skill_cfg(&mut pending_skill, home, out);
             let name = line[2..line.len() - 2].trim();
@@ -268,7 +279,7 @@ fn parse_codex_config_toml(
         }
         if line.starts_with('[') {
             if !line.ends_with(']') {
-                return Err(format!("Malformed TOML table header at line {line_no}"));
+                return Err(TomlParseError::MalformedTableHeader(line_no));
             }
             flush_skill_cfg(&mut pending_skill, home, out);
             let header = line[1..line.len() - 1].trim();
@@ -285,7 +296,7 @@ fn parse_codex_config_toml(
         }
 
         let Some((lhs, rhs)) = line.split_once('=') else {
-            return Err(format!("Expected `key = value` in TOML at line {line_no}"));
+            return Err(TomlParseError::ExpectedKeyValue(line_no));
         };
         let key = parse_toml_key_segment(lhs);
         let val = rhs.trim();

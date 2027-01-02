@@ -12,14 +12,15 @@ mod staging;
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, Task};
 use skillport_core::{
     services::skill_audit::{
-        simulate_batch_plan, AuditBatchPlan, AuditBatchResult, AuditBatchSelection,
-        AuditExecutionItemResult, AuditExecutionStatus, AuditOptimizationAction, AuditOptions,
-        SkillAuditReport, SkillOwnership, DEFAULT_UNUSED_THRESHOLD_DAYS,
+        AuditBatchPlan, AuditBatchResult, AuditBatchSelection, AuditExecutionItemResult,
+        AuditExecutionStatus, AuditOptimizationAction, AuditOptions, SkillAuditReport,
+        SkillOwnership, DEFAULT_UNUSED_THRESHOLD_DAYS,
     },
     targets::TargetKind,
 };
@@ -62,9 +63,12 @@ pub struct SkillAuditModel {
     unused_days: u32,
     include_projects: bool,
     state: LoadState,
-    // Staging & simulation (TKR-03, TKR-15, TKR-17)
+    // Staging & async simulation via `operations::skill_audit::skill_audit_simulate` (TKR-03, TKR-15, TKR-17)
     staged: StagingQueue,
     staged_plan: Option<AuditBatchPlan>,
+    sim_generation: u64,
+    sim_task: Option<Task<()>>,
+    simulating: bool,
     // Execution & single-item retry
     exec_generation: u64,
     exec_task: Option<Task<()>>,
@@ -94,6 +98,9 @@ impl SkillAuditModel {
             state: LoadState::Idle,
             staged: StagingQueue::default(),
             staged_plan: None,
+            sim_generation: 0,
+            sim_task: None,
+            simulating: false,
             exec_generation: 0,
             exec_task: None,
             executing: false,
@@ -170,6 +177,14 @@ impl SkillAuditModel {
         self.staged_plan.as_ref()
     }
 
+    pub fn is_simulating(&self) -> bool {
+        self.simulating
+    }
+
+    pub fn exec_generation(&self) -> u64 {
+        self.exec_generation
+    }
+
     pub fn outside_filter_count(&self, visible_rows: &[usize]) -> usize {
         match self.report() {
             Some(report) => self.staged.outside_filter_count(report, visible_rows),
@@ -200,13 +215,16 @@ impl SkillAuditModel {
         self.is_local = local;
         if !local {
             self.generation = self.generation.wrapping_add(1);
+            self.sim_generation = self.sim_generation.wrapping_add(1);
             self.exec_generation = self.exec_generation.wrapping_add(1);
             self.archive_generation = self.archive_generation.wrapping_add(1);
             self.in_flight = None;
+            self.sim_task = None;
             self.exec_task = None;
             self.archive_task = None;
             self.archive_mutation_task = None;
             self.refreshing = false;
+            self.simulating = false;
             self.executing = false;
             self.retrying_mount = None;
             self.last_execution = None;
@@ -245,7 +263,7 @@ impl SkillAuditModel {
                     Ok(report) => {
                         m.staged.reconcile(&report);
                         m.state = LoadState::Ready(Arc::new(report));
-                        m.recompute_staged_plan();
+                        m.recompute_staged_plan(cx);
                     }
                     Err(err) => {
                         m.state = LoadState::Error(format_backend_error(&err).to_string());
@@ -290,17 +308,57 @@ impl SkillAuditModel {
 
     // ---- Staging mutations ----
 
-    fn recompute_staged_plan(&mut self) {
-        let Some(report) = self.report() else {
+    fn cancel_simulation(&mut self) {
+        self.sim_generation = self.sim_generation.wrapping_add(1);
+        self.sim_task = None;
+        self.simulating = false;
+    }
+
+    fn recompute_staged_plan(&mut self, cx: &mut Context<Self>) {
+        self.cancel_simulation();
+        let Some(report) = self.report().cloned() else {
             self.staged_plan = None;
             return;
         };
-        if self.staged.is_empty() {
+        if !self.is_local || self.staged.is_empty() {
             self.staged_plan = None;
             return;
         }
+        let gen = self.sim_generation;
         let selections = self.staged.selections();
-        self.staged_plan = Some(simulate_batch_plan(report, &selections));
+        self.simulating = true;
+        let future = spawn_core(cx, self.source.simulate((*report).clone(), selections));
+        self.sim_task = Some(cx.spawn(async move |this, cx| {
+            let reply = future.await.unwrap_or_else(|_| Err(task_error()));
+            this.update(cx, |m, cx| {
+                if m.sim_generation != gen || !m.is_local {
+                    return;
+                }
+                m.sim_task = None;
+                m.simulating = false;
+                match reply {
+                    Ok(plan) => m.staged_plan = Some(plan),
+                    Err(_) => m.staged_plan = None,
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// Persist an exported Skill Audit report off the UI thread through the
+    /// registered `operations::skill_audit::skill_audit_write_export` seam.
+    pub fn write_export(
+        &self,
+        path: PathBuf,
+        content: String,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        let future = spawn_core(cx, self.source.write_export(path, content));
+        cx.spawn(async move |_, _| {
+            let reply = future.await.unwrap_or_else(|_| Err(task_error()));
+            reply.map_err(|err| format_backend_error(&err).to_string())
+        })
     }
 
     pub fn toggle_stage_mount(
@@ -314,7 +372,7 @@ impl SkillAuditModel {
         };
         let changed = self.staged.toggle(&report, mount_key, display_key);
         if changed {
-            self.recompute_staged_plan();
+            self.recompute_staged_plan(cx);
             cx.notify();
         }
         changed
@@ -331,7 +389,7 @@ impl SkillAuditModel {
         };
         let changed = self.staged.set_action(&report, mount_key, action);
         if changed {
-            self.recompute_staged_plan();
+            self.recompute_staged_plan(cx);
             cx.notify();
         }
         changed
@@ -351,7 +409,7 @@ impl SkillAuditModel {
             self.staged
                 .stage_range_visible(&report, visible_rows, fallback_start, target_row);
         if changed {
-            self.recompute_staged_plan();
+            self.recompute_staged_plan(cx);
             cx.notify();
         }
         changed
@@ -367,7 +425,7 @@ impl SkillAuditModel {
         };
         let changed = self.staged.select_all_visible(&report, visible_rows);
         if changed {
-            self.recompute_staged_plan();
+            self.recompute_staged_plan(cx);
             cx.notify();
         }
         changed
@@ -379,14 +437,15 @@ impl SkillAuditModel {
         };
         let changed = self.staged.unstage_visible(&report, visible_rows);
         if changed {
-            self.recompute_staged_plan();
+            self.recompute_staged_plan(cx);
             cx.notify();
         }
         changed
     }
 
     pub fn clear_staged(&mut self, cx: &mut Context<Self>) {
-        if self.staged.clear() {
+        self.cancel_simulation();
+        if self.staged.clear() || self.staged_plan.is_some() {
             self.staged_plan = None;
             cx.notify();
         }
@@ -426,7 +485,7 @@ impl SkillAuditModel {
                             .map(|i| i.mount_key.clone())
                             .collect();
                         m.staged.remove_mounts(succeeded.iter().map(String::as_str));
-                        m.recompute_staged_plan();
+                        m.recompute_staged_plan(cx);
                         m.last_execution = Some(Ok(result));
                         m.scan(cx);
                     }
@@ -522,7 +581,7 @@ impl SkillAuditModel {
                         if let Some(updated) = single_res.items.into_iter().next() {
                             if updated.status == AuditExecutionStatus::Succeeded {
                                 m.staged.remove_mounts([updated.mount_key.as_str()]);
-                                m.recompute_staged_plan();
+                                m.recompute_staged_plan(cx);
                             }
                             m.merge_retry_item(updated);
                         }

@@ -163,6 +163,7 @@ pub fn scoped_skill_count(report: &SkillAuditReport, agent_id: Option<&str>) -> 
 pub struct KpiProjection {
     pub physical_disk_bytes: u64,
     pub unique_physical_skills: usize,
+    pub scoped_to_agent: bool,
     pub peak_catalog_tokens: i64,
     pub peak_agent_label: Option<String>,
     pub automatic_count: usize,
@@ -176,16 +177,55 @@ pub struct KpiProjection {
     pub warnings_count: usize,
 }
 
-/// Build the 4-segment KPI projection from a `SkillAuditReport`.
+/// Build the 4-segment KPI projection from a `SkillAuditReport` (all agents).
 pub fn project_kpi(report: &SkillAuditReport) -> KpiProjection {
-    let peak_agent_label = report.summary.max_agent_id.as_deref().map(|id| {
-        report
-            .agents
-            .iter()
-            .find(|a| a.agent_id == id)
-            .map(|a| a.display_name.clone())
-            .unwrap_or_else(|| id.to_string())
-    });
+    project_kpi_for_scope(report, None)
+}
+
+/// Build the 4-segment KPI projection, specializing Segment 2 (catalog estimate +
+/// 4-group visibility counts) to `active_agent` when a single agent scope is active.
+pub fn project_kpi_for_scope(
+    report: &SkillAuditReport,
+    active_agent: Option<&str>,
+) -> KpiProjection {
+    let scoped_agent = active_agent.and_then(|id| report.agents.iter().find(|a| a.agent_id == id));
+    let (
+        scoped_to_agent,
+        peak_catalog_tokens,
+        peak_agent_label,
+        automatic_count,
+        name_only_count,
+        manual_or_conditional_count,
+        disabled_count,
+    ) = if let Some(agent) = scoped_agent {
+        (
+            true,
+            agent.catalog_tokens_estimate,
+            Some(agent.display_name.clone()),
+            agent.automatic_count,
+            agent.name_only_count,
+            agent.manual_or_conditional_count,
+            agent.disabled_count,
+        )
+    } else {
+        let peak_label = report.summary.max_agent_id.as_deref().map(|id| {
+            report
+                .agents
+                .iter()
+                .find(|a| a.agent_id == id)
+                .map(|a| a.display_name.clone())
+                .unwrap_or_else(|| id.to_string())
+        });
+        (
+            false,
+            report.summary.max_agent_catalog_tokens_estimate,
+            peak_label,
+            report.summary.automatic_count,
+            report.summary.name_only_count,
+            report.summary.manual_or_conditional_count,
+            report.summary.disabled_count,
+        )
+    };
     let truncation_risk_agents = report
         .agents
         .iter()
@@ -194,12 +234,13 @@ pub fn project_kpi(report: &SkillAuditReport) -> KpiProjection {
     KpiProjection {
         physical_disk_bytes: report.summary.total_physical_disk_bytes,
         unique_physical_skills: report.summary.unique_physical_skills,
-        peak_catalog_tokens: report.summary.max_agent_catalog_tokens_estimate,
+        scoped_to_agent,
+        peak_catalog_tokens,
         peak_agent_label,
-        automatic_count: report.summary.automatic_count,
-        name_only_count: report.summary.name_only_count,
-        manual_or_conditional_count: report.summary.manual_or_conditional_count,
-        disabled_count: report.summary.disabled_count,
+        automatic_count,
+        name_only_count,
+        manual_or_conditional_count,
+        disabled_count,
         skills_with_issues: report.summary.skills_with_issues,
         optimizable_mounts: report.summary.optimizable_mounts,
         truncation_risk_agents,

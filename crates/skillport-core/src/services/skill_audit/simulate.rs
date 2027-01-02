@@ -7,6 +7,7 @@ use std::path::Path;
 
 use super::apply_agent_collisions;
 use super::disk::compute_directory_content_sha256;
+use super::host_config::normalize_identity;
 use super::optimize_types::{
     AgentCatalogTokenDelta, AuditBatchPlan, AuditBatchPlanItem, AuditBatchSelection,
     AuditBlockedPlanItem, AuditExpectedFingerprint, AuditOptimizationAction,
@@ -404,10 +405,15 @@ fn compute_physical_disk_deltas(
     report: &SkillAuditReport,
     plan_items: &[AuditBatchPlanItem],
 ) -> (u64, u64, i64) {
-    // Track all physical-copy mount_keys referencing each physical_key in the report.
+    // Track all physical-copy mount_keys referencing each physical_key in the report,
+    // plus which mounts are already backed by an existing Central copy.
     let mut copy_mounts_by_physical: HashMap<&str, HashSet<&str>> = HashMap::new();
     let mut bytes_by_physical: HashMap<&str, u64> = HashMap::new();
+    let mut central_backed_mounts: HashSet<&str> = HashSet::new();
     for skill in &report.skills {
+        if skill.central_backed {
+            central_backed_mounts.insert(skill.mount_key.as_str());
+        }
         if skill.link_type == AuditLinkType::Copy {
             if let Some(pk) = skill.physical_key.as_deref() {
                 copy_mounts_by_physical
@@ -421,6 +427,7 @@ fn compute_physical_disk_deltas(
 
     let mut freed_copy_mounts: HashSet<&str> = HashSet::new();
     let mut archive_added_bytes = 0u64;
+    let mut central_added_by_slug: HashMap<String, u64> = HashMap::new();
     for item in plan_items {
         let is_copy = item.expected_fingerprint.link_type == AuditLinkType::Copy;
         match item.action {
@@ -430,10 +437,22 @@ fn compute_physical_disk_deltas(
                     archive_added_bytes = archive_added_bytes.saturating_add(item.disk_bytes);
                 }
             }
-            AuditOptimizationAction::UnlinkCentralBacked
-            | AuditOptimizationAction::DeduplicateToSymlink => {
+            AuditOptimizationAction::UnlinkCentralBacked => {
                 if is_copy {
                     freed_copy_mounts.insert(item.mount_key.as_str());
+                }
+            }
+            AuditOptimizationAction::DeduplicateToSymlink => {
+                if is_copy {
+                    freed_copy_mounts.insert(item.mount_key.as_str());
+                    // Centralizing the first non-Central copy of a skill creates a new
+                    // Central directory of size `disk_bytes`; additional copies of that
+                    // same skill deduplicating onto that Central copy add 0 bytes.
+                    if !central_backed_mounts.contains(item.mount_key.as_str()) {
+                        central_added_by_slug
+                            .entry(normalize_identity(&item.slug))
+                            .or_insert(item.disk_bytes);
+                    }
                 }
             }
             AuditOptimizationAction::RepairBrokenLinkToCentral
@@ -450,7 +469,9 @@ fn compute_physical_disk_deltas(
         }
     }
 
-    let net_delta = (archive_added_bytes as i64) - (removed_mount_bytes as i64);
+    let central_added_bytes: u64 = central_added_by_slug.values().copied().sum();
+    let net_delta =
+        (archive_added_bytes as i64) + (central_added_bytes as i64) - (removed_mount_bytes as i64);
     (removed_mount_bytes, archive_added_bytes, net_delta)
 }
 

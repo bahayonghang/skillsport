@@ -122,6 +122,54 @@ pub async fn skill_audit_trash_archive(state: &AppState, archive_id: String) -> 
         .await
 }
 
+pub async fn skill_audit_write_export(
+    state: &AppState,
+    path: String,
+    content: String,
+) -> IpcResult<()> {
+    crate::ipc_boundary!(
+        "skill_audit_write_export",
+        target_kind = OperationTargetKind::Local,
+        async move {
+            let _context = resolve_local_context(state).await?;
+            let trimmed = path.trim();
+            if trimmed.is_empty() {
+                return Err(to_ipc_error(&SkillAuditError::UnsafePath(
+                    "empty export path".to_string(),
+                )));
+            }
+            let dest = std::path::PathBuf::from(trimmed);
+            let definition = OperationRunner::definition("skill_audit_write_export");
+            state
+                .operations()
+                .run_operation(
+                    definition,
+                    OperationContext::new(OperationTarget::local()),
+                    |_| SafeOperationResult::succeeded("Skill audit report exported."),
+                    || async {
+                        crate::fs_util::run_blocking_fs_with(
+                            "skill audit write export",
+                            move || {
+                                if let Some(parent) =
+                                    dest.parent().filter(|p| !p.as_os_str().is_empty())
+                                {
+                                    std::fs::create_dir_all(parent)?;
+                                }
+                                std::fs::write(&dest, content.as_bytes())?;
+                                Ok(())
+                            },
+                            |_, msg| SkillAuditError::TaskJoin(msg),
+                        )
+                        .await
+                        .map_err(|err| reviewed_failure(definition, &err))
+                    },
+                )
+                .await
+        }
+        .await
+    )
+}
+
 pub(crate) async fn skill_audit_scan_with_env(
     state: &AppState,
     env: AuditEnvironmentConfig,
@@ -403,6 +451,15 @@ mod tests {
                 .await
                 .unwrap_err();
             assert_eq!(err.safe_code(), "skill_audit.local_only");
+
+            let err = skill_audit_write_export(
+                &state,
+                tmp.path().join("out.json").to_string_lossy().into_owned(),
+                "{}".into(),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.safe_code(), "skill_audit.local_only");
         }
     }
 
@@ -503,6 +560,20 @@ mod tests {
             .unwrap()
             .is_empty());
 
+        // Export report through registered operation boundary
+        let export_path = tmp.path().join("exports").join("audit-report.json");
+        skill_audit_write_export(
+            &state,
+            export_path.to_string_lossy().into_owned(),
+            "{\"schema_version\":2}\n".into(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(&export_path).unwrap(),
+            "{\"schema_version\":2}\n"
+        );
+
         // Verify all Operation Log rows are written with category `skill_audit` and zero secret/path leakage
         let page =
             operation_logs_repo::list_operation_logs(&state.db, OperationLogFilter::default())
@@ -534,5 +605,9 @@ mod tests {
             .entries
             .iter()
             .any(|e| e.category == "skill_audit" && e.action == "skill_audit_trash_archive"));
+        assert!(page
+            .entries
+            .iter()
+            .any(|e| e.category == "skill_audit" && e.action == "skill_audit_write_export"));
     }
 }

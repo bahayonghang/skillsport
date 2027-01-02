@@ -22,7 +22,11 @@ use skillport_core::services::skill_audit::{
     AuditExecutionStatus, AuditLinkType, AuditOptimizationAction,
 };
 
-use super::{muted, row, spoken, stack};
+use super::{
+    muted,
+    review_reasons::{blocked_reason_chip, execution_item_detail},
+    row, spoken, stack,
+};
 use crate::{
     i18n::{keys::common, keys::skillAudit as k, t, t_with},
     models::skill_audit::{can_deduplicate_to_symlink, SkillAuditModel},
@@ -129,6 +133,8 @@ struct ReviewDialogView {
     model: Entity<SkillAuditModel>,
     locked: Rc<Cell<bool>>,
     scroll: ScrollHandle,
+    feedback: ui::ActionFeedback,
+    reported_exec_gen: u64,
 }
 
 impl ReviewDialogView {
@@ -138,11 +144,34 @@ impl ReviewDialogView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let initial_exec_gen = model.read(cx).exec_generation();
         cx.observe_in(&model, window, |this, model, window, cx| {
-            let busy = model.read(cx).is_executing();
+            let (busy, exec_gen, last_exec) = {
+                let m = model.read(cx);
+                (
+                    m.is_executing(),
+                    m.exec_generation(),
+                    m.last_execution().cloned(),
+                )
+            };
             if this.locked.get() != busy {
                 this.locked.set(busy);
                 ui::notify_modal(window, cx);
+            }
+            match last_exec {
+                Some(Ok(_)) => {
+                    this.feedback.succeed();
+                    this.reported_exec_gen = exec_gen;
+                }
+                Some(Err(err_msg)) if this.reported_exec_gen != exec_gen => {
+                    this.reported_exec_gen = exec_gen;
+                    let text = t_with(k::review::execFailed, &[("error", err_msg.as_str())]);
+                    ui::report_failure(&mut this.feedback, text, window, cx);
+                }
+                None if !busy => {
+                    this.feedback.reset();
+                }
+                _ => {}
             }
             cx.notify();
         })
@@ -151,6 +180,8 @@ impl ReviewDialogView {
             model,
             locked,
             scroll: ScrollHandle::new(),
+            feedback: ui::ActionFeedback::default(),
+            reported_exec_gen: initial_exec_gen,
         }
     }
 
@@ -314,13 +345,16 @@ impl ReviewDialogView {
         );
 
         let rows = items.iter().enumerate().map(|(idx, item)| {
-            let can_toggle_dedup = report.as_ref().is_some_and(|rep| {
-                rep.skills
-                    .iter()
-                    .find(|s| s.mount_key == item.mount_key)
-                    .is_some_and(|s| {
-                        s.link_type == AuditLinkType::Copy && can_deduplicate_to_symlink(s)
-                    })
+            let matching_skill = report
+                .as_ref()
+                .and_then(|rep| rep.skills.iter().find(|s| s.mount_key == item.mount_key));
+            let can_toggle_dedup = matching_skill.is_some_and(|s| {
+                s.link_type == AuditLinkType::Copy && can_deduplicate_to_symlink(s)
+            });
+            let default_is_unlink = matching_skill.is_some_and(|s| {
+                s.central_backed
+                    && s.central_content_matches == Some(true)
+                    && !s.is_platform_leftover
             });
             let toggle_btn = can_toggle_dedup.then(|| {
                 let mk = item.mount_key.clone();
@@ -331,8 +365,10 @@ impl ReviewDialogView {
                 };
                 let label = t(if next_action.is_some() {
                     k::review::switchToDedup
-                } else {
+                } else if default_is_unlink {
                     k::review::switchToUnlink
+                } else {
+                    k::review::switchToArchive
                 });
                 Button::new(("review-toggle-dedup", idx), label)
                     .ghost()
@@ -413,7 +449,10 @@ impl ReviewDialogView {
                     row()
                         .justify_between()
                         .child(div().semibold().child(b.slug.clone()))
-                        .child(StatusChip::new(Tone::Warning, b.reason_code.clone())),
+                        .child(StatusChip::new(
+                            Tone::Warning,
+                            blocked_reason_chip(&b.reason_code),
+                        )),
                 )
                 .child(muted(b.message.clone(), cx))
         });
@@ -566,7 +605,7 @@ impl ReviewDialogView {
             )
             .child(row().flex_wrap().gap(spacing::XS).children(agents))
             .children(archive_note.map(|note| muted(note, cx)))
-            .child(muted(item.message.clone(), cx))
+            .child(muted(execution_item_detail(item), cx))
     }
 }
 
@@ -575,6 +614,7 @@ impl Render for ReviewDialogView {
         let tokens = theme::tokens(cx);
         let model = self.model.read(cx);
         let executing = model.is_executing();
+        let simulating = model.is_simulating();
         let last_exec = model.last_execution().cloned();
         let plan_opt = model.staged_plan().cloned();
 
@@ -591,29 +631,43 @@ impl Render for ReviewDialogView {
                 );
                 (body, row().justify_end().child(close))
             }
-            Some(Err(err_msg)) => {
-                let text = t_with(k::review::execFailed, &[("error", err_msg.as_str())]);
-                let body = modal_card(cx)
-                    .debug_selector(|| "audit-review-exec-error".into())
-                    .child(
-                        spoken("audit-review-exec-error-text", Role::Status, text)
-                            .text_color(tokens.danger),
-                    );
-                let close = div().debug_selector(|| "audit-review-close".into()).child(
-                    Button::new("audit-review-close-btn", t(k::review::close))
-                        .primary()
-                        .on_click(|_, window, cx| {
-                            ui::close_dialog(REVIEW_DIALOG_KEY, window, cx);
-                        }),
-                );
-                (body, row().justify_end().child(close))
-            }
-            None => {
+            other => {
+                let inline_err = self.feedback.error().cloned().or_else(|| match other {
+                    Some(Err(err_msg)) => Some(t_with(
+                        k::review::execFailed,
+                        &[("error", err_msg.as_str())],
+                    )),
+                    _ => None,
+                });
+                let has_error = inline_err.is_some();
+                let err_banner = inline_err.map(|text| {
+                    row()
+                        .debug_selector(|| "audit-review-exec-error".into())
+                        .p(spacing::MD)
+                        .rounded(radius::WELL)
+                        .bg(tokens.danger_wash)
+                        .border_1()
+                        .border_color(tokens.surface_hairline(tokens.dialog_ground()))
+                        .child(
+                            Icon::new(IconName::TriangleAlert)
+                                .size(size::ICON)
+                                .text_color(tokens.danger),
+                        )
+                        .child(
+                            spoken("audit-review-exec-error-text", Role::Status, text)
+                                .flex_1()
+                                .min_w_0()
+                                .text_role(TextRole::Meta)
+                                .text_color(tokens.danger),
+                        )
+                });
+
                 let count = plan_opt.as_ref().map_or(0, |p| p.items.len());
-                let body = match &plan_opt {
+                let preview = match &plan_opt {
                     Some(plan) => self.render_preview(plan, cx),
                     None => modal_card(cx).child(muted(t(k::empty::filteredTitle), cx)),
                 };
+                let body = stack().gap(spacing::MD).children(err_banner).child(preview);
                 let cancel = div().debug_selector(|| "audit-review-cancel".into()).child(
                     Button::new("audit-review-cancel-btn", t(common::cancel))
                         .disabled(executing)
@@ -623,6 +677,8 @@ impl Render for ReviewDialogView {
                 );
                 let confirm_label = if executing {
                     t(k::review::executing)
+                } else if has_error {
+                    t(k::error::retry)
                 } else {
                     t_with(k::review::confirm, &[("count", &count.to_string())])
                 };
@@ -633,9 +689,10 @@ impl Render for ReviewDialogView {
                         Button::new("audit-review-confirm-btn", confirm_label)
                             .primary()
                             .loading(executing)
-                            .disabled(executing || count == 0)
+                            .disabled(executing || simulating || count == 0)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(plan) = plan_for_exec.clone() {
+                                    this.feedback.begin();
                                     this.model.update(cx, |m, cx| m.execute_plan(plan, cx));
                                 }
                             })),

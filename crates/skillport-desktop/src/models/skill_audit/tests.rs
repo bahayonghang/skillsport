@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -53,6 +54,8 @@ fn stub_report(options: &AuditOptions) -> SkillAuditReport {
 struct StubState {
     calls: Vec<AuditOptions>,
     gates: Vec<Arc<Mutex<bool>>>,
+    sim_gates: Vec<Arc<Mutex<bool>>>,
+    exports: Vec<(PathBuf, String)>,
     fail: bool,
     custom_report: Option<SkillAuditReport>,
     archives: Vec<SkillArchiveRecord>,
@@ -69,6 +72,16 @@ impl StubSource {
         let gate = Arc::new(Mutex::new(false));
         self.0.lock().unwrap().gates.push(gate.clone());
         gate
+    }
+
+    fn push_sim_gate(&self) -> Arc<Mutex<bool>> {
+        let gate = Arc::new(Mutex::new(false));
+        self.0.lock().unwrap().sim_gates.push(gate.clone());
+        gate
+    }
+
+    fn exports(&self) -> Vec<(PathBuf, String)> {
+        self.0.lock().unwrap().exports.clone()
     }
 
     fn set_fail(&self, fail: bool) {
@@ -135,7 +148,22 @@ impl SkillAuditSource for StubSource {
         report: SkillAuditReport,
         selections: Vec<AuditBatchSelection>,
     ) -> CoreFuture<AuditBatchPlan> {
-        Box::pin(async move { Ok(simulate_batch_plan(&report, &selections)) })
+        let gate = {
+            let mut st = self.0.lock().unwrap();
+            if st.sim_gates.is_empty() {
+                None
+            } else {
+                Some(st.sim_gates.remove(0))
+            }
+        };
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                while !*gate.lock().unwrap() {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            }
+            Ok(simulate_batch_plan(&report, &selections))
+        })
     }
 
     fn execute(&self, plan: AuditBatchPlan) -> CoreFuture<AuditBatchResult> {
@@ -227,6 +255,14 @@ impl SkillAuditSource for StubSource {
                 .unwrap()
                 .archives
                 .retain(|a| a.manifest.archive_id != archive_id);
+            Ok(())
+        })
+    }
+
+    fn write_export(&self, path: PathBuf, content: String) -> CoreFuture<()> {
+        let state = self.0.clone();
+        Box::pin(async move {
+            state.lock().unwrap().exports.push((path, content));
             Ok(())
         })
     }
@@ -505,6 +541,9 @@ fn model_simulates_positive_repair_delta_executes_retries_and_manages_archives(
     model.update(cx, |m, cx| {
         m.toggle_stage_mount("C:/fixture/claude-code/skills/broken-fix", None, cx);
     });
+    wait_until(cx, |cx| {
+        !model.read(cx).is_simulating() && model.read(cx).staged_plan().is_some()
+    });
     let plan = model.read_with(cx, |m, _| m.staged_plan().cloned().unwrap());
     assert_eq!(plan.agent_catalog_deltas[0].net_catalog_tokens_delta, 150);
 
@@ -556,4 +595,63 @@ fn model_simulates_positive_repair_delta_executes_retries_and_manages_archives(
             .archives()
             .is_some_and(|list| list.is_empty())
     });
+}
+
+#[gpui::test]
+fn async_simulation_drops_stale_replies_and_write_export_routes_through_source(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let s1 = make_item("claude-code", "skill-one", "C:/fixture/claude/one", true);
+    let s2 = make_item("claude-code", "skill-two", "C:/fixture/claude/two", true);
+
+    let source = StubSource::default();
+    source.set_report(report_with(vec![s1, s2]));
+    let sim_gate_1 = source.push_sim_gate();
+    let sim_gate_2 = source.push_sim_gate();
+
+    let model = cx.new(|_| SkillAuditModel::new(Arc::new(source.clone())));
+    model.update(cx, |m, cx| {
+        m.set_local(true, cx);
+        m.scan(cx);
+    });
+    wait_until(cx, |cx| model.read(cx).report().is_some());
+
+    // Trigger two rapid staging changes so simulation #1 and #2 overlap
+    model.update(cx, |m, cx| {
+        m.toggle_stage_mount("C:/fixture/claude/one", None, cx);
+        m.toggle_stage_mount("C:/fixture/claude/two", None, cx);
+    });
+    assert!(model.read_with(cx, |m, _| m.is_simulating()));
+
+    // Finish newer simulation #2 first (2 items), then release stale simulation #1 (1 item)
+    *sim_gate_2.lock().unwrap() = true;
+    wait_until(cx, |cx| {
+        !model.read(cx).is_simulating()
+            && model
+                .read(cx)
+                .staged_plan()
+                .is_some_and(|p| p.items.len() == 2)
+    });
+    *sim_gate_1.lock().unwrap() = true;
+    for _ in 0..10 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        model.read_with(cx, |m, _| m.staged_plan().unwrap().items.len()),
+        2,
+        "stale simulation reply must be dropped"
+    );
+
+    // Export writes route through SkillAuditSource::write_export (never UI-thread std::fs)
+    let task = model.update(cx, |m, cx| {
+        m.write_export(PathBuf::from("C:/fixture/out.json"), "{}".into(), cx)
+    });
+    wait_until(cx, |_| !source.exports().is_empty());
+    drop(task);
+    assert_eq!(
+        source.exports(),
+        vec![(PathBuf::from("C:/fixture/out.json"), "{}".to_string())]
+    );
 }

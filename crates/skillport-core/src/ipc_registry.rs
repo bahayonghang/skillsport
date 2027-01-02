@@ -245,6 +245,7 @@ macro_rules! __skillport_runtime_commands {
             skill_audit_list_archives => (commands::skill_audit::skill_audit_list_archives, runtime_only(ReadOnly)),
             skill_audit_restore_archive => (commands::skill_audit::skill_audit_restore_archive, operation(SkillAudit, Recovery, StartedThenTerminal)),
             skill_audit_trash_archive => (commands::skill_audit::skill_audit_trash_archive, operation(SkillAudit, Filesystem, StartedThenTerminal)),
+            skill_audit_write_export => (commands::skill_audit::skill_audit_write_export, operation(SkillAudit, Filesystem, StartedThenTerminal)),
         }
     };
 }
@@ -385,6 +386,7 @@ macro_rules! __skillport_generated_commands {
             skill_audit_list_archives => commands::skill_audit::skill_audit_list_archives,
             skill_audit_restore_archive => commands::skill_audit::skill_audit_restore_archive,
             skill_audit_trash_archive => commands::skill_audit::skill_audit_trash_archive,
+            skill_audit_write_export => commands::skill_audit::skill_audit_write_export,
         }
     };
 }
@@ -537,6 +539,7 @@ mod tests {
             "skill_audit_execute",
             "skill_audit_restore_archive",
             "skill_audit_trash_archive",
+            "skill_audit_write_export",
         ] {
             let CommandLogPolicy::Operation(definition) = command_policy(command).unwrap().policy
             else {

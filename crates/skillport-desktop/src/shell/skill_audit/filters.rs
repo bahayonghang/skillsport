@@ -93,11 +93,38 @@ impl Page {
             let is_selected = selected_agent == Some(agent.agent_id.as_str());
             let agent_id = agent.agent_id.clone();
             let selector = format!("audit-agent-{}", agent.agent_id);
+            let tokens_str = format_count(agent.catalog_tokens_estimate);
             let label = t_with(
                 k::scope::agentPill,
                 &[
                     ("name", agent.display_name.as_str()),
-                    ("tokens", &format_count(agent.catalog_tokens_estimate)),
+                    ("tokens", tokens_str.as_str()),
+                ],
+            );
+            let vis_breakdown = t_with(
+                k::kpi::visibilitySummary,
+                &[
+                    ("auto", &agent.automatic_count.to_string()),
+                    ("name", &agent.name_only_count.to_string()),
+                    ("manual", &agent.manual_or_conditional_count.to_string()),
+                    ("disabled", &agent.disabled_count.to_string()),
+                ],
+            );
+            let pill_aria = t_with(
+                k::scope::agentPillAria,
+                &[
+                    ("name", agent.display_name.as_str()),
+                    ("tokens", tokens_str.as_str()),
+                    ("visibility", vis_breakdown.as_ref()),
+                ],
+            );
+            let pill_tip = t_with(
+                k::scope::agentPillTooltip,
+                &[
+                    ("name", agent.display_name.as_str()),
+                    ("count", &agent.skill_count.to_string()),
+                    ("tokens", tokens_str.as_str()),
+                    ("visibility", vis_breakdown.as_ref()),
                 ],
             );
             let dot = agent_budget_tone(agent).map(|tone| {
@@ -108,12 +135,12 @@ impl Page {
                 };
                 div().size(size::STATUS_DOT).rounded(radius::PILL).bg(color)
             });
-            let mut btn = Button::new(("audit-agent-btn", idx), label).on_click(cx.listener(
-                move |page, _, _, cx| {
+            let mut btn = Button::new(("audit-agent-btn", idx), label)
+                .accessible_name(pill_aria)
+                .on_click(cx.listener(move |page, _, _, cx| {
                     page.filter.agent_id = Some(agent_id.clone());
                     page.reproject(cx);
-                },
-            ));
+                }));
             if !is_selected {
                 if let Some(dot) = dot {
                     btn = btn.leading(dot);
@@ -150,7 +177,11 @@ impl Page {
             row()
                 .flex_wrap()
                 .gap(spacing::XS)
-                .child(div().debug_selector(move || selector.clone()).child(btn))
+                .child(
+                    div()
+                        .debug_selector(move || selector.clone())
+                        .child(ui::with_tooltip(("audit-agent-tip", idx), pill_tip, btn)),
+                )
                 .children(truncation)
         });
 

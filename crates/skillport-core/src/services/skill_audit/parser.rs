@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use thiserror::Error;
+
 use crate::services::usage::estimate_static_tokens;
 
 use super::host_config::{normalize_identity, read_codex_openai_yaml_implicit, HostOverrides};
@@ -13,6 +15,14 @@ use super::types::{
     DANGER_AGENT_CATALOG_TOKENS, HEAVY_AGENT_AUTO_SKILLS, HEAVY_AGENT_CATALOG_TOKENS,
     HOST_CATALOG_BYTE_LIMIT,
 };
+
+#[derive(Debug, Error)]
+pub(crate) enum FrontmatterParseError {
+    #[error("Invalid YAML frontmatter: {0}")]
+    InvalidYaml(#[from] serde_norway::Error),
+    #[error("YAML frontmatter must be a mapping")]
+    NotAMapping,
+}
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ParsedFrontmatter {
@@ -92,11 +102,10 @@ fn value_has_non_empty_paths(val: &serde_norway::Value) -> bool {
     }
 }
 
-pub(crate) fn parse_frontmatter(fm: &str) -> Result<ParsedFrontmatter, String> {
-    let doc: serde_norway::Value =
-        serde_norway::from_str(fm).map_err(|err| format!("Invalid YAML frontmatter: {err}"))?;
+pub(crate) fn parse_frontmatter(fm: &str) -> Result<ParsedFrontmatter, FrontmatterParseError> {
+    let doc: serde_norway::Value = serde_norway::from_str(fm)?;
     let Some(map) = doc.as_mapping() else {
-        return Err("YAML frontmatter must be a mapping".to_string());
+        return Err(FrontmatterParseError::NotAMapping);
     };
 
     let get = |key: &str| map.get(serde_norway::Value::String(key.to_string()));

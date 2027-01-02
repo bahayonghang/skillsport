@@ -7,7 +7,7 @@ use skillport_core::services::skill_audit::{
     AuditIssueKind, AuditLinkType, AuditSkillItem, SkillVisibility,
 };
 
-use super::export::redact_home_path;
+use super::export::{redact_home_in_text, redact_home_path};
 use super::format::{format_bytes, format_count};
 use crate::models::skill_audit::is_item_writable;
 
@@ -111,7 +111,8 @@ pub fn build_optimization_prompt(item: &AuditSkillItem, home_dir: Option<&Path>)
     if !item.issue_details.is_empty() {
         lines.push("- Triggered diagnostics:".to_string());
         for detail in &item.issue_details {
-            lines.push(format!("  - {detail}"));
+            let safe_detail = redact_home_in_text(detail, home_dir);
+            lines.push(format!("  - {safe_detail}"));
         }
     }
 

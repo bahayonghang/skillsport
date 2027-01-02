@@ -14,11 +14,14 @@ pub mod parser;
 pub mod roots;
 pub mod simulate;
 pub mod skill_doc;
+pub mod snapshot;
 pub mod types;
 pub mod usage_map;
 
 #[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod optimize_edge_tests;
 #[cfg(test)]
 mod optimize_tests;
 #[cfg(test)]
@@ -29,6 +32,11 @@ pub use disk::compute_directory_content_sha256;
 pub use optimize::execute_batch_plan;
 pub use optimize_types::*;
 pub use simulate::{simulate_batch_plan, simulate_batch_plan_for_mounts};
+pub use snapshot::{
+    build_audit_snapshot, format_utc_rfc3339, redact_home_in_text, redact_home_path,
+    AuditAgentSnapshot, AuditFileEntrySnapshot, AuditGlobalInstructionSnapshot, AuditSkillSnapshot,
+    AuditSnapshot, AuditSummarySnapshot, AuditWarningSnapshot,
+};
 pub use types::*;
 pub use usage_map::usage_source_for_agent;
 
@@ -71,12 +79,15 @@ pub async fn run_local_skill_audit(
     let env_for_scan = env.clone();
     let opts_for_scan = options.clone();
 
-    let (raw, db_ctx) = tokio::task::spawn_blocking(move || {
-        let output = scan_filesystem_snapshot(&env_for_scan, &opts_for_scan, &db_ctx);
-        (output, db_ctx)
-    })
-    .await
-    .map_err(|err| SkillAuditError::TaskJoin(err.to_string()))?;
+    let (raw, db_ctx) = crate::fs_util::run_blocking_fs_with(
+        "skill audit scan",
+        move || {
+            let output = scan_filesystem_snapshot(&env_for_scan, &opts_for_scan, &db_ctx);
+            Ok((output, db_ctx))
+        },
+        |_, msg| SkillAuditError::TaskJoin(msg),
+    )
+    .await?;
 
     let mut all_skills: Vec<AuditSkillItem> = Vec::new();
     let spec_by_id: HashMap<String, &roots::AgentScanSpec> =

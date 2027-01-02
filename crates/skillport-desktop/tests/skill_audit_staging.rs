@@ -602,6 +602,18 @@ impl SkillAuditSource for ScriptedAuditSource {
             Ok(())
         })
     }
+
+    fn write_export(&self, _path: std::path::PathBuf, _content: String) -> CoreFuture<()> {
+        Box::pin(async move { Ok(()) })
+    }
+}
+
+fn settle_sim(vcx: &mut VisualTestContext, harness: &Harness) {
+    settle(vcx, |cx| {
+        let m = harness.skill_audit.read(cx);
+        !m.is_simulating() && (m.staged_count() == 0 || m.staged_plan().is_some())
+    });
+    redraw(vcx);
 }
 
 fn mount_audit<'a>(
@@ -699,6 +711,7 @@ fn pointer_checkbox_and_shift_click_range_skip_disabled_rows(cx: &mut TestAppCon
 
     // Click row 0 checkbox -> stages w1-heavy and sets anchor
     tap(vcx, "audit-row-check-0");
+    settle_sim(vcx, &harness);
     assert_eq!(
         harness.skill_audit.read_with(vcx, |m, _| m.staged_count()),
         1
@@ -707,6 +720,7 @@ fn pointer_checkbox_and_shift_click_range_skip_disabled_rows(cx: &mut TestAppCon
 
     // Shift+Click row 4 checkbox -> stages writable rows in 0..=4 (rows 0, 2, 4), skipping disabled rows 1 & 3!
     shift_tap(vcx, "audit-row-check-4");
+    settle_sim(vcx, &harness);
     let staged_keys = harness
         .skill_audit
         .read_with(vcx, |m, _| m.staged_mount_keys());
@@ -779,6 +793,7 @@ fn keyboard_only_space_shift_arrows_ctrl_a_and_esc_without_pointer(cx: &mut Test
 
     // Space toggles active row 0 (w1-heavy)
     press(vcx, "space");
+    settle_sim(vcx, &harness);
     assert_eq!(
         harness.skill_audit.read_with(vcx, |m, _| m.staged_count()),
         1,
@@ -896,6 +911,7 @@ fn shared_mount_key_merges_affected_agents_reconciles_and_shows_outside_filter_c
 
     // Stage row 0 (claude-code::shared_mk) and row 2 (codex-only-stale)
     tap(vcx, "audit-row-check-0");
+    settle_sim(vcx, &harness);
     // Row 1 shares the same mount_key -> staging row 0 already merged both rows into 1 mount_key!
     assert_eq!(
         harness.skill_audit.read_with(vcx, |m, _| m.staged_count()),
@@ -913,6 +929,7 @@ fn shared_mount_key_merges_affected_agents_reconciles_and_shows_outside_filter_c
 
     // Also stage row 2 (codex-only-stale) -> total 2 unique staged mounts
     tap(vcx, "audit-row-check-2");
+    settle_sim(vcx, &harness);
     assert_eq!(
         harness.skill_audit.read_with(vcx, |m, _| m.staged_count()),
         2
@@ -973,7 +990,7 @@ fn truthful_net_deltas_show_positive_catalog_tokens_for_broken_link_repair_and_a
     harness.skill_audit.update(vcx, |m, cx| {
         m.toggle_stage_mount("C:/fixture/claude-code/skills/g1-repair-broken", None, cx);
     });
-    redraw(vcx);
+    settle_sim(vcx, &harness);
 
     assert!(has(vcx, "audit-bulk-dock"));
     assert!(has(vcx, "audit-bulk-deltas"));
@@ -1005,7 +1022,7 @@ fn truthful_net_deltas_show_positive_catalog_tokens_for_broken_link_repair_and_a
     harness.skill_audit.update(vcx, |m, cx| {
         m.toggle_stage_mount("C:/fixture/codex/skills/g3-archive-copy", None, cx);
     });
-    redraw(vcx);
+    settle_sim(vcx, &harness);
 
     let dock_labels2 = a11y_texts(vcx);
     assert!(
@@ -1107,7 +1124,7 @@ fn five_group_review_modal_focus_restore_execution_toctou_drift_and_single_item_
         );
         m.toggle_stage_mount("C:/fixture/codex/skills/g5-clean-broken", None, cx);
     });
-    redraw(vcx);
+    settle_sim(vcx, &harness);
 
     // Open Review & Execute modal -> verify all 5 groups render
     tap(vcx, "audit-bulk-review");
@@ -1157,6 +1174,117 @@ fn five_group_review_modal_focus_restore_execution_toctou_drift_and_single_item_
     );
 
     // Close modal cleanly
+    tap(vcx, "audit-review-close");
+    assert!(modal_ids(vcx).is_empty());
+}
+
+#[gpui::test]
+fn review_dialog_shows_archive_revert_label_for_non_central_and_recovers_on_batch_error(
+    cx: &mut TestAppContext,
+) {
+    let source = ScriptedAuditSource::new(five_group_report);
+    let attempts = Arc::new(Mutex::new(0usize));
+    let attempts_for_exec = attempts.clone();
+    source.set_execute(move |plan| {
+        let mut n = attempts_for_exec.lock().unwrap();
+        *n += 1;
+        if *n == 1 {
+            return Err(IpcError::new(
+                "skill_audit.lock_busy",
+                "Another local skill operation is running.",
+                true,
+            ));
+        }
+        let items: Vec<AuditExecutionItemResult> = plan
+            .items
+            .iter()
+            .map(|item| AuditExecutionItemResult {
+                mount_key: item.mount_key.clone(),
+                path: item.path.clone(),
+                slug: item.slug.clone(),
+                affected_agents: item.affected_agents.clone(),
+                action: item.action,
+                status: AuditExecutionStatus::Succeeded,
+                archive_id: None,
+                reason_code: None,
+                message: "Completed".into(),
+            })
+            .collect();
+        let succeeded_count = items.len();
+        Ok(AuditBatchResult {
+            items,
+            succeeded_count,
+            skipped_drift_count: 0,
+            blocked_count: 0,
+            failed_count: 0,
+        })
+    });
+
+    let (harness, vcx) = mount_audit(cx, &source);
+    settle(vcx, |cx| harness.skill_audit.read(cx).report().is_some());
+    resize(vcx, 1360., 900.);
+
+    // Stage non-Central copy `g3-archive-copy` with `DeduplicateToSymlink` override
+    harness.skill_audit.update(vcx, |m, cx| {
+        m.set_mount_action(
+            "C:/fixture/codex/skills/g3-archive-copy",
+            Some(AuditOptimizationAction::DeduplicateToSymlink),
+            cx,
+        );
+    });
+    settle_sim(vcx, &harness);
+
+    tap(vcx, "audit-bulk-review");
+    assert!(modal_ids(vcx).iter().any(|id| id == "audit-review-dialog"));
+    let preview_labels = a11y_texts(vcx);
+    assert!(
+        preview_labels
+            .iter()
+            .any(|l| l.contains("Switch to archive") || l.contains("改为归档移除")),
+        "non-Central DeduplicateToSymlink row must offer Switch to archive, not Switch to unlink: {preview_labels:?}"
+    );
+    assert!(
+        !preview_labels
+            .iter()
+            .any(|l| l.contains("Switch to unlink") || l.contains("改为直接解绑")),
+        "non-Central copy must not show Switch to unlink: {preview_labels:?}"
+    );
+
+    // First execute returns Err -> dialog reports toast + inline error, RETAINS plan preview + Retry button!
+    tap(vcx, "audit-review-confirm");
+    settle(vcx, |cx| {
+        harness
+            .skill_audit
+            .read(cx)
+            .last_execution()
+            .is_some_and(Result::is_err)
+    });
+    redraw(vcx);
+    assert!(has(vcx, "audit-review-exec-error"));
+    assert!(
+        has(vcx, "audit-review-summary"),
+        "plan preview must remain visible after batch execution error"
+    );
+    assert!(
+        has(vcx, "audit-review-confirm"),
+        "retry action must remain available after batch execution error"
+    );
+    assert!(
+        !toast_messages(vcx).is_empty(),
+        "batch failure must emit error toast via ui::report_failure"
+    );
+
+    // Click Retry -> succeeds and transitions to Result Phase!
+    tap(vcx, "audit-review-confirm");
+    settle(vcx, |cx| {
+        harness
+            .skill_audit
+            .read(cx)
+            .last_execution()
+            .is_some_and(Result::is_ok)
+    });
+    redraw(vcx);
+    assert!(has(vcx, "audit-review-result-summary"));
     tap(vcx, "audit-review-close");
     assert!(modal_ids(vcx).is_empty());
 }

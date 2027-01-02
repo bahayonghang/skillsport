@@ -224,6 +224,7 @@ pub(super) fn write_block_reason_label(item: &AuditSkillItem) -> SharedString {
         return match reason {
             "read_only_plugin" => t(k::writeBlock::readOnlyPlugin),
             "skills_cli_managed" => t(k::writeBlock::skillsCliManaged),
+            "skills_cli_lock_unreadable" => t(k::writeBlock::skillsCliLockUnreadable),
             "parent_alias" => t(k::writeBlock::parentAlias),
             "pending_recovery" => t(k::writeBlock::pendingRecovery),
             "project_readonly" => t(k::writeBlock::projectReadonly),

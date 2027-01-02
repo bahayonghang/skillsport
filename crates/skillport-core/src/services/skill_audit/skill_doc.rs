@@ -105,7 +105,7 @@ pub(crate) fn inspect_skill_md(
         Some(fm_raw) => match parse_frontmatter(fm_raw) {
             Err(err) => {
                 doc.issues.push(AuditIssueKind::BrokenOrLeftover);
-                doc.issue_details.push(err);
+                doc.issue_details.push(err.to_string());
             }
             Ok(parsed) => {
                 if let Some(parsed_name) = parsed.name.clone() {

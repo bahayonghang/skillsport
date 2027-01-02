@@ -1,10 +1,13 @@
 //! Async backend seam (`SkillAuditSource`) and live implementation backed by
 //! `skillport-core`'s registered `operations::skill_audit::*`.
 
+use std::path::PathBuf;
+
 use skillport_core::{
     operations::skill_audit::{
         skill_audit_execute, skill_audit_list_archives, skill_audit_restore_archive,
         skill_audit_scan, skill_audit_simulate, skill_audit_trash_archive,
+        skill_audit_write_export,
     },
     services::skill_audit::{
         AuditBatchPlan, AuditBatchResult, AuditBatchSelection, AuditOptions, SkillArchiveRecord,
@@ -38,6 +41,8 @@ pub trait SkillAuditSource: Send + Sync + 'static {
     fn restore_archive(&self, archive_id: String) -> CoreFuture<SkillArchiveRestoreResult>;
 
     fn trash_archive(&self, archive_id: String) -> CoreFuture<()>;
+
+    fn write_export(&self, path: PathBuf, content: String) -> CoreFuture<()>;
 }
 
 /// Production source backed by `skillport-core`'s registered `operations::skill_audit::*`.
@@ -109,6 +114,18 @@ impl SkillAuditSource for LiveSkillAuditSource {
             let state = core.get().await.map_err(state_error)?;
             check_target(&state, "local").await?;
             skill_audit_trash_archive(&state, archive_id).await?;
+            check_target(&state, "local").await?;
+            Ok(())
+        }))
+    }
+
+    fn write_export(&self, path: PathBuf, content: String) -> CoreFuture<()> {
+        let core = self.0.clone();
+        let path_str = path.to_string_lossy().into_owned();
+        Box::pin(AppState::for_target("local", async move {
+            let state = core.get().await.map_err(state_error)?;
+            check_target(&state, "local").await?;
+            skill_audit_write_export(&state, path_str, content).await?;
             check_target(&state, "local").await?;
             Ok(())
         }))

@@ -248,17 +248,17 @@ impl Page {
                 ownership_label(item.ownership),
                 cx,
             ))
-            .children(item.write_block_reason.as_deref().map(|reason| {
+            .children(item.write_block_reason.as_deref().map(|_| {
+                let localized = write_block_reason_label(item);
                 row()
                     .justify_between()
                     .flex_wrap()
                     .gap(spacing::SM)
                     .child(muted(t(k::inspector::readOnlyReason), cx))
                     .child(
-                        div()
+                        spoken("audit-inspector-block-reason", Role::Label, localized)
                             .text_role(TextRole::Meta)
-                            .text_color(tokens.warning_text)
-                            .child(reason.to_owned()),
+                            .text_color(tokens.warning_text),
                     )
             }))
             .child(fact_row(

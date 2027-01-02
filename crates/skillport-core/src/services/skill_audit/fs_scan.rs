@@ -20,7 +20,7 @@ use super::types::{
     UsageCoverage, HEAVY_DISK_BYTES,
 };
 use super::usage_map::DbAuditContext;
-use crate::paths::is_skill_operation_dir;
+use crate::paths::{is_skill_operation_dir, UNIVERSAL_AGENTS_DIR_NAME};
 use crate::services::installation::directory_link::{
     inspect_link_kind_and_target, is_reparse_or_symlink,
 };
@@ -28,6 +28,29 @@ use crate::services::skills_cli::{
     classify_local_path_origin, is_mapped_agent_lock_copy, load_cli_lock_ownership,
     skills_cli_lock_path_from_env, CliLockOwnership, LinkOrigin,
 };
+
+struct ScanCtx<'a> {
+    spec: &'a AgentScanSpec,
+    source_kind: AuditSourceKind,
+    root_path: &'a Path,
+    root_is_alias: bool,
+    universal_dir: &'a Path,
+    lock_ownership: &'a CliLockOwnership,
+    host_overrides: &'a HostOverrides,
+    db_ctx: &'a DbAuditContext,
+}
+
+fn is_entry_cli_locked(ctx: &ScanCtx<'_>, entry_path: &Path) -> bool {
+    !ctx.spec.is_project
+        && (classify_local_path_origin(entry_path, ctx.universal_dir, ctx.lock_ownership)
+            == LinkOrigin::SkillsCli
+            || is_mapped_agent_lock_copy(
+                entry_path,
+                ctx.universal_dir,
+                &ctx.spec.agent_id,
+                ctx.lock_ownership,
+            ))
+}
 
 pub(crate) struct RawScanOutput {
     pub scanned_roots: usize,
@@ -122,6 +145,17 @@ pub(crate) fn scan_filesystem_snapshot(
                     .cmp(&b.file_name().to_string_lossy().to_lowercase())
             });
 
+            let scan_ctx = ScanCtx {
+                spec,
+                source_kind: root_spec.source_kind,
+                root_path: &root_spec.path,
+                root_is_alias,
+                universal_dir: &universal_dir,
+                lock_ownership: &lock_ownership,
+                host_overrides: &host_overrides,
+                db_ctx,
+            };
+
             for entry in dir_entries {
                 let slug = entry.file_name().to_string_lossy().into_owned();
                 let entry_path = entry.path();
@@ -155,15 +189,8 @@ pub(crate) fn scan_filesystem_snapshot(
                     &entry_path,
                     &slug,
                     &meta,
-                    spec,
-                    root_spec.source_kind,
-                    &root_spec.path,
-                    root_is_alias,
-                    &universal_dir,
-                    &lock_ownership,
+                    &scan_ctx,
                     &mut central_index,
-                    &host_overrides,
-                    db_ctx,
                     &mut warnings,
                 );
 
@@ -199,10 +226,11 @@ fn load_lock_with_warnings(lock_path: &Path, warnings: &mut Vec<AuditWarning>) -
     if !lock_path.exists() {
         return CliLockOwnership::default();
     }
+    let lock_source = format!("{UNIVERSAL_AGENTS_DIR_NAME}/.skill-lock.json");
     if let Ok(raw) = std::fs::read_to_string(lock_path) {
         if serde_json::from_str::<serde_json::Value>(&raw).is_err() {
             warnings.push(AuditWarning {
-                source: ".agents/.skill-lock.json".to_string(),
+                source: lock_source,
                 code: "skill_lock_parse_failed".to_string(),
                 message: "Failed to parse Skills CLI .skill-lock.json".to_string(),
             });
@@ -213,7 +241,7 @@ fn load_lock_with_warnings(lock_path: &Path, warnings: &mut Vec<AuditWarning>) -
         Ok(lock) => lock,
         Err(err) => {
             warnings.push(AuditWarning {
-                source: ".agents/.skill-lock.json".to_string(),
+                source: lock_source,
                 code: "skill_lock_read_failed".to_string(),
                 message: format!("Failed to read Skills CLI lock: {err}"),
             });
@@ -285,26 +313,23 @@ fn build_unreadable_item(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn inspect_skill_entry(
     entry_path: &Path,
     slug: &str,
     meta: &std::fs::Metadata,
-    spec: &AgentScanSpec,
-    source_kind: AuditSourceKind,
-    root_path: &Path,
-    root_is_alias: bool,
-    universal_dir: &Path,
-    lock_ownership: &CliLockOwnership,
+    ctx: &ScanCtx<'_>,
     central_index: &mut CentralIndex,
-    host_overrides: &HostOverrides,
-    db_ctx: &DbAuditContext,
     warnings: &mut Vec<AuditWarning>,
 ) -> AuditSkillItem {
+    let spec = ctx.spec;
+    let source_kind = ctx.source_kind;
+    let root_path = ctx.root_path;
+    let root_is_alias = ctx.root_is_alias;
     let mount_key = canonical_mount_key(entry_path);
     let display_key = format!("{}::{mount_key}", spec.agent_id);
     let is_link = is_reparse_or_symlink(meta);
-    let obs_row_id = db_ctx
+    let obs_row_id = ctx
+        .db_ctx
         .observation_row_ids
         .get(&(spec.agent_id.clone(), mount_key.clone()))
         .cloned();
@@ -348,16 +373,11 @@ fn inspect_skill_entry(
             mount_key,
             entry_path,
             slug,
-            spec,
-            source_kind,
-            root_path,
-            root_is_alias,
             bkind,
             symlink_target,
             obs_row_id,
+            ctx,
             central_index,
-            host_overrides,
-            db_ctx,
         );
     }
 
@@ -379,7 +399,7 @@ fn inspect_skill_entry(
         slug,
         &spec.agent_id,
         &physical_key,
-        host_overrides,
+        ctx.host_overrides,
         warnings,
     );
 
@@ -394,15 +414,7 @@ fn inspect_skill_entry(
         ));
     }
 
-    let is_cli_locked = !spec.is_project
-        && (classify_local_path_origin(entry_path, universal_dir, lock_ownership)
-            == LinkOrigin::SkillsCli
-            || is_mapped_agent_lock_copy(
-                entry_path,
-                universal_dir,
-                &spec.agent_id,
-                lock_ownership,
-            ));
+    let is_cli_locked = is_entry_cli_locked(ctx, entry_path);
 
     let inside_central = central_index.is_inside_central(&physical_key);
     let mut central_skill_id = central_index
@@ -432,13 +444,17 @@ fn inspect_skill_entry(
         && source_kind == AuditSourceKind::User
         && link_type == AuditLinkType::Copy
         && !central_backed
-        && db_ctx.is_known_leftover(&spec.agent_id, slug, &mount_key);
+        && ctx
+            .db_ctx
+            .is_known_leftover(&spec.agent_id, slug, &mount_key);
     if is_platform_leftover && !issues.contains(&AuditIssueKind::BrokenOrLeftover) {
         issues.push(AuditIssueKind::BrokenOrLeftover);
         issue_details.push("Platform leftover: Central skill no longer exists".to_string());
     }
 
-    let has_pending = db_ctx.has_pending_recovery(slug, central_skill_id.as_deref());
+    let has_pending = ctx
+        .db_ctx
+        .has_pending_recovery(slug, central_skill_id.as_deref());
     let (ownership, writable, write_block_reason) = resolve_ownership_and_writability(
         spec.is_project,
         source_kind,
@@ -508,17 +524,16 @@ fn build_broken_link_item(
     mount_key: String,
     entry_path: &Path,
     slug: &str,
-    spec: &AgentScanSpec,
-    source_kind: AuditSourceKind,
-    root_path: &Path,
-    root_is_alias: bool,
     bkind: BrokenLinkKind,
     symlink_target: Option<String>,
     obs_row_id: Option<String>,
+    ctx: &ScanCtx<'_>,
     central_index: &CentralIndex,
-    host_overrides: &HostOverrides,
-    db_ctx: &DbAuditContext,
 ) -> AuditSkillItem {
+    let spec = ctx.spec;
+    let source_kind = ctx.source_kind;
+    let root_path = ctx.root_path;
+    let root_is_alias = ctx.root_is_alias;
     let matched_central = symlink_target
         .as_deref()
         .and_then(|t| Path::new(t).file_name())
@@ -533,7 +548,7 @@ fn build_broken_link_item(
             slug,
             &spec.agent_id,
             &central_entry.physical_key,
-            host_overrides,
+            ctx.host_overrides,
             &mut scratch_warnings,
         );
         RepairableCentralPreview {
@@ -548,12 +563,15 @@ fn build_broken_link_item(
             physical_key: central_entry.physical_key.clone(),
         }
     });
-    let has_pending = db_ctx.has_pending_recovery(slug, repairable_uid.as_deref());
+    let is_cli_locked = is_entry_cli_locked(ctx, entry_path);
+    let has_pending = ctx
+        .db_ctx
+        .has_pending_recovery(slug, repairable_uid.as_deref());
     let (ownership, writable, block_reason) = resolve_ownership_and_writability(
         spec.is_project,
         source_kind,
         root_is_alias,
-        false,
+        is_cli_locked,
         false,
         has_pending,
     );

@@ -263,8 +263,8 @@ pub(crate) fn build_project_scan_specs(projects: &[(String, PathBuf)]) -> Vec<Ag
         let candidates = [
             (
                 "project-universal",
-                format!("Project ({proj_name}) .agents/skills"),
-                proj_dir.join(".agents").join("skills"),
+                format!("Project ({proj_name}) {UNIVERSAL_AGENTS_DIR_NAME}/skills"),
+                proj_dir.join(UNIVERSAL_AGENTS_DIR_NAME).join("skills"),
             ),
             (
                 "project-claude",

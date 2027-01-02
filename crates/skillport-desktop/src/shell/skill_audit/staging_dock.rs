@@ -103,6 +103,7 @@ impl Page {
         let outside = model.outside_filter_count(&self.rows);
         let plan = model.staged_plan()?;
         let executing = model.is_executing();
+        let simulating = model.is_simulating();
 
         let count_text = if outside > 0 {
             t_with(
@@ -210,8 +211,8 @@ impl Page {
         let review_btn = Button::new("audit-review-execute", t(k::dock::reviewAndExecute))
             .primary()
             .track_focus(&self.review_trigger_focus)
-            .loading(executing)
-            .disabled(executing || plan.items.is_empty())
+            .loading(executing || simulating)
+            .disabled(executing || simulating || plan.items.is_empty())
             .on_click(cx.listener(|page, _, window, cx| {
                 page.review_trigger_focus.focus(window, cx);
                 review_dialog::open_review_dialog(page.model.clone(), window, cx);

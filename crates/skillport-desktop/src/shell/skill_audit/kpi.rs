@@ -22,7 +22,7 @@ use crate::{
             format_bytes, format_count, format_signed_bytes, format_signed_count,
             total_catalog_delta,
         },
-        project_kpi,
+        project_kpi_for_scope,
     },
 };
 
@@ -85,7 +85,7 @@ impl Page {
     /// 4-group visibility distribution, flagged/optimizable mounts, budget/notices).
     pub(super) fn kpi_strip(&self, report: &SkillAuditReport, cx: &Context<Self>) -> Div {
         let tokens = theme::tokens(cx);
-        let kpi = project_kpi(report);
+        let kpi = project_kpi_for_scope(report, self.filter.agent_id.as_deref());
 
         // Segment 1: Deduplicated physical disk footprint
         let disk_str: SharedString = format_bytes(kpi.physical_disk_bytes).into();
@@ -127,10 +127,15 @@ impl Page {
                 ("disabled", &kpi.disabled_count.to_string()),
             ],
         );
+        let catalog_label = t(if kpi.scoped_to_agent {
+            k::kpi::agentCatalog
+        } else {
+            k::kpi::peakCatalog
+        });
         let catalog_seg = segment_shell(
             "audit-kpi-catalog",
             "audit-kpi-catalog-val",
-            t(k::kpi::peakCatalog),
+            catalog_label,
             peak_compact,
             peak_accessible,
             cx,

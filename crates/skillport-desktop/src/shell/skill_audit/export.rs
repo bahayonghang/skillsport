@@ -9,7 +9,6 @@ use gpui::{
 
 use super::Page;
 use crate::{
-    bridge::spawn_core,
     i18n::{keys::skillAudit as k, t},
     ui::{Button, IconName, Menu, MenuItem, Toast},
     views::skill_audit::export::{format_report_markdown, format_snapshot_json},
@@ -110,11 +109,11 @@ impl Page {
             ExportFormat::Markdown => format_report_markdown(&report, Some(&home)),
         };
 
-        let task = spawn_core(cx, async move {
-            std::fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())
-        });
+        let task = self
+            .model
+            .update(cx, |m, cx| m.write_export(path, content, cx));
         self.exporting = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = task.await.unwrap_or_else(|_| Err("task cancelled".into()));
+            let result = task.await;
             let _ = this.update_in(cx, |page, window, cx| {
                 page.exporting = None;
                 match result {

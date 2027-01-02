@@ -113,6 +113,10 @@ impl SkillAuditSource for ScaledAuditSource {
     fn trash_archive(&self, _archive_id: String) -> CoreFuture<()> {
         Box::pin(async { Ok(()) })
     }
+
+    fn write_export(&self, _path: std::path::PathBuf, _content: String) -> CoreFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 fn make_skill(
@@ -751,6 +755,10 @@ fn skill_audit_scales_cleanly_across_bilingual_widths_and_sidebars() {
     // and Clear across the entire matrix.
     tap(window, "audit-row-check-0");
     tap(window, "audit-row-check-2");
+    settle(window, |cx| {
+        let m = h.skill_audit.read(cx);
+        !m.is_simulating() && m.staged_plan().is_some()
+    });
     assert_eq!(h.skill_audit.read_with(window, |m, _| m.staged_count()), 2);
 
     for percent in [80, 100, 150] {

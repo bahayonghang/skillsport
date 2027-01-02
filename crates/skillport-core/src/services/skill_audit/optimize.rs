@@ -4,8 +4,10 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::db::DbPool;
+use crate::fs_util::run_blocking_fs_with;
 use crate::paths::{path_is_within, paths_equivalent, slot_paths_equivalent};
 use crate::services::central_mutation::{
     acquire_central_mutation_guard, acquire_central_mutation_guard_at, CentralMutationError,
@@ -26,9 +28,12 @@ use super::disk::{
 use super::host_config::load_host_overrides;
 use super::optimize_actions::{
     exec_archive_and_remove, exec_clean_broken_link, exec_deduplicate_to_symlink,
-    exec_repair_broken_link, exec_unlink_central_backed,
+    exec_repair_broken_link, exec_unlink_central_backed, finalize_deduplicate_to_symlink_slot,
+    preflight_deduplicate_central, DedupCentralPreflight,
 };
-use super::optimize_db::{apply_db_sync_actions, DbSyncAction};
+use super::optimize_db::{
+    apply_db_sync_actions, centralize_via_ensure_centralized, rollback_centralize_db, DbSyncAction,
+};
 use super::optimize_types::{
     AuditBatchPlan, AuditBatchPlanItem, AuditBatchResult, AuditExecutionItemResult,
     AuditExecutionStatus, AuditOptimizationAction,
@@ -41,7 +46,7 @@ use super::usage_map::{load_db_audit_context, DbAuditContext};
 
 pub(super) struct LockSnapshot {
     pub(super) central_index: CentralIndex,
-    lock_ownership: CliLockOwnership,
+    lock_ownership: Option<CliLockOwnership>,
     universal_dir: PathBuf,
     pub(super) central_dir: PathBuf,
     archive_dir: PathBuf,
@@ -155,6 +160,24 @@ pub(crate) async fn acquire_audit_mutation_lock(
     })
 }
 
+#[cfg(test)]
+struct TestLinkFaultGuard;
+
+#[cfg(test)]
+impl Drop for TestLinkFaultGuard {
+    fn drop(&mut self) {
+        crate::services::installation::directory_link::set_create_fault_after_dir(false);
+    }
+}
+
+#[cfg(test)]
+fn arm_test_link_fault(inject: bool) -> TestLinkFaultGuard {
+    if inject {
+        crate::services::installation::directory_link::set_create_fault_after_dir(true);
+    }
+    TestLinkFaultGuard
+}
+
 /// Execute a simulated `AuditBatchPlan` under `CentralMutationLock` with full
 /// under-lock ownership re-check and TOCTOU verification (TKR-02, TKR-03,
 /// TKR-12, TKR-15).
@@ -165,40 +188,72 @@ pub async fn execute_batch_plan(
 ) -> Result<AuditBatchResult, SkillAuditError> {
     let _guard = acquire_audit_mutation_lock(env, "skill_audit_optimize").await?;
 
-    let db_ctx = match pool {
+    let db_ctx = Arc::new(match pool {
         Some(p) => load_db_audit_context(p).await?,
         None => DbAuditContext::default(),
-    };
+    });
 
-    let env_clone = env.clone();
-    let plan_items = plan.items.clone();
     #[cfg(test)]
     let inject_link_fault = crate::services::installation::directory_link::create_fault_after_dir();
 
-    let (results, db_actions) = tokio::task::spawn_blocking(move || {
-        #[cfg(test)]
-        struct ResetFaultGuard;
-        #[cfg(test)]
-        impl Drop for ResetFaultGuard {
-            fn drop(&mut self) {
-                crate::services::installation::directory_link::set_create_fault_after_dir(false);
+    let env_arc = Arc::new(env.clone());
+    let env_for_snap = env_arc.clone();
+    let db_for_snap = db_ctx.clone();
+    let mut snapshot = run_blocking_fs_with(
+        "skill audit lock snapshot",
+        move || Ok(build_lock_snapshot(&env_for_snap, &db_for_snap)),
+        |_, msg| SkillAuditError::TaskJoin(msg),
+    )
+    .await?;
+
+    let mut results = Vec::with_capacity(plan.items.len());
+    for item in &plan.items {
+        if item.action == AuditOptimizationAction::DeduplicateToSymlink {
+            if let Some(p) = pool {
+                let (res, next_snapshot) = execute_deduplicate_with_db(
+                    p,
+                    env_arc.clone(),
+                    item.clone(),
+                    db_ctx.clone(),
+                    snapshot,
+                    #[cfg(test)]
+                    inject_link_fault,
+                )
+                .await?;
+                snapshot = next_snapshot;
+                results.push(res);
+                continue;
             }
         }
-        #[cfg(test)]
-        let _fault_guard = {
-            if inject_link_fault {
-                crate::services::installation::directory_link::set_create_fault_after_dir(true);
+
+        let env_item = env_arc.clone();
+        let db_item = db_ctx.clone();
+        let item_clone = item.clone();
+        let (res, db_actions, next_snapshot) = run_blocking_fs_with(
+            "skill audit execute item",
+            move || {
+                #[cfg(test)]
+                let _fault_guard = arm_test_link_fault(inject_link_fault);
+                let mut db_actions = Vec::new();
+                let res = execute_single_item(
+                    &env_item,
+                    &item_clone,
+                    &db_item,
+                    &mut snapshot,
+                    &mut db_actions,
+                );
+                Ok((res, db_actions, snapshot))
+            },
+            |_, msg| SkillAuditError::TaskJoin(msg),
+        )
+        .await?;
+        snapshot = next_snapshot;
+        if let Some(p) = pool {
+            if !db_actions.is_empty() {
+                apply_db_sync_actions(p, db_actions).await?;
             }
-            ResetFaultGuard
-        };
-
-        execute_items_blocking(&env_clone, &plan_items, &db_ctx)
-    })
-    .await
-    .map_err(|err| SkillAuditError::TaskJoin(err.to_string()))?;
-
-    if let Some(p) = pool {
-        apply_db_sync_actions(p, db_actions).await?;
+        }
+        results.push(res);
     }
 
     let count = |st: AuditExecutionStatus| results.iter().filter(|r| r.status == st).count();
@@ -211,15 +266,189 @@ pub async fn execute_batch_plan(
     })
 }
 
+enum DedupStep {
+    Done(AuditExecutionItemResult, Vec<DbSyncAction>),
+    NeedsCentralize {
+        entry_path: PathBuf,
+        target_dir: PathBuf,
+        live_sha: String,
+    },
+}
+
+async fn execute_deduplicate_with_db(
+    pool: &DbPool,
+    env: Arc<AuditEnvironmentConfig>,
+    item: AuditBatchPlanItem,
+    db_ctx: Arc<DbAuditContext>,
+    mut snapshot: LockSnapshot,
+    #[cfg(test)] inject_link_fault: bool,
+) -> Result<(AuditExecutionItemResult, LockSnapshot), SkillAuditError> {
+    let item_for_pre = item.clone();
+    let (step, mut snapshot) = run_blocking_fs_with(
+        "skill audit dedup preflight",
+        move || {
+            #[cfg(test)]
+            let _fault_guard = arm_test_link_fault(inject_link_fault);
+            let entry_path = PathBuf::from(&item_for_pre.path);
+            if let Err((code, msg)) =
+                verify_server_ownership_guards(&env, &item_for_pre, &entry_path, &db_ctx, &snapshot)
+            {
+                return Ok((
+                    DedupStep::Done(block_result(&item_for_pre, code, msg), Vec::new()),
+                    snapshot,
+                ));
+            }
+            let live = match inspect_live_slot_and_check_drift(&item_for_pre, &entry_path) {
+                Ok(state) => state,
+                Err((status, code, msg)) => {
+                    return Ok((
+                        DedupStep::Done(
+                            make_result(&item_for_pre, status, None, Some(code), msg),
+                            Vec::new(),
+                        ),
+                        snapshot,
+                    ));
+                }
+            };
+            match preflight_deduplicate_central(&item_for_pre, &entry_path, &live, &mut snapshot) {
+                DedupCentralPreflight::Terminal(res) => {
+                    Ok((DedupStep::Done(res, Vec::new()), snapshot))
+                }
+                DedupCentralPreflight::AlreadyCentral { uid, dir } => {
+                    let mut db_actions = Vec::new();
+                    let (res, _) = finalize_deduplicate_to_symlink_slot(
+                        &item_for_pre,
+                        &entry_path,
+                        None,
+                        uid,
+                        dir,
+                        false,
+                        false,
+                        &mut snapshot,
+                        &mut db_actions,
+                    );
+                    Ok((DedupStep::Done(res, db_actions), snapshot))
+                }
+                DedupCentralPreflight::NeedsCentralize {
+                    target_dir,
+                    live_sha,
+                } => Ok((
+                    DedupStep::NeedsCentralize {
+                        entry_path,
+                        target_dir,
+                        live_sha,
+                    },
+                    snapshot,
+                )),
+            }
+        },
+        |_, msg| SkillAuditError::TaskJoin(msg),
+    )
+    .await?;
+
+    let (entry_path, target_dir, live_sha) = match step {
+        DedupStep::Done(res, db_actions) => {
+            if !db_actions.is_empty() {
+                apply_db_sync_actions(pool, db_actions).await?;
+            }
+            return Ok((res, snapshot));
+        }
+        DedupStep::NeedsCentralize {
+            entry_path,
+            target_dir,
+            live_sha,
+        } => (entry_path, target_dir, live_sha),
+    };
+
+    let (central_uid, rollback) = match centralize_via_ensure_centralized(
+        pool,
+        &item.slug,
+        &item.skill_name,
+        &entry_path,
+        &target_dir,
+    )
+    .await
+    {
+        Ok(pair) => pair,
+        Err((code, msg)) => return Ok((fail_result(&item, code, msg), snapshot)),
+    };
+
+    let remove_central_on_fault = rollback.can_remove_central_dir_on_link_fault();
+    let item_for_fin = item.clone();
+    let (res, rolled_back_central, db_actions, next_snapshot) = run_blocking_fs_with(
+        "skill audit dedup finalize",
+        move || {
+            #[cfg(test)]
+            let _fault_guard = arm_test_link_fault(inject_link_fault);
+            let mut db_actions = Vec::new();
+            let (res, rolled_back) = finalize_deduplicate_to_symlink_slot(
+                &item_for_fin,
+                &entry_path,
+                Some(&live_sha),
+                central_uid,
+                target_dir,
+                true,
+                remove_central_on_fault,
+                &mut snapshot,
+                &mut db_actions,
+            );
+            Ok((res, rolled_back, db_actions, snapshot))
+        },
+        |_, msg| SkillAuditError::TaskJoin(msg),
+    )
+    .await?;
+
+    if rolled_back_central {
+        rollback_centralize_db(pool, &rollback).await;
+    } else if !db_actions.is_empty() {
+        apply_db_sync_actions(pool, db_actions).await?;
+    }
+    Ok((res, next_snapshot))
+}
+
+fn load_lock_fail_closed(lock_path: &Path) -> Option<CliLockOwnership> {
+    match fs::symlink_metadata(lock_path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Some(CliLockOwnership::default());
+        }
+        Err(err) => {
+            tracing::warn!(%err, "Failed to inspect Skills CLI lock under mutation lock");
+            return None;
+        }
+        Ok(_) => {}
+    }
+    let raw = match fs::read_to_string(lock_path) {
+        Ok(content) => content,
+        Err(err) => {
+            tracing::warn!(%err, "Failed to read Skills CLI lock under mutation lock");
+            return None;
+        }
+    };
+    match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(val) if val.is_object() => {}
+        Ok(_) => {
+            tracing::warn!("Skills CLI lock root is not a JSON object under mutation lock");
+            return None;
+        }
+        Err(err) => {
+            tracing::warn!(%err, "Failed to parse Skills CLI lock JSON under mutation lock");
+            return None;
+        }
+    }
+    match load_cli_lock_ownership(lock_path) {
+        Ok(lock) => Some(lock),
+        Err(err) => {
+            tracing::warn!(%err, "Failed to load Skills CLI lock ownership under mutation lock");
+            None
+        }
+    }
+}
+
 fn build_lock_snapshot(env: &AuditEnvironmentConfig, db_ctx: &DbAuditContext) -> LockSnapshot {
     let mut scratch_warnings = Vec::new();
     let host_overrides = load_host_overrides(&env.home_dir, &mut scratch_warnings);
     let lock_path = skills_cli_lock_path_from_env(env.xdg_state_home.as_deref(), &env.home_dir);
-    let lock_ownership = if lock_path.is_file() {
-        load_cli_lock_ownership(&lock_path).unwrap_or_default()
-    } else {
-        CliLockOwnership::default()
-    };
+    let lock_ownership = load_lock_fail_closed(&lock_path);
     let central_dir = env.central_skills_dir();
     let universal_dir = env.universal_skills_dir();
     let archive_dir = env.archive_skills_dir();
@@ -259,26 +488,6 @@ fn build_lock_snapshot(env: &AuditEnvironmentConfig, db_ctx: &DbAuditContext) ->
         known_plugin_roots,
         known_project_roots,
     }
-}
-
-fn execute_items_blocking(
-    env: &AuditEnvironmentConfig,
-    items: &[AuditBatchPlanItem],
-    db_ctx: &DbAuditContext,
-) -> (Vec<AuditExecutionItemResult>, Vec<DbSyncAction>) {
-    let mut snapshot = build_lock_snapshot(env, db_ctx);
-    let mut results = Vec::with_capacity(items.len());
-    let mut db_actions = Vec::new();
-    for item in items {
-        results.push(execute_single_item(
-            env,
-            item,
-            db_ctx,
-            &mut snapshot,
-            &mut db_actions,
-        ));
-    }
-    (results, db_actions)
 }
 
 fn verify_server_ownership_guards(
@@ -339,11 +548,14 @@ fn verify_server_ownership_guards(
             "Entry path is outside all known writable agent skill roots",
         ));
     }
-    if classify_local_path_origin(
-        entry_path,
-        &snapshot.universal_dir,
-        &snapshot.lock_ownership,
-    ) == LinkOrigin::SkillsCli
+    let Some(lock_ownership) = snapshot.lock_ownership.as_ref() else {
+        return Err((
+            "skills_cli_lock_unreadable",
+            "Skills CLI .skill-lock.json is unreadable or corrupt; mutation refused",
+        ));
+    };
+    if classify_local_path_origin(entry_path, &snapshot.universal_dir, lock_ownership)
+        == LinkOrigin::SkillsCli
     {
         return Err((
             "skills_cli_managed",
@@ -356,12 +568,7 @@ fn verify_server_ownership_guards(
         check_agents.insert(ag.as_str());
     }
     if check_agents.into_iter().any(|ag| {
-        is_mapped_agent_lock_copy(
-            entry_path,
-            &snapshot.universal_dir,
-            ag,
-            &snapshot.lock_ownership,
-        )
+        is_mapped_agent_lock_copy(entry_path, &snapshot.universal_dir, ag, lock_ownership)
     }) {
         return Err((
             "skills_cli_managed",
@@ -399,10 +606,11 @@ fn inspect_live_slot_and_check_drift(
             ));
         }
         Err(err) => {
+            tracing::warn!(mount_key = %item.mount_key, %err, "Entry metadata unreadable under lock");
             return Err((
                 AuditExecutionStatus::Blocked,
                 "unreadable_entry",
-                format!("Entry metadata unreadable: {err}"),
+                "Entry metadata could not be read under lock".to_string(),
             ));
         }
     };
@@ -426,10 +634,11 @@ fn inspect_live_slot_and_check_drift(
 
     if is_link {
         let (_, live_target) = inspect_link_kind_and_target(entry_path).map_err(|err| {
+            tracing::warn!(mount_key = %item.mount_key, %err, "Unable to inspect link target under lock");
             (
                 AuditExecutionStatus::Blocked,
                 "unreadable_entry",
-                format!("Unable to inspect link target under lock: {err}"),
+                "Unable to inspect link target under lock".to_string(),
             )
         })?;
         let broken_kind = if !live_target.exists() {
@@ -490,10 +699,11 @@ fn inspect_live_slot_and_check_drift(
         ));
     };
     let live_sha = compute_directory_content_sha256(entry_path).map_err(|err| {
+        tracing::warn!(mount_key = %item.mount_key, %err, "Failed to hash directory under lock");
         (
             AuditExecutionStatus::Failed,
             "hash_read_failed",
-            format!("Failed to hash directory under lock: {err}"),
+            "Failed to compute directory content hash under lock".to_string(),
         )
     })?;
     if live_sha != expected_sha {

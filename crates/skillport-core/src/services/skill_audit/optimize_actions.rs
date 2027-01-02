@@ -77,10 +77,11 @@ pub(super) fn exec_repair_broken_link(
     };
     let backup = unique_sibling_path(parent, ".skillport-audit-repair-");
     if let Err(err) = fs::rename(entry_path, &backup) {
+        tracing::warn!(mount_key = %item.mount_key, %err, "Failed to stage broken link for repair");
         return fail_result(
             item,
             "rename_failed",
-            format!("Failed to stage broken link for repair: {err}"),
+            "Failed to stage broken link for repair",
         );
     }
 
@@ -100,11 +101,12 @@ pub(super) fn exec_repair_broken_link(
             )
         }
         Err(err) => {
+            tracing::warn!(mount_key = %item.mount_key, %err, "Failed to create repaired link");
             let _ = fs::rename(&backup, entry_path);
             fail_result(
                 item,
                 "link_create_failed_rolled_back",
-                format!("Failed to create repaired link (rolled back): {err}"),
+                "Failed to create repaired link (original slot rolled back)",
             )
         }
     }
@@ -138,10 +140,11 @@ pub(super) fn exec_unlink_central_backed(
                 );
             }
             if let Err(err) = remove_directory_link_slot(entry_path) {
+                tracing::warn!(mount_key = %item.mount_key, %err, "Failed to remove Central-backed link");
                 return fail_result(
                     item,
                     "unlink_failed",
-                    format!("Failed to remove Central-backed link: {err}"),
+                    "Failed to remove Central-backed link",
                 );
             }
         }
@@ -175,10 +178,11 @@ pub(super) fn exec_unlink_central_backed(
                 );
             }
             if let Err(err) = fs::remove_dir_all(entry_path) {
+                tracing::warn!(mount_key = %item.mount_key, %err, "Failed to remove Central-identical copy");
                 return fail_result(
                     item,
                     "remove_copy_failed",
-                    format!("Failed to remove Central-identical copy: {err}"),
+                    "Failed to remove Central-identical copy",
                 );
             }
         }
@@ -233,10 +237,11 @@ pub(super) fn exec_archive_and_remove(
             let record = match create_archive_from_directory(env, &req) {
                 Ok(r) => r,
                 Err(err) => {
+                    tracing::warn!(mount_key = %item.mount_key, %err, "Failed to archive skill directory");
                     return fail_result(
                         item,
                         "archive_create_failed",
-                        format!("Failed to archive skill directory (original untouched): {err}"),
+                        "Failed to archive skill directory (original untouched)",
                     );
                 }
             };
@@ -246,20 +251,22 @@ pub(super) fn exec_archive_and_remove(
             };
             let staged_rm = unique_sibling_path(parent, ".skillport-audit-rm-");
             if let Err(err) = fs::rename(entry_path, &staged_rm) {
+                tracing::warn!(mount_key = %item.mount_key, %err, "Failed to stage directory for removal");
                 let _ = fs::remove_dir_all(&record.archive_dir);
                 return fail_result(
                     item,
                     "remove_stage_failed",
-                    format!("Failed to stage original directory for removal: {err}"),
+                    "Failed to stage original directory for removal",
                 );
             }
             if let Err(err) = fs::remove_dir_all(&staged_rm) {
+                tracing::warn!(mount_key = %item.mount_key, %err, "Failed to remove staged directory");
                 let _ = fs::rename(&staged_rm, entry_path);
                 let _ = fs::remove_dir_all(&record.archive_dir);
                 return fail_result(
                     item,
                     "remove_failed_rolled_back",
-                    format!("Failed to remove staged directory (restored): {err}"),
+                    "Failed to remove staged directory (original restored)",
                 );
             }
             push_cleanup(db_actions, item, entry_path);
@@ -291,20 +298,18 @@ pub(super) fn exec_archive_and_remove(
             let record = match create_archive_from_symlink(env, &req) {
                 Ok(r) => r,
                 Err(err) => {
+                    tracing::warn!(mount_key = %item.mount_key, %err, "Failed to archive symlink metadata");
                     return fail_result(
                         item,
                         "archive_create_failed",
-                        format!("Failed to archive symlink metadata: {err}"),
+                        "Failed to archive symlink metadata",
                     );
                 }
             };
             if let Err(err) = remove_directory_link_slot(entry_path) {
+                tracing::warn!(mount_key = %item.mount_key, %err, "Failed to unlink archived symlink");
                 let _ = fs::remove_dir_all(&record.archive_dir);
-                return fail_result(
-                    item,
-                    "unlink_failed",
-                    format!("Failed to unlink archived symlink: {err}"),
-                );
+                return fail_result(item, "unlink_failed", "Failed to unlink archived symlink");
             }
             push_cleanup(db_actions, item, entry_path);
             ok_result(
@@ -321,22 +326,37 @@ pub(super) fn exec_archive_and_remove(
     }
 }
 
-pub(super) fn exec_deduplicate_to_symlink(
+pub(super) enum DedupCentralPreflight {
+    AlreadyCentral {
+        uid: String,
+        dir: PathBuf,
+    },
+    NeedsCentralize {
+        target_dir: PathBuf,
+        live_sha: String,
+    },
+    Terminal(AuditExecutionItemResult),
+}
+
+pub(super) fn preflight_deduplicate_central(
     item: &AuditBatchPlanItem,
     entry_path: &Path,
     live: &LiveSlotState,
     snapshot: &mut LockSnapshot,
-    db_actions: &mut Vec<DbSyncAction>,
-) -> AuditExecutionItemResult {
+) -> DedupCentralPreflight {
     if live.link_type != AuditLinkType::Copy {
-        return drift_result(
+        return DedupCentralPreflight::Terminal(drift_result(
             item,
             "not_physical_copy",
             "Slot is no longer a physical copy",
-        );
+        ));
     }
     let Some(live_sha) = live.content_sha256.as_deref() else {
-        return drift_result(item, "missing_content_hash", "Missing live content hash");
+        return DedupCentralPreflight::Terminal(drift_result(
+            item,
+            "missing_content_hash",
+            "Missing live content hash",
+        ));
     };
 
     let existing_central = item
@@ -347,70 +367,131 @@ pub(super) fn exec_deduplicate_to_symlink(
         .or_else(|| snapshot.central_index.unique_match(&item.skill_name))
         .map(|c| (c.uid.clone(), c.dir.clone()));
 
-    let (central_uid, target_central_dir, created_central_now) =
-        if let Some((uid, dir)) = existing_central {
-            if snapshot.central_index.content_hash(&dir).as_deref() != Some(live_sha) {
-                return drift_result(
-                    item,
-                    "central_content_diverged",
-                    "Central copy differs from local copy; archive instead of deduplicating",
-                );
-            }
-            (uid, dir, false)
-        } else {
-            if item.is_platform_leftover || !is_regular_skill_md(&entry_path.join("SKILL.md")) {
-                return block_result(
-                    item,
-                    "archive_required",
-                    "Leftover or invalid directory cannot be centralized",
-                );
-            }
-            let target_dir = snapshot.central_dir.join(&item.slug);
-            if fs::symlink_metadata(&target_dir).is_ok() {
-                return drift_result(
-                    item,
-                    "central_slot_occupied",
-                    "Central destination slot already exists",
-                );
-            }
-            if let Err(err) = copy_tree_preserving_links(entry_path, &target_dir, 0) {
-                let _ = fs::remove_dir_all(&target_dir);
-                return fail_result(
-                    item,
-                    "centralize_copy_failed",
-                    format!("Failed to copy skill into Central: {err}"),
-                );
-            }
-            match compute_directory_content_sha256(&target_dir) {
-                Ok(copied_sha) if copied_sha == live_sha => (item.slug.clone(), target_dir, true),
-                _ => {
-                    let _ = fs::remove_dir_all(&target_dir);
-                    return fail_result(
-                        item,
-                        "centralize_hash_mismatch",
-                        "Centralized copy hash verification failed",
+    if let Some((uid, dir)) = existing_central {
+        if snapshot.central_index.content_hash(&dir).as_deref() != Some(live_sha) {
+            return DedupCentralPreflight::Terminal(drift_result(
+                item,
+                "central_content_diverged",
+                "Central copy differs from local copy; archive instead of deduplicating",
+            ));
+        }
+        return DedupCentralPreflight::AlreadyCentral { uid, dir };
+    }
+
+    if item.is_platform_leftover || !is_regular_skill_md(&entry_path.join("SKILL.md")) {
+        return DedupCentralPreflight::Terminal(block_result(
+            item,
+            "archive_required",
+            "Leftover or invalid directory cannot be centralized",
+        ));
+    }
+    let target_dir = snapshot.central_dir.join(&item.slug);
+    if fs::symlink_metadata(&target_dir).is_ok() {
+        return DedupCentralPreflight::Terminal(drift_result(
+            item,
+            "central_slot_occupied",
+            "Central destination slot already exists",
+        ));
+    }
+    DedupCentralPreflight::NeedsCentralize {
+        target_dir,
+        live_sha: live_sha.to_string(),
+    }
+}
+
+/// Swap a verified physical copy slot to a Central-backed directory link with
+/// atomic same-parent rename and lossless rollback on fault (`TKR-15`).
+///
+/// `remove_central_on_fault` controls whether `target_central_dir` is deleted
+/// when link creation fails (true for pure-FS copies and newly seeded rows,
+/// false when an existing DB row was already monotonically promoted to Central).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn finalize_deduplicate_to_symlink_slot(
+    item: &AuditBatchPlanItem,
+    entry_path: &Path,
+    expected_sha: Option<&str>,
+    central_uid: String,
+    target_central_dir: PathBuf,
+    created_central_now: bool,
+    remove_central_on_fault: bool,
+    snapshot: &mut LockSnapshot,
+    db_actions: &mut Vec<DbSyncAction>,
+) -> (AuditExecutionItemResult, bool) {
+    if created_central_now {
+        if let Some(live_sha) = expected_sha {
+            match compute_directory_content_sha256(&target_central_dir) {
+                Ok(copied_sha) if copied_sha == live_sha => {}
+                Ok(_) => {
+                    if remove_central_on_fault {
+                        let _ = fs::remove_dir_all(&target_central_dir);
+                    } else {
+                        snapshot
+                            .central_index
+                            .register_central_entry(central_uid, target_central_dir);
+                    }
+                    return (
+                        fail_result(
+                            item,
+                            "centralize_hash_mismatch",
+                            "Centralized copy hash verification failed",
+                        ),
+                        remove_central_on_fault,
+                    );
+                }
+                Err(err) => {
+                    tracing::warn!(mount_key = %item.mount_key, %err, "Failed to hash centralized copy");
+                    if remove_central_on_fault {
+                        let _ = fs::remove_dir_all(&target_central_dir);
+                    } else {
+                        snapshot
+                            .central_index
+                            .register_central_entry(central_uid, target_central_dir);
+                    }
+                    return (
+                        fail_result(
+                            item,
+                            "centralize_hash_mismatch",
+                            "Centralized copy hash verification failed",
+                        ),
+                        remove_central_on_fault,
                     );
                 }
             }
-        };
+        }
+    }
 
     let Some(parent) = entry_path.parent() else {
-        if created_central_now {
+        if remove_central_on_fault {
             let _ = fs::remove_dir_all(&target_central_dir);
+        } else if created_central_now {
+            snapshot
+                .central_index
+                .register_central_entry(central_uid, target_central_dir);
         }
-        return fail_result(item, "missing_parent", "Entry path has no parent directory");
+        return (
+            fail_result(item, "missing_parent", "Entry path has no parent directory"),
+            remove_central_on_fault,
+        );
     };
 
     // Atomic same-parent temp rename -> create link -> lossless rollback on fault (TKR-15)
     let backup = unique_sibling_path(parent, ".skillport-audit-dedup-");
     if let Err(err) = fs::rename(entry_path, &backup) {
-        if created_central_now {
+        tracing::warn!(mount_key = %item.mount_key, %err, "Failed to stage copy for symlink conversion");
+        if remove_central_on_fault {
             let _ = fs::remove_dir_all(&target_central_dir);
+        } else if created_central_now {
+            snapshot
+                .central_index
+                .register_central_entry(central_uid, target_central_dir);
         }
-        return fail_result(
-            item,
-            "rename_failed",
-            format!("Failed to stage copy for symlink conversion: {err}"),
+        return (
+            fail_result(
+                item,
+                "rename_failed",
+                "Failed to stage copy for symlink conversion",
+            ),
+            remove_central_on_fault,
         );
     }
 
@@ -428,11 +509,9 @@ pub(super) fn exec_deduplicate_to_symlink(
         Ok(()) => {
             let _ = fs::remove_dir_all(&backup);
             if created_central_now {
-                db_actions.push(DbSyncAction::UpsertCentralizedSkill {
-                    slug: central_uid.clone(),
-                    skill_name: item.skill_name.clone(),
-                    central_dir: target_central_dir.clone(),
-                });
+                snapshot
+                    .central_index
+                    .register_central_entry(central_uid.clone(), target_central_dir.clone());
             }
             db_actions.push(DbSyncAction::UpdateLinkedInstallation {
                 skill_id: central_uid,
@@ -440,22 +519,77 @@ pub(super) fn exec_deduplicate_to_symlink(
                 installed_path: entry_path.to_path_buf(),
                 target_dir: target_central_dir,
             });
-            ok_result(
-                item,
-                None,
-                "Converted physical copy to Central-backed directory link",
+            (
+                ok_result(
+                    item,
+                    None,
+                    "Converted physical copy to Central-backed directory link",
+                ),
+                false,
             )
         }
         Err(err) => {
+            tracing::warn!(mount_key = %item.mount_key, %err, "Directory link creation failed; rolling back");
             let _ = fs::rename(&backup, entry_path);
-            if created_central_now {
+            if remove_central_on_fault {
                 let _ = fs::remove_dir_all(&target_central_dir);
+            } else if created_central_now {
+                snapshot
+                    .central_index
+                    .register_central_entry(central_uid, target_central_dir);
             }
-            fail_result(
-                item,
-                "link_create_failed_rolled_back",
-                format!("Directory link creation failed; original directory rolled back: {err}"),
+            (
+                fail_result(
+                    item,
+                    "link_create_failed_rolled_back",
+                    "Directory link creation failed; original directory rolled back",
+                ),
+                remove_central_on_fault,
             )
+        }
+    }
+}
+
+pub(super) fn exec_deduplicate_to_symlink(
+    item: &AuditBatchPlanItem,
+    entry_path: &Path,
+    live: &LiveSlotState,
+    snapshot: &mut LockSnapshot,
+    db_actions: &mut Vec<DbSyncAction>,
+) -> AuditExecutionItemResult {
+    match preflight_deduplicate_central(item, entry_path, live, snapshot) {
+        DedupCentralPreflight::Terminal(res) => res,
+        DedupCentralPreflight::AlreadyCentral { uid, dir } => {
+            finalize_deduplicate_to_symlink_slot(
+                item, entry_path, None, uid, dir, false, false, snapshot, db_actions,
+            )
+            .0
+        }
+        DedupCentralPreflight::NeedsCentralize {
+            target_dir,
+            live_sha,
+        } => {
+            if let Err(err) = copy_tree_preserving_links(entry_path, &target_dir, 0) {
+                tracing::warn!(mount_key = %item.mount_key, %err, "Failed to copy skill into Central");
+                let _ = fs::remove_dir_all(&target_dir);
+                return fail_result(
+                    item,
+                    "centralize_copy_failed",
+                    "Failed to copy skill into Central store",
+                );
+            }
+            finalize_deduplicate_to_symlink_slot(
+                item,
+                entry_path,
+                Some(&live_sha),
+                item.slug.clone(),
+                target_dir,
+                true,
+                true,
+                snapshot,
+                db_actions,
+            )
+            .0
         }
     }
 }
@@ -493,10 +627,13 @@ pub(super) fn exec_clean_broken_link(
             "not_a_link_slot",
             "Entry is not a link slot; nothing removed",
         ),
-        Err(err) => fail_result(
-            item,
-            "remove_link_failed",
-            format!("Failed to remove broken link slot: {err}"),
-        ),
+        Err(err) => {
+            tracing::warn!(mount_key = %item.mount_key, %err, "Failed to remove broken link slot");
+            fail_result(
+                item,
+                "remove_link_failed",
+                "Failed to remove broken link slot",
+            )
+        }
     }
 }

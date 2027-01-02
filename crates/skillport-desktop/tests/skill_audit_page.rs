@@ -430,6 +430,10 @@ impl SkillAuditSource for FakeAuditSource {
     fn trash_archive(&self, _archive_id: String) -> CoreFuture<()> {
         Box::pin(async move { Ok(()) })
     }
+
+    fn write_export(&self, _path: std::path::PathBuf, _content: String) -> CoreFuture<()> {
+        Box::pin(async move { Ok(()) })
+    }
 }
 
 struct RemoteStartTargets {
@@ -844,10 +848,49 @@ fn kpi_truncation_badge_issue_filters_toggles_and_global_instructions(cx: &mut T
     assert!(has(vcx, "audit-inspector-issues"));
     assert!(has(vcx, "audit-inspector-top-files"));
 
-    // Accessible labels carry no U+2014 em-dashes
-    let labels = a11y_labels(vcx);
+    // Selecting a single Agent updates KPI Segment 2 to that Agent's 4-group visibility counts,
+    // and each Agent pill exposes its 4-group counts in accessible labels.
+    tap(vcx, "audit-agent-codex");
+    let codex_labels = a11y_labels(vcx);
     assert!(
-        labels.iter().all(|s| !s.contains('\u{2014}')),
+        codex_labels.iter().any(|s| s.contains("Codex")
+            && s.contains("Auto 0")
+            && s.contains("Name 1")
+            && s.contains("Disabled 1")),
+        "Codex agent pill must expose per-agent 4-group visibility counts: {codex_labels:?}"
+    );
+    assert!(
+        codex_labels
+            .iter()
+            .any(|s| s == "Auto 0 · Name 1 · Manual/Cond 0 · Disabled 1"),
+        "KPI segment 2 must switch to Codex's 4-group visibility counts when Codex is active: {codex_labels:?}"
+    );
+    assert!(
+        codex_labels.iter().any(|s| s.contains("Claude Code")
+            && s.contains("Auto 1")
+            && s.contains("Manual/Cond 2")),
+        "Claude Code agent pill must expose its 4-group visibility counts: {codex_labels:?}"
+    );
+    // Inspector write-block reason on read-only alias/plugin must be localized (never raw snake_case!)
+    assert!(
+        codex_labels
+            .iter()
+            .any(|s| s == "Exposed via parent-directory symlink alias"),
+        "Inspector must render localized write-block reason: {codex_labels:?}"
+    );
+    tap(vcx, "audit-agent-claude-code");
+    tap(vcx, "audit-row-1");
+    let inspector_labels = a11y_labels(vcx);
+    assert!(
+        !inspector_labels
+            .iter()
+            .any(|s| s == "read_only_plugin" || s == "skills_cli_managed" || s == "parent_alias"),
+        "Inspector must render localized write-block reason instead of raw snake_case: {inspector_labels:?}"
+    );
+
+    // Accessible labels carry no U+2014 em-dashes
+    assert!(
+        inspector_labels.iter().all(|s| !s.contains('\u{2014}')),
         "found U+2014 em-dash in Skill Audit accessibility tree"
     );
 }
